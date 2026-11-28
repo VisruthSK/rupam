@@ -181,6 +181,58 @@ let pipeline =
   G.return (String.concat " |> " ({|read_csv("small.csv")|} :: (stages @ order @ last)))
 ;;
 
+let helpers =
+  let body depth =
+    let rec go depth =
+      let leaf = pick [ "x"; "x"; "1.5"; "2" ] in
+      if depth = 0
+      then leaf
+      else (
+        let sub = go (depth - 1) in
+        G.oneof
+          [ leaf
+          ; G.map2 (fun a b -> binary "+" a b) sub sub
+          ; G.map2 (fun a b -> binary "*" a b) sub sub
+          ; G.map (fun a -> binary "-" a "mean(x)") sub
+          ; G.map (fun a -> call "coalesce" [ a; "0.0" ]) sub
+          ; G.map (fun a -> "if (x > 0) " ^ a ^ " else 0.0") sub
+          ])
+    in
+    go depth
+  in
+  let* first = body 2 in
+  let* uses =
+    G.list_size
+      (G.int_range 1 3)
+      (pick
+         [ (fun h -> h ^ "(x) * 2.0")
+         ; (fun h -> h ^ "(x) - mean(" ^ h ^ "(x))")
+         ; (fun h -> "apply(" ^ h ^ ", x) + 1.0")
+         ; (fun h -> "coalesce(" ^ h ^ "(x), 0.0)")
+         ])
+  in
+  let chain =
+    List.mapi
+      (fun i use ->
+         Printf.sprintf "let h%d(x) = %s\n" (i + 1) (use (Printf.sprintf "h%d" i)))
+      uses
+  in
+  let last = Printf.sprintf "h%d" (List.length uses) in
+  let* verb =
+    pick
+      [ Printf.sprintf "mutate(z = %s(coalesce(y, 0.0)))" last
+      ; Printf.sprintf "mutate(z = %s(coalesce(y, 0.0)), by = g)" last
+      ; Printf.sprintf
+          "summarize(z = sum(%s(coalesce(y, 0.0)), missing = skip), by = g)"
+          last
+      ; Printf.sprintf "summarize(z = mean(%s(y), missing = skip), missing = skip)" last
+      ]
+  in
+  G.return
+    ( "let apply(f, v) = f(v)\nlet h0(x) = " ^ first ^ "\n" ^ String.concat "" chain
+    , {|read_csv("small.csv") |> |} ^ verb ^ " |> select(z)" )
+;;
+
 let reference source =
   match
     let items =
@@ -202,8 +254,9 @@ let reference source =
 
 let counter = ref 0
 
-let host session source ~table =
+let host session ~definitions source ~table =
   match
+    if definitions <> "" then ignore (Session.submit session (Frontend.read definitions));
     if table
     then (
       incr counter;
@@ -251,17 +304,48 @@ let sessions =
 
 let ran = Hashtbl.create 2
 
-let agree ~table source =
-  let expected = reference (if table then "let t = " ^ source else source) in
-  let key = if table then "table pipelines" else "scalars and vectors" in
+let close a b =
+  a = b
+  ||
+  match Float.of_string_opt a, Float.of_string_opt b with
+  | Some x, Some y when String.contains a '.' || String.contains b '.' ->
+    Float.abs (x -. y) <= Float.max 1e-12 (1e-8 *. Float.max (Float.abs x) (Float.abs y))
+  | _ -> false
+;;
+
+let equivalent expected actual =
+  match expected, actual with
+  | Rows (names, rows), Rows (names', rows') ->
+    names = names'
+    && List.length rows = List.length rows'
+    && List.for_all2
+         (fun row row' ->
+            List.length row = List.length row' && List.for_all2 close row row')
+         rows
+         rows'
+  | _ -> expected = actual
+;;
+
+let agree ?(definitions = "") ~table source =
+  let expected =
+    reference (definitions ^ if table then "let t = " ^ source else source)
+  in
+  let key =
+    if definitions <> ""
+    then "composed helpers"
+    else if table
+    then "table pipelines"
+    else "scalars and vectors"
+  in
   let total, failed = Option.value (Hashtbl.find_opt ran key) ~default:(0, 0) in
   Hashtbl.replace ran key (total + 1, if expected = Failed then failed + 1 else failed);
   List.for_all
     (fun (name, session) ->
-       let actual = host session source ~table in
-       actual = expected
+       let actual = host session ~definitions source ~table in
+       equivalent expected actual
        || QCheck.Test.fail_reportf
-            "%s\nreference:\n%s\n%s:\n%s"
+            "%s%s\nreference:\n%s\n%s:\n%s"
+            definitions
             source
             (show expected)
             name
@@ -281,6 +365,11 @@ let () =
         ~name:"table pipelines"
         (QCheck.make ~print:Fun.id pipeline)
         (agree ~table:true)
+    ; QCheck.Test.make
+        ~count:60
+        ~name:"composed helpers"
+        (QCheck.make ~print:(fun (defs, t) -> defs ^ t) helpers)
+        (fun (definitions, table) -> agree ~definitions ~table:true table)
     ]
   in
   let failed =

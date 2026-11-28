@@ -18,7 +18,15 @@ let run source =
              name
              description
              (Reference.display (List.assoc id.stamp values))
-         | Function _ -> Printf.printf "%s : %s\n" name description
+         | Helper _ | Table_function _ -> Printf.printf "%s : %s\n" name description
+         | Table_value { id; _ } ->
+           (match Reference.rows (List.assoc id.stamp values) with
+            | Some (names, rows) ->
+              Printf.printf "%s:\n" name;
+              List.iter
+                (fun row -> print_endline ("  " ^ String.concat "," row))
+                (names :: rows)
+            | None -> ())
          | _ -> ())
       (Scope.bindings env);
     List.iter
@@ -28,6 +36,22 @@ let run source =
   with
   | () -> ()
   | exception exn -> print_endline (Diagnostic.name (Diagnostic.of_exn exn).code)
+;;
+
+let explain source =
+  match
+    Elaborate.program
+      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Frontend.parse (Lexing.from_string source))
+  with
+  | _ -> print_endline "accepted"
+  | exception exn -> print_endline (Diagnostic.render (Diagnostic.of_exn exn))
+;;
+
+let elaborations source =
+  let env = Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true () in
+  ignore (Elaborate.program env (Frontend.parse (Lexing.from_string source)));
+  !(env.elaborated)
 ;;
 
 let%expect_test "functions generalise and literals adapt" =
@@ -50,7 +74,7 @@ let%expect_test "closures capture values, not names" =
   run "let a = 2\nlet f(x) = x * a\nlet a = 3\n4 |> f";
   [%expect
     {|
-    f : (Int) -> Int
+    f : (Number) -> Number
     a : Int = 3
     8 : Int
     |}]
@@ -94,7 +118,7 @@ let%expect_test "reductions and table parameters are typed at definition" =
   run "let broken(x) = x + unknown_name";
   [%expect
     {|
-    center : (Float) -> Float?
+    center : (Column<Float>) -> Column<Float?>
     active_mean : (data: Table) -> Table
     unknown-name
     |}]
@@ -156,5 +180,132 @@ let%expect_test "comparisons chain in one direction" =
     TRUE : Bool
     syntax-error
     syntax-error
+    |}]
+;;
+
+let grouped = "let s = read_csv(\"../conformance/data/grouped.csv\")\n"
+
+let%expect_test "a helper of a helper of a helper checks once, pooled and per group" =
+  let helpers =
+    grouped
+    ^ "let center(x) = x - mean(x)\n\
+       let scaled(x) = center(x) / 2.0\n\
+       let spread(x) = sum(scaled(x) * scaled(x))\n"
+  in
+  run
+    (helpers
+     ^ "let pooled = s |> summarize(v = spread(value), missing = skip)\n\
+        let per_group = s |> summarize(v = spread(value), by = group, missing = skip) |> \
+        arrange(group)");
+  explain (helpers ^ "let strict = s |> summarize(v = spread(value))");
+  [%expect
+    {|
+    s:
+      group,value
+      "A",1.0
+      "A",3.0
+      "B",5.0
+    center : (Column<Float>) -> Column<Float?>
+    scaled : (Column<Float>) -> Column<Float?>
+    spread : (Column<Float>) -> Float?
+    pooled:
+      v
+      2.0
+    per_group:
+      group,v
+      "A",0.5
+      "B",0.0
+    5:33  missing-policy-required
+      spread reduces a column that can be missing, through sum. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
+      4:17  sum reduces the column here
+    |}]
+;;
+
+let%expect_test "a higher-order helper passes its function's requirements through" =
+  run
+    (grouped
+     ^ "let center(x) = x - mean(x)\n\
+        let apply(f, x) = f(x)\n\
+        let z = s |> mutate(z = apply(center, value), by = group) |> select(z)");
+  run "let center(x) = x - mean(x)\nlet apply(f, x) = f(x)\napply(center, 2.5)";
+  explain "let center(x) = x - mean(x)\ncenter(2.5)";
+  [%expect
+    {|
+    s:
+      group,value
+      "A",1.0
+      "A",3.0
+      "B",5.0
+    center : (Column<Float>) -> Column<Float?>
+    apply : ((a) -> b, a) -> b
+    z:
+      z
+      -1.0
+      1.0
+      0.0
+    column-required
+    2:8  column-required
+      center reduces x, so it needs a column or a vector, not a single value. center : (Column<Float>) -> Column<Float?>
+    |}]
+;;
+
+let%expect_test "a parameter used as a value and as a column needs an annotation" =
+  explain "let first_share(x) = x[1] / sum(x)";
+  run "let first_share(x: Value<[Float]>) = x[1] / sum(x)\nfirst_share([2.0, 6.0])";
+  run "let total(x: Column<Float>) = sum(x)\ntotal([1.0, 2.0])";
+  [%expect
+    {|
+    1:22  ambiguous-role
+      x is used both as a single value and as a column to reduce. Split it into two parameters, or annotate x: Value<T> or x: Column<T> if one role serves every use
+      1:29  x is used the other way here
+    first_share : ([Float]) -> Float?
+    0.25 : Float?
+    total : (Column<Float>) -> Float?
+    3.0 : Float?
+    |}]
+;;
+
+let%expect_test "numbers promote through captured bindings and Number annotations" =
+  run "let m = 3\nlet f(x) = x * m\n(f(2), f(2.5))";
+  run "let f(x: Number) = x * 3\n(f(2), f(2.5))";
+  [%expect
+    {|
+    m : Int = 3
+    f : (Number) -> Number
+    (6, 7.5) : (Int, Float)
+    f : (Number) -> Number
+    (6, 7.5) : (Int, Float)
+    |}]
+;;
+
+let%expect_test "functions and operators lift over vectors without recycling" =
+  run "let square(x) = x * x\n(square([1, 2, 3]), [1, 2] + [3, 4], -[1.5])";
+  run "[1, 2, 3] + [1, 2]";
+  run "let v = [1, 2, 3]\nlet w = [1, 2]\nv + w";
+  [%expect
+    {|
+    square : (Number) -> Number
+    ([1, 4, 9], [4, 6], [-1.5]) : ([Int], [Int], [Float])
+    type-mismatch
+    length-mismatch
+    |}]
+;;
+
+let%expect_test "a chain of nested helpers costs linear elaboration" =
+  let chain n =
+    "let h0(x) = x - mean(x)\n"
+    ^ String.concat
+        ""
+        (List.init n (fun i -> Printf.sprintf "let h%d(x) = h%d(x) * 2.0\n" (i + 1) i))
+  in
+  List.iter
+    (fun n -> Printf.printf "%d helpers: %d elaborations\n" n (elaborations (chain n)))
+    [ 10; 20; 40; 80 ];
+  [%expect
+    {|
+    10 helpers: 44 elaborations
+    20 helpers: 84 elaborations
+    40 helpers: 164 elaborations
+    80 helpers: 324 elaborations
     |}]
 ;;

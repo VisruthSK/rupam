@@ -151,6 +151,11 @@ and node names (e : C.expr) : R.expr =
     R.Block
       ( List.map (fun (id, x) -> Host.name names id, go x) bound
       , R.If (test, R.Null, go body) )
+  | Each (bound, body) ->
+    R.call
+      "rp_each"
+      (R.Function (List.map (fun (id, _) -> Host.name names id) bound, go body)
+       :: List.map (fun (_, x) -> go x) bound)
   | If (c, a, b) -> R.If (go c, go a, go b)
   | Coalesce (a, b) -> R.call "rp_coalesce" [ go a; go b ]
   | Require x | Guarded (_, x) -> go x
@@ -200,7 +205,7 @@ and node names (e : C.expr) : R.expr =
       ~span:e.span
       Dialect_capability
       ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
-  | Reduce (r, policy, x) when x.shape = Scalar ->
+  | Reduce (r, C.Decided policy, x) when x.shape = Scalar ->
     R.call
       "rp_vreduce"
       [ R.String (Prelude.name (Reduction r))

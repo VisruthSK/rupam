@@ -12,6 +12,10 @@ type policy =
   | Keep
   | Fail
 
+type decision =
+  | Decided of policy
+  | Pending of int
+
 type constant =
   | Int of int64
   | Float of float
@@ -51,12 +55,13 @@ and node =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * expr list
-  | Reduce of Prelude.reduction * policy * expr
+  | Reduce of Prelude.reduction * decision * expr
   | Count
   | Unary of Syntax.unary * expr
   | Binary of Syntax.binary * expr * expr
   | Convert of expr
   | Lift of (id * expr) list * expr
+  | Each of (id * expr) list * expr
   | If of expr * expr * expr
   | Coalesce of expr * expr
   | Require of expr
@@ -184,6 +189,7 @@ val relationship_name : relationship -> string
 val relationships : (string * relationship) list
 val policy_name : policy -> string
 val policies : (string * policy) list
+val decided : decision -> policy
 val names : table -> string list
 val row : table -> Types.row
 val exists : (expr -> bool) -> expr -> bool
@@ -194,7 +200,11 @@ val files : table -> file list
 val contracts : table -> string list
 val loaded_by : table -> Contract.t list
 val loaded : item list -> Contract.t list
+val map : (expr -> expr) -> expr -> expr
+val map_arms : (expr -> expr) -> arm list -> arm list
 val substitute : id -> expr -> expr -> expr
+val replace : (id * expr) list -> expr -> expr
+val mentions : id list -> expr -> bool
 val tabular : item list -> bool
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t

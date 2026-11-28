@@ -117,7 +117,7 @@ let default_numbers t =
       t
 ;;
 
-let display t =
+let printer () =
   let names = ref [] in
   let name v kind =
     match List.assq_opt v !names with
@@ -151,19 +151,26 @@ let display t =
     | Variant (n, []) -> n
     | Variant (n, ts) -> n ^ "<" ^ String.concat ", " (List.map show ts) ^ ">"
     | Arrow (args, result) ->
-      "(" ^ String.concat ", " (List.map show args) ^ ") -> " ^ show result
+      let args = List.map show args in
+      "(" ^ String.concat ", " args ^ ") -> " ^ show result
     | Var ({ contents = Unbound { kind; _ } } as v) -> name v kind
     | Var _ -> assert false
   and show_row row =
     let row = resolve_row row in
-    "{"
-    ^ String.concat
-        ", "
-        (List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ show t) row.fields
-         @ Option.to_list (Option.map (fun t -> ".." ^ show t) row.rest))
-    ^ "}"
+    let fields = List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ show t) row.fields in
+    let rest = Option.to_list (Option.map (fun t -> ".." ^ show t) row.rest) in
+    "{" ^ String.concat ", " (fields @ rest) ^ "}"
   in
-  show t
+  show
+;;
+
+let display t = printer () t
+
+let signature params (result, result_column) =
+  let show = printer () in
+  let shown (t, column) = if column then "Column<" ^ show t ^ ">" else show t in
+  let params = List.map shown params in
+  "(" ^ String.concat ", " params ^ ") -> " ^ shown (result, result_column)
 ;;
 
 let occurs_and_adjust var level t =
@@ -240,19 +247,32 @@ and unify_rows r s =
     unify b (open_row only_r (Some rest))
 ;;
 
-let generalize level t =
-  let quantified = ref [] in
+let generic level t =
+  let found = ref false in
   iter_vars
     (fun v ->
        match !v with
-       | Unbound u when u.level > level && not (List.memq v !quantified) ->
-         quantified := v :: !quantified
+       | Unbound u when u.level > level -> found := true
        | _ -> ())
     t;
+  !found
+;;
+
+let generalize_over level t others =
+  let quantified = ref [] in
+  List.iter
+    (iter_vars (fun v ->
+       match !v with
+       | Unbound u when u.level > level && not (List.memq v !quantified) ->
+         quantified := v :: !quantified
+       | _ -> ()))
+    (t :: others);
   { quantified = List.rev !quantified; body = t }
 ;;
 
-let instantiate level { quantified; body } =
+let generalize level t = generalize_over level t []
+
+let instantiation level { quantified; _ } =
   let fresh_vars =
     List.map
       (fun v ->
@@ -275,8 +295,10 @@ let instantiate level { quantified; body } =
   and copy_row { fields; rest } =
     { fields = List.map (fun (n, t) -> n, copy t) fields; rest = Option.map copy rest }
   in
-  if quantified = [] then body else copy body
+  if quantified = [] then Fun.id else copy
 ;;
+
+let instantiate level scheme = instantiation level scheme scheme.body
 
 let field level row name =
   let rec through = function

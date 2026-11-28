@@ -91,12 +91,28 @@ let to_float (x : C.expr) =
     x
 ;;
 
+let literal (x : C.expr) =
+  match x.node with
+  | Constant (Number _) -> true
+  | _ -> false
+;;
+
+let promote span (x : C.expr) target =
+  expect span (T.fresh ~kind:Number max_int) target;
+  { x with
+    node = Convert x
+  ; typ = (if T.is_optional x.typ then T.Option target else target)
+  }
+;;
+
 let common span (a : C.expr) (b : C.expr) =
   let ea = T.present a.typ
   and eb = T.present b.typ in
   match T.repr ea, T.repr eb with
   | Int, Float -> to_float a, b, T.Float
   | Float, Int -> a, to_float b, T.Float
+  | Int, Var { contents = Unbound _ } when not (literal b) -> promote span a eb, b, eb
+  | Var { contents = Unbound _ }, Int when not (literal a) -> a, promote span b ea, ea
   | _ ->
     expect span ea eb;
     a, b, ea
@@ -209,6 +225,11 @@ let rec annotation env params level = function
      | "List", [ t ] -> T.List t
      | "Option", [ t ] -> T.optional t
      | "Table", [ T.Record row ] -> T.Table row
+     | "Number", [] -> T.fresh ~kind:Number level
+     | ("Value" | "Column" | "Key"), [ _ ] | "Selector", [] ->
+       Diagnostic.fail
+         Unknown_type
+         (n ^ " describes the role of a function parameter and is written only there")
      | n, [] when List.mem_assoc n params -> List.assoc n params
      | n, args ->
        (match List.assoc_opt n env.types with

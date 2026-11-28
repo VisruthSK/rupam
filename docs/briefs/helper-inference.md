@@ -1,7 +1,10 @@
 # Infer helpers once, with their requirements in their types
 
-**Status:** Not started. One pull request from `main`; alpha.2, item 1 of the
-roadmap.
+**Status:** Implemented on the `helper-inference` branch, on top of pull
+request 8. Helpers whose bodies pipe a table through verbs keep the
+substitution semantics of [Tables](../spec/tables.md#column-names) and are
+still checked at each call; row-domain and order requirements are not yet
+part of helper schemes.
 
 ## Objective
 

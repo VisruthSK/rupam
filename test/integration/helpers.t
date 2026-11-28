@@ -41,5 +41,6 @@ values in R and Python.
 The helper's missing-value requirement is enforced where it is used.
 
   $ printf 'let strict = clean |> summarize(r = pearson(bill_len, bill_dep))\n:quit\n' | rupam repl --target python-polars corr.rp
-  corr.rp:6:38  missing-policy-required
-    sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
+  1:37  missing-policy-required
+    pearson reduces a column that can be missing, through sum. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
+    corr.rp:6:38  sum reduces the column here

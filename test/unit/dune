@@ -1,6 +1,8 @@
 (library
  (name rupam_unit)
- (inline_tests)
+ (inline_tests
+  (deps
+   (glob_files ../conformance/data/*.csv)))
  (libraries rupam rupam_native reference)
  (preprocess
   (pps ppx_expect)))

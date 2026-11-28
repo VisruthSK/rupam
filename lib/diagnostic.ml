@@ -28,6 +28,8 @@ type code =
   | Inexact_float
   | Arithmetic_overflow
   | Row_domain_mismatch
+  | Length_mismatch
+  | Ambiguous_role
   | Column_required
   | Scalar_required
   | Duplicate_name
@@ -63,18 +65,22 @@ type t =
   { code : code
   ; span : span option
   ; message : string
+  ; related : (span * string) list
   }
 
 exception Error of t
 
-let fail ?span code message = raise (Error { code; span; message })
+let fail ?span ?(related = []) code message =
+  raise (Error { code; span; message; related })
+;;
 
 let of_exn = function
   | Error d -> d
-  | Sys_error message -> { code = Unreadable_input; span = None; message }
+  | Sys_error message -> { code = Unreadable_input; span = None; message; related = [] }
   | Failure message | Invalid_argument message ->
-    { code = Internal_error; span = None; message }
-  | exn -> { code = Internal_error; span = None; message = Printexc.to_string exn }
+    { code = Internal_error; span = None; message; related = [] }
+  | exn ->
+    { code = Internal_error; span = None; message = Printexc.to_string exn; related = [] }
 ;;
 
 let locate span f =
@@ -110,6 +116,8 @@ let name = function
   | Inexact_float -> "inexact-float"
   | Arithmetic_overflow -> "arithmetic-overflow"
   | Row_domain_mismatch -> "row-domain-mismatch"
+  | Length_mismatch -> "length-mismatch"
+  | Ambiguous_role -> "ambiguous-role"
   | Column_required -> "column-required"
   | Scalar_required -> "scalar-required"
   | Duplicate_name -> "duplicate-name"
@@ -197,6 +205,13 @@ let explanation = function
   | Row_domain_mismatch ->
     "Columns from different tables or differently filtered rows cannot be combined by \
      position. Join the tables or compute both columns from the same rows."
+  | Length_mismatch ->
+    "Vectors combined element by element must have the same length. Rupam never recycles \
+     the shorter one."
+  | Ambiguous_role ->
+    "A function parameter is used both as a single value and as a column to reduce. \
+     Split it into two parameters, or annotate it with `Value<T>` or `Column<T>` when \
+     one role suffices for every use."
   | Column_required -> "This operation needs a column, not a single value."
   | Scalar_required ->
     "`summarize` needs one value per group. Reduce the column, for example with `mean` \
@@ -282,5 +297,13 @@ let location d =
 
 let render d =
   let location = if location d = "" then "" else location d ^ "  " in
-  location ^ name d.code ^ "\n  " ^ d.message
+  location
+  ^ name d.code
+  ^ "\n  "
+  ^ d.message
+  ^ String.concat
+      ""
+      (List.map
+         (fun ((start, _), note) -> "\n  " ^ position start ^ "  " ^ note)
+         d.related)
 ;;

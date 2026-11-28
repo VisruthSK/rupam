@@ -1,5 +1,5 @@
 id = "C62"
-status = "pending"
+status = "active"
 case = '''`let center2(x) = x - mean(x); let f(x) = mean(center2(x))` with x `[2.0,4.0]`'''
 expected = '''scalar `0.0`; nested reduction stays in group scope'''
 
@@ -8,7 +8,7 @@ source = '''
 let s = read_csv("conformance/data/halves.csv")
 let center2(x) = x - mean(x)
 let f(x) = mean(center2(x))
-let t = s |> summarize(v = f(x))
+let t = s |> summarize(v = f(x), missing = skip)
 '''
 
 [expect]

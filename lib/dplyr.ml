@@ -143,14 +143,14 @@ let rec expression names (e : C.expr) : R.expr =
   | Require x when Host.checked names -> R.call "rp_present" [ go x ]
   | Require x -> go x
   | Count -> integer64 (R.qualified "dplyr" "n" [])
-  | Reduce (r, policy, x) when x.shape = Scalar ->
+  | Reduce (r, C.Decided policy, x) when x.shape = Scalar ->
     R.call
       "rp_vreduce"
       [ R.String (Prelude.name (Reduction r))
       ; R.String (Host.policy_name names policy)
       ; go x
       ]
-  | Reduce (r, policy, x) -> reduce names r policy x
+  | Reduce (r, decision, x) -> reduce names r (C.decided decision) x
   | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
   | Lift (bound, body) ->
     let substituted =
@@ -174,6 +174,7 @@ let rec expression names (e : C.expr) : R.expr =
       Dialect_capability
       ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
   | Member _
+  | Each _
   | Sequence _
   | Element _
   | Slice _
@@ -271,7 +272,7 @@ let deferred_counts measures =
   List.filter_map
     (fun (name, (x : C.expr)) ->
        match x.node with
-       | Count | Reduce (Count, (Skip | Fail), _) -> Some name
+       | Count | Reduce (Count, Decided (Skip | Fail), _) -> Some name
        | _ -> None)
     measures
 ;;

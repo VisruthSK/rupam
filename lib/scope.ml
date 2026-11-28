@@ -1,6 +1,34 @@
 module T = Types
 module C = TransformIR
 
+type role =
+  | Ordinary
+  | Deferred
+
+type parameter =
+  { name : string
+  ; id : C.id
+  ; role : role
+  }
+
+type requirement =
+  { stamp : int
+  ; element : T.t
+  ; depends : C.id list
+  ; origin : Syntax.span
+  ; reduction : Prelude.reduction
+  }
+
+type helper =
+  { id : C.id
+  ; parameters : parameter list
+  ; scheme : T.scheme
+  ; result : C.shape
+  ; body : C.expr
+  ; requirements : requirement list
+  ; shared : bool
+  }
+
 type template =
   { params : string list
   ; body : Syntax.expr
@@ -16,11 +44,8 @@ and binding =
       { id : C.id
       ; table : C.table
       }
-  | Function of
-      { id : C.id option
-      ; scheme : T.scheme option
-      ; template : template
-      }
+  | Helper of helper
+  | Table_function of template
   | Constructor of
       { scheme : T.scheme
       ; arity : int
@@ -39,6 +64,7 @@ and env =
   ; directory : string
   ; strict : bool
   ; supply : int ref
+  ; elaborated : int ref
   }
 
 and inputs =
@@ -65,6 +91,7 @@ let empty ?(inputs = offline) ~directory ~strict () =
   ; directory
   ; strict
   ; supply = ref 0
+  ; elaborated = ref 0
   }
 ;;
 
@@ -93,11 +120,20 @@ let table_parameters template =
   List.filter (fun p -> List.mem p !piped) template.params
 ;;
 
+let signature (h : helper) =
+  match h.scheme.body with
+  | Arrow (params, result) ->
+    T.signature
+      (List.map2 (fun p (t : T.t) -> t, p.role = Deferred) h.parameters params)
+      (result, h.result = Columnar)
+  | t -> T.display t
+;;
+
 let describe = function
   | Value { scheme; _ } -> Some (T.display scheme.body)
   | Table_value { table; _ } -> Some (T.display (T.Table (T.closed table.schema)))
-  | Function { scheme = Some scheme; _ } -> Some (T.display scheme.body)
-  | Function { template; _ } ->
+  | Helper h -> Some (signature h)
+  | Table_function template ->
     let tables = table_parameters template in
     let role p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
     Some
@@ -125,6 +161,14 @@ let bindings env =
 ;;
 
 let lookup env name = List.assoc_opt name env.names
+
+let helper env (id : C.id) =
+  List.find_map
+    (function
+      | _, Helper h when h.id.stamp = id.stamp -> Some h
+      | _ -> None)
+    env.names
+;;
 
 let rec origin env (t : C.table) =
   match t.source with
