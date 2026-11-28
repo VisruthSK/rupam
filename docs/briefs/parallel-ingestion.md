@@ -1,6 +1,6 @@
 # Parallel one-pass ingestion
 
-**Status:** Not started. One pull request after Talon (#5).
+**Status:** Windowed parallel reader built on `talon`; per-core structural index next.
 
 ## Objective
 
@@ -26,12 +26,39 @@ Parse Them All: Fused Parallel CSV Processing*, PVLDB 19(11), 2026.
 
 ## Where it stands
 
-`Data_file.read` reads a CSV once: `Talon.Scan` tokenizes sequentially and
-feeds each read chunk to an incremental BLAKE3 hasher, while three domains
-classify finished batches (`Parallel.ordered`). Parquet nullability scans
-column chunks on the pool. Measured on `trips.csv` (1.115 GB): 0.47 GB/s warm
-in WSL on a quiet machine, and 0.12 GB/s natively on Windows for a 24.5 GB
-file. The tokenizer is one core, so it is the ceiling.
+Steps 1 to 6 below are built (`Delimited.read`): 64 MiB windows read with
+aligned native reads, a parallel census of quotes and newlines per 1 MiB
+slice, exact quote state and line per slice from the prefix, slices tokenized
+and classified on the pool with one reused scanner per domain, the next
+window read during that pass, BLAKE3 subtrees hashed in parallel per window,
+and results merged in file order. One code path serves every file size.
+
+Measured on `trips.csv` (1.115 GB, 6 columns, no quotes), WSL on an
+i7-12700H, alternating old and new binaries while another session loaded the
+machine (load average 5 to 7): the full read (digest and schema) went from
+7.0 s to 4.05 s at best. A quiet-machine measurement and the 24.5 GB native
+Windows run are still to do.
+
+What the profiles showed, in order:
+
+- Reading 64 KiB at a time and parsing between reads serialised I/O and
+  parsing: 8 MiB reads alone run at 1.65 GB/s against 0.83 GB/s, so windows
+  read with large native reads and overlap the parse.
+- A systhread read-ahead made things slower (24.5 GB: 181 s to 212 s):
+  systhreads share one domain's runtime lock and the tokenizer holds it.
+  Overlap I/O with tasks on the pool, not threads.
+- Allocating a fresh buffer per batch caused 1,251 major collections per file,
+  each synchronising every domain. The scanner now compacts in place and each
+  domain reuses one scanner: 9 major collections.
+- This machine's parallel ceiling is about 6x, not 16x (6 performance cores
+  with two threads, 8 efficiency cores), measured with pure compute on N
+  domains. Report scaling against that ceiling.
+- The tokenizer core (`Talon.Scan.record`) is now half the CPU time, walking
+  every byte with branches. The per-core structural index below is the next
+  step, and the only way to clear 1 GB/s per core.
+
+Measure with alternating binaries and minimums; wall time on a shared laptop
+varies 2x between runs, and WSL exposes no hardware counters.
 
 ## Design
 
