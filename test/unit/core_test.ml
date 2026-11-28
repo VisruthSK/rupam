@@ -207,7 +207,7 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
       "B",5.0
     center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
     scaled : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
-    spread : (Coll<Float>) -> Float?; needs missing = when x can be missing (mean, sum)
+    spread : (Column<Float>) -> Float?; needs missing = when x can be missing (mean, sum)
     pooled:
       v
       2.0
@@ -262,7 +262,7 @@ let%expect_test "a parameter used as a vector and reduced is a vector parameter"
     0.25 : Float?
     first_share : ([Float]) -> Float?; needs missing = when x can be missing (sum)
     0.25 : Float?
-    total : (Coll<Float>) -> Float?; needs missing = when x can be missing (sum)
+    total : (Column<Float>) -> Float?; needs missing = when x can be missing (sum)
     3.0 : Float?
     |}]
 ;;

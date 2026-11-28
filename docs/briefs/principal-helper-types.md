@@ -108,10 +108,9 @@ types*, 1999).
    presence variables that appear once and positively, and print
    `n@Column` as `Column<n>` and `n^opt` as `n?`. `center` still shows as
    `(Column<Float>) -> Column<Float?>`, followed by its remaining
-   requirements; `square` shows as `(Number) -> Number`. Shape-polymorphic
-   parameters that matter to the caller show their constraint, for example
-   `total : (Coll<Float>) -> Float?` for a function that accepts a column or
-   a vector.
+   requirements; `square` shows as `(Number) -> Number`. A parameter that
+   must be a column or a vector shows as `Column<T>`, its annotation, for
+   example `total : (Column<Float>) -> Float?`.
 
 ## Specification changes
 
