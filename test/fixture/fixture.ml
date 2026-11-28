@@ -77,7 +77,10 @@ let evaluate source =
     let env, shown = Reference.run [] items in
     match List.rev declarations, List.rev items with
     | { declaration = Let (name, Some _, _); _ } :: _, _ ->
-      Option.bind (Scope.lookup scope name) Scope.describe, None
+      ( (match Scope.lookup scope name with
+         | Some (Helper h) -> Some (Scope.signature h)
+         | binding -> Option.bind binding Scope.describe)
+      , None )
     | _, items ->
       (match items with
        | TransformIR.Define (id, e) :: _ ->

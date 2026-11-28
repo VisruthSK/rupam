@@ -118,7 +118,7 @@ let%expect_test "reductions and table parameters are typed at definition" =
   run "let broken(x) = x + unknown_name";
   [%expect
     {|
-    center : (Column<Float>) -> Column<Float?>
+    center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
     active_mean : (data: Table) -> Table
     unknown-name
     |}]
@@ -205,9 +205,9 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float?>
-    scaled : (Column<Float>) -> Column<Float?>
-    spread : (Column<Float>) -> Float?
+    center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
+    scaled : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
+    spread : (Column<Float>) -> Float?; needs missing = when x can be missing (mean, sum)
     pooled:
       v
       2.0
@@ -236,7 +236,7 @@ let%expect_test "a higher-order helper passes its function's requirements throug
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float?>
+    center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
     apply : ((a) -> b, a) -> b
     z:
       z
@@ -258,9 +258,9 @@ let%expect_test "a parameter used as a value and as a column needs an annotation
     1:22  ambiguous-role
       x is used both as a single value and as a column to reduce. Split it into two parameters, or annotate x: Value<T> or x: Column<T> if one role serves every use
       1:29  x is used the other way here
-    first_share : ([Float]) -> Float?
+    first_share : ([Float]) -> Float?; needs missing = when x can be missing (sum)
     0.25 : Float?
-    total : (Column<Float>) -> Float?
+    total : (Column<Float>) -> Float?; needs missing = when x can be missing (sum)
     3.0 : Float?
     |}]
 ;;
