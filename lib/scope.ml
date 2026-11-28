@@ -1,32 +1,33 @@
 module T = Types
 module C = TransformIR
 
-type role =
-  | Ordinary
-  | Deferred
-
 type parameter =
   { name : string
   ; id : C.id
-  ; role : role
   }
 
 type requirement =
   { stamp : int
-  ; element : T.t
+  ; reduced : T.t
   ; depends : C.id list
   ; origin : Syntax.span
   ; reduction : Prelude.reduction
+  ; via : (string * Syntax.span) option
+  }
+
+type lift =
+  { over_vectors : bool
+  ; over_absence : bool
   }
 
 type helper =
   { id : C.id
   ; parameters : parameter list
   ; scheme : T.scheme
-  ; result : C.shape
   ; body : C.expr
   ; requirements : requirement list
   ; shared : bool
+  ; lifts : lift list
   }
 
 type template =
@@ -120,14 +121,7 @@ let table_parameters template =
   List.filter (fun p -> List.mem p !piped) template.params
 ;;
 
-let signature (h : helper) =
-  match h.scheme.body with
-  | Arrow (params, result) ->
-    T.signature
-      (List.map2 (fun p (t : T.t) -> t, p.role = Deferred) h.parameters params)
-      (result, h.result = Columnar)
-  | t -> T.display t
-;;
+let signature (h : helper) = T.display h.scheme.body
 
 let needs (h : helper) =
   let named (id : C.id) =

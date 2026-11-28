@@ -21,15 +21,23 @@ variables and constraints not free in the lexical environment. Snapshot
 proofs remain tied to their concrete instantiation, not quantified facts.
 
 Parameters have contextual roles: ordinary value, deferred column expression,
-key name or selector. Infer roles from consumption sites and propagate role
-constraints through calls and higher-order arguments. A deferred expression
+key name or selector. Roles of expression parameters are shape constraints:
+every type carries a shape index (scalar, vector or column) and a presence
+index (required or optional), each possibly a variable, and consumption sites
+constrain them. A reduction requires a collection, an index or range bound
+requires a single value and `x[i]` requires a vector. These constraints
+propagate through calls and higher-order arguments like any other part of a
+scheme. A deferred expression
 carries a resolved lexical environment, column dependencies and a schema
 requirement for each consuming stage. It is not a materialised vector. Key
 names require a single column reference; selectors require a statically
 resolvable selection. A name used both as a key and an expression denotes
-that column at each expression use. A parameter requiring both an ordinary
-value and a deferred expression is ambiguous: split it into two parameters
-or use explicit context annotations where one role suffices for all uses.
+that column at each expression use. A parameter is ambiguous only when its
+shape constraints have no solution, for example a range bound and a
+reduction of the same parameter; this is a type error that names both uses.
+Split the parameter into two, or annotate it where one role serves every use.
+`let first_share(x) = x[1] / sum(x)` needs neither: both uses hold for a
+vector, so it is `([Number]) -> Float?`.
 A deferred expression may be a pure scalar expression with no column dependencies;
 it broadcasts at its consuming stage. Ordinary scalar parameters may broadcast
 inside verbs; they are never implicitly reinterpreted as column references.
@@ -63,12 +71,15 @@ The following rules constrain elaboration:
 
 Optional parameter annotations `Value<T>`, `Column<T>`, `Key<T>` and
 `Selector` describe contextual roles only; they are not runtime containers.
-`Column<T>` requires a deferred column expression with element type T at its
-consuming stages; `Key<T>` requires a column name with compatible element type.
+`Value<T>` fixes the parameter's type, including its shape, to `T`.
+`Column<T>` requires a collection with element type T: a deferred column
+expression at its consuming stages, or a whole vector outside a table.
+`Key<T>` requires a column name with compatible element type.
 For a key used as an expression, retain the name role and resolve its value
 at the consuming stage. These annotations may appear only on parameters.
 The existing type-argument grammar covers their spelling. Ordinary annotations
-constrain value types without introducing a new role. At a higher-order call, instantiate the function argument's scheme as for an
+constrain value types and presence without fixing the shape, so
+`let f(x: Float) = x * 2.0` still lifts over vectors and columns. At a higher-order call, instantiate the function argument's scheme as for an
 ordinary HM use, preserving its contextual constraints in the instantiated
 type. The receiving function must supply those requirements. This does not
 introduce first-class polymorphism or require rank-N types.
@@ -111,21 +122,43 @@ reduces a parameter needs a column, so `center` shows as
 `center(2.5)` is rejected with a message that refers to that signature.
 `Column<T>` in a result is display notation for a column-shaped result, not
 annotation syntax; on a parameter it is also the role annotation above.
+Signatures are simplified before display: shape and presence variables that
+leave the choice to the caller are not shown, so `square` is
+`(Number) -> Number`. A parameter that must be a collection shows as
+`Column<T>` when its shape also determines the result, as in `center`, and
+as `Coll<T>` otherwise: `let total(x) = sum(x)` is
+`total : (Coll<Float>) -> Float?` and accepts a column or a vector.
 
 A parameter reduced in the body has the deferred role and accepts a column,
-or a whole vector outside a table. A parameter used where only a single value
-works, such as an index, a range bound or the vector of `x[i]`, has the
-ordinary role. A parameter with both uses is rejected with `ambiguous-role`,
-naming both uses, until it is split or annotated. A missing-policy
-requirement that reaches a verb or top-level binding unresolved is reported
-at the outermost helper call, with the reduction in the helper's body as a
-related location.
+or a whole vector outside a table. A parameter used where only a single value works, such as an
+index or a range bound, has the ordinary role. A parameter with both uses is
+rejected with `ambiguous-role`, naming both uses, until it is split or
+annotated. A missing-policy requirement that reaches a verb or top-level
+binding unresolved is reported at the outermost helper call, with the
+reduction in the helper's body as a related location.
 
-Inference aims for a most general supported constraint scheme, but the full
-system makes no unproved principal-type claim. The implementation must publish
-syntax-directed rules for this core (including generalisation, role resolution,
-common types and staged row operations), specify deterministic ambiguity/defaulting
-rules, and test extraction/inlining equivalence for hygienic, well-typed helpers.
+Missing policies are implicit parameters. A reduction with no explicit
+policy requires one exactly when the presence index of its input is
+optional. `missing =` on a call or verb supplies it, and a lexical
+`set missing` supplies it at the definition, which is why such a policy
+stays fixed. A requirement still open in a helper's body becomes part of the
+helper's scheme and is instantiated at each use, in the caller's context.
+
+Schemes are principal for this core: types, shape and presence indices,
+`Number` constraints and missing-policy implicits. Inference is
+Hindley–Milner over a constraint domain with principal solutions (HM(X)):
+shapes and presences form finite lattices, elementwise operations take the
+join of their operands' indices, and a scheme quantifies over the variables
+and residual constraints not free in its environment. The result of checking
+never depends on the order in which subexpressions are visited, and
+extracting an expression into a helper or inlining a call never changes
+whether a program checks or what it computes. The rules and a proof sketch
+are in [Inference](../theory/inference.md). Refinements, row domains, order
+and staged row operations are outside this claim; for them, inference aims
+for a most general supported scheme. The implementation must publish
+syntax-directed rules for these extensions, specify deterministic
+ambiguity and defaulting rules, and test extraction/inlining equivalence for
+hygienic, well-typed helpers.
 Adding columns at a later stage must not capture a lexical reference fixed
 at the original resolution site. New ambiguities at a genuinely new resolution
 site are errors. The compiler must not depend on backend-specific inference.
@@ -171,8 +204,11 @@ from observation order. Vectors have an intrinsic position order.
 - A function whose body uses only scalar operations lifts element-wise over
   columns and vectors, as do operators and scalar builtins:
   `square([1, 2, 3])` is `[1, 4, 9]` and `[1, 2] + [3, 4]` is `[4, 6]`.
-  Lifting applies only where the argument's type does not already match the
-  parameter's, so a function that accepts a vector receives it whole.
+  Lifting is shape and presence polymorphism, not a rule at the call:
+  `square : Number@s -> Number@s` for every shape `s`, and an operator's
+  result has the join of its operands' shapes. A function whose parameter
+  must be a vector receives one whole, because its most general instance
+  already matches.
   Lifted vectors must have equal lengths: a mismatch is a type error when
   both lengths are known statically and a runtime `length-mismatch` error
   otherwise.

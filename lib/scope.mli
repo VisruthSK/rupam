@@ -1,29 +1,30 @@
-type role =
-  | Ordinary
-  | Deferred
-
 type parameter =
   { name : string
   ; id : TransformIR.id
-  ; role : role
   }
 
 type requirement =
   { stamp : int
-  ; element : Types.t
+  ; reduced : Types.t
   ; depends : TransformIR.id list
   ; origin : Syntax.span
   ; reduction : Prelude.reduction
+  ; via : (string * Syntax.span) option
+  }
+
+type lift =
+  { over_vectors : bool
+  ; over_absence : bool
   }
 
 type helper =
   { id : TransformIR.id
   ; parameters : parameter list
   ; scheme : Types.scheme
-  ; result : TransformIR.shape
   ; body : TransformIR.expr
   ; requirements : requirement list
   ; shared : bool
+  ; lifts : lift list
   }
 
 type template =

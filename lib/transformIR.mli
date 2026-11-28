@@ -45,7 +45,6 @@ type relationship =
 type expr =
   { node : node
   ; typ : Types.t
-  ; shape : shape
   ; span : Syntax.span
   }
 
@@ -190,6 +189,7 @@ val relationships : (string * relationship) list
 val policy_name : policy -> string
 val policies : (string * policy) list
 val decided : decision -> policy
+val shape : expr -> shape
 val names : table -> string list
 val row : table -> Types.row
 val exists : (expr -> bool) -> expr -> bool

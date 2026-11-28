@@ -192,7 +192,7 @@ and node names (e : C.expr) : R.expr =
            | C.Fixed s -> R.String s
            | Shown (x, Some spec) -> R.call "rp_format_number" [ go x; R.String spec ]
            | Shown (x, None) ->
-             (match T.repr (T.present x.typ) with
+             (match T.repr (T.scalar x.typ) with
               | String -> go x
               | Int -> R.call "as.character" [ go x ]
               | Float -> R.call "rp_float" [ go x ]
@@ -205,7 +205,7 @@ and node names (e : C.expr) : R.expr =
       ~span:e.span
       Dialect_capability
       ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
-  | Reduce (r, C.Decided policy, x) when x.shape = Scalar ->
+  | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
     R.call
       "rp_vreduce"
       [ R.String (Prelude.name (Reduction r))

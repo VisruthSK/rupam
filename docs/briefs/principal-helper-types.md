@@ -1,7 +1,13 @@
 # Principal types for helpers
 
-**Status:** Not started. Stacked on the helper-inference pull request (#9);
-one pull request, `0.0.0-alpha.3` in the [roadmap](../roadmap.md).
+**Status:** Implemented on the `principal-types-brief` branch, stacked on the
+helper-inference pull request (#9); `0.0.0-alpha.3` in the
+[roadmap](../roadmap.md). Shapes, presence and policy implicits are inferred
+by one solver ([Inference](../theory/inference.md)); group scope, row domain
+and order (design item 4) are not yet part of the solver. Two results differ
+from the examples below: `x[1] / sum(x)` is `([Number]) -> Float?`, more
+general than `([Float]) -> Float?` because `/` promotes any number, and the
+vector length builtin is `length`, not `size`.
 
 ## Objective
 

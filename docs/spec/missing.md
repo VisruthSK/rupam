@@ -24,8 +24,11 @@ file default, remains fixed when a function is passed or called elsewhere.
 A helper defined without a policy for a required decision point carries an
 unresolved requirement in its inferred scheme. At a call site, supply that
 requirement from an explicit helper-call policy, the enclosing verb policy,
-or the caller's lexical file default, in that order. Requirements propagate
-through nested and higher-order calls. Unresolved decision points on optional
+or the caller's lexical file default, in that order. The requirement is a
+constraint on the presence of the reduced input, so it needs a policy only
+where that input can be missing: the same helper needs none at a call on a
+required column. Requirements propagate through nested and higher-order
+calls. Unresolved decision points on optional
 inputs are errors. Policies already fixed inside a helper are never overridden
 by callers. Explicit policies at inner decision points override their own
 lexical defaults.

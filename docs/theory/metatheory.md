@@ -5,8 +5,9 @@
 | Type preservation | evaluation preserves types, shapes and domains | checked pointwise terms carry their result type and shape in Lean. General preservation remains a conjecture |
 | Domain safety | incompatible observations cannot combine implicitly | proved for column alignment, equal-length vector alignment, and the separation of vectors and columns |
 | Lifting | a lifted pointwise helper agrees with its scalar body at each aligned position | proved for the checked Bool and Int fragment. Whole-vector and grouped evaluation scope are modeled separately |
-| Context safety | requirements are discharged at consumption sites | proved for checked contextual terms with explicit scope and policy requirements. Source inference remains open |
-| Extraction equivalence | extracting an expression into a helper preserves meaning | proved for inlining arguments with no immediate requirements in checked contextual terms. General extraction remains open |
+| Context safety | requirements are discharged at consumption sites | proved for checked contextual terms with explicit scope and policy requirements. Policy requirements inferred through helper schemes are proved to give the same decisions as inline reductions |
+| Principal types | every well-typed helper has a most general scheme | sketched for types, shapes, presence and policy implicits in [Inference](inference.md); order independence is proved for presence and policy requirements and property-tested for the checker. Refinements and table stages remain open |
+| Extraction equivalence | extracting an expression into a helper preserves meaning | proved for inlining arguments with no immediate requirements in checked contextual terms, and for the policy decisions of helpers of helpers. Property-tested for the checker and both targets. General extraction remains open |
 | Grouping stability | mutation cannot invalidate an established grouping witness | conjecture |
 | Guard safety | inactive computations cannot fail | proved for the modeled branch-selection rules, guarded reduction and grouped coalescing. General safety remains a conjecture |
 | Refinement soundness | inferred predicates hold for evaluated values | conjecture |
@@ -63,6 +64,7 @@ these roles and requirements remain outside the checked calculus.
 | `ValuesAt.mem_select_iff`, `ScopedCalculation.branch_inactive`, `ScopedCalculation.reduce_broadcast`, `ScopedCalculation.transform_at` | Guards change the active positions. A demanded operation reads its full vector or group and aligns its output to the selected positions. [Types](../spec/types.md#shapes-and-lifting) |
 | `sumInt_perm` | Integer summation is exact and checks the final result, independent of order. [Standard library](../spec/stdlib.md#reductions) |
 | `PolicyDemand.resolve_sound`, `DischargesPolicy.resolve`, `PolicyDemand.resolve_failure_iff` | A policy stays fixed once captured. An unresolved policy takes the first applicable source, and fails when none is available. [Missing values](../spec/missing.md#scope) |
+| `Term.profile_inline`, `Term.extraction_preserves_decisions`, `Term.profile_pointwise_perm` | A helper's latent policy requirements, instantiated at a call and supplied by the call site, give the same decisions as its body written inline, including through nested helpers. Swapping operands permutes the requirements. [Types](../spec/types.md#contextual-requirements) |
 | `Group.completeCoalesce_when_present`, `Group.completeCoalesce_when_missing`, `Group.coalesce_preserves_rows` | A grouped coalesce demands its fallback only where needed, with the full group available to a demanded reduction. Grouped mutation preserves alignment. [Types](../spec/types.md#shapes-and-lifting) · [Tables](../spec/tables.md#verbs) |
 
 Run `lake build` in `formal/` to check the proofs. From the repository root,

@@ -366,7 +366,7 @@ let rec eval env ?rows (e : C.expr) =
   let here = eval env ?rows in
   match e.node with
   | Constant c ->
-    (match c, T.repr (T.present e.typ) with
+    (match c, T.repr (T.scalar e.typ) with
      | Number s, Float -> Float (float_of_string s)
      | c, _ -> constant c)
   | Absent -> Missing
@@ -579,7 +579,7 @@ and read (file : C.file) =
   let parse typ = function
     | None -> Missing
     | Some s ->
-      (match T.repr (T.present typ) with
+      (match T.repr (T.scalar typ) with
        | Int -> Int (Int64.of_string s)
        | Float ->
          let f = float_of_string s in
