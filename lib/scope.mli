@@ -1,3 +1,31 @@
+type role =
+  | Ordinary
+  | Deferred
+
+type parameter =
+  { name : string
+  ; id : TransformIR.id
+  ; role : role
+  }
+
+type requirement =
+  { stamp : int
+  ; element : Types.t
+  ; depends : TransformIR.id list
+  ; origin : Syntax.span
+  ; reduction : Prelude.reduction
+  }
+
+type helper =
+  { id : TransformIR.id
+  ; parameters : parameter list
+  ; scheme : Types.scheme
+  ; result : TransformIR.shape
+  ; body : TransformIR.expr
+  ; requirements : requirement list
+  ; shared : bool
+  }
+
 type template =
   { params : string list
   ; body : Syntax.expr
@@ -13,11 +41,8 @@ and binding =
       { id : TransformIR.id
       ; table : TransformIR.table
       }
-  | Function of
-      { id : TransformIR.id option
-      ; scheme : Types.scheme option
-      ; template : template
-      }
+  | Helper of helper
+  | Table_function of template
   | Constructor of
       { scheme : Types.scheme
       ; arity : int
@@ -36,6 +61,7 @@ and env =
   ; directory : string
   ; strict : bool
   ; supply : int ref
+  ; elaborated : int ref
   }
 
 and inputs =
@@ -50,6 +76,8 @@ val fresh_id : env -> string -> TransformIR.id
 val fail : Diagnostic.span -> Diagnostic.code -> string -> 'a
 val bind : env -> string -> binding -> env
 val lookup : env -> string -> binding option
+val helper : env -> TransformIR.id -> helper option
+val signature : helper -> string
 val bindings : env -> (string * binding * string) list
 val table_parameters : template -> string list
 val describe : binding -> string option

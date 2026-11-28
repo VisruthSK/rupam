@@ -144,7 +144,7 @@ let functions session =
   @ List.filter_map
       (fun (_, (b : Scope.binding), s) ->
          match b with
-         | Function _ -> Some { s with kind = Function }
+         | Helper _ | Table_function _ -> Some { s with kind = Function }
          | _ -> None)
       (bindings session)
 ;;
@@ -153,7 +153,7 @@ let values session =
   List.filter_map
     (fun (_, (b : Scope.binding), s) ->
        match b with
-       | Function _ -> None
+       | Helper _ | Table_function _ -> None
        | _ -> Some s)
     (bindings session)
 ;;

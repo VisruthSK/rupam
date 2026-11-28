@@ -49,9 +49,13 @@ val resolve : t -> t
 val resolve_row : row -> row
 val default_numbers : t -> unit
 val display : t -> string
+val signature : (t * bool) list -> t * bool -> string
 val numeric : t -> bool
 val unify : t -> t -> unit
+val generic : int -> t -> bool
 val generalize : int -> t -> scheme
+val generalize_over : int -> t -> t list -> scheme
+val instantiation : int -> scheme -> t -> t
 val instantiate : int -> scheme -> t
 val field : int -> row -> string -> t option
 val known : row -> (string * t) list

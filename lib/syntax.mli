@@ -155,13 +155,18 @@ and form =
   | If of expr * expr * expr
   | Lambda of string list * expr
 
+type parameter =
+  { name : string
+  ; annotation : annotation option
+  }
+
 type declaration =
   | Alias of string * string list * annotation
   | Type of string * string list * variant list
   | Import of string * string
   | Contract of string * string
   | Setting of string * string
-  | Let of string * string list option * expr
+  | Let of string * parameter list option * expr
   | Evaluate of expr
 [@@deriving sexp_of]
 

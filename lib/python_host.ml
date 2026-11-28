@@ -228,6 +228,11 @@ and node names (e : C.expr) : P.expr =
       ( List.fold_left (fun a b -> P.Binary (Or, a, b)) (List.hd tests) (List.tl tests)
       , P.Null
       , go body )
+  | Each (bound, body) ->
+    P.call
+      "rp_each"
+      (P.Lambda (List.map (fun (id, _) -> Host.name names id) bound, go body)
+       :: List.map (fun (_, x) -> go x) bound)
   | If (c, a, b) -> P.If (go c, go a, go b)
   | Coalesce (a, b) ->
     P.If (is_none (P.Walrus ("fallback_value", go a)), go b, P.Name "fallback_value")
@@ -270,7 +275,7 @@ and node names (e : C.expr) : P.expr =
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
-  | Reduce (r, policy, x) when x.shape = Scalar ->
+  | Reduce (r, C.Decided policy, x) when x.shape = Scalar ->
     P.call
       "rp_vreduce"
       [ P.Str (Prelude.name (Reduction r)); P.Str (Host.policy_name names policy); go x ]

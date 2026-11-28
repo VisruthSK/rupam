@@ -69,25 +69,31 @@ let csv (names, rows) = String.concat "\n" (List.map (String.concat ",") (names 
 let evaluate source =
   match
     let declarations = Frontend.parse (Lexing.from_string source) in
-    let _, items =
+    let scope, items =
       Elaborate.program
         (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
         declarations
     in
     let env, shown = Reference.run [] items in
-    match List.rev items with
-    | TransformIR.Define (id, e) :: _ ->
-      let render v =
-        match Reference.rows v with
-        | Some (names, rows) ->
-          String.concat "\n" (List.map (String.concat ",") (names :: rows))
-        | None -> Reference.display v
-      in
-      Some (Types.display e.typ), Option.map render (List.assoc_opt id.stamp env)
-    | (Show e | Write (e, _)) :: _ ->
-      ( Some (Types.display e.typ)
-      , Option.map (fun (_, v) -> Reference.display v) (List.nth_opt (List.rev shown) 0) )
-    | Variant _ :: _ | [] -> None, None
+    match List.rev declarations, List.rev items with
+    | { declaration = Let (name, Some _, _); _ } :: _, _ ->
+      Option.bind (Scope.lookup scope name) Scope.describe, None
+    | _, items ->
+      (match items with
+       | TransformIR.Define (id, e) :: _ ->
+         let render v =
+           match Reference.rows v with
+           | Some (names, rows) ->
+             String.concat "\n" (List.map (String.concat ",") (names :: rows))
+           | None -> Reference.display v
+         in
+         Some (Types.display e.typ), Option.map render (List.assoc_opt id.stamp env)
+       | (Show e | Write (e, _)) :: _ ->
+         ( Some (Types.display e.typ)
+         , Option.map
+             (fun (_, v) -> Reference.display v)
+             (List.nth_opt (List.rev shown) 0) )
+       | Variant _ :: _ | [] -> None, None)
   with
   | typ, value -> { typ; value; diagnostic = None; message = None }
   | exception exn ->

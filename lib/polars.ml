@@ -207,7 +207,8 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         , [ P.Positional (P.List (List.map part pieces))
           ; P.Keyword ("separator", P.Str "")
           ] )
-    | Reduce (r, policy, x) -> reduce ~deferred ~checked ~scalar e r policy x
+    | Reduce (r, decision, x) ->
+      reduce ~deferred ~checked ~scalar e r (C.decided decision) x
     | Let (id, v, body) -> go (C.substitute id v body)
     | Lift (bound, body) ->
       go (List.fold_left (fun body (id, value) -> C.substitute id value body) body bound)
