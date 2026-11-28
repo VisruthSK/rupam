@@ -134,6 +134,22 @@ leave the choice to the caller are not shown, so `square` is
 `total : (Column<Float>) -> Float?` and accepts a column, or a whole vector
 outside a table.
 
+The requirements follow the type, separated by `;`, in a fixed order: the
+parameters reduced in the caller's group scope, whether a row order is
+needed, and the missing policies still open, each naming the reductions
+responsible:
+
+```text
+center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
+opening : (Column<a>) -> a?; reduces v per group (first); needs row order (first)
+gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing (mean)
+```
+
+A parameter that only takes a vector has no group scope, so
+`first_share : ([Number]) -> Float?` lists only its missing policy. A verb
+that calls `opening` on a table without a row order is rejected with
+`unordered-slice`, as `first` written inline would be.
+
 A missing-policy requirement that reaches a verb or top-level binding
 unresolved is reported at the outermost helper call, with the reduction in
 the helper's body as a related location.

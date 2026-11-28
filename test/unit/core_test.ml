@@ -118,7 +118,7 @@ let%expect_test "reductions and table parameters are typed at definition" =
   run "let broken(x) = x + unknown_name";
   [%expect
     {|
-    center : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
     active_mean : (data: Table) -> Table
     unknown-name
     |}]
@@ -208,9 +208,9 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
-    scaled : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
-    spread : (Column<Float>) -> Float?; needs missing = when x can be missing (mean, sum)
+    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
+    scaled : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
+    spread : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (mean, sum)
     pooled:
       v
       2.0
@@ -279,6 +279,32 @@ let%expect_test "a reduction of a present column is present where its rows exist
     |}]
 ;;
 
+let%expect_test
+    "signatures show what a helper reduces per group and whether it needs a row order"
+  =
+  run
+    "let opening(v) = first(v, missing = keep)\n\
+     let range(v) = max(v, missing = skip) - min(v, missing = skip)\n\
+     let gap(x, y) = mean(x) - mean(y)";
+  explain
+    (grouped
+     ^ "let opening(v) = first(v, missing = keep)\n\
+        let t = s |> summarize(o = opening(value), by = group)");
+  explain
+    (grouped
+     ^ "let opening(v) = first(v, missing = keep)\n\
+        let t = s |> arrange(value) |> summarize(o = opening(value), by = group)");
+  [%expect
+    {|
+    opening : (Column<a>) -> a?; reduces v per group (first); needs row order (first)
+    range : (Column<Number>) -> Number?; reduces v per group (max, min)
+    gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing (mean)
+    3:28  unordered-slice
+      first and last need a row order. arrange the table, or establish one with assert_key
+    accepted
+    |}]
+;;
+
 let%expect_test "a higher-order helper passes its function's requirements through" =
   run
     (grouped
@@ -294,7 +320,7 @@ let%expect_test "a higher-order helper passes its function's requirements throug
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
     apply : ((a) -> b, a) -> b
     z:
       z
@@ -320,7 +346,7 @@ let%expect_test "a parameter used as a vector and reduced is a vector parameter"
     0.25 : Float?
     first_share : ([Float]) -> Float?; needs missing = when x can be missing (sum)
     0.25 : Float?
-    total : (Column<Float>) -> Float?; needs missing = when x can be missing (sum)
+    total : (Column<Float>) -> Float?; reduces x per group (sum); needs missing = when x can be missing (sum)
     3.0 : Float?
     |}]
 ;;
@@ -413,7 +439,7 @@ let%expect_test "higher-order helpers keep group scope" =
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
     square : (Number) -> Number
     apply : ((a) -> b, a) -> b
     z:
