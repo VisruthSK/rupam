@@ -10,3 +10,4 @@ import Rupam.Pointwise
 import Rupam.Substitution
 import Rupam.Alignment
 import Rupam.Restriction
+import Rupam.Implicit

@@ -233,6 +233,79 @@ let helpers =
     , {|read_csv("small.csv") |> |} ^ verb ^ " |> select(z)" )
 ;;
 
+type body =
+  | Parameter
+  | Literal of string
+  | Operator of string * body * body
+  | Centered of body
+  | Fallback of body
+  | Positive of body
+
+let rec body depth =
+  let leaf =
+    G.oneof [ G.return Parameter; G.map (fun l -> Literal l) (pick [ "1.5"; "2" ]) ]
+  in
+  if depth = 0
+  then leaf
+  else (
+    let sub = body (depth - 1) in
+    G.oneof
+      [ leaf
+      ; G.map3 (fun op a b -> Operator (op, a, b)) (pick [ "+"; "*" ]) sub sub
+      ; G.map (fun a -> Centered a) sub
+      ; G.map (fun a -> Fallback a) sub
+      ; G.map (fun a -> Positive a) sub
+      ])
+;;
+
+let rec render argument = function
+  | Parameter -> argument
+  | Literal l -> l
+  | Operator (op, a, b) -> binary op (render argument a) (render argument b)
+  | Centered a -> binary "-" (render argument a) (call "mean" [ argument ])
+  | Fallback a -> call "coalesce" [ render argument a; "0.0" ]
+  | Positive a -> "if (" ^ argument ^ " > 0) " ^ render argument a ^ " else 0.0"
+;;
+
+let rec swapped = function
+  | (Parameter | Literal _) as leaf -> leaf
+  | Operator (op, a, b) -> Operator (op, swapped b, swapped a)
+  | Centered a -> Centered (swapped a)
+  | Fallback a -> Fallback (swapped a)
+  | Positive a -> Positive (swapped a)
+;;
+
+let extraction =
+  let* b = body 3 in
+  let* table, argument, context =
+    pick
+      [ (true, "y", fun e -> "mutate(z = " ^ e ^ ", missing = skip)")
+      ; (true, "coalesce(y, 0.0)", fun e -> "mutate(z = " ^ e ^ ", by = g)")
+      ; (true, "x", fun e -> "mutate(z = " ^ e ^ ", by = g, missing = skip)")
+      ; (true, "y", fun e -> "summarize(z = sum(" ^ e ^ "), by = g, missing = skip)")
+      ; (true, "2.5", fun e -> "mutate(z = " ^ e ^ ")")
+      ; false, "[1.0, 2.0, 4.0]", Fun.id
+      ; false, "2.5", Fun.id
+      ; false, "Some(2.5)", Fun.id
+      ]
+  in
+  let source e =
+    if table then {|read_csv("small.csv") |> |} ^ context e ^ " |> select(z)" else e
+  in
+  G.return
+    (b, table, source (call "f" [ argument ]), source (render ("(" ^ argument ^ ")") b))
+;;
+
+let signature source =
+  match
+    Elaborate.program
+      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Frontend.read source)
+  with
+  | env, _ -> String.concat "\n" (List.map (fun (_, _, d) -> d) (Scope.bindings env))
+  | exception Diagnostic.Error d -> Diagnostic.name d.code
+;;
+
 let reference source =
   match
     let items =
@@ -370,6 +443,33 @@ let () =
         ~name:"composed helpers"
         (QCheck.make ~print:(fun (defs, t) -> defs ^ t) helpers)
         (fun (definitions, table) -> agree ~definitions ~table:true table)
+    ; QCheck.Test.make
+        ~count:80
+        ~name:"extracted and inlined helpers"
+        (QCheck.make
+           ~print:(fun (b, _, extracted, inlined) ->
+             "let f(x) = " ^ render "x" b ^ "\n" ^ extracted ^ "\n" ^ inlined)
+           extraction)
+        (fun (b, table, extracted, inlined) ->
+           let definitions = "let f(x) = " ^ render "x" b ^ "\n" in
+           let wrap source = if table then "let t = " ^ source else source in
+           let outside = reference (definitions ^ wrap extracted)
+           and inside = reference (wrap inlined) in
+           (equivalent outside inside
+            || QCheck.Test.fail_reportf
+                 "extracted:\n%s\ninlined:\n%s"
+                 (show outside)
+                 (show inside))
+           && agree ~definitions ~table extracted
+           && agree ~table inlined)
+    ; QCheck.Test.make
+        ~count:300
+        ~name:"helpers check in either operand order"
+        (QCheck.make ~print:(render "x") (body 4))
+        (fun b ->
+           let scheme b = signature ("let f(x) = " ^ render "x" b) in
+           scheme b = scheme (swapped b)
+           || QCheck.Test.fail_reportf "%s\nversus\n%s" (scheme b) (scheme (swapped b)))
     ]
   in
   let failed =

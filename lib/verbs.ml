@@ -30,7 +30,7 @@ let names =
 
 let mem name = List.mem name names
 let fail span code message = Diagnostic.fail ~span code message
-let make span shape typ node = { C.node; typ; shape; span }
+let make span typ node = { C.node; typ; span }
 let distinct xs = List.length xs = List.length (List.sort_uniq compare xs)
 
 let column span (t : C.table) name =
@@ -241,16 +241,18 @@ let present span (t : C.table) keys =
            Some
              (make
                 span
-                Columnar
-                T.Bool
-                (Builtin (Present, [ make span Columnar typ (Column k) ])))
+                (T.Column T.Bool)
+                (Builtin (Present, [ make span (T.Column typ) (Column k) ])))
          else None)
       keys
   in
   match tests with
-  | [] -> make span Scalar T.Bool (Constant (Bool true))
+  | [] -> make span T.Bool (Constant (Bool true))
   | first :: rest ->
-    List.fold_left (fun a b -> make span Columnar T.Bool (Binary (And, a, b))) first rest
+    List.fold_left
+      (fun a b -> make span (T.Column T.Bool) (Binary (And, a, b)))
+      first
+      rest
 ;;
 
 let group_policy context span (t : C.table) ~missing ~group_missing keys =
@@ -286,7 +288,7 @@ let apply_group_policy span policy (t : C.table) keys =
           t.schema
     }
   | Some Fail ->
-    add span (Filter (make span Columnar T.Bool (Require (present span t keys)))) t
+    add span (Filter (make span (T.Column T.Bool) (Require (present span t keys)))) t
   | Some Keep | None -> t
 ;;
 
@@ -316,8 +318,9 @@ let summarize context span (t : C.table) arguments =
         | Some (Plain "by"), _ -> None
         | Some label, x ->
           let value = context.expression ?missing (C.row t) x in
-          if value.shape <> Scalar
-          then fail x.span Scalar_required "A summary needs one value per group";
+          (try T.restrict [ T.Scalar ] (T.parts 1 value.typ).shape with
+           | T.Shapes _ | T.Mismatch ->
+             fail x.span Scalar_required "A summary needs one value per group");
           ordered x.span t value;
           Some (label_name label, value)
         | None, x -> fail x.span Wrong_arguments "summarize needs named summaries")
@@ -325,7 +328,7 @@ let summarize context span (t : C.table) arguments =
   in
   let schema =
     List.map (fun k -> k, typ t k) keys
-    @ List.map (fun (n, (v : C.expr)) -> n, v.typ) measures
+    @ List.map (fun (n, (v : C.expr)) -> n, T.element v.typ) measures
   in
   if not (distinct (List.map fst schema))
   then fail span Duplicate_name "A summary repeats a column name";
@@ -377,7 +380,7 @@ let mutate context span (t : C.table) arguments =
          let typ = typ t k in
          add
            span
-           (Mutate { name = copy; value = make span Columnar typ (Column k); by = [] })
+           (Mutate { name = copy; value = make span (T.Column typ) (Column k); by = [] })
            { t with schema = t.schema @ [ copy, typ ] })
       t
       entry
@@ -398,12 +401,11 @@ let mutate context span (t : C.table) arguments =
              then
                make
                  value.span
-                 Columnar
-                 (T.optional value.typ)
+                 (T.Column (T.optional (T.element value.typ)))
                  (If
                     ( present span t keys
                     , value
-                    , make span Scalar (T.optional value.typ) Absent ))
+                    , make span (T.optional (T.element value.typ)) Absent ))
              else value
            in
            let exists = List.mem_assoc name t.schema in
@@ -411,8 +413,10 @@ let mutate context span (t : C.table) arguments =
            let schema =
              if exists
              then
-               List.map (fun (n, typ) -> n, if n = name then value.typ else typ) t.schema
-             else t.schema @ [ name, value.typ ]
+               List.map
+                 (fun (n, typ) -> n, if n = name then T.element value.typ else typ)
+                 t.schema
+             else t.schema @ [ name, T.element value.typ ]
            in
            let restricted =
              List.filter (( <> ) name) t.restricted
@@ -452,18 +456,19 @@ let filter context span (t : C.table) arguments =
     in
     let predicate = context.expression ?missing:policy (C.row t) x in
     let condition = predicate in
-    if predicate.shape <> Columnar
+    if C.shape predicate <> Columnar
     then
       fail x.span Row_domain_mismatch "filter needs a condition on this table's columns";
-    T.unify T.Bool (T.present predicate.typ);
-    let constant b = make span Scalar T.Bool (Constant (Bool b)) in
+    T.unify T.Bool (T.scalar predicate.typ);
+    let constant b = make span T.Bool (Constant (Bool b)) in
     let predicate =
       match T.is_optional predicate.typ, policy with
       | false, _ -> predicate
       | true, Some Skip ->
-        make span Columnar T.Bool (Coalesce (predicate, constant false))
-      | true, Some Keep -> make span Columnar T.Bool (Coalesce (predicate, constant true))
-      | true, Some Fail -> make span Columnar T.Bool (Require predicate)
+        make span (T.Column T.Bool) (Coalesce (predicate, constant false))
+      | true, Some Keep ->
+        make span (T.Column T.Bool) (Coalesce (predicate, constant true))
+      | true, Some Fail -> make span (T.Column T.Bool) (Require predicate)
       | true, None ->
         fail
           x.span

@@ -3,28 +3,62 @@ module T = Types
 module C = TransformIR
 open Scope
 
+let make span typ node = { C.node; typ; span }
+
+let shape_failure span (earlier : T.use) (later : T.use) =
+  let single (u : T.use) = u.allowed = [ T.Scalar ] in
+  let collection (u : T.use) = not (List.mem T.Scalar u.allowed) in
+  let code : Diagnostic.code =
+    if (single earlier && collection later) || (collection earlier && single later)
+    then Ambiguous_role
+    else Row_domain_mismatch
+  in
+  let role (u : T.use) =
+    match u.allowed with
+    | [ Scalar ] -> "as a single value"
+    | [ Vector ] -> "as a vector"
+    | [ Column ] -> "as a column of the table"
+    | allowed when not (List.mem T.Scalar allowed) -> "as a column or vector to reduce"
+    | _ -> "element by element"
+  in
+  let here = if later.at = (Lexing.dummy_pos, Lexing.dummy_pos) then span else later.at in
+  Diagnostic.fail
+    ~span:here
+    ~related:[ earlier.at, "and " ^ role earlier ^ " here" ]
+    code
+    (match code with
+     | Ambiguous_role ->
+       "This value is used "
+       ^ role later
+       ^ " here and "
+       ^ role earlier
+       ^ " elsewhere. Split it into two parameters, or annotate it with Value<T> or \
+          Column<T> if one role serves every use"
+     | _ ->
+       "This value is used "
+       ^ role later
+       ^ " here and "
+       ^ role earlier
+       ^ " elsewhere; a materialised vector does not line up with a table's rows")
+;;
+
 let expect span expected actual =
-  try T.unify expected actual with
+  try T.unify ~at:span expected actual with
   | T.Mismatch ->
     fail
       span
       Type_mismatch
       (Printf.sprintf "Expected %s, found %s" (T.display expected) (T.display actual))
+  | T.Shapes (earlier, later) -> shape_failure span earlier later
 ;;
 
-let make span shape typ node = { C.node; typ; shape; span }
-
-let align span a b =
-  match a, b with
-  | C.Scalar, s | s, C.Scalar -> s
-  | Columnar, Columnar ->
-    ignore span;
-    C.Columnar
+let constrain span f =
+  try f () with
+  | T.Shapes (earlier, later) -> shape_failure span earlier later
+  | T.Mismatch -> fail span Type_mismatch "These values do not have compatible types"
 ;;
 
-let shape_of span xs =
-  List.fold_left (fun s (x : C.expr) -> align span s x.shape) C.Scalar xs
-;;
+let parts ?allowed span level t = constrain span (fun () -> T.parts ?allowed level t)
 
 let closest name candidates =
   List.filter (( <> ) name) candidates
@@ -74,20 +108,25 @@ let constant span = function
   | Absent -> assert false
 ;;
 
-let to_float (x : C.expr) =
-  let typ = if T.is_optional x.typ then T.Option T.Float else T.Float in
-  match T.repr (T.present x.typ), x.node with
+let with_value level (x : C.expr) value = T.assemble { (T.parts level x.typ) with value }
+
+let to_float level (x : C.expr) =
+  let p = T.parts level x.typ in
+  match T.repr p.value, x.node with
   | Float, _ -> x
   | Var _, Constant (Number _) ->
-    expect x.span T.Float (T.present x.typ);
+    expect x.span T.Float p.value;
     x
   | Int, Constant (Int i) ->
-    { x with node = Constant (Float (exact_float x.span (Int64.to_string i))); typ }
+    { x with
+      node = Constant (Float (exact_float x.span (Int64.to_string i)))
+    ; typ = with_value level x T.Float
+    }
   | (Int | Var _), _ ->
-    expect x.span (T.fresh ~kind:Number max_int) (T.present x.typ);
-    { x with node = Convert x; typ }
+    expect x.span (T.fresh ~kind:Number max_int) p.value;
+    { x with node = Convert x; typ = with_value level x T.Float }
   | _ ->
-    expect x.span T.Float (T.present x.typ);
+    expect x.span T.Float p.value;
     x
 ;;
 
@@ -97,47 +136,35 @@ let literal (x : C.expr) =
   | _ -> false
 ;;
 
-let promote span (x : C.expr) target =
+let promote level span (x : C.expr) target =
   expect span (T.fresh ~kind:Number max_int) target;
-  { x with
-    node = Convert x
-  ; typ = (if T.is_optional x.typ then T.Option target else target)
-  }
+  { x with node = Convert x; typ = with_value level x target }
 ;;
 
-let common span (a : C.expr) (b : C.expr) =
-  let ea = T.present a.typ
-  and eb = T.present b.typ in
+let common ?allowed level span (a : C.expr) (b : C.expr) =
+  let ea = (T.parts ?allowed level a.typ).value
+  and eb = (T.parts ?allowed level b.typ).value in
   match T.repr ea, T.repr eb with
-  | Int, Float -> to_float a, b, T.Float
-  | Float, Int -> a, to_float b, T.Float
-  | Int, Var { contents = Unbound _ } when not (literal b) -> promote span a eb, b, eb
-  | Var { contents = Unbound _ }, Int when not (literal a) -> a, promote span b ea, ea
+  | Int, Float -> to_float level a, b, T.Float
+  | Float, Int -> a, to_float level b, T.Float
+  | Int, Var { contents = Unbound _ } when not (literal b) ->
+    promote level span a eb, b, eb
+  | Var { contents = Unbound _ }, Int when not (literal a) ->
+    a, promote level span b ea, ea
   | _ ->
     expect span ea eb;
     a, b, ea
 ;;
 
-let lift env span shape operands build =
-  let optional = List.exists (fun (x : C.expr) -> T.is_optional x.typ) operands in
-  if (not optional) || shape = C.Columnar
-  then (
-    let body : C.expr = build operands in
-    if optional then { body with typ = T.optional body.typ } else body)
-  else (
-    let bound, values =
-      List.map
-        (fun (x : C.expr) ->
-           if T.is_optional x.typ
-           then (
-             let id = fresh_id env "v" in
-             Some (id, x), make x.span x.shape (T.present x.typ) (C.Variable id))
-           else None, x)
-        operands
-      |> List.split
-    in
-    let body : C.expr = build values in
-    make span shape (T.optional body.typ) (Lift (List.filter_map Fun.id bound, body)))
+let vector_operator : Syntax.binary -> bool = function
+  | Add | Sub | Mul | Div | Mod | Power -> true
+  | _ -> false
+;;
+
+let elementwise param =
+  match T.repr param with
+  | List _ | Var { contents = Unbound { kind = Any; _ } } -> false
+  | _ -> true
 ;;
 
 let row_signature level (row : Prelude.row) =

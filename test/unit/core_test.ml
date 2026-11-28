@@ -207,7 +207,7 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
       "B",5.0
     center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
     scaled : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
-    spread : (Column<Float>) -> Float?; needs missing = when x can be missing (mean, sum)
+    spread : (Coll<Float>) -> Float?; needs missing = when x can be missing (mean, sum)
     pooled:
       v
       2.0
@@ -249,19 +249,130 @@ let%expect_test "a higher-order helper passes its function's requirements throug
     |}]
 ;;
 
-let%expect_test "a parameter used as a value and as a column needs an annotation" =
-  explain "let first_share(x) = x[1] / sum(x)";
+let%expect_test "a parameter used as a vector and reduced is a vector parameter" =
+  run "let first_share(x) = x[1] / sum(x)\nfirst_share([2.0, 6.0])";
+  run "let x = [2.0, 6.0]\nx[1] / sum(x)";
   run "let first_share(x: Value<[Float]>) = x[1] / sum(x)\nfirst_share([2.0, 6.0])";
   run "let total(x: Column<Float>) = sum(x)\ntotal([1.0, 2.0])";
   [%expect
     {|
-    1:22  ambiguous-role
-      x is used both as a single value and as a column to reduce. Split it into two parameters, or annotate x: Value<T> or x: Column<T> if one role serves every use
-      1:29  x is used the other way here
+    first_share : ([Number]) -> Float?; needs missing = when x can be missing (sum)
+    0.25 : Float?
+    x : [Float] = [2.0, 6.0]
+    0.25 : Float?
     first_share : ([Float]) -> Float?; needs missing = when x can be missing (sum)
     0.25 : Float?
-    total : (Column<Float>) -> Float?; needs missing = when x can be missing (sum)
+    total : (Coll<Float>) -> Float?; needs missing = when x can be missing (sum)
     3.0 : Float?
+    |}]
+;;
+
+let%expect_test "checking order never changes a scheme" =
+  run "let f(xs) = sum(xs) + length(xs)\nf([1, 2, 3])";
+  run "let f(xs) = length(xs) + sum(xs)\nf([1, 2, 3])";
+  run "let xs = [1, 2, 3]\n(sum(xs) + length(xs), length(xs) + sum(xs))";
+  [%expect
+    {|
+    f : ([Number]) -> Number?; needs missing = when xs can be missing (sum)
+    9 : Int?
+    f : ([Number]) -> Number?; needs missing = when xs can be missing (sum)
+    9 : Int?
+    xs : [Int] = [1, 2, 3]
+    (9, 9) : (Int?, Int?)
+    |}]
+;;
+
+let%expect_test "a parameter used as a single value and reduced is rejected at both uses" =
+  explain "let f(n) = sum(1=..=n) + sum(n)";
+  explain "let f(n) = sum(n) + sum(1=..=n)";
+  [%expect
+    {|
+    1:21  ambiguous-role
+      This value is used as a single value here and as a column or vector to reduce elsewhere. Split it into two parameters, or annotate it with Value<T> or Column<T> if one role serves every use
+      1:26  and as a column or vector to reduce here
+    1:12  ambiguous-role
+      This value is used as a column or vector to reduce here and as a single value elsewhere. Split it into two parameters, or annotate it with Value<T> or Column<T> if one role serves every use
+      1:30  and as a single value here
+    |}]
+;;
+
+let optional = "let o = read_csv(\"../conformance/data/optional.csv\")\n"
+
+let%expect_test "one scheme lifts a helper over scalars, optionals, vectors and columns" =
+  let square = "let square(x) = x * x\n" in
+  run (square ^ "(square(3), square(Some(2)), square([1, 2, 3]))");
+  run "(3 * 3, Some(2) * Some(2), [1, 2, 3] * [1, 2, 3])";
+  run (square ^ optional ^ "let y = o |> mutate(y = square(x)) |> select(y)");
+  run (optional ^ "let y = o |> mutate(y = x * x) |> select(y)");
+  [%expect
+    {|
+    square : (Number) -> Number
+    (9, 4, [1, 4, 9]) : (Int, Int?, [Int])
+    (9, 4, [1, 4, 9]) : (Int, Int?, [Int])
+    square : (Number) -> Number
+    o:
+      x
+      None
+      -1
+      2
+    y:
+      y
+      None
+      1
+      4
+    o:
+      x
+      None
+      -1
+      2
+    y:
+      y
+      None
+      1
+      4
+    |}]
+;;
+
+let%expect_test "higher-order helpers keep group scope" =
+  let helpers =
+    grouped
+    ^ "let center(x) = x - mean(x)\n\
+      \       let square(x) = x * x\n\
+      \       let apply(f, x) = f(x)\n"
+  in
+  run
+    (helpers
+     ^ "let z = s |> mutate(c = apply(center, value), q = apply(square, value), by \
+        =         group) |> select(c, q)");
+  run
+    (grouped
+     ^ "let z = s |> mutate(c = value - mean(value), q = value * value, by = group) \
+        |>         select(c, q)");
+  [%expect
+    {|
+    s:
+      group,value
+      "A",1.0
+      "A",3.0
+      "B",5.0
+    center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
+    square : (Number) -> Number
+    apply : ((a) -> b, a) -> b
+    z:
+      c,q
+      -1.0,1.0
+      1.0,9.0
+      0.0,25.0
+    s:
+      group,value
+      "A",1.0
+      "A",3.0
+      "B",5.0
+    z:
+      c,q
+      -1.0,1.0
+      1.0,9.0
+      0.0,25.0
     |}]
 ;;
 

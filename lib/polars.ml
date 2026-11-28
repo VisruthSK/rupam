@@ -23,7 +23,7 @@ let choose condition yes no =
 ;;
 
 let dtype t =
-  match T.repr (T.present t) with
+  match T.repr (T.scalar t) with
   | Int -> "Int64"
   | Float -> "Float64"
   | Bool -> "Boolean"
@@ -111,7 +111,7 @@ let operator : Syntax.binary -> P.operator = function
 let columnar =
   C.exists (fun e ->
     match e.node with
-    | Reduce (_, _, { shape = Scalar; _ }) -> false
+    | Reduce (_, _, x) when C.shape x = Scalar -> false
     | Column _ | Reduce _ | Count -> true
     | _ -> false)
 ;;
@@ -119,7 +119,7 @@ let columnar =
 let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
   let go = expression ~deferred ~checked ~scalar in
   let narrow x = if deferred then x else narrow x in
-  let integer = T.repr (T.present e.typ) = Int in
+  let integer = T.repr (T.scalar e.typ) = Int in
   if not (columnar e)
   then
     P.Call (pl "lit", [ P.Positional (scalar e); P.Keyword ("dtype", pl (dtype e.typ)) ])
@@ -129,7 +129,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
     | If (c, a, b) -> choose (go c) (go a) (go b)
     | Guarded (selects, value) ->
       let any = P.meth (go selects) "any" [] in
-      if checked && T.repr (T.present value.typ) = Int
+      if checked && T.repr (T.scalar value.typ) = Int
       then narrow (choose any (expression ~deferred:true ~checked ~scalar value) P.Null)
       else choose any (go value) P.Null
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
@@ -156,7 +156,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
             , P.Call
                 (pl "max_horizontal", positional [ magnitude (go a); magnitude (go b) ])
             ) )
-    | Binary (((Add | Sub) as op), a, b) when T.repr (T.present a.typ) = Date ->
+    | Binary (((Add | Sub) as op), a, b) when T.repr (T.scalar a.typ) = Date ->
       let offset sign =
         P.meth
           (P.Attribute (go a, "dt"))
@@ -167,7 +167,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
                  , [ P.Positional (P.Str (sign ^ "{}mo")); P.Positional (go b) ] ))
           ]
       in
-      (match op, T.repr (T.present b.typ) with
+      (match op, T.repr (T.scalar b.typ) with
        | Add, Period -> offset ""
        | Sub, Period -> offset "-"
        | Sub, Date ->
@@ -187,7 +187,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         | C.Fixed s -> P.Call (pl "lit", [ P.Positional (P.Str s) ])
         | Shown (x, format) ->
           let v = go x in
-          (match format, T.repr (T.present x.typ) with
+          (match format, T.repr (T.scalar x.typ) with
            | Some spec, _ -> batches v (P.call "rp_formatter" [ P.Str spec ]) "String"
            | None, String -> v
            | None, Int -> cast v "String"
@@ -235,7 +235,7 @@ and reduce ?(deferred = false) ~checked ~scalar (e : C.expr) r policy x =
     match (r : Prelude.reduction) with
     | Sum ->
       let total =
-        if T.repr (T.present x.typ) = Int
+        if T.repr (T.scalar x.typ) = Int
         then
           if checked && deferred
           then P.meth (wide a) "sum" []

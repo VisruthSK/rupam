@@ -59,7 +59,6 @@ type relationship =
 type expr =
   { node : node
   ; typ : Types.t
-  ; shape : shape
   ; span : Syntax.span
   }
 
@@ -236,6 +235,12 @@ let policies = List.map (fun p -> policy_name p, p) [ Skip; Keep; Fail ]
 let decided = function
   | Decided p -> p
   | Pending _ -> invalid_arg "A reduction reached lowering with an undischarged policy"
+;;
+
+let shape e =
+  match Types.repr e.typ with
+  | Column _ -> Columnar
+  | _ -> Scalar
 ;;
 
 let names table = List.map fst table.schema
