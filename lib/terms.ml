@@ -13,7 +13,7 @@ let shape_failure span (earlier : T.use) (later : T.use) =
     then Shape_conflict
     else Row_domain_mismatch
   in
-  let role (u : T.use) =
+  let described (u : T.use) =
     match u.allowed with
     | [ Scalar ] -> "as a single value"
     | [ Vector ] -> "as a vector"
@@ -24,21 +24,21 @@ let shape_failure span (earlier : T.use) (later : T.use) =
   let here = if later.at = (Lexing.dummy_pos, Lexing.dummy_pos) then span else later.at in
   Diagnostic.fail
     ~span:here
-    ~related:[ earlier.at, "and " ^ role earlier ^ " here" ]
+    ~related:[ earlier.at, "and " ^ described earlier ^ " here" ]
     code
     (match code with
      | Shape_conflict ->
        "This value is used "
-       ^ role later
+       ^ described later
        ^ " here and "
-       ^ role earlier
+       ^ described earlier
        ^ " elsewhere. Split it into two parameters, or annotate it with Value<T> or \
           Column<T> if one shape serves every use"
      | _ ->
        "This value is used "
-       ^ role later
+       ^ described later
        ^ " here and "
-       ^ role earlier
+       ^ described earlier
        ^ " elsewhere; a materialised vector does not line up with a table's rows")
 ;;
 
@@ -256,7 +256,7 @@ let rec annotation env params level = function
      | ("Value" | "Column" | "Key"), [ _ ] | "Selector", [] ->
        Diagnostic.fail
          Unknown_type
-         (n ^ " describes the role of a function parameter and is written only there")
+         (n ^ " constrains a function parameter and is written only there")
      | n, [] when List.mem_assoc n params -> List.assoc n params
      | n, args ->
        (match List.assoc_opt n env.types with

@@ -1,13 +1,17 @@
 # Principal types for helpers
 
-**Status:** Implemented on the `principal-types-brief` branch, stacked on the
-helper-inference pull request (#9); `0.0.0-alpha.3` in the
-[roadmap](../roadmap.md). Shapes, presence and policy implicits are inferred
-by one solver ([Inference](../theory/inference.md)); group scope, row domain
-and order (design item 4) are not yet part of the solver. Two results differ
+**Status:** Implemented in pull request 9, together with the
+[helper-inference brief](helper-inference.md), for `0.0.0-alpha.2`. Shapes,
+presence, scope emptiness and policy implicits are inferred by one solver
+([Inference](../theory/inference.md)). Of design item 4, signatures show the
+group scope and row order a helper needs; a row-domain index is planned with
+guarded evaluation in 0.1.0 ([roadmap](../roadmap.md)). Results that differ
 from the examples below: `x[1] / sum(x)` is `([Number]) -> Float?`, more
-general than `([Float]) -> Float?` because `/` promotes any number, and the
-vector length builtin is `length`, not `size`.
+general than `([Float]) -> Float?` because `/` promotes any number; the
+vector length builtin is `length`, not `size`; and `center` is
+`(Column<Float>) -> Column<Float>`, because `mean` of a column with no
+missing values is missing only when there are no rows
+([Missing values](../spec/missing.md#results)).
 
 ## Objective
 
