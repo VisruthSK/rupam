@@ -18,6 +18,8 @@ type ctx =
   ; definition : definition option
   ; pending : requirement list ref
   ; contextual : C.id list ref
+  ; empty : T.presence_var
+  ; enclosing : T.presence_var
   }
 
 let same (a : C.id) (b : C.id) = a.stamp = b.stamp
@@ -312,7 +314,59 @@ let single ctx (x : C.expr) =
 let shape_join ctx span shapes = constrain span (fun () -> T.join_shapes ctx.level shapes)
 let row_shapes = [ T.Scalar; T.Column ]
 
+let rec shape_of t =
+  match T.repr t with
+  | T.Shaped (s, _) -> Some s
+  | Maybe (_, inner) -> shape_of inner
+  | Column _ -> Some (T.known_shape Column)
+  | List _ -> Some (T.known_shape Vector)
+  | Var _ -> None
+  | _ -> Some (T.known_shape Scalar)
+;;
+
+let scope_reduction ctx (input : T.parts) =
+  let empty = T.fresh_presence ctx.level in
+  T.select_presence empty ~by:input.shape ~column:ctx.empty ~other:(T.known_presence true);
+  T.join_presence ctx.level [ input.presence; empty ]
+;;
+
+let scope_of_helper copy (h : helper) = copy (T.Maybe (h.empty, T.Bool))
+
+let empty_rows =
+  "a reduction in it is missing when there are no rows, and a summarize without by = may \
+   see none. Group with by =, or give the reduction a fallback with coalesce"
+;;
+
+let close_scope ctx span shape =
+  try
+    T.select_presence
+      ctx.empty
+      ~by:shape
+      ~column:(T.known_presence false)
+      ~other:ctx.enclosing
+  with
+  | T.Mismatch -> fail span Type_mismatch ("This needs a present value, but " ^ empty_rows)
+;;
+
+let enter_helper ctx span name copy (h : helper) =
+  try T.unify (scope_of_helper copy h) (T.Maybe (ctx.empty, T.Bool)) with
+  | T.Mismatch ->
+    fail span Type_mismatch (name ^ " needs a present value, but " ^ empty_rows)
+;;
+
 let rec expr ctx (x : Syntax.expr) : C.expr =
+  match x.form with
+  | Literal _ | Name _ | Last -> node ctx x
+  | _ ->
+    let inner = { ctx with empty = T.fresh_presence ctx.level; enclosing = ctx.empty } in
+    let e = node inner x in
+    close_scope
+      inner
+      x.span
+      (Option.value (shape_of e.typ) ~default:(T.known_shape Scalar));
+    e
+
+and node ctx (x : Syntax.expr) : C.expr =
   incr ctx.env.elaborated;
   let span = x.span in
   let make = make span in
@@ -360,6 +414,12 @@ let rec expr ctx (x : Syntax.expr) : C.expr =
   | If (c, a, b) ->
     let c = here c in
     let pc = parts ~allowed:row_shapes c.span ctx.level c.typ in
+    expect c.span T.Bool pc.value;
+    let a, b, t = common ctx.level span (expr (present_after ctx c) a) (here b) in
+    let pa = parts span ctx.level a.typ
+    and pb = parts span ctx.level b.typ in
+    let shape = shape_join ctx span [ pc.shape; pa.shape; pb.shape ] in
+    close_scope ctx span shape;
     (try T.set_presence pc.presence false with
      | T.Mismatch ->
        fail
@@ -367,13 +427,9 @@ let rec expr ctx (x : Syntax.expr) : C.expr =
          Optional_condition
          "This condition is missing where its inputs are missing. Wrap it in \
           coalesce(condition, FALSE) or coalesce(condition, TRUE)");
-    expect c.span T.Bool pc.value;
-    let a, b, t = common ctx.level span (expr (present_after ctx c) a) (here b) in
-    let pa = parts span ctx.level a.typ
-    and pb = parts span ctx.level b.typ in
     make
       (T.assemble
-         { shape = shape_join ctx span [ pc.shape; pa.shape; pb.shape ]
+         { shape
          ; presence = T.join_presence ctx.level [ pc.presence; pa.presence; pb.presence ]
          ; value = t
          })
@@ -772,7 +828,9 @@ and call ctx span (f : Syntax.expr) args =
            values
        in
        if h.shared
-       then make result (Apply (make (copy h.scheme.body) (Variable h.id), values))
+       then (
+         enter_helper ctx span n copy h;
+         make result (Apply (make (copy h.scheme.body) (Variable h.id), values)))
        else instance ctx span n h copy values ~missing
      | Some (Table_function template) ->
        let _, syntax = arguments ctx span n args in
@@ -971,6 +1029,7 @@ and apply ctx span (f : C.expr) values =
     make span result (Apply (f, values))
 
 and instance ctx span name (h : helper) copy values ~missing =
+  enter_helper ctx span name copy h;
   let decisions =
     List.map
       (fun (r : requirement) ->
@@ -1115,14 +1174,16 @@ and builtin ctx span n b args =
       | _ -> v
     in
     let value = (T.parts ctx.level v.typ).value in
+    let one_present t = T.Maybe (scope_reduction ctx pv, t) in
     let v, result =
       match r with
       | Sum | Min | Max ->
         expect span (T.fresh ~kind:Number ctx.level) value;
-        v, T.Option value
-      | Mean | Median | Var | Sd -> to_float ctx.level v, T.Option T.Float
+        v, one_present value
+      | Mean | Median -> to_float ctx.level v, one_present T.Float
+      | Var | Sd -> to_float ctx.level v, T.Option T.Float
       | Distinct | Count -> v, T.Int
-      | First | Last -> v, T.Option value
+      | First | Last -> v, one_present value
     in
     make span result (Reduce (r, policy, v))
   | _ -> fail span Wrong_arguments ("Wrong arguments to " ^ n)
@@ -1508,15 +1569,20 @@ and verb ctx span name input options : C.node =
   let t = table ctx input in
   Table (Verbs.apply (stage_context ctx) span name t options)
 
+and rows_empty : Verbs.rows -> T.presence_var = function
+  | Nonempty -> T.known_presence false
+  | Possibly_empty -> T.known_presence true
+
 and stage_context ctx : Verbs.context =
   { expression =
-      (fun ?missing row x ->
+      (fun ?missing ~rows row x ->
         let missing =
           match missing with
           | Some p -> Some p
           | None -> ctx.env.missing
         in
-        expr { ctx with columns = Some row; missing } x)
+        let empty = rows_empty rows in
+        expr { ctx with columns = Some row; missing; empty; enclosing = empty } x)
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
@@ -1778,6 +1844,7 @@ and call_shared env (e : C.expr) (h : helper) f args =
   then (
     let copy = T.instantiation 1 h.scheme in
     let params, _ = arrow (copy h.scheme.body) in
+    T.unify (scope_of_helper copy h) (T.Option T.Bool);
     List.iter2 (fun p (a : C.expr) -> T.unify p a.typ) params args;
     let body =
       retype copy h.body
@@ -2121,6 +2188,7 @@ let rec scalar_compatible t =
 let compiled env (h : helper) =
   let copy = T.instantiation 1 h.scheme in
   let params, _ = arrow (copy h.scheme.body) in
+  T.unify (scope_of_helper copy h) (T.Option T.Bool);
   let body = retype copy h.body in
   List.iter2
     (fun (l : lift) param ->
@@ -2161,6 +2229,7 @@ let function_ env name (params : Syntax.parameter list) body =
         env
         declared
     in
+    let scope = T.fresh_presence 1 in
     let ctx =
       { env = inner
       ; level = 1
@@ -2169,6 +2238,8 @@ let function_ env name (params : Syntax.parameter list) body =
       ; definition = Some definition
       ; pending = ref []
       ; contextual = ref []
+      ; empty = scope
+      ; enclosing = scope
       }
     in
     let body = expr ctx body in
@@ -2179,7 +2250,8 @@ let function_ env name (params : Syntax.parameter list) body =
       T.generalize_over
         0
         arrow
-        (types_of body @ List.map (fun (r : requirement) -> r.reduced) requirements)
+        ((T.Maybe (ctx.empty, T.Bool) :: types_of body)
+         @ List.map (fun (r : requirement) -> r.reduced) requirements)
     in
     let id = fresh_id env name in
     let parameters =
@@ -2212,7 +2284,9 @@ let function_ env name (params : Syntax.parameter list) body =
       && (not converts_generically)
       && !(ctx.contextual) = []
     in
-    let helper = { id; parameters; scheme; body; requirements; shared; lifts } in
+    let helper =
+      { id; parameters; scheme; body; requirements; empty = ctx.empty; shared; lifts }
+    in
     let env = bind env name (Helper helper) in
     env, if shared then [ C.Define (id, compiled env helper) ] else [])
 ;;
@@ -2271,6 +2345,8 @@ let declaration env (d : Syntax.declaration) =
     ; definition = None
     ; pending = ref []
     ; contextual = ref []
+    ; empty = T.known_presence true
+    ; enclosing = T.known_presence true
     }
   in
   match d with

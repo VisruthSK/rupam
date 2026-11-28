@@ -23,6 +23,7 @@ type helper =
   ; scheme : Types.scheme
   ; body : TransformIR.expr
   ; requirements : requirement list
+  ; empty : Types.presence_var
   ; shared : bool
   ; lifts : lift list
   }

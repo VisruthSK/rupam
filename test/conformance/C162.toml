@@ -9,4 +9,4 @@ let center(x) = x - mean(x)
 '''
 
 [expect]
-type = "(Column<Float>) -> Column<Float?>"
+type = "(Column<Float>) -> Column<Float>"

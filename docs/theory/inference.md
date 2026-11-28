@@ -29,13 +29,19 @@ contains:
 - joins `s = s₁ ⊔ … ⊔ sₙ` and `p = p₁ ⊔ … ⊔ pₙ`;
 - domain restrictions on shape variables, each recorded with the source
   span of the use that imposed it;
+- selections `p = s ▷ (p_c, p_o)`: `p` is `p_c` when `s = Column` and `p_o`
+  otherwise;
 - `Number τ`;
 - the implicit `?missing ⊢ p` of each reduction without a policy.
 
 ## Rules
 
-Γ is the lexical environment. The judgment is `Γ ⊢ e : σ | C`, with C the
-latent requirements.
+Γ is the lexical environment and ε a presence index, the emptiness of the
+rows `e` is evaluated over: `opt` when there may be none, `req` when there
+is at least one. The judgment is `Γ; ε ⊢ e : σ | C`, with C the latent
+requirements. A node of shape `s` checks its children under
+`s ▷ (req, ε)`: the entries of a column exist only over rows that exist.
+Rules that do not mention ε pass it to their premises this way.
 
     Γ(x) = ∀ᾱ. X ⇒ σ         θ fresh for ᾱ
     ──────────────────────────────────────── Var
@@ -53,9 +59,9 @@ latent requirements.
     ────────────────────────────────────────────── Pointwise
     Γ ⊢ a + b : τ@(s₁ ⊔ s₂)^(p₁ ⊔ p₂)
 
-    Γ ⊢ a : τ@s^p     Coll s     no explicit policy
-    ─────────────────────────────────────────────── Reduce
-    Γ ⊢ mean(a) : Float@Scalar^opt | {?missing ⊢ p}
+    Γ; ε ⊢ a : τ@s^p     Coll s     no explicit policy
+    ──────────────────────────────────────────────────────── Reduce
+    Γ; ε ⊢ mean(a) : Float@Scalar^(p ⊔ s ▷ (ε, opt)) | {?missing ⊢ p}
 
     Γ ⊢ e : σ | C     ᾱ = ftv(σ, C) ∖ ftv(Γ)
     ─────────────────────────────────────────── Gen
@@ -67,6 +73,19 @@ optional one is accepted. A single value is never reinterpreted as a
 collection, so a reduction of an expression that depends on no column or
 vector is rejected whether it is written inline or reached through a
 helper.
+
+`mean` over a column with no missing values is missing only when there are
+no rows, so its presence is the emptiness ε; over a vector, which may be
+empty, it is `opt`. `var` and `sd` need two present values and are always
+`opt`. A pooled `summarize` checks its measures under `ε = opt`; a grouped
+verb, `mutate`, `filter` and `arrange` under `ε = req`, because a group
+from `by =` always has rows and a row-wise expression is evaluated only for
+rows that exist. In `mean(x - mean(x))` the inner `mean` is checked under
+`Column ▷ (req, ε) = req`, so `x - mean(x)` has present entries and the
+outer `mean` needs no policy, while the outer result is still `opt` in a
+pooled summary. A helper's body is checked under a fresh ε that becomes an
+implicit of its scheme, like a missing policy, and each call joins it with
+the caller's.
 
 `?missing ⊢ p` holds trivially when `p = req`. `missing =` on a call or
 verb, or a lexical `set missing`, binds the implicit. A requirement whose
@@ -91,14 +110,17 @@ domains propagate to a fixpoint:
   free, the result is that operand;
 - a `Scalar` result forces every operand to `Scalar`;
 - an `opt` operand makes the result `opt`; if every operand is `req`, so is
-  the result; a `req` result forces every operand to `req`.
+  the result; a `req` result forces every operand to `req`;
+- a selection whose shape is known, or whose domain excludes `Column`,
+  identifies `p` with the chosen branch; one whose branches are equal and
+  known fixes `p` to that value. Otherwise it waits for its shape.
 
 An empty domain is a type error naming the two recorded uses whose domains
 do not meet, so `let f(n) = sum(1=..=n) + sum(n)` reports the range bound
 and the reduction. Generalisation quantifies over the free type, shape and
 presence variables of the body. It also quantifies over every variable
-connected to them by an unsolved join, keeping those joins in the scheme.
-Instantiation copies them with fresh variables.
+connected to them by an unsolved join or selection, keeping those in the
+scheme. Instantiation copies them with fresh variables.
 
 Numeric literals keep their `Number` constraint in schemes and default to
 `Int` only at a top-level binding. At a top-level binding, free presence
@@ -114,11 +136,12 @@ regular and every satisfiable constraint has a most general solution. The
 domain above meets both conditions:
 
 1. **Finite lattices.** Shapes and presences take values in finite sets, so
-   satisfiability of joins and domains is decidable by propagation. The
-   propagation rules only narrow domains or identify variables, so they
-   reach a fixpoint. A satisfiable set's residue, the joins with two or more
-   free operands, is entailed by every solution of the original set. This
-   gives the most general solution.
+   satisfiability of joins, selections and domains is decidable by
+   propagation. The propagation rules only narrow domains or identify
+   variables, so they reach a fixpoint. A satisfiable set's residue, the
+   joins with two or more free operands and the selections on a free shape
+   whose domain contains `Column`, is entailed by every solution of the
+   original set. This gives the most general solution.
 2. **Closed classes.** `Number` has two instances and `Coll` two shapes, and
    neither class has user instances, so entailment is decidable.
 3. **Implicit parameters** preserve principal types (Lewis et al., §5): a
@@ -146,6 +169,9 @@ instantiation. The policy decisions are the same in both forms: a
 requirement that was latent in `f` is decided at the call, in the same
 context where the inlined reduction is decided. The Lean model proves this
 for the policy fragment ([Implicit.lean](../../formal/Rupam/Implicit.lean)).
+The emptiness implicit composes the same way: a helper's ε is joined with
+the caller's at the call, where the inlined body would be checked. The Lean
+model does not cover it yet.
 `test/differential` checks the full checker by generating helpers and
 requiring the same verdict and the same values in both forms.
 

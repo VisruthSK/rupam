@@ -118,7 +118,7 @@ let%expect_test "reductions and table parameters are typed at definition" =
   run "let broken(x) = x + unknown_name";
   [%expect
     {|
-    center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
     active_mean : (data: Table) -> Table
     unknown-name
     |}]
@@ -197,7 +197,10 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
      ^ "let pooled = s |> summarize(v = spread(value), missing = skip)\n\
         let per_group = s |> summarize(v = spread(value), by = group, missing = skip) |> \
         arrange(group)");
-  explain (helpers ^ "let strict = s |> summarize(v = spread(value))");
+  explain
+    (helpers
+     ^ "let o = read_csv(\"../conformance/data/optional.csv\")\n\
+        let strict = o |> summarize(v = spread(x))");
   [%expect
     {|
     s:
@@ -205,8 +208,8 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
-    scaled : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
+    scaled : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
     spread : (Column<Float>) -> Float?; needs missing = when x can be missing (mean, sum)
     pooled:
       v
@@ -215,9 +218,64 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
       group,v
       "A",0.5
       "B",0.0
-    5:33  missing-policy-required
-      spread reduces a column that can be missing, through sum. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
-      4:17  sum reduces the column here
+    6:33  missing-policy-required
+      spread reduces a column that can be missing, through mean. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
+      2:21  mean reduces the column here
+    |}]
+;;
+
+let%expect_test "a reduction of a present column is present where its rows exist" =
+  let check label program =
+    print_string (label ^ ": ");
+    explain (grouped ^ program)
+  in
+  check
+    "centered column"
+    "let t = s |> mutate(c = value - mean(value)) |> summarize(m = mean(c))";
+  check "nested inline" "let t = s |> summarize(v = mean(value - mean(value)))";
+  check
+    "nested through helpers"
+    "let center(x) = x - mean(x)\nlet t = s |> summarize(v = mean(center(value)))";
+  check
+    "per group"
+    "let t = s |> summarize(m = mean(value), by = group) |> summarize(total = sum(m))";
+  check "row condition" "let t = s |> mutate(high = if (value > mean(value)) 1 else 0)";
+  check "rows condition" "let t = s |> mutate(high = if (mean(value) > 2.0) 1 else 0)";
+  check
+    "pooled condition"
+    "let t = s |> summarize(high = if (mean(value) > 2.0) 1 else 0)";
+  let high = "let high(x) = if (mean(x) > 2.0) 1 else 0\n" in
+  check
+    "grouped helper condition"
+    (high ^ "let t = s |> summarize(h = high(value), by = group)");
+  check "pooled helper condition" (high ^ "let t = s |> summarize(h = high(value))");
+  check
+    "pooled summary"
+    "let t = s |> summarize(m = mean(value)) |> mutate(z = m + 1.0) |> summarize(total = \
+     sum(z))";
+  check "vector" "let xs = [1.0, 2.0]\nlet m = mean(xs - mean(xs))";
+  check
+    "two present values"
+    "let t = s |> summarize(d = sd(value), by = group) |> summarize(total = sum(d))";
+  [%expect
+    {|
+    centered column: accepted
+    nested inline: accepted
+    nested through helpers: accepted
+    per group: accepted
+    row condition: accepted
+    rows condition: accepted
+    pooled condition: 2:35  optional-condition
+      This condition is missing where its inputs are missing. Wrap it in coalesce(condition, FALSE) or coalesce(condition, TRUE)
+    grouped helper condition: accepted
+    pooled helper condition: 3:28  type-mismatch
+      This needs a present value, but a reduction in it is missing when there are no rows, and a summarize without by = may see none. Group with by =, or give the reduction a fallback with coalesce
+    pooled summary: 2:85  missing-policy-required
+      sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
+    vector: 3:9  missing-policy-required
+      mean reads a vector that can hold None. Say what to do with them: missing = skip, keep or error
+    two present values: 2:72  missing-policy-required
+      sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
     |}]
 ;;
 
@@ -236,7 +294,7 @@ let%expect_test "a higher-order helper passes its function's requirements throug
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
     apply : ((a) -> b, a) -> b
     z:
       z
@@ -245,7 +303,7 @@ let%expect_test "a higher-order helper passes its function's requirements throug
       0.0
     column-required
     2:8  column-required
-      center reduces x, so it needs a column or a vector, not a single value. center : (Column<Float>) -> Column<Float?>
+      center reduces x, so it needs a column or a vector, not a single value. center : (Column<Float>) -> Column<Float>
     |}]
 ;;
 
@@ -355,7 +413,7 @@ let%expect_test "higher-order helpers keep group scope" =
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float?>; needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; needs missing = when x can be missing (mean)
     square : (Number) -> Number
     apply : ((a) -> b, a) -> b
     z:
