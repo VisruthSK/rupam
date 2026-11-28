@@ -596,7 +596,7 @@ and text (file : C.file) =
 and delimited (file : C.file) =
   In_channel.with_open_bin file.path (fun channel ->
     let sep = if file.format = Tsv then '\t' else ',' in
-    let s = Talon.Scan.make ~sep ~quote:'"' channel in
+    let s = Talon.Scan.make ~sep ~quote:'"' (In_channel.input channel) in
     let header = ref None
     and rows = ref [] in
     Seq.iter

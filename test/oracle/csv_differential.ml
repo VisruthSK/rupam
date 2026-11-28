@@ -1,6 +1,8 @@
 let fields ?chunk path =
   In_channel.with_open_bin path (fun channel ->
-    let s = Talon.Scan.make ~batch:4096 ?chunk ~sep:',' ~quote:'"' channel in
+    let s =
+      Talon.Scan.make ~batch:4096 ?chunk ~sep:',' ~quote:'"' (In_channel.input channel)
+    in
     let rows = ref [] in
     Seq.iter
       (fun b ->

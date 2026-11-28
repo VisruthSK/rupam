@@ -15,14 +15,15 @@ type t
 val make
   :  ?batch:int
   -> ?chunk:int
-  -> ?on_read:(Bytes.t -> int -> int -> unit)
+  -> ?line:int
   -> sep:char
   -> quote:char
-  -> In_channel.t
+  -> (Bytes.t -> int -> int -> int)
   -> t
 
 type batch
 
+val reuse : t -> line:int -> (Bytes.t -> int -> int -> int) -> unit
 val next : t -> batch option
 val rows : batch -> int
 val fields : batch -> int -> int

@@ -26,28 +26,3 @@ let each t count body =
     then
       Domainslib.Task.parallel_for pool ~chunk_size:1 ~start:0 ~finish:(count - 1) ~body
 ;;
-
-let ordered t ~next ~work consume =
-  match t with
-  | Sequential -> Seq.iter (fun x -> consume (work x)) (Seq.of_dispenser next)
-  | Pool (pool, workers) ->
-    let pending = Queue.create () in
-    let settle () = consume (Domainslib.Task.await pool (Queue.pop pending)) in
-    let settle_all () =
-      while not (Queue.is_empty pending) do
-        settle ()
-      done
-    in
-    let rec go () =
-      match next () with
-      | exception e ->
-        settle_all ();
-        raise e
-      | None -> settle_all ()
-      | Some x ->
-        Queue.push (Domainslib.Task.async pool (fun () -> work x)) pending;
-        if Queue.length pending > 2 * workers then settle ();
-        go ()
-    in
-    go ()
-;;

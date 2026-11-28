@@ -8,8 +8,5 @@ let read ~missing path : Input.snapshot =
   then Diagnostic.fail Unreadable_input ("No such data file " ^ path);
   match Input.format path with
   | Parquet -> { digest = digest path; columns = Parquet_source.columns path }
-  | (Csv | Tsv) as format ->
-    let hasher = Blake3.hasher () in
-    let columns = Delimited.columns ~on_read:(Blake3.feed hasher) ~missing ~path format in
-    { digest = Blake3.digest hasher; columns }
+  | (Csv | Tsv) as format -> Delimited.read ~missing ~path format
 ;;

@@ -283,7 +283,132 @@ let header batch ~fail =
   given
 ;;
 
-let columns ~on_read ~missing ~path format : Input.column list =
+external blit
+  :  Blake3.buffer
+  -> int
+  -> Bytes.t
+  -> int
+  -> int
+  -> unit
+  = "rupam_ingest_blit"
+[@@noalloc]
+
+external word : Blake3.buffer -> int -> int64 = "%caml_bigstring_get64u"
+
+let window_size = 64 lsl 20
+let slice_size = 1 lsl 20
+let longest_record = 1 lsl 30
+let lows = 0x7F7F7F7F7F7F7F7FL
+let quote_bytes = Int64.mul 0x0101010101010101L 34L
+let newline_bytes = Int64.mul 0x0101010101010101L 10L
+
+let[@inline] count word pattern =
+  let x = Int64.logxor word pattern in
+  let high =
+    Int64.lognot (Int64.logor (Int64.logor (Int64.add (Int64.logand x lows) lows) x) lows)
+  in
+  Int64.to_int
+    (Int64.shift_right_logical
+       (Int64.mul (Int64.shift_right_logical high 7) 0x0101010101010101L)
+       56)
+;;
+
+let census (w : Blake3.buffer) first last =
+  let quotes = ref 0
+  and newlines = ref 0
+  and i = ref first in
+  while !i + 8 <= last do
+    let v = word w !i in
+    quotes := !quotes + count v quote_bytes;
+    newlines := !newlines + count v newline_bytes;
+    i := !i + 8
+  done;
+  while !i < last do
+    (match Bigarray.Array1.unsafe_get w !i with
+     | 34 -> incr quotes
+     | 10 -> incr newlines
+     | _ -> ());
+    incr i
+  done;
+  !quotes, !newlines
+;;
+
+let boundary (w : Blake3.buffer) first last ~quoted =
+  let inside = ref quoted
+  and i = ref first
+  and found = ref (-1)
+  and newlines = ref 0 in
+  while !found < 0 && !i < last do
+    (match Bigarray.Array1.unsafe_get w !i with
+     | 34 -> inside := not !inside
+     | 10 ->
+       incr newlines;
+       if not !inside then found := !i + 1
+     | _ -> ());
+    incr i
+  done;
+  (if !found < 0 then last else !found), !newlines
+;;
+
+let last_boundary (w : Blake3.buffer) first last ~quoted =
+  let inside = ref quoted
+  and i = ref (last - 1)
+  and found = ref (-1) in
+  while !found < 0 && !i >= first do
+    (match Bigarray.Array1.unsafe_get w !i with
+     | 34 -> inside := not !inside
+     | 10 -> if not !inside then found := !i + 1
+     | _ -> ());
+    decr i
+  done;
+  !found
+;;
+
+let range (w : Blake3.buffer) first last =
+  let position = ref first in
+  fun bytes offset length ->
+    let n = min length (last - !position) in
+    blit w !position bytes offset n;
+    position := !position + n;
+    n
+;;
+
+let scan_error ~fail = function
+  | Talon.Scan.Error { line; column; msg } ->
+    fail line (Printf.sprintf "column %d: %s" column msg)
+  | e -> raise e
+;;
+
+let scanners = Domain.DLS.new_key (fun () -> Hashtbl.create 2)
+
+let scanner ~sep ~line read =
+  let cached = Domain.DLS.get scanners in
+  match Hashtbl.find_opt cached sep with
+  | Some s ->
+    Talon.Scan.reuse s ~line read;
+    s
+  | None ->
+    let s = Talon.Scan.make ~line ~sep ~quote:'"' read in
+    Hashtbl.replace cached sep s;
+    s
+;;
+
+let fold_records w ~first ~last ~line ~sep ~width ~missing ~longest ~fail =
+  let state = Array.init width (fun _ -> fresh ()) in
+  let s = scanner ~sep ~line (range w first last) in
+  let rec go () =
+    match Talon.Scan.next s with
+    | None -> ()
+    | Some batch ->
+      Array.iter2 merge state (observe_rows batch ~missing ~longest ~width ~fail 0);
+      go ()
+  in
+  match go () with
+  | () -> Ok state
+  | exception e -> Error e
+;;
+
+let read ~missing ~path format : Input.snapshot =
   let longest = List.fold_left (fun m t -> max m (String.length t)) 0 missing in
   let sep =
     match (format : Input.format) with
@@ -293,61 +418,184 @@ let columns ~on_read ~missing ~path format : Input.column list =
   let fail line message =
     Diagnostic.fail Unreadable_input (Printf.sprintf "%s:%d: %s" path line message)
   in
-  In_channel.with_open_bin path (fun channel ->
-    let s = Talon.Scan.make ~on_read ~sep ~quote:'"' channel in
-    let names = ref None
-    and state = ref [||] in
-    let next () =
-      Option.map
-        (fun batch ->
-           match !names with
-           | Some names -> batch, Array.length names, 0
-           | None ->
-             let given = header batch ~fail in
-             names := Some given;
-             state := Array.map (fun _ -> fresh ()) given;
-             batch, Array.length given, 1)
-        (Talon.Scan.next s)
-    in
-    (try
-       Parallel.run ~workers:3 ~size:(In_channel.length channel) (fun parallel ->
-         Parallel.ordered
-           parallel
-           ~next
-           ~work:(fun (batch, width, first) ->
-             observe_rows batch ~missing ~longest ~width ~fail first)
-           (fun part -> Array.iter2 merge !state part))
-     with
-     | Talon.Scan.Error { line; column; msg } ->
-       fail line (Printf.sprintf "column %d: %s" column msg));
+  let size = In_channel.with_open_bin path In_channel.length in
+  let total_size = Int64.to_int size in
+  let hasher = Blake3.hasher () in
+  let create n =
+    Bigarray.Array1.create Bigarray.int8_unsigned Bigarray.c_layout (max 1 n)
+  in
+  let available offset = min window_size (total_size - offset) in
+  let sub w first length = Bigarray.Array1.sub w first length in
+  Parallel.run ~size (fun parallel ->
+    let each = Parallel.each parallel in
+    let capacity = if total_size <= window_size then total_size else 2 * window_size in
+    let current = ref (create capacity)
+    and spare = ref (create capacity)
+    and carry = ref 0
+    and arrived = ref (available 0)
+    and offset = ref 0
+    and line = ref 1
+    and names = ref None
+    and state = ref [||]
+    and finished = ref false in
+    if !arrived > 0 then Blake3.read path 0 (sub !current 0 !arrived);
+    while not !finished do
+      let w = !current in
+      let incoming = sub w !carry !arrived in
+      let next_offset = !offset + !arrived in
+      let eof = next_offset >= total_size
+      and total = !carry + !arrived in
+      let start =
+        match !names with
+        | Some _ -> 0
+        | None ->
+          let first, newlines = boundary w 0 total ~quoted:false in
+          if first = total && not eof
+          then -1
+          else (
+            let s = Talon.Scan.make ~sep ~quote:'"' (range w 0 first) in
+            match Talon.Scan.next s with
+            | None -> if eof then fail 1 "the file has no header" else -1
+            | Some batch ->
+              let given = header batch ~fail in
+              names := Some given;
+              state := Array.map (fun _ -> fresh ()) given;
+              line := 1 + newlines;
+              first
+            | exception e -> scan_error ~fail e)
+      in
+      let slices =
+        if start < 0 then 0 else (total - start + slice_size - 1) / slice_size
+      in
+      let censuses = Array.make slices (0, 0) in
+      each (slices + 1) (fun k ->
+        if k = slices
+        then
+          if eof
+          then Blake3.feed_buffer hasher incoming !arrived
+          else Blake3.feed_spans ~parallel:each hasher incoming !arrived
+        else
+          censuses.(k)
+          <- census
+               w
+               (start + (k * slice_size))
+               (min total (start + ((k + 1) * slice_size))));
+      let quoted = Array.make (slices + 1) false
+      and lines = Array.make (slices + 1) !line in
+      Array.iteri
+        (fun k (q, n) ->
+           quoted.(k + 1) <- quoted.(k) <> (q land 1 = 1);
+           lines.(k + 1) <- lines.(k) + n)
+        censuses;
+      let finish =
+        if start < 0
+        then -1
+        else if eof
+        then total
+        else last_boundary w start total ~quoted:quoted.(slices)
+      in
+      let keep = if finish < 0 || finish <= start then max start 0 else finish in
+      let rest = total - keep in
+      let more = available next_offset in
+      if Bigarray.Array1.dim !spare < rest + more then spare := create (rest + window_size);
+      let target = !spare in
+      Bigarray.Array1.blit (sub w keep rest) (sub target 0 rest);
+      if finish < 0 || finish <= start
+      then
+        if eof
+        then finished := true
+        else (
+          if total >= longest_record
+          then (
+            let s = Talon.Scan.make ~line:!line ~sep ~quote:'"' (range w 0 total) in
+            (try
+               while Talon.Scan.next s <> None do
+                 ()
+               done
+             with
+             | e -> scan_error ~fail e);
+            fail !line "a record is longer than 1 GiB");
+          if more > 0 then Blake3.read path next_offset (sub target rest more))
+      else (
+        let width = Array.length !state in
+        let results = Array.make slices (Ok [||]) in
+        each (slices + 1) (fun k ->
+          if k = slices
+          then (if more > 0 then Blake3.read path next_offset (sub target rest more))
+          else (
+            let first, newlines =
+              if k = 0
+              then start, 0
+              else boundary w (start + (k * slice_size)) finish ~quoted:quoted.(k)
+            in
+            let last =
+              if k = slices - 1
+              then finish
+              else
+                fst
+                  (boundary
+                     w
+                     (start + ((k + 1) * slice_size))
+                     finish
+                     ~quoted:quoted.(k + 1))
+            in
+            if first < last
+            then
+              results.(k)
+              <- fold_records
+                   w
+                   ~first
+                   ~last
+                   ~line:(lines.(k) + newlines)
+                   ~sep
+                   ~width
+                   ~missing
+                   ~longest
+                   ~fail));
+        Array.iter
+          (function
+            | Ok part -> if Array.length part = width then Array.iter2 merge !state part
+            | Error e -> scan_error ~fail e)
+          results;
+        line := lines.(slices) - snd (census w finish total);
+        if eof then finished := true);
+      spare := w;
+      current := target;
+      carry := rest;
+      offset := next_offset;
+      arrived := more
+    done;
     let names =
       match !names with
       | Some names -> names
       | None -> fail 1 "the file has no header"
     in
-    Array.to_list
-      (Array.mapi
-         (fun j name ->
-            let c = !state.(j) in
-            let typ : Types.t =
-              if not c.present
-              then String
-              else if c.int
-              then Int
-              else if c.float
-              then (
-                Option.iter
-                  (fun line ->
-                     fail line (Printf.sprintf "column %s holds an infinite value" name))
-                  c.infinite;
-                Float)
-              else if c.bool
-              then Bool
-              else if c.date
-              then Date
-              else String
-            in
-            let nullable = c.missing || (typ = Float && c.nan) in
-            ({ name; typ = Supported typ; nullable } : Input.column))
-         names))
+    let columns =
+      Array.to_list
+        (Array.mapi
+           (fun j name ->
+              let c = !state.(j) in
+              let typ : Types.t =
+                if not c.present
+                then String
+                else if c.int
+                then Int
+                else if c.float
+                then (
+                  Option.iter
+                    (fun line ->
+                       fail line (Printf.sprintf "column %s holds an infinite value" name))
+                    c.infinite;
+                  Float)
+                else if c.bool
+                then Bool
+                else if c.date
+                then Date
+                else String
+              in
+              let nullable = c.missing || (typ = Float && c.nan) in
+              ({ name; typ = Supported typ; nullable } : Input.column))
+           names)
+    in
+    ({ digest = Blake3.digest hasher; columns } : Input.snapshot))
 ;;

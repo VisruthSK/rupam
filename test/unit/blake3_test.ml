@@ -38,19 +38,22 @@ let%test "feeding any split of the input equals hashing it whole" =
     [ 1; 7; 64; 1023; 1024; 1025; 65536; 200_000 ]
 ;;
 
-let%test "a CSV read hashes exactly the bytes of the file" =
-  let path = Filename.temp_file "rupam-read" ".csv" in
-  Fun.protect
-    ~finally:(fun () -> Sys.remove path)
-    (fun () ->
-       Out_channel.with_open_bin path (fun oc ->
-         Out_channel.output_string oc "\xEF\xBB\xBFid,label\r\n";
-         for i = 1 to 50_000 do
-           Printf.fprintf oc "%d,\"row %d\"\r\n" i i
-         done);
-       let snapshot =
-         Rupam_native.Data_file.read ~missing:Rupam.Input.default_missing path
-       in
-       String.equal snapshot.digest (Rupam_native.Data_file.digest path)
-       && List.length snapshot.columns = 2)
+let%test "a CSV read hashes exactly the bytes of the file, in one window or several" =
+  List.for_all
+    (fun rows ->
+       let path = Filename.temp_file "rupam-read" ".csv" in
+       Fun.protect
+         ~finally:(fun () -> Sys.remove path)
+         (fun () ->
+            Out_channel.with_open_bin path (fun oc ->
+              Out_channel.output_string oc "\xEF\xBB\xBFid,label\r\n";
+              for i = 1 to rows do
+                Printf.fprintf oc "%d,\"row %d\"\r\n" i i
+              done);
+            let snapshot =
+              Rupam_native.Data_file.read ~missing:Rupam.Input.default_missing path
+            in
+            String.equal snapshot.digest (Rupam_native.Data_file.digest path)
+            && List.length snapshot.columns = 2))
+    [ 50_000; 1_200_000; 3_500_000 ]
 ;;

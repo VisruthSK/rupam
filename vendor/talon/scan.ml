@@ -36,12 +36,11 @@ let batch_bytes = 1 lsl 20
 let chunk = 1 lsl 16
 
 type t =
-  { channel : In_channel.t
+  { mutable read : Bytes.t -> int -> int -> int
   ; batch : int
   ; chunk : int
   ; sep : char
   ; quote : char
-  ; on_read : Bytes.t -> int -> int -> unit
   ; mutable buf : Bytes.t
   ; mutable len : int
   ; mutable eod : bool
@@ -55,26 +54,18 @@ type t =
   ; mutable pending : exn option
   }
 
-let make
-      ?(batch = batch_bytes)
-      ?(chunk = chunk)
-      ?(on_read = fun _ _ _ -> ())
-      ~sep
-      ~quote
-      channel
-  =
-  { channel
+let make ?(batch = batch_bytes) ?(chunk = chunk) ?(line = 0) ~sep ~quote read =
+  { read
   ; batch
   ; chunk
   ; sep
   ; quote
-  ; on_read
   ; buf = Bytes.create (max chunk 16)
   ; len = 0
   ; eod = false
   ; start = 0
   ; stop = 0
-  ; line = 0
+  ; line
   ; lines = 0
   ; bounds = offsets 64
   ; records = offsets 1024
@@ -91,22 +82,16 @@ let refill s =
     let buf = Bytes.create (max (s.len + s.chunk) (2 * Bytes.length s.buf)) in
     Bytes.blit s.buf 0 buf 0 s.len;
     s.buf <- buf);
-  match In_channel.input s.channel s.buf s.len s.chunk with
+  match s.read s.buf s.len s.chunk with
   | 0 -> s.eod <- true
-  | n ->
-    s.on_read s.buf s.len n;
-    s.len <- s.len + n
+  | n -> s.len <- s.len + n
 ;;
 
-let detach s =
+let compact s =
   let tail = s.len - s.stop in
-  let buf = Bytes.create (max (Bytes.length s.buf) (tail + s.chunk)) in
-  Bytes.blit s.buf s.stop buf 0 tail;
-  s.buf <- buf;
+  Bytes.blit s.buf s.stop s.buf 0 tail;
   s.len <- tail;
-  s.start <- 0;
-  s.bounds <- offsets (capacity s.bounds);
-  s.records <- offsets (capacity s.records)
+  s.start <- 0
 ;;
 
 let skip_bom s =
@@ -287,6 +272,18 @@ type batch =
   ; rows : int
   }
 
+let reuse s ~line read =
+  s.read <- read;
+  s.len <- 0;
+  s.eod <- false;
+  s.start <- 0;
+  s.stop <- 0;
+  s.line <- line;
+  s.lines <- 0;
+  s.rows <- 0;
+  s.pending <- None
+;;
+
 let next s =
   Option.iter raise s.pending;
   if s.line = 0
@@ -295,7 +292,7 @@ let next s =
     skip_bom s)
   else (
     s.line <- s.line + s.lines;
-    detach s);
+    compact s);
   split s;
   if s.rows > 0
   then

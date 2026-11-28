@@ -10,7 +10,7 @@ let () =
   let fields =
     time "tokenize only" (fun () ->
       In_channel.with_open_bin path (fun channel ->
-        let s = Talon.Scan.make ~sep:',' ~quote:'"' channel in
+        let s = Talon.Scan.make ~sep:',' ~quote:'"' (In_channel.input channel) in
         let total = ref 0 in
         Seq.iter
           (fun b ->
@@ -24,6 +24,7 @@ let () =
   ignore
     (time "full inference" (fun () ->
        (Rupam_native.Data_file.read ~missing:Input.default_missing path).columns));
+  if Array.length Sys.argv > 2 && Sys.argv.(2) = "ours" then exit 0;
   let describe () =
     Duckdb_oracle.query
       ("DESCRIBE SELECT * FROM read_csv('" ^ path ^ "', sample_size = -1)")
