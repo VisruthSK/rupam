@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 77 of 156 cases are active on `main`.
+boundary (see Before 1.0.0). Today 83 of 159 cases are active on `main`.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -117,19 +117,23 @@ Windows.
 7. **Guarded evaluation in Core**: active rows and the enclosing group
    represented together, with their Core semantics fixed before the interface
    is written (C110, C119, C121, C123; fixes C11 on dplyr).
-8. **An intrinsically typed Core**: Core values exist only through checked
-    constructors behind abstract types (GADTs where they pay), so an addition
-    needs compatible operands and an aligned column operation needs domain
-    evidence, and invalid Core cannot be built. The same holds at the
-    interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
-    works this way for its fragments.
-9. **A verified semantic kernel, designed**: a small checker that validates
+8. **Row domains for helpers**, on guarded evaluation's active rows: a
+   row-domain index on `Column` in the helper solver, so a helper that
+   combines columns from different stages or filters is rejected at the call
+   ([brief](briefs/principal-helper-types.md), design item 4).
+9. **An intrinsically typed Core**: Core values exist only through checked
+   constructors behind abstract types (GADTs where they pay), so an addition
+   needs compatible operands and an aligned column operation needs domain
+   evidence, and invalid Core cannot be built. The same holds at the
+   interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
+   works this way for its fragments.
+10. **A verified semantic kernel, designed**: a small checker that validates
     checked programs and each transformation's result. The large inference
     and optimisation code then needs no trust for soundness: only the kernel
     is proved. Completeness and principality still need their own proofs.
     Settle the design before alpha.4, so the interface feeds the kernel.
 
-10. **A self-defining statistical language** (high priority,
+11. **A self-defining statistical language** (high priority,
     [brief](briefs/self-defining-language.md)): statistical operations defined
     in Rupam on a small verified set of Core primitives, native code derived
     from semantics through verified rewrites, and a total Core. It decides
@@ -264,16 +268,6 @@ before and after.
    reviewed, with mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`,
    `<-`, C131) and OCaml habits (`let ... in` where a block is meant, `fun`,
    `|>` precedence, `;;`).
-
-## 0.0.0-alpha.3: principal types for helpers
-
-1. **Principal helper types** ([brief](briefs/principal-helper-types.md)):
-   shape and presence become type indices and the missing policy an implicit
-   parameter, inferred by one constrained Hindley–Milner solver, so every
-   helper has one most general scheme. Extracting an expression into a
-   helper or inlining a call never changes whether the program checks;
-   `x[1] / sum(x)` is a vector function without an annotation, and checking
-   order never changes a scheme.
 
 ## 0.1.0: complete Rupam
 

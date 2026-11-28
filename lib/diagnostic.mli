@@ -29,7 +29,7 @@ type code =
   | Arithmetic_overflow
   | Row_domain_mismatch
   | Length_mismatch
-  | Ambiguous_role
+  | Shape_conflict
   | Column_required
   | Scalar_required
   | Duplicate_name
