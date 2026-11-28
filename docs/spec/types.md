@@ -125,9 +125,9 @@ annotation syntax; on a parameter it is also the role annotation above.
 Signatures are simplified before display: shape and presence variables that
 leave the choice to the caller are not shown, so `square` is
 `(Number) -> Number`. A parameter that must be a collection shows as
-`Column<T>` when its shape also determines the result, as in `center`, and
-as `Coll<T>` otherwise: `let total(x) = sum(x)` is
-`total : (Coll<Float>) -> Float?` and accepts a column or a vector.
+`Column<T>`, the same as its annotation: `let total(x) = sum(x)` is
+`total : (Column<Float>) -> Float?` and accepts a column, or a whole vector
+outside a table.
 
 A parameter reduced in the body has the deferred role and accepts a column,
 or a whole vector outside a table. A parameter used where only a single value works, such as an

@@ -514,11 +514,9 @@ let printer () =
     | Shaped (s, t) ->
       (match !(find_shape s) with
        | Shape_free { allowed; _ } when not (List.mem Scalar allowed) ->
-         if List.memq (find_shape s) columns || allowed = [ Column ]
-         then "Column<" ^ show t ^ ">"
-         else if allowed = [ Vector ]
+         if allowed = [ Vector ] && not (List.memq (find_shape s) columns)
          then "[" ^ show t ^ "]"
-         else "Coll<" ^ show t ^ ">"
+         else "Column<" ^ show t ^ ">"
        | _ -> show t)
     | Maybe (_, t) -> show t
     | Tuple ts -> "(" ^ String.concat ", " (List.map show ts) ^ ")"
