@@ -26,16 +26,6 @@ Windows.
    ([results brief](briefs/result-architecture.md), part 1).
 2. The demo recorded again at 1080p30.
 
-## 0.0.0-alpha.3: principal types for helpers
-
-1. **Principal helper types** ([brief](briefs/principal-helper-types.md)):
-   shape and presence become type indices and the missing policy an implicit
-   parameter, inferred by one constrained Hindley–Milner solver, so every
-   helper has one most general scheme. Extracting an expression into a
-   helper or inlining a call never changes whether the program checks;
-   `x[1] / sum(x)` is a vector function without an annotation, and checking
-   order never changes a scheme.
-
 ## 0.1.0: complete Rupam
 
 In implementation order; each step unlocks the conformance cases named.
@@ -66,7 +56,10 @@ In implementation order; each step unlocks the conformance cases named.
    and foreign keys, malformed fields (about 9 cases).
 6. **Guarded evaluation in Core**: active rows and the enclosing group
    represented together, so a guarded reduction runs once over the group when
-   any row selects it (C110, C119, C121, C123; fixes C11 on dplyr).
+   any row selects it (C110, C119, C121, C123; fixes C11 on dplyr). With it,
+   a row-domain index on `Column` in the helper solver, so a helper that
+   combines columns from different stages or filters is rejected at the call
+   ([brief](briefs/principal-helper-types.md), design item 4).
 7. **DuckDB SQL target** (`sql-duckdb`): a third language run through a
    DuckDB host process, so `rupam.exe` links no C++; the same conformance and
    differential suites, with adapters where SQL semantics differ (integer

@@ -287,11 +287,11 @@ let%expect_test "a parameter used as a single value and reduced is rejected at b
   explain "let f(n) = sum(n) + sum(1=..=n)";
   [%expect
     {|
-    1:21  ambiguous-role
-      This value is used as a single value here and as a column or vector to reduce elsewhere. Split it into two parameters, or annotate it with Value<T> or Column<T> if one role serves every use
+    1:21  shape-conflict
+      This value is used as a single value here and as a column or vector to reduce elsewhere. Split it into two parameters, or annotate it with Value<T> or Column<T> if one shape serves every use
       1:26  and as a column or vector to reduce here
-    1:12  ambiguous-role
-      This value is used as a column or vector to reduce here and as a single value elsewhere. Split it into two parameters, or annotate it with Value<T> or Column<T> if one role serves every use
+    1:12  shape-conflict
+      This value is used as a column or vector to reduce here and as a single value elsewhere. Split it into two parameters, or annotate it with Value<T> or Column<T> if one shape serves every use
       1:30  and as a single value here
     |}]
 ;;

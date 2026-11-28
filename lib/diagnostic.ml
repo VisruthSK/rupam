@@ -29,7 +29,7 @@ type code =
   | Arithmetic_overflow
   | Row_domain_mismatch
   | Length_mismatch
-  | Ambiguous_role
+  | Shape_conflict
   | Column_required
   | Scalar_required
   | Duplicate_name
@@ -117,7 +117,7 @@ let name = function
   | Arithmetic_overflow -> "arithmetic-overflow"
   | Row_domain_mismatch -> "row-domain-mismatch"
   | Length_mismatch -> "length-mismatch"
-  | Ambiguous_role -> "ambiguous-role"
+  | Shape_conflict -> "shape-conflict"
   | Column_required -> "column-required"
   | Scalar_required -> "scalar-required"
   | Duplicate_name -> "duplicate-name"
@@ -208,10 +208,10 @@ let explanation = function
   | Length_mismatch ->
     "Vectors combined element by element must have the same length. Rupam never recycles \
      the shorter one."
-  | Ambiguous_role ->
-    "A function parameter is used both as a single value and as a column to reduce. \
-     Split it into two parameters, or annotate it with `Value<T>` or `Column<T>` when \
-     one role suffices for every use."
+  | Shape_conflict ->
+    "A value is used both as a single value and as a column or vector to reduce, and no \
+     shape serves both uses. Split it into two parameters, or annotate it with \
+     `Value<T>` or `Column<T>` when one shape serves every use."
   | Column_required -> "This operation needs a column, not a single value."
   | Scalar_required ->
     "`summarize` needs one value per group. Reduce the column, for example with `mean` \

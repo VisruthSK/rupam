@@ -20,27 +20,27 @@ evaluation scope and outstanding constraints. Function schemes quantify only
 variables and constraints not free in the lexical environment. Snapshot
 proofs remain tied to their concrete instantiation, not quantified facts.
 
-Parameters have contextual roles: ordinary value, deferred column expression,
-key name or selector. Roles of expression parameters are shape constraints:
-every type carries a shape index (scalar, vector or column) and a presence
-index (required or optional), each possibly a variable, and consumption sites
+A parameter is an expression, a key name or a selector. Every expression
+type carries a shape index (scalar, vector or column) and a presence index
+(required or optional), each possibly a variable, and consumption sites
 constrain them. A reduction requires a collection, an index or range bound
 requires a single value and `x[i]` requires a vector. These constraints
 propagate through calls and higher-order arguments like any other part of a
-scheme. A deferred expression
-carries a resolved lexical environment, column dependencies and a schema
-requirement for each consuming stage. It is not a materialised vector. Key
-names require a single column reference; selectors require a statically
-resolvable selection. A name used both as a key and an expression denotes
-that column at each expression use. A parameter is ambiguous only when its
-shape constraints have no solution, for example a range bound and a
-reduction of the same parameter; this is a type error that names both uses.
-Split the parameter into two, or annotate it where one role serves every use.
+scheme. A column-shaped argument is a deferred expression: it carries a
+resolved lexical environment, column dependencies and a schema requirement
+for each consuming stage, and is not a materialised vector. Key names
+require a single column reference; selectors require a statically resolvable
+selection. A name used both as a key and an expression denotes that column
+at each expression use. When a parameter's shape constraints have no
+solution, for example a range bound and a reduction of the same parameter,
+checking fails with `shape-conflict`, naming both uses. Split the parameter
+into two, or annotate it with a shape every use accepts.
 `let first_share(x) = x[1] / sum(x)` needs neither: both uses hold for a
 vector, so it is `([Number]) -> Float?`.
-A deferred expression may be a pure scalar expression with no column dependencies;
-it broadcasts at its consuming stage. Ordinary scalar parameters may broadcast
-inside verbs; they are never implicitly reinterpreted as column references.
+A scalar operand broadcasts in pointwise operations inside a verb, but a
+single value is never reinterpreted as a column: a reduction of an
+expression that depends on no column or vector is rejected, written inline
+or reached through a helper.
 
 The following rules constrain elaboration:
 
@@ -48,7 +48,8 @@ The following rules constrain elaboration:
    stage-relative names. Retain ambiguity errors at the original resolution
    site; substitution never resolves an already-bound lexical reference again.
 2. Instantiate function schemes at calls; collect row-field requirements,
-   numeric constraints, contextual roles and scope requirements from all uses.
+   numeric constraints, shape and presence constraints and scope requirements
+   from all uses.
    Solve record rows by field name, with open row variables for unused fields.
 3. For a common-type site, unify identical nominal/structural types, lift
    optionality if either operand is optional, and choose Float for mixed
@@ -65,17 +66,17 @@ The following rules constrain elaboration:
    Resolve selectors and check substituted expressions at every consuming stage.
    Refine facts along guards and filters; conservatively discard invalidated facts.
    Solve lexical policy defaults and then outstanding contextual policy constraints.
-6. Reject contradictory constraints. For underdetermined contextual roles or
-   result schemas, report the relevant uses and request a type/role annotation
-   or explicit schema. Do not choose a meaning based on host evaluation.
+6. Reject contradictory constraints. For underdetermined key or selector
+   parameters or result schemas, report the relevant uses and request an
+   annotation or explicit schema. Do not choose a meaning based on host evaluation.
 
 Optional parameter annotations `Value<T>`, `Column<T>`, `Key<T>` and
-`Selector` describe contextual roles only; they are not runtime containers.
+`Selector` constrain parameters only; they are not runtime containers.
 `Value<T>` fixes the parameter's type, including its shape, to `T`.
 `Column<T>` requires a collection with element type T: a deferred column
 expression at its consuming stages, or a whole vector outside a table.
 `Key<T>` requires a column name with compatible element type.
-For a key used as an expression, retain the name role and resolve its value
+For a key used as an expression, retain the name and resolve its value
 at the consuming stage. These annotations may appear only on parameters.
 The existing type-argument grammar covers their spelling. Ordinary annotations
 constrain value types and presence without fixing the shape, so
@@ -121,7 +122,7 @@ reduces a parameter needs a column, so `center` shows as
 `center : (Column<Float>) -> Column<Float?>`, not `(Float) -> Float?`, and
 `center(2.5)` is rejected with a message that refers to that signature.
 `Column<T>` in a result is display notation for a column-shaped result, not
-annotation syntax; on a parameter it is also the role annotation above.
+annotation syntax; on a parameter it is also the annotation above.
 Signatures are simplified before display: shape and presence variables that
 leave the choice to the caller are not shown, so `square` is
 `(Number) -> Number`. A parameter that must be a collection shows as
@@ -129,13 +130,9 @@ leave the choice to the caller are not shown, so `square` is
 `total : (Column<Float>) -> Float?` and accepts a column, or a whole vector
 outside a table.
 
-A parameter reduced in the body has the deferred role and accepts a column,
-or a whole vector outside a table. A parameter used where only a single value works, such as an
-index or a range bound, has the ordinary role. A parameter with both uses is
-rejected with `ambiguous-role`, naming both uses, until it is split or
-annotated. A missing-policy requirement that reaches a verb or top-level
-binding unresolved is reported at the outermost helper call, with the
-reduction in the helper's body as a related location.
+A missing-policy requirement that reaches a verb or top-level binding
+unresolved is reported at the outermost helper call, with the reduction in
+the helper's body as a related location.
 
 Missing policies are implicit parameters. A reduction with no explicit
 policy requires one exactly when the presence index of its input is

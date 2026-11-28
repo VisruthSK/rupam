@@ -129,7 +129,7 @@ obligations emit no redundant runtime assertions.
 
 | C99 | `let zero = 0.0; x == zero` versus `x == 0.0`, including signed zero and tiny nonzero | identical exact results and refinements |
 | C100 | `set missing = skip; let avg(x) = mean(x)` called in a verb with `missing = keep`, x `[1,None,3]` | lexical skip yields 2.0; helper with no lexical policy inherits propagate and yields None |
-| C101 | pass contextual `mean_by` through a higher-order forwarding helper | deferred expression, group scope and policy requirements preserved; mixed incompatible value/column role rejected with annotation or split-parameter diagnostic |
+| C101 | pass contextual `mean_by` through a higher-order forwarding helper | deferred expression, group scope and policy requirements preserved; a parameter used both as a single value and reduced rejected with `shape-conflict` |
 | C102 | helper captures lexical `offset`; an earlier mutation adds column `offset` | captured reference remains lexical; explicit column reference sees added column; a genuinely ambiguous fresh name fails |
 | C103 | `` mutate(`missing` = none(x), `by` = region, by = region) `` | output columns named missing and by; grouping uses input region; duplicate decoded output names rejected; formatter preserves required quotes |
 | C104 | `summarize(m = mean(x), by = region, missing = skip, group_missing = keep)` with `(None,1),(None,None),(A,3)` | missing-region group retained with mean 1; A mean 3 |
@@ -206,7 +206,7 @@ obligations emit no redundant runtime assertions.
 The interaction cases above are normative acceptance criteria, not results of
 executed tests. The typed-core inference rules described in Types must be
 specified as a minimal calculus and tested before implementing the full
-standard library. Add concrete fixtures for the supported role annotations,
+standard library. Add concrete fixtures for the supported parameter annotations,
 constraint solving and generalisation, policy capture and call instantiation.
 Include negative cases and confirm that a proof derived from one target or
 snapshot is never reused for a different one without valid shared evidence.

@@ -10,7 +10,7 @@ let shape_failure span (earlier : T.use) (later : T.use) =
   let collection (u : T.use) = not (List.mem T.Scalar u.allowed) in
   let code : Diagnostic.code =
     if (single earlier && collection later) || (collection earlier && single later)
-    then Ambiguous_role
+    then Shape_conflict
     else Row_domain_mismatch
   in
   let role (u : T.use) =
@@ -27,13 +27,13 @@ let shape_failure span (earlier : T.use) (later : T.use) =
     ~related:[ earlier.at, "and " ^ role earlier ^ " here" ]
     code
     (match code with
-     | Ambiguous_role ->
+     | Shape_conflict ->
        "This value is used "
        ^ role later
        ^ " here and "
        ^ role earlier
        ^ " elsewhere. Split it into two parameters, or annotate it with Value<T> or \
-          Column<T> if one role serves every use"
+          Column<T> if one shape serves every use"
      | _ ->
        "This value is used "
        ^ role later

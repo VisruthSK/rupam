@@ -14,7 +14,7 @@
          'not-a-table', 'optional-condition', 'invalid-policy',
          'missing-policy-required', 'missing-under-error', 'int-range',
          'inexact-float', 'arithmetic-overflow', 'row-domain-mismatch',
-         'length-mismatch', 'ambiguous-role', 'column-required',
+         'length-mismatch', 'shape-conflict', 'column-required',
          'scalar-required', 'duplicate-name', 'invalid-selector',
          'unordered-slice', 'not-a-key', 'group-missing-without-by',
          'nonexhaustive-match', 'pattern-bindings', 'join-keys',
