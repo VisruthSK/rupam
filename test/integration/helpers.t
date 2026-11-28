@@ -22,25 +22,25 @@ values in R and Python.
      <Float?>
   1     -0.24
   3 rows × 2 columns, unordered
-     species           r
-     <String>   <Float?>
-  1  Adelie         0.39
-  2  Gentoo         0.64
-  3  Chinstrap      0.65
+     species          r
+     <String>   <Float>
+  1  Adelie        0.39
+  2  Gentoo        0.64
+  3  Chinstrap     0.65
   1 row × 1 column, ordered
             r
      <Float?>
   1     -0.24
   3 rows × 2 columns, unordered
-     species           r
-     <String>   <Float?>
-  1  Adelie         0.39
-  2  Gentoo         0.64
-  3  Chinstrap      0.65
+     species          r
+     <String>   <Float>
+  1  Adelie        0.39
+  2  Gentoo        0.64
+  3  Chinstrap     0.65
 
 The helper's missing-value requirement is enforced where it is used.
 
-  $ printf 'let strict = clean |> summarize(r = pearson(bill_len, bill_dep))\n:quit\n' | rupam repl --target python-polars corr.rp
-  1:37  missing-policy-required
-    pearson reduces a column that can be missing, through sum. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
-    corr.rp:6:38  sum reduces the column here
+  $ printf 'let strict = penguins |> summarize(r = pearson(bill_len, bill_dep))\n:quit\n' | rupam repl --target python-polars corr.rp
+  1:40  missing-policy-required
+    pearson reduces a column that can be missing, through mean. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
+    corr.rp:2:21  mean reduces the column here

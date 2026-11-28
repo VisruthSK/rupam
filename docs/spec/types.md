@@ -119,8 +119,12 @@ as in `mutate(z = value - mean(value), by = group)`.
 
 Displayed signatures must show these requirements. A function whose body
 reduces a parameter needs a column, so `center` shows as
-`center : (Column<Float>) -> Column<Float?>`, not `(Float) -> Float?`, and
-`center(2.5)` is rejected with a message that refers to that signature.
+`center : (Column<Float>) -> Column<Float>`, not `(Float) -> Float`, and
+`center(2.5)` is rejected with a message that refers to that signature. Its
+result has no `?` because `mean` over a column with no missing values is
+missing only when there are no rows, and then `x - mean(x)` has no entries
+([Missing values](missing.md#results)); a result that can still be missing,
+such as `total : (Column<Float>) -> Float?`, shows it.
 `Column<T>` in a result is display notation for a column-shaped result, not
 annotation syntax; on a parameter it is also the annotation above.
 Signatures are simplified before display: shape and presence variables that

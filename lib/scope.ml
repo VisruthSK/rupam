@@ -26,6 +26,7 @@ type helper =
   ; scheme : T.scheme
   ; body : C.expr
   ; requirements : requirement list
+  ; empty : T.presence_var
   ; shared : bool
   ; lifts : lift list
   }

@@ -79,8 +79,17 @@ would otherwise be guaranteed present.
   decisive present value determines the result, otherwise a missing input
   yields `None`. `error` rejects missing values before reduction.
 - Infer a present result if the operator's minimum present count and domain
-  requirements are established (e.g. `sum` of a required column in a nonempty
-  group). The result type never changes in response to actual values.
+  requirements are established. `sum`, `mean`, `median`, `min`, `max`,
+  `first` and `last` need one present value, so over a column with no
+  missing values they are missing only when there are no rows. Their result
+  is present in each group of `by =`, which always has rows, and present
+  wherever it is combined into a column over the same rows: in
+  `x - mean(x)` every entry that exists is present, because a column over no
+  rows has no entries, so `mean(x - mean(x))` needs no policy. Without
+  `by =`, `summarize` may see no rows and the result stays optional, as does
+  a reduction of a vector, which may be empty. `var` and `sd` need two
+  present values and stay optional. The result type never changes in
+  response to actual values.
 - Length-preserving transforms retain missing positions. For reductions used
   in transforms, `skip` uses present observations; `keep` makes an
   affected group's reduction missing. Positional `lag` and `lead` do not skip

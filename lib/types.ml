@@ -22,6 +22,7 @@ and shape_state =
       ; allowed : shape list
       ; uses : use list
       ; joins : shape_join list
+      ; selects : select list
       }
   | Shape_known of
       { shape : shape
@@ -35,12 +36,13 @@ and shape_join =
   ; mutable shapes_done : bool
   }
 
-type presence_var = presence_state ref
+and presence_var = presence_state ref
 
 and presence_state =
   | Presence_free of
       { level : int
       ; joins : presence_join list
+      ; selects : select list
       }
   | Presence_known of bool
   | Presence_link of presence_var
@@ -49,6 +51,14 @@ and presence_join =
   { into : presence_var
   ; from : presence_var list
   ; mutable presence_done : bool
+  }
+
+and select =
+  { chosen : presence_var
+  ; by : shape_var
+  ; column : presence_var
+  ; other : presence_var
+  ; mutable select_done : bool
   }
 
 type t =
@@ -147,11 +157,11 @@ let rec repr = function
 ;;
 
 let fresh_shape ?(allowed = every) level =
-  ref (Shape_free { level; allowed; uses = []; joins = [] })
+  ref (Shape_free { level; allowed; uses = []; joins = []; selects = [] })
 ;;
 
 let known_shape shape = ref (Shape_known { shape; uses = [] })
-let fresh_presence level = ref (Presence_free { level; joins = [] })
+let fresh_presence level = ref (Presence_free { level; joins = []; selects = [] })
 let known_presence b = ref (Presence_known b)
 
 let shape_uses s =
@@ -180,6 +190,86 @@ let distinct shapes =
     []
     shapes
   |> List.rev
+;;
+
+let rec settle_presence (j : presence_join) =
+  if not j.presence_done
+  then (
+    let into = find_presence j.into in
+    let from = List.map find_presence j.from in
+    if List.exists (fun p -> presence_now p = Some true) from
+    then (
+      j.presence_done <- true;
+      set_presence into true)
+    else (
+      let free =
+        List.fold_left
+          (fun acc p ->
+             if presence_now p = None && not (List.memq p acc) then p :: acc else acc)
+          []
+          from
+      in
+      match free with
+      | [] ->
+        j.presence_done <- true;
+        set_presence into false
+      | [ p ] ->
+        j.presence_done <- true;
+        merge_presence into p
+      | _ ->
+        if presence_now into = Some false
+        then (
+          j.presence_done <- true;
+          List.iter (fun p -> set_presence p false) free)))
+
+and settle_select (s : select) =
+  if not s.select_done
+  then (
+    let take branch =
+      s.select_done <- true;
+      merge_presence s.chosen branch
+    in
+    match !(find_shape s.by) with
+    | Shape_known { shape = Column; _ } -> take s.column
+    | Shape_known _ -> take s.other
+    | Shape_free { allowed; _ } when not (List.mem (Column : shape) allowed) ->
+      take s.other
+    | Shape_free _ | Shape_link _ ->
+      (match presence_now s.column, presence_now s.other with
+       | Some a, Some b when a = b ->
+         s.select_done <- true;
+         set_presence s.chosen a
+       | _ -> ()))
+
+and set_presence p b =
+  let p = find_presence p in
+  match !p with
+  | Presence_known known -> if known <> b then raise Mismatch
+  | Presence_free { joins; selects; _ } ->
+    p := Presence_known b;
+    List.iter settle_presence joins;
+    List.iter settle_select selects
+  | Presence_link _ -> assert false
+
+and merge_presence a b =
+  let a = find_presence a
+  and b = find_presence b in
+  if a != b
+  then (
+    match !a, !b with
+    | Presence_known x, _ -> set_presence b x
+    | _, Presence_known y -> set_presence a y
+    | Presence_free x, Presence_free y ->
+      a
+      := Presence_free
+           { level = min x.level y.level
+           ; joins = x.joins @ y.joins
+           ; selects = x.selects @ y.selects
+           };
+      b := Presence_link a;
+      List.iter settle_presence (x.joins @ y.joins);
+      List.iter settle_select (x.selects @ y.selects)
+    | Presence_link _, _ | _, Presence_link _ -> assert false)
 ;;
 
 let rec settle_shapes (j : shape_join) =
@@ -236,11 +326,14 @@ and narrow s allowed because =
      | [] -> conflict f.uses because
      | [ shape ] ->
        s := Shape_known { shape; uses };
-       List.iter settle_shapes f.joins
+       List.iter settle_shapes f.joins;
+       List.iter settle_select f.selects
      | _ ->
        s := Shape_free { f with allowed = narrowed; uses };
        if List.length narrowed < List.length f.allowed
-       then List.iter settle_shapes f.joins)
+       then (
+         List.iter settle_shapes f.joins;
+         List.iter settle_select f.selects))
   | Shape_link _ -> assert false
 
 and merge_shapes a b =
@@ -260,10 +353,12 @@ and merge_shapes a b =
            ; allowed = x.allowed
            ; uses = x.uses
            ; joins = x.joins @ y.joins
+           ; selects = x.selects @ y.selects
            };
       b := Shape_link a;
       narrow a allowed y.uses;
-      List.iter settle_shapes (x.joins @ y.joins)
+      List.iter settle_shapes (x.joins @ y.joins);
+      List.iter settle_select (x.selects @ y.selects)
     | Shape_link _, _ | _, Shape_link _ -> assert false)
 ;;
 
@@ -285,60 +380,6 @@ let join_shapes level operands =
   result
 ;;
 
-let rec settle_presence (j : presence_join) =
-  if not j.presence_done
-  then (
-    let into = find_presence j.into in
-    let from = List.map find_presence j.from in
-    if List.exists (fun p -> presence_now p = Some true) from
-    then (
-      j.presence_done <- true;
-      set_presence into true)
-    else (
-      let free =
-        List.fold_left
-          (fun acc p ->
-             if presence_now p = None && not (List.memq p acc) then p :: acc else acc)
-          []
-          from
-      in
-      match free with
-      | [] ->
-        j.presence_done <- true;
-        set_presence into false
-      | [ p ] ->
-        j.presence_done <- true;
-        merge_presence into p
-      | _ ->
-        if presence_now into = Some false
-        then (
-          j.presence_done <- true;
-          List.iter (fun p -> set_presence p false) free)))
-
-and set_presence p b =
-  let p = find_presence p in
-  match !p with
-  | Presence_known known -> if known <> b then raise Mismatch
-  | Presence_free { joins; _ } ->
-    p := Presence_known b;
-    List.iter settle_presence joins
-  | Presence_link _ -> assert false
-
-and merge_presence a b =
-  let a = find_presence a
-  and b = find_presence b in
-  if a != b
-  then (
-    match !a, !b with
-    | Presence_known x, _ -> set_presence b x
-    | _, Presence_known y -> set_presence a y
-    | Presence_free x, Presence_free y ->
-      a := Presence_free { level = min x.level y.level; joins = x.joins @ y.joins };
-      b := Presence_link a;
-      List.iter settle_presence (x.joins @ y.joins)
-    | Presence_link _, _ | _, Presence_link _ -> assert false)
-;;
-
 let attach_presence (j : presence_join) =
   List.iter
     (fun p ->
@@ -358,6 +399,25 @@ let join_presence level from =
 
 let at_most lower upper =
   attach_presence { into = upper; from = [ upper; lower ]; presence_done = false }
+;;
+
+let attach_select (s : select) =
+  List.iter
+    (fun p ->
+       let p = find_presence p in
+       match !p with
+       | Presence_free f -> p := Presence_free { f with selects = s :: f.selects }
+       | _ -> ())
+    [ s.chosen; s.column; s.other ];
+  (let by = find_shape s.by in
+   match !by with
+   | Shape_free f -> by := Shape_free { f with selects = s :: f.selects }
+   | _ -> ());
+  settle_select s
+;;
+
+let select_presence chosen ~by ~column ~other =
+  attach_select { chosen; by; column; other; select_done = false }
 ;;
 
 let rec optional t =
@@ -481,6 +541,43 @@ let default_numbers t =
   | _ -> default t
 ;;
 
+let displays_column by =
+  match !(find_shape by) with
+  | Shape_known { shape; _ } -> shape = (Column : shape)
+  | Shape_free { allowed; _ } ->
+    List.mem (Column : shape) allowed && not (List.mem Scalar allowed)
+  | Shape_link _ -> false
+;;
+
+let rec possibly_missing visible seen p =
+  let p = find_presence p in
+  match !p with
+  | Presence_known b -> b
+  | Presence_link _ -> false
+  | Presence_free _ when List.memq p visible || List.memq p seen -> false
+  | Presence_free { joins; selects; _ } ->
+    let seen = p :: seen in
+    let defined_by_join (j : presence_join) =
+      (not j.presence_done) && find_presence j.into == p
+    and defined_by_select (s : select) =
+      (not s.select_done) && find_presence s.chosen == p
+    in
+    let joins = List.filter defined_by_join joins
+    and selects = List.filter defined_by_select selects in
+    let branches (s : select) =
+      match !(find_shape s.by) with
+      | Shape_free { allowed; _ } when List.mem Scalar allowed -> [ s.column; s.other ]
+      | _ -> [ (if displays_column s.by then s.column else s.other) ]
+    in
+    (joins = [] && selects = [])
+    || List.exists
+         (fun (j : presence_join) -> List.exists (possibly_missing visible seen) j.from)
+         joins
+    || List.exists
+         (fun s -> List.exists (possibly_missing visible seen) (branches s))
+         selects
+;;
+
 let printer () =
   let names = ref [] in
   let name v kind =
@@ -498,8 +595,8 @@ let printer () =
       names := (v, (kind, n)) :: !names;
       n
   in
-  let rec render columns t =
-    let show = render columns in
+  let rec render (columns, visible) t =
+    let show = render (columns, visible) in
     match repr t with
     | Int -> "Int"
     | Float -> "Float"
@@ -518,32 +615,38 @@ let printer () =
          then "[" ^ show t ^ "]"
          else "Column<" ^ show t ^ ">"
        | _ -> show t)
-    | Maybe (_, t) -> show t
+    | Maybe (p, t) -> if possibly_missing visible [] p then show t ^ "?" else show t
     | Tuple ts -> "(" ^ String.concat ", " (List.map show ts) ^ ")"
-    | Record row -> render_row columns row
-    | Table row -> "Table<" ^ render_row columns row ^ ">"
+    | Record row -> render_row (columns, visible) row
+    | Table row -> "Table<" ^ render_row (columns, visible) row ^ ">"
     | Variant (n, []) -> n
     | Variant (n, ts) -> n ^ "<" ^ String.concat ", " (List.map show ts) ^ ">"
     | Arrow (args, result) ->
-      let collections = ref columns in
+      let collections = ref columns
+      and parameters = ref visible in
       iter_all
         result
         ~types:ignore_var
         ~shapes:(fun s -> collections := s :: !collections)
         ~presences:ignore_var;
-      let args = List.map (render !collections) args in
-      "(" ^ String.concat ", " args ^ ") -> " ^ render !collections result
+      List.iter
+        (iter_all ~types:ignore_var ~shapes:ignore_var ~presences:(fun p ->
+           parameters := p :: !parameters))
+        args;
+      let inner = !collections, !parameters in
+      let args = List.map (render inner) args in
+      "(" ^ String.concat ", " args ^ ") -> " ^ render inner result
     | Var ({ contents = Unbound { kind; _ } } as v) -> name v kind
     | Var _ -> assert false
-  and render_row columns row =
+  and render_row context row =
     let row = resolve_row row in
     let fields =
-      List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ render columns t) row.fields
+      List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ render context t) row.fields
     in
-    let rest = Option.to_list (Option.map (fun t -> ".." ^ render columns t) row.rest) in
+    let rest = Option.to_list (Option.map (fun t -> ".." ^ render context t) row.rest) in
     "{" ^ String.concat ", " (fields @ rest) ^ "}"
   in
-  render []
+  render ([], [])
 ;;
 
 let display t = printer () t
@@ -756,10 +859,10 @@ let generalize_over level t others =
       List.iter
         (fun (j : shape_join) ->
            if not j.shapes_done then List.iter visit_shape (j.result :: j.operands))
-        f.joins
+        f.joins;
+      List.iter visit_select f.selects
     | _ -> ()
-  in
-  let rec visit_presence p =
+  and visit_presence p =
     let p = find_presence p in
     match !p with
     | Presence_free f when f.level > level && not (List.memq p !presences) ->
@@ -767,8 +870,14 @@ let generalize_over level t others =
       List.iter
         (fun (j : presence_join) ->
            if not j.presence_done then List.iter visit_presence (j.into :: j.from))
-        f.joins
+        f.joins;
+      List.iter visit_select f.selects
     | _ -> ()
+  and visit_select (s : select) =
+    if not s.select_done
+    then (
+      visit_shape s.by;
+      List.iter visit_presence [ s.chosen; s.column; s.other ])
   in
   List.iter
     (iter_all
@@ -803,7 +912,7 @@ let instantiation level { quantified; shapes; presences; _ } =
       (fun s ->
          match !(find_shape s) with
          | Shape_free { allowed; uses; _ } ->
-           Some (s, ref (Shape_free { level; allowed; uses; joins = [] }))
+           Some (s, ref (Shape_free { level; allowed; uses; joins = []; selects = [] }))
          | _ -> None)
       shapes
   in
@@ -824,27 +933,35 @@ let instantiation level { quantified; shapes; presences; _ } =
     Option.value (List.assq_opt p presence_vars) ~default:p
   in
   let shape_joins = ref []
-  and presence_joins = ref [] in
+  and presence_joins = ref []
+  and pending_selects = ref [] in
+  let collect_selects =
+    List.iter (fun (s : select) ->
+      if (not s.select_done) && not (List.memq s !pending_selects)
+      then pending_selects := s :: !pending_selects)
+  in
   List.iter
     (fun (s, _) ->
        match !s with
-       | Shape_free { joins; _ } ->
+       | Shape_free { joins; selects; _ } ->
          List.iter
            (fun (j : shape_join) ->
               if (not j.shapes_done) && not (List.memq j !shape_joins)
               then shape_joins := j :: !shape_joins)
-           joins
+           joins;
+         collect_selects selects
        | _ -> ())
     shape_vars;
   List.iter
     (fun (p, _) ->
        match !p with
-       | Presence_free { joins; _ } ->
+       | Presence_free { joins; selects; _ } ->
          List.iter
            (fun (j : presence_join) ->
               if (not j.presence_done) && not (List.memq j !presence_joins)
               then presence_joins := j :: !presence_joins)
-           joins
+           joins;
+         collect_selects selects
        | _ -> ())
     presence_vars;
   List.iter
@@ -860,6 +977,16 @@ let instantiation level { quantified; shapes; presences; _ } =
          ; presence_done = false
          })
     (List.rev !presence_joins);
+  List.iter
+    (fun (s : select) ->
+       attach_select
+         { chosen = presence s.chosen
+         ; by = shape s.by
+         ; column = presence s.column
+         ; other = presence s.other
+         ; select_done = false
+         })
+    (List.rev !pending_selects);
   let rec copy t =
     match repr t with
     | Var v -> Option.value (List.assq_opt v type_vars) ~default:t

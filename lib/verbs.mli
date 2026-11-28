@@ -1,6 +1,14 @@
+type rows =
+  | Nonempty
+  | Possibly_empty
+
 type context =
   { expression :
-      ?missing:TransformIR.policy -> Types.row -> Syntax.expr -> TransformIR.expr
+      ?missing:TransformIR.policy
+      -> rows:rows
+      -> Types.row
+      -> Syntax.expr
+      -> TransformIR.expr
   ; table : Syntax.expr -> TransformIR.table
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option

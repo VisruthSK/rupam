@@ -71,6 +71,7 @@ val fresh : ?kind:kind -> int -> t
 val fresh_shape : ?allowed:shape list -> int -> shape_var
 val known_shape : shape -> shape_var
 val known_presence : bool -> presence_var
+val fresh_presence : int -> presence_var
 val shape_now : shape_var -> shape option
 val presence_now : presence_var -> bool option
 val allows : shape_var -> shape -> bool
@@ -94,6 +95,14 @@ val merge_shapes : shape_var -> shape_var -> unit
 val join_shapes : int -> shape_var list -> shape_var
 val join_presence : int -> presence_var list -> presence_var
 val at_most : presence_var -> presence_var -> unit
+
+val select_presence
+  :  presence_var
+  -> by:shape_var
+  -> column:presence_var
+  -> other:presence_var
+  -> unit
+
 val set_presence : presence_var -> bool -> unit
 val parts : ?at:span -> ?allowed:shape list -> int -> t -> parts
 val assemble : parts -> t
