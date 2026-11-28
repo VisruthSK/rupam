@@ -129,10 +129,38 @@ let signature (h : helper) =
   | t -> T.display t
 ;;
 
+let needs (h : helper) =
+  let named (id : C.id) =
+    List.find_map
+      (fun (p : parameter) -> if p.id.stamp = id.stamp then Some p.name else None)
+      h.parameters
+  in
+  let groups =
+    List.fold_left
+      (fun groups (r : requirement) ->
+         let names = List.sort_uniq compare (List.filter_map named r.depends) in
+         let reduction = Prelude.name (Reduction r.reduction) in
+         match List.assoc_opt names groups with
+         | Some reductions when List.mem reduction reductions -> groups
+         | Some reductions ->
+           (names, reductions @ [ reduction ]) :: List.remove_assoc names groups
+         | None -> groups @ [ names, [ reduction ] ])
+      []
+      h.requirements
+  in
+  List.map
+    (fun (names, reductions) ->
+       Printf.sprintf
+         "needs missing = when %s can be missing (%s)"
+         (String.concat " or " names)
+         (String.concat ", " reductions))
+    groups
+;;
+
 let describe = function
   | Value { scheme; _ } -> Some (T.display scheme.body)
   | Table_value { table; _ } -> Some (T.display (T.Table (T.closed table.schema)))
-  | Helper h -> Some (signature h)
+  | Helper h -> Some (String.concat "; " (signature h :: needs h))
   | Table_function template ->
     let tables = table_parameters template in
     let role p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
