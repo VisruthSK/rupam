@@ -265,6 +265,16 @@ before and after.
    `<-`, C131) and OCaml habits (`let ... in` where a block is meant, `fun`,
    `|>` precedence, `;;`).
 
+## 0.0.0-alpha.3: principal types for helpers
+
+1. **Principal helper types** ([brief](briefs/principal-helper-types.md)):
+   shape and presence become type indices and the missing policy an implicit
+   parameter, inferred by one constrained Hindley–Milner solver, so every
+   helper has one most general scheme. Extracting an expression into a
+   helper or inlining a call never changes whether the program checks;
+   `x[1] / sum(x)` is a vector function without an annotation, and checking
+   order never changes a scheme.
+
 ## 0.1.0: complete Rupam
 
 1. **Strict mode and restricted columns** (8 cases).

@@ -1,7 +1,7 @@
 # Principal types for helpers
 
-**Status:** Not started. Branch from `main` after the helper-inference pull
-request (#9) merges; one pull request.
+**Status:** Not started. Stacked on the helper-inference pull request (#9);
+one pull request, `0.0.0-alpha.3` in the [roadmap](../roadmap.md).
 
 ## Objective
 
