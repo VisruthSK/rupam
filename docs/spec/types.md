@@ -136,19 +136,28 @@ outside a table.
 
 The requirements follow the type, separated by `;`, in a fixed order: the
 parameters reduced in the caller's group scope, whether a row order is
-needed, and the missing policies still open, each naming the reductions
-responsible:
+needed, and the missing policies still open. Each names the reductions
+responsible; a missing-policy clause omits them when they are the ones
+already listed for the same parameters:
 
 ```text
-center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
+center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
 opening : (Column<a>) -> a?; reduces v per group (first); needs row order (first)
-gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing (mean)
+gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
+shift : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
 ```
 
 A parameter that only takes a vector has no group scope, so
-`first_share : ([Number]) -> Float?` lists only its missing policy. A verb
-that calls `opening` on a table without a row order is rejected with
-`unordered-slice`, as `first` written inline would be.
+`first_share : ([Number]) -> Float?; needs missing = when x can be missing (sum)`
+lists only its missing policy. A verb that calls `opening` on a table without
+a row order is rejected with `unordered-slice`, as `first` written inline
+would be.
+
+A pooled `summarize` may see no rows, so a reduction there has no value
+even over a column with no missing values
+([Missing values](missing.md#results)). Using it where a present value is
+needed, such as an `if` condition, is `empty-rows`, written inline or
+reached through a helper, with the reduction as a related location.
 
 A missing-policy requirement that reaches a verb or top-level binding
 unresolved is reported at the outermost helper call, with the reduction in

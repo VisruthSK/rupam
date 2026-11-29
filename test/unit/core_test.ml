@@ -118,7 +118,7 @@ let%expect_test "reductions and table parameters are typed at definition" =
   run "let broken(x) = x + unknown_name";
   [%expect
     {|
-    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     active_mean : (data: Table) -> Table
     unknown-name
     |}]
@@ -208,9 +208,9 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
-    scaled : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
-    spread : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (mean, sum)
+    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+    scaled : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+    spread : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing
     pooled:
       v
       2.0
@@ -265,11 +265,13 @@ let%expect_test "a reduction of a present column is present where its rows exist
     per group: accepted
     row condition: accepted
     rows condition: accepted
-    pooled condition: 2:35  optional-condition
-      This condition is missing where its inputs are missing. Wrap it in coalesce(condition, FALSE) or coalesce(condition, TRUE)
+    pooled condition: 2:35  empty-rows
+      This condition has no value when there are no rows, and a summarize without by = may see none. Group with by =, or wrap it in coalesce(condition, FALSE) or coalesce(condition, TRUE)
+      2:35  mean reduces here
     grouped helper condition: accepted
-    pooled helper condition: 3:28  type-mismatch
-      This needs a present value, but a reduction in it is missing when there are no rows, and a summarize without by = may see none. Group with by =, or give the reduction a fallback with coalesce
+    pooled helper condition: 3:28  empty-rows
+      This needs a value from a reduction, which has none when there are no rows, and a summarize without by = may see none. Group with by =, or give the reduction a fallback with coalesce
+      2:19  mean reduces here
     pooled summary: 2:85  missing-policy-required
       sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
     vector: 3:9  missing-policy-required
@@ -285,7 +287,8 @@ let%expect_test
   run
     "let opening(v) = first(v, missing = keep)\n\
      let range(v) = max(v, missing = skip) - min(v, missing = skip)\n\
-     let gap(x, y) = mean(x) - mean(y)";
+     let gap(x, y) = mean(x) - mean(y)\n\
+     let shift(x) = mean(x, missing = skip) + sum(x)";
   explain
     (grouped
      ^ "let opening(v) = first(v, missing = keep)\n\
@@ -298,7 +301,8 @@ let%expect_test
     {|
     opening : (Column<a>) -> a?; reduces v per group (first); needs row order (first)
     range : (Column<Number>) -> Number?; reduces v per group (max, min)
-    gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing (mean)
+    gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
+    shift : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
     3:28  unordered-slice
       first and last need a row order. arrange the table, or establish one with assert_key
     accepted
@@ -320,7 +324,7 @@ let%expect_test "a higher-order helper passes its function's requirements throug
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     apply : ((a) -> b, a) -> b
     z:
       z
@@ -346,7 +350,7 @@ let%expect_test "a parameter used as a vector and reduced is a vector parameter"
     0.25 : Float?
     first_share : ([Float]) -> Float?; needs missing = when x can be missing (sum)
     0.25 : Float?
-    total : (Column<Float>) -> Float?; reduces x per group (sum); needs missing = when x can be missing (sum)
+    total : (Column<Float>) -> Float?; reduces x per group (sum); needs missing = when x can be missing
     3.0 : Float?
     |}]
 ;;
@@ -439,7 +443,7 @@ let%expect_test "higher-order helpers keep group scope" =
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing (mean)
+    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     square : (Number) -> Number
     apply : ((a) -> b, a) -> b
     z:

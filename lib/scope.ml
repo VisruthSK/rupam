@@ -205,6 +205,13 @@ let needs (h : helper) =
         (List.combine h.parameters types)
     | _ -> []
   in
+  let grouped =
+    clauses
+      h
+      (List.filter
+         (fun (names, _) -> List.exists (fun n -> List.mem n columnar) names)
+         reductions)
+  in
   let per_group =
     List.map
       (fun (names, reductions) ->
@@ -212,11 +219,7 @@ let needs (h : helper) =
            "reduces %s per group (%s)"
            (String.concat " and " names)
            (listed reductions))
-      (clauses
-         h
-         (List.filter
-            (fun (names, _) -> List.exists (fun n -> List.mem n columnar) names)
-            reductions))
+      grouped
   in
   let order =
     match
@@ -232,10 +235,15 @@ let needs (h : helper) =
   let missing =
     List.map
       (fun (names, reductions) ->
+         let which =
+           if List.mem (names, reductions) grouped
+           then ""
+           else " (" ^ listed reductions ^ ")"
+         in
          Printf.sprintf
-           "needs missing = when %s can be missing (%s)"
+           "needs missing = when %s can be missing%s"
            (String.concat " or " names)
-           (listed reductions))
+           which)
       (clauses
          h
          (List.map
