@@ -130,33 +130,8 @@ let rec deep f (e : C.expr) =
   let e = f e in
   let e = C.map (deep f) e in
   match e.node with
-  | Table t -> { e with node = Table (deep_table f t) }
+  | Table t -> { e with node = Table (C.map_table (deep f) t) }
   | _ -> e
-
-and deep_table f (t : C.table) =
-  let step : C.step -> C.step = function
-    | Filter x -> Filter (deep f x)
-    | Mutate m -> Mutate { m with value = deep f m.value }
-    | Summarize s ->
-      Summarize { s with measures = List.map (fun (n, x) -> n, deep f x) s.measures }
-    | Arrange keys -> Arrange (List.map (fun (x, d) -> deep f x, d) keys)
-    | ( Select _
-      | Rename _
-      | Take _
-      | Distinct _
-      | Pivot_longer _
-      | Pivot_wider _
-      | Assert_key _ ) as s -> s
-  in
-  let source : C.source =
-    match t.source with
-    | Join j -> Join { j with left = deep_table f j.left; right = deep_table f j.right }
-    | s -> s
-  in
-  { t with
-    source
-  ; stages = List.map (fun (s : C.stage) -> { s with step = step s.step }) t.stages
-  }
 ;;
 
 let iter_deep f e =
@@ -849,6 +824,14 @@ and arguments ctx span callee args =
             (callee ^ " takes no argument named " ^ label_name label))
       args )
 
+and takes span n count given =
+  if List.length given <> count
+  then
+    fail
+      span
+      Wrong_arguments
+      (Printf.sprintf "%s takes %s" n (Display.count count "argument"))
+
 and call ctx span (f : Syntax.expr) args =
   let make = make span in
   match f.form with
@@ -868,15 +851,7 @@ and call ctx span (f : Syntax.expr) args =
     (match List.assoc_opt n ctx.env.names with
      | Some (Helper h) ->
        let missing, syntax = arguments ctx span n args in
-       if List.length syntax <> List.length h.parameters
-       then
-         fail
-           span
-           Wrong_arguments
-           (Printf.sprintf
-              "%s takes %s"
-              n
-              (Display.count (List.length h.parameters) "argument"));
+       takes span n (List.length h.parameters) syntax;
        let values = List.map (expr ctx) syntax in
        let copy = T.instantiation ctx.level h.scheme in
        let params, result = arrow (copy h.scheme.body) in
@@ -892,16 +867,8 @@ and call ctx span (f : Syntax.expr) args =
          make result (Apply (make (copy h.scheme.body) (Variable h.id), values)))
        else instance ctx span n h copy values ~missing
      | Some (Table_function template) ->
-       let _, syntax = arguments ctx span n args in
-       if List.length syntax <> List.length template.params
-       then
-         fail
-           span
-           Wrong_arguments
-           (Printf.sprintf
-              "%s takes %s"
-              n
-              (Display.count (List.length template.params) "argument"));
+       let given_missing, syntax = arguments ctx span n args in
+       takes span n (List.length template.params) syntax;
        let tables = Scope.table_parameters template in
        let deferred, given =
          List.partition
@@ -935,11 +902,8 @@ and call ctx span (f : Syntax.expr) args =
        in
        let missing =
          match closure.missing with
-         | Some p -> Some p
-         | None ->
-           (match List.assoc_opt (Some (Plain "missing")) args with
-            | Some p -> Some (policy_of p)
-            | None -> ctx.missing)
+         | Some _ as fixed -> fixed
+         | None -> given_missing
        in
        expr
          { ctx with
@@ -1648,7 +1612,7 @@ let rec lower env (e : C.expr) : C.expr =
   let go = lower env in
   match e.node with
   | Constant _ | Absent | Variable _ | Column _ | Count -> e
-  | Table t -> { e with node = Table (lower_table env t) }
+  | Table t -> { e with node = Table (C.map_table go t) }
   | Binary (op, a, b) ->
     let strict = op <> And && op <> Or in
     let vectors = vector_operator op in
@@ -1819,32 +1783,6 @@ let rec lower env (e : C.expr) : C.expr =
     { e with node = Reduce (r, d, x) }
   | _ -> C.map go e
 
-and lower_table env (lowered : C.table) =
-  let step : C.step -> C.step = function
-    | Filter x -> Filter (lower env x)
-    | Mutate m -> Mutate { m with value = lower env m.value }
-    | Summarize s ->
-      Summarize { s with measures = List.map (fun (n, x) -> n, lower env x) s.measures }
-    | Arrange keys -> Arrange (List.map (fun (x, d) -> lower env x, d) keys)
-    | ( Select _
-      | Rename _
-      | Take _
-      | Distinct _
-      | Pivot_longer _
-      | Pivot_wider _
-      | Assert_key _ ) as s -> s
-  in
-  let source : C.source =
-    match lowered.source with
-    | Join j ->
-      Join { j with left = lower_table env j.left; right = lower_table env j.right }
-    | s -> s
-  in
-  { lowered with
-    source
-  ; stages = List.map (fun (s : C.stage) -> { s with step = step s.step }) lowered.stages
-  }
-
 and pointwise env (e : C.expr) operands (build : C.expr list -> C.node) =
   let scalar (x : C.expr) = C.shape x = Scalar && not (is_list x.typ) in
   let over_vector (vectors, _, (x : C.expr)) = vectors && is_list x.typ in
@@ -2014,80 +1952,19 @@ let rec settle (e : C.expr) : C.expr =
        | Int -> Constant (Int (Int64.of_string s))
        | Float -> Constant (Float (exact_float e.span s))
        | _ -> Constant (Number s))
-    | (Constant _ | Absent | Variable _ | Column _ | Count) as node -> node
-    | Builtin (row, xs) -> Builtin (row, List.map settle xs)
-    | Reduce (r, p, x) -> Reduce (r, p, settle x)
-    | Unary (op, x) -> Unary (op, settle x)
-    | Binary (op, a, b) -> Binary (op, settle a, settle b)
     | Convert x ->
       let x = settle x in
       (match T.repr (T.scalar x.typ), T.repr (T.scalar typ) with
        | Int, Int | Float, Float -> x.node
        | _ -> Convert x)
-    | Lift (bound, body) ->
-      Lift (List.map (fun (id, x) -> id, settle x) bound, settle body)
-    | Each (bound, body) ->
-      Each (List.map (fun (id, x) -> id, settle x) bound, settle body)
-    | If (c, a, b) -> If (settle c, settle a, settle b)
-    | Coalesce (a, b) -> Coalesce (settle a, settle b)
-    | Require x -> Require (settle x)
-    | Guarded (s, v) -> Guarded (settle s, settle v)
-    | Match (x, arms) ->
-      Match
-        ( settle x
-        , List.map
-            (fun (a : C.arm) ->
-               { a with guard = Option.map settle a.guard; body = settle a.body })
-            arms )
-    | Lambda (ids, body) -> Lambda (ids, settle body)
-    | Apply (f, xs) -> Apply (settle f, List.map settle xs)
-    | Construct (n, xs) -> Construct (n, List.map settle xs)
-    | Let (id, v, body) -> Let (id, settle v, settle body)
-    | Tuple xs -> Tuple (List.map settle xs)
-    | List xs -> List (List.map settle xs)
-    | Record fs -> Record (List.map (fun (n, x) -> n, settle x) fs)
-    | Field (x, n) -> Field (settle x, n)
-    | Member (x, set) -> Member (settle x, settle set)
-    | Sequence (a, b) -> Sequence (settle a, settle b)
-    | Element (x, i) -> Element (settle x, Option.map settle i)
-    | Slice (x, a, b) -> Slice (settle x, Option.map settle a, Option.map settle b)
-    | Foreign (m, f, xs) -> Foreign (m, f, List.map settle xs)
-    | Text pieces ->
-      Text
-        (List.map
-           (function
-             | C.Fixed s -> C.Fixed s
-             | Shown (x, f) -> Shown (settle x, f))
-           pieces)
     | Table t -> Table (settle_table t)
+    | _ -> (C.map settle e).node
   in
   { e with node; typ }
 
 and settle_table (t : C.table) =
-  let step : C.step -> C.step = function
-    | Filter x -> Filter (settle x)
-    | Mutate m -> Mutate { m with value = settle m.value }
-    | Summarize s ->
-      Summarize { s with measures = List.map (fun (n, x) -> n, settle x) s.measures }
-    | Arrange keys -> Arrange (List.map (fun (x, d) -> settle x, d) keys)
-    | ( Select _
-      | Rename _
-      | Take _
-      | Distinct _
-      | Pivot_longer _
-      | Pivot_wider _
-      | Assert_key _ ) as s -> s
-  in
-  let source : C.source =
-    match t.source with
-    | Join j -> Join { j with left = settle_table j.left; right = settle_table j.right }
-    | s -> s
-  in
-  { t with
-    source
-  ; stages = List.map (fun (s : C.stage) -> { s with step = step s.step }) t.stages
-  ; schema = List.map (fun (n, typ) -> n, T.resolve (T.element typ)) t.schema
-  }
+  let t = C.map_table settle t in
+  { t with schema = List.map (fun (n, typ) -> n, T.resolve (T.element typ)) t.schema }
 ;;
 
 let resolve_pending (pending : requirement list) =
