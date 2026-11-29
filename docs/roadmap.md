@@ -18,13 +18,16 @@ Windows.
 
 ## 0.0.0-alpha.2: helpers that work, a prompt that keeps up
 
-1. **Interactive performance** ([brief](briefs/interactive-performance.md)):
+1. **A smaller checker** ([brief](briefs/smaller-checker.md)): one index
+   solver, one type representation, one pointwise rule, one requirement
+   mechanism and one helper call path, with no change in behaviour.
+2. **Interactive performance** ([brief](briefs/interactive-performance.md)):
    input-to-display latency measured per stage, REPL start-up and first
    result, the online viewer sort that publishes the visible top-k first,
    progressive summaries, and an antipattern audit. Inspection of finished
    results never waits on the worker
    ([results brief](briefs/result-architecture.md), part 1).
-2. The demo recorded again at 1080p30.
+3. The demo recorded again at 1080p30.
 
 ## 0.1.0: complete Rupam
 
