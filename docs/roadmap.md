@@ -38,7 +38,7 @@ Windows.
    [brief](briefs/helper-inference.md)): one HM(X) solver over types, shapes
    and presence, with missing policies as implicit parameters
    ([theory](theory/inference.md); C62, C101, C160, C161, C162, C165, C37).
-2. **A smaller checker** ([pull request 12](https://github.com/VisruthSK/rupam/pull/12), stacked on 9): one index solver,
+2. **A smaller checker** ([pull request 12](https://github.com/VisruthSK/rupam/pull/12), [brief](briefs/smaller-checker.md)): one index solver,
    one type representation, one requirement mechanism, each requirement with
    its origin.
 3. **Refinement-carrying predicates**: a helper that returns a Boolean carries
