@@ -12,11 +12,6 @@ type requirement =
   ; via : (string * Syntax.span) option
   }
 
-type lift =
-  { over_vectors : bool
-  ; over_absence : bool
-  }
-
 type helper =
   { id : TransformIR.id
   ; parameters : parameter list
@@ -25,7 +20,6 @@ type helper =
   ; requirements : requirement list
   ; empty : Types.presence_var
   ; shared : bool
-  ; lifts : lift list
   }
 
 type template =
@@ -80,6 +74,7 @@ val bind : env -> string -> binding -> env
 val lookup : env -> string -> binding option
 val helper : env -> TransformIR.id -> helper option
 val signature : helper -> string
+val parameter_types : helper -> Types.t list
 val bindings : env -> (string * binding * string) list
 val table_parameters : template -> string list
 val describe : binding -> string option
