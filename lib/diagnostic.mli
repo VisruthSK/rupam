@@ -24,6 +24,7 @@ type code =
   | Invalid_policy
   | Missing_policy_required
   | Missing_under_error
+  | Empty_rows
   | Int_range
   | Inexact_float
   | Arithmetic_overflow

@@ -24,6 +24,7 @@ type code =
   | Invalid_policy
   | Missing_policy_required
   | Missing_under_error
+  | Empty_rows
   | Int_range
   | Inexact_float
   | Arithmetic_overflow
@@ -112,6 +113,7 @@ let name = function
   | Invalid_policy -> "invalid-policy"
   | Missing_policy_required -> "missing-policy-required"
   | Missing_under_error -> "missing-under-error"
+  | Empty_rows -> "empty-rows"
   | Int_range -> "int-range"
   | Inexact_float -> "inexact-float"
   | Arithmetic_overflow -> "arithmetic-overflow"
@@ -195,6 +197,11 @@ let explanation = function
      result missing, `error` stops the run."
   | Missing_under_error ->
     "A missing value reached an operation whose policy is `missing = error`."
+  | Empty_rows ->
+    "A reduction such as `mean` has no value when there are no rows. A `summarize` \
+     without `by =` may see none, so its reductions can be missing even over a column \
+     with no missing values, and they cannot be used where a present value is needed. \
+     Group with `by =`, or give the reduction a fallback with `coalesce`."
   | Int_range -> "The integer is outside the portable Int range."
   | Inexact_float ->
     "The integer cannot be represented exactly as Float64, so it is not promoted \
