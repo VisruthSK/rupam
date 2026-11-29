@@ -935,20 +935,16 @@ let instantiation level { quantified; shapes; presences; _ } =
   let shape_joins = ref []
   and presence_joins = ref []
   and pending_selects = ref [] in
-  let collect_selects =
-    List.iter (fun (s : select) ->
-      if (not s.select_done) && not (List.memq s !pending_selects)
-      then pending_selects := s :: !pending_selects)
+  let collect pending finished =
+    List.iter (fun c ->
+      if (not (finished c)) && not (List.memq c !pending) then pending := c :: !pending)
   in
+  let collect_selects = collect pending_selects (fun (s : select) -> s.select_done) in
   List.iter
     (fun (s, _) ->
        match !s with
        | Shape_free { joins; selects; _ } ->
-         List.iter
-           (fun (j : shape_join) ->
-              if (not j.shapes_done) && not (List.memq j !shape_joins)
-              then shape_joins := j :: !shape_joins)
-           joins;
+         collect shape_joins (fun (j : shape_join) -> j.shapes_done) joins;
          collect_selects selects
        | _ -> ())
     shape_vars;
@@ -956,11 +952,7 @@ let instantiation level { quantified; shapes; presences; _ } =
     (fun (p, _) ->
        match !p with
        | Presence_free { joins; selects; _ } ->
-         List.iter
-           (fun (j : presence_join) ->
-              if (not j.presence_done) && not (List.memq j !presence_joins)
-              then presence_joins := j :: !presence_joins)
-           joins;
+         collect presence_joins (fun (j : presence_join) -> j.presence_done) joins;
          collect_selects selects
        | _ -> ())
     presence_vars;

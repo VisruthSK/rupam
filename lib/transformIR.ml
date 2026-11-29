@@ -363,6 +363,29 @@ let loaded items =
   List.sort_uniq (fun (a : Contract.t) b -> compare a.path b.path) !found
 ;;
 
+let rec map_table f t =
+  let step = function
+    | Filter x -> Filter (f x)
+    | Mutate m -> Mutate { m with value = f m.value }
+    | Summarize s ->
+      Summarize { s with measures = List.map (fun (n, x) -> n, f x) s.measures }
+    | Arrange keys -> Arrange (List.map (fun (x, d) -> f x, d) keys)
+    | ( Select _
+      | Rename _
+      | Take _
+      | Distinct _
+      | Pivot_longer _
+      | Pivot_wider _
+      | Assert_key _ ) as s -> s
+  in
+  let source =
+    match t.source with
+    | Join j -> Join { j with left = map_table f j.left; right = map_table f j.right }
+    | s -> s
+  in
+  { t with source; stages = List.map (fun s -> { s with step = step s.step }) t.stages }
+;;
+
 let map_arms f arms =
   List.map (fun a -> { a with guard = Option.map f a.guard; body = f a.body }) arms
 ;;
