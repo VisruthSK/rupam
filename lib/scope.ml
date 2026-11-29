@@ -15,11 +15,6 @@ type requirement =
   ; via : (string * Syntax.span) option
   }
 
-type lift =
-  { over_vectors : bool
-  ; over_absence : bool
-  }
-
 type helper =
   { id : C.id
   ; parameters : parameter list
@@ -28,7 +23,6 @@ type helper =
   ; requirements : requirement list
   ; empty : T.presence_var
   ; shared : bool
-  ; lifts : lift list
   }
 
 type template =
@@ -124,49 +118,37 @@ let table_parameters template =
 
 let signature (h : helper) = T.display h.scheme.body
 
+let parameter_types (h : helper) =
+  match T.repr h.scheme.body with
+  | Arrow (types, _) -> types
+  | _ -> []
+;;
+
 let clauses (h : helper) uses =
-  let in_order names =
-    List.filter_map
-      (fun (p : parameter) -> if List.mem p.name names then Some p.name else None)
-      h.parameters
-  in
-  let per_names =
-    List.fold_left
-      (fun groups (names, reduction) ->
-         let reduction = Prelude.name (Reduction reduction) in
-         match List.assoc_opt names groups with
-         | Some reductions ->
-           List.map
-             (fun (n, rs) ->
-                if n = names
-                then n, List.sort_uniq compare (reduction :: reductions)
-                else n, rs)
-             groups
-         | None -> groups @ [ names, [ reduction ] ])
-      []
-      uses
-  in
   List.fold_left
-    (fun merged (names, reductions) ->
-       if List.exists (fun (_, rs) -> rs = reductions) merged
-       then
+    (fun groups (p : parameter) ->
+       match
+         List.sort_uniq
+           compare
+           (List.filter_map (fun (n, r) -> if n = p.name then Some r else None) uses)
+       with
+       | [] -> groups
+       | rs when List.mem_assoc rs groups ->
          List.map
-           (fun (ns, rs) -> if rs = reductions then in_order (ns @ names), rs else ns, rs)
-           merged
-       else merged @ [ in_order names, reductions ])
+           (fun (k, names) -> k, if k = rs then names @ [ p.name ] else names)
+           groups
+       | rs -> groups @ [ rs, [ p.name ] ])
     []
-    per_names
+    h.parameters
 ;;
 
 let reduced (h : helper) =
   let locals = ref [] in
   let sources (e : C.expr) =
-    List.filter_map
+    List.filter
       (fun (p : parameter) ->
-         let through (id, names) = List.mem p.name names && C.mentions [ id ] e in
-         if C.mentions [ p.id ] e || List.exists through !locals
-         then Some p.name
-         else None)
+         C.mentions [ p.id ] e
+         || List.exists (fun (id, ps) -> List.memq p ps && C.mentions [ id ] e) !locals)
       h.parameters
   in
   let found = ref [] in
@@ -175,83 +157,68 @@ let reduced (h : helper) =
        (fun (e : C.expr) ->
           (match e.node with
            | Let (id, value, _) -> locals := (id, sources value) :: !locals
-           | Reduce (r, _, x) ->
-             (match sources x with
-              | [] -> ()
-              | names -> found := (names, r) :: !found)
+           | Reduce (r, _, x) -> found := List.map (fun p -> p, r) (sources x) @ !found
            | _ -> ());
           false)
        h.body);
-  List.rev !found
+  !found
 ;;
 
 let needs (h : helper) =
-  let named (id : C.id) =
-    List.find_map
-      (fun (p : parameter) -> if p.id.stamp = id.stamp then Some p.name else None)
-      h.parameters
-  in
-  let reductions = reduced h in
-  let listed reductions = String.concat ", " reductions in
+  let name r = Prelude.name (Reduction r) in
+  let listed = String.concat ", " in
   let columnar =
-    match T.repr h.scheme.body with
-    | Arrow (types, _) ->
-      List.filter_map
-        (fun ((p : parameter), t) ->
-           match T.repr t with
-           | Column _ | Var _ -> Some p.name
-           | Shaped (s, _) when T.allows s Column -> Some p.name
-           | _ -> None)
-        (List.combine h.parameters types)
-    | _ -> []
+    List.filter_map
+      (fun ((p : parameter), t) ->
+         match T.repr t with
+         | Column _ | Var _ -> Some p
+         | Shaped (s, _) when T.allows s Column -> Some p
+         | _ -> None)
+      (List.combine h.parameters (parameter_types h))
   in
+  let reduced = reduced h in
   let grouped =
     clauses
       h
-      (List.filter
-         (fun (names, _) -> List.exists (fun n -> List.mem n columnar) names)
-         reductions)
+      (List.filter_map
+         (fun (p, r) -> if List.memq p columnar then Some (p.name, name r) else None)
+         reduced)
   in
-  let per_group =
-    List.map
-      (fun (names, reductions) ->
-         Printf.sprintf
-           "reduces %s per group (%s)"
-           (String.concat " and " names)
-           (listed reductions))
-      grouped
-  in
-  let order =
-    match
-      List.filter_map
-        (fun (_, r) -> if Prelude.positional r then Some r else None)
-        reductions
-      |> List.sort_uniq compare
-      |> List.map (fun r -> Prelude.name (Reduction r))
-    with
-    | [] -> []
-    | positional -> [ Printf.sprintf "needs row order (%s)" (listed positional) ]
+  let positional =
+    List.sort_uniq
+      compare
+      (List.filter_map
+         (fun (_, r) -> if Prelude.positional r then Some (name r) else None)
+         reduced)
   in
   let missing =
-    List.map
-      (fun (names, reductions) ->
-         let which =
-           if List.mem (names, reductions) grouped
-           then ""
-           else " (" ^ listed reductions ^ ")"
-         in
+    clauses
+      h
+      (List.concat_map
+         (fun (r : requirement) ->
+            List.filter_map
+              (fun (p : parameter) ->
+                 if List.exists (fun (id : C.id) -> id.stamp = p.id.stamp) r.depends
+                 then Some (p.name, name r.reduction)
+                 else None)
+              h.parameters)
+         h.requirements)
+  in
+  List.map
+    (fun (rs, names) ->
+       Printf.sprintf
+         "reduces %s per group (%s)"
+         (String.concat " and " names)
+         (listed rs))
+    grouped
+  @ (if positional = [] then [] else [ "needs row order (" ^ listed positional ^ ")" ])
+  @ List.map
+      (fun (rs, names) ->
          Printf.sprintf
            "needs missing = when %s can be missing%s"
            (String.concat " or " names)
-           which)
-      (clauses
-         h
-         (List.map
-            (fun (r : requirement) ->
-               List.sort_uniq compare (List.filter_map named r.depends), r.reduction)
-            h.requirements))
-  in
-  per_group @ order @ missing
+           (if List.mem (rs, names) grouped then "" else " (" ^ listed rs ^ ")"))
+      missing
 ;;
 
 let describe = function

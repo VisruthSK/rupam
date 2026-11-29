@@ -199,6 +199,19 @@ let propagates (id : C.id) body =
        body)
 ;;
 
+let lifts_over_vectors (h : helper) =
+  List.map
+    (fun t ->
+       match T.repr t with
+       | T.Shaped (s, _) -> T.allows s Vector && T.allows s Scalar
+       | _ -> false)
+    (parameter_types h)
+;;
+
+let lifts_over_absence (h : helper) =
+  List.map (fun (p : parameter) -> propagates p.id h.body) h.parameters
+;;
+
 let rec pattern_ids : C.pattern -> C.id list = function
   | Wildcard | Equals _ | Missing | Between _ -> []
   | Bind id -> [ id ]
@@ -1642,8 +1655,7 @@ let rec lower env (e : C.expr) : C.expr =
     pointwise
       env
       e
-      ~strict
-      [ vectors, go a; vectors, go b ]
+      [ vectors, strict, go a; vectors, strict, go b ]
       (function
         | [ a; b ] -> Binary (op, a, b)
         | _ -> assert false)
@@ -1651,8 +1663,7 @@ let rec lower env (e : C.expr) : C.expr =
     pointwise
       env
       e
-      ~strict:true
-      [ op = Negate, go x ]
+      [ op = Negate, true, go x ]
       (function
         | [ x ] -> Unary (op, x)
         | _ -> assert false)
@@ -1663,19 +1674,18 @@ let rec lower env (e : C.expr) : C.expr =
       then List.map elementwise params
       else List.map (fun _ -> false) xs
     in
+    let strict = row <> Present && row <> Absent in
     pointwise
       env
       e
-      ~strict:(row <> Present && row <> Absent)
-      (List.combine flags (List.map go xs))
+      (List.map2 (fun vectors x -> vectors, strict, go x) flags xs)
       (fun xs -> Builtin (row, xs))
   | Member (v, set) ->
     let set = go set in
     pointwise
       env
       e
-      ~strict:true
-      [ false, go v ]
+      [ false, true, go v ]
       (function
         | [ v ] -> Member (v, set)
         | _ -> assert false)
@@ -1683,11 +1693,11 @@ let rec lower env (e : C.expr) : C.expr =
     let shown =
       List.filter_map
         (function
-          | C.Shown (x, _) -> Some (false, go x)
+          | C.Shown (x, _) -> Some (false, true, go x)
           | Fixed _ -> None)
         pieces
     in
-    pointwise env e ~strict:true shown (fun values ->
+    pointwise env e shown (fun values ->
       let rec rebuild values = function
         | [] -> []
         | C.Fixed s :: rest -> C.Fixed s :: rebuild values rest
@@ -1700,7 +1710,7 @@ let rec lower env (e : C.expr) : C.expr =
   | Convert x ->
     let x = go x in
     if is_list x.typ
-    then pointwise env e ~strict:false [ true, x ] (fun xs -> Convert (List.hd xs))
+    then pointwise env e [ true, false, x ] (fun xs -> Convert (List.hd xs))
     else { e with node = Convert x }
   | If (c, a, b) ->
     let c = go c
@@ -1711,8 +1721,7 @@ let rec lower env (e : C.expr) : C.expr =
       pointwise
         env
         e
-        ~strict:false
-        [ true, c ]
+        [ true, false, c ]
         (function
           | [ c ] -> If (c, a, b)
           | _ -> assert false)
@@ -1742,8 +1751,7 @@ let rec lower env (e : C.expr) : C.expr =
       pointwise
         env
         e
-        ~strict:true
-        [ false, c ]
+        [ false, true, c ]
         (function
           | [ c ] -> If (c, a, b)
           | _ -> assert false)
@@ -1837,56 +1845,52 @@ and lower_table env (lowered : C.table) =
   ; stages = List.map (fun (s : C.stage) -> { s with step = step s.step }) lowered.stages
   }
 
-and pointwise env (e : C.expr) ~strict operands (build : C.expr list -> C.node) =
-  let vectors =
-    List.exists (fun (flag, (x : C.expr)) -> flag && is_list x.typ) operands
-  in
+and pointwise env (e : C.expr) operands (build : C.expr list -> C.node) =
   let scalar (x : C.expr) = C.shape x = Scalar && not (is_list x.typ) in
-  if vectors
-  then (
-    let bound, elements =
-      List.map
-        (fun (flag, (x : C.expr)) ->
-           if flag && is_list x.typ
-           then (
-             let id = fresh_id env "element" in
-             Some (id, x), (false, make x.span (list_element x.typ) (Variable id)))
-           else None, (false, x))
-        operands
-      |> List.split
+  let over_vector (vectors, _, (x : C.expr)) = vectors && is_list x.typ in
+  let over_absence (_, absence, (x : C.expr)) =
+    absence && scalar x && T.is_optional x.typ
+  in
+  let bind test name retype =
+    let bound, operands =
+      List.split
+        (List.map
+           (fun ((vectors, absence, (x : C.expr)) as operand) ->
+              if test operand
+              then (
+                let id = fresh_id env name in
+                ( Some (id, x)
+                , (vectors, absence, make x.span (retype x.typ) (C.Variable id)) ))
+              else None, operand)
+           operands)
     in
-    let body = pointwise env { e with typ = list_element e.typ } ~strict elements build in
-    { (each e.span (List.filter_map Fun.id bound) body) with typ = e.typ })
-  else if
-    strict
-    && C.shape e = Scalar
-    && List.exists (fun (_, (x : C.expr)) -> scalar x && T.is_optional x.typ) operands
+    List.filter_map Fun.id bound, operands
+  in
+  let values = List.map (fun (_, _, x) -> x) in
+  if List.exists over_vector operands
   then (
-    let bound, values =
-      List.map
-        (fun (_, (x : C.expr)) ->
-           if scalar x && T.is_optional x.typ
-           then (
-             let id = fresh_id env "v" in
-             Some (id, x), make x.span (T.present x.typ) (C.Variable id))
-           else None, x)
-        operands
-      |> List.split
-    in
+    let bound, elements = bind over_vector "element" list_element in
+    let elements = List.map (fun (_, absence, x) -> false, absence, x) elements in
+    let body = pointwise env { e with typ = list_element e.typ } elements build in
+    { (each e.span bound body) with typ = e.typ })
+  else if C.shape e = Scalar && List.exists over_absence operands
+  then (
+    let bound, operands = bind over_absence "v" T.present in
     make
       e.span
       (T.optional e.typ)
-      (Lift
-         ( List.filter_map Fun.id bound
-         , { e with node = build values; typ = T.present e.typ } )))
-  else { e with node = build (List.map snd operands) }
+      (Lift (bound, { e with node = build (values operands); typ = T.present e.typ })))
+  else { e with node = build (values operands) }
+
+and lowered_instance (h : helper) =
+  let copy = T.instantiation 1 h.scheme in
+  T.unify (helper_scope copy h) (T.Option T.Bool);
+  copy, fst (arrow (copy h.scheme.body))
 
 and call_shared env (e : C.expr) (h : helper) f args =
   if List.exists (fun x -> C.shape x = Columnar) args
   then (
-    let copy = T.instantiation 1 h.scheme in
-    let params, _ = arrow (copy h.scheme.body) in
-    T.unify (helper_scope copy h) (T.Option T.Bool);
+    let copy, params = lowered_instance h in
     List.iter2 (fun p (a : C.expr) -> T.unify p a.typ) params args;
     let body =
       retype copy h.body
@@ -1895,42 +1899,15 @@ and call_shared env (e : C.expr) (h : helper) f args =
     in
     iter_deep (fun x -> T.default x.typ) body;
     { (lower env body) with typ = e.typ })
-  else (
-    let operands =
-      List.map2
-        (fun (l : lift) (a : C.expr) -> l.over_vectors && is_list a.typ, a)
-        h.lifts
-        args
-    in
-    let lifted = List.map (fun (l : lift) -> l.over_absence) h.lifts in
-    let apply values = C.Apply (f, values) in
-    if List.exists fst operands
-    then pointwise env e ~strict:false operands apply
-    else if
-      List.exists2
-        (fun l (a : C.expr) -> l && C.shape a = Scalar && T.is_optional a.typ)
-        lifted
-        args
-    then (
-      let bound, values =
-        List.map2
-          (fun l (x : C.expr) ->
-             if l && C.shape x = Scalar && T.is_optional x.typ
-             then (
-               let id = fresh_id env "v" in
-               Some (id, x), make x.span (T.present x.typ) (C.Variable id))
-             else None, x)
-          lifted
-          args
-        |> List.split
-      in
-      make
-        e.span
-        (T.optional e.typ)
-        (Lift
-           ( List.filter_map Fun.id bound
-           , { e with node = apply values; typ = T.present e.typ } )))
-    else { e with node = apply args })
+  else
+    pointwise
+      env
+      e
+      (List.map2
+         (fun (vectors, absence) a -> vectors, absence, a)
+         (List.combine (lifts_over_vectors h) (lifts_over_absence h))
+         args)
+      (fun values -> C.Apply (f, values))
 
 and pattern_values (subject : C.expr) (p : C.pattern) =
   match p with
@@ -2228,20 +2205,17 @@ let rec scalar_compatible t =
 ;;
 
 let compiled env (h : helper) =
-  let copy = T.instantiation 1 h.scheme in
-  let params, _ = arrow (copy h.scheme.body) in
-  T.unify (helper_scope copy h) (T.Option T.Bool);
+  let copy, params = lowered_instance h in
   let body = retype copy h.body in
   List.iter2
-    (fun (l : lift) param ->
+    (fun absence param ->
        match T.repr param with
        | Var _ | Arrow _ -> ()
        | _ ->
          let p = T.parts 1 param in
          if T.shape_now p.shape = None then T.restrict [ T.Scalar ] p.shape;
-         if T.presence_now p.presence = None
-         then T.set_presence p.presence (not l.over_absence))
-    h.lifts
+         if T.presence_now p.presence = None then T.set_presence p.presence (not absence))
+    (lifts_over_absence h)
     params;
   iter_deep (fun x -> T.default ~numbers:false x.typ) body;
   let typ = T.Arrow (params, body.typ) in
@@ -2307,18 +2281,6 @@ let function_ env name (params : Syntax.parameter list) body =
            | _ -> false)
         body
     in
-    let lifts =
-      List.map2
-        (fun (p : parameter) t ->
-           let over_vectors =
-             match T.repr t with
-             | Shaped (s, _) -> T.allows s T.Vector && T.allows s T.Scalar
-             | _ -> false
-           in
-           { over_vectors; over_absence = propagates p.id body })
-        parameters
-        types
-    in
     let shared =
       requirements = []
       && (not (List.exists mentions_arrow types))
@@ -2327,7 +2289,7 @@ let function_ env name (params : Syntax.parameter list) body =
       && !(ctx.contextual) = []
     in
     let helper =
-      { id; parameters; scheme; body; requirements; empty = ctx.empty; shared; lifts }
+      { id; parameters; scheme; body; requirements; empty = ctx.empty; shared }
     in
     let env = bind env name (Helper helper) in
     env, if shared then [ C.Define (id, compiled env helper) ] else [])
