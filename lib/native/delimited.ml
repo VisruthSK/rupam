@@ -393,6 +393,22 @@ let scanner ~sep ~line read =
     s
 ;;
 
+exception Unfinished
+
+let examine w ~first ~last ~line ~sep ~fail =
+  let available = range w first last in
+  let s =
+    Talon.Scan.make ~line ~sep ~quote:'"' (fun bytes offset length ->
+      match available bytes offset length with
+      | 0 -> raise Unfinished
+      | n -> n)
+  in
+  let rec go () = if Talon.Scan.next s <> None then go () in
+  match go () with
+  | () | (exception Unfinished) -> ()
+  | exception e -> scan_error ~fail e
+;;
+
 let fold_records w ~first ~last ~line ~sep ~width ~missing ~longest ~fail =
   let state = Array.init width (fun _ -> fresh ()) in
   let s = scanner ~sep ~line (range w first last) in
@@ -437,6 +453,7 @@ let read ~missing ~path format : Input.snapshot =
     and line = ref 1
     and names = ref None
     and state = ref [||]
+    and examined = ref 0
     and finished = ref false in
     if !arrived > 0 then Blake3.read path 0 (sub !current 0 !arrived);
     while not !finished do
@@ -505,18 +522,15 @@ let read ~missing ~path format : Input.snapshot =
         if eof
         then finished := true
         else (
-          if total >= longest_record
+          let pending = max start 0 in
+          if total - pending >= 2 * !examined
           then (
-            let s = Talon.Scan.make ~line:!line ~sep ~quote:'"' (range w 0 total) in
-            (try
-               while Talon.Scan.next s <> None do
-                 ()
-               done
-             with
-             | e -> scan_error ~fail e);
-            fail !line "a record is longer than 1 GiB");
+            examined := total - pending;
+            examine w ~first:pending ~last:total ~line:!line ~sep ~fail);
+          if total >= longest_record then fail !line "a record is longer than 1 GiB";
           if more > 0 then Blake3.read path next_offset (sub target rest more))
       else (
+        examined := 0;
         let width = Array.length !state in
         let results = Array.make slices (Ok [||]) in
         each (slices + 1) (fun k ->

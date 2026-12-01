@@ -34,6 +34,7 @@ type t =
   ; mutable host : host option
   ; mutable saved : int option
   ; mutable results : (string * result) list
+  ; snapshots : Snapshots.t
   ; mutable counter : int
   }
 
@@ -65,6 +66,7 @@ let discard r =
 ;;
 
 let create ~project ~directory =
+  let snapshots = Snapshots.create () in
   { directory
   ; project
   ; path = None
@@ -72,7 +74,7 @@ let create ~project ~directory =
       { number = 0
       ; env =
           Scope.empty
-            ~inputs:Native.inputs
+            ~inputs:(Snapshots.inputs snapshots)
             ~directory
             ~strict:project.Project.strict.value
             ()
@@ -83,6 +85,7 @@ let create ~project ~directory =
   ; host = None
   ; saved = None
   ; results = []
+  ; snapshots
   ; counter = 0
   }
 ;;
@@ -519,6 +522,18 @@ let verify t items =
 ;;
 
 let check t (i : Syntax.item) = snd (Elaborate.item t.current.env i)
+
+let established_table t source =
+  let env = { t.current.env with inputs = Snapshots.established t.snapshots } in
+  match Frontend.read source with
+  | [ ({ declaration = Evaluate _; _ } as i) ] ->
+    (match snd (Elaborate.item env i) with
+     | [ Show { node = Table table; _ } ] -> Some table
+     | _ -> None
+     | exception Diagnostic.Error _ -> None)
+  | _ -> None
+  | exception Diagnostic.Error _ -> None
+;;
 
 let table_of t (e : Syntax.expr) =
   match check t { declaration = Evaluate e; span = e.span } with

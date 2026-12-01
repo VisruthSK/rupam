@@ -74,15 +74,16 @@ let make ?(batch = batch_bytes) ?(chunk = chunk) ?(line = 0) ~sep ~quote read =
   }
 ;;
 
-let refill s =
-  if s.len + s.chunk > Int32.to_int Int32.max_int
+let refill ?(held = 0) s =
+  let wanted = max s.chunk held in
+  if s.len + wanted > Int32.to_int Int32.max_int
   then raise (Error { line = s.line; column = 1; msg = "a record is longer than 2 GiB" });
-  if s.len + s.chunk > Bytes.length s.buf
+  if s.len + wanted > Bytes.length s.buf
   then (
-    let buf = Bytes.create (max (s.len + s.chunk) (2 * Bytes.length s.buf)) in
+    let buf = Bytes.create (max (s.len + wanted) (2 * Bytes.length s.buf)) in
     Bytes.blit s.buf 0 buf 0 s.len;
     s.buf <- buf);
-  match s.read s.buf s.len s.chunk with
+  match s.read s.buf s.len wanted with
   | 0 -> s.eod <- true
   | n -> s.len <- s.len + n
 ;;
@@ -250,7 +251,7 @@ let split s =
          | exception Short ->
            nf := field;
            i := at;
-           refill s;
+           refill ~held:(s.len - at) s;
            go ())
      in
      go ()
