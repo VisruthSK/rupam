@@ -440,3 +440,15 @@ value rupam_tabular_census(value window, value first, value last) {
 #endif
   return Val_long((intnat)census_base(p, n));
 }
+
+value rupam_parquet_any_nan(value buffer, value position, value count) {
+  const uint8_t *p = (const uint8_t *)Caml_ba_data_val(buffer) + Long_val(position);
+  size_t n = (size_t)Long_val(count);
+  int found = 0;
+  for (size_t i = 0; i < n; i++) {
+    double x;
+    memcpy(&x, p + 8 * i, sizeof x);
+    found |= x != x;
+  }
+  return Val_bool(found);
+}

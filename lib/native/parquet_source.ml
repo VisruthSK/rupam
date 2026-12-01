@@ -8,8 +8,10 @@ let fail path message =
   Diagnostic.fail Unreadable_input (Printf.sprintf "%s: %s" path message)
 ;;
 
-let read channel ~path ~position ~length =
-  let b = Bigarray.Array1.create Bigarray.int8_unsigned Bigarray.c_layout length in
+let create length = Bigarray.Array1.create Bigarray.int8_unsigned Bigarray.c_layout length
+
+let read ?(into = create) channel ~path ~position ~length =
+  let b = into length in
   In_channel.seek channel (Int64.of_int position);
   match In_channel.really_input_bigarray channel b 0 length with
   | Some () -> b
@@ -78,9 +80,9 @@ let typ (e : Meta.element) : Input.physical =
     | _ -> unsupported "an unsupported Parquet type")
 ;;
 
-let decompress ~path (codec : Meta.codec) (source : bigbytes) size =
+let decompress ?(into = create) ~path (codec : Meta.codec) (source : bigbytes) size =
   let decoded decode =
-    let target = Bigarray.Array1.create Bigarray.int8_unsigned Bigarray.c_layout size in
+    let target = into size in
     match decode source target with
     | Ok (p : Lz.progress) when p.produced = size -> target
     | Ok _ -> fail path "a page decompressed to the wrong size"
@@ -128,12 +130,12 @@ let absent_levels (b : bigbytes) ~pos ~stop ~count =
   go pos count 0
 ;;
 
-let plain_nan (b : bigbytes) ~pos ~count =
-  let rec go i =
-    i < count
-    && (Float.is_nan (Int64.float_of_bits (get64 b (pos + (8 * i)))) || go (i + 1))
-  in
-  go 0
+external any_nan : bigbytes -> int -> int -> bool = "rupam_parquet_any_nan" [@@noalloc]
+
+let any_plain_nan (b : bigbytes) ~pos ~count =
+  if pos < 0 || count < 0 || pos + (8 * count) > Bigarray.Array1.dim b
+  then invalid_arg "Parquet_source.any_plain_nan";
+  any_nan b pos count
 ;;
 
 let split_nan (b : bigbytes) ~pos ~count =
@@ -152,7 +154,7 @@ let split_nan (b : bigbytes) ~pos ~count =
 
 let values_nan ~path (encoding : Meta.encoding) b ~pos ~count =
   match encoding with
-  | Plain -> plain_nan b ~pos ~count
+  | Plain -> any_plain_nan b ~pos ~count
   | Plain_dictionary | Rle_dictionary -> false
   | Byte_stream_split -> split_nan b ~pos ~count
   | Rle
@@ -169,9 +171,26 @@ let first_page (m : Meta.column_meta) =
   | _ -> m.data_page
 ;;
 
+type scratch =
+  { mutable compressed : bigbytes
+  ; mutable decoded : bigbytes
+  }
+
+let scratch = Domain.DLS.new_key (fun () -> { compressed = create 0; decoded = create 0 })
+
+let reuse get set length =
+  if Bigarray.Array1.dim (get ()) < length
+  then set (create (max length (2 * Bigarray.Array1.dim (get ()))));
+  Bigarray.Array1.sub (get ()) 0 length
+;;
+
 let scan_chunk channel ~path (m : Meta.column_meta) ~optional ~nulls ~nan =
   let start = first_page m in
-  let b = read channel ~path ~position:start ~length:m.compressed_size in
+  let s = Domain.DLS.get scratch in
+  let compressed = reuse (fun () -> s.compressed) (fun b -> s.compressed <- b) in
+  let into = reuse (fun () -> s.decoded) (fun b -> s.decoded <- b) in
+  let decompress = decompress ~into in
+  let b = read ~into:compressed channel ~path ~position:start ~length:m.compressed_size in
   let limit = m.compressed_size in
   let rec page pos seen =
     if pos >= limit || seen >= m.values
@@ -188,7 +207,7 @@ let scan_chunk channel ~path (m : Meta.column_meta) ~optional ~nulls ~nan =
       match h.page with
       | Dictionary { values; encoding = _ } ->
         (nan
-         && plain_nan
+         && any_plain_nan
               (decompress ~path m.codec raw h.uncompressed_size)
               ~pos:0
               ~count:values)

@@ -85,8 +85,9 @@ old and new binaries alternating. The machine was not idle.
 | Check `trips.csv`, WSL, all cores | not measured | 0.45–0.50 s |
 | Check `trips.csv`, WSL, one core | not measured | 2.3 s (0.48 GB/s) |
 | Stray quote on line 2 of 300 MB | 14.8 s, 1 GB | 0.39 s, 155 MB |
-| Bind the 508 MB Parquet file | about 24 GB (scaled) | 2.5 s, of which 1.1 s is the check |
+| Bind the 508 MB Parquet file | about 24 GB (scaled) | 1.3–1.5 s warm, 0.3 GB |
 | Then sort, filter, group, mutate it | not run (out of memory) | 0.4 s or less each; 0.66 GB peak |
+| Check the 508 MB Parquet file, WSL | 0.85–0.91 s | 0.46 s |
 | Bind `trips.csv` in Polars | not measured | 5.6 s, 0.6 GB peak |
 
 Pool start-up is 2–5 ms and idle domainslib workers spin, so a persistent
@@ -100,8 +101,11 @@ pool was measured and rejected. Raw warm read of `trips.csv`, one thread:
 2. **dplyr laziness.** Loading is eager. Options to evaluate: one Arrow column
    loaded per use, or duckplyr, against the full conformance suite.
 3. **Parquet checks** decode Float pages to look for NaN when the file has no
-   `nan_count` statistic (Polars writes none): 0.8 s of the 1.1 s above. Hash
-   and decode from one read, and decode faster.
+   `nan_count` statistic (Polars writes none). Reusing each domain's buffers
+   and a native NaN test took the 508 MB file from 0.85–0.91 s to 0.46 s in
+   WSL. Zstandard decoding is now two thirds of that. Natively on Windows the
+   same change only went from 1.14–1.18 s to 0.94–1.08 s, and the cause is not
+   yet known: profile the digest and the decode separately there.
 4. **Recomputation.** A Polars binding that summarises or joins stays lazy in
    the worker, so each dependent recomputes it. Collect it once at its
    binding.
