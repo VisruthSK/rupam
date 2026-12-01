@@ -114,8 +114,8 @@ let feed_spans ?(parallel = sequential) hasher buffer length =
 
 let digest hasher = hex (finish hasher.state)
 
-let read path offset buffer =
-  read_at path offset buffer (Bigarray.Array1.dim buffer) false
+let read ~direct path offset buffer =
+  read_at path offset buffer (Bigarray.Array1.dim buffer) direct
 ;;
 
 let string text =

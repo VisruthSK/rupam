@@ -3,7 +3,7 @@
  (libraries rupam unix yojson toml astring talon lz blake3 domainslib)
  (foreign_stubs
   (language c)
-  (names ingest_stubs))
+  (names ingest_stubs tabular_stubs))
  (flags
   (:standard -open Rupam))
  (preprocess

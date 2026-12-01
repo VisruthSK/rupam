@@ -17,4 +17,5 @@ val feed_spans
   -> unit
 
 val digest : hasher -> string
-val read : string -> int -> buffer -> unit
+val aligned : int -> buffer
+val read : direct:bool -> string -> int -> buffer -> unit
