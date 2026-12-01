@@ -1,0 +1,18 @@
+(executable
+ (name windows)
+ (libraries rupam rupam_native))
+
+(rule
+ (alias integration)
+ (action
+  (run %{exe:windows.exe})))
+
+(rule
+ (alias integration)
+ (deps spool.py ../../lib/runtime/python.py ../../lib/runtime/polars.py)
+ (action
+  (run
+   python
+   spool.py
+   ../../lib/runtime/python.py
+   ../../lib/runtime/polars.py)))

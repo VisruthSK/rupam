@@ -404,3 +404,23 @@ let script items =
 let result names (t : C.table) ~path =
   P.Expression (P.call "print" [ P.call "rp_result" [ table names t; P.Str path ] ])
 ;;
+
+let rows names (t : C.table) ~computed ~path =
+  P.Expression
+    (P.call
+       "rp_rows"
+       [ table names t; P.List (List.map (fun n -> P.Str n) computed); P.Str path ])
+;;
+
+let window names (t : C.table) ~offset ~limit ~path =
+  P.Expression
+    (P.call
+       "rp_window"
+       [ table names t
+       ; P.Int (string_of_int offset)
+       ; P.Int (string_of_int limit)
+       ; P.Str path
+       ])
+;;
+
+let release names id = P.Verbatim ("del " ^ Host.name names id)

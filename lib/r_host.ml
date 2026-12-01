@@ -336,3 +336,20 @@ let result names (t : C.table) ~path =
   R.Expression
     (R.call "cat" [ R.call "rp_result" [ Dplyr.table names t; R.String path ] ])
 ;;
+
+let rows names (t : C.table) ~computed:_ ~path =
+  R.Expression (R.call "rp_rows" [ Dplyr.table names t; R.String path ])
+;;
+
+let window names (t : C.table) ~offset ~limit ~path =
+  R.Expression
+    (R.call
+       "rp_window"
+       [ Dplyr.table names t
+       ; R.Number (string_of_int offset)
+       ; R.Number (string_of_int limit)
+       ; R.String path
+       ])
+;;
+
+let release names id = R.Expression (R.call "rm" [ R.Name (Host.name names id) ])

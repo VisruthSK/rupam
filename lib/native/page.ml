@@ -21,11 +21,15 @@ type part =
   | Note
 
 let element (c : column) = Types.repr (Types.present c.typ)
+let pending = "…"
 
-let format_cell ~digits typ =
-  match Types.repr (Types.present typ) with
-  | Float -> Option.map (fun s -> Display.rounded ~digits (float_of_string s))
-  | _ -> Fun.id
+let format_cell ~digits typ text =
+  if text = Some pending
+  then text
+  else (
+    match Types.repr (Types.present typ) with
+    | Float -> Option.map (fun s -> Display.rounded ~digits (float_of_string s)) text
+    | _ -> text)
 ;;
 
 let summary page =

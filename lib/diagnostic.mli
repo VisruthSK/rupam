@@ -46,6 +46,7 @@ type code =
   | Unsupported_feature
   | Dialect_capability
   | Unreadable_input
+  | Input_changed
   | Unsaved_analysis
   | Unsupported_column_type
   | Contract_failure

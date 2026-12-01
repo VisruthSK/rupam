@@ -1,31 +1,105 @@
+import mmap
+import os
+
 import polars as pl
 import pyarrow as pa
 import pyarrow.csv as pacsv
-import pyarrow.parquet as pq
 
 ARROW_TYPES = {"Int64": pa.int64(), "Float64": pa.float64(), "Bool": pa.bool_(), "String": pa.string(), "Date": pa.date32()}
 
 
+POLARS_TYPES = {"Int64": pl.Int64, "Float64": pl.Float64, "Bool": pl.Boolean, "String": pl.String, "Date": pl.Date}
+
+
+def rp_csv(source, format, columns, missing, quoted, names=None):
+    return pacsv.read_csv(
+        source,
+        read_options=pacsv.ReadOptions(column_names=names),
+        parse_options=pacsv.ParseOptions(
+            ignore_empty_lines=False, newlines_in_values=quoted, delimiter="\t" if format == "tsv" else ","
+        ),
+        convert_options=pacsv.ConvertOptions(
+            column_types={name: ARROW_TYPES[kind] for name, kind in columns.items()},
+            null_values=missing,
+            strings_can_be_null=True,
+        ),
+    )
+
+
+def rp_quoted(path):
+    with open(path, "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        return data.find(b'"') >= 0
+
+
+def rp_present_floats(frame):
+    return frame.with_columns(pl.col(pl.Float64).fill_nan(None))
+
+
 def rp_read(path, format, columns, missing):
     if format == "parquet":
-        table = pq.read_table(path, columns=list(columns))
-    else:
-        table = pacsv.read_csv(
-            path,
-            parse_options=pacsv.ParseOptions(ignore_empty_lines=False, delimiter="\t" if format == "tsv" else ","),
-            convert_options=pacsv.ConvertOptions(
-                column_types={name: ARROW_TYPES[kind] for name, kind in columns.items()},
-                null_values=missing,
-                strings_can_be_null=True,
-            ),
+        return rp_present_floats(
+            pl.scan_parquet(path, glob=False, hive_partitioning=False).select(
+                pl.col(name).cast(POLARS_TYPES[kind]) for name, kind in columns.items()
+            )
         )
-    return pl.from_arrow(table).with_columns(pl.col(pl.Float64).fill_nan(None)).lazy()
+    return rp_present_floats(pl.from_arrow(rp_csv(path, format, columns, missing, rp_quoted(path))).lazy())
+
+
+RP_IN_MEMORY = 512 << 20
+RP_BLOCK = 64 << 20
+
+
+def rp_record_end(data, quoted):
+    end = data.rfind(b"\n") + 1
+    while quoted and end > 0 and data.count(b'"', 0, end) % 2:
+        end = data.rfind(b"\n", 0, end - 1) + 1
+    return end
+
+
+def rp_spool(path, format, columns, missing, target):
+    names, carry = None, b""
+    with open(path, "rb", buffering=0) as file, pa.OSFile(target, "wb") as out:
+        writer = None
+        while block := file.read(RP_BLOCK):
+            data = carry + block
+            quoted = data.find(b'"') >= 0
+            end = rp_record_end(data, quoted)
+            carry = data[end:]
+            if end:
+                table = rp_csv(pa.BufferReader(memoryview(data)[:end]), format, columns, missing, quoted, names)
+                names = table.column_names
+                writer = writer or pa.ipc.new_file(out, table.schema)
+                writer.write_table(table, max_chunksize=1 << 16)
+        if carry:
+            table = rp_csv(pa.BufferReader(carry), format, columns, missing, True, names)
+            writer = writer or pa.ipc.new_file(out, table.schema)
+            writer.write_table(table, max_chunksize=1 << 16)
+        writer.close()
+
+
+def rp_load(path, format, columns, missing):
+    if format == "parquet" or os.path.getsize(path) < RP_IN_MEMORY:
+        return rp_read(path, format, columns, missing)
+    target = os.path.join(rp_directory, f"input-{len(os.listdir(rp_directory))}.arrow")
+    rp_spool(path, format, columns, missing, target)
+    return rp_present_floats(pl.scan_ipc(target, glob=False))
 
 
 def rp_result(frame, path):
     data = frame.collect()
     data.write_ipc(path, compression="uncompressed", compat_level=pl.CompatLevel.oldest())
     return data.height
+
+
+def rp_rows(frame, computed, path):
+    frame.select(
+        pl.len().cast(pl.Int64).alias("rows"),
+        *[pl.col(name).null_count().alias(f"computed {i}") for i, name in enumerate(computed)],
+    ).collect(engine="streaming").select("rows").write_ipc(path, compat_level=pl.CompatLevel.oldest())
+
+
+def rp_window(frame, offset, limit, path):
+    frame.slice(offset, limit).collect().write_ipc(path, compression="uncompressed", compat_level=pl.CompatLevel.oldest())
 
 
 def rp_finite(series):

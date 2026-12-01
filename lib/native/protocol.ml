@@ -200,6 +200,12 @@ let event : Session.event -> Yojson.Safe.t = function
   | Typed t -> `Assoc [ "kind", `String "type"; "type", typ t ]
   | Inspection_failed d ->
     `Assoc [ "kind", `String "inspection-failed"; "diagnostic", snd (diagnostic d) ]
+  | Reloaded { changed; lost } ->
+    `Assoc
+      [ "kind", `String "reloaded"
+      ; "changed", `List (List.map (fun path -> `String path) changed)
+      ; "lost", `List (List.map (fun d -> snd (diagnostic d)) lost)
+      ]
   | Bars (column, f) ->
     `Assoc
       [ "kind", `String "bars"

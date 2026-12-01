@@ -14,6 +14,8 @@ type action =
   | Distribution
   | Missing_policy of Rupam.TransformIR.policy
 
+type region
+
 type t =
   { text : string
   ; generation : int
@@ -32,6 +34,7 @@ type t =
   ; width : int
   ; height : int
   ; window : Rupam_native.Page.t
+  ; wanted : region option
   ; history : string list
   ; summarizing : bool
   ; profiles : (string * Rupam_native.Arrow_result.profile) list
@@ -68,4 +71,7 @@ val act : t -> action -> t
 val visible : t -> Rupam_native.Page.t
 val bars : digits:int -> t -> string list
 val remember_profile : t -> string -> Rupam_native.Arrow_result.profile -> t
+val wanted : t -> region option
+val load : Rupam_native.Session.result -> region -> unit
+val loaded : t -> Rupam_native.Session.result -> t
 val needs_summary : t -> string option

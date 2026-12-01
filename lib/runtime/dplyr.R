@@ -38,7 +38,7 @@ rp_read <- function(path, format, columns, missing) {
   } else {
     fields <- Map(function(name, kind) arrow::field(name, types[[kind]]), names(columns), columns)
     arrow::read_delim_arrow(path, schema = arrow::schema(unname(fields)), skip = 1, na = as.character(missing),
-                            parse_options = arrow::CsvParseOptions$create(delimiter = if (format == "tsv") "\t" else ",", ignore_empty_lines = FALSE),
+                            parse_options = arrow::CsvParseOptions$create(delimiter = if (format == "tsv") "\t" else ",", ignore_empty_lines = FALSE, newlines_in_values = TRUE),
                             as_data_frame = FALSE)
   }
   data <- dplyr::as_tibble(as.data.frame(data))
@@ -52,6 +52,17 @@ rp_read <- function(path, format, columns, missing) {
 rp_result <- function(data, path) {
   arrow::write_ipc_file(data, path, chunk_size = 65536L, compression = "uncompressed")
   nrow(data)
+}
+
+rp_rows <- function(data, path) {
+  rows <- arrow::arrow_table(rows = arrow::Array$create(nrow(data), arrow::int64()))
+  arrow::write_ipc_file(rows, path, compression = "uncompressed")
+}
+
+rp_window <- function(data, offset, limit, path) {
+  end <- min(nrow(data), offset + limit)
+  rows <- if (offset < end) seq.int(offset + 1, end) else integer()
+  rp_result(data[rows, ], path)
 }
 
 rp_write <- function(data, path) {

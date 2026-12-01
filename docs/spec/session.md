@@ -164,13 +164,29 @@ TransformIR stage, evaluation scope, parsing rules and, where relevant, the
 target. Tentative observations are separate from committed evidence; a
 preview or nondeterministic reduction never proves a universal fact.
 
-Each completed table is published once as an uncompressed Arrow IPC file in
-batches of 65,536 rows and released from worker memory. The session memory-maps
-it, indexes batch offsets from the footer and decodes only the batches a page
-touches, as zero-copy views; the operating system pages data in and out, so a
-result never has to fit in memory. A bounded set of results is kept; evicted
-ones are unmapped and deleted. Viewer sorting and filtering run as Rupam
-expressions through the selected backend, never as separate SQL.
+A table whose rows come one by one from a file (reading, filtering, computing
+columns without `by` or reductions, selecting, renaming, sorting by keys that
+cannot fail, taking rows) is not materialised. Binding it evaluates its row
+count and every column it computes, so its failures are reported then. Pages
+and column profiles are fetched from the backend as they are shown and kept
+in a bounded cache. A window that is not loaded yet is shown as loading, never
+as missing values, and never blocks input. Sorting is stable, so pages of a
+sorted table neither repeat nor skip rows.
+
+Every other completed table is published once as an uncompressed Arrow IPC
+file in batches of 65,536 rows. The session indexes batch offsets from the
+footer and decodes only the batches a page touches. A set of results bounded
+by count and bytes is kept; evicted ones are deleted. Viewer sorting and
+filtering run as Rupam expressions through the selected backend, never as
+separate SQL.
+
+An input is identified by the digest of its bytes. When an input changes on
+disk, the next command or viewer draft reloads the session before it runs: the
+worker restarts, accepted source is rechecked against the new bytes, bindings
+that no longer check are dropped with their diagnostics, and the session
+reports which files changed. Effects are not replayed. A result read while its
+input changes is discarded with `input-changed`. Size, times and file identity
+decide only whether to read the bytes again; a lock always reads them.
 
 Compatible full-column checks fuse into one scan: presence, bounds, nonzero,
 positivity and exact integer-to-float representability. Implied facts are

@@ -65,3 +65,14 @@ let established t =
   reader t (fun key ->
     Diagnostic.fail Unreadable_input (key.path ^ " has not been read in this session"))
 ;;
+
+let changed t ~missing path ~digest =
+  let current = identity path in
+  locked t (fun () ->
+    match Hashtbl.find_opt t.entries { path; missing } with
+    | Some entry ->
+      current <> Some entry.identity || not (String.equal entry.snapshot.digest digest)
+    | None -> false)
+;;
+
+let forget t = locked t (fun () -> Hashtbl.reset t.entries)

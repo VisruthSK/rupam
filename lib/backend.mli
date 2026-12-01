@@ -4,6 +4,23 @@ module type BACKEND = sig
   val script : TransformIR.item list -> string * Document.location list
   val statements : Host.names -> TransformIR.item list -> string
   val result : Host.names -> TransformIR.table -> path:string -> string
+
+  val rows
+    :  Host.names
+    -> TransformIR.table
+    -> computed:string list
+    -> path:string
+    -> string
+
+  val window
+    :  Host.names
+    -> TransformIR.table
+    -> offset:int
+    -> limit:int
+    -> path:string
+    -> string
+
+  val release : Host.names -> TransformIR.id -> string
   val table : Host.names -> TransformIR.table -> string
 end
 

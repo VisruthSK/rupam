@@ -61,8 +61,12 @@ let handle session : P.request -> Yojson.Safe.t = function
       ]
   | Submit { revision; source } ->
     expect session revision;
-    `List (List.map P.event (Session.submit session (Frontend.read source)))
+    let reloaded =
+      Option.map (fun r -> Session.Reloaded r) (Session.sync session) |> Option.to_list
+    in
+    `List (List.map P.event (reloaded @ Session.submit session (Frontend.read source)))
   | Preview { source; offset; limit } ->
+    ignore (Session.sync session);
     P.page (Session.preview session (Session.table session source) ~offset ~limit)
   | Code { source; target } ->
     `String (Session.code session ~mode:Expression target source)

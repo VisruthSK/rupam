@@ -17,6 +17,11 @@ type action =
   | Distribution
   | Missing_policy of TransformIR.policy
 
+type region =
+  { offset : int
+  ; limit : int
+  }
+
 type t =
   { text : string
   ; generation : int
@@ -35,6 +40,7 @@ type t =
   ; width : int
   ; height : int
   ; window : Page.t
+  ; wanted : region option
   ; history : string list
   ; summarizing : bool
   ; profiles : (string * Arrow_result.profile) list
@@ -99,17 +105,36 @@ let refresh ?(force = false) t =
     | c :: _ -> Array.length c.cells
     | [] -> 0
   in
+  let offset = max 0 (t.top - limit) in
+  let fetched = 3 * limit in
   if
     (not force)
     && columns = List.map (fun (c : Page.column) -> c.name) t.window.columns
     && t.top >= t.window.offset
     && (t.top + limit <= t.window.offset + length
         || t.window.offset + length >= Session.total t.result)
-  then t
-  else (
-    let offset = max 0 (t.top - limit) in
-    { t with window = Session.page t.result ~columns ~offset ~limit:(3 * limit) })
+  then { t with wanted = None }
+  else if Session.ready t.result ~offset ~limit:fetched
+  then
+    { t with
+      window = Session.page t.result ~columns ~offset ~limit:fetched
+    ; wanted = None
+    }
+  else
+    { t with
+      wanted = Some { offset; limit = fetched }
+    ; window =
+        (if force then Session.page t.result ~columns:[] ~offset ~limit:0 else t.window)
+    }
 ;;
+
+let wanted t = t.wanted
+
+let load result { offset; limit } =
+  if not (Session.ready result ~offset ~limit) then Session.prepare result ~offset ~limit
+;;
+
+let loaded t result = if t.result == result then refresh ~force:true t else t
 
 let layout result =
   let module Names = Set.Make (String) in
@@ -157,6 +182,7 @@ let open_ session base result ~width ~height =
     ; width
     ; height
     ; window = Session.page result ~columns:[] ~offset:0 ~limit:0
+    ; wanted = None
     ; history = []
     ; summarizing = false
     ; profiles = []
@@ -370,14 +396,30 @@ let act t action =
 
 let visible t =
   let skip = t.top - t.window.offset in
+  let shown = min (rows t) (max 0 (Session.total t.result - t.top)) in
+  let loaded =
+    match t.window.columns with
+    | c :: _ -> Array.length c.cells
+    | [] -> 0
+  in
+  let named = List.map (fun (c : Page.column) -> c.name, c) t.window.columns in
   let columns =
-    List.map
-      (fun (c : Page.column) ->
-         let start = min skip (Array.length c.cells) in
-         { c with
-           cells = Array.sub c.cells start (min (rows t) (Array.length c.cells - start))
-         })
-      t.window.columns
+    if skip >= 0 && skip + shown <= loaded
+    then
+      List.map
+        (fun (c : Page.column) -> { c with cells = Array.sub c.cells skip shown })
+        t.window.columns
+    else
+      List.map
+        (fun name : Page.column ->
+           match List.assoc_opt name named with
+           | Some c -> { c with cells = Array.make shown (Some Page.pending) }
+           | None ->
+             { name
+             ; typ = List.assoc name (Session.table_of_result t.result).schema
+             ; cells = Array.make shown (Some Page.pending)
+             })
+        (visible_names t)
   in
   { t.window with columns; offset = t.top }
 ;;
