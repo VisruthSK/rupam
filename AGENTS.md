@@ -26,3 +26,7 @@ The language specification defines semantics; implementation shortcuts do not. R
 
 - Run the project's development checks and relevant integration tests. Test invariants, failure atomicity and cancellation. Use expect tests, round trips and property-based differential tests against the reference evaluator.
 - Record unsupported semantics as pending conformance cases. Never weaken guarantees, suppress failures or promote unverified outputs. Report actual test and benchmark results.
+
+## Website
+
+- The author writes every word of prose on the website and in the user documentation. Agents build the site, its components and the reference generator, and never write or edit that prose.
