@@ -138,7 +138,40 @@ let run target =
        overflow session;
        ignore (submit session "let small = t |> filter(x < 50)");
        changes session);
+  let large = 60_000 in
+  csv "ties.csv" large;
+  let tight = { project with cache_mb = { value = 1; origin = Session "test" } } in
+  let session = Session.create ~project:tight ~directory:"." in
+  Fun.protect
+    ~finally:(fun () -> Session.close session)
+    (fun () ->
+       ignore (submit session "let t = read_csv(\"ties.csv\")");
+       ignore (submit session "write_parquet(t, \"ties.parquet\")");
+       ignore (submit session "let p = read_parquet(\"ties.parquet\")");
+       ignore (submit session "let first = p |> select(id, x) |> distinct()");
+       ignore
+         (submit
+            session
+            "let second = t |> summarize(a = sum(x), b = mean(x), c = max(x), n = n(), \
+             by = id)");
+       ignore (submit session "let third = p |> select(id) |> distinct()");
+       List.iter
+         (fun name ->
+            let text = name ^ " |> arrange(id)" in
+            let result = Session.result session (Session.table session text) in
+            check
+              (name ^ " after eviction")
+              (pages result ~size:30_000 0 = List.init large Fun.id))
+         [ "first"; "second"; "third"; "first" ];
+       let columns = Session.result session (Session.table session "p |> select(k, x)") in
+       check "columns reloaded" (Session.total columns = large));
   Printf.printf "windows on %s agree\n" (Target.name target)
 ;;
 
-let () = List.iter run Target.all
+let () =
+  match List.iter run Target.all with
+  | () -> ()
+  | exception Diagnostic.Error d ->
+    prerr_endline (Diagnostic.name d.code ^ ": " ^ d.message);
+    exit 1
+;;

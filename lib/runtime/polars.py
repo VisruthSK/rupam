@@ -106,6 +106,64 @@ def rp_load(path, format, columns, missing):
     return rp_present_floats(pl.scan_parquet(rp_spool(path, format, columns, missing, target), glob=False, hive_partitioning=False))
 
 
+rp_cache_bytes = 2 << 30
+rp_entries = {}
+rp_clock = 0
+
+
+class RpEntry:
+    def __init__(self, build, eager):
+        self.build, self.eager, self.data, self.size, self.used = build, eager, None, 0, 0
+
+
+def rp_touch(entry):
+    global rp_clock
+    rp_clock += 1
+    entry.used = rp_clock
+
+
+def rp_evict(keep):
+    resident = sorted((entry.used, name) for name, entry in rp_entries.items() if entry.data is not None)
+    total = sum(rp_entries[name].size for _, name in resident)
+    for _, name in resident:
+        if total <= rp_cache_bytes:
+            break
+        if name != keep:
+            entry = rp_entries[name]
+            total -= entry.size
+            entry.data, entry.size = None, 0
+
+
+def rp_collect(name, entry):
+    entry.data = entry.build().collect()
+    entry.size = entry.data.estimated_size()
+    rp_touch(entry)
+    rp_evict(name)
+    return entry.data
+
+
+def rp_hold(name, build, eager):
+    entry = rp_entries[name] = RpEntry(build, eager)
+    if eager:
+        rp_collect(name, entry)
+    else:
+        rp_touch(entry)
+
+
+def rp_use(name):
+    entry = rp_entries.get(name)
+    if entry is None:
+        return globals()[name]
+    rp_touch(entry)
+    if not entry.eager:
+        return entry.build()
+    return (entry.data if entry.data is not None else rp_collect(name, entry)).lazy()
+
+
+def rp_forget(name):
+    rp_entries.pop(name, None)
+
+
 def rp_result(frame, path):
     data = frame.collect()
     data.write_ipc(path, compression="uncompressed", compat_level=pl.CompatLevel.oldest())

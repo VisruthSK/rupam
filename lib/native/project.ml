@@ -15,6 +15,7 @@ type t =
   ; preview_digits : int setting
   ; strict : bool setting
   ; convert_csv : bool setting
+  ; cache_mb : int setting
   }
 
 let file = "rupam.toml"
@@ -26,6 +27,7 @@ let standalone =
   ; preview_digits = default 2
   ; strict = default true
   ; convert_csv = default true
+  ; cache_mb = default 2048
   }
 ;;
 
@@ -69,6 +71,7 @@ let options t =
   ; row "check.strict" Display.bool t.strict
   ; row "preview.digits" string_of_int t.preview_digits
   ; row "session.convert_csv" Display.bool t.convert_csv
+  ; row "session.cache_mb" string_of_int t.cache_mb
   ]
 ;;
 
@@ -163,6 +166,15 @@ let read path origin previous =
            | Toml.Types.TBool b -> b
            | _ -> invalid "true or false")
         previous.convert_csv
+  ; cache_mb =
+      field
+        "session"
+        "cache_mb"
+        (fun raw invalid ->
+           match raw with
+           | Toml.Types.TInt n when n > 0 -> n
+           | _ -> invalid "a positive number of megabytes")
+        previous.cache_mb
   }
 ;;
 

@@ -333,7 +333,12 @@ let rec table names (t : C.table) =
     match t.source with
     | Read f | Load { file = f; _ } ->
       if Host.checked names then columns names t (source f) else file f
-    | Bound id -> columns names t (R.Name (Host.name names id))
+    | Bound id ->
+      let name = Host.name names id in
+      columns
+        names
+        t
+        (if Host.checked names then R.call "rp_use" [ R.String name ] else R.Name name)
     | Join { left; right; key; kind; relationship; covered } ->
       let left_table = table names left
       and right_table = table names right in

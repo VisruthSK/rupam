@@ -54,11 +54,23 @@ another full copy, and every check or completion could read the file again.
 - Quoted values that span lines load correctly at any size. PyArrow's default
   failed on them once a file exceeded one block.
 - In R sessions a file binding is a source handle (`rp_source`). Each pipeline
-  asks for the Parquet columns it uses (`Windowed.needed`, `rp_columns`), which
-  are loaded once and kept; the row count comes from the footer and windows
-  stream row groups (`rp_slice`). Exported scripts are unchanged.
-- In Polars sessions a binding that is not row-wise is collected once at its
-  binding, so its dependents do not recompute it.
+  asks for the Parquet columns it uses (`Windowed.needed`, `rp_columns`); the
+  row count comes from the footer and windows stream row groups (`rp_slice`).
+  Exported scripts are unchanged.
+
+**One cache, least recently used first** (`rp_hold`, `rp_use`, `rp_forget` in
+both runtimes; `retain` in the session). Bounded by `[session] cache_mb`,
+default 2048.
+
+- In a session every table binding is a recipe the worker owns, and every
+  reference goes through `rp_use(name)`, which marks the binding used. A
+  binding used constantly survives any number of later bindings; the least
+  recently used is dropped first and rebuilt from its recipe on next use.
+- Polars: a binding that is not row-wise is collected once and kept in the
+  cache; a row-wise binding stays a plan built when used, so it never pins
+  another binding's table. Dropping a cached table frees it.
+- R: computed tables and file columns loaded on demand share the cache.
+- The session's published results are LRU under the same bound.
 
 **Files that change on disk.** The session compares the content digest, so a
 touched file does not reload. Before each command, and before a draft, a
@@ -102,25 +114,34 @@ pool was measured and rejected. Raw warm read of `trips.csv`, one thread:
 
 ## Not built
 
-1. **1 GB/s per core.** The C walk is two thirds of single-core time; BLAKE3
-   is a fifth. The 5 GB/s in-memory target is not met (2.4 GB/s in WSL).
-2. **dplyr laziness.** A binding of a file loads nothing; each pipeline loads
-   only the Parquet columns it uses, and windows stream row groups. CSV loads
-   all columns on first use, and a derived row-wise binding holds its rows in R.
-3. **Parquet checks** decode Float pages to look for NaN when the file has no
-   `nan_count` statistic (Polars writes none). Reusing each domain's buffers
-   and a native NaN test took the 508 MB file from 0.85–0.91 s to 0.46 s in
-   WSL. Zstandard decoding is now two thirds of that. Natively on Windows the
-   same change only went from 1.14–1.18 s to 0.94–1.08 s, and the cause is not
-   yet known: profile the digest and the decode separately there.
-4. **Recomputation** is fixed in sessions: a Polars binding that is not
-   row-wise is collected once at its binding.
+1. **The cache bound is not a hard limit.**
+   - Sizes are estimates (`estimated_size`, `object.size`).
+   - The table being built or used is never evicted, so one result larger than
+     the bound is kept while it is in use.
+   - R evaluates eagerly, so a pipeline briefly holds its inputs and its
+     output at once.
+   - Memory Polars or Arrow keep in their own pools is not counted.
+   - Use is recorded per binding, not per window or page.
+2. **1 GB/s per core.** The C walk is two thirds of single-core time and
+   BLAKE3 a fifth. The 5 GB/s in-memory target is not met (2.4 GB/s in WSL).
+3. **dplyr.** CSV loads all its columns on first use. A row-wise binding is
+   evaluated in full, not windowed lazily as in Polars, and a deep window
+   decodes every row group before it.
+4. **Parquet checks.** They decode Float pages to look for NaN when the file has
+   no `nan_count` statistic (Polars writes none). Zstandard decoding is two
+   thirds of the remaining 0.46 s in WSL. Natively on Windows the check is
+   0.94–1.08 s, and the cause is not yet known: profile the digest and the
+   decode separately there.
 5. **Deep pages of a filter or sort** rescan the predicate or re-sort the
    leading rows (under 0.6 s on the file above). An index view
    ([results](result-architecture.md), part 3) makes them constant.
-6. **Evidence in the read** for locks (counts, bounds, distinct values), and
-   one canonical snapshot across preview, lock and export.
-7. The 16-core, idle-machine and macOS measurements.
+6. **Evidence in the read.** Locks still need counts, bounds and distinct
+   values collected during the same read, and one canonical snapshot shared
+   across preview, lock and export.
+7. **The CSV spool** costs 3.7 s for 1.1 GB, against 2.5 s for an Arrow copy.
+   Writing parts with the native reader's types and boundaries would remove a
+   second parse.
+8. **Measurements** on 16 cores, on an idle machine and on macOS.
 
 ## Verification
 
@@ -131,8 +152,11 @@ pool was measured and rejected. Raw warm read of `trips.csv`, one thread:
   snapshots.
 - `test/windows`: on both targets, pages of every row-wise case equal the full
   result in order, with ties and missing keys, at many offsets; overflow in a
-  lazy column; changed files; dropped bindings. Spooled CSV files equal whole
-  reads at block sizes from one byte.
+  lazy column; changed files; dropped bindings; results recomputed after
+  eviction under a 1 MB cache. Spooled CSV files equal whole reads at block
+  sizes from one byte. `cache.py` and `cache.R`: a binding used throughout
+  survives hundreds of later bindings and is built once; the least recently used is
+  rebuilt on use; columns are dropped before the ones a pipeline needs.
 
 ## Handoff
 

@@ -356,7 +356,8 @@ let rec table ~checked ~scalar ~name (t : C.table) =
   let base =
     match t.source with
     | Read f | Load { file = f; _ } -> file ~checked f
-    | Bound id -> P.Name (name id)
+    | Bound id ->
+      if checked then P.call "rp_use" [ P.Str (name id) ] else P.Name (name id)
     | Join { left; right; key; kind; relationship; covered } ->
       let l = table ~checked ~scalar ~name left
       and r = table ~checked ~scalar ~name right in

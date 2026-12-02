@@ -11,6 +11,7 @@ project file or session.
   check.strict         TRUE           default
   preview.digits       2              default
   session.convert_csv  TRUE           default
+  session.cache_mb     2048           default
   $ printf '[target]\nlanguage = "r"\ndialect = "dplyr"\n[preview]\ndigits = 4\n' > ../config/rupam/rupam.toml
   $ printf ':options\n:quit\n' | options
   target.language      r              global ROOT/config/rupam/rupam.toml
@@ -18,6 +19,7 @@ project file or session.
   check.strict         TRUE           default
   preview.digits       4              global ROOT/config/rupam/rupam.toml
   session.convert_csv  TRUE           default
+  session.cache_mb     2048           default
   $ printf '[preview]\ndigits = 2\n' > rupam.toml
   $ printf ':options\n:quit\n' | options
   target.language      r              global ROOT/config/rupam/rupam.toml
@@ -25,12 +27,14 @@ project file or session.
   check.strict         TRUE           default
   preview.digits       2              project ROOT/analysis/rupam.toml
   session.convert_csv  TRUE           default
+  session.cache_mb     2048           default
   $ printf ':options\n:quit\n' | options --target r-dplyr
   target.language      r              session --target
   target.dialect       dplyr          session --target
   check.strict         TRUE           default
   preview.digits       2              project ROOT/analysis/rupam.toml
   session.convert_csv  TRUE           default
+  session.cache_mb     2048           default
   $ printf ':target python-polars\n:options\n:quit\n' | options --no-strict
   python-polars
   target.language      python         session :target
@@ -38,3 +42,4 @@ project file or session.
   check.strict         FALSE          session --no-strict
   preview.digits       2              project ROOT/analysis/rupam.toml
   session.convert_csv  TRUE           default
+  session.cache_mb     2048           default

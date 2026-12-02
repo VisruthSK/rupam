@@ -84,7 +84,6 @@ type event =
 
 let history_limit = 100
 let result_limit = 8
-let result_bytes = 1 lsl 31
 let column_limit = 8
 let remove path = if Sys.file_exists path then Sys.remove path
 
@@ -155,6 +154,8 @@ let stop t =
   t.host <- None
 ;;
 
+let cache_bytes t = t.project.cache_mb.value * 1024 * 1024
+
 let host ?(started = fun _ -> ()) t =
   let target = Project.require_target t.project in
   match t.host with
@@ -185,7 +186,9 @@ let host ?(started = fun _ -> ()) t =
     t.host <- Some h;
     started worker;
     Worker.send worker B.preamble;
-    Worker.send worker (B.settings ~convert_csv:t.project.convert_csv.value);
+    Worker.send
+      worker
+      (B.settings ~convert_csv:t.project.convert_csv.value ~cache_bytes:(cache_bytes t));
     h
 ;;
 
@@ -444,7 +447,7 @@ let retain t =
     List.fold_left
       (fun (count, size, kept, evicted) (key, r) ->
          let size = size + bytes r in
-         if count = 0 || (count < result_limit && size <= result_bytes)
+         if count = 0 || (count < result_limit && size <= cache_bytes t)
          then count + 1, size, (key, r) :: kept, evicted
          else count + 1, size, kept, r :: evicted)
       (0, 0, [], [])
@@ -464,6 +467,7 @@ let result t (table : TransformIR.table) =
   match List.assoc_opt key t.results with
   | Some r ->
     unchanged t h table;
+    t.results <- (key, r) :: List.remove_assoc key t.results;
     r
   | None ->
     let r = materialize t h ~ordering:(ordering t table) table in

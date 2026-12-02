@@ -368,8 +368,15 @@ let collected names (t : C.table) =
 ;;
 
 let statement names : C.item -> P.statement option = function
-  | Define (id, { node = Table t; _ }) when Host.checked names && not (Windowed.rowwise t)
-    -> Some (P.Assign (Host.name names id, P.meth (collected names t) "lazy" []))
+  | Define (id, { node = Table t; _ }) when Host.checked names ->
+    Some
+      (P.Expression
+         (P.call
+            "rp_hold"
+            [ P.Str (Host.name names id)
+            ; P.Lambda ([], table names t)
+            ; P.Bool (not (Windowed.rowwise t))
+            ]))
   | Define (id, e) -> Some (P.Assign (Host.name names id, value names e))
   | Variant _ -> None
   | Show { node = Table t; _ } ->
@@ -425,4 +432,4 @@ let window names (t : C.table) ~offset ~limit ~path =
        ])
 ;;
 
-let release names id = P.Verbatim ("del " ^ Host.name names id)
+let release names id = P.Expression (P.call "rp_forget" [ P.Str (Host.name names id) ])

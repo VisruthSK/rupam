@@ -24,6 +24,11 @@ strict = true
 memory. With `false` the CSV is loaded into memory. The folder is removed when
 the worker stops.
 
+`[session] cache_mb = 2048` bounds the memory a session keeps for results it
+can recompute: published result files, bindings computed once in the worker,
+and file columns loaded on demand. Past the bound the least recently used are
+released, and recomputed or reloaded when next used.
+
 `[preview] digits = 2` sets decimal places for Float grid and preview cells
 and numeric column summaries (0 through 17, default 2). Calculations,
 exports and locks retain full precision.

@@ -21,7 +21,7 @@ module type BACKEND = sig
     -> string
 
   val release : Host.names -> TransformIR.id -> string
-  val settings : convert_csv:bool -> string
+  val settings : convert_csv:bool -> cache_bytes:int -> string
   val table : Host.names -> TransformIR.table -> string
 end
 
@@ -42,7 +42,12 @@ module R_dplyr = struct
   ;;
 
   let release names id = render [ R_host.release names id ]
-  let settings ~convert_csv:_ = ""
+
+  let settings ~convert_csv:_ ~cache_bytes =
+    render
+      [ R_syntax.Assign ("rp_cache_bytes", R_syntax.Number (string_of_int cache_bytes)) ]
+  ;;
+
   let table names table = R_syntax.render (Dplyr.table names table)
 end
 
@@ -64,8 +69,12 @@ module Python_polars = struct
 
   let release names id = render [ Python_host.release names id ]
 
-  let settings ~convert_csv =
-    render [ Python_syntax.Assign ("rp_convert_csv", Python_syntax.Bool convert_csv) ]
+  let settings ~convert_csv ~cache_bytes =
+    render
+      [ Python_syntax.Assign ("rp_convert_csv", Python_syntax.Bool convert_csv)
+      ; Python_syntax.Assign
+          ("rp_cache_bytes", Python_syntax.Int (string_of_int cache_bytes))
+      ]
   ;;
 
   let table names table = Python_syntax.render (Python_host.table names table)
