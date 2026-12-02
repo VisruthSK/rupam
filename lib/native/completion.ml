@@ -116,9 +116,7 @@ let ends_with_pipe s = String.ends_with ~suffix:"|>" (trim_right s)
 
 let piped session line pipe =
   let start = expression_start line (pipe - 1) in
-  match Session.table session (String.trim (String.sub line start (pipe - start))) with
-  | t -> Some t
-  | exception _ -> None
+  Session.established_table session (String.trim (String.sub line start (pipe - start)))
 ;;
 
 let columns (t : TransformIR.table) =
