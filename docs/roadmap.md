@@ -16,85 +16,90 @@ acceptance analyses at the end of the milestone run end to end. Today 77 of
 `0.0.0-alpha.1` shipped for Linux (x86-64, arm64), macOS (arm64, x86-64) and
 Windows.
 
-## 0.0.0-alpha.2: helpers that work, a prompt that keeps up
+## 0.0.0-alpha.2: helpers and the full transformation grammar
 
-1. **Helpers infer once, correctly** ([brief](briefs/helper-inference.md)):
-   one elaboration per helper whose scheme carries parameter roles, scope,
-   alignment and missing-policy requirements through higher-order calls (C62,
-   C101), replacing the ordinary-then-contextual retry in `function_`;
-   `center` shows as `(Column<Float>) -> Column<Float?>` (C162), and a
-   missing-policy diagnostic points at the helper's call rather than into its
-   body. With it: numeric promotion through captured bindings and `Number`
-   annotations (C160, C161), and vector lifting with a length check and no
-   recycling (C165, C37).
-2. **Interactive performance** ([brief](briefs/interactive-performance.md)):
-   input-to-display latency measured per stage, REPL start-up and first
-   result, the online viewer sort that publishes the visible top-k first,
-   progressive summaries, and an antipattern audit. Inspection of finished
-   results never waits on the worker
+1. **Helpers infer once, correctly** (pull request 9,
+   [brief](briefs/helper-inference.md)): one elaboration per helper with
+   shape, presence and missing-policy requirements in its principal scheme
+   (C62, C101, C160, C161, C162, C165, C37).
+2. **A smaller checker** (pull request 12, `smaller-checker.md` on its
+   branch): one index solver, one type representation, one requirement
+   mechanism, no change in behaviour.
+3. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)),
+   written once against that checker:
+   1. order: windows, `slice_min` and `slice_max`, order as a requirement
+      (C71, C72, C73, C108, C121);
+   2. `across` (C77, C106);
+   3. reshaping (C74, C75, C76, C115);
+   4. `bind_rows`, `expand` and `complete` (C78, C80, C81);
+   5. `Table([...])`, `lookup` and table parameters (C79, C126, C137);
+   6. `validate` (C109).
+4. **Interactive performance** ([brief](briefs/interactive-performance.md)):
+   input-to-display latency per stage, start-up, the online viewer sort and
+   progressive summaries; inspection never waits on the worker
    ([results brief](briefs/result-architecture.md), part 1).
-3. The demo recorded again at 1080p30.
+5. The demo recorded again at 1080p30.
+
+## 0.0.0-alpha.3: fast files
+
+Stack 17 (pull requests 5, 14 and 15): self-contained Talon readers with no
+DuckDB or nanoarrow in `rupam.exe`, a native CSV pass, lazy sources, rows on
+demand and a bounded session cache, then ingestion at the drive's speed, cold
+and warm, on any machine (`lazy-execution.md` and `instant-open.md` on the
+stack).
 
 ## 0.1.0: complete Rupam
 
 In implementation order; each step unlocks the conformance cases named.
 
-1. **Self-contained readers**: the Talon readers (pull request 5) for CSV,
-   Parquet and Arrow IPC in OCaml and C, one read per input for digest and
-   schema, DuckDB only as a development oracle; then parallel one-pass
-   ingestion ([brief](briefs/parallel-ingestion.md)) at least 1 GB/s per core
-   and 5 GB/s for a full in-memory read, in bounded memory, with the native
-   Windows reader at parity with Linux.
-2. **One snapshot, evidence from the single read.** One canonical input
+1. **One snapshot, evidence from the single read.** One canonical input
    snapshot across preview, proof checking and export (C22, C90, C96). The
    read that digests and infers also collects the evidence obligations
    demand: presence and NaN counts, bounds, and distinct values when a column
    has few, recorded in the lock as discharged obligations
    ([Projects](spec/projects.md#locks)).
-3. **Evidence and locking**: incremental `:lock`, `:unlock`, `:refresh`,
+2. **Evidence and locking**: incremental `:lock`, `:unlock`, `:refresh`,
    schema discovery accepted by lock, and obligations discharged by locked
    evidence (about 13 cases). Presence from evidence (`mean(x, missing =
    skip)` refined to `Float` when every group has a present value).
-4. **Exhaustiveness from evidence**: a `match` or `match?` over values
+3. **Exhaustiveness from evidence**: a `match` or `match?` over values
    (strings as well as ranges) whose arms cover the locked snapshot's domain
    is accepted, carrying the uncovered domain as a latent requirement; a new
    value in the data makes the lock stale and the relock fails with
    `nonexhaustive-match` naming it, before anything runs. Range patterns
    reject overlaps and name uncovered intervals (C158, C159).
-5. **Contract validation**: required, range, NaN and infinity in sources, keys
+4. **Contract validation**: required, range, NaN and infinity in sources, keys
    and foreign keys, malformed fields (about 9 cases).
-6. **Guarded evaluation in Core**: active rows and the enclosing group
+5. **Guarded evaluation in Core**: active rows and the enclosing group
    represented together, so a guarded reduction runs once over the group when
    any row selects it (C110, C119, C121, C123; fixes C11 on dplyr).
-7. **DuckDB SQL target** (`sql-duckdb`): a third language run through a
+6. **DuckDB SQL target** (`sql-duckdb`): a third language run through a
    DuckDB host process, so `rupam.exe` links no C++; the same conformance and
    differential suites, with adapters where SQL semantics differ (integer
    overflow, NULL ordering).
-8. **The data analysts actually have**: `DateTime` and `Time` with zones,
+7. **The data analysts actually have**: `DateTime` and `Time` with zones,
    parsing and arithmetic (C33, C34, C95); explicit conversions `Int()`,
    `Float()` and `String()` with wholeness established by `floor`,
    `ceiling`, `trunc` and `round` (C40, C49, C64); categorical columns as
    data-discovered enums with `as_enum`, ordered levels recorded in the lock
    ([Future](spec/future.md)).
-9. **Analytical core**: reshaping (`bind_rows`, `complete`, `expand`, pivot
-   duplicates, `values_fn`, about 7 cases); `across` and the remaining column
-   transforms (C77, C106); ordered windows (`lag`, `lead`, `slice_min` with
-   total-order obligations, 5 cases); strict mode and effect sets (5 cases);
-   restricted columns (3 cases).
-10. **Session**: an explicit state machine (base revision, pinned inputs,
+8. **Strict mode and restricted columns**: strict mode and effect sets
+   (5 cases); restricted columns (3 cases).
+9. **Session**: an explicit state machine (base revision, pinned inputs,
    pending work, publication outcome; cancellation or worker loss after an
    effect but before publication); demand-driven materialisation and index
    views ([results brief](briefs/result-architecture.md), parts 2 and 3);
-   detached sessions ([brief](briefs/detached-session.md)); save and export
+   detached sessions, the default with no target
+   ([brief](briefs/detached-session.md)); save and export
    by backward slicing (C164); `:probe`, `??term` search and
    comment-preserving `:save`.
-11. **Platform separation** ([brief](briefs/compiler-platform-separation.md)):
+10. **Platform separation** ([brief](briefs/compiler-platform-separation.md)):
    execution and result services behind interfaces, bounded host
    materialisation, differential programs generated from typed TransformIR
    with failures shrunk into pending fixtures.
-12. **Editors**: a TextMate grammar; LSP completion and hover from the shared
+11. **Editors**: a TextMate grammar; LSP completion and hover from the shared
     checker.
-13. **Release**: documentation, `rupam env` environment setup, realistic
+12. **Release**: documentation, `rupam env` environment setup, realistic
     end-to-end examples on every target, and a whole-codebase audit: every
     algorithm log-linear at worst with small constants, accidental complexity
     and spec deviations removed, hand-written infrastructure moved to
