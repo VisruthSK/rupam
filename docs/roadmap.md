@@ -34,11 +34,21 @@ Windows.
    4. `bind_rows`, `expand` and `complete` (C78, C80, C81);
    5. `Table([...])`, `lookup` and table parameters (C79, C126, C137);
    6. `validate` (C109).
-4. **Interactive performance** ([brief](briefs/interactive-performance.md)):
+4. **B2T2 in full**: every program in the
+   [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs
+   in `examples/b2t2` on every target, and [the datasheet](b2t2.md) records
+   each as supported, with no rows left partial or unsupported. Where the
+   benchmark needs something the spec does not have, decide it in the spec
+   first.
+5. **Property-based testing** ([brief](briefs/property-testing.md)):
+   type-directed generators for every verb, targets against the reference,
+   extraction, round trips, shrinking to pending fixtures, and fuzzing for
+   the parsers.
+6. **Interactive performance** ([brief](briefs/interactive-performance.md)):
    input-to-display latency per stage, start-up, the online viewer sort and
    progressive summaries; inspection never waits on the worker
    ([results brief](briefs/result-architecture.md), part 1).
-5. The demo recorded again at 1080p30.
+7. The demo recorded again at 1080p30.
 
 ## 0.0.0-alpha.3: fast files
 
