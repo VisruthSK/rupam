@@ -44,19 +44,34 @@ Windows.
    type-directed generators for every verb, targets against the reference,
    extraction, round trips, shrinking to pending fixtures, and fuzzing for
    the parsers.
-6. **Interactive performance** ([brief](briefs/interactive-performance.md)):
-   input-to-display latency per stage, start-up, the online viewer sort and
-   progressive summaries; inspection never waits on the worker
-   ([results brief](briefs/result-architecture.md), part 1).
+6. **Interactive performance and fast results** (stacked on stack 17's
+   `lazy`, which lands with it: self-contained Talon readers, the native CSV
+   pass, lazy sources, rows on demand and the bounded session cache):
+   - **Index views**: a sort publishes a permutation of 32-bit row indices
+     over the result it sorts, and a filter a selection bitmap, instead of a
+     copy ([results brief](briefs/result-architecture.md), part 3). Several
+     viewer orders then share one result, and deep pages of a sort or filter
+     cost a lookup.
+   - **Order statistics in the viewer**: the visible page of a sort comes
+     first from a top-k selection, and the full permutation follows in the
+     background, as do quantiles and summaries from the same order.
+   - Input-to-display latency per stage, start-up, progressive summaries; no
+     inspection waits on the worker
+     ([brief](briefs/interactive-performance.md),
+     [results brief](briefs/result-architecture.md), part 1).
 7. The demo recorded again at 1080p30.
 
-## 0.0.0-alpha.3: fast files
+## 0.0.0-alpha.3: drive-speed ingestion, agents and familiar errors
 
-Stack 17 (pull requests 5, 14 and 15): self-contained Talon readers with no
-DuckDB or nanoarrow in `rupam.exe`, a native CSV pass, lazy sources, rows on
-demand and a bounded session cache, then ingestion at the drive's speed, cold
-and warm, on any machine (`lazy-execution.md` and `instant-open.md` on the
-stack).
+1. **Ingestion at the drive's speed**, cold and warm, on any machine, on top
+   of stack 17 (`instant-open.md` on the stack).
+2. **The agent interface**: the analyst MCP on MCP 2026-07-28 and the session
+   protocol's fixture runner ([Agents](spec/agent-interface.md), about 11
+   cases), so agents and the evaluations (pull request 6) can drive Rupam.
+3. **Errors for people coming from R and OCaml**: structured diagnostics with
+   mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`, `<-`, C131) and
+   OCaml habits (`let ... in` where a block is meant, `fun`, `|>` precedence,
+   `;;`, pattern syntax). Each is a pending conformance case first.
 
 ## 0.1.0: complete Rupam
 
@@ -160,6 +175,4 @@ exported to R or Python for those.
   `ppxlib` ([Future](spec/future.md#test-coverage)).
 - Lean 4 proofs of the [metatheory](theory/metatheory.md) in `formal/`,
   checked against the reference evaluator on shared fixtures.
-- The agent session protocol and its fixture runner (about 11 cases), the
-  analyst MCP on MCP 2026-07-28 ([Agents](spec/agent-interface.md)) and the
-  [notebook](spec/notebook.md) over the same session.
+- The [notebook](spec/notebook.md) over the session.

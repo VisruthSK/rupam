@@ -37,7 +37,9 @@ dune() {
 
 usage() {
   cat <<'EOF'
-scripts/dev check               every suite: build, formatting, unit, cram, conformance, integration
+scripts/dev check               every suite: build, formatting, unit, cram, conformance, integration;
+                                prints a summary and the tail of a failing suite, full logs under the build dir
+scripts/dev worktree NAME [BASE]  new branch NAME in .worktrees/NAME, with the ignored vendor files copied
 scripts/dev unit                build, formatting, unit, cram and reference conformance only
 scripts/dev integration         run the R and Python integration tests
 scripts/dev eval 'SOURCE'       run SOURCE on the reference evaluator and every target; show disagreements
@@ -61,7 +63,33 @@ EOF
 suite() {
   local name=$1
   shift
-  if "$@"; then echo "$name: passed"; else echo "$name: FAILED" >&2; return 1; fi
+  mkdir -p "$build/log"
+  local log="$build/log/$name.log"
+  if "$@" >"$log" 2>&1; then
+    echo "$name: passed"
+  else
+    tail -n "${RUPAM_DEV_LINES:-60}" "$log" >&2
+    echo "$name: FAILED (full output in $log)" >&2
+    return 1
+  fi
+}
+
+worktree() {
+  local name=$1
+  local main
+  main=$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")
+  local path="$main/.worktrees/$name"
+  git -C "$main" worktree add -b "$name" "$path" "${2:-HEAD}"
+  for dir in "$main"/vendor/*/; do
+    for file in "$dir"*; do
+      relative=vendor/$(basename "$dir")/$(basename "$file")
+      if git -C "$main" check-ignore -q "$relative" && [ ! -e "$path/$relative" ]; then
+        mkdir -p "$path/$(dirname "$relative")"
+        cp -r "$file" "$path/$relative"
+      fi
+    done
+  done
+  echo "$path"
 }
 
 unit() {
@@ -108,6 +136,7 @@ PY
 
 case "${1:-}" in
   check) check ;;
+  worktree) shift; worktree "$@" ;;
   unit) unit ;;
   integration) integration ;;
   eval) shift; dev eval "$@" ;;
