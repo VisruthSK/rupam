@@ -28,34 +28,40 @@ On the reference machine (i7-12700H, NVMe, Windows):
 - c is 0.48 GB/s today, measured with `perf` in WSL on one core.
 
 So the reader peaks near 2.4–2.9 GB/s even before I/O stalls, and measures
-1.8 GB/s cold on a 24.5 GB file. Two levers close the gap: less work per byte,
-and a drive that is never idle.
+1.8 GB/s cold on a 24.5 GB file. Two levers close the gap: less work on the critical
+path per byte, and a drive that is never idle.
 
 | Per byte, one core | Share | Plan |
 |---|---|---|
 | Fused structural and classification pass (`walk_avx2`) | 67% | make it cheaper (step 4) |
-| BLAKE3 | 20% | take it out of opening (step 1) |
+| BLAKE3 | 20% | hash after the schema, on spare cores (step 1) |
 | Remaining classification and census | 12% | fold into the pass |
 
 ## Steps
 
-### 1. Opening does not hash
+### 1. Hash in the same read, after the schema
 
-The digest exists to pin a lock to exact bytes. A lock already re-reads the
-bytes, so the lock can hash them instead.
+The digest stays. A lock pins exact bytes with it, and the session detects
+changed files with it. It moves off the path to the schema.
 
-- `Input.snapshot` loses `digest`. A session identifies an input by file
-  identity: size, modification time, change time, and inode or Windows file
-  id. When that identity changes, the file has changed: the session reloads,
-  as it does today on a changed digest.
-- `rupam lock` and `rupam compile` compute BLAKE3 in their own read, exactly
-  as now. `TransformIR.file.digest` becomes the identity in a session and the
-  digest only in a lock.
-- Spec: in `docs/spec/session.md`, inputs are identified by identity during a
-  session and by digest in a lock. Touching a file now reloads it; reloads
-  are cheap after step 3.
-- Gain: about 20% of the CPU per byte, so c rises to about 0.6 GB/s and
-  k × c to about 3.6 GB/s, which is the drive's speed.
+- Hashing a buffer from the ring (step 2) is a low-priority task. Walking the
+  same buffer is high priority. The check returns, and the binding shows
+  rows, as soon as every buffer has been walked. The digest follows when the
+  last buffer is hashed, and `Snapshot` carries it as a value that arrives
+  later. `:lock`, `rupam lock` and the reload check wait for it; nothing else
+  does.
+- Hash from the bytes the ring already holds, never by reading again, which
+  would double the disk traffic of a cold file. A buffer returns to the ring
+  only once it has been walked and hashed. Hashing therefore needs spare
+  cores, not spare time. The 8 efficiency cores are spare here, since the walk
+  scales to about the 6 performance cores. Give hashing its own
+  pool, sized to what is left, so it never takes a walking core.
+- If hashing still falls behind on a machine without spare cores, the ring
+  fills and the read slows to hashing speed. Report that case as its own
+  measurement; do not drop the digest.
+- No spec change: the digest is the same, and it is only late. Gain: on this
+  machine about 20% of the CPU per byte leaves the critical path, so c rises
+  to about 0.6 GB/s and k × c to about 3.6 GB/s, the drive's speed.
 
 ### 2. A ring of reads, no barriers
 
@@ -164,10 +170,9 @@ Each step removes what it makes redundant. One implementation per rule, no
 copies between representations:
 
 - **Step 1:**
-  - the hasher in the CSV reader;
-  - `Blake3.feed`, `feed_buffer` and `feed_spans` (lock hashing reads
-    through the ring);
-  - `Data_file.digest`, in favour of one lock-time hash.
+  - `Blake3.feed` on bytes, and `Blake3.file`'s own reads: every digest comes
+    from ring buffers;
+  - `Data_file.digest`'s separate read.
 - **Step 2:**
   - `Delimited`'s window and part loop, `headroom_size` and `uncached_size`;
   - `rupam_ingest_blit` and `range`, once the error locator reads Bigarrays
