@@ -105,10 +105,14 @@ Windows.
 1. **Platform separation** ([brief](briefs/compiler-platform-separation.md)):
    execution and result services behind interfaces, and bounded host
    materialisation.
-2. **The browser compiler**: wasm_of_ocaml, a duckdb-wasm worker running
+2. **DuckDB SQL target** (`sql-duckdb`): a third language run through a
+   DuckDB host process, so `rupam.exe` links no C++; the same conformance and
+   differential suites, with adapters where SQL semantics differ (integer
+   overflow, NULL ordering).
+3. **The browser compiler**: wasm_of_ocaml, a duckdb-wasm worker running
    `sql-duckdb`, virtual
    inputs, and exports in every language, all without R or Python.
-3. **Try Rupam**: the website's playground with preloaded datasets.
+4. **Try Rupam**: the website's playground with preloaded datasets.
 
 ## 0.1.0-beta.1: integrations
 
@@ -119,8 +123,11 @@ Windows.
    and one complete worked example.
 3. **Positron**: the language server, viewer and REPL inside Positron, as an
    extension.
-4. **Quarto**: `.rp` code cells in Quarto documents, run through the session
-   with the same semantics as the REPL.
+4. **Quarto as a compilation target**: `rupam compile --to quarto` writes a
+   `.qmd` document. Rupam's markdown and comments become prose, and each item
+   becomes an R or Python chunk in the chosen target, with the same code a
+   script export emits. The document renders with stock Quarto, no Rupam
+   engine needed; a lock and conformance tests check it as they check scripts.
 
 ## 0.1.0: complete Rupam
 
