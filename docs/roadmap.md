@@ -45,6 +45,14 @@ Windows.
    mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`, `<-`, C131) and
    OCaml habits (`let ... in` where a block is meant, `fun`, `|>` precedence,
    `;;`, pattern syntax). Each is a pending conformance case first.
+7. **One definition per rule** ([brief](briefs/language-core.md)):
+   `elaborate.ml` split into `Solve`, `Infer`, `Verbs`, `Lower` and
+   `Elaborate`; verbs and builtins from one table that generates docs,
+   completion and hover; one lowered form shared by dplyr and Polars; one
+   source for conformance cases.
+8. **Reread and simplify**: the whole workspace, breaking changes allowed,
+   every module behind an `.mli`, cruft deleted, before alpha.3's grammar is
+   written on top.
 
 ## 0.0.0-alpha.3: the full grammar on fast files
 
@@ -79,6 +87,13 @@ Windows.
 5. **Ingestion at the drive's speed**, cold and warm, on any machine
    (`instant-open.md` on the stack).
 6. The demo recorded again at 1080p30.
+
+## 0.0.0-alpha.4: the language as an interface
+
+Every construct declared once with its syntax, typing rule, evaluation rule,
+lowering, documentation and cases; the spec tables, editor support and a Lean
+file of definitions generated from it, with a property test that the checker
+agrees ([brief](briefs/language-interface.md)).
 
 ## 0.1.0: complete Rupam
 
