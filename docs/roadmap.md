@@ -35,6 +35,8 @@ Windows.
    ([results brief](briefs/result-architecture.md), part 1). Lazy sources and
    rows on demand ([brief](briefs/lazy-execution.md)) are built; what is left
    there for Polars and dplyr belongs to this step.
+   Opening files instantly ([brief](briefs/instant-open.md)) is the next
+   work on that stack.
 3. The demo recorded again at 1080p30.
 
 ## 0.1.0: complete Rupam
