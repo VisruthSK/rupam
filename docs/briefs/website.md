@@ -17,7 +17,8 @@ agent builds the machinery and never writes or edits prose for the site.
 - **Learn:** a short, example-driven introduction.
 - **Language reference:** generated (see below).
 - **Design:** motivation and semantic decisions.
-- **Research:** the paper, the formalization and benchmark results.
+- **Research:** the working paper (maintained by the author outside this
+  repository), the formalization and benchmark results.
 - **Integrations:** R, Polars, data-dict, Positron and Quarto, as each lands.
 
 The landing page leads with an interesting analytical problem, not compiler

@@ -11,7 +11,7 @@ Each brief is a self-contained task for one pull request or one stack. The
 - [Property-based testing](property-testing.md)
 - [One definition per rule](language-core.md)
 
-## 0.0.0-alpha.3: the full grammar, fast files, agents
+## 0.0.0-alpha.3: the full grammar, and the elevator demo
 
 - [The full transformation grammar](transformation-grammar.md)
 - Fast files and fast results: `lazy-execution.md` and `instant-open.md` on
@@ -19,16 +19,16 @@ Each brief is a self-contained task for one pull request or one stack. The
 - [Interactive performance](interactive-performance.md)
 - [Results that exploit what the compiler knows](result-architecture.md)
 
-## 0.0.0-alpha.4: the language as an interface, and the website
+## 0.0.0-alpha.4: the language as an interface
 
 - [The language as an interface](language-interface.md)
 - [The website](website.md)
 
-## 0.0.0-alpha.5: Rupam in the browser
+## 0.0.0-alpha.5: agents and the browser
 
 - [Separate the compiler from the platform](compiler-platform-separation.md)
 
-## 0.1.0-beta.1: integrations
+## 0.1.0-beta.1: broadly useful
 
 - [Detached sessions](detached-session.md)
 

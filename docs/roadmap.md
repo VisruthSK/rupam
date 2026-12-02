@@ -20,204 +20,201 @@ Windows.
 
 0. **A fast developer loop** ([brief](briefs/developer-loop.md)): every
    platform from `scripts/dev`, a shared dune cache, benchmarks with `foil`,
-   and CI on standard cached steps. First, because every later step is
-   cheaper with it.
+   and CI on standard cached steps.
 1. **Principal types for helpers** (pull request 9,
    [brief](briefs/helper-inference.md)): one HM(X) solver over types, shapes
-   and presence, with missing policies as implicit parameters. Each helper is
-   elaborated once, with its requirements in its principal scheme
+   and presence, with missing policies as implicit parameters
    ([theory](theory/inference.md); C62, C101, C160, C161, C162, C165, C37).
 2. **A smaller checker** (pull request 12, stacked on 9): one index solver,
-   one type representation, one requirement mechanism; no change in
-   behaviour.
-3. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
-   groups ran for minutes in R. First time it on `main`, then profile which
-   per-group wrapper (`rp_checked`, `rp_present`, `rp_vreduce`) or
-   lowering costs it, and lower grouped reductions to dplyr's vectorised
-   forms. Add a many-group case to the differential and integration suites.
-4. **Property-based testing** ([brief](briefs/property-testing.md)):
-   type-directed generators, targets against the reference, extraction and
-   round-trip properties, shrinking to pending fixtures, fuzzing the parsers.
-5. **One definition per rule** ([brief](briefs/language-core.md)):
+   one type representation, one requirement mechanism, each requirement with
+   its origin.
+3. **Refinement-carrying predicates**: a helper that returns a Boolean carries
+   the propositions its body establishes, as latent propositions do in Typed
+   Racket. So `let adult(age) = age >= 18` used in `filter(adult(age))` refines
+   `age` exactly as `filter(age >= 18)` does, and the same holds for presence
+   tests, numeric bounds and relations between columns. Extracting a predicate
+   never loses what the checker knew.
+4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
+   groups ran for minutes in R. Time it on `main`, profile the per-group
+   wrappers, and lower grouped reductions to vectorised dplyr.
+5. **Property-based testing** ([brief](briefs/property-testing.md)) with
+   QCheck: type-directed generators, targets against the reference,
+   extraction and round trips, failures shrunk to pending fixtures.
+6. **One definition per rule** ([brief](briefs/language-core.md)):
    `elaborate.ml` split into `Solve`, `Infer`, `Verbs`, `Lower` and
-   `Elaborate`; verbs and builtins from one table that generates docs,
-   completion and hover; one lowered form shared by dplyr and Polars; one
-   source for conformance cases.
-6. **Reread and simplify**: the whole workspace, breaking changes allowed,
-   every module behind an `.mli`, cruft deleted, before alpha.3's grammar is
-   written on top.
+   `Elaborate`; verbs and builtins from one table; one lowered form shared by
+   dplyr and Polars; one source for conformance cases.
+7. **Reread and simplify** the whole workspace, breaking changes allowed, with
+   every module behind an `.mli`.
 
-## 0.0.0-alpha.3: the full grammar, fast files, agents
+## 0.0.0-alpha.3: the full grammar, and the elevator demo
 
-1. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)),
-   written once against the smaller checker:
-   1. order: windows, `slice_min` and `slice_max`, order as a requirement
-      (C71, C72, C73, C108, C121);
-   2. `across` (C77, C106);
-   3. reshaping (C74, C75, C76, C115);
-   4. `bind_rows`, `expand` and `complete` (C78, C80, C81);
-   5. `Table([...])`, `lookup` and table parameters (C79, C126, C137);
-   6. `validate` (C109).
+1. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)):
+   order and windows, `across`, reshaping, `bind_rows`, `expand` and
+   `complete`, table literals and `lookup`, `validate`.
 2. **B2T2 in full**: every program in the
-   [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs
-   in `examples/b2t2` on every target, and [the datasheet](b2t2.md) records
-   each as supported. Where the benchmark needs something the spec lacks,
-   decide it in the spec first.
-3. **Fast files** (stack 17: pull requests 5, 14 and 15): self-contained Talon
+   [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs on
+   every target, and [the datasheet](b2t2.md) records each as supported.
+3. **The data analysts actually have**: `DateTime` and `Time` with zones
+   (C33, C34, C95); explicit conversions with wholeness from `floor`,
+   `ceiling`, `trunc` and `round` (C40, C49, C64); strings and regex;
+   categorical columns as data-discovered enums.
+4. **data-dict, exemplary**: contracts imported, validated and locked from a
+   YAML data dictionary with no manual schema, and the contract validation
+   cases active (required, ranges, NaN and infinity, keys and foreign keys,
+   malformed fields).
+5. **The elevator demo**: reproduce Hadley Wickham's
+   [Data dictionaries, parquet, & Claude](https://www.youtube.com/@PositPBC)
+   (Data Science Lab, 23 June 2026). It cleans NYC elevator data while
+   keeping an R script, a YAML data dictionary and a cleaned Parquet file in
+   step. In Rupam, the same analysis infers types from the dictionary, states
+   each analytical decision explicitly, locks the snapshot, and exports
+   native R. It goes in `examples/elevators`, as an integration test and as
+   the first recorded demo.
+6. **Fast files** (stack 17: pull requests 5, 14 and 15): self-contained Talon
    readers with no DuckDB or nanoarrow in `rupam.exe`, the native CSV pass,
-   lazy sources, rows on demand and the bounded session cache
-   (`lazy-execution.md` on the stack).
-4. **Fast results**, stacked on that:
-   - **Index views**: a sort publishes a permutation of 32-bit row indices
-     over the result it sorts, and a filter a selection bitmap, instead of a
-     copy ([results brief](briefs/result-architecture.md), part 3);
-   - **order statistics in the viewer**: the visible page of a sort comes
-     from a top-k selection first, and the full permutation, quantiles and
-     summaries follow in the background;
-   - input-to-display latency per stage, start-up and progressive
-     summaries, with no inspection waiting on the worker
-     ([brief](briefs/interactive-performance.md)).
-5. **Ingestion at the drive's speed**, cold and warm, on any machine
-   (`instant-open.md` on the stack).
-6. **The agent interface**: the analyst MCP on MCP 2026-07-28 and the session
-   protocol's fixture runner ([Agents](spec/agent-interface.md), about 11
-   cases), so agents and the evaluations (pull request 6) can drive Rupam.
-7. **Errors for people coming from R and OCaml**: structured diagnostics with
-   mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`, `<-`, C131) and
-   OCaml habits (`let ... in` where a block is meant, `fun`, `|>` precedence,
-   `;;`, pattern syntax). Each is a pending conformance case first.
-8. The demo recorded again at 1080p30.
+   lazy sources, rows on demand and the bounded session cache.
+7. **Fast results**, stacked on that: index views (a sort as a permutation, a
+   filter as a selection bitmap) and order-statistics sorting in the viewer,
+   with input-to-display latency per stage
+   ([brief](briefs/interactive-performance.md),
+   [results brief](briefs/result-architecture.md)).
 
-## 0.0.0-alpha.4: the language as an interface, and the website
+## 0.0.0-alpha.4: the language as an interface
 
 1. **The language as an interface** ([brief](briefs/language-interface.md)):
    every construct declared once with its syntax, typing rule, evaluation
-   rule, lowering, documentation and cases; spec tables, editor support and a
-   Lean definitions file generated from it, with a property test that the
-   checker agrees.
-2. **The website** ([brief](briefs/website.md)): Astro, with the language
-   reference generated by an OCaml executable from the interface, built and
-   link-checked on every pull request, and deployed to GitHub Pages per
-   release with versioned references. All prose is handwritten by the author.
+   rule, lowering, documentation and cases. Spec tables, editor support and a
+   Lean definitions file are generated from it.
+2. **The website** ([brief](briefs/website.md)): Astro, with the reference
+   generated by an OCaml executable from the interface, built in CI and
+   deployed per release. All prose is handwritten by the author. The Research
+   page links the working paper.
+3. **Beautiful emitted code**: every generated R script passes `air format`
+   and `jarl check` unchanged, and every Python script passes `ruff format` and
+   `ruff check` unchanged. Checked in CI on the conformance and example
+   outputs, by changing the printers, not by post-processing.
+4. **Ingestion at the drive's speed**, cold and warm, on any machine
+   (`instant-open.md` on stack 17).
 
-## 0.0.0-alpha.5: Rupam in the browser
+## 0.0.0-alpha.5: agents and the browser
 
-1. **Platform separation** ([brief](briefs/compiler-platform-separation.md)):
-   execution and result services behind interfaces, and bounded host
+1. **The agent interface**: the analyst MCP on MCP 2026-07-28 and the session
+   protocol's fixture runner ([Agents](spec/agent-interface.md)), written
+   against the alpha.4 interface so tools describe the language exactly.
+2. **Platform separation** ([brief](briefs/compiler-platform-separation.md)):
+   execution and result services behind interfaces, bounded host
    materialisation.
-2. **DuckDB SQL target** (`sql-duckdb`): a third language run through a
-   DuckDB host process, so `rupam.exe` links no C++; the same conformance and
-   differential suites, with adapters where SQL semantics differ (integer
-   overflow, NULL ordering).
-3. **The browser compiler**: wasm_of_ocaml, a duckdb-wasm worker running
-   `sql-duckdb`, virtual
-   inputs, and exports in every language, all without R or Python.
-4. **Try Rupam**: the website's playground with preloaded datasets.
+3. **DuckDB SQL target** (`sql-duckdb`): a third language run through a DuckDB
+   host process, with the same conformance and differential suites.
+4. **The browser compiler**: wasm_of_ocaml and a duckdb-wasm worker running
+   `sql-duckdb`, virtual inputs, exports in every language without R or
+   Python.
+5. **Try Rupam**: the website's playground with preloaded datasets.
 
-## 0.1.0-beta.1: integrations
+## 0.1.0-beta.0: one codebase
 
-1. **Detached sessions by default** ([brief](briefs/detached-session.md)),
-   so Rupam runs before any target is installed.
-2. **data-dict, exemplary**: contracts imported, validated and locked from
-   data-dict with no manual schema, the contract conformance cases active,
-   and one complete worked example.
-3. **Positron**: the language server, viewer and REPL inside Positron, as an
+A full consolidation before features resume: unify overlapping abstractions,
+collapse duplicated mechanisms, delete dead code and needless indirection,
+and standardise naming, error handling and module shapes across the compiler,
+session, readers and backends. Behaviour is unchanged unless a conformance
+case or spec edit says otherwise. Report lines, modules and build time
+before and after.
+
+## 0.1.0-beta.1: broadly useful
+
+1. **Detached sessions by default** ([brief](briefs/detached-session.md)), so
+   Rupam runs before any target is installed.
+2. **Quarto documents compiled from Rupam**: author a `.qmd` with Rupam code
+   cells, and `rupam render` compiles it with a chosen engine (R or Python)
+   into a document Quarto renders with stock R or Python. HTML output offers a
+   per-cell switch between the original Rupam and the generated code, or
+   shows only the generated code, so a reader sees a document fully in their
+   own language. `rupam compile --to quarto` also turns a plain `.rp` analysis
+   into such a document.
+3. **Positron**: the language server, viewer and REPL as a Positron
    extension.
-4. **Quarto as a compilation target**: `rupam compile --to quarto` writes a
-   `.qmd` document. Rupam's markdown and comments become prose, and each item
-   becomes an R or Python chunk in the chosen target, with the same code a
-   script export emits. The document renders with stock Quarto, no Rupam
-   engine needed; a lock and conformance tests check it as they check scripts.
+
+## 0.1.0-beta.2: locked analysis
+
+1. **One snapshot, evidence from the single read**: one canonical input
+   snapshot across preview, proof checking and export (C22, C90, C96). The
+   read collects the evidence obligations demand (presence and NaN counts,
+   bounds, few distinct values), recorded in the lock.
+2. **Evidence and locking**: incremental `:lock`, `:unlock`, `:refresh`,
+   schema discovery accepted by lock, obligations discharged by locked
+   evidence, and presence from evidence.
+3. **Exhaustiveness from evidence**: `match` over values whose arms cover the
+   locked domain is accepted, and a new value makes the relock fail with
+   `nonexhaustive-match` naming it (C158, C159).
+
+## 0.1.0-beta.3: the interactive workflow
+
+1. **Transparent inference**: an analyst asks why a column is not optional,
+   why a join preserves uniqueness, or why a reduction needs a missing-value
+   decision. The compiler answers with the supporting facts and their
+   provenance: the rule, the source span, the contract or the lock evidence.
+   It builds on the requirement origins recorded since alpha.2.
+2. **A full language server**: hover shows a binding's type, schema, facts
+   and their provenance; completion is schema-aware; code actions apply
+   mechanical fixes; diagnostics carry related locations. A TextMate grammar
+   for editors without LSP.
+3. **Diagnostics for people coming from R and OCaml**: every diagnostic
+   reviewed for clarity, with mechanical fixes for R habits (`na.rm`, `%>%`,
+   `$`, `NA`, `<-`, C131) and OCaml habits (`let ... in` where a block is
+   meant, `fun`, `|>` precedence, `;;`).
 
 ## 0.1.0: complete Rupam
 
-In implementation order; each step unlocks the conformance cases named.
-
-1. **One snapshot, evidence from the single read.** One canonical input
-   snapshot across preview, proof checking and export (C22, C90, C96). The
-   read that digests and infers also collects the evidence obligations
-   demand: presence and NaN counts, bounds, and distinct values when a column
-   has few, recorded in the lock as discharged obligations
-   ([Projects](spec/projects.md#locks)).
-2. **Evidence and locking**: incremental `:lock`, `:unlock`, `:refresh`,
-   schema discovery accepted by lock, and obligations discharged by locked
-   evidence (about 13 cases). Presence from evidence (`mean(x, missing =
-   skip)` refined to `Float` when every group has a present value).
-3. **Exhaustiveness from evidence**: a `match` or `match?` over values
-   (strings as well as ranges) whose arms cover the locked snapshot's domain
-   is accepted, carrying the uncovered domain as a latent requirement; a new
-   value in the data makes the lock stale and the relock fails with
-   `nonexhaustive-match` naming it, before anything runs. Range patterns
-   reject overlaps and name uncovered intervals (C158, C159).
-4. **Contract validation**: required, range, NaN and infinity in sources, keys
-   and foreign keys, malformed fields (about 9 cases).
-5. **Guarded evaluation in Core**: active rows and the enclosing group
-   represented together, so a guarded reduction runs once over the group when
-   any row selects it (C110, C119, C121, C123; fixes C11 on dplyr).
-6. **The data analysts actually have**: `DateTime` and `Time` with zones,
-   parsing and arithmetic (C33, C34, C95); explicit conversions `Int()`,
-   `Float()` and `String()` with wholeness established by `floor`,
-   `ceiling`, `trunc` and `round` (C40, C49, C64); categorical columns as
-   data-discovered enums with `as_enum`, ordered levels recorded in the lock
-   ([Future](spec/future.md)).
-7. **Strict mode and restricted columns**: strict mode and effect sets
-   (5 cases); restricted columns (3 cases).
-8. **Session**: an explicit state machine (base revision, pinned inputs,
-   pending work, publication outcome; cancellation or worker loss after an
-   effect but before publication); demand-driven materialisation and index
-   views ([results brief](briefs/result-architecture.md), parts 2 and 3);
- save and export
-   by backward slicing (C164); `:probe`, `??term` search and
+1. **Guarded evaluation in Core**: active rows and the enclosing group
+   represented together (C110, C119, C121, C123; fixes C11 on dplyr).
+2. **Strict mode and restricted columns**: strict mode and effect sets (5
+   cases); restricted columns (3 cases).
+3. **Session**: an explicit state machine (base revision, pinned inputs,
+   pending work, publication outcome, cancellation or worker loss), save and
+   export by backward slicing (C164), `:probe`, `??term` search and
    comment-preserving `:save`.
-9. **Editors**: a TextMate grammar; LSP completion and hover from the shared
-    checker.
-10. **Release**: documentation, `rupam env` environment setup, realistic
-    end-to-end examples on every target, and a whole-codebase audit: every
-    algorithm log-linear at worst with small constants, accidental complexity
-    and spec deviations removed, hand-written infrastructure moved to
-    maintained dependencies where one fits.
+4. **Release**: documentation, `rupam env`, realistic end-to-end examples on
+   every target, and an audit: every algorithm log-linear at worst, spec
+   deviations removed.
 
 **Acceptance analyses.** `0.1.0` ships when each of these runs from raw files
 to a locked, compiled program with identical results on every target, in
 `examples/` and the integration suite:
 
+- The elevator analysis from alpha.3, end to end.
 - Clean a messy CSV: types, missing tokens, strings and regex, timestamps in
   several zones, conversions, and a contract that rejects bad rows.
 - Join several tables on contracted keys, with coverage and cardinality
   checked, then reshape wide to long and back.
 - Grouped summaries and helpers written in Rupam (a correlation, a robust
   standardisation) with missing values handled explicitly.
-- A time series: ordered windows (`lag`, `lead`, cumulative sums), date
-  flooring and gaps filled with `complete`.
+- A time series: ordered windows, date flooring and gaps filled with
+  `complete`.
 - Categorical recoding with `match` whose exhaustiveness is proved from the
   locked data, failing on relock when a new category appears.
-- A 10 GB input checked, locked and previewed at the throughput the ingestion
-  brief targets.
+- A 10 GB input checked, locked and previewed at the drive's speed.
 
 Out of scope for `0.1.0`: statistical modelling and plotting; results are
 exported to R or Python for those.
 
-## After 0.1.0
+## 0.2.0: reuse
+
+- **Modules**: `import helpers` from another `.rp` file, with helpers checked
+  once and their schemes exported, so a collection of analyses shares one
+  definition. Package management waits.
+
+## Later
 
 - Results across sessions, incremental compiler queries, evidence retained as
   indexes, and incrementally maintained results, each once a profile shows
   the need ([results brief](briefs/result-architecture.md), part 4).
-- Idiomatic R and Python formatting of generated code beyond line breaking,
-  if a light dependency or printer pass suffices.
-- Replace `scripts/dev` with a `justfile` (or an equally small runner);
-  formatting runs ocamlformat, air and jarl for R, and ruff for Python.
-- Dune package management (`dune pkg`, `dune.lock`, `setup-dune`) once its
-  Windows support is stable, replacing the opam switch, `scripts/lock-deps`
-  and the `_opam` cache in CI.
-- Splitting each backend into a `HOST` and a `DIALECT` once a language has a
-  second table library.
+- Dune package management once its Windows support is stable.
 - Nominal types and units.
-- Modules, package export, test blocks, `repeat`, and the relational
-  extensions in [Future](spec/future.md).
-- Optional OxCaml release builds for Linux and macOS (Flambda 2, unboxed
-  types), skipped on Windows until OxCaml supports it.
-- Test coverage with `bisect_ppx` once it supports current `cmdliner` and
-  `ppxlib` ([Future](spec/future.md#test-coverage)).
+- Package export, test blocks, `repeat`, and the relational extensions in
+  [Future](spec/future.md).
+- Optional OxCaml release builds for Linux and macOS.
+- Test coverage with `bisect_ppx` once it supports current dependencies.
 - Lean 4 proofs of the [metatheory](theory/metatheory.md) in `formal/`,
   checked against the reference evaluator on shared fixtures.
 - The [notebook](spec/notebook.md) over the session.
