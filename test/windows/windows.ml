@@ -152,8 +152,8 @@ let run target =
        ignore
          (submit
             session
-            "let second = t |> summarize(a = sum(x), b = mean(x), c = max(x), n = n(), \
-             by = id)");
+            "let second = t |> mutate(y = x * 2, z = id * 3) |> select(id, x, y, z) |> \
+             distinct()");
        ignore (submit session "let third = p |> select(id) |> distinct()");
        List.iter
          (fun name ->

@@ -141,7 +141,10 @@ pool was measured and rejected. Raw warm read of `trips.csv`, one thread:
 7. **The CSV spool** costs 3.7 s for 1.1 GB, against 2.5 s for an Arrow copy.
    Writing parts with the native reader's types and boundaries would remove a
    second parse.
-8. **Measurements** on 16 cores, on an idle machine and on macOS.
+8. **Grouped summaries in dplyr with many groups.** `summarize(..., by = id)`
+   over 60,000 groups did not finish in over two minutes of R CPU on Windows; per-group
+   evaluation of the checked reductions is the likely cost. Profile it.
+9. **Measurements** on 16 cores, on an idle machine and on macOS.
 
 ## Verification
 
