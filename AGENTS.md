@@ -2,6 +2,8 @@
 
 The language specification defines semantics; implementation shortcuts do not. Resolve ambiguities explicitly and update the specification when semantics change.
 
+Talk to the author before any real design work: new or changed semantics, language features, architecture, module boundaries, public interfaces, protocols and file formats, or a brief's plan that does not work as written. Bring the problem, the options and a recommendation, and wait for the decision. Do not settle a design question by implementing one answer.
+
 ## OCaml
 
 - Give every library module an explicit `.mli`. Keep APIs small; hide mutable representations and enforce invariants through abstract types and checked constructors.

@@ -41,24 +41,42 @@ internals. A three-minute demonstration shows:
   generator and the pipeline. Only the author writes the site's prose. Add
   that rule to `AGENTS.md`.
 
-## CI/CD
+## CI/CD and versions
 
-- On every pull request:
-  - generate the reference;
-  - build the site;
-  - check links;
-  - fail if a construct in the interface has no reference page.
-- On every release tag, build the site from that tag and deploy it to GitHub
-  Pages with `actions/deploy-pages`.
-- **Versions:** each release keeps its reference under `/v/VERSION/`, with
-  `/latest/` pointing at the newest. Deferred: hosting the versioned docs on
-  [Read the Docs](https://docs.readthedocs.io/en/stable/intro/astro.html),
-  which builds each tag and serves a version switcher. Evaluate it when the
-  second release with a reference ships.
+Every release builds and archives its own complete, self-contained static
+website. Old versions are never rebuilt; their built artefacts are kept, so
+historical documentation survives later changes to Astro, its dependencies
+and the site's design.
+
+```
+/                         latest stable release
+/dev/                     development version, from main
+/versions/0.0.0-alpha.4/  one directory per release, never touched again
+/versions/0.1.0/
+```
+
+- Each version directory holds its own documentation and generated reference,
+  syntax highlighting and diagnostics, examples with their generated R and
+  Python, search index, JavaScript and CSS. From alpha.5 it also holds the
+  matching browser compiler and playground as a client-side bundle.
+- On every pull request: generate the reference, build the site, check links,
+  and fail if a construct in the interface has no reference page.
+- On `main`: build and deploy `/dev/`.
+- On a release tag: build the site from that tag, archive the built output as
+  a release asset, deploy it to `/versions/VERSION/`, point `/` at it when it
+  is the newest stable release, and add it to a central `versions.json`
+  manifest. Existing version directories are never modified.
+- A version selector on every page reads `versions.json`; search is per
+  version, from that version's own index.
+- Deploy with `actions/deploy-pages` (or a host that keeps prior uploads),
+  assembling the published tree from the archived release assets plus the new
+  build, so no old version is ever rebuilt. [Read the Docs](https://docs.readthedocs.io/en/stable/intro/astro.html)
+  remains a deferred alternative.
 
 ## Done
 
-- `site/` builds in CI and deploys on a tag.
+- `site/` builds in CI, `/dev/` deploys from `main`, and a tag deploys a
+  permanent, self-contained `/versions/VERSION/` listed in `versions.json`.
 - The reference is generated for every construct the interface declares.
 - No generated page is committed.
 - The author's handwritten pages are live.

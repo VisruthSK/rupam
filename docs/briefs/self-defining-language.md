@@ -1,6 +1,6 @@
 # A self-defining statistical language (experiment)
 
-**Status:** High priority: step 12 of `0.0.0-alpha.3`, after the smaller
+**Status:** High priority: step 10 of `0.0.0-alpha.3`, after the smaller
 checker and alongside the Typed Core and kernel work, before the alpha.4
 interface. If any part does not work (primitives that do not suffice, facts
 a definition loses, native lowering that cannot be justified), stop and talk
