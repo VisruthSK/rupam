@@ -141,14 +141,33 @@ spool. Parse it once.
   R with `arrow::read_ipc_file` through the column cache in `rp_columns`. The
   spool (`rp_load`, `rp_spool`, `rp_blocks`, `rp_record_end`) and
   `session.convert_csv` are deleted. Exports keep reading the CSV.
-- A value must convert exactly as the target's own reader would:
+- A preview and its exported script must agree, and the script reads the
+  CSV with the target's own reader. Both readers are Arrow's C++ CSV parser
+  (`pyarrow.csv` in Python, `arrow::read_delim_arrow` in R). So the columnar
+  copy must hold exactly what those readers produce, bit for bit:
   - integers are exact;
-  - decimals parse correctly rounded (Eisel-Lemire with a fallback, in
-    plain C);
-  - dates are days since the epoch.
+  - dates are days since the epoch;
+  - decimals parse correctly rounded to nearest, ties to even, in plain C
+    (Eisel-Lemire with a big-number fallback).
 
-  Test every type against `pyarrow.csv` on the existing fixtures and on
-  generated fields.
+  A correctly rounded result is unique, so a correct parser agrees with
+  Arrow's on every input. That is a claim to test, not to assume.
+- Step 5 does not ship until a differential test passes on every target.
+  - It reads every fixture, and generated fields, three ways: Rupam's
+    columnar copy, `pyarrow.csv` and R's `arrow::read_delim_arrow`.
+  - It compares Floats by bit pattern, not by tolerance.
+  - The generated fields cover:
+    - halfway cases;
+    - 17-digit and 20-digit mantissas;
+    - subnormals;
+    - the largest finite values;
+    - exponents at both ends;
+    - leading and trailing zeros.
+  - Run it in CI on Windows, Linux and macOS, since each target's Arrow
+    build differs.
+  - On any disagreement, the copy must not be used: fail the test, and fix
+    the parser or keep that column on the target's reader. Never ship a copy
+    that rounds differently from the script.
 - Cost: the write is sequential and compresses to about the CSV's size or
   less. Bound the store by bytes, as the result cache is.
 
@@ -202,13 +221,21 @@ copies between representations:
 
 ## Measuring
 
+Every step is measured cold and warm, cold first. Cold reads are the long
+case and the one users wait on; a change that helps only warm reads does not
+count as faster.
+
 - Release builds, old and new binaries alternately, 15 runs each; report the
   minimum and the median, with the CPU, core count, drive and OS.
 - Measure on several machines before calling a step done: at least one
   x86-64 machine each on Windows and Linux, one ARM Mac, and one SATA or
   network drive, which tests the shallow-queue case.
-- **Cold:** a file larger than the machine's memory, against an unbuffered
-  raw read of the same file (`dd` with direct I/O, or its equivalent).
+- **Cold:** a file larger than the machine's memory, so the page cache cannot
+  hold it, against an unbuffered raw read of the same file (`dd` with direct
+  I/O, or its equivalent). For smaller files, evict the cache before each
+  run: `echo 3 > /proc/sys/vm/drop_caches` on Linux, `purge` on macOS, and on
+  Windows, open the file unbuffered or use a file written since boot and
+  then flushed with `RAMMap -Ef`. State the method with each number.
 - **Warm:** a cached CSV of about 1 GB and a Parquet file of about 500 MB with
   string and Float columns, against a buffered raw read.
 - **Scaling:** 1, 2, 4 … all cores, so the curve shows where it stops and why.

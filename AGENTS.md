@@ -22,6 +22,7 @@ The language specification defines semantics; implementation shortcuts do not. R
 - Keep hot traversals stack-safe. Coalesce edits, cancel stale work and keep expensive operations off the UI loop. Respect FFI ownership, GC rooting and runtime-lock rules.
 - Profile representative native builds before optimizing. Measure allocations, latency and memory separately from backend execution. Defer domain parallelism until after MVP; then use bounded Domainslib pools and deterministic merges.
 - Never tune for the development machine. Derive sizes such as queue depths, pools and buffers from measurement at runtime, state targets relative to the machine's own raw read speed and scaling, and measure on several machines. One machine's numbers are an example, never a rule.
+- Measure reads cold as well as warm, cold first: a change that helps only cached files is not faster.
 
 ## Verification
 
