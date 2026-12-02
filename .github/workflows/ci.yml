@@ -71,6 +71,16 @@ jobs:
         with:
           path: _opam
           key: opam-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-${{ hashFiles('*.opam', '*.opam.locked') }}
+      - if: runner.os == 'Windows'
+        name: Install the MinGW C++ compiler from a pinned Cygwin mirror
+        shell: pwsh
+        run: |
+          $setup = Start-Process -Wait -PassThru -FilePath C:\.opam\.cygwin\setup-x86_64.exe -ArgumentList @(
+            '--root', 'C:\.opam\.cygwin\root', '--quiet-mode', 'noinput', '--no-shortcuts',
+            '--no-startmenu', '--no-desktop', '--no-admin', '--no-version-check', '--only-site',
+            '--site', 'https://mirrors.kernel.org/sourceware/cygwin/',
+            '--local-package-dir', "$env:RUNNER_TEMP\cygwin-packages", '--packages', 'mingw64-x86_64-gcc-g++')
+          exit $setup.ExitCode
       - if: ${{ !matrix.fresh }}
         run: opam install --deps-only --depext-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
       - if: ${{ matrix.fresh }}
