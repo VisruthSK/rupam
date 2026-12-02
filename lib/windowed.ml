@@ -51,3 +51,46 @@ let computed (table : C.table) =
     []
     table.stages
 ;;
+
+module Names = Set.Make (String)
+
+let referenced e = Names.of_list (C.columns e)
+
+let needed (table : C.table) =
+  let step need (s : C.stage) =
+    match need, s.step with
+    | None, _ -> None
+    | Some need, Filter x -> Some (Names.union need (referenced x))
+    | Some need, Mutate { name; value; by } ->
+      Some
+        (Names.union
+           (Names.remove name need)
+           (Names.union (referenced value) (Names.of_list by)))
+    | Some need, (Select _ | Take _) -> Some need
+    | Some need, Rename changes ->
+      Some
+        (Names.map
+           (fun name ->
+              Option.fold
+                ~none:name
+                ~some:snd
+                (List.find_opt (fun (fresh, _) -> fresh = name) changes))
+           need)
+    | Some _, Summarize { by; measures } ->
+      Some
+        (List.fold_left
+           (fun need (_, x) -> Names.union need (referenced x))
+           (Names.of_list by)
+           measures)
+    | Some need, Arrange keys ->
+      Some (List.fold_left (fun need (x, _) -> Names.union need (referenced x)) need keys)
+    | Some need, Assert_key columns -> Some (Names.union need (Names.of_list columns))
+    | Some _, (Distinct _ | Pivot_longer _ | Pivot_wider _) -> None
+  in
+  match table.source with
+  | Join _ -> None
+  | Read _ | Load _ | Bound _ ->
+    Option.map
+      Names.elements
+      (List.fold_left step (Some (Names.of_list (C.names table))) (List.rev table.stages))
+;;

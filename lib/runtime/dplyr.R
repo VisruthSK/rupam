@@ -31,9 +31,9 @@ rp_present <- function(x) {
 
 options(arrow.int64_downcast = FALSE)
 
-rp_read <- function(path, format, columns, missing) {
+rp_load <- function(path, format, columns, missing) {
   types <- list(Int64 = arrow::int64(), Float64 = arrow::float64(), Bool = arrow::boolean(), String = arrow::utf8(), Date = arrow::date32())
-  data <- if (format == "parquet") {
+  if (format == "parquet") {
     arrow::read_parquet(path, col_select = dplyr::all_of(names(columns)), as_data_frame = FALSE)
   } else {
     fields <- Map(function(name, kind) arrow::field(name, types[[kind]]), names(columns), columns)
@@ -41,7 +41,10 @@ rp_read <- function(path, format, columns, missing) {
                             parse_options = arrow::CsvParseOptions$create(delimiter = if (format == "tsv") "\t" else ",", ignore_empty_lines = FALSE, newlines_in_values = TRUE),
                             as_data_frame = FALSE)
   }
-  data <- dplyr::as_tibble(as.data.frame(data))
+}
+
+rp_frame <- function(table) {
+  data <- dplyr::as_tibble(as.data.frame(table))
   data[] <- lapply(data, function(x) {
     if (is.double(x) && !bit64::is.integer64(x)) x[is.nan(x)] <- NA
     x
@@ -49,17 +52,77 @@ rp_read <- function(path, format, columns, missing) {
   data
 }
 
+rp_read <- function(path, format, columns, missing) {
+  rp_frame(rp_load(path, format, columns, missing))
+}
+
 rp_result <- function(data, path) {
   arrow::write_ipc_file(data, path, chunk_size = 65536L, compression = "uncompressed")
   nrow(data)
 }
 
+rp_sources <- new.env(parent = emptyenv())
+
+rp_source <- function(path, format, columns, missing) {
+  key <- paste(path, format, paste(names(columns), columns, collapse = ","), paste(missing, collapse = ","), sep = "\r")
+  if (is.null(rp_sources[[key]])) {
+    source <- new.env(parent = emptyenv())
+    source$path <- path
+    source$format <- format
+    source$columns <- columns
+    source$missing <- missing
+    source$loaded <- list()
+    class(source) <- "rp_source"
+    rp_sources[[key]] <- source
+  }
+  rp_sources[[key]]
+}
+
+rp_columns <- function(data, needed) {
+  if (!inherits(data, "rp_source")) return(data)
+  all <- names(data$columns)
+  needed <- if (is.null(needed) || data$format != "parquet") all else all[all %in% needed]
+  if (!length(needed)) needed <- all[1]
+  absent <- setdiff(needed, names(data$loaded))
+  if (length(absent)) {
+    loaded <- rp_frame(rp_load(data$path, data$format, data$columns[absent], data$missing))
+    data$loaded[names(loaded)] <- as.list(loaded)
+  }
+  dplyr::as_tibble(data$loaded[needed])
+}
+
+rp_count <- function(data) {
+  if (!inherits(data, "rp_source")) return(nrow(data))
+  if (data$format == "parquet") return(arrow::ParquetFileReader$create(data$path)$num_rows)
+  nrow(rp_columns(data, NULL))
+}
+
 rp_rows <- function(data, path) {
-  rows <- arrow::arrow_table(rows = arrow::Array$create(nrow(data), arrow::int64()))
+  rows <- arrow::arrow_table(rows = arrow::Array$create(rp_count(data), arrow::int64()))
   arrow::write_ipc_file(rows, path, compression = "uncompressed")
 }
 
+rp_slice <- function(source, offset, limit) {
+  reader <- arrow::Scanner$create(arrow::open_dataset(source$path, format = "parquet"), use_threads = FALSE)$ToRecordBatchReader()
+  batches <- list()
+  first <- 0
+  while (!is.null(batch <- reader$read_next_batch()) && first < offset + limit) {
+    last <- first + batch$num_rows
+    if (last > offset) {
+      from <- max(0, offset - first)
+      batches[[length(batches) + 1]] <- batch$Slice(from, min(batch$num_rows, offset + limit - first) - from)
+    }
+    first <- last
+  }
+  if (!length(batches)) return(rp_columns(source, NULL)[0, ])
+  table <- do.call(arrow::concat_tables, lapply(batches, arrow::as_arrow_table))
+  rp_frame(table$SelectColumns(match(names(source$columns), names(table)) - 1L))
+}
+
 rp_window <- function(data, offset, limit, path) {
+  if (inherits(data, "rp_source") && data$format == "parquet")
+    return(rp_result(rp_slice(data, offset, limit), path))
+  data <- rp_columns(data, NULL)
   end <- min(nrow(data), offset + limit)
   rows <- if (offset < end) seq.int(offset + 1, end) else integer()
   rp_result(data[rows, ], path)

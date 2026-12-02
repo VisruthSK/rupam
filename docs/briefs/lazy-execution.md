@@ -47,13 +47,18 @@ another full copy, and every check or completion could read the file again.
 - Parquet is `scan_parquet` with the integer casts and NaN rule as
   expressions, in sessions and exports.
 - A CSV under 512 MiB loads into memory. In a session a larger one is
-  converted once, in 64 MiB blocks, to an Arrow file in the worker's own
-  directory (`rp_load`, `rp_spool`) and scanned from there.
+  converted once, in 64 MiB blocks on a thread pool, to zstd Parquet parts in
+  the worker's own directory (`rp_load`, `rp_spool`) and scanned from there.
+  On `trips.csv` (1.1 GB) the parts take 0.07 GB and 3.7 s on four threads,
+  against 0.8 GB and 2.5 s as one Arrow file, and queries on them are faster. `[session] convert_csv = false` turns it off.
 - Quoted values that span lines load correctly at any size. PyArrow's default
   failed on them once a file exceeded one block.
-- dplyr evaluates eagerly and holds the tibble in R; windows and counts are
-  taken from it, so no Arrow copy is written, but loading still costs the
-  whole file.
+- In R sessions a file binding is a source handle (`rp_source`). Each pipeline
+  asks for the Parquet columns it uses (`Windowed.needed`, `rp_columns`), which
+  are loaded once and kept; the row count comes from the footer and windows
+  stream row groups (`rp_slice`). Exported scripts are unchanged.
+- In Polars sessions a binding that is not row-wise is collected once at its
+  binding, so its dependents do not recompute it.
 
 **Files that change on disk.** The session compares the content digest, so a
 touched file does not reload. Before each command, and before a draft, a
@@ -88,7 +93,8 @@ old and new binaries alternating. The machine was not idle.
 | Bind the 508 MB Parquet file | about 24 GB (scaled) | 1.3–1.5 s warm, 0.3 GB |
 | Then sort, filter, group, mutate it | not run (out of memory) | 0.4 s or less each; 0.66 GB peak |
 | Check the 508 MB Parquet file, WSL | 0.85–0.91 s | 0.46 s |
-| Bind `trips.csv` in Polars | not measured | 5.6 s, 0.6 GB peak |
+| Bind the 508 MB Parquet file in R, then a grouped summary of 3 columns | over 4.85 GB, stopped | 1.6 s, then 2.8 s; 1.28 GB peak |
+| Bind `trips.csv` in Polars | not measured | see the spool line above; 1 GB peak |
 
 Pool start-up is 2–5 ms and idle domainslib workers spin, so a persistent
 pool was measured and rejected. Raw warm read of `trips.csv`, one thread:
@@ -98,17 +104,17 @@ pool was measured and rejected. Raw warm read of `trips.csv`, one thread:
 
 1. **1 GB/s per core.** The C walk is two thirds of single-core time; BLAKE3
    is a fifth. The 5 GB/s in-memory target is not met (2.4 GB/s in WSL).
-2. **dplyr laziness.** Loading is eager. Options to evaluate: one Arrow column
-   loaded per use, or duckplyr, against the full conformance suite.
+2. **dplyr laziness.** A binding of a file loads nothing; each pipeline loads
+   only the Parquet columns it uses, and windows stream row groups. CSV loads
+   all columns on first use, and a derived row-wise binding holds its rows in R.
 3. **Parquet checks** decode Float pages to look for NaN when the file has no
    `nan_count` statistic (Polars writes none). Reusing each domain's buffers
    and a native NaN test took the 508 MB file from 0.85–0.91 s to 0.46 s in
    WSL. Zstandard decoding is now two thirds of that. Natively on Windows the
    same change only went from 1.14–1.18 s to 0.94–1.08 s, and the cause is not
    yet known: profile the digest and the decode separately there.
-4. **Recomputation.** A Polars binding that summarises or joins stays lazy in
-   the worker, so each dependent recomputes it. Collect it once at its
-   binding.
+4. **Recomputation** is fixed in sessions: a Polars binding that is not
+   row-wise is collected once at its binding.
 5. **Deep pages of a filter or sort** rescan the predicate or re-sort the
    leading rows (under 0.6 s on the file above). An index view
    ([results](result-architecture.md), part 3) makes them constant.

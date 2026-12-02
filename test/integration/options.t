@@ -6,30 +6,35 @@ project file or session.
   $ options() { rupam repl "$@" | sed -e 's|\\|/|g' -e "s|$root|ROOT|"; }
   $ mkdir -p config/rupam analysis && cd analysis
   $ printf ':options\n:quit\n' | options --target r-dplyr
-  target.language  r              session --target
-  target.dialect   dplyr          session --target
-  check.strict     TRUE           default
-  preview.digits   2              default
+  target.language      r              session --target
+  target.dialect       dplyr          session --target
+  check.strict         TRUE           default
+  preview.digits       2              default
+  session.convert_csv  TRUE           default
   $ printf '[target]\nlanguage = "r"\ndialect = "dplyr"\n[preview]\ndigits = 4\n' > ../config/rupam/rupam.toml
   $ printf ':options\n:quit\n' | options
-  target.language  r              global ROOT/config/rupam/rupam.toml
-  target.dialect   dplyr          global ROOT/config/rupam/rupam.toml
-  check.strict     TRUE           default
-  preview.digits   4              global ROOT/config/rupam/rupam.toml
+  target.language      r              global ROOT/config/rupam/rupam.toml
+  target.dialect       dplyr          global ROOT/config/rupam/rupam.toml
+  check.strict         TRUE           default
+  preview.digits       4              global ROOT/config/rupam/rupam.toml
+  session.convert_csv  TRUE           default
   $ printf '[preview]\ndigits = 2\n' > rupam.toml
   $ printf ':options\n:quit\n' | options
-  target.language  r              global ROOT/config/rupam/rupam.toml
-  target.dialect   dplyr          global ROOT/config/rupam/rupam.toml
-  check.strict     TRUE           default
-  preview.digits   2              project ROOT/analysis/rupam.toml
+  target.language      r              global ROOT/config/rupam/rupam.toml
+  target.dialect       dplyr          global ROOT/config/rupam/rupam.toml
+  check.strict         TRUE           default
+  preview.digits       2              project ROOT/analysis/rupam.toml
+  session.convert_csv  TRUE           default
   $ printf ':options\n:quit\n' | options --target r-dplyr
-  target.language  r              session --target
-  target.dialect   dplyr          session --target
-  check.strict     TRUE           default
-  preview.digits   2              project ROOT/analysis/rupam.toml
+  target.language      r              session --target
+  target.dialect       dplyr          session --target
+  check.strict         TRUE           default
+  preview.digits       2              project ROOT/analysis/rupam.toml
+  session.convert_csv  TRUE           default
   $ printf ':target python-polars\n:options\n:quit\n' | options --no-strict
   python-polars
-  target.language  python         session :target
-  target.dialect   polars         session :target
-  check.strict     FALSE          session --no-strict
-  preview.digits   2              project ROOT/analysis/rupam.toml
+  target.language      python         session :target
+  target.dialect       polars         session :target
+  check.strict         FALSE          session --no-strict
+  preview.digits       2              project ROOT/analysis/rupam.toml
+  session.convert_csv  TRUE           default

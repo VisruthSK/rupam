@@ -305,6 +305,9 @@ let show names (e : C.expr) =
 ;;
 
 let statement names : C.item -> R.statement option = function
+  | Define
+      (id, { node = Table { source = Read file | Load { file; _ }; stages = []; _ }; _ })
+    when Host.checked names -> Some (R.Assign (Host.name names id, Dplyr.source file))
   | Define (id, e) ->
     let v =
       match e.node with
@@ -337,15 +340,21 @@ let result names (t : C.table) ~path =
     (R.call "cat" [ R.call "rp_result" [ Dplyr.table names t; R.String path ] ])
 ;;
 
+let held names (t : C.table) =
+  match t.source, t.stages with
+  | Bound id, [] -> R.Name (Host.name names id)
+  | _ -> Dplyr.table names t
+;;
+
 let rows names (t : C.table) ~computed:_ ~path =
-  R.Expression (R.call "rp_rows" [ Dplyr.table names t; R.String path ])
+  R.Expression (R.call "rp_rows" [ held names t; R.String path ])
 ;;
 
 let window names (t : C.table) ~offset ~limit ~path =
   R.Expression
     (R.call
        "rp_window"
-       [ Dplyr.table names t
+       [ held names t
        ; R.Number (string_of_int offset)
        ; R.Number (string_of_int limit)
        ; R.String path

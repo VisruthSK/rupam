@@ -21,6 +21,7 @@ module type BACKEND = sig
     -> string
 
   val release : Host.names -> TransformIR.id -> string
+  val settings : convert_csv:bool -> string
   val table : Host.names -> TransformIR.table -> string
 end
 

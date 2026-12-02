@@ -18,6 +18,12 @@ strict = true
   There is no default; a command that runs or compiles without a target fails. An empty REPL can inspect settings and accept `:target` before execution.
 - `check.strict`: defaults to `true`.
 
+`[session] convert_csv = true` lets a Python session convert a CSV input of
+512 MiB or more, once, to compressed Parquet in the worker's temporary folder
+(about a tenth of the CSV's size) and read that, so the CSV never has to fit in
+memory. With `false` the CSV is loaded into memory. The folder is removed when
+the worker stops.
+
 `[preview] digits = 2` sets decimal places for Float grid and preview cells
 and numeric column summaries (0 through 17, default 2). Calculations,
 exports and locks retain full precision.

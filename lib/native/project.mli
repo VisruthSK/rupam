@@ -14,6 +14,7 @@ type t =
   ; target : Target.t option setting
   ; preview_digits : int setting
   ; strict : bool setting
+  ; convert_csv : bool setting
   }
 
 val standalone : t

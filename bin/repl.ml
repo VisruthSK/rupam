@@ -487,9 +487,14 @@ let dispatch r = function
     describe_topic r topic;
     true
   | Options ->
+    let options = Project.options (Session.project r.session) in
+    let widest =
+      List.fold_left (fun w (name, _, _) -> max w (String.length name)) 0 options
+    in
     List.iter
-      (fun (name, value, source) -> Printf.printf "%-16s %-14s %s\n" name value source)
-      (Project.options (Session.project r.session));
+      (fun (name, value, source) ->
+         Printf.printf "%-*s  %-14s %s\n" widest name value source)
+      options;
     true
   | Version ->
     print_endline (Version.describe ());

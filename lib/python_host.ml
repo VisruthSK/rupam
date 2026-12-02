@@ -368,6 +368,8 @@ let collected names (t : C.table) =
 ;;
 
 let statement names : C.item -> P.statement option = function
+  | Define (id, { node = Table t; _ }) when Host.checked names && not (Windowed.rowwise t)
+    -> Some (P.Assign (Host.name names id, P.meth (collected names t) "lazy" []))
   | Define (id, e) -> Some (P.Assign (Host.name names id, value names e))
   | Variant _ -> None
   | Show { node = Table t; _ } ->

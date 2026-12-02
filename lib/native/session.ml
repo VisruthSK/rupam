@@ -185,6 +185,7 @@ let host ?(started = fun _ -> ()) t =
     t.host <- Some h;
     started worker;
     Worker.send worker B.preamble;
+    Worker.send worker (B.settings ~convert_csv:t.project.convert_csv.value);
     h
 ;;
 

@@ -18,7 +18,7 @@ def cells(rng, i):
 
 
 with tempfile.TemporaryDirectory() as directory:
-    source, target = Path(directory, "source.csv"), Path(directory, "target.arrow")
+    source = Path(directory, "source.csv")
     for seed in range(60):
         rng = random.Random(seed)
         newline = rng.choice(["\n", "\r\n"])
@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as directory:
         expected = scope["rp_read"](str(source), "csv", columns, ["", "NA"]).collect()
         for block in (1, 7, 64, 1 << 20):
             scope["RP_BLOCK"] = block
-            scope["rp_spool"](str(source), "csv", columns, ["", "NA"], str(target))
-            spooled = scope["rp_present_floats"](pl.scan_ipc(target.read_bytes())).collect()
+            parts = scope["rp_spool"](str(source), "csv", columns, ["", "NA"], str(Path(directory, f"spool-{seed}-{block}")))
+            spooled = scope["rp_present_floats"](pl.scan_parquet(parts)).collect()
             assert spooled.equals(expected), (seed, block)
 print("spooled CSV files agree with whole reads")

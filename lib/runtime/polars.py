@@ -47,6 +47,7 @@ def rp_read(path, format, columns, missing):
 
 RP_IN_MEMORY = 512 << 20
 RP_BLOCK = 64 << 20
+rp_convert_csv = True
 
 
 def rp_record_end(data, quoted):
@@ -56,33 +57,53 @@ def rp_record_end(data, quoted):
     return end
 
 
-def rp_spool(path, format, columns, missing, target):
-    names, carry = None, b""
-    with open(path, "rb", buffering=0) as file, pa.OSFile(target, "wb") as out:
-        writer = None
+def rp_blocks(path):
+    carry = b""
+    with open(path, "rb", buffering=0) as file:
         while block := file.read(RP_BLOCK):
             data = carry + block
             quoted = data.find(b'"') >= 0
             end = rp_record_end(data, quoted)
             carry = data[end:]
             if end:
-                table = rp_csv(pa.BufferReader(memoryview(data)[:end]), format, columns, missing, quoted, names)
-                names = table.column_names
-                writer = writer or pa.ipc.new_file(out, table.schema)
-                writer.write_table(table, max_chunksize=1 << 16)
-        if carry:
-            table = rp_csv(pa.BufferReader(carry), format, columns, missing, True, names)
-            writer = writer or pa.ipc.new_file(out, table.schema)
-            writer.write_table(table, max_chunksize=1 << 16)
-        writer.close()
+                yield memoryview(data)[:end], quoted
+    if carry:
+        yield memoryview(carry), True
+
+
+def rp_spool(path, format, columns, missing, target):
+    import concurrent.futures
+    import pyarrow.parquet as pq
+
+    os.makedirs(target)
+    names = None
+
+    def convert(index, block, quoted, names):
+        table = rp_csv(pa.BufferReader(block), format, columns, missing, quoted, names)
+        pq.write_table(table, os.path.join(target, f"{index:08}.parquet"), compression="zstd", use_dictionary=False)
+
+    workers = max(1, min(4, (os.cpu_count() or 2) // 2))
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        pending = []
+        for index, (block, quoted) in enumerate(rp_blocks(path)):
+            if names is None:
+                first = rp_csv(pa.BufferReader(block), format, columns, missing, quoted)
+                names = first.column_names
+                pq.write_table(first, os.path.join(target, f"{index:08}.parquet"), compression="zstd", use_dictionary=False)
+                continue
+            pending.append(pool.submit(convert, index, block, quoted, names))
+            if len(pending) >= workers:
+                pending.pop(0).result()
+        for future in pending:
+            future.result()
+    return sorted(os.path.join(target, name) for name in os.listdir(target))
 
 
 def rp_load(path, format, columns, missing):
-    if format == "parquet" or os.path.getsize(path) < RP_IN_MEMORY:
+    if format == "parquet" or not rp_convert_csv or os.path.getsize(path) < RP_IN_MEMORY:
         return rp_read(path, format, columns, missing)
-    target = os.path.join(rp_directory, f"input-{len(os.listdir(rp_directory))}.arrow")
-    rp_spool(path, format, columns, missing, target)
-    return rp_present_floats(pl.scan_ipc(target, glob=False))
+    target = os.path.join(rp_directory, f"input-{len(os.listdir(rp_directory))}")
+    return rp_present_floats(pl.scan_parquet(rp_spool(path, format, columns, missing, target), glob=False, hive_partitioning=False))
 
 
 def rp_result(frame, path):
