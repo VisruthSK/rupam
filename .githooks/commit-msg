@@ -1,0 +1,5 @@
+#!/bin/sh
+if grep -qiE '^co-authored-by:.*(claude|anthropic)|generated with \[?claude|claude\.ai/code' "$1"; then
+  echo "Commit messages carry no AI attribution. Remove it and commit again." >&2
+  exit 1
+fi
