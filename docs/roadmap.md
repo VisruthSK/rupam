@@ -38,23 +38,16 @@ Windows.
 4. **Property-based testing** ([brief](briefs/property-testing.md)):
    type-directed generators, targets against the reference, extraction and
    round-trip properties, shrinking to pending fixtures, fuzzing the parsers.
-5. **The agent interface**: the analyst MCP on MCP 2026-07-28 and the session
-   protocol's fixture runner ([Agents](spec/agent-interface.md), about 11
-   cases), so agents and the evaluations (pull request 6) can drive Rupam.
-6. **Errors for people coming from R and OCaml**: structured diagnostics with
-   mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`, `<-`, C131) and
-   OCaml habits (`let ... in` where a block is meant, `fun`, `|>` precedence,
-   `;;`, pattern syntax). Each is a pending conformance case first.
-7. **One definition per rule** ([brief](briefs/language-core.md)):
+5. **One definition per rule** ([brief](briefs/language-core.md)):
    `elaborate.ml` split into `Solve`, `Infer`, `Verbs`, `Lower` and
    `Elaborate`; verbs and builtins from one table that generates docs,
    completion and hover; one lowered form shared by dplyr and Polars; one
    source for conformance cases.
-8. **Reread and simplify**: the whole workspace, breaking changes allowed,
+6. **Reread and simplify**: the whole workspace, breaking changes allowed,
    every module behind an `.mli`, cruft deleted, before alpha.3's grammar is
    written on top.
 
-## 0.0.0-alpha.3: the full grammar on fast files
+## 0.0.0-alpha.3: the full grammar, fast files, agents
 
 1. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)),
    written once against the smaller checker:
@@ -86,7 +79,14 @@ Windows.
      ([brief](briefs/interactive-performance.md)).
 5. **Ingestion at the drive's speed**, cold and warm, on any machine
    (`instant-open.md` on the stack).
-6. The demo recorded again at 1080p30.
+6. **The agent interface**: the analyst MCP on MCP 2026-07-28 and the session
+   protocol's fixture runner ([Agents](spec/agent-interface.md), about 11
+   cases), so agents and the evaluations (pull request 6) can drive Rupam.
+7. **Errors for people coming from R and OCaml**: structured diagnostics with
+   mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`, `<-`, C131) and
+   OCaml habits (`let ... in` where a block is meant, `fun`, `|>` precedence,
+   `;;`, pattern syntax). Each is a pending conformance case first.
+8. The demo recorded again at 1080p30.
 
 ## 0.0.0-alpha.4: the language as an interface
 
