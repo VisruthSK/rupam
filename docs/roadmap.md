@@ -174,7 +174,22 @@ before and after.
    pending work, publication outcome, cancellation or worker loss), save and
    export by backward slicing (C164), `:probe`, `??term` search and
    comment-preserving `:save`.
-4. **Release**: documentation, `rupam env`, realistic end-to-end examples on
+4. **Semantic data diffs and lineage**: compare two results or two snapshots
+   by keys and schema, not by bytes (rows added, removed and changed, columns
+   whose type or presence changed), and trace each output column to the
+   inputs and steps it came from.
+5. **Advanced relational operations and schema algebra**: the relational
+   extensions in [Future](spec/future.md) (set operations, non-equi and
+   rolling joins), and schemas as values that can be combined, compared and
+   checked.
+6. **Comprehensive descriptive statistics**: quantiles, robust measures,
+   correlation, cross-tabulation and frequency tables in the standard
+   library, each with stated missing-value and empty-group behaviour, agreeing
+   on every target.
+7. **R and Python interoperability beyond compilation**: call typed R and
+   Python functions from Rupam, and hand results to an R or Python session as
+   native objects, through the Arrow boundary with declared types.
+8. **Release**: documentation, `rupam env`, realistic end-to-end examples on
    every target, and an audit: every algorithm log-linear at worst, spec
    deviations removed.
 
@@ -211,10 +226,17 @@ exported to R or Python for those.
   the need ([results brief](briefs/result-architecture.md), part 4).
 - Dune package management once its Windows support is stable.
 - Nominal types and units.
-- Package export, test blocks, `repeat`, and the relational extensions in
-  [Future](spec/future.md).
+- Package export, test blocks and `repeat` ([Future](spec/future.md)).
 - Optional OxCaml release builds for Linux and macOS.
 - Test coverage with `bisect_ppx` once it supports current dependencies.
-- Lean 4 proofs of the [metatheory](theory/metatheory.md) in `formal/`,
-  checked against the reference evaluator on shared fixtures.
+- **Bidirectional data-dict interoperability**: write data dictionaries from
+  Rupam's contracts and locked evidence, not only read them.
+- **Query optimisation and out-of-core execution**: plan-level rewrites in
+  TransformIR, and results larger than memory on every target.
+- **Mechanized verification of the language and compiler**: Lean 4 proofs of
+  the [metatheory](theory/metatheory.md) over the alpha.4 interface, checked
+  against the reference evaluator on shared fixtures.
+- **Human and AI comparative evaluation**: analysts and agents doing the same
+  analyses in Rupam, R and Python, compared on correctness and time
+  (pull request 6 starts this).
 - The [notebook](spec/notebook.md) over the session.
