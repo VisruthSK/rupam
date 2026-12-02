@@ -14,6 +14,13 @@ acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
 boundary (see Before 1.0.0). Today 77 of 156 cases are active on `main`.
 
+From alpha.4, formal verification is continuous, not a backlog. Every new
+construct gets formal semantics. A change to existing semantics
+regenerates its definitions, and existing proofs keep passing. Unproved
+obligations are tracked explicitly, and every trusted dependency and
+assumption is documented. Anything small enough to prove is proved when it
+lands.
+
 Every release before `1.0.0` may break syntax, semantics, configuration,
 protocols and file formats whenever that simplifies the language or its
 implementation. Stability starts at `1.0.0`.
@@ -39,6 +46,16 @@ Windows.
    `age` exactly as `filter(age >= 18)` does, and the same holds for presence
    tests, numeric bounds and relations between columns. Extracting a predicate
    never loses what the checker knew.
+   With it come **inferred refinements without annotations**: interval and
+   relational facts flow through filters and arithmetic, so after
+   `filter(age >= 18 and age <= 65)` the checker knows `18 <= age <= 65`, and
+   after `mutate(remaining = 100 - age)` that `35 <= remaining <= 82`. The
+   facts come from a decidable abstract domain (intervals, then congruences
+   and linear relations), never from user-written predicates, and keep
+   interactive latency. Toward the research goal of one calculus combining
+   Hindley–Milner, inferred (Liquid-style) refinements, coeffects, row
+   polymorphism, cardinality and snapshot evidence
+   ([future](spec/future.md), the working paper).
 4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
    groups ran for minutes in R. Time it on `main`, profile the per-group
    wrappers, and lower grouped reductions to vectorised dplyr.
@@ -79,7 +96,7 @@ Windows.
    `examples/elevators` as an integration test, and every later release
    extends it to show that release's capabilities: the generated reference
    (alpha.4), the agent and the browser (alpha.5), Quarto (beta.1), evidence
-   and exhaustiveness (beta.2), and transparent inference (beta.4).
+   and exhaustiveness (beta.2), and transparent inference (beta.3).
 6. **Fast files** (stack 17: pull requests 5, 14 and 15): self-contained Talon
    readers with no DuckDB or nanoarrow in `rupam.exe`, the native CSV pass,
    lazy sources, rows on demand and the bounded session cache.
@@ -88,6 +105,14 @@ Windows.
    with input-to-display latency per stage
    ([brief](briefs/interactive-performance.md),
    [results brief](briefs/result-architecture.md)).
+8. **Typed Core as the language's definition**: Core states what a checked
+   program means (types, functions, domains, refinements, effects), and
+   specialised IRs implement it: TransformIR for relational operations now,
+   then GraphIR and ModelIR. Each IR has a typed interface to Core, so a
+   model's predictions or a plot's data keep their observation domain, and
+   each lowering is proved against Core separately. Settle this boundary
+   in the spec and the code before alpha.4, so neither the interface nor the
+   formalization assumes every computation is a table transformation.
 
 ## 0.0.0-alpha.4: the language as an interface
 
@@ -105,21 +130,35 @@ Windows.
    outputs, by changing the printers, not by post-processing.
 4. **Ingestion at the drive's speed**, cold and warm, on any machine
    (`instant-open.md` on stack 17).
+5. **Measurement units and nominal types**: zero-cost newtypes whose values
+   never implicitly mix, and units checked through arithmetic, declared
+   in the interface and formalized with it.
 
 ## 0.0.0-alpha.5: agents and the browser
 
-1. **The agent interface**: the analyst MCP on MCP 2026-07-28 and the session
-   protocol's fixture runner ([Agents](spec/agent-interface.md)), written
-   against the alpha.4 interface so tools describe the language exactly.
-2. **Platform separation** ([brief](briefs/compiler-platform-separation.md)):
+1. **The Session's abstract model**: a state-transition model of the session
+   (revisions, pinned inputs, pending work, publication, cancellation, worker
+   loss, forks, result lifetimes), written down with its invariants. The MCP
+   and the browser worker are built against it, and what they expose informs
+   the design before beta.1 implements it in full.
+2. **The agent interface**: the analyst MCP on MCP 2026-07-28 and the session
+   protocol's fixture runner ([Agents](spec/agent-interface.md)), described by
+   the alpha.4 interface. Everything the checker knows is inspectable through
+   it:
+   - every inference, constraint and requirement;
+   - every diagnostic with its fixes;
+   - every evidence dependency;
+   - every analytical decision, with its provenance.
+
+   Protocols may break freely before 1.0.0.
+3. **Platform separation** ([brief](briefs/compiler-platform-separation.md)):
    execution and result services behind interfaces, bounded host
    materialisation.
-3. **DuckDB SQL target** (`sql-duckdb`): a third language run through a DuckDB
+4. **DuckDB SQL target** (`sql-duckdb`): a third language run through a DuckDB
    host process, with the same conformance and differential suites.
-4. **The browser compiler**: wasm_of_ocaml and a duckdb-wasm worker running
+5. **The browser**: wasm_of_ocaml and a duckdb-wasm worker running
    `sql-duckdb`, virtual inputs, exports in every language without R or
-   Python.
-5. **Try Rupam**: the website's playground with preloaded datasets.
+   Python, and the website's Try Rupam playground with preloaded datasets.
 
 ## 0.1.0-beta.0: one body of semantic knowledge
 
@@ -136,15 +175,21 @@ rule of its own:
 Fix every such shallow defect in the REPL, viewer and completion this way.
 Then unify overlapping abstractions, delete dead code and needless
 indirection, and standardise naming, errors and module shapes across the
-compiler, session, readers and backends. Behaviour changes only through a
-conformance case or a spec edit. Report lines, modules and build time before
-and after.
+compiler, session, readers and backends. Report lines, modules and build time
+before and after.
 
-## 0.1.0-beta.1: broadly useful
+## 0.1.0-beta.1: the session, broadly useful
 
-1. **Detached sessions by default** ([brief](briefs/detached-session.md)), so
+1. **The Session state machine**, implemented from the alpha.5 model as a typed
+   state machine:
+   - fast: no transition scans data or blocks input;
+   - its invariants stated in Lean and tested against the implementation;
+   - the MCP and the browser worker moved onto it;
+   - save and export by backward slicing (C164), `:probe`, `??term` search
+     and comment-preserving `:save` built on it.
+2. **Detached sessions by default** ([brief](briefs/detached-session.md)), so
    Rupam runs before any target is installed.
-2. **Quarto documents compiled from Rupam**: author a `.qmd` with Rupam code
+3. **Quarto documents compiled from Rupam**: author a `.qmd` with Rupam code
    cells. `rupam render` compiles it with a chosen engine (R or Python) into a
    document that stock Quarto renders. HTML output offers a per-cell switch
    between the Rupam source and the generated code, or shows only the
@@ -164,38 +209,20 @@ and after.
    failures and Quarto cells map back to the Rupam expressions they came
    from, for every construct.
 
-## 0.1.0-beta.3: the session
+## 0.1.0-beta.3: the interactive workflow
 
-**The Session state machine**, modelled directly as a typed state machine.
-It covers:
-- revisions, pinned inputs and pending work;
-- publication outcomes;
-- cancellation, and worker loss after an effect but before publication;
-- forks and result lifetimes.
-
-It must be fast: no state transition scans data or blocks input. It comes with
-a formal model whose invariants (state, revision, resource and evidence) are
-stated in Lean and tested against the implementation. Save and export by
-backward slicing (C164), `:probe`, `??term` search and comment-preserving
-`:save` build on it.
-
-## 0.1.0-beta.4: the interactive workflow
-
-Everything that depends on the formal session or on a full language server:
-
-1. **The session proved**: the beta.3 invariants proved in Lean.
-2. **Re-based on the formal session**: the agent interface and the browser
-   worker from alpha.5, now with the formal session's guarantees.
-3. **Transparent inference**: an analyst asks why a column is not optional,
+1. **The session proved**: the beta.1 invariants proved in Lean.
+2. **Transparent inference**: an analyst asks why a column is not optional,
    why a join preserves uniqueness, or why a reduction needs a missing-value
    decision. The compiler answers with the supporting facts and their
    provenance: the rule, the source span, the contract or the lock evidence.
-4. **A full language server**: hover shows types, schemas, facts and their
+   The same answers reach agents through the MCP.
+3. **A full language server**: hover shows types, schemas, facts and their
    provenance; completion and code actions come from the beta.0 declarations;
    diagnostics carry related locations. A TextMate grammar for other editors.
-5. **Positron**: the language server, viewer and REPL as a Positron
+4. **Positron**: the language server, viewer and REPL as a Positron
    extension.
-6. **Diagnostics for people coming from R and OCaml**: every diagnostic
+5. **Diagnostics for people coming from R and OCaml**: every diagnostic
    reviewed, with mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`,
    `<-`, C131) and OCaml habits (`let ... in` where a block is meant, `fun`,
    `|>` precedence, `;;`).
@@ -241,32 +268,46 @@ from raw files to a locked, compiled program with identical results:
   locked data.
 - A 10 GB input checked, locked and previewed at the drive's speed.
 
-## 0.1.x: the reactive notebook
+## 0.2.0: the interactive workflow
 
-The [notebook](spec/notebook.md) over the existing session: cells as bindings,
-reactive re-evaluation from the dependency graph, saved as ordinary `.rp`
-source with no new document format. New functionality with no breaking
-change, so it ships as a minor release.
+Entirely about working with data interactively:
+- the reactive [notebook](spec/notebook.md) over the session, with cells as
+  bindings, re-evaluated from the dependency graph and saved as ordinary
+  `.rp` source;
+- live drafts that recheck and re-preview as the analyst types;
+- viewer filters and sorts as verbs that can be saved into source;
+- `:probe` and inspection everywhere;
+- results across sessions.
 
-## 0.2.0: reuse
+## 0.3.0: performance
+
+- **Query optimisation**: plan-level rewrites in TransformIR (projection and
+  predicate pushdown, common subexpressions, join ordering), each proved or
+  differentially tested to preserve results.
+- **Incremental computation**: from the dependency graph, immutable results
+  and evidence, recompute only what an edit or a changed input affects, from
+  notebook cells down to the affected parts of a pipeline.
+- **Out-of-core execution** on every target.
+- **An OxCaml prototype** for Unix release builds: unboxed and local types
+  and erasure where profiles show the boxing, and Flambda 2, measured with
+  `foil`.
+
+## 0.4.0: reuse
 
 - **Modules**: `import helpers` from another `.rp` file, with checked schemes
   exported. Package management waits.
 - **Test blocks** run on every target.
 - **Bidirectional data-dict**: write data dictionaries from contracts and
   locked evidence.
-- **Initial query optimisation**: plan-level rewrites in TransformIR
-  (projection and predicate pushdown, common subexpressions), each proved or
-  differentially tested to preserve results.
 
 ## Before 1.0.0
 
-- **The modelling grammar** and **the graphics grammar**, specified and
-  checked like the transformation grammar, lowering natively to each target.
+- **The graphics grammar first (GraphIR)**, then **the modelling grammar
+  (ModelIR)**, each specified and checked like the transformation grammar,
+  lowered natively to each target, and designed with its proofs in mind.
 - **A statistical simulation grammar** that complements them: random
   streams, distributions and resampling, with reproducibility rules per
   target.
-- **Measurement units and nominal types**, for scientific computing.
 - **Full formal verification (release blocker for 1.0.0).** Every construct
   has formal semantics, and machine-checked proofs show that the
   implementation respects them, within a declared trust boundary:
@@ -295,14 +336,26 @@ change, so it ships as a minor release.
   implementation must be proved to conform to them, or checked by sound
   translation validation.
 
+## Experiments
+
+Tried whenever there is room, with no milestone depending on them:
+
+- **Generalised domain and shape polymorphism**: a calculus of which
+  dimensions a computation preserves, eliminates, contracts or introduces
+  (`abs` preserves, `mean` eliminates, grouped `mean` reduces within
+  partitions, matrix product contracts, bootstrap and posterior draws
+  introduce), with dimensions that have semantic identities rather than
+  sizes. It could unify lifting, grouping, horizontal reductions, matrices
+  and simulation. The open problem is heterogeneous tables and irregular
+  groups without losing simple inference.
+
 ## Later
 
 - Results across sessions, incremental compiler queries, evidence retained as
   indexes and incrementally maintained results, each once a profile shows the
   need ([results brief](briefs/result-architecture.md), part 4).
-- Query optimisation beyond 0.2.0, and out-of-core execution.
 - Dune package management once its Windows support is stable.
 - Package export and `repeat` ([Future](spec/future.md)).
-- Optional OxCaml release builds; test coverage with `bisect_ppx`.
+- Test coverage with `bisect_ppx`.
 - Human and AI comparative evaluation: analysts and agents doing the same
   analyses in Rupam, R and Python (pull request 6 starts this).
