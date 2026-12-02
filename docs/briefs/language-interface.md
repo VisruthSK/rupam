@@ -45,9 +45,10 @@ Yes, if three things hold:
 
 The cost is front-loaded and the proofs benefit most: the metatheory today
 models fragments by hand, and a generated definition makes every theorem
-statement point at the implemented rule. Stop if the table needs an escape
-hatch for most constructs, which would mean the rules are not uniform enough
-to declare.
+statement point at the implemented rule. If many constructs need an escape
+hatch, stop and report it to the author, with the constructs and why they
+resist a uniform declaration: that points at the language design, which the
+author will revise if needed.
 
 ## Done
 
