@@ -1,6 +1,30 @@
 module T = Types
 module C = TransformIR
 
+type parameter =
+  { name : string
+  ; id : C.id
+  }
+
+type requirement =
+  { stamp : int
+  ; reduced : T.t
+  ; depends : C.id list
+  ; origin : Syntax.span
+  ; reduction : Prelude.reduction
+  ; via : (string * Syntax.span) option
+  }
+
+type helper =
+  { id : C.id
+  ; parameters : parameter list
+  ; scheme : T.scheme
+  ; body : C.expr
+  ; requirements : requirement list
+  ; empty : T.presence_var
+  ; shared : bool
+  }
+
 type template =
   { params : string list
   ; body : Syntax.expr
@@ -16,11 +40,8 @@ and binding =
       { id : C.id
       ; table : C.table
       }
-  | Function of
-      { id : C.id option
-      ; scheme : T.scheme option
-      ; template : template
-      }
+  | Helper of helper
+  | Table_function of template
   | Constructor of
       { scheme : T.scheme
       ; arity : int
@@ -39,6 +60,7 @@ and env =
   ; directory : string
   ; strict : bool
   ; supply : int ref
+  ; elaborated : int ref
   }
 
 and inputs =
@@ -65,6 +87,7 @@ let empty ?(inputs = offline) ~directory ~strict () =
   ; directory
   ; strict
   ; supply = ref 0
+  ; elaborated = ref 0
   }
 ;;
 
@@ -93,16 +116,121 @@ let table_parameters template =
   List.filter (fun p -> List.mem p !piped) template.params
 ;;
 
+let signature (h : helper) = T.display h.scheme.body
+
+let parameter_types (h : helper) =
+  match T.repr h.scheme.body with
+  | Arrow (types, _) -> types
+  | _ -> []
+;;
+
+let clauses (h : helper) uses =
+  List.fold_left
+    (fun groups (p : parameter) ->
+       match
+         List.sort_uniq
+           compare
+           (List.filter_map (fun (n, r) -> if n = p.name then Some r else None) uses)
+       with
+       | [] -> groups
+       | rs when List.mem_assoc rs groups ->
+         List.map
+           (fun (k, names) -> k, if k = rs then names @ [ p.name ] else names)
+           groups
+       | rs -> groups @ [ rs, [ p.name ] ])
+    []
+    h.parameters
+;;
+
+let reduced (h : helper) =
+  let locals = ref [] in
+  let sources (e : C.expr) =
+    List.filter
+      (fun (p : parameter) ->
+         C.mentions [ p.id ] e
+         || List.exists (fun (id, ps) -> List.memq p ps && C.mentions [ id ] e) !locals)
+      h.parameters
+  in
+  let found = ref [] in
+  ignore
+    (C.exists
+       (fun (e : C.expr) ->
+          (match e.node with
+           | Let (id, value, _) -> locals := (id, sources value) :: !locals
+           | Reduce (r, _, x) -> found := List.map (fun p -> p, r) (sources x) @ !found
+           | _ -> ());
+          false)
+       h.body);
+  !found
+;;
+
+let needs (h : helper) =
+  let name r = Prelude.name (Reduction r) in
+  let listed = String.concat ", " in
+  let columnar =
+    List.filter_map
+      (fun ((p : parameter), t) ->
+         match T.repr t with
+         | Column _ | Var _ -> Some p
+         | Shaped (s, _) when T.allows s Column -> Some p
+         | _ -> None)
+      (List.combine h.parameters (parameter_types h))
+  in
+  let reduced = reduced h in
+  let grouped =
+    clauses
+      h
+      (List.filter_map
+         (fun (p, r) -> if List.memq p columnar then Some (p.name, name r) else None)
+         reduced)
+  in
+  let positional =
+    List.sort_uniq
+      compare
+      (List.filter_map
+         (fun (_, r) -> if Prelude.positional r then Some (name r) else None)
+         reduced)
+  in
+  let missing =
+    clauses
+      h
+      (List.concat_map
+         (fun (r : requirement) ->
+            List.filter_map
+              (fun (p : parameter) ->
+                 if List.exists (fun (id : C.id) -> id.stamp = p.id.stamp) r.depends
+                 then Some (p.name, name r.reduction)
+                 else None)
+              h.parameters)
+         h.requirements)
+  in
+  List.map
+    (fun (rs, names) ->
+       Printf.sprintf
+         "reduces %s per group (%s)"
+         (String.concat " and " names)
+         (listed rs))
+    grouped
+  @ (if positional = [] then [] else [ "needs row order (" ^ listed positional ^ ")" ])
+  @ List.map
+      (fun (rs, names) ->
+         Printf.sprintf
+           "needs missing = when %s can be missing%s"
+           (String.concat " or " names)
+           (if List.mem (rs, names) grouped then "" else " (" ^ listed rs ^ ")"))
+      missing
+;;
+
 let describe = function
   | Value { scheme; _ } -> Some (T.display scheme.body)
   | Table_value { table; _ } -> Some (T.display (T.Table (T.closed table.schema)))
-  | Function { scheme = Some scheme; _ } -> Some (T.display scheme.body)
-  | Function { template; _ } ->
+  | Helper h -> Some (String.concat "; " (signature h :: needs h))
+  | Table_function template ->
     let tables = table_parameters template in
-    let role p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
+    let kind p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
     Some
       ("("
-       ^ String.concat ", " (List.map role template.params)
+       ^ String.concat ", " (List.map kind template.params)
        ^ ") -> "
        ^ if tables = [] then "column" else "Table")
   | Constructor { scheme; _ } -> Some (T.display scheme.body)
@@ -125,6 +253,14 @@ let bindings env =
 ;;
 
 let lookup env name = List.assoc_opt name env.names
+
+let helper env (id : C.id) =
+  List.find_map
+    (function
+      | _, Helper h when h.id.stamp = id.stamp -> Some h
+      | _ -> None)
+    env.names
+;;
 
 let rec origin env (t : C.table) =
   match t.source with

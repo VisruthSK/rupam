@@ -176,7 +176,7 @@ let rec value names (e : C.expr) = P.Located (e.span, node names e)
 and node names (e : C.expr) : P.expr =
   let go = value names in
   let name id = P.Name (Host.name names id) in
-  let integer = T.repr (T.present e.typ) = Int in
+  let integer = T.repr (T.scalar e.typ) = Int in
   match e.node with
   | Constant c -> constant c
   | Absent -> P.Null
@@ -203,8 +203,8 @@ and node names (e : C.expr) : P.expr =
   | Binary (((And | Or) as op), a, b) when T.is_optional a.typ || T.is_optional b.typ ->
     P.call (if op = And then "rp_and" else "rp_or") [ go a; go b ]
   | Binary (((Add | Sub) as op), a, b)
-    when List.mem (T.repr (T.present a.typ)) [ T.Date; T.Duration; T.Period ] ->
-    (match op, T.repr (T.present a.typ), T.repr (T.present b.typ) with
+    when List.mem (T.repr (T.scalar a.typ)) [ T.Date; T.Duration; T.Period ] ->
+    (match op, T.repr (T.scalar a.typ), T.repr (T.scalar b.typ) with
      | Add, Date, Period -> P.call "rp_add_months" [ go a; go b ]
      | Sub, Date, Period -> P.call "rp_add_months" [ go a; P.Unary (Negate, go b) ]
      | Sub, Date, Date -> P.Attribute (P.Binary (Subtract, go a, go b), "days")
@@ -228,6 +228,11 @@ and node names (e : C.expr) : P.expr =
       ( List.fold_left (fun a b -> P.Binary (Or, a, b)) (List.hd tests) (List.tl tests)
       , P.Null
       , go body )
+  | Each (bound, body) ->
+    P.call
+      "rp_each"
+      (P.Lambda (List.map (fun (id, _) -> Host.name names id) bound, go body)
+       :: List.map (fun (_, x) -> go x) bound)
   | If (c, a, b) -> P.If (go c, go a, go b)
   | Coalesce (a, b) ->
     P.If (is_none (P.Walrus ("fallback_value", go a)), go b, P.Name "fallback_value")
@@ -254,7 +259,7 @@ and node names (e : C.expr) : P.expr =
       | C.Fixed s -> P.Str s
       | Shown (x, Some spec) -> P.call "format" [ go x; P.Str spec ]
       | Shown (x, None) ->
-        (match T.repr (T.present x.typ) with
+        (match T.repr (T.scalar x.typ) with
          | String -> go x
          | Int -> P.call "str" [ go x ]
          | Float -> P.call "repr" [ go x ]
@@ -270,7 +275,7 @@ and node names (e : C.expr) : P.expr =
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
-  | Reduce (r, policy, x) when x.shape = Scalar ->
+  | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
     P.call
       "rp_vreduce"
       [ P.Str (Prelude.name (Reduction r)); P.Str (Host.policy_name names policy); go x ]

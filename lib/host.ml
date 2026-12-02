@@ -58,6 +58,7 @@ let rec descriptor t : Yojson.Basic.t =
   | Duration -> `String "duration"
   | Period -> `String "period"
   | List t -> `List [ `String "list"; descriptor t ]
+  | Column t | Shaped (_, t) | Maybe (_, t) -> descriptor t
   | Option t -> `List [ `String "option"; descriptor t ]
   | Tuple ts -> `List (`String "tuple" :: List.map descriptor ts)
   | Record row ->
@@ -72,8 +73,8 @@ let rec descriptor t : Yojson.Basic.t =
   | Arrow _ -> `String "function"
 ;;
 
-let float e = T.repr (T.present e.C.typ) = Float
-let integer e = T.repr (T.present e.C.typ) = Int
+let float e = T.repr (T.scalar e.C.typ) = Float
+let integer e = T.repr (T.scalar e.C.typ) = Int
 
 let risky =
   C.exists (fun e ->
@@ -110,7 +111,7 @@ let nonportable items =
 ;;
 
 let column_kind t =
-  match T.repr (T.present t) with
+  match T.repr (T.scalar t) with
   | Int -> "Int64"
   | Float -> "Float64"
   | Bool -> "Bool"

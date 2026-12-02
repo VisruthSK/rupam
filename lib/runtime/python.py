@@ -97,6 +97,12 @@ def rp_exact_float(i):
     return f
 
 
+def rp_each(f, *vectors):
+    if len({len(v) for v in vectors}) > 1:
+        raise RupamError("length-mismatch", "Vectors of different lengths do not combine; no recycling")
+    return [f(*values) for values in zip(*vectors)]
+
+
 def rp_seq(first, last, step=1):
     if step == 0:
         raise ValueError("seq needs a nonzero step")

@@ -141,11 +141,24 @@ let diagnostic (d : Diagnostic.t) =
        ; "code", `String (Diagnostic.name d.code)
        ; "message", `String d.message
        ]
+       @ (match d.span with
+          | Some (start, finish) ->
+            [ "span", `Assoc [ "start", point start; "end", point finish ] ]
+          | None -> [])
        @
-       match d.span with
-       | Some (start, finish) ->
-         [ "span", `Assoc [ "start", point start; "end", point finish ] ]
-       | None -> []) )
+       match d.related with
+       | [] -> []
+       | related ->
+         [ ( "related"
+           , `List
+               (List.map
+                  (fun ((start, finish), note) ->
+                     `Assoc
+                       [ "span", `Assoc [ "start", point start; "end", point finish ]
+                       ; "message", `String note
+                       ])
+                  related) )
+         ]) )
 ;;
 
 let typ t = `String (Types.display t)

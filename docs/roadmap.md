@@ -10,30 +10,21 @@ Each milestone ships when everything in it is done, every suite is green on
 Linux, macOS and Windows, and CI passes at the tagged commit. `0.1.0` is
 complete Rupam for serious analysis: every conformance case active and passing
 on every target, except the agent protocol's, which stay pending; and the
-acceptance analyses at the end of the milestone run end to end. Today 77 of
-156 cases are active.
+acceptance analyses at the end of the milestone run end to end. Today 83 of
+159 cases are active.
 
 `0.0.0-alpha.1` shipped for Linux (x86-64, arm64), macOS (arm64, x86-64) and
 Windows.
 
 ## 0.0.0-alpha.2: helpers that work, a prompt that keeps up
 
-1. **Helpers infer once, correctly** ([brief](briefs/helper-inference.md)):
-   one elaboration per helper whose scheme carries parameter roles, scope,
-   alignment and missing-policy requirements through higher-order calls (C62,
-   C101), replacing the ordinary-then-contextual retry in `function_`;
-   `center` shows as `(Column<Float>) -> Column<Float?>` (C162), and a
-   missing-policy diagnostic points at the helper's call rather than into its
-   body. With it: numeric promotion through captured bindings and `Number`
-   annotations (C160, C161), and vector lifting with a length check and no
-   recycling (C165, C37).
-2. **Interactive performance** ([brief](briefs/interactive-performance.md)):
+1. **Interactive performance** ([brief](briefs/interactive-performance.md)):
    input-to-display latency measured per stage, REPL start-up and first
    result, the online viewer sort that publishes the visible top-k first,
    progressive summaries, and an antipattern audit. Inspection of finished
    results never waits on the worker
    ([results brief](briefs/result-architecture.md), part 1).
-3. The demo recorded again at 1080p30.
+2. The demo recorded again at 1080p30.
 
 ## 0.1.0: complete Rupam
 
@@ -65,7 +56,10 @@ In implementation order; each step unlocks the conformance cases named.
    and foreign keys, malformed fields (about 9 cases).
 6. **Guarded evaluation in Core**: active rows and the enclosing group
    represented together, so a guarded reduction runs once over the group when
-   any row selects it (C110, C119, C121, C123; fixes C11 on dplyr).
+   any row selects it (C110, C119, C121, C123; fixes C11 on dplyr). With it,
+   a row-domain index on `Column` in the helper solver, so a helper that
+   combines columns from different stages or filters is rejected at the call
+   ([brief](briefs/principal-helper-types.md), design item 4).
 7. **DuckDB SQL target** (`sql-duckdb`): a third language run through a
    DuckDB host process, so `rupam.exe` links no C++; the same conformance and
    differential suites, with adapters where SQL semantics differ (integer

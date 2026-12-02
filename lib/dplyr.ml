@@ -11,7 +11,7 @@ let if_else c a b =
 let all_of names = R.call "all_of" [ R.strings names ]
 
 let missing typ =
-  match T.repr (T.present typ) with
+  match T.repr (T.scalar typ) with
   | Int -> R.Namespaced ("bit64", "NA_integer64_")
   | Float -> R.Name "NA_real_"
   | String -> R.Name "NA_character_"
@@ -60,7 +60,7 @@ let dates (row : Prelude.row) args =
 ;;
 
 let date_arithmetic (op : Syntax.binary) ta tb a b =
-  match op, T.repr (T.present ta), T.repr (T.present tb) with
+  match op, T.repr (T.scalar ta), T.repr (T.scalar tb) with
   | Add, Date, Period -> Some (R.call "rp_add_months" [ a; b ])
   | Sub, Date, Period -> Some (R.call "rp_add_months" [ a; R.Negate b ])
   | Sub, Date, Date ->
@@ -120,7 +120,7 @@ let rec expression names (e : C.expr) : R.expr =
   | Constant (Text s) -> R.String s
   | Constant (Date d) -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
   | Absent -> missing e.typ
-  | If (c, a, b) when c.shape = Scalar -> R.If (go c, go a, go b)
+  | If (c, a, b) when C.shape c = Scalar -> R.If (go c, go a, go b)
   | If (c, a, b) -> if_else (go c) (go a) (go b)
   | Guarded (selects, value) ->
     R.If
@@ -143,14 +143,14 @@ let rec expression names (e : C.expr) : R.expr =
   | Require x when Host.checked names -> R.call "rp_present" [ go x ]
   | Require x -> go x
   | Count -> integer64 (R.qualified "dplyr" "n" [])
-  | Reduce (r, policy, x) when x.shape = Scalar ->
+  | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
     R.call
       "rp_vreduce"
       [ R.String (Prelude.name (Reduction r))
       ; R.String (Host.policy_name names policy)
       ; go x
       ]
-  | Reduce (r, policy, x) -> reduce names r policy x
+  | Reduce (r, decision, x) -> reduce names r (C.decided decision) x
   | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
   | Lift (bound, body) ->
     let substituted =
@@ -174,6 +174,7 @@ let rec expression names (e : C.expr) : R.expr =
       Dialect_capability
       ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
   | Member _
+  | Each _
   | Sequence _
   | Element _
   | Slice _
@@ -241,7 +242,7 @@ and text names pieces =
     | C.Fixed s -> R.String s
     | Shown (x, format) ->
       let v = expression names x in
-      (match format, T.repr (T.present x.typ) with
+      (match format, T.repr (T.scalar x.typ) with
        | Some spec, _ -> R.call "rp_format_number" [ v; R.String spec ]
        | None, String -> v
        | None, Int -> R.call "as.character" [ v ]
