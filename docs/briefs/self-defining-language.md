@@ -1,8 +1,10 @@
 # A self-defining statistical language (experiment)
 
-**Status:** Experiment, no milestone depends on it. Explore it alongside the
-alpha.3 Typed Core and kernel work, and decide before the alpha.4 interface
-is built whether the interface declares primitives only.
+**Status:** High priority: step 12 of `0.0.0-alpha.3`, after the smaller
+checker and alongside the Typed Core and kernel work, before the alpha.4
+interface. If any part does not work (primitives that do not suffice, facts
+a definition loses, native lowering that cannot be justified), stop and talk
+to the author about how to make it work; do not fall back to special cases.
 
 ## Idea
 
@@ -78,12 +80,25 @@ transformation.
 
 ## Done (for the experiment)
 
-- A prototype on a branch defines 10 standard-library operations in Rupam,
-  over a written-down primitive set.
-- Each checks to the same types, facts and requirements as today's rules,
-  shown by expect tests.
-- Each lowers to the native call on both targets, through a rewrite with an
-  equivalence argument, and passes the conformance and differential suites.
+The main open question is whether inference stays precise automatically at
+interactive latency. Test that first, before committing to the architecture.
+
+- **Semantic derivation:** library operations have no handwritten typing
+  rules; their types, facts and requirements are derived from their
+  definitions.
+- **Precision:** derived inference keeps every guarantee the current checker
+  gives, shown by expect tests on 10 standard-library operations.
+- **Extensibility:** a new operation and its verified properties can be added
+  without modifying the compiler.
+- **Performance:** inferred summaries of definitions are cached against their
+  exact dependencies, so interactive checking never re-analyses a whole
+  definition, measured against today's checking latency.
+- **Native lowering:** each operation lowers to the native call on both
+  targets through a rewrite with an equivalence argument within the declared
+  numerical limits, and passes the conformance and differential suites.
+- **Compiler code removed:** report how many lines of compiler code
+  disappear, not only how many library functions move into Rupam. Success
+  means the compiler becomes a small, verified engine for interpreting
+  statistical definitions, with the statistical knowledge in the library.
 - A short report recommends adopting, adapting or dropping each of the three
-  ideas. If constructs resist a uniform definition, report them to the
-  author (see the [language interface](language-interface.md) brief).
+  ideas.

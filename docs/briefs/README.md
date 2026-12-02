@@ -18,6 +18,7 @@ Each brief is a self-contained task for one pull request or one stack. The
   and [instant open](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/instant-open.md) on [stack 17](https://github.com/VisruthSK/rupam/stack/17); [parallel ingestion](parallel-ingestion.md)
 - [Interactive performance](interactive-performance.md)
 - [Results that exploit what the compiler knows](result-architecture.md)
+- [A self-defining statistical language](self-defining-language.md) (high priority)
 
 ## 0.0.0-alpha.4: the language as an interface
 
@@ -31,10 +32,6 @@ Each brief is a self-contained task for one pull request or one stack. The
 ## 0.1.0-beta.1: broadly useful
 
 - [Detached sessions](detached-session.md)
-
-## Experiments
-
-- [A self-defining statistical language](self-defining-language.md)
 
 ## Done
 
