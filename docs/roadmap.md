@@ -33,11 +33,11 @@ Windows.
 0. **A fast developer loop** ([brief](briefs/developer-loop.md)): every
    platform from `scripts/dev`, a shared dune cache, benchmarks with `foil`,
    and CI on standard cached steps.
-1. **Principal types for helpers** (pull request 9,
+1. **Principal types for helpers** ([pull request 9](https://github.com/VisruthSK/rupam/pull/9),
    [brief](briefs/helper-inference.md)): one HM(X) solver over types, shapes
    and presence, with missing policies as implicit parameters
    ([theory](theory/inference.md); C62, C101, C160, C161, C162, C165, C37).
-2. **A smaller checker** (pull request 12, stacked on 9): one index solver,
+2. **A smaller checker** ([pull request 12](https://github.com/VisruthSK/rupam/pull/12), stacked on 9): one index solver,
    one type representation, one requirement mechanism, each requirement with
    its origin.
 3. **Refinement-carrying predicates**: a helper that returns a Boolean carries
@@ -66,7 +66,11 @@ Windows.
    `elaborate.ml` split into `Solve`, `Infer`, `Verbs`, `Lower` and
    `Elaborate`; verbs and builtins from one table; one lowered form shared by
    dplyr and Polars; one source for conformance cases.
-7. **Reread and simplify** the whole workspace, breaking changes allowed, with
+7. **Theory: a contextual modal calculus** for helpers' latent requirements
+   (group scope, missing policies, order), stated in `docs/theory/` and the
+   Lean model alongside pull requests [9](https://github.com/VisruthSK/rupam/pull/9) and [12](https://github.com/VisruthSK/rupam/pull/12),
+   continuing in alpha.3.
+8. **Reread and simplify** the whole workspace, breaking changes allowed, with
    every module behind an `.mli`.
 
 ## 0.0.0-alpha.3: the full grammar, and the elevator demo
@@ -97,7 +101,7 @@ Windows.
    extends it to show that release's capabilities: the generated reference
    (alpha.4), the agent and the browser (alpha.5), Quarto (beta.1), evidence
    and exhaustiveness (beta.2), and transparent inference (beta.3).
-6. **Fast files** (stack 17: pull requests 5, 14 and 15): self-contained Talon
+6. **Fast files** ([stack 17](https://github.com/VisruthSK/rupam/stack/17): [5](https://github.com/VisruthSK/rupam/pull/5), [14](https://github.com/VisruthSK/rupam/pull/14) and [15](https://github.com/VisruthSK/rupam/pull/15)): self-contained Talon
    readers with no DuckDB or nanoarrow in `rupam.exe`, the native CSV pass,
    lazy sources, rows on demand and the bounded session cache.
 7. **Fast results**, stacked on that: index views (a sort as a permutation, a
@@ -114,6 +118,21 @@ Windows.
    in the spec and the code before alpha.4, so neither the interface nor the
    formalization assumes every computation is a table transformation.
 
+9. **Guarded evaluation in Core**: active rows and the enclosing group
+   represented together, with their Core semantics fixed before the interface
+   is written (C110, C119, C121, C123; fixes C11 on dplyr).
+10. **An intrinsically typed Core**: Core values exist only through checked
+    constructors behind abstract types (GADTs where they pay), so an addition
+    needs compatible operands and an aligned column operation needs domain
+    evidence, and invalid Core cannot be built. The same holds at the
+    interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
+    works this way for its fragments.
+11. **A verified semantic kernel, designed**: a small checker that validates
+    checked programs and each transformation's result. The large inference
+    and optimisation code then needs no trust for soundness: only the kernel
+    is proved. Completeness and principality still need their own proofs.
+    Settle the design before alpha.4, so the interface feeds the kernel.
+
 ## 0.0.0-alpha.4: the language as an interface
 
 1. **The language as an interface** ([brief](briefs/language-interface.md)):
@@ -129,7 +148,7 @@ Windows.
    `ruff check` unchanged. Checked in CI on the conformance and example
    outputs, by changing the printers, not by post-processing.
 4. **Ingestion at the drive's speed**, cold and warm, on any machine
-   (`instant-open.md` on stack 17).
+   ([brief](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/instant-open.md) on stack 17).
 5. **Measurement units and nominal types**: zero-cost newtypes whose values
    never implicitly mix, and units checked through arithmetic, declared
    in the interface and formalized with it.
@@ -229,22 +248,21 @@ before and after.
 
 ## 0.1.0: complete Rupam
 
-1. **Guarded evaluation in Core** (C110, C119, C121, C123; fixes C11 on dplyr).
-2. **Strict mode and restricted columns** (8 cases).
-3. **Semantic data diffs and lineage**: compare results or snapshots by keys
+1. **Strict mode and restricted columns** (8 cases).
+2. **Semantic data diffs and lineage**: compare results or snapshots by keys
    and schema, and trace each output column to its inputs and steps.
-4. **Advanced relational operations and schema algebra**: set operations,
+3. **Advanced relational operations and schema algebra**: set operations,
    non-equi and rolling joins, and schemas as values.
-5. **Comprehensive descriptive statistics**: quantiles, robust measures,
+4. **Comprehensive descriptive statistics**: quantiles, robust measures,
    correlation, cross-tabulation and frequency tables, each with stated
    missing-value and empty-group behaviour.
-6. **R and Python interoperability beyond compilation**: typed foreign calls,
+5. **R and Python interoperability beyond compilation**: typed foreign calls,
    and results handed to an R or Python session as native objects through
    the Arrow boundary. A program that uses only the portable core must give
    the same result on every target. A program that calls foreign functions
    is target-specific: it must check and run on its declared target, and
    conformance compares it only there.
-7. **Release**: documentation, `rupam env`, realistic examples on every
+6. **Release**: documentation, `rupam env`, realistic examples on every
    target, and an audit. Every operation's cost is near-linear in its input
    and output: log-linear at worst in the input, plus the size of the output
    for operations whose output can exceed it, such as `expand`, `complete`
@@ -277,9 +295,17 @@ Entirely about working with data interactively:
 - live drafts that recheck and re-preview as the analyst types;
 - viewer filters and sorts as verbs that can be saved into source;
 - `:probe` and inspection everywhere;
-- results across sessions.
+- editor performance: completion, hover and diagnostics within one frame on
+  large projects, from incremental checking of the edited binding only.
+- results across sessions, first as persisted results keyed by their inputs
+  and computation.
 
 ## 0.3.0: performance
+
+- **Profiling the whole system**: CPU, allocation and memory profiles of the
+  compiler, session, readers and both workers on representative analyses,
+  cold and warm, on several machines. Fix what they show, to cut memory and
+  runtime cost; record each before and after with `foil`.
 
 - **Query optimisation**: plan-level rewrites in TransformIR (projection and
   predicate pushdown, common subexpressions, join ordering), each proved or
@@ -299,6 +325,13 @@ Entirely about working with data interactively:
 - **Test blocks** run on every target.
 - **Bidirectional data-dict**: write data dictionaries from contracts and
   locked evidence.
+- **Extensions and packages**: external developers define new statistical
+  functions and reductions, nominal types and constraints, and native
+  backend implementations. Each is declared through the language interface
+  with its formal semantics and correctness obligations, which the
+  semantic kernel checks, so statistical functionality does not depend on
+  changing the compiler. This includes package management and native
+  package export.
 
 ## Before 1.0.0
 
@@ -319,7 +352,7 @@ Entirely about working with data interactively:
   | Type inference | soundness, completeness and principality where applicable |
   | Refinements | validity of inferred numerical and relational facts |
   | Snapshot evidence | sound establishment, propagation and invalidation |
-  | Elaboration | meaning preserved into Core and TransformIR |
+  | Elaboration and lowering | meaning preserved into Core and into every specialised IR (TransformIR, GraphIR, ModelIR) |
   | Optimisation | equivalence before and after each rewrite |
   | Code generation | meaning preserved into R, Python and SQL |
   | Statistical operations | conformance to the specified numerical semantics |
@@ -351,11 +384,12 @@ Tried whenever there is room, with no milestone depending on them:
 
 ## Later
 
-- Results across sessions, incremental compiler queries, evidence retained as
-  indexes and incrementally maintained results, each once a profile shows the
-  need ([results brief](briefs/result-architecture.md), part 4).
+- Optimising persisted results: incremental compiler queries, evidence
+  retained as indexes and incrementally maintained results, each once a
+  profile shows the need ([results brief](briefs/result-architecture.md),
+  part 4).
 - Dune package management once its Windows support is stable.
-- Package export and `repeat` ([Future](spec/future.md)).
+- `repeat` ([Future](spec/future.md)).
 - Test coverage with `bisect_ppx`.
 - Human and AI comparative evaluation: analysts and agents doing the same
-  analyses in Rupam, R and Python (pull request 6 starts this).
+  analyses in Rupam, R and Python ([pull request 6](https://github.com/VisruthSK/rupam/pull/6) starts this).

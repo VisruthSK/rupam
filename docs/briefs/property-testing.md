@@ -1,8 +1,8 @@
 # Property-based testing of the whole language
 
-**Status:** Not started. One pull request from `main`, before `0.1.0`;
-it runs alongside alpha.2's grammar work, so every new verb arrives with
-generators.
+**Status:** Not started; step 5 of `0.0.0-alpha.2`. It needs
+[pull request 9](https://github.com/VisruthSK/rupam/pull/9)'s checker; build its generators against the
+smaller checker ([pull request 12](https://github.com/VisruthSK/rupam/pull/12)) when that lands.
 
 ## Objective
 

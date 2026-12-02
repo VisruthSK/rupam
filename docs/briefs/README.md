@@ -7,15 +7,15 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 - [A fast developer loop](developer-loop.md)
 - [Helper inference](helper-inference.md) and principal types (pull request 9)
-- A smaller checker: `smaller-checker.md` on pull request 12
+- [A smaller checker](https://github.com/VisruthSK/rupam/blob/checker-redesign/docs/briefs/smaller-checker.md) ([pull request 12](https://github.com/VisruthSK/rupam/pull/12))
 - [Property-based testing](property-testing.md)
 - [One definition per rule](language-core.md)
 
 ## 0.0.0-alpha.3: the full grammar, and the elevator demo
 
 - [The full transformation grammar](transformation-grammar.md)
-- Fast files and fast results: `lazy-execution.md` and `instant-open.md` on
-  stack 17; [parallel ingestion](parallel-ingestion.md)
+- Fast files and fast results: [lazy execution](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/lazy-execution.md)
+  and [instant open](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/instant-open.md) on [stack 17](https://github.com/VisruthSK/rupam/stack/17); [parallel ingestion](parallel-ingestion.md)
 - [Interactive performance](interactive-performance.md)
 - [Results that exploit what the compiler knows](result-architecture.md)
 
