@@ -32,7 +32,11 @@ Windows.
    result, the online viewer sort that publishes the visible top-k first,
    progressive summaries, and an antipattern audit. Inspection of finished
    results never waits on the worker
-   ([results brief](briefs/result-architecture.md), part 1).
+   ([results brief](briefs/result-architecture.md), part 1). Lazy sources and
+   rows on demand ([brief](briefs/lazy-execution.md)) are built; what is left
+   there for Polars and dplyr belongs to this step.
+   Ingestion at the speed of the drive ([brief](briefs/instant-open.md))
+   is the next work on that stack.
 3. The demo recorded again at 1080p30.
 
 ## 0.1.0: complete Rupam

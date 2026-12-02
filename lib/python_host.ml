@@ -368,6 +368,15 @@ let collected names (t : C.table) =
 ;;
 
 let statement names : C.item -> P.statement option = function
+  | Define (id, { node = Table t; _ }) when Host.checked names ->
+    Some
+      (P.Expression
+         (P.call
+            "rp_hold"
+            [ P.Str (Host.name names id)
+            ; P.Lambda ([], table names t)
+            ; P.Bool (not (Windowed.rowwise t))
+            ]))
   | Define (id, e) -> Some (P.Assign (Host.name names id, value names e))
   | Variant _ -> None
   | Show { node = Table t; _ } ->
@@ -404,3 +413,23 @@ let script items =
 let result names (t : C.table) ~path =
   P.Expression (P.call "print" [ P.call "rp_result" [ table names t; P.Str path ] ])
 ;;
+
+let rows names (t : C.table) ~computed ~path =
+  P.Expression
+    (P.call
+       "rp_rows"
+       [ table names t; P.List (List.map (fun n -> P.Str n) computed); P.Str path ])
+;;
+
+let window names (t : C.table) ~offset ~limit ~path =
+  P.Expression
+    (P.call
+       "rp_window"
+       [ table names t
+       ; P.Int (string_of_int offset)
+       ; P.Int (string_of_int limit)
+       ; P.Str path
+       ])
+;;
+
+let release names id = P.Expression (P.call "rp_forget" [ P.Str (Host.name names id) ])

@@ -40,6 +40,7 @@ type msg =
   | Name_cancel
   | Draft_tick of int
   | Draft_ready of int * (Rupam_native.Session.result, Rupam.Diagnostic.t) result
+  | Rows_ready of Rupam_native.Session.result * (unit, Rupam.Diagnostic.t) result
   | Column_ready of
       int * string * (Rupam_native.Arrow_result.profile, Rupam.Diagnostic.t) result
 
@@ -68,6 +69,7 @@ type model =
 and work =
   | Preview_work
   | Profile_work
+  | Rows_work
 
 and menu =
   { before : string
@@ -830,6 +832,23 @@ let result_of f =
   | exception exn -> Error (Rupam.Diagnostic.of_exn exn)
 ;;
 
+let request_rows (model, cmd) =
+  match model.viewer with
+  | Some v when model.working = None && not model.closing ->
+    (match Viewer.wanted v with
+     | Some region ->
+       let result = v.result in
+       ( { model with working = Some Rows_work }
+       , Cmd.batch
+           [ cmd
+           ; Cmd.perform (fun dispatch ->
+               dispatch
+                 (Rows_ready (result, result_of (fun () -> Viewer.load result region))))
+           ] )
+     | None -> model, cmd)
+  | _ -> model, cmd
+;;
+
 let request_summary (model, cmd) =
   match model.viewer with
   | Some v when model.working = None && not model.closing ->
@@ -1075,6 +1094,20 @@ let step msg model =
           model.viewer
       in
       request_summary (finish_viewer_work { model with viewer }))
+  | Rows_ready (result, outcome) ->
+    let model = { model with working = None } in
+    if model.closing
+    then close_viewer model, Cmd.none
+    else (
+      let viewer =
+        Option.map
+          (fun (v : Viewer.t) ->
+             match outcome with
+             | Ok () -> Viewer.loaded v result
+             | Error diagnostic -> { v with diagnostic = Some diagnostic; wanted = None })
+          model.viewer
+      in
+      request_summary (finish_viewer_work { model with viewer }))
 ;;
 
 let paste_input =
@@ -1140,7 +1173,7 @@ let fit model =
 
 let update msg model =
   let opened = model.viewer <> None in
-  let model, cmd = step msg model in
+  let model, cmd = request_rows (step msg model) in
   let cmd =
     match opened, model.viewer <> None with
     | false, true -> Cmd.batch [ cmd; Cmd.set_mouse `Sgr_normal ]

@@ -308,23 +308,37 @@ let step names : C.step -> R.expr = function
       [ R.strings ids; R.String names_from; R.String values_from; R.strings levels ]
 ;;
 
-let file (f : C.file) =
-  R.call
-    "rp_read"
-    [ R.String f.path
-    ; R.String (Input.format_name f.format)
-    ; R.Call
-        ( R.Name "c"
-        , List.map (fun (n, t) -> R.Named (n, R.String (Host.column_kind t))) f.columns )
-    ; R.call "c" (List.map (fun s -> R.String s) f.missing)
-    ]
+let file_arguments (f : C.file) =
+  [ R.String f.path
+  ; R.String (Input.format_name f.format)
+  ; R.Call
+      ( R.Name "c"
+      , List.map (fun (n, t) -> R.Named (n, R.String (Host.column_kind t))) f.columns )
+  ; R.call "c" (List.map (fun s -> R.String s) f.missing)
+  ]
+;;
+
+let file f = R.call "rp_read" (file_arguments f)
+let source f = R.call "rp_source" (file_arguments f)
+
+let columns names (t : C.table) source =
+  match Host.checked names, Windowed.needed t with
+  | true, Some needed -> R.call "rp_columns" [ source; R.strings needed ]
+  | true, None -> R.call "rp_columns" [ source; R.Null ]
+  | false, _ -> source
 ;;
 
 let rec table names (t : C.table) =
   let base =
     match t.source with
-    | Read f | Load { file = f; _ } -> file f
-    | Bound id -> R.Name (Host.name names id)
+    | Read f | Load { file = f; _ } ->
+      if Host.checked names then columns names t (source f) else file f
+    | Bound id ->
+      let name = Host.name names id in
+      columns
+        names
+        t
+        (if Host.checked names then R.call "rp_use" [ R.String name ] else R.Name name)
     | Join { left; right; key; kind; relationship; covered } ->
       let left_table = table names left
       and right_table = table names right in

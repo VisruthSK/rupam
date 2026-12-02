@@ -1,6 +1,7 @@
 # Parallel one-pass ingestion
 
-**Status:** Windowed parallel reader built on `talon`; per-core structural index next.
+**Status:** Built on `ingestion`, except the per-core target, Parquet's one read and lock evidence; see
+[lazy execution](lazy-execution.md) for current measurements and what is left.
 
 ## Objective
 

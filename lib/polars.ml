@@ -311,6 +311,7 @@ let step ~checked ~scalar span : C.step -> P.link list =
             ( "descending"
             , P.List (List.map (fun (_, d) -> P.Bool (d = C.Descending)) keys) )
         ; P.Keyword ("nulls_last", P.Bool true)
+        ; P.Keyword ("maintain_order", P.Bool true)
         ]
     ]
   | Take n -> [ at "head" [ P.Positional (P.Int (string_of_int n)) ] ]
@@ -341,9 +342,9 @@ let step ~checked ~scalar span : C.step -> P.link list =
     ]
 ;;
 
-let file (f : C.file) =
+let file ~checked (f : C.file) =
   P.call
-    "rp_read"
+    (if checked then "rp_load" else "rp_read")
     [ P.Str f.path
     ; P.Str (Input.format_name f.format)
     ; P.Dict (List.map (fun (n, t) -> P.Str n, P.Str (Host.column_kind t)) f.columns)
@@ -354,8 +355,9 @@ let file (f : C.file) =
 let rec table ~checked ~scalar ~name (t : C.table) =
   let base =
     match t.source with
-    | Read f | Load { file = f; _ } -> file f
-    | Bound id -> P.Name (name id)
+    | Read f | Load { file = f; _ } -> file ~checked f
+    | Bound id ->
+      if checked then P.call "rp_use" [ P.Str (name id) ] else P.Name (name id)
     | Join { left; right; key; kind; relationship; covered } ->
       let l = table ~checked ~scalar ~name left
       and r = table ~checked ~scalar ~name right in

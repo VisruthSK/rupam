@@ -281,3 +281,40 @@ let%test "an infinite value is found on the line its record starts" =
       ignore (Tabular.inferred columns 0 ~infinite:(fun l -> line := l));
       !line = 4)
 ;;
+
+let%test "a NaN is found at every position and under every payload" =
+  let doubles = 70 in
+  let b = Bigarray.Array1.create Bigarray.int8_unsigned Bigarray.c_layout (8 * doubles) in
+  let set i x =
+    let bits = Int64.bits_of_float x in
+    for k = 0 to 7 do
+      b.{(8 * i) + k}
+      <- Int64.to_int (Int64.logand (Int64.shift_right_logical bits (8 * k)) 0xFFL)
+    done
+  in
+  let ordinary = [| 0.; -0.; 1.5; infinity; neg_infinity; max_float; 4.9e-324 |] in
+  let nans =
+    [ Float.nan
+    ; Int64.float_of_bits 0x7FF0000000000001L
+    ; Int64.float_of_bits 0xFFF8000000000ABCL
+    ]
+  in
+  let fill () =
+    for i = 0 to doubles - 1 do
+      set i ordinary.(i mod Array.length ordinary)
+    done
+  in
+  fill ();
+  (not (Parquet_source.any_plain_nan b ~pos:0 ~count:doubles))
+  && List.for_all
+       (fun x ->
+          List.for_all
+            (fun at ->
+               fill ();
+               set at x;
+               Parquet_source.any_plain_nan b ~pos:0 ~count:doubles
+               && Parquet_source.any_plain_nan b ~pos:(8 * at) ~count:1
+               && (at = 0 || not (Parquet_source.any_plain_nan b ~pos:0 ~count:at)))
+            (List.init doubles Fun.id))
+       nans
+;;

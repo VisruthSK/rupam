@@ -305,6 +305,20 @@ let show names (e : C.expr) =
 ;;
 
 let statement names : C.item -> R.statement option = function
+  | Define
+      (id, { node = Table { source = Read file | Load { file; _ }; stages = []; _ }; _ })
+    when Host.checked names ->
+    Some
+      (R.Expression
+         (R.call
+            "rp_hold"
+            [ R.String (Host.name names id); R.Function ([], Dplyr.source file) ]))
+  | Define (id, { node = Table t; _ }) when Host.checked names ->
+    Some
+      (R.Expression
+         (R.call
+            "rp_hold"
+            [ R.String (Host.name names id); R.Function ([], Dplyr.table names t) ]))
   | Define (id, e) ->
     let v =
       match e.node with
@@ -336,3 +350,26 @@ let result names (t : C.table) ~path =
   R.Expression
     (R.call "cat" [ R.call "rp_result" [ Dplyr.table names t; R.String path ] ])
 ;;
+
+let held names (t : C.table) =
+  match t.source, t.stages with
+  | Bound id, [] -> R.call "rp_use" [ R.String (Host.name names id) ]
+  | _ -> Dplyr.table names t
+;;
+
+let rows names (t : C.table) ~computed:_ ~path =
+  R.Expression (R.call "rp_rows" [ held names t; R.String path ])
+;;
+
+let window names (t : C.table) ~offset ~limit ~path =
+  R.Expression
+    (R.call
+       "rp_window"
+       [ held names t
+       ; R.Number (string_of_int offset)
+       ; R.Number (string_of_int limit)
+       ; R.String path
+       ])
+;;
+
+let release names id = R.Expression (R.call "rp_forget" [ R.String (Host.name names id) ])

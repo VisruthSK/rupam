@@ -46,6 +46,7 @@ type code =
   | Unsupported_feature
   | Dialect_capability
   | Unreadable_input
+  | Input_changed
   | Unsaved_analysis
   | Unsupported_column_type
   | Contract_failure
@@ -128,6 +129,7 @@ let name = function
   | Unsupported_feature -> "unsupported-feature"
   | Dialect_capability -> "dialect-capability"
   | Unreadable_input -> "unreadable-input"
+  | Input_changed -> "input-changed"
   | Unsaved_analysis -> "unsaved-analysis"
   | Unsupported_column_type -> "unsupported-column-type"
   | Contract_failure -> "contract-failure"
@@ -245,6 +247,9 @@ let explanation = function
   | Unreadable_input ->
     "The data file is missing, has an unsupported extension, or cannot be read by this \
      reader."
+  | Input_changed ->
+    "An input file changed on disk while a result was read from it, so the result was \
+     discarded. Run it again: the session reloads changed inputs first."
   | Unsupported_column_type ->
     "The file has a column whose physical type Rupam cannot read yet."
   | Contract_failure -> "The data-dict contract could not be loaded or validated."

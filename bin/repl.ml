@@ -316,6 +316,11 @@ let bars column (f : Arrow_result.frequencies) =
        rows
 ;;
 
+let announce r ({ changed; lost } : Session.reload) =
+  List.iter (fun path -> print_endline (path ^ " changed on disk; reloaded")) changed;
+  List.iter r.fail lost
+;;
+
 let present r (event : Session.event) =
   match event with
   | Bound (name, description) -> Printf.printf "%s : %s\n" name description
@@ -331,6 +336,7 @@ let present r (event : Session.event) =
       (Display.count (List.length columns) "column");
     print_columns columns
   | Typed t -> print_endline (Types.display t)
+  | Reloaded reload -> announce r reload
   | Bars (column, f) -> List.iter print_endline (bars column f)
   | Histogram (_, s) -> List.iter print_endline (histogram ~digits:(digits r) s)
 ;;
@@ -399,7 +405,14 @@ let complete r line =
 ;;
 
 let bindings r = Completion.bindings r.session
-let guard r f = ignore (diagnostic ~fail:r.fail f)
+
+let guard r f =
+  ignore
+    (diagnostic ~fail:r.fail (fun () ->
+       Option.iter (announce r) (Session.sync r.session);
+       f ()))
+;;
+
 let evaluate r source = guard r (fun () -> submit r (Frontend.read source))
 let inspect_schema r source = evaluate r ("(" ^ source ^ ") |> !schema()")
 
@@ -474,9 +487,14 @@ let dispatch r = function
     describe_topic r topic;
     true
   | Options ->
+    let options = Project.options (Session.project r.session) in
+    let widest =
+      List.fold_left (fun w (name, _, _) -> max w (String.length name)) 0 options
+    in
     List.iter
-      (fun (name, value, source) -> Printf.printf "%-16s %-14s %s\n" name value source)
-      (Project.options (Session.project r.session));
+      (fun (name, value, source) ->
+         Printf.printf "%-*s  %-14s %s\n" widest name value source)
+      options;
     true
   | Version ->
     print_endline (Version.describe ());

@@ -22,8 +22,10 @@ type t =
   ; mutable revision : int
   ; mutable pending : int list
   ; lifecycle : Mutex.t
+  ; exchange : Mutex.t
   ; mutable stopped : bool
   ; program : string option
+  ; directory : string
   }
 
 let python =
@@ -34,7 +36,7 @@ import json
 import sys
 
 sys.stdin.reconfigure(encoding="utf-8")
-session = {}
+session = {"rp_directory": sys.argv[1]}
 for line in sys.stdin:
     request = json.loads(line)
     output = io.StringIO()
@@ -86,10 +88,20 @@ repeat {
 
 let host_stderr = Unix.dup ~cloexec:true Unix.stderr
 
+let rec clear path =
+  match Sys.is_directory path with
+  | true ->
+    Array.iter (fun name -> clear (Filename.concat path name)) (Sys.readdir path);
+    Sys.rmdir path
+  | false -> Sys.remove path
+  | exception Sys_error _ -> ()
+;;
+
 let start (runtime : Runtime.t) (language : Target.language) =
+  let directory = Filename.temp_dir "rupam-worker" "" in
   let argv, program =
     match language with
-    | Python -> Array.append runtime.command [| "-u"; "-c"; python |], None
+    | Python -> Array.append runtime.command [| "-u"; "-c"; python; directory |], None
     | R ->
       let file = Filename.temp_file "rupam-worker" ".R" in
       Out_channel.with_open_bin file (fun oc -> output_string oc (runtime.prelude ^ r));
@@ -102,6 +114,7 @@ let start (runtime : Runtime.t) (language : Target.language) =
     | Unix.Unix_error (Unix.ENOENT, _, _) ->
       List.iter Unix.close [ input; requests; replies; output ];
       Option.iter Sys.remove program;
+      clear directory;
       Rupam.Diagnostic.fail
         Host_failure
         (Printf.sprintf
@@ -112,6 +125,7 @@ let start (runtime : Runtime.t) (language : Target.language) =
     | exn ->
       List.iter Unix.close [ input; requests; replies; output ];
       Option.iter Sys.remove program;
+      clear directory;
       raise exn
   in
   Unix.close input;
@@ -123,7 +137,9 @@ let start (runtime : Runtime.t) (language : Target.language) =
   ; revision = 0
   ; pending = []
   ; lifecycle = Mutex.create ()
+  ; exchange = Mutex.create ()
   ; program
+  ; directory
   ; stopped = false
   }
 ;;
@@ -138,6 +154,8 @@ let stop w =
     close_out_noerr w.requests;
     close_in_noerr w.replies;
     ignore (Unix.waitpid [] w.pid);
+    (try clear w.directory with
+     | Sys_error _ -> ());
     Option.iter
       (fun file ->
          try Sys.remove file with
@@ -199,9 +217,18 @@ let receive w revision =
   reply
 ;;
 
-let send w script = w.pending <- w.pending @ [ request w script ]
+let send w script =
+  Mutex.protect w.exchange (fun () -> w.pending <- w.pending @ [ request w script ])
+;;
 
-let evaluate w script =
+let discard w script =
+  if not w.stopped
+  then (
+    try send w script with
+    | Sys_error _ -> ())
+;;
+
+let evaluate_exclusively w script =
   let pending = w.pending in
   w.pending <- [];
   List.iter
@@ -221,3 +248,5 @@ let evaluate w script =
       (host_error message)
   | None, output -> Option.value output ~default:""
 ;;
+
+let evaluate w script = Mutex.protect w.exchange (fun () -> evaluate_exclusively w script)

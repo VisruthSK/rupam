@@ -1,4 +1,5 @@
 val columns : string -> Input.column list
+val any_plain_nan : Talon.Meta.bigbytes -> pos:int -> count:int -> bool
 
 type cell =
   | Missing

@@ -2,6 +2,11 @@ type t
 type result
 type draft
 
+type reload =
+  { changed : string list
+  ; lost : Diagnostic.t list
+  }
+
 type event =
   | Bound of string * string
   | Output of string
@@ -13,6 +18,7 @@ type event =
   | Histogram of string * Arrow_result.summary
   | Bars of string * Arrow_result.frequencies
   | Inspection_failed of Diagnostic.t
+  | Reloaded of reload
 
 val create : project:Project.t -> directory:string -> t
 val load : t -> string -> unit
@@ -26,6 +32,7 @@ val set_target : t -> Target.t -> origin:string -> unit
 val path : t -> string option
 val revision : t -> int
 val items : t -> TransformIR.item list
+val sync : t -> reload option
 val submit : t -> Syntax.item list -> event list
 val verify : t -> TransformIR.item list -> unit
 val check : t -> Syntax.item -> TransformIR.item list
@@ -40,6 +47,8 @@ val close_draft : draft -> unit
 val release_draft : result -> unit
 val result : t -> TransformIR.table -> result
 val ordering_of : result -> string
+val ready : result -> offset:int -> limit:int -> bool
+val prepare : result -> offset:int -> limit:int -> unit
 val page : ?columns:string list -> result -> offset:int -> limit:int -> Page.t
 val histogram : result -> string -> Arrow_result.summary
 val column_summary : result -> string -> Arrow_result.profile

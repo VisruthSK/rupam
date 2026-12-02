@@ -14,14 +14,39 @@ type host =
   ; names : Host.names
   ; established : (int, unit) Hashtbl.t
   ; validated : (string, Digest.t) Hashtbl.t
+  ; definitions : (int, TransformIR.table) Hashtbl.t
+  ; mutable held : int
   ; mutable target : Target.t
   }
 
+type published =
+  { file : string
+  ; arrow : Arrow_result.t
+  }
+
+type windows =
+  { rows : offset:int -> limit:int -> published
+  ; column : string -> published
+  ; release : unit -> unit
+  ; lock : Mutex.t
+  ; mutable window : (int * published) option
+  ; mutable columns : (string * published) list
+  }
+
+type contents =
+  | Published of published
+  | Windowed of windows
+
 type result =
   { table : TransformIR.table
-  ; file : string
-  ; arrow : Arrow_result.t
   ; ordering : string
+  ; total : int
+  ; contents : contents
+  }
+
+type reload =
+  { changed : string list
+  ; lost : Diagnostic.t list
   }
 
 type t =
@@ -55,14 +80,34 @@ type event =
   | Histogram of string * Arrow_result.summary
   | Bars of string * Arrow_result.frequencies
   | Inspection_failed of Diagnostic.t
+  | Reloaded of reload
 
 let history_limit = 100
 let result_limit = 8
+let column_limit = 8
 let remove path = if Sys.file_exists path then Sys.remove path
 
+let drop (p : published) =
+  Arrow_result.close p.arrow;
+  remove p.file
+;;
+
 let discard r =
-  Arrow_result.close r.arrow;
-  remove r.file
+  match r.contents with
+  | Published p -> drop p
+  | Windowed w ->
+    Mutex.protect w.lock (fun () ->
+      Option.iter (fun (_, p) -> drop p) w.window;
+      List.iter (fun (_, p) -> drop p) w.columns;
+      w.window <- None;
+      w.columns <- []);
+    w.release ()
+;;
+
+let bytes r =
+  match r.contents with
+  | Published p -> (Unix.LargeFile.stat p.file).st_size |> Int64.to_int
+  | Windowed _ -> 0
 ;;
 
 let create ~project ~directory =
@@ -109,6 +154,8 @@ let stop t =
   t.host <- None
 ;;
 
+let cache_bytes t = t.project.cache_mb.value * 1024 * 1024
+
 let host ?(started = fun _ -> ()) t =
   let target = Project.require_target t.project in
   match t.host with
@@ -131,12 +178,17 @@ let host ?(started = fun _ -> ()) t =
       ; names = Host.checking (B.names ())
       ; established = Hashtbl.create 64
       ; validated = Hashtbl.create 8
+      ; definitions = Hashtbl.create 64
+      ; held = 0
       ; target
       }
     in
     t.host <- Some h;
     started worker;
     Worker.send worker B.preamble;
+    Worker.send
+      worker
+      (B.settings ~convert_csv:t.project.convert_csv.value ~cache_bytes:(cache_bytes t));
     h
 ;;
 
@@ -174,6 +226,12 @@ let run h items =
   | [] -> ""
   | _ ->
     validate h (TransformIR.loaded items);
+    List.iter
+      (function
+        | TransformIR.Define (id, { node = Table table; _ }) ->
+          Hashtbl.replace h.definitions id.stamp table
+        | _ -> ())
+      items;
     let module B = (val Backend.of_target h.target) in
     Worker.evaluate h.worker (B.statements h.names items)
 ;;
@@ -254,18 +312,149 @@ let ordering t (table : TransformIR.table) =
      | _ -> "ordered by (" ^ String.concat ", " keys ^ ")")
 ;;
 
-let materialize h ~ordering (table : TransformIR.table) =
-  validate h (TransformIR.loaded_by table);
-  let file = Filename.temp_file "rupam" ".arrow" in
-  match
-    let module B = (val Backend.of_target h.target) in
-    ignore (Worker.evaluate h.worker (B.result h.names table ~path:file));
-    { table; file; arrow = Arrow_result.open_ipc file; ordering }
-  with
-  | result -> result
+let definition h (table : TransformIR.table) =
+  match table.source with
+  | Bound id -> Hashtbl.find_opt h.definitions id.stamp
+  | Read _ | Load _ | Join _ -> None
+;;
+
+let rec windowed h (table : TransformIR.table) =
+  Windowed.rowwise table
+  &&
+  match table.source, definition h table with
+  | Bound _, Some source -> windowed h source
+  | Bound _, None -> false
+  | (Read _ | Load _ | Join _), _ -> true
+;;
+
+let rec inputs h (table : TransformIR.table) =
+  match table.source with
+  | Read file | Load { file; _ } -> [ file ]
+  | Bound _ -> Option.fold ~none:[] ~some:(inputs h) (definition h table)
+  | Join { left; right; _ } -> inputs h left @ inputs h right
+;;
+
+let unchanged t h table =
+  List.iter
+    (fun (file : TransformIR.file) ->
+       if
+         Snapshots.changed t.snapshots ~missing:file.missing file.path ~digest:file.digest
+       then Diagnostic.fail Input_changed (file.path ^ " changed on disk. Run this again"))
+    (inputs h table)
+;;
+
+let steady t h table f =
+  unchanged t h table;
+  let value = f () in
+  match unchanged t h table with
+  | () -> value
   | exception exn ->
-    remove file;
+    drop value;
     raise exn
+;;
+
+let publish t h table render =
+  steady t h table (fun () ->
+    let file = Filename.temp_file "rupam" ".arrow" in
+    match
+      ignore (Worker.evaluate h.worker (render file));
+      Arrow_result.open_ipc file
+    with
+    | arrow -> { file; arrow }
+    | exception exn ->
+      remove file;
+      raise exn)
+;;
+
+let hold h (table : TransformIR.table) =
+  match table.source, table.stages with
+  | Bound _, [] -> table, ignore
+  | _ ->
+    let module B = (val Backend.of_target h.target) in
+    h.held <- h.held + 1;
+    let id : TransformIR.id = { name = "view"; stamp = -h.held } in
+    let span = Lexing.dummy_pos, Lexing.dummy_pos in
+    ignore
+      (run
+         h
+         [ Define
+             ( id
+             , { node = Table table
+               ; typ = Table (TransformIR.row table)
+               ; shape = Scalar
+               ; span
+               } )
+         ]);
+    ( { table with source = Bound id; stages = [] }
+    , fun () ->
+        Hashtbl.remove h.definitions id.stamp;
+        Worker.discard h.worker (B.release h.names id) )
+;;
+
+let count t h (table : TransformIR.table) ~computed =
+  let module B = (val Backend.of_target h.target) in
+  let counted = publish t h table (fun path -> B.rows h.names table ~computed ~path) in
+  Fun.protect
+    ~finally:(fun () -> drop counted)
+    (fun () ->
+       match Arrow_result.value counted.arrow 0 0 with
+       | Int n -> Int64.to_int n
+       | _ -> failwith "The backend returned no row count")
+;;
+
+let materialize t h ~ordering (table : TransformIR.table) =
+  validate h (TransformIR.loaded_by table);
+  let module B = (val Backend.of_target h.target) in
+  let whole table = publish t h table (fun path -> B.result h.names table ~path) in
+  if windowed h table
+  then (
+    let computed =
+      match table.stages, definition h table with
+      | [], Some source -> Windowed.computed source
+      | _ -> Windowed.computed table
+    in
+    let held, release = hold h table in
+    match count t h held ~computed with
+    | exception exn ->
+      release ();
+      raise exn
+    | total ->
+      let rows ~offset ~limit =
+        publish t h held (fun path -> B.window h.names held ~offset ~limit ~path)
+      in
+      let column name =
+        let at = Lexing.dummy_pos, Lexing.dummy_pos in
+        whole
+          { held with
+            stages = [ { step = Select [ name ]; at } ]
+          ; schema = [ name, List.assoc name held.schema ]
+          }
+      in
+      { table
+      ; ordering
+      ; total
+      ; contents =
+          Windowed
+            { rows; column; release; lock = Mutex.create (); window = None; columns = [] }
+      })
+  else (
+    let p = whole table in
+    { table; ordering; total = Arrow_result.rows p.arrow; contents = Published p })
+;;
+
+let retain t =
+  let _, _, kept, evicted =
+    List.fold_left
+      (fun (count, size, kept, evicted) (key, r) ->
+         let size = size + bytes r in
+         if count = 0 || (count < result_limit && size <= cache_bytes t)
+         then count + 1, size, (key, r) :: kept, evicted
+         else count + 1, size, kept, r :: evicted)
+      (0, 0, [], [])
+      t.results
+  in
+  t.results <- List.rev kept;
+  List.iter discard evicted
 ;;
 
 let result t (table : TransformIR.table) =
@@ -276,16 +465,19 @@ let result t (table : TransformIR.table) =
     |> Digest.to_hex
   in
   match List.assoc_opt key t.results with
-  | Some r -> r
+  | Some r ->
+    unchanged t h table;
+    t.results <- (key, r) :: List.remove_assoc key t.results;
+    r
   | None ->
-    let r = materialize h ~ordering:(ordering t table) table in
-    List.iteri (fun i (_, old) -> if i >= result_limit - 1 then discard old) t.results;
-    t.results <- (key, r) :: List.filteri (fun i _ -> i < result_limit - 1) t.results;
+    let r = materialize t h ~ordering:(ordering t table) table in
+    t.results <- (key, r) :: t.results;
+    retain t;
     r
 ;;
 
-let column_index r name =
-  let names = Arrow_result.names r.arrow in
+let column_index arrow name =
+  let names = Arrow_result.names arrow in
   let rec find i =
     if i >= Array.length names
     then Diagnostic.fail Unknown_column ("!hist has no column " ^ name)
@@ -297,27 +489,112 @@ let column_index r name =
 ;;
 
 let ordering_of r = r.ordering
+let total r = r.total
+
+let window_rows r =
+  let width = max 1 (List.length r.table.schema) in
+  max 256 (min 4096 (131_072 / width))
+;;
+
+let covers r ~offset ~limit (first, (p : published)) =
+  first <= offset && min r.total (offset + limit) <= first + Arrow_result.rows p.arrow
+;;
+
+let fetched w r ~offset ~limit =
+  match w.window with
+  | Some found when covers r ~offset ~limit found -> found
+  | _ ->
+    let size = max (window_rows r) limit in
+    let first = max 0 (min (offset - ((size - limit) / 2)) (r.total - size)) in
+    let p = w.rows ~offset:first ~limit:size in
+    Option.iter (fun (_, old) -> drop old) w.window;
+    w.window <- Some (first, p);
+    first, p
+;;
+
+let ready r ~offset ~limit =
+  match r.contents with
+  | Published _ -> true
+  | Windowed w ->
+    limit <= 0
+    || offset >= r.total
+    || (Mutex.try_lock w.lock
+        && Fun.protect
+             ~finally:(fun () -> Mutex.unlock w.lock)
+             (fun () -> Option.fold ~none:false ~some:(covers r ~offset ~limit) w.window)
+       )
+;;
+
+let prepare r ~offset ~limit =
+  match r.contents with
+  | Published _ -> ()
+  | Windowed w ->
+    if limit > 0 && offset < r.total
+    then Mutex.protect w.lock (fun () -> ignore (fetched w r ~offset ~limit))
+;;
 
 let page ?columns r ~offset ~limit =
-  Page.of_arrow ?columns r.arrow ~ordering:r.ordering ~offset ~limit r.table.schema
+  match r.contents with
+  | Published p ->
+    Page.of_arrow ?columns p.arrow ~ordering:r.ordering ~offset ~limit r.table.schema
+  | Windowed w ->
+    if columns = Some []
+    then
+      { Page.columns = []
+      ; offset
+      ; total = r.total
+      ; ordering = r.ordering
+      ; width = List.length r.table.schema
+      }
+    else
+      Mutex.protect w.lock (fun () ->
+        let first, p = fetched w r ~offset ~limit in
+        let page =
+          Page.of_arrow
+            ?columns
+            p.arrow
+            ~ordering:r.ordering
+            ~offset:(offset - first)
+            ~limit
+            r.table.schema
+        in
+        { page with offset; total = r.total })
+;;
+
+let with_column r name f =
+  let open_column (p : published) =
+    let arrow = Arrow_result.open_ipc p.file in
+    Fun.protect
+      ~finally:(fun () -> Arrow_result.close arrow)
+      (fun () -> f arrow (column_index arrow name))
+  in
+  match r.contents with
+  | Published p -> open_column p
+  | Windowed w ->
+    if not (List.mem_assoc name r.table.schema)
+    then Diagnostic.fail Unknown_column ("!hist has no column " ^ name);
+    Mutex.protect w.lock (fun () ->
+      match List.assoc_opt name w.columns with
+      | Some p -> open_column p
+      | None ->
+        let p = w.column name in
+        List.iteri (fun i (_, old) -> if i >= column_limit - 1 then drop old) w.columns;
+        w.columns <- (name, p) :: List.filteri (fun i _ -> i < column_limit - 1) w.columns;
+        open_column p)
 ;;
 
 let column_summary r name =
   if List.mem name r.table.restricted
   then Diagnostic.fail Restricted_output "This column is restricted";
-  let column = column_index r name in
-  let arrow = Arrow_result.open_ipc r.file in
-  Fun.protect
-    ~finally:(fun () -> Arrow_result.close arrow)
-    (fun () ->
-       match Types.repr (Types.present (List.assoc name r.table.schema)) with
-       | Float -> Arrow_result.Numeric (Arrow_result.summary arrow ~column)
-       | Int ->
-         let summary = Arrow_result.summary arrow ~column in
-         let counts = Arrow_result.frequencies arrow ~column in
-         Numeric { summary with distinct = counts.distinct }
-       | String | Bool | Variant _ -> Frequencies (Arrow_result.frequencies arrow ~column)
-       | _ -> Diagnostic.fail Unsupported_column_type "This column has no scalar summary")
+  with_column r name (fun arrow column ->
+    match Types.repr (Types.present (List.assoc name r.table.schema)) with
+    | Float -> Arrow_result.Numeric (Arrow_result.summary arrow ~column)
+    | Int ->
+      let summary = Arrow_result.summary arrow ~column in
+      let counts = Arrow_result.frequencies arrow ~column in
+      Numeric { summary with distinct = counts.distinct }
+    | String | Bool | Variant _ -> Frequencies (Arrow_result.frequencies arrow ~column)
+    | _ -> Diagnostic.fail Unsupported_column_type "This column has no scalar summary")
 ;;
 
 let bins (summary : Arrow_result.summary) =
@@ -339,24 +616,33 @@ let bins (summary : Arrow_result.summary) =
 ;;
 
 let histogram r name =
-  let column = column_index r name in
-  let summary = Arrow_result.summary r.arrow ~column in
-  { summary with histogram = Arrow_result.histogram r.arrow ~column ~bins:(bins summary) }
+  with_column r name (fun arrow column ->
+    let summary = Arrow_result.summary arrow ~column in
+    { summary with histogram = Arrow_result.histogram arrow ~column ~bins:(bins summary) })
+;;
+
+let frequencies r name =
+  with_column r name (fun arrow column -> Arrow_result.frequencies arrow ~column)
 ;;
 
 let cell r ~row name =
   if List.mem name r.table.restricted
   then Diagnostic.fail Restricted_output "This column is restricted";
   let typ = List.assoc name r.table.schema in
+  let value =
+    match r.contents with
+    | Published p -> Arrow_result.value p.arrow row (column_index p.arrow name)
+    | Windowed w ->
+      Mutex.protect w.lock (fun () ->
+        let first, p = fetched w r ~offset:row ~limit:1 in
+        Arrow_result.value p.arrow (row - first) (column_index p.arrow name))
+  in
   ( typ
-  , match
-      Types.repr (Types.present typ), Arrow_result.value r.arrow row (column_index r name)
-    with
+  , match Types.repr (Types.present typ), value with
     | Date, Int days -> Arrow_result.Date (Int64.to_int days)
     | _, value -> value )
 ;;
 
-let total r = Arrow_result.rows r.arrow
 let table_of_result r = r.table
 let preview t table ~offset ~limit = page (result t table) ~offset ~limit
 
@@ -454,8 +740,7 @@ let inspect t env (tap : Tap.t) =
     let r = result t table in
     Histogram (column, histogram r column)
   | Bar, [ Show { node = Table table; _ } ], [ (None, { form = Name (_, column); _ }) ] ->
-    let r = result t table in
-    Bars (column, Arrow_result.frequencies r.arrow ~column:(column_index r column))
+    Bars (column, frequencies (result t table) column)
   | (View | Hist | Bar), _, _ ->
     Diagnostic.fail
       ~span:tap.subject.span
@@ -490,6 +775,71 @@ let submit t declarations =
   List.rev events
 ;;
 
+let changed_inputs t =
+  let digest (file : TransformIR.file) =
+    match (Snapshots.inputs t.snapshots).read ~missing:file.missing file.path with
+    | snapshot -> Some snapshot.digest
+    | exception (Diagnostic.Error _ | Sys_error _ | Failure _) -> None
+  in
+  let found = ref [] in
+  let visit table =
+    List.iter
+      (fun (file : TransformIR.file) ->
+         if not (List.mem file.path !found)
+         then (
+           match digest file with
+           | Some current when current <> file.digest -> found := file.path :: !found
+           | Some _ | None -> ()))
+      (TransformIR.data table)
+  in
+  List.iter
+    (function
+      | TransformIR.Define (_, e) | Show e | Write (e, _) ->
+        ignore
+          (TransformIR.exists
+             (fun e ->
+                (match e.node with
+                 | Table table -> visit table
+                 | _ -> ());
+                false)
+             e)
+      | Variant _ -> ())
+    (items t);
+  List.rev !found
+;;
+
+let reload t changed =
+  let empty =
+    { (Scope.empty
+         ~inputs:t.current.env.inputs
+         ~directory:t.directory
+         ~strict:t.current.env.strict
+         ())
+      with
+      supply = t.current.env.supply
+    }
+  in
+  let env, accepted, lost =
+    List.fold_left
+      (fun (env, accepted, lost) { source; _ } ->
+         match Elaborate.item env source with
+         | env, items -> env, { source; items } :: accepted, lost
+         | exception Diagnostic.Error d -> env, accepted, d :: lost)
+      (empty, [], [])
+      t.current.accepted
+  in
+  stop t;
+  t.counter <- t.counter + 1;
+  commit t { number = t.counter; env; accepted = List.rev accepted };
+  { changed; lost = List.rev lost }
+;;
+
+let sync t =
+  match changed_inputs t with
+  | [] -> None
+  | changed -> Some (reload t changed)
+;;
+
 let load t path =
   ignore
     (submit
@@ -512,11 +862,8 @@ let verify t items =
   List.iter
     (function
       | TransformIR.Define (id, { node = Table table; _ }) ->
-        let r =
-          materialize h ~ordering:"" { table with source = Bound id; stages = [] }
-        in
-        Arrow_result.close r.arrow;
-        remove r.file
+        discard
+          (materialize t h ~ordering:"" { table with source = Bound id; stages = [] })
       | _ -> ())
     definitions
 ;;
@@ -582,11 +929,12 @@ let preview_draft draft source =
       Worker.cancel worker;
       raise Sys.Break)
   in
+  ignore (sync t);
   let env = { t.current.env with supply = ref !(t.current.env.supply) } in
   let _, expr = Frontend.table_draft source in
   match snd (Elaborate.item env { declaration = Evaluate expr; span = expr.span }) with
   | [ Show { node = Table table; _ } ] ->
-    materialize (establish ~started t) ~ordering:(ordering t table) table
+    materialize t (establish ~started t) ~ordering:(ordering t table) table
   | _ -> Diagnostic.fail ~span:expr.span Not_a_table "Expected a table expression"
 ;;
 
@@ -661,6 +1009,8 @@ let save t path =
 ;;
 
 let lock t =
+  Snapshots.forget t.snapshots;
+  ignore (sync t);
   match t.path, t.saved with
   | Some source, Some saved when saved = t.current.number ->
     Lock.establish ~project:t.project ~source (items t)

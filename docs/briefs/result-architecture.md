@@ -1,6 +1,7 @@
 # Results that exploit what the compiler knows
 
-**Status:** Staged across milestones; see the roadmap.
+**Status:** Windows and lazy sources are built ([lazy execution](lazy-execution.md)); the rest is staged
+across milestones, see the roadmap.
 
 ## Objective
 

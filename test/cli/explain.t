@@ -19,8 +19,8 @@
          'group-missing-without-by', 'nonexhaustive-match', 'pattern-bindings',
          'join-keys', 'join-collision', 'join-relationship', 'pivot-shape',
          'duplicate-pivot-cell', 'restricted-output', 'unsupported-feature',
-         'dialect-capability', 'unreadable-input', 'unsaved-analysis',
-         'unsupported-column-type', 'contract-failure', 'invalid-config',
-         'missing-target', 'stale-lock', 'host-failure', 'r-range' or
-         'internal-error'
+         'dialect-capability', 'unreadable-input', 'input-changed',
+         'unsaved-analysis', 'unsupported-column-type', 'contract-failure',
+         'invalid-config', 'missing-target', 'stale-lock', 'host-failure',
+         'r-range' or 'internal-error'
   [124]

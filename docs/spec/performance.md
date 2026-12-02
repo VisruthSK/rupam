@@ -12,7 +12,8 @@ Rupam's interactive and standalone execution paths share the language semantics 
   always read the bytes.
 - Each submitted binding has an identity. Evaluate it once per valid revision. Reuse unchanged dependencies when compiling a draft. Cache evidence against its exact inputs, stage and environment, and invalidate only affected entries.
 - Keep public table results columnar across process boundaries. Reuse Arrow buffers when their representation and lifetime permit it. Account for conversion when a host has a different representation. Fetch visible batches and columns, format cells at paint time, and release mappings when their last consumer closes.
-- Scrolling a completed result performs no analysis. Run expensive compilation, scans and sorts outside the terminal event loop. Coalesce live edits, cancel superseded work and reject stale replies before publication. Preserve input focus and the last good grid throughout.
+- Binding a table that is not materialised costs its row count and the columns it computes; showing it costs the rows shown. Fetch windows off the input loop.
+- Scrolling a published result performs no analysis. Run expensive compilation, scans and sorts outside the terminal event loop. Coalesce live edits, cancel superseded work and reject stale replies before publication. Preserve input focus and the last good grid throughout.
 - Lower ordinary table operations to native vectorised expressions. Share repeated pure computations where scope and evaluation order permit. Discharge checks once at the earliest sound boundary. Retain runtime checks whose obligations depend on effects or unstable reductions.
 
 ## Throughput

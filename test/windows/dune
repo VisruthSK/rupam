@@ -1,0 +1,46 @@
+(executable
+ (name windows)
+ (libraries rupam rupam_native))
+
+(rule
+ (alias integration)
+ (action
+  (run %{exe:windows.exe})))
+
+(rule
+ (alias integration)
+ (deps spool.py ../../lib/runtime/python.py ../../lib/runtime/polars.py)
+ (action
+  (run
+   python
+   spool.py
+   ../../lib/runtime/python.py
+   ../../lib/runtime/polars.py)))
+
+(rule
+ (alias integration)
+ (deps cache.py ../../lib/runtime/python.py ../../lib/runtime/polars.py)
+ (action
+  (run
+   python
+   cache.py
+   ../../lib/runtime/python.py
+   ../../lib/runtime/polars.py)))
+
+(rule
+ (alias integration)
+ (deps
+  cache.R
+  ../../lib/runtime/numbers.R
+  ../../lib/runtime/display.R
+  ../../lib/runtime/r.R
+  ../../lib/runtime/dplyr.R)
+ (action
+  (run
+   Rscript
+   cache.R
+   runtime
+   ../../lib/runtime/numbers.R
+   ../../lib/runtime/display.R
+   ../../lib/runtime/r.R
+   ../../lib/runtime/dplyr.R)))
