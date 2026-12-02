@@ -19,17 +19,23 @@ Read first: [lazy execution](lazy-execution.md) (what is built),
 ## The budget
 
 Saturating a drive is arithmetic: the drive delivers D GB/s, each core
-consumes c GB/s, and the machine scales to k cores. The reader keeps up only
-when k × c ≥ D, and only if the drive never waits for the CPU.
+consumes c GB/s on the critical path, and the reader scales to k cores. It
+keeps up only when k × c ≥ D, and only if the drive never waits for the CPU.
 
-On the reference machine (i7-12700H, NVMe, Windows):
-- the drive gives D = 3.48 GB/s unbuffered;
-- k is about 6, the performance cores, measured on pure compute;
-- c is 0.48 GB/s today, measured with `perf` in WSL on one core.
+- D ranges from about 0.5 GB/s (SATA) to 7 GB/s or more (PCIe 4 and 5 NVMe),
+  and is far higher for cached files.
+- k depends on the machine: core count, hybrid performance and efficiency
+  cores, and memory bandwidth.
+- So the reader must scale to every core it is given, and c must rise.
+  Neither may be tuned to one machine.
 
-So the reader peaks near 2.4–2.9 GB/s even before I/O stalls, and measures
-1.8 GB/s cold on a 24.5 GB file. Two levers close the gap: less work on the critical
-path per byte, and a drive that is never idle.
+Two levers close the gap: less work on the critical path per byte, and a
+drive that is never idle.
+
+One example: an 8-core laptop with a 3.5 GB/s NVMe drive. There c is
+0.48 GB/s, the reader scales to about 6 cores, and a cold 24.5 GB file reads
+at 1.8 GB/s. The per-byte profile below is from that machine, under `perf`
+on one core; profile other CPUs before trusting the shares.
 
 | Per byte, one core | Share | Plan |
 |---|---|---|
@@ -53,29 +59,30 @@ changed files with it. It moves off the path to the schema.
 - Hash from the bytes the ring already holds, never by reading again, which
   would double the disk traffic of a cold file. A buffer returns to the ring
   only once it has been walked and hashed. Hashing therefore needs spare
-  cores, not spare time. The 8 efficiency cores are spare here, since the walk
-  scales to about the 6 performance cores. Give hashing its own
-  pool, sized to what is left, so it never takes a walking core.
+  cores, not spare time. Schedule it by priority on the same pool: walking
+  tasks first, hashing whenever a core is free. Never reserve cores for one
+  or the other, since the right split depends on the machine and the file.
 - If hashing still falls behind on a machine without spare cores, the ring
   fills and the read slows to hashing speed. Report that case as its own
   measurement; do not drop the digest.
-- No spec change: the digest is the same, and it is only late. Gain: on this
-  machine about 20% of the CPU per byte leaves the critical path, so c rises
-  to about 0.6 GB/s and k × c to about 3.6 GB/s, the drive's speed.
+- No spec change: the digest is the same, and it is only late. Gain: the
+  hash's share of per-byte CPU leaves the critical path. That was about a
+  fifth in the example profile.
 
 ### 2. A ring of reads, no barriers
 
 Today each 64 MiB window is read, counted (quotes and newlines), then
 classified, and only the next window's reads overlap the classification.
 
-- Keep R reads of 16 MiB in flight at all times on one file handle, in a ring
-  of R + 2 buffers (memory: about 100 MiB at R = 4). Measure R per platform;
-  the drive reached its ceiling at 4 or more reads in flight. On Windows use
+- Keep R reads of B bytes in flight at all times on one file handle, in a ring
+  of R + 2 buffers. Do not fix R and B for one drive. Grow R while measured
+  throughput still rises and stop when it flattens, so NVMe gets a deep queue
+  and SATA a shallow one. Bound memory by (R + 2) × B. On Windows use
   one handle opened with `FILE_FLAG_NO_BUFFERING`, instead of `CreateFile`
   per read (`vendor/blake3/blake3_stubs.c`).
 - The only state carried from one buffer to the next is the quote parity and
   the line count at its end, which come from that buffer's census.
-- Each 16 MiB buffer becomes tasks as soon as it arrives:
+- Each buffer becomes tasks as soon as it arrives:
   1. count it;
   2. once its predecessor's carry is known, split it into slices at record
      boundaries;
@@ -87,9 +94,9 @@ classified, and only the next window's reads overlap the classification.
 - A buffer's results merge in file order, as now, so the first error is still
   the first in the file.
 - Choose direct or buffered I/O by measurement: direct always reads at the
-  drive's speed, buffered is faster only when the file is cached. Take the
-  faster of the two over the first buffer, which costs about 5 ms, rather than
-  today's fixed 4 GiB threshold.
+  drive's speed, buffered is faster only when the file is cached. Time the
+  first buffers both ways and keep the faster, rather than today's fixed
+  4 GiB threshold.
 
 ### 3. Snapshots persist
 
@@ -159,7 +166,8 @@ spool. Parse it once.
 ### 7. First rows before the whole file
 
 - Start the worker when the prompt appears (`Session.warm`). Send the source
-  statement as soon as the schema is known; Polars import is about 1 s.
+  statement as soon as the schema is known, so interpreter and library start-up
+  overlap the read.
 - A binding shows its first window from the first buffer, through the same
   conversion as step 5, while the full read finishes and the row count
   arrives.
@@ -194,29 +202,38 @@ copies between representations:
 
 ## Measuring
 
-- Release builds. Run the old and new binaries alternately, 15 runs each, and
-  report the minimum and the median. Measure on an idle machine; the figures
-  in [lazy execution](lazy-execution.md) were taken under load.
-- **Cold:** `C:\rupam-bench\trips24.csv` (24.5 GB) against an unbuffered raw
-  read of the same file.
-- **Warm:** `trips.csv` (1.1 GB) and `examples/large/trips.parquet` (508 MB),
-  against a buffered raw read.
-- **One core:** `taskset -c 2` in WSL, which also limits the domain count.
+- Release builds, old and new binaries alternately, 15 runs each; report the
+  minimum and the median, with the CPU, core count, drive and OS.
+- Measure on several machines before calling a step done: at least one
+  x86-64 machine each on Windows and Linux, one ARM Mac, and one SATA or
+  network drive, which tests the shallow-queue case.
+- **Cold:** a file larger than the machine's memory, against an unbuffered
+  raw read of the same file (`dd` with direct I/O, or its equivalent).
+- **Warm:** a cached CSV of about 1 GB and a Parquet file of about 500 MB with
+  string and Float columns, against a buffered raw read.
+- **Scaling:** 1, 2, 4 … all cores, so the curve shows where it stops and why.
+  On Linux, `taskset` also limits the domain count.
 - **End to end:** pipe a bind into `rupam repl`, and record the time to first
   rows, the time to the row count, the worker's peak memory, and the store's
   size.
+- Generate the files with `scripts/dev demo`, extended to emit the cold and
+  warm cases at any size, so every machine measures the same data.
 - Keep a step only if it measures faster, and put before and after in its
   commit message.
 
 ## Done
 
-- A cold read runs at 90% or more of the drive's unbuffered sequential speed
-  on Windows, Linux and macOS.
-- A warm check runs at 5 GB/s or more, and one core at 1 GB/s or more.
-- Reopening an unchanged file takes under 5 ms.
-- First rows of a 24.5 GB CSV appear in under 1 s.
-- Every suite is green, with these tests added:
-  - snapshots replaced at the same size and deleted and recreated;
-  - ring boundaries forced at every awkward byte;
-  - columnar values against `pyarrow.csv`;
-  - first rows against the whole read.
+On every machine measured:
+- a cold read runs at 90% or more of a raw unbuffered read of the same file;
+- a warm check runs at 80% or more of a buffered raw read;
+- the reader scales close to linearly until the drive or memory bandwidth is
+  the limit;
+- reopening an unchanged file costs a `stat` and the stored snapshot;
+- first rows of any file appear after the first buffer, independent of the
+  file's size.
+
+Every suite is green, with these tests added:
+- snapshots replaced at the same size, and deleted and recreated;
+- ring boundaries forced at every awkward byte;
+- columnar values against `pyarrow.csv`;
+- first rows against the whole read.
