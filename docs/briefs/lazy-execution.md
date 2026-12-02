@@ -93,7 +93,7 @@ arrive as four aligned parallel reads, bypassing the page cache for files of
 ## Measured
 
 i7-12700H, 15.7 GB, native Windows unless noted, release builds, warm cache,
-old and new binaries alternating. The machine was not idle.
+old and new binaries alternating.
 
 | Workload | Before | After |
 |---|---|---|
