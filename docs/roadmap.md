@@ -381,6 +381,11 @@ Tried whenever there is room, with no milestone depending on them:
   sizes. It could unify lifting, grouping, horizontal reductions, matrices
   and simulation. The open problem is heterogeneous tables and irregular
   groups without losing simple inference.
+- **A self-defining statistical language** ([brief](briefs/self-defining-language.md)):
+  statistical operations defined in Rupam on a small verified set of Core
+  primitives, native code derived from semantics through verified rewrites,
+  and a total Core. Decide before alpha.4 whether the interface declares
+  primitives only.
 
 ## Later
 

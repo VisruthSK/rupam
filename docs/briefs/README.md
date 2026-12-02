@@ -32,6 +32,10 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 - [Detached sessions](detached-session.md)
 
+## Experiments
+
+- [A self-defining statistical language](self-defining-language.md)
+
 ## Done
 
 - [Talon columnar extraction](talon-columnar-extraction.md): superseded by
