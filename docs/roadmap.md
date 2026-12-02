@@ -14,6 +14,10 @@ acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
 boundary (see Before 1.0.0). Today 77 of 156 cases are active on `main`.
 
+Every release before `1.0.0` may break syntax, semantics, configuration,
+protocols and file formats whenever that simplifies the language or its
+implementation. Stability starts at `1.0.0`.
+
 `0.0.0-alpha.1` shipped for Linux (x86-64, arm64), macOS (arm64, x86-64) and
 Windows.
 
