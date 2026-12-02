@@ -18,6 +18,10 @@ Windows.
 
 ## 0.0.0-alpha.2: a checker to trust
 
+0. **A fast developer loop** ([brief](briefs/developer-loop.md)): every
+   platform from `scripts/dev`, a shared dune cache, benchmarks with `foil`,
+   and CI on standard cached steps. First, because every later step is
+   cheaper with it.
 1. **Principal types for helpers** (pull request 9,
    [brief](briefs/helper-inference.md)): one HM(X) solver over types, shapes
    and presence, with missing policies as implicit parameters. Each helper is
