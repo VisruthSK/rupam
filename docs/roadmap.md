@@ -16,17 +16,36 @@ acceptance analyses at the end of the milestone run end to end. Today 77 of
 `0.0.0-alpha.1` shipped for Linux (x86-64, arm64), macOS (arm64, x86-64) and
 Windows.
 
-## 0.0.0-alpha.2: helpers and the full transformation grammar
+## 0.0.0-alpha.2: a checker to trust
 
-1. **Helpers infer once, correctly** (pull request 9,
-   [brief](briefs/helper-inference.md)): one elaboration per helper with
-   shape, presence and missing-policy requirements in its principal scheme
-   (C62, C101, C160, C161, C162, C165, C37).
-2. **A smaller checker** (pull request 12, `smaller-checker.md` on its
-   branch): one index solver, one type representation, one requirement
-   mechanism, no change in behaviour.
-3. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)),
-   written once against that checker:
+1. **Principal types for helpers** (pull request 9,
+   [brief](briefs/helper-inference.md)): one HM(X) solver over types, shapes
+   and presence, with missing policies as implicit parameters. Each helper is
+   elaborated once, with its requirements in its principal scheme
+   ([theory](theory/inference.md); C62, C101, C160, C161, C162, C165, C37).
+2. **A smaller checker** (pull request 12, stacked on 9): one index solver,
+   one type representation, one requirement mechanism; no change in
+   behaviour.
+3. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
+   groups ran for minutes in R. First time it on `main`, then profile which
+   per-group wrapper (`rp_checked`, `rp_present`, `rp_vreduce`) or
+   lowering costs it, and lower grouped reductions to dplyr's vectorised
+   forms. Add a many-group case to the differential and integration suites.
+4. **Property-based testing** ([brief](briefs/property-testing.md)):
+   type-directed generators, targets against the reference, extraction and
+   round-trip properties, shrinking to pending fixtures, fuzzing the parsers.
+5. **The agent interface**: the analyst MCP on MCP 2026-07-28 and the session
+   protocol's fixture runner ([Agents](spec/agent-interface.md), about 11
+   cases), so agents and the evaluations (pull request 6) can drive Rupam.
+6. **Errors for people coming from R and OCaml**: structured diagnostics with
+   mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`, `<-`, C131) and
+   OCaml habits (`let ... in` where a block is meant, `fun`, `|>` precedence,
+   `;;`, pattern syntax). Each is a pending conformance case first.
+
+## 0.0.0-alpha.3: the full grammar on fast files
+
+1. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)),
+   written once against the smaller checker:
    1. order: windows, `slice_min` and `slice_max`, order as a requirement
       (C71, C72, C73, C108, C121);
    2. `across` (C77, C106);
@@ -34,44 +53,28 @@ Windows.
    4. `bind_rows`, `expand` and `complete` (C78, C80, C81);
    5. `Table([...])`, `lookup` and table parameters (C79, C126, C137);
    6. `validate` (C109).
-4. **B2T2 in full**: every program in the
+2. **B2T2 in full**: every program in the
    [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs
    in `examples/b2t2` on every target, and [the datasheet](b2t2.md) records
-   each as supported, with no rows left partial or unsupported. Where the
-   benchmark needs something the spec does not have, decide it in the spec
-   first.
-5. **Property-based testing** ([brief](briefs/property-testing.md)):
-   type-directed generators for every verb, targets against the reference,
-   extraction, round trips, shrinking to pending fixtures, and fuzzing for
-   the parsers.
-6. **Interactive performance and fast results** (stacked on stack 17's
-   `lazy`, which lands with it: self-contained Talon readers, the native CSV
-   pass, lazy sources, rows on demand and the bounded session cache):
+   each as supported. Where the benchmark needs something the spec lacks,
+   decide it in the spec first.
+3. **Fast files** (stack 17: pull requests 5, 14 and 15): self-contained Talon
+   readers with no DuckDB or nanoarrow in `rupam.exe`, the native CSV pass,
+   lazy sources, rows on demand and the bounded session cache
+   (`lazy-execution.md` on the stack).
+4. **Fast results**, stacked on that:
    - **Index views**: a sort publishes a permutation of 32-bit row indices
      over the result it sorts, and a filter a selection bitmap, instead of a
-     copy ([results brief](briefs/result-architecture.md), part 3). Several
-     viewer orders then share one result, and deep pages of a sort or filter
-     cost a lookup.
-   - **Order statistics in the viewer**: the visible page of a sort comes
-     first from a top-k selection, and the full permutation follows in the
-     background, as do quantiles and summaries from the same order.
-   - Input-to-display latency per stage, start-up, progressive summaries; no
-     inspection waits on the worker
-     ([brief](briefs/interactive-performance.md),
-     [results brief](briefs/result-architecture.md), part 1).
-7. The demo recorded again at 1080p30.
-
-## 0.0.0-alpha.3: drive-speed ingestion, agents and familiar errors
-
-1. **Ingestion at the drive's speed**, cold and warm, on any machine, on top
-   of stack 17 (`instant-open.md` on the stack).
-2. **The agent interface**: the analyst MCP on MCP 2026-07-28 and the session
-   protocol's fixture runner ([Agents](spec/agent-interface.md), about 11
-   cases), so agents and the evaluations (pull request 6) can drive Rupam.
-3. **Errors for people coming from R and OCaml**: structured diagnostics with
-   mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`, `<-`, C131) and
-   OCaml habits (`let ... in` where a block is meant, `fun`, `|>` precedence,
-   `;;`, pattern syntax). Each is a pending conformance case first.
+     copy ([results brief](briefs/result-architecture.md), part 3);
+   - **order statistics in the viewer**: the visible page of a sort comes
+     from a top-k selection first, and the full permutation, quantiles and
+     summaries follow in the background;
+   - input-to-display latency per stage, start-up and progressive
+     summaries, with no inspection waiting on the worker
+     ([brief](briefs/interactive-performance.md)).
+5. **Ingestion at the drive's speed**, cold and warm, on any machine
+   (`instant-open.md` on the stack).
+6. The demo recorded again at 1080p30.
 
 ## 0.1.0: complete Rupam
 

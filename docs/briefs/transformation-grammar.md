@@ -1,6 +1,6 @@
 # The full transformation grammar
 
-**Status:** Not started; step 3 of `0.0.0-alpha.2`. Build it on `main`
+**Status:** Not started; step 1 of `0.0.0-alpha.3`. Build it on `main`
 after pull request 9 (helpers) and the smaller checker land, so new verbs use
 one solver and one requirement mechanism.
 
