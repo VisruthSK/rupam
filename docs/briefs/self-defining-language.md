@@ -16,6 +16,18 @@ evaluation and lowering declaration. Examples:
 The compiler then understands their definitions, with no special knowledge of
 each function.
 
+## Where it stands
+
+- Core names each reduction in a closed variant
+  (`Reduce of Prelude.reduction * policy * expr` in `lib/transformIR.ml`).
+  Each one's missing-value behaviour is a per-reduction table
+  (`Prelude.missing_is_value`), and every backend lowers each one by hand.
+  A primitive fold with an identity and a combine function would replace the
+  variant. `first` and `last` need order, which alpha.3 makes a requirement.
+- [Future](../spec/future.md) defers recursion as host functions without
+  vectorisation, so a total, vectorised Core matches the current design. A
+  recursive helper would lower to a host function, outside the total fragment.
+
 ## Consequences
 
 - A new statistical operation needs no compiler change; extensions in 0.4.0
