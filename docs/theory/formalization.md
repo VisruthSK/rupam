@@ -99,14 +99,6 @@ Finite contract validation and evidence coverage also have standalone laws.
 The month and year laws use the bundled Gregorian calendar. The vector
 model proves slices once both inclusive positions have been checked.
 
-The unchecked slice boundary still needs a decision about omitted and
-exclusive endpoints after normalization. An explicit negative upper bound
-already exposes an adapter mismatch. For `[1, 2, 3][..=-1]`, Python's
-current helper returns `[1, 2]` and R's returns an empty list. The syntax
-requires an out-of-bounds error. A shared bounds check should reject
-invalid explicit bounds and specify exactly when normalized empty slices
-are accepted.
-
 | Milestone | Proof work that depends on it |
 | --- | --- |
 | Alpha.2 | Connect the smaller checker to the qualified source model. Prove soundness, completeness and principality for its solver and soundness for inferred refinements and latent predicates. |
