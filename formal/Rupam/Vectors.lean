@@ -39,6 +39,75 @@ theorem indexVector_out_of_bounds (values : Vector α size) (index : RInt) :
   unfold indexVector
   cases indexPosition size index <;> simp
 
+def indexVectorEnd (values : Vector α size) : Option α :=
+  match size, values with
+  | 0, _ => none
+  | n + 1, values => some (values.get (Fin.last n))
+
+theorem indexVectorEnd_succeeds_iff (values : Vector α size) :
+    (∃ value, indexVectorEnd values = some value) ↔ 0 < size := by
+  cases size <;> simp [indexVectorEnd]
+
+-- Both inclusive endpoints have already been checked against the vector size.
+def sliceAtPositions (values : Vector α size) (first last : Fin size) : List α :=
+  (values.toList.drop first.val).take (last.val + 1 - first.val)
+
+theorem sliceAtPositions_length (values : Vector α size) (first last : Fin size) :
+    (sliceAtPositions values first last).length = last.val + 1 - first.val := by
+  rw [sliceAtPositions, List.length_take, List.length_drop]
+  have bounded := last.isLt
+  simp only [Vector.length_toList]
+  omega
+
+theorem sliceAtPositions_at (values : Vector α size) (first last : Fin size)
+    (offset : Fin (sliceAtPositions values first last).length) :
+    ∃ within : first.val + offset.val < size,
+      (sliceAtPositions values first last)[offset.val] = values[first.val + offset.val] := by
+  have bounded := last.isLt
+  have limit : offset.val < last.val + 1 - first.val :=
+    Nat.lt_of_lt_of_le offset.isLt (Nat.le_of_eq (sliceAtPositions_length values first last))
+  have within : first.val + offset.val < size := by omega
+  refine ⟨within, ?_⟩
+  simp only [sliceAtPositions, List.getElem_take, List.getElem_drop, Vector.getElem_toList]
+
+-- Fold steps use the supplied accumulator type and stop at the first failure.
+def reduceVector (values : Vector α size) (initial : β) (step : β → α → Outcome β) : Outcome β :=
+  values.toList.foldlM step initial
+
+theorem reduceVector_empty (initial : β) (step : β → α → Outcome β) :
+    reduceVector (#v[] : Vector α 0) initial step = .ok initial := rfl
+
+theorem reduceVector_push (values : Vector α size) (value : α) (initial : β)
+    (step : β → α → Outcome β) :
+    reduceVector (values.push value) initial step = (do
+      let accumulator ← reduceVector values initial step
+      step accumulator value) := by
+  simp [reduceVector, Vector.toList_push, List.foldlM_append]
+
+def memberOfVector [DecidableEq α] (value : Option α) (candidates : List (Option α)) : Option Bool :=
+  match value with
+  | none => none
+  | some value =>
+    if some value ∈ candidates then some true
+    else if none ∈ candidates then none else some false
+
+theorem memberOfVector_true_iff [DecidableEq α] (value : α) (candidates : List (Option α)) :
+    memberOfVector (some value) candidates = some true ↔ some value ∈ candidates := by
+  by_cases present : some value ∈ candidates <;> by_cases missing : none ∈ candidates <;>
+    simp [memberOfVector, present, missing]
+
+theorem memberOfVector_false_iff [DecidableEq α] (value : α) (candidates : List (Option α)) :
+    memberOfVector (some value) candidates = some false ↔
+      some value ∉ candidates ∧ none ∉ candidates := by
+  by_cases present : some value ∈ candidates <;> by_cases missing : none ∈ candidates <;>
+    simp [memberOfVector, present, missing]
+
+theorem memberOfVector_unknown_iff [DecidableEq α] (value : α) (candidates : List (Option α)) :
+    memberOfVector (some value) candidates = none ↔
+      some value ∉ candidates ∧ none ∈ candidates := by
+  by_cases present : some value ∈ candidates <;> by_cases missing : none ∈ candidates <;>
+    simp [memberOfVector, present, missing]
+
 -- Finite range expressions use portable endpoints, with an extra unit
 -- removed from the corresponding end for each exclusive bound.
 def integerRangeValues (lower upper : RInt) (includeLower includeUpper : Bool) : List RInt :=

@@ -55,6 +55,73 @@ private def renderFloat (value : Float) : String :=
 private def renderFloatColumn (header : String) (cells : List (Option Float)) : String :=
   String.intercalate "\n" (header :: cells.map (renderOption renderFloat))
 
+private def c08 : Option String := do
+  let names := ["region", "revenue", "cost", "id"]
+  let fields ← selectorRange names "revenue" "id"
+  let sales := [
+    ["\"North\"", "100.0", "60.0", "1"], ["\"South\"", "200.0", "None", "2"],
+    ["\"North\"", "300.0", "250.0", "3"], ["\"East\"", "50.0", "-5.0", "4"]]
+  let rows ← sales.mapM fun row => fields.mapM fun field => row[names.idxOf field]?
+  pure (String.intercalate "\n" ((fields :: rows).map (String.intercalate ",")))
+
+private def c14 : Outcome String := do
+  let result ← summarizeUngrouped ⟨21, 0⟩ (fun group => countRows group.rows)
+  pure ("n\n" ++ toString (result.get 0).val)
+
+private def c38 : Outcome String :=
+  let names := ["b", "B", "a", "A"].mergeSort utf8Before
+  .ok (String.intercalate "\n" ("name" :: names.map fun name => (Lean.Json.str name).compress))
+
+open Std.Time in
+private def renderDate (date : PlainDate) : String :=
+  let padded (value : Int) := if value < 10 then s!"0{value}" else toString value
+  s!"d\"{date.year.toInt}-{padded date.month.val}-{padded date.day.val}\""
+
+open Std.Time in
+private def c32 : Outcome String :=
+  let date : PlainDate := ⟨2026, 1, 31, by decide⟩
+  .ok (renderDate (addCalendarMonths date 1))
+
+open Std.Time in
+private def c152 : Outcome String :=
+  let leap : PlainDate := ⟨2024, 2, 29, by decide⟩
+  let march : PlainDate := ⟨2026, 3, 31, by decide⟩
+  let marchFirst : PlainDate := ⟨2026, 3, 1, by decide⟩
+  .ok (tuple ([
+        addCalendarYears leap 1, addCalendarMonths march (-1), marchFirst.subDays (.ofInt 1)
+      ].map renderDate))
+
+example :
+    let column : Row ⟨22, 3⟩ → Option Nat := (#v[none, some 7, none]).get
+    checkRequired column = false ∧ checkUniquePresent column = true ∧
+      checkPresentAssertion (fun value => 0 < value) column = true := ⟨rfl, rfl, rfl⟩
+
+example :
+    let column : Row ⟨23, 3⟩ → Option Nat := (#v[some 7, none, some 7]).get
+    checkPrimaryKey column = false ∧ checkUniquePresent column = false := ⟨rfl, rfl⟩
+
+example :
+    let keys : JoinKeys ⟨24, 1⟩ ⟨25, 2⟩ Nat := ⟨fun _ => some 7, (#v[some 9, some 7]).get⟩
+    checkRequiredForeignKey keys = true := rfl
+
+example :
+    let keys : JoinKeys ⟨24, 1⟩ ⟨25, 2⟩ Nat := ⟨fun _ => some 7, fun _ => some 7⟩
+    checkRequiredForeignKey keys = false := rfl
+
+example (partition : Grouping ⟨26, 0⟩ Nat) :
+    Vector.toList <$> partition.summarize (fun _ _ => (.error .missingValue : Outcome Unit)) =
+      .ok [] :=
+  partition.summarize_without_groups _ (fun row => Fin.elim0 row)
+
+example : selectorRange ["a", "b", "c"] "c" "a" = none := rfl
+example : selectorRange ["a", "b", "c"] "b" "b" = some ["b"] := rfl
+example : sliceAtPositions #v[1, 2, 3, 4] 1 2 = [2, 3] := rfl
+example : sliceAtPositions #v[1, 2, 3, 4] 3 1 = ([] : List Nat) := rfl
+example : indexVectorEnd #v[10, 20] = some (20 : Nat) := rfl
+example : memberOfVector (some 2) [none, some 2] = some true := rfl
+example : memberOfVector (some 2) [none, some 3] = none := rfl
+example : reduceVector #v[1, 2, 3] (0 : Nat) (fun acc x => .ok (10 * acc + x)) = .ok 123 := rfl
+
 private def c17 : Outcome String := do
   let keys : Vector (Option String) 3 := #v[some "A", none, some "A"]
   let result ← distinctKeys (domain := ⟨12, 3⟩) .keep keys.get Option.isNone
@@ -912,6 +979,14 @@ example :
   ⟨rfl, rfl, rfl⟩
 
 def main : IO Unit := do
+  match c08 with
+  | some value => IO.println (Lean.Json.arr #[.str "C08", .str "value", .str value]).compress
+  | none => throw (IO.userError "C08: could not project the resolved column range")
+  let orderColumns := ["order", "customer_id", "amount"]
+  if JoinKeys.checkOutputNames orderColumns orderColumns ["order"] .coalesced then
+    throw (IO.userError "C16: self-join accepted duplicate non-key columns")
+  else
+    IO.println (Lean.Json.arr #[.str "C16", .str "diagnostic", .str "join-collision"]).compress
   let optional := ([none, some 1, none, some 3] : List (Option Nat))
   unless optional.mergeSort (optionalBefore (fun a b => a ≤ b) true) ==
       [some 3, some 1, none, none] do
@@ -943,10 +1018,11 @@ def main : IO Unit := do
   match c165 with
   | .ok value => IO.println (Lean.Json.arr #[.str "C165", .str "value", .str value]).compress
   | .error failure => throw (IO.userError s!"C165: {failure}")
-  for (id, result) in [("C17", c17), ("C18", c18), ("C36", c36), ("C52", c52), ("C53", c53),
+  for (id, result) in [("C14", c14), ("C17", c17), ("C18", c18), ("C32", c32),
+      ("C36", c36), ("C38", c38), ("C52", c52), ("C53", c53),
       ("C54", c54), ("C56", c56), ("C57", c57), ("C70", c70),
       ("C105", c105), ("C107", c107), ("C110", c110), ("C119", c119),
-      ("C123", c123), ("C124", c124), ("C138", c138), ("C139", c139)] do
+      ("C123", c123), ("C124", c124), ("C138", c138), ("C139", c139), ("C152", c152)] do
     match result with
     | .ok value => IO.println (Lean.Json.arr #[.str id, .str "value", .str value]).compress
     | .error failure => throw (IO.userError s!"{id}: {repr failure}")

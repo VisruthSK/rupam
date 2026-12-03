@@ -126,6 +126,41 @@ def Grouping.summarize (partition : Grouping domain key) [DecidableEq key]
     let value ← evaluate identity (partition.group identity)
     pure (identity, value)
 
+def summarizeUngrouped (domain : Domain) (evaluate : Group domain → Outcome α) :
+    Outcome (Vector α 1) :=
+  (fun value => #v[value]) <$> evaluate ⟨List.finRange domain.size, List.nodup_finRange _⟩
+
+theorem Grouping.keys_empty_iff (partition : Grouping domain key) [DecidableEq key] :
+    partition.keys = [] ↔ ∀ row, partition.accepts row = false := by
+  constructor
+  · intro empty row
+    cases accepted : partition.accepts row with
+    | false => rfl
+    | true =>
+      have observed := (partition.observed_keys (partition.entryKey row)).mpr
+        ⟨row, partition.accepted_has_group row accepted⟩
+      rw [empty] at observed
+      exact False.elim (List.not_mem_nil observed)
+  · intro excluded
+    by_cases empty : partition.keys = []
+    · exact empty
+    · obtain ⟨key, observed⟩ := List.exists_mem_of_ne_nil _ empty
+      obtain ⟨row, member⟩ := (partition.observed_keys key).mp observed
+      have accepted := ((partition.member_iff key row).mp member).1
+      rw [excluded row] at accepted
+      cases accepted
+
+theorem Grouping.summarize_without_groups (partition : Grouping domain key) [DecidableEq key]
+    (evaluate : (identity : key) → Group domain → Outcome α)
+    (excluded : ∀ row, partition.accepts row = false) :
+    Vector.toList <$> partition.summarize evaluate = .ok [] := by
+  have atZero {n : Nat} (read : Fin n → Outcome (key × α)) (empty : n = 0) :
+      Vector.toList <$> Vector.ofFnM read = .ok [] := by
+    subst n
+    rw [Vector.ofFnM_zero]
+    rfl
+  exact atZero _ (congrArg List.length (partition.keys_empty_iff.mpr excluded))
+
 def distinctKeys [DecidableEq key] (policy : MissingPolicy) (keys : Row domain → key)
     (missing : key → Bool) : Outcome (List key) :=
   (·.keys) <$> Grouping.start keys missing policy

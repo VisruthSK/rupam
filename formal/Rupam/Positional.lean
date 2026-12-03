@@ -1,7 +1,18 @@
 import Rupam.Scope
 import Init.Data.List.Sort.Lemmas
+import Init.Data.ByteArray.Lex
 
 namespace Rupam
+
+def utf8Before (a b : String) : Bool := decide (a.toUTF8 ≤ b.toUTF8)
+
+theorem utf8Before_transitive (a b c : String) (ab : utf8Before a b) (bc : utf8Before b c) :
+    utf8Before a c :=
+  decide_eq_true (Std.le_trans (of_decide_eq_true ab) (of_decide_eq_true bc))
+
+theorem utf8Before_total (a b : String) : utf8Before a b || utf8Before b a := by
+  simp only [utf8Before, Bool.or_eq_true, decide_eq_true_eq]
+  exact Std.le_total
 
 -- Reverse only the present payload comparison for descending order.
 def optionalBefore (le : α → α → Bool) (descending : Bool) : Option α → Option α → Bool

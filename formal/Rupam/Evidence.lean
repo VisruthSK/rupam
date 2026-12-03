@@ -39,6 +39,34 @@ theorem CheckEvidence.counterexample (site : EvidenceSite) (permitted : Outcome 
   rw [fails] at contradiction
   cases contradiction
 
+-- Finite validation certifies precisely the successful results it inspected.
+def ObservedOutcome (observed : List (Outcome α)) : Outcome α → Prop :=
+  fun result => result ∈ observed
+
+def checkObserved (test : α → Bool) (observed : List (Outcome α)) : Bool :=
+  observed.all fun outcome => match outcome with
+    | .ok value => test value
+    | .error _ => true
+
+theorem checkObserved_iff (site : EvidenceSite) (test : α → Bool) (observed : List (Outcome α)) :
+    checkObserved test observed = true ↔ CheckEvidence site (ObservedOutcome observed) test := by
+  rw [checkObserved, List.all_eq_true]
+  constructor
+  · intro passed
+    exact ⟨fun value seen => passed (.ok value) seen⟩
+  · intro evidence result seen
+    cases result with
+    | ok value => exact evidence.proves value seen
+    | error _ => rfl
+
+theorem CheckEvidence.of_complete_observations (site : EvidenceSite) (test : α → Bool)
+    (observed : List (Outcome α)) (permitted : Outcome α → Prop)
+    (passed : checkObserved test observed = true)
+    (complete : ∀ value, permitted (.ok value) → .ok value ∈ observed) :
+    CheckEvidence site permitted test :=
+  ⟨fun value allowed => ((checkObserved_iff site test observed).mp passed).proves value
+    (complete value allowed)⟩
+
 -- Moving evidence requires an explicit semantic preservation fact. Identity
 -- alone is insufficient when the computation or its permitted outcomes change.
 theorem CheckEvidence.transport {α : Type} {permitted : Outcome α → Prop} {test : α → Bool}

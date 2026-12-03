@@ -12,6 +12,36 @@ namespace JoinKeys
 
 variable (keys : JoinKeys left right key) [DecidableEq key]
 
+inductive KeyOutput where
+  | coalesced
+  | both
+
+def outputNames (left right rightKeys : List String) (mode : KeyOutput) : List String :=
+  left ++ match mode with
+  | .coalesced => right.filter (fun name => name ∉ rightKeys)
+  | .both => right
+
+def checkOutputNames (left right rightKeys : List String) (mode : KeyOutput) : Bool :=
+  decide (outputNames left right rightKeys mode).Nodup
+
+theorem checkOutputNames_iff (left right rightKeys : List String) (mode : KeyOutput) :
+    checkOutputNames left right rightKeys mode = true ↔
+      (outputNames left right rightKeys mode).Nodup := by
+  simp [checkOutputNames]
+
+theorem checkOutputNames_collision (left right rightKeys : List String) (mode : KeyOutput)
+    (name : String) (inLeft : name ∈ left) (inRight : name ∈ right)
+    (kept : mode = .both ∨ name ∉ rightKeys) :
+    checkOutputNames left right rightKeys mode = false := by
+  apply Bool.eq_false_iff.mpr
+  intro checked
+  have nodup := (checkOutputNames_iff left right rightKeys mode).mp checked
+  unfold outputNames at nodup
+  apply (List.nodup_append.mp nodup).2.2 name inLeft name _ rfl
+  cases mode with
+  | coalesced => exact List.mem_filter.mpr ⟨inRight, decide_eq_true (kept.resolve_left (by simp))⟩
+  | both => exact inRight
+
 def Matches (l : Row left) (r : Row right) : Prop :=
   ∃ k, keys.leftKey l = some k ∧ keys.rightKey r = some k
 

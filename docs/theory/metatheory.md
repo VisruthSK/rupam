@@ -110,6 +110,12 @@ ranges.
 | `RowInclusion.preserves_key`, `ResolvedNames.project_preserves_key`, `distinctKeys_skip_iff`, `distinctKeys_keep_iff`, `distinctKeys_nodup` | Row restriction and projection of a retained key preserve uniqueness. Distinctness emits exactly the eligible keys, each once. [Tables](../spec/tables.md#keys-and-joins) |
 | `integerRangeValues_agrees_with_pattern`, `integerSequence_mem_positive`, `integerSequence_mem_negative`, `indexPosition_out_of_bounds` | Finite range expressions agree with the integer pattern bounds. Sequences include exactly the reachable positions. Element lookup is one-based and detects out-of-bounds positions. [Syntax](../spec/syntax.md#ranges-and-indexing) · [Standard library](../spec/stdlib.md#vectors) |
 | `sumBool_skip_exact`, `minInt_skip_bound`, `maxInt_skip_bound`, `reduceExtremum_error_iff` | Boolean summation counts true cells. Integer minimum and maximum choose present input values and bound all present inputs under `skip`. Missing inputs are rejected under `error`. [Standard library](../spec/stdlib.md#reductions) |
+| `checkRequired_iff`, `checkUniquePresent_iff`, `checkPrimaryKey_iff`, `checkPresentAssertion_iff`, `checkRequiredForeignKey_sound` | Finite checks establish presence, uniqueness among present values, and the facts a required foreign key supplies for a join. An assertion that passes on a missing cell proves a fact only about present values. [Contracts](../spec/contracts.md#validation) |
+| `checkObserved_iff`, `CheckEvidence.of_complete_observations` | An executable test certifies its inspected successes. Applying the certificate to all permitted outcomes requires a completeness premise. [Session](../spec/session.md#evidence-and-locking) |
+| `selectorRange_at`, `Stage.remapColumns_preserves_key`, `JoinKeys.checkOutputNames_collision` | A selector range retains the schema sequence. Renaming a checked field preserves its key, and duplicate retained names invalidate a join schema. [Tables](../spec/tables.md) |
+| `Grouping.summarize_without_groups`, `summarizeUngrouped` | Grouped evaluation over no observed groups produces no rows. Ungrouped evaluation invokes the summary on the whole input and returns one row on success. [Tables](../spec/tables.md#verbs) |
+| `sliceAtPositions_length`, `sliceAtPositions_at`, `reduceVector_push`, `memberOfVector_unknown_iff` | A checked slice visits the requested positions in order. A vector fold evaluates from left to right. For a present membership operand, an absent candidate can make a miss unknown. [Syntax](../spec/syntax.md#ranges-and-indexing) · [Standard library](../spec/stdlib.md#vectors) |
+| `addCalendarMonths_index`, `addCalendarMonths_day`, `addCalendarYears_index` | Calendar offsets move by the requested number of months, and clamp the day to the resulting month's length. [Types](../spec/types.md#dates-and-times) |
 | `PolicyDemand.resolve_sound`, `DischargesPolicy.resolve`, `PolicyDemand.resolve_failure_iff` | A policy stays fixed once captured. An unresolved policy takes the first applicable source, and fails when none is available. [Missing values](../spec/missing.md#scope) |
 | `Group.completeCoalesce_when_present`, `Group.completeCoalesce_when_missing`, `Group.coalesce_preserves_rows` | A grouped coalesce demands its fallback only where needed, with the full group available to a demanded reduction. Grouped mutation preserves alignment. [Types](../spec/types.md#shapes-and-lifting) · [Tables](../spec/tables.md#verbs) |
 
@@ -133,6 +139,8 @@ readers, with any missing composite component represented by an absent
 whole key. The shift model takes an already established order. The finite
 Float means in the fixture adapter cover the chosen inputs and do not
 establish a portable binary64 semantics.
+The date model uses Lean's bundled `Std.Time` proleptic Gregorian day and
+month definitions. Day movement in the fixtures uses its epoch-day arithmetic.
 
 ## From language soundness to compiled correctness
 
