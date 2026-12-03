@@ -54,4 +54,18 @@ theorem ResolvedNames.project_reads_selected (selected : ResolvedNames stage nam
     selected.project.read name type projected row = stage.read name type original row := by
   simp [project, included]
 
+theorem ResolvedNames.project_removes_unselected (selected : ResolvedNames stage names)
+    (name : String) (excluded : name ∉ names) : selected.project.schema name = none := by
+  simp [project, excluded]
+
+theorem ResolvedNames.project_preserves_key (selected : ResolvedNames stage names)
+    (name : String) (included : name ∈ names) (type : Ty) (present : stage.schema name = some type)
+    (unique : ∀ {a b}, stage.read name type present a = stage.read name type present b → a = b)
+    {a b : Row stage.domain}
+    (same : selected.project.read name type ((selected.project_schema name included).trans present) a =
+      selected.project.read name type ((selected.project_schema name included).trans present) b) :
+    a = b := by
+  apply unique
+  simpa only [selected.project_reads_selected name included type present] using same
+
 end Rupam

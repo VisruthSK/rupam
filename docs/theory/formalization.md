@@ -86,3 +86,19 @@ of that mapping. Differential tests compare the implementations on concrete
 cases. Compiler preservation requires an additional proof or a sound
 validator at each translation boundary covered by the claim.
 [Conformance](../spec/conformance.md) · [Compiler preservation](metatheory.md#from-language-soundness-to-compiled-correctness)
+
+## Release dependencies
+
+The alpha.1 proofs work over checked inputs. They cover equality-join
+provenance and coalesced keys, fixed entry groups, filter and projection key
+preservation, distinctness, portable integer bounds, reduction policies,
+integer ranges, sequences and element lookup, and positional operations
+over checked order witnesses.
+
+| Milestone | Proof work that depends on it |
+| --- | --- |
+| Alpha.2 | Connect the smaller checker to the qualified source model. Prove soundness, completeness and principality for its solver and soundness for inferred refinements and latent predicates. |
+| Alpha.3 | Prove elaboration into the agreed Typed Core, including guarded demand. Connect the join and order laws to checked schemas and ordering requirements, and extend the model to the transformation grammar. Specify the semantic kernel and establish what its certificates prove. |
+| Alpha.4 | Generate executable rule definitions from the language interface and connect them to the existing theorems. Extend those definitions and proofs alongside each new construct. |
+| Alpha.5 through beta.3 | State session transitions and invariants with the alpha.5 abstract model. Connect the beta.1 implementation, prove snapshot evidence transport and invalidation once beta.2 defines the evidence lifecycle, and finish the session proofs in beta.3. |
+| Before 1.0.0 | Prove the implementation respects the grammar, checker, Core and target semantics, or supply sound validators at translation boundaries. Establish the supported host and floating-point assumptions. |

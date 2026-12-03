@@ -48,11 +48,196 @@ private def fixtureMean (values : List Float) : Outcome (Option Float) :=
   if values.isEmpty then .ok none
   else .ok (some (values.sum / values.length.toFloat))
 
+private def renderFloat (value : Float) : String :=
+  let text := toString value
+  if text.endsWith ".000000" then (text.dropEnd 5).toString else text
+
 private def renderFloatColumn (header : String) (cells : List (Option Float)) : String :=
-  let render (value : Float) :=
-    let text := toString value
-    if text.endsWith ".000000" then (text.dropEnd 5).toString else text
-  String.intercalate "\n" (header :: cells.map (renderOption render))
+  String.intercalate "\n" (header :: cells.map (renderOption renderFloat))
+
+private def c17 : Outcome String := do
+  let keys : Vector (Option String) 3 := #v[some "A", none, some "A"]
+  let result ← distinctKeys (domain := ⟨12, 3⟩) .keep keys.get Option.isNone
+  pure (String.intercalate "\n" ("g" ::
+    result.map (renderOption (fun key => (Lean.Json.str key).compress))))
+
+private def salesDomain : Domain := ⟨14, 4⟩
+private def salesRevenue (row : Row salesDomain) : Nat := (#v[100, 200, 300, 50]).get row
+private def salesBefore (a b : Row salesDomain) : Bool :=
+  decide (salesRevenue a > salesRevenue b ∨ salesRevenue a = salesRevenue b ∧ a.val ≤ b.val)
+
+private def c18 : Outcome String :=
+  let source : Group salesDomain := ⟨List.finRange 4, List.nodup_finRange 4⟩
+  let sorted := source.arrange salesBefore
+  have order := source.arrange_strict_of_unique salesBefore
+    (by intro a b c ab bc; simp only [salesBefore, decide_eq_true_eq] at ab bc ⊢; omega)
+    (by intro a b; simp only [salesBefore, Bool.or_eq_true, decide_eq_true_eq]; omega)
+    (by intro a b ab ba; apply Fin.ext
+        simp only [salesBefore, decide_eq_true_eq] at ab ba; omega)
+  let top := sorted.sliceHead order 2
+  .ok (String.intercalate "\n" ("id" :: top.rows.map (fun row => toString (row.val + 1))))
+
+private def c70 : Outcome String := do
+  let keys : Vector Nat 3 := #v[1, 1, 2]
+  let result ← distinctKeys (domain := ⟨13, 3⟩) .skip keys.get (fun _ => false)
+  pure (String.intercalate "\n" ("id" :: result.map toString))
+
+private def c36 : Outcome String :=
+  let render (values : List RInt) :=
+    "[" ++ String.intercalate ", " (values.map fun value => toString value.val) ++ "]"
+  .ok (tuple [
+    render (integerRangeValues (integer 1) (integer 5) true true).reverse,
+    render (integerSequence (integer 1) (integer 5) (integer 2) (by decide)),
+    render (integerSequence (integer 5) (integer 1) (integer 1) (by decide))])
+
+example : (integerSequence (integer 5) (integer 0) (integer (-2)) (by decide)).map
+    Subtype.val = [5, 3, 1] := rfl
+example : (integerRangeValues (integer 1) (integer 3) false false).map Subtype.val = [2] := rfl
+example : integerRangeValues (integer intMax) (integer intMax) false true = [] := rfl
+example : integerRangeValues (integer (-intMax)) (integer (-intMax)) true false = [] := rfl
+example : indexVector #v[10, 20, 30] (integer 1) = some (10 : Nat) := rfl
+example : indexVector #v[10, 20, 30] (integer 0) = (none : Option Nat) := rfl
+example : indexVector (#v[] : Vector Nat 0) (integer 1) = none := rfl
+
+private def groupMeasurements : Vector Nat 3 := #v[2, 9, 4]
+
+private def groupedMeans : Outcome (List (Option Float)) := do
+  let keys : Vector (Option String) 3 := #v[some "A", none, some "A"]
+  let partition ← Grouping.start (domain := ⟨10, 3⟩) keys.get Option.isNone .skip
+  let summary ← partition.summarize fun _ group =>
+    fixtureMean (group.rows.map fun row => (groupMeasurements.get row).toFloat)
+  pure ((List.finRange 3).map fun row => (partition.broadcastSummary summary row).join)
+
+private def c105 : Outcome String :=
+  renderFloatColumn "m" <$> groupedMeans
+
+private def c57 : Outcome String := do
+  let means ← groupedMeans
+  let changes := groupMeasurements.toList.map (· + 1)
+  pure (String.intercalate "\n" ("m,y" :: means.zipWith
+    (fun mean change => s!"{renderOption renderFloat mean},{change}") changes))
+
+private def c107 : Outcome String := do
+  let before : Vector String 3 := #v["A", "A", "B"]
+  let measurements : Vector Float 3 := #v[1.0, 3.0, 5.0]
+  let partition ← Grouping.start (domain := ⟨11, 3⟩) before.get (fun _ => false) .skip
+  let after : Vector String 3 := Vector.replicate 3 "Z"
+  let summary ← partition.summarize fun _ group => fixtureMean (group.rows.map measurements.get)
+  let rows := (List.finRange 3).map fun row =>
+    let label := (Lean.Json.str (after.get row)).compress
+    let mean := (partition.broadcastSummary summary row).join
+    s!"{label},{renderOption renderFloat mean}"
+  pure (String.intercalate "\n" ("group,m" :: rows))
+
+private def c54 : Outcome String := do
+  let cells : Vector (Option RInt) 3 := #v[none, some (integer (-1)), some (integer 2)]
+  let retained ← selectRows
+    (fun row => filterDecision .keep ((cells.get row).map fun value => decide (value.val > 0)))
+    (List.finRange 3)
+  pure (String.intercalate "\n" ("x" :: retained.rows.map fun row =>
+    renderOption (fun value => toString value.val) (cells.get row)))
+
+private def ordersCustomers : JoinKeys ⟨7, 3⟩ ⟨8, 2⟩ Nat where
+  leftKey := (#v[some 1, none, some 3]).get
+  rightKey := (#v[some 1, some 2]).get
+
+private def c15 : Option String := do
+  let origins ← ordersCustomers.run .left .manyToOne .skip false
+  let orders : Vector Nat 3 := #v[10, 11, 12]
+  let names : Vector String 2 := #v["Ann", "Bo"]
+  let observations ← origins.mapM fun origin => do
+    let order ← origin.leftRow
+    let name := origin.rightRow.map names.get
+    pure (orders.get order, name)
+  let rendered := observations.mergeSort (fun a b => a.1 ≤ b.1)
+  pure (String.intercalate "\n" ("order,name" :: rendered.map fun (order, name) =>
+    s!"{order},{renderOption (fun name => (Lean.Json.str name).compress) name}"))
+
+example : ordersCustomers.run .left .manyToOne .skip true = none := rfl
+example : ordersCustomers.run .left .manyToOne .error false = none := rfl
+
+-- Coverage on a left join allows unused right rows.
+example :
+    let keys : JoinKeys ⟨7, 1⟩ ⟨8, 2⟩ Nat :=
+      { leftKey := fun _ => some 1, rightKey := ordersCustomers.rightKey }
+    keys.run .left .manyToOne .skip true = some [.matched 0 0] ∧
+      keys.run .inner .manyToOne .skip true = none := ⟨rfl, rfl⟩
+
+-- Two observations with the same key are distinct even when they match one row.
+example :
+    let keys : JoinKeys ⟨7, 2⟩ ⟨8, 1⟩ Nat :=
+      { leftKey := fun _ => some 1, rightKey := fun _ => some 1 }
+    keys.run .inner .manyToOne .skip true = some [.matched 0 0, .matched 1 0] ∧
+      keys.run .inner .oneToOne .skip true = none ∧
+      keys.filterLeft true = [0, 1] := ⟨rfl, rfl, rfl⟩
+
+example :
+    let keys : JoinKeys ⟨7, 1⟩ ⟨8, 1⟩ Nat := ⟨fun _ => none, fun _ => none⟩
+    keys.run .full .manyToMany .skip false = some [.leftOnly 0, .rightOnly 0] ∧
+      keys.filterLeft false = [0] := ⟨rfl, rfl⟩
+
+example : (JoinKeys.Origin.rightOnly 1).coalescedKey ordersCustomers = some 2 := rfl
+
+example : (divInt (integer (-7)) (integer 3) (by decide)).val = -2 := rfl
+example : (modInt (integer (-7)) (integer 3) (by decide)).val = 2 := rfl
+example : (modInt (integer 7) (integer (-3)) (by decide)).val = -2 := rfl
+example : (divInt (integer (-intMax)) (integer (-1)) (by decide)).val = intMax := rfl
+example : subtractInt (integer intMax) (integer (-1)) = .error .arithmeticOverflow := rfl
+example : subtractInt (integer (-intMax)) (integer 1) = .error .arithmeticOverflow := rfl
+example : subtractInt (integer (-intMax)) (integer (-intMax)) = .ok (integer 0) := rfl
+example : (absInt (integer (-intMax))).val = intMax := rfl
+example : sumBool .skip [some true, none, some false, some true] = .ok (some (integer 2)) := rfl
+example : sumBool .keep [some true, none] = .ok none := rfl
+example : minInt .skip [none, some (integer 4), some (integer (-2))] = .ok (some (integer (-2))) := rfl
+example : maxInt .keep [some (integer 4), none] = .ok none := rfl
+example : minInt .error [some (integer 4), none] = .error .missingValue := rfl
+example : maxInt .skip [none] = .ok none := rfl
+
+example :
+    let keys : JoinKeys ⟨7, 2⟩ ⟨8, 2⟩ Nat :=
+      ⟨(#v[some 1, some 2]).get, (#v[some 2, some 3]).get⟩
+    (keys.run .full .oneToOne .error false).map
+      (fun rows => rows.map (fun origin => origin.coalescedKey keys)) =
+      some [some 2, some 1, some 3] := rfl
+
+example :
+    ordersCustomers.runFilterLeft true .skip = some [0] ∧
+      ordersCustomers.runFilterLeft false .skip = some [1, 2] ∧
+      ordersCustomers.runFilterLeft false .error = none := ⟨rfl, rfl, rfl⟩
+
+example : anyWithPolicy .skip [none] = .ok (some false) := rfl
+example : allWithPolicy .skip [] = .ok (some true) := rfl
+example : anyWithPolicy .keep [none, some true] = .ok (some true) := rfl
+example : allWithPolicy .keep [none, some true] = .ok none := rfl
+example : allWithPolicy .error [some false, none] = .error .missingValue := rfl
+
+private def reverseGroup : Group ⟨9, 2⟩ := ⟨[0, 1], by decide⟩
+private def reverseScope := EvaluationScope.group reverseGroup
+
+private def reverseOrder : OrderedScope reverseScope where
+  member slot := ⟨slot.rev, by
+    change slot.rev ∈ ([0, 1] : List (Fin 2))
+    have bound : slot.rev.val < 2 := slot.rev.isLt
+    have value : slot.rev.val = 0 ∨ slot.rev.val = 1 := by omega
+    rcases value with zero | one
+    · exact List.mem_cons.mpr (.inl (Fin.ext zero))
+    · exact List.mem_cons.mpr (.inr (List.mem_cons.mpr (.inl (Fin.ext one))))⟩
+  position row := row.val.rev
+  member_position row := Subtype.ext (Fin.rev_rev row.val)
+  position_member slot := Fin.rev_rev slot
+
+private def reverseValues : ScopedCalculation reverseScope (Option Nat) :=
+  .pointwise (fun row => .ok (if row.val = 0 then some 42 else none))
+
+-- With local order [1, 0], only row 1 uses the default for lag.
+example : ValuesAt.toList <$>
+    (reverseOrder.shift .lag 1 (some 99) reverseValues).run reverseScope.members =
+      .ok [none, some 99] := rfl
+
+-- Demand for row 1 alone can still read row 0 through the checked local order.
+example : ValuesAt.toList <$>
+    (reverseOrder.shift .lead 1 (some 99) reverseValues).run (reverseScope.members.drop 1) =
+      .ok [some 42] := rfl
 
 private def c110 : Outcome String := do
   let x : Vector RInt 3 := #v[integer intMax, integer 1, integer 1]
@@ -727,6 +912,18 @@ example :
   ⟨rfl, rfl, rfl⟩
 
 def main : IO Unit := do
+  let optional := ([none, some 1, none, some 3] : List (Option Nat))
+  unless optional.mergeSort (optionalBefore (fun a b => a ≤ b) true) ==
+      [some 3, some 1, none, none] do
+    throw (IO.userError "descending arrangement failed to sort missing values last")
+  match c15 with
+  | some value => IO.println (Lean.Json.arr #[.str "C15", .str "value", .str value]).compress
+  | none => throw (IO.userError "C15: left join did not produce a left source for every result")
+  if ordersCustomers.checkRelationship .manyToOne && !ordersCustomers.checkCoverage .left &&
+      (ordersCustomers.run .left .manyToOne .skip true).isNone then
+    IO.println (Lean.Json.arr #[.str "C67", .str "diagnostic", .str "join-keys"]).compress
+  else
+    throw (IO.userError "C67: left join accepted an uncovered left input")
   unless liftedHigherOrder == some [1, 4, 9] do
     throw (IO.userError "pointwise forwarding failed to lift the vector argument")
   match mixedScopeResult with
@@ -746,7 +943,9 @@ def main : IO Unit := do
   match c165 with
   | .ok value => IO.println (Lean.Json.arr #[.str "C165", .str "value", .str value]).compress
   | .error failure => throw (IO.userError s!"C165: {failure}")
-  for (id, result) in [("C52", c52), ("C53", c53), ("C56", c56), ("C110", c110), ("C119", c119),
+  for (id, result) in [("C17", c17), ("C18", c18), ("C36", c36), ("C52", c52), ("C53", c53),
+      ("C54", c54), ("C56", c56), ("C57", c57), ("C70", c70),
+      ("C105", c105), ("C107", c107), ("C110", c110), ("C119", c119),
       ("C123", c123), ("C124", c124), ("C138", c138), ("C139", c139)] do
     match result with
     | .ok value => IO.println (Lean.Json.arr #[.str id, .str "value", .str value]).compress

@@ -10,10 +10,10 @@
 | Source elaboration | accepted source has a checked elaboration and a coherent meaning | proved for the modeled scalar and column expressions and the ordinary lambda fragment |
 | Deferred argument linking | resolving deferred columns at each consuming stage preserves execution | proved for finite checked pipelines in the contextual source fragment |
 | Extraction equivalence | extracting an expression into a helper preserves meaning | proved for inlining arguments with no immediate requirements in checked contextual terms. General extraction remains open |
-| Grouping stability | mutation cannot invalidate an established grouping witness | conjecture |
+| Grouping stability | mutation cannot invalidate an established grouping witness | Lean retains the entry key reader and the same row-domain witness through column replacement. Whole-verb lowering remains open |
 | Guard safety | inactive computations cannot fail | proved for the modeled branch-selection rules, guarded reduction and grouped coalescing. General safety remains a conjecture |
 | Pattern matching | the first applicable arm sees its selected positions | proved for the modeled patterns, pointwise guards, and scoped arm bodies |
-| Refinement soundness | inferred predicates hold for evaluated values | conjecture |
+| Refinement soundness | inferred predicates hold for evaluated values | proved for selected checked integer arithmetic and row predicates passed to `Filter`. Checker inference remains open |
 | Evidence locality | snapshot evidence cannot escape its scope | conjecture |
 | Backend preservation | compiled programs preserve the specified observable semantics | evaluated by conformance and differential tests. General preservation remains a conjecture |
 
@@ -96,12 +96,27 @@ ranges.
 | `ScopedCalculation.call_at`, `ScopedCalculation.call_argument_failure` | At a demanded call, checked argument computations precede evaluation of the body. [Syntax](../spec/syntax.md#grammar) |
 | `ValuesAt.mem_select_iff`, `ScopedCalculation.branch_inactive`, `ScopedCalculation.reduce_broadcast`, `ScopedCalculation.transform_at` | Guards change the active positions. A demanded operation reads its full vector or group and aligns its output to the selected positions. [Types](../spec/types.md#shapes-and-lifting) |
 | `sumInt_perm` | Integer summation is exact and checks the final result, independent of order. [Standard library](../spec/stdlib.md#reductions) |
+| `countRows_exact`, `sumInt_skip_present_iff`, `reduceBoolean_keep` | Counts are exact, sums are present precisely when a present value contributes and the total fits, and a decisive Boolean value determines the result under `keep`. [Missing values](../spec/missing.md#results) |
+| `addInt_bounds`, `addInt_no_overflow_of_bounds`, `addInt_translation_injective` | Sound operand intervals bound a checked sum. A translated integer key stays unique on successful evaluation. [Types](../spec/types.md#sign-interval-and-presence-refinements) · [Tables](../spec/tables.md#keys-and-joins) |
+| `subtractInt_bounds`, `subtractInt_overflow_iff`, `multiplyInt_bounds`, `multiplyInt_no_overflow_of_bounds`, `absInt_positive_iff` | Checked subtraction and multiplication obey their interval bounds. Absolute value is portable and positive exactly for nonzero input. [Types](../spec/types.md#numbers) |
+| `divInt_truncates`, `divInt_sign`, `modInt_sign`, `modInt_exact` | Integer division truncates toward zero. Integer modulo follows the divisor's sign, with zero when divisible. Both results are portable for a nonzero divisor. [Types](../spec/types.md#numbers) |
+| `JoinKeys.run_succeeds_iff`, `JoinKeys.mem_rows_iff`, `JoinKeys.rows_nodup` | Equality joins check declared multiplicity and required coverage, never match missing keys, and emit each contributing observation pair or outer row once. [Tables](../spec/tables.md#keys-and-joins) |
+| `JoinKeys.left_join_preserves_key`, `JoinKeys.right_join_preserves_key` | A preserved side's unique key remains unique when each of its rows matches at most one row from the other side. [Tables](../spec/tables.md#keys-and-joins) |
+| `JoinKeys.full_join_preserves_required_coalesced_key`, `JoinKeys.coalesced_key_present`, `JoinKeys.runFilterLeft_succeeds_iff` | Required, unique keys from both sides give a required, unique coalesced key in a full join. Semi and anti joins apply the selected missing-key policy and select from the original left rows. [Tables](../spec/tables.md#keys-and-joins) |
+| `OrderedScope.shift_at_source`, `OrderedScope.shift_at_boundary` | A positional shift reads the full enclosing collection in the supplied order and fills only out-of-bounds positions. [Standard library](../spec/stdlib.md#transforms) |
+| `Group.arrange_permutation`, `Group.arrange_strict_of_unique`, `Group.sliceHead_at`, `optionalBefore_missing_last` | Arrange permutes row identities, a unique sort key establishes strict order, and head slicing keeps the prefix. Missing values sort last in either direction. [Tables](../spec/tables.md#order) |
+| `Grouping.start_entry_key`, `Grouping.keys_nodup`, `Grouping.summarize_at`, `Grouping.broadcastSummary_at`, `Grouping.broadcastSummary_excluded` | A summary provides one value per observed entry key. Broadcasting that summary to the original row domain gives an absent group-dependent result on excluded rows. [Tables](../spec/tables.md#verbs) · [Missing values](../spec/missing.md) |
+| `FilterResult.skip_retained_iff`, `FilterResult.keep_retained_iff` | Both policies retain rows with a true predicate, and only `keep` retains rows with an unknown predicate. [Missing values](../spec/missing.md) |
+| `RowInclusion.preserves_key`, `ResolvedNames.project_preserves_key`, `distinctKeys_skip_iff`, `distinctKeys_keep_iff`, `distinctKeys_nodup` | Row restriction and projection of a retained key preserve uniqueness. Distinctness emits exactly the eligible keys, each once. [Tables](../spec/tables.md#keys-and-joins) |
+| `integerRangeValues_agrees_with_pattern`, `integerSequence_mem_positive`, `integerSequence_mem_negative`, `indexPosition_out_of_bounds` | Finite range expressions agree with the integer pattern bounds. Sequences include exactly the reachable positions. Element lookup is one-based and detects out-of-bounds positions. [Syntax](../spec/syntax.md#ranges-and-indexing) · [Standard library](../spec/stdlib.md#vectors) |
+| `sumBool_skip_exact`, `minInt_skip_bound`, `maxInt_skip_bound`, `reduceExtremum_error_iff` | Boolean summation counts true cells. Integer minimum and maximum choose present input values and bound all present inputs under `skip`. Missing inputs are rejected under `error`. [Standard library](../spec/stdlib.md#reductions) |
 | `PolicyDemand.resolve_sound`, `DischargesPolicy.resolve`, `PolicyDemand.resolve_failure_iff` | A policy stays fixed once captured. An unresolved policy takes the first applicable source, and fails when none is available. [Missing values](../spec/missing.md#scope) |
 | `Group.completeCoalesce_when_present`, `Group.completeCoalesce_when_missing`, `Group.coalesce_preserves_rows` | A grouped coalesce demands its fallback only where needed, with the full group available to a demanded reduction. Grouped mutation preserves alignment. [Types](../spec/types.md#shapes-and-lifting) · [Tables](../spec/tables.md#verbs) |
 
 Run `lake build` in `formal/` to check the proofs. From the repository root,
-`python formal/check.py` (Python 3.11+) runs C37, C52, C53, C55, C56, C110,
-C119, C123, C124, C138, C139 and C165 against the same TOML expectations used by the OCaml reference runner.
+`python formal/check.py` (Python 3.11+) runs the cases listed in
+`formal/check.py` against the same TOML expectations used by the OCaml
+reference runner.
 C124 passes in Lean and remains pending in the OCaml reference suite.
 The Lean cases translate the fixture inputs by hand. The check also compiles
 a Lean example for C111, which remains pending in the OCaml reference suite.
@@ -109,6 +124,15 @@ a Lean example for C111, which remains pending in the OCaml reference suite.
 The Lean workflow runs on changes under `formal/` or to the workflow file.
 The local and CI checks use the pinned toolchain, treat warnings as errors,
 and reject dependencies on axioms outside Lean's standard foundational axioms.
+
+The checked fragments use Lean's kernel and bundled libraries. The axiom
+audit allows `propext`, `Quot.sound` and `Classical.choice`. Executable fixture
+comparisons also rely on Lean's evaluator, Python's TOML reader and the manual
+translation of fixture inputs. The join model assumes checked, same-type key
+readers, with any missing composite component represented by an absent
+whole key. The shift model takes an already established order. The finite
+Float means in the fixture adapter cover the chosen inputs and do not
+establish a portable binary64 semantics.
 
 ## From language soundness to compiled correctness
 

@@ -24,6 +24,10 @@ import Rupam.SchemaRequirements
 import Rupam.Filter
 import Rupam.Mutation
 import Rupam.Grouping
+import Rupam.Join
+import Rupam.Reductions
+import Rupam.Positional
+import Rupam.IntegerRefinements
 import Rupam.ExactPromotion
 import Rupam.Evidence
 import Rupam.ContextInference
@@ -41,6 +45,7 @@ import Rupam.MatchSelection
 import Rupam.MatchExecution
 import Rupam.Patterns
 import Rupam.IntegerPatterns
+import Rupam.Vectors
 import Rupam.ScopedMatch
 import Rupam.LinkedMatch
 import Rupam.Specification

@@ -98,6 +98,18 @@ theorem FilterResult.skip_retained_iff {source : Stage}
   | ok answer =>
     cases answer <;> simp [bind, Except.bind, filterDecision]
 
+theorem FilterResult.keep_retained_iff {source : Stage}
+    (predicate : Expr (.column source.domain) (.optional .bool))
+    (result : FilterResult source stamp (fun row => do filterDecision .keep (← predicate.eval row)))
+    (row : Row source.domain) :
+    row ∈ result.selected.rows ↔
+      predicate.eval row = .ok (some true) ∨ predicate.eval row = .ok none := by
+  rw [result.retained_exactly row]
+  cases predicate.eval row with
+  | error failure => simp [bind, Except.bind]
+  | ok answer =>
+    cases answer <;> simp [bind, Except.bind, filterDecision]
+
 theorem FilterResult.skip_refines_output {source : Stage}
     (predicate : Expr (.column source.domain) (.optional .bool))
     (result : FilterResult source stamp (fun row => do filterDecision .skip (← predicate.eval row)))
