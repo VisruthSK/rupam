@@ -30,6 +30,7 @@ val submit : t -> Syntax.item list -> event list
 val verify : t -> TransformIR.item list -> unit
 val check : t -> Syntax.item -> TransformIR.item list
 val table : t -> string -> TransformIR.table
+val established_table : t -> string -> TransformIR.table option
 val table_of : t -> Syntax.expr -> TransformIR.table
 val open_draft : t -> draft
 val preview_draft : draft -> string -> result

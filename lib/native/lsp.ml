@@ -46,7 +46,7 @@ let position text (p : Lexing.position) =
     ]
 ;;
 
-let inspect text =
+let inspect inputs text =
   let buf = Lexing.from_string text in
   let symbols = ref [] in
   let issue (a, b) message =
@@ -64,7 +64,7 @@ let inspect text =
       let env =
         List.fold_left
           (fun env d -> fst (Elaborate.item env d))
-          (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:false ())
+          (Scope.empty ~inputs ~directory:"." ~strict:false ())
           ds
       in
       symbols
@@ -88,8 +88,9 @@ let inspect text =
 
 let run () =
   let docs = Hashtbl.create 8 in
+  let inputs = Snapshots.inputs (Snapshots.create ()) in
   let publish uri version text =
-    let symbols, ds = inspect text in
+    let symbols, ds = inspect inputs text in
     Hashtbl.replace docs uri (text, symbols);
     send
       (`Assoc

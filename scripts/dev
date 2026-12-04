@@ -42,6 +42,7 @@ scripts/dev check               every suite: build, formatting, unit, cram, conf
 scripts/dev worktree NAME [BASE]  new branch NAME in .worktrees/NAME, with the ignored vendor files copied
 scripts/dev unit                build, formatting, unit, cram and reference conformance only
 scripts/dev integration         run the R and Python integration tests
+scripts/dev bench                 run the benchmarks in a release build
 scripts/dev eval 'SOURCE'       run SOURCE on the reference evaluator and every target; show disagreements
 scripts/dev triage              group pending conformance fixtures by why they fail
 scripts/dev activate ID         mark fixture ID active once it passes on every target
@@ -139,6 +140,7 @@ case "${1:-}" in
   worktree) shift; worktree "$@" ;;
   unit) unit ;;
   integration) integration ;;
+  bench) RUPAM_REVISION='' PATH="$venv/bin:$PATH" dune build @bench --profile release --force ;;
   eval) shift; dev eval "$@" ;;
   activate) shift; dev activate "$@" ;;
   triage)
