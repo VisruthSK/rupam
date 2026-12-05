@@ -5,7 +5,6 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 ## 0.0.0-alpha.2: a checker to trust
 
-- [A fast developer loop](developer-loop.md)
 - [Helper inference](helper-inference.md) and principal types (pull request 9)
 - [A smaller checker](https://github.com/VisruthSK/rupam/blob/checker-redesign/docs/briefs/smaller-checker.md) ([pull request 12](https://github.com/VisruthSK/rupam/pull/12))
 - [Property-based testing](property-testing.md)
