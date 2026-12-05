@@ -5,6 +5,7 @@ type rows =
 type context =
   { expression :
       ?missing:TransformIR.policy
+      -> ?ordered:bool
       -> rows:rows
       -> Types.row
       -> Syntax.expr

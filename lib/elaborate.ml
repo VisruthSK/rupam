@@ -71,20 +71,28 @@ let decide_policy policy reduced =
   C.Decided (if surely_present reduced then C.Skip else policy)
 ;;
 
+let requirement ctx kind span reduction (v : C.expr) =
+  incr ctx.env.supply;
+  { stamp = !(ctx.env.supply)
+  ; kind
+  ; reduced = v.typ
+  ; depends = depends ctx v
+  ; origin = span
+  ; reduction
+  ; via = None
+  }
+;;
+
 let reduction_policy ctx span reduction missing (v : C.expr) =
   match missing with
   | Some p -> decide_policy p v.typ
-  | None ->
-    incr ctx.env.supply;
-    require
-      ctx
-      { stamp = !(ctx.env.supply)
-      ; reduced = v.typ
-      ; depends = depends ctx v
-      ; origin = span
-      ; reduction
-      ; via = None
-      }
+  | None -> require ctx (requirement ctx Policy span reduction v)
+;;
+
+let note_reduction ctx span reduction (v : C.expr) =
+  let note kind = ignore (require ctx (requirement ctx kind span reduction v)) in
+  if Prelude.positional reduction then note Order;
+  if ctx.definition <> None && depends ctx v <> [] then note Group
 ;;
 
 let policy_of (x : Syntax.expr) =
@@ -1030,33 +1038,35 @@ and apply ctx span (f : C.expr) values =
 
 and instance ctx span name (h : helper) copy values ~missing =
   enter_helper ctx span copy h;
+  let again (r : requirement) =
+    let sources =
+      List.concat_map
+        (fun ((p : parameter), v) ->
+           if List.exists (same p.id) r.depends then depends ctx v else [])
+        (List.combine h.parameters values)
+    in
+    incr ctx.env.supply;
+    require
+      ctx
+      { r with
+        stamp = !(ctx.env.supply)
+      ; reduced = copy r.reduced
+      ; depends = List.sort_uniq (fun (a : C.id) b -> compare a.stamp b.stamp) sources
+      ; via = (if ctx.definition = None then Some (name, span) else None)
+      }
+  in
   let decisions =
-    List.map
+    List.filter_map
       (fun (r : requirement) ->
-         let reduced = copy r.reduced in
-         let decision =
-           match missing with
-           | Some p -> decide_policy p reduced
-           | None ->
-             let sources =
-               List.concat_map
-                 (fun ((p : parameter), v) ->
-                    if List.exists (same p.id) r.depends then depends ctx v else [])
-                 (List.combine h.parameters values)
-             in
-             incr ctx.env.supply;
-             require
-               ctx
-               { stamp = !(ctx.env.supply)
-               ; reduced
-               ; depends =
-                   List.sort_uniq (fun (a : C.id) b -> compare a.stamp b.stamp) sources
-               ; origin = r.origin
-               ; reduction = r.reduction
-               ; via = (if ctx.definition = None then Some (name, span) else None)
-               }
-         in
-         r.stamp, decision)
+         match r.kind, missing with
+         | Policy, Some p -> Some (r.stamp, decide_policy p (copy r.reduced))
+         | Policy, None -> Some (r.stamp, again r)
+         | Order, _ ->
+           ignore (again r);
+           None
+         | Group, _ ->
+           if ctx.definition <> None then ignore (again r);
+           None)
       h.requirements
   in
   retype copy h.body
@@ -1165,6 +1175,7 @@ and builtin ctx span n b args =
         fail span Column_required (n ^ " needs a column or a vector, not a single value")
     in
     let policy = reduction_policy ctx span r missing v in
+    note_reduction ctx span r v;
     let v =
       match r, T.repr pv.base with
       | (Sum | Mean), Bool ->
@@ -1576,14 +1587,30 @@ and rows_empty : Verbs.rows -> T.presence_var = function
 
 and stage_context ctx : Verbs.context =
   { expression =
-      (fun ?missing ~rows row x ->
+      (fun ?missing ?ordered ~rows row x ->
         let missing =
           match missing with
           | Some p -> Some p
           | None -> ctx.env.missing
         in
         let empty = rows_empty rows in
-        expr { ctx with columns = Some row; missing; empty; enclosing = empty } x)
+        let before = List.length !(ctx.pending) in
+        let e =
+          expr { ctx with columns = Some row; missing; empty; enclosing = empty } x
+        in
+        let raised =
+          List.filteri (fun i _ -> i < List.length !(ctx.pending) - before) !(ctx.pending)
+        in
+        if
+          ordered = Some false
+          && List.exists (fun (r : requirement) -> r.kind = Order) raised
+        then
+          fail
+            x.span
+            Unordered_slice
+            "first and last need a row order. arrange the table, or establish one with \
+             assert_key";
+        e)
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
@@ -1902,7 +1929,7 @@ let resolve_pending (pending : requirement list) =
                  skip, keep or error")
          | None -> fail r.origin Missing_policy_required (policy_message r.reduction))
        else r.stamp, C.Decided C.Skip)
-    pending
+    (List.filter (fun (r : requirement) -> r.kind = Policy) pending)
 ;;
 
 let finish ctx (e : C.expr) =
@@ -2079,7 +2106,7 @@ let function_ env name (params : Syntax.parameter list) body =
         body
     in
     let shared =
-      requirements = []
+      (not (List.exists (fun (r : requirement) -> r.kind = Policy) requirements))
       && (not (List.exists mentions_arrow types))
       && scalar_compatible arrow
       && (not converts_generically)

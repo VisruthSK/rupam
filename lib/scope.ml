@@ -6,8 +6,14 @@ type parameter =
   ; id : C.id
   }
 
+type requirement_kind =
+  | Policy
+  | Order
+  | Group
+
 type requirement =
   { stamp : int
+  ; kind : requirement_kind
   ; reduced : T.t
   ; depends : C.id list
   ; origin : Syntax.span
@@ -142,65 +148,41 @@ let clauses (h : helper) uses =
     h.parameters
 ;;
 
-let reduced (h : helper) =
-  let locals = ref [] in
-  let sources (e : C.expr) =
-    List.filter
-      (fun (p : parameter) ->
-         C.mentions [ p.id ] e
-         || List.exists (fun (id, ps) -> List.memq p ps && C.mentions [ id ] e) !locals)
-      h.parameters
-  in
-  let found = ref [] in
-  ignore
-    (C.exists
-       (fun (e : C.expr) ->
-          (match e.node with
-           | Let (id, value, _) -> locals := (id, sources value) :: !locals
-           | Reduce (r, _, x) -> found := List.map (fun p -> p, r) (sources x) @ !found
-           | _ -> ());
-          false)
-       h.body);
-  !found
-;;
-
 let needs (h : helper) =
   let name r = Prelude.name (Reduction r) in
   let listed = String.concat ", " in
+  let of_kind kind =
+    List.filter (fun (r : requirement) -> r.kind = kind) h.requirements
+  in
+  let reads (r : requirement) =
+    List.filter
+      (fun (p : parameter) ->
+         List.exists (fun (id : C.id) -> id.stamp = p.id.stamp) r.depends)
+      h.parameters
+  in
   let columnar =
     List.filter_map
       (fun ((p : parameter), (t : T.t)) ->
          if T.allows t.shape Column then Some p else None)
       (List.combine h.parameters (parameter_types h))
   in
-  let reduced = reduced h in
-  let grouped =
-    clauses
-      h
-      (List.filter_map
-         (fun (p, r) -> if List.memq p columnar then Some (p.name, name r) else None)
-         reduced)
+  let uses kind keep =
+    List.concat_map
+      (fun (r : requirement) ->
+         List.filter_map
+           (fun p -> if keep p then Some (p.name, name r.reduction) else None)
+           (reads r))
+      (of_kind kind)
   in
+  let grouped = clauses h (uses Group (fun p -> List.memq p columnar)) in
   let positional =
     List.sort_uniq
       compare
       (List.filter_map
-         (fun (_, r) -> if Prelude.positional r then Some (name r) else None)
-         reduced)
+         (fun (r : requirement) -> if reads r = [] then None else Some (name r.reduction))
+         (of_kind Order))
   in
-  let missing =
-    clauses
-      h
-      (List.concat_map
-         (fun (r : requirement) ->
-            List.filter_map
-              (fun (p : parameter) ->
-                 if List.exists (fun (id : C.id) -> id.stamp = p.id.stamp) r.depends
-                 then Some (p.name, name r.reduction)
-                 else None)
-              h.parameters)
-         h.requirements)
-  in
+  let missing = clauses h (uses Policy (fun _ -> true)) in
   List.map
     (fun (rs, names) ->
        Printf.sprintf

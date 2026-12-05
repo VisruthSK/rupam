@@ -3,8 +3,14 @@ type parameter =
   ; id : TransformIR.id
   }
 
+type requirement_kind =
+  | Policy
+  | Order
+  | Group
+
 type requirement =
   { stamp : int
+  ; kind : requirement_kind
   ; reduced : Types.t
   ; depends : TransformIR.id list
   ; origin : Syntax.span

@@ -7,7 +7,8 @@ type rows =
   | Possibly_empty
 
 type context =
-  { expression : ?missing:C.policy -> rows:rows -> T.row -> Syntax.expr -> C.expr
+  { expression :
+      ?missing:C.policy -> ?ordered:bool -> rows:rows -> T.row -> Syntax.expr -> C.expr
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -299,21 +300,6 @@ let apply_group_policy span policy (t : C.table) keys =
   | Some Keep | None -> t
 ;;
 
-let ordered span (t : C.table) (value : C.expr) =
-  let positional (e : C.expr) =
-    match e.node with
-    | Reduce (r, _, _) -> Prelude.positional r
-    | _ -> false
-  in
-  if t.order = None && C.exists positional value
-  then
-    fail
-      span
-      Unordered_slice
-      "first and last need a row order. arrange the table, or establish one with \
-       assert_key"
-;;
-
 let summarize context span (t : C.table) arguments =
   let missing, group_missing, rest = options arguments in
   let keys = grouping span t rest in
@@ -325,11 +311,12 @@ let summarize context span (t : C.table) arguments =
         | Some (Plain "by"), _ -> None
         | Some label, x ->
           let rows = if keys = [] then Possibly_empty else Nonempty in
-          let value = context.expression ?missing ~rows (C.row t) x in
+          let value =
+            context.expression ?missing ~ordered:(t.order <> None) ~rows (C.row t) x
+          in
           (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
            | T.Shapes _ | T.Mismatch ->
              fail x.span Scalar_required "A summary needs one value per group");
-          ordered x.span t value;
           Some (label_name label, value)
         | None, x -> fail x.span Wrong_arguments "summarize needs named summaries")
       rest
@@ -402,8 +389,14 @@ let mutate context span (t : C.table) arguments =
            fail x.span Wrong_arguments "mutate needs named columns"
          | Some label, x ->
            let name = label_name label in
-           let value = context.expression ?missing ~rows:Nonempty (C.row t) x in
-           ordered x.span t value;
+           let value =
+             context.expression
+               ?missing
+               ~ordered:(t.order <> None)
+               ~rows:Nonempty
+               (C.row t)
+               x
+           in
            let value =
              if policy = Some Skip && C.reduces value
              then
