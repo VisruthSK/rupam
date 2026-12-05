@@ -94,31 +94,10 @@ jobs:
         run: scripts/fetch-deps
 
       - if: env.RUN_COMPILER == 'true'
-        uses: ocaml/setup-ocaml@v3.9.1
+        uses: $/.github/actions/ocaml
         with:
           ocaml-compiler: ${{ matrix.ocaml || '5.5.2' }}
-      - id: opam
-        if: env.RUN_COMPILER == 'true' && !matrix.fresh
-        uses: actions/cache@v6.1.0
-        with:
-          path: _opam
-          key: opam-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-${{ hashFiles('*.opam', '*.opam.locked') }}
-      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
-        name: Install the MinGW C++ compiler from a pinned Cygwin mirror
-        shell: pwsh
-        run: |
-          $setup = Start-Process -Wait -PassThru -FilePath C:\.opam\.cygwin\setup-x86_64.exe -ArgumentList @(
-            '--root', 'C:\.opam\.cygwin\root', '--quiet-mode', 'noinput', '--no-shortcuts',
-            '--no-startmenu', '--no-desktop', '--no-admin', '--no-version-check', '--only-site',
-            '--site', 'https://mirrors.kernel.org/sourceware/cygwin/',
-            '--local-package-dir', "$env:RUNNER_TEMP\cygwin-packages", '--packages', 'mingw64-x86_64-gcc-g++')
-          exit $setup.ExitCode
-      - if: env.RUN_COMPILER == 'true' && !matrix.fresh
-        run: opam install --deps-only --depext-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
-      - if: env.RUN_COMPILER == 'true' && matrix.fresh
-        run: opam install . --deps-only --with-test --with-dev-setup
-      - if: env.RUN_COMPILER == 'true' && !matrix.fresh && steps.opam.outputs.cache-hit != 'true'
-        run: opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
+          fresh: ${{ matrix.fresh || false }}
       - if: env.RUN_COMPILER == 'true'
         uses: actions/cache@v6.1.0
         with:
@@ -126,31 +105,39 @@ jobs:
           key: dune-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-${{ github.sha }}
           restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-
       - if: env.RUN_COMPILER == 'true'
-        run: opam exec -- dune build @all
+        run: dune build @all
 
       - if: env.RUN_COMPILER == 'true'
         uses: astral-sh/setup-uv@v10.4.0
         with:
-          enable-cache: true
+          enable-cache: ${{ runner.os != 'Windows' }}
           cache-dependency-glob: uv.lock
       - if: env.RUN_COMPILER == 'true'
         run: uv sync --locked
 
-      - if: env.RUN_COMPILER == 'true'
+      - id: r
+        if: env.RUN_COMPILER == 'true'
         uses: r-lib/actions/setup-r@v2.14.0
         with:
           use-public-rspm: true
           windows-path-include-rtools: false
-      - if: env.RUN_COMPILER == 'true'
+      - id: r-packages
+        if: env.RUN_COMPILER == 'true'
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ env.R_LIBS_USER }}
+          key: r-${{ runner.os }}-${{ runner.arch }}-${{ steps.r.outputs.installed-r-version }}-${{ hashFiles('.github/r/DESCRIPTION') }}
+      - if: env.RUN_COMPILER == 'true' && steps.r-packages.outputs.cache-hit != 'true'
         uses: r-lib/actions/setup-r-dependencies@v2.14.0
         with:
           working-directory: .github/r
+          cache: false
 
       - if: env.RUN_COMPILER == 'true' && runner.os != 'Windows'
-        run: opam exec -- scripts/dev check
+        run: scripts/dev check
       - if: failure() && env.RUN_COMPILER == 'true' && runner.os != 'Windows'
         run: cat _build/log/*.log
       - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
-        run: opam exec -- uv run --locked dune runtest
+        run: uv run --locked dune runtest
       - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
-        run: opam exec -- uv run --locked dune build @integration
+        run: uv run --locked dune build @integration

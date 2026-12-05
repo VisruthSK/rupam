@@ -1,0 +1,70 @@
+name: OCaml switch
+description: Restore the locked opam switch from one cache, or build it with setup-ocaml and save it
+
+inputs:
+  ocaml-compiler:
+    default: "5.5.2"
+  fresh:
+    description: Resolve dependencies from opam-repository instead of the lock files, without a cache
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      if: inputs.fresh != 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: |
+          _opam
+          ${{ runner.os == 'Windows' && 'C:\.opam\.cygwin\root' || '' }}
+        key: switch-${{ runner.os }}-${{ runner.arch }}-${{ inputs.ocaml-compiler }}-${{ hashFiles('*.opam', '*.opam.locked') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: ocaml/setup-ocaml@v3.9.1
+      with:
+        ocaml-compiler: ${{ inputs.ocaml-compiler }}
+        opam-pin: false
+    - if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+      name: Install the MinGW C++ compiler from a pinned Cygwin mirror
+      shell: pwsh
+      run: |
+        $setup = Start-Process -Wait -PassThru -FilePath C:\.opam\.cygwin\setup-x86_64.exe -ArgumentList @(
+          '--root', 'C:\.opam\.cygwin\root', '--quiet-mode', 'noinput', '--no-shortcuts',
+          '--no-startmenu', '--no-desktop', '--no-admin', '--no-version-check', '--only-site',
+          '--site', 'https://mirrors.kernel.org/sourceware/cygwin/',
+          '--local-package-dir', "$env:RUNNER_TEMP\cygwin-packages", '--packages', 'mingw64-x86_64-gcc-g++')
+        exit $setup.ExitCode
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        FRESH: ${{ inputs.fresh }}
+      run: |
+        if [ "$FRESH" = true ]; then
+          opam install . --deps-only --with-test --with-dev-setup
+        else
+          opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
+        fi
+        separator=:
+        if [ "$RUNNER_OS" = Windows ]; then
+          separator=';'
+          echo 'C:\.opam\.cygwin\root\bin' > _opam/ci-path
+          printf '%s\n' BASH_ENV="$BASH_ENV" CYGWIN="$CYGWIN" MSYS="$MSYS" > _opam/ci-env
+        fi
+        opam var bin >> _opam/ci-path
+        {
+          echo "OPAM_SWITCH_PREFIX=$(opam var prefix)"
+          echo "CAML_LD_LIBRARY_PATH=$(opam var stublibs)$separator$(opam var lib)/ocaml/stublibs"
+          echo "OCAML_TOPLEVEL_PATH=$(opam var toplevel)"
+        } >> _opam/ci-env
+        sed -i 's/\r$//' _opam/ci-env _opam/ci-path
+    - if: inputs.fresh != 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: |
+          _opam
+          ${{ runner.os == 'Windows' && 'C:\.opam\.cygwin\root' || '' }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+    - shell: bash
+      run: |
+        cat _opam/ci-env >> "$GITHUB_ENV"
+        cat _opam/ci-path >> "$GITHUB_PATH"
