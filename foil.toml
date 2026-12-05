@@ -21,7 +21,7 @@ startup = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp
 command = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp"]
 
 [benchmarks.many-groups-r]
-repetitions = 5
+repetitions = 10
 command = ["Rscript", "_build/bench/groups.R"]
 
 [benchmarks.bind-first-rows]
