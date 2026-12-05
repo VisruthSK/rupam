@@ -4,7 +4,7 @@ open Rupam_native
 type status =
   | Active
   | Pending
-  | Dialect of string list
+  | Dialect of Target.t list
 
 type outcome =
   { typ : string option
@@ -43,7 +43,14 @@ let load file =
             ( get Toml.Lenses.(key "dialects" |-- array |-- strings)
             , get Toml.Lenses.(key "reason" |-- string) )
           with
-          | Some dialects, Some _ -> Dialect dialects
+          | Some names, Some _ ->
+            Dialect
+              (List.map
+                 (fun name ->
+                    match List.assoc_opt name Target.targets with
+                    | Some target -> target
+                    | None -> failwith (file ^ ": unknown dialect " ^ name))
+                 names)
           | _ -> failwith (file ^ ": a dialect fixture lists dialects and a reason"))
        | _ -> failwith (file ^ ": status must be active, pending or dialect"))
   ; source = get Toml.Lenses.(key "run" |-- table |-- key "source" |-- string)
@@ -183,11 +190,9 @@ let check ?session fixture =
      | problems -> Failed problems)
 ;;
 
-let targets = [ "r-dplyr"; "python-polars" ]
-
-let on_target name fixture =
+let on_target target fixture =
   let session = Session.create ~project:Project.standalone ~directory:"." in
-  Session.set_target session (List.assoc name Target.targets) ~origin:"fixture";
+  Session.set_target session target ~origin:"fixture";
   Fun.protect
     ~finally:(fun () -> Session.close session)
     (fun () -> check ~session fixture)

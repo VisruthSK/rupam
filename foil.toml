@@ -1,0 +1,29 @@
+repetitions = 20
+block-size = 4
+output-dir = "bench/results"
+timeout = 600
+worktree-startup = ["uv", "run", "--frozen", "python", "dev/bench.py", "prepare", "64M"]
+
+[benchmarks.check-csv-cold]
+startup-each-run = ["uv", "run", "--frozen", "python", "dev/bench.py", "evict-input", "64M", "csv"]
+command = ["_build/install/default/bin/rupam", "check", "_build/bench/csv.rp"]
+
+[benchmarks.check-csv-warm]
+startup = ["_build/install/default/bin/rupam", "check", "_build/bench/csv.rp"]
+command = ["_build/install/default/bin/rupam", "check", "_build/bench/csv.rp"]
+
+[benchmarks.check-parquet-cold]
+startup-each-run = ["uv", "run", "--frozen", "python", "dev/bench.py", "evict-input", "64M", "parquet"]
+command = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp"]
+
+[benchmarks.check-parquet-warm]
+startup = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp"]
+command = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp"]
+
+[benchmarks.many-groups-r]
+repetitions = 10
+command = ["Rscript", "_build/bench/groups.R"]
+
+[benchmarks.bind-first-rows]
+startup = ["uv", "run", "--frozen", "python", "dev/bench.py", "bind-first-rows"]
+command = ["uv", "run", "--frozen", "--no-sync", "python", "dev/bench.py", "bind-first-rows"]

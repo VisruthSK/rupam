@@ -1,5 +1,10 @@
+import difflib
 import re
 import sys
+
+check = sys.argv[1:] == ["--check"]
+if sys.argv[1:] not in ([], ["--check"]):
+    sys.exit("usage: edit.py [--check] < blocks")
 
 text = sys.stdin.read()
 edits = {}
@@ -8,9 +13,9 @@ for block in re.split(r"(?m)^@@@ FILE ", text)[1:]:
     path = header.strip()
     pairs = edits.setdefault(path, [])
     for chunk in re.split(r"(?m)^<<<<\n", body)[1:]:
-        old, _, rest = chunk.partition("\n====\n")
-        new, _, _ = rest.partition("\n>>>>")
-        pairs.append((old, new))
+        old, _, rest = ("\n" + chunk).partition("\n====\n")
+        new, _, _ = ("\n" + rest).partition("\n>>>>")
+        pairs.append((old[1:], new[1:]))
 
 contents = {}
 for path, pairs in edits.items():
@@ -20,6 +25,18 @@ for path, pairs in edits.items():
             sys.exit(f"{path}: expected one match, found {s.count(old)}:\n{old[:200]}")
         s = s.replace(old, new, 1)
     contents[path] = s
+if check:
+    for path, s in contents.items():
+        before = open(path, encoding="utf-8").read()
+        sys.stdout.writelines(
+            difflib.unified_diff(
+                before.splitlines(keepends=True),
+                s.splitlines(keepends=True),
+                fromfile=f"a/{path}",
+                tofile=f"b/{path}",
+            )
+        )
+    sys.exit(0)
 for path, s in contents.items():
     open(path, "w", encoding="utf-8", newline="\n").write(s)
 print("edited " + ", ".join(contents))

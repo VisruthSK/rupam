@@ -13,6 +13,31 @@
   (:include link_flags.sexp)))
 
 (rule
+ (targets
+  duckdb.h
+  duckdb_static_extension.h
+  libduckdb_static.a
+  libparquet_extension.a
+  libjson_extension.a
+  libcore_functions_extension.a)
+ (deps
+  (source_tree %{system}-%{architecture}))
+ (action
+  (progn
+   (copy %{system}-%{architecture}/duckdb.h duckdb.h)
+   (copy
+    %{system}-%{architecture}/duckdb_static_extension.h
+    duckdb_static_extension.h)
+   (copy %{system}-%{architecture}/libduckdb_static.a libduckdb_static.a)
+   (copy
+    %{system}-%{architecture}/libparquet_extension.a
+    libparquet_extension.a)
+   (copy %{system}-%{architecture}/libjson_extension.a libjson_extension.a)
+   (copy
+    %{system}-%{architecture}/libcore_functions_extension.a
+    libcore_functions_extension.a))))
+
+(rule
  (target link_flags.sexp)
  (enabled_if
   (= %{system} macosx))

@@ -1,7 +1,7 @@
 type status =
   | Active
   | Pending
-  | Dialect of string list
+  | Dialect of Rupam.Target.t list
 
 type outcome =
   { typ : string option
@@ -25,8 +25,7 @@ type result =
 val all : string -> t list
 val evaluate : string -> outcome
 val on_session : Rupam_native.Session.t -> string -> outcome
-val targets : string list
-val on_target : string -> t -> result
+val on_target : Rupam.Target.t -> t -> result
 val check : ?session:Rupam_native.Session.t -> t -> result
 val cell : Rupam_native.Arrow_result.value -> string
 val rows : Rupam_native.Session.t -> string -> string list * string list list

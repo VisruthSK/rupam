@@ -215,15 +215,16 @@ let bench examples =
   in
   Printf.printf "%-28s p50 %7.1f ms\n%!" "rupam --version" (percentile startup 0.5);
   List.iter
-    (fun name ->
+    (fun target ->
+       let name = Target.name target in
        let session = Session.create ~project:Project.standalone ~directory:examples in
-       Session.set_target session (List.assoc name Target.targets) ~origin:"bench";
+       Session.set_target session target ~origin:"bench";
        let submit source = Session.submit session (Frontend.read source) in
        let report label ms = Printf.printf "%-28s %7.1f ms\n%!" (name ^ " " ^ label) ms in
        report "first command, immediate" (time (fun () -> submit "1 + 1"));
        Session.close session;
        let session = Session.create ~project:Project.standalone ~directory:examples in
-       Session.set_target session (List.assoc name Target.targets) ~origin:"bench";
+       Session.set_target session target ~origin:"bench";
        let submit source = Session.submit session (Frontend.read source) in
        Unix.sleepf 1.0;
        report "first command, after 1 s" (time (fun () -> submit "1 + 1"));
@@ -263,7 +264,7 @@ let bench examples =
            (time (fun () -> Session.page (Option.get !sorted) ~offset:0 ~limit:40));
          Session.close_draft draft);
        Session.close session)
-    Rupam_fixture.Fixture.targets
+    Target.all
 ;;
 
 let eval source =
@@ -276,14 +277,14 @@ let eval source =
   in
   Printf.printf "reference\n%s\n" (show reference);
   List.iter
-    (fun name ->
+    (fun target ->
        let session = Session.create ~project:Project.standalone ~directory:"." in
-       Session.set_target session (List.assoc name Target.targets) ~origin:"eval";
+       Session.set_target session target ~origin:"eval";
        let actual = Rupam_fixture.Fixture.on_session session source in
        Session.close session;
        if actual.value <> reference.value || actual.diagnostic <> reference.diagnostic
-       then Printf.printf "%s disagrees\n%s\n" name (show actual))
-    Rupam_fixture.Fixture.targets
+       then Printf.printf "%s disagrees\n%s\n" (Target.name target) (show actual))
+    Target.all
 ;;
 
 let activate id =
@@ -300,11 +301,11 @@ let activate id =
        | Failed p -> [ "reference: " ^ String.concat "; " p ]
        | Passed | Unspecified -> [])
       @ List.concat_map
-          (fun name ->
-             match Rupam_fixture.Fixture.on_target name f with
-             | Failed p -> [ name ^ ": " ^ String.concat "; " p ]
+          (fun target ->
+             match Rupam_fixture.Fixture.on_target target f with
+             | Failed p -> [ Target.name target ^ ": " ^ String.concat "; " p ]
              | Passed | Unspecified -> [])
-          Rupam_fixture.Fixture.targets
+          Target.all
     in
     if failures <> []
     then (
