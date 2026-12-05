@@ -267,6 +267,15 @@ let checked names e =
   if Host.checked names && Host.risky e then R.call "rp_checked" [ v ] else v
 ;;
 
+let deferred_counts measures =
+  List.filter_map
+    (fun (name, (x : C.expr)) ->
+       match x.node with
+       | Count | Reduce (Count, (Skip | Fail), _) -> Some name
+       | _ -> None)
+    measures
+;;
+
 let step names : C.step -> R.expr = function
   | Filter x -> R.call "filter" [ expression names x ]
   | Mutate { name; value; by } ->
@@ -279,10 +288,15 @@ let step names : C.step -> R.expr = function
     R.Call
       (R.Name "rename", List.map (fun (fresh, old) -> R.Named (fresh, R.Name old)) changes)
   | Summarize { by; measures } ->
+    let deferred = deferred_counts measures in
+    let measure (n, x) =
+      R.Named
+        (n, if List.mem n deferred then R.qualified "dplyr" "n" [] else checked names x)
+    in
     R.Call
       ( R.Name "summarise"
-      , List.map (fun (n, x) -> R.Named (n, checked names x)) measures
-        @ if by = [] then [] else [ R.Named (".by", all_of by) ] )
+      , List.map measure measures @ if by = [] then [] else [ R.Named (".by", all_of by) ]
+      )
   | Arrange keys ->
     R.call
       "arrange"
@@ -360,6 +374,18 @@ let rec table names (t : C.table) =
     (fun input (s : C.stage) ->
        match s.step with
        | Assert_key _ when not (Host.checked names) -> input
+       | Summarize { measures; _ } as kind ->
+         let summarised = R.pipe input (R.Located (s.at, step names kind)) in
+         (match deferred_counts measures with
+          | [] -> summarised
+          | counts ->
+            R.pipe
+              summarised
+              (R.Located
+                 ( s.at
+                 , R.Call
+                     ( R.Name "mutate"
+                     , List.map (fun n -> R.Named (n, integer64 (R.Name n))) counts ) )))
        | kind -> R.pipe input (R.Located (s.at, step names kind)))
     base
     t.stages
