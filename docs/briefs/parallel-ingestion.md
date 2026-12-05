@@ -101,7 +101,9 @@ least 1 GB/s so that 16 cores clear 5 GB/s with room for imperfect scaling.
 5 GB/s on one core is not a target: the paper's tuned SIMD parser reaches
 1.8–2.1 GB/s single-threaded while only counting records.
 
-- **Structural index in C**, beside the BLAKE3 kernels and chosen at runtime
+- **Structural index in C** (the [native safety brief](native-safety.md)
+  proposes porting this algorithm to checked, SIMD-backed Rust and replacing
+  the C kernels, subject to measured parity), beside the BLAKE3 kernels and chosen at runtime
   the same way (AVX2, AVX-512, NEON, scalar fallback): 64-byte vectors,
   bitmasks for separator, newline, carriage return and quote, the in-quotes
   mask by prefix XOR (carry-less multiply: `pclmulqdq`, `vmull_p64`), field
@@ -111,7 +113,8 @@ least 1 GB/s so that 16 cores clear 5 GB/s with room for imperfect scaling.
 - **Classification** without per-field calls or allocation: an 8-byte
   digit test, fixed-width date checks, skip a column entirely once it can only
   be `String`, and fold counts and bounds as integers.
-- No C++; plain C only, as for BLAKE3 and the lz codecs.
+- No C++; plain C only, as for BLAKE3 and the lz codecs, unless the native
+  safety brief's replacement lands first.
 
 ### Dependencies to evaluate before writing kernels
 

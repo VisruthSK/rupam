@@ -148,14 +148,23 @@ Windows.
 4. **Fast files** ([stack 17](https://github.com/VisruthSK/rupam/stack/17): [5](https://github.com/VisruthSK/rupam/pull/5), [14](https://github.com/VisruthSK/rupam/pull/14) and [15](https://github.com/VisruthSK/rupam/pull/15)): self-contained Talon
    readers with no DuckDB or nanoarrow in `rupam.exe`, the native CSV pass,
    lazy sources, rows on demand and the bounded session cache.
-5. **Fast results**, stacked on that: index views (a sort as a permutation, a
+5. **A memory-safe native layer** ([brief](briefs/native-safety.md)): the
+   handwritten C (CSV kernels, BLAKE3 and compression bindings) replaced by
+   a small safe-Rust library built from maintained crates, linked statically
+   into the native build, with Talon's unchecked OCaml accesses removed
+   separately. Each substitution is kept only if it matches the current
+   semantics and performance, and the unsafe dependencies that remain are
+   inventoried and verified or eliminated. Checked CSV inspection, UTF-8
+   validation, partition independence, bounded decoding and failure
+   atomicity are the first properties established.
+6. **Fast results**, stacked on that: index views (a sort as a permutation, a
    filter as a selection bitmap) and order-statistics sorting in the viewer,
    with input-to-display latency per stage
    ([brief](briefs/interactive-performance.md),
    [results brief](briefs/result-architecture.md)).
-6. **Ingestion at the drive's speed**, cold and warm, on any machine
+7. **Ingestion at the drive's speed**, cold and warm, on any machine
    ([brief](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/instant-open.md) on stack 17).
-7. **Measurement units and nominal types**: zero-cost newtypes whose values
+8. **Measurement units and nominal types**: zero-cost newtypes whose values
    never implicitly mix, and units checked through arithmetic, declared
    in the interface and formalized with it.
 
