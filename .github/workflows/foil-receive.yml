@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   foil:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
       contents: read
@@ -69,7 +69,7 @@ jobs:
           mkdir pr
           echo "$NUMBER" > pr/NR
           {
-            echo "### foil: this pull request against its base, on ubuntu-24.04"
+            echo "### foil: this pull request against its base, on ubuntu-latest"
             for report in bench/results/*/report.txt; do
               printf '\n```\n%s\n```\n' "$(cat "$report")"
             done
