@@ -1640,11 +1640,36 @@ and stage_context ctx : Verbs.context =
   }
 ;;
 
+let seal (e : C.expr) : C.expr =
+  let typ = T.resolve e.typ in
+  let node : C.node =
+    match e.node with
+    | Constant (Number s) ->
+      (match T.repr (T.scalar typ) with
+       | Int -> Constant (Int (Int64.of_string s))
+       | Float -> Constant (Float (exact_float e.span s))
+       | _ -> Constant (Number s))
+    | Convert x ->
+      (match T.repr (T.scalar x.typ), T.repr (T.scalar typ) with
+       | Int, Int | Float, Float -> x.node
+       | _ -> e.node)
+    | Table t ->
+      Table
+        { t with
+          schema = List.map (fun (n, typ) -> n, T.resolve (T.element typ)) t.schema
+        }
+    | node -> node
+  in
+  { e with node; typ }
+;;
+
+let sealed span typ node = seal (make span typ node)
+
 let rec lower env (e : C.expr) : C.expr =
   let go = lower env in
   match e.node with
-  | Constant _ | Absent | Variable _ | Column _ | Count -> e
-  | Table t -> { e with node = Table (C.map_table go t) }
+  | Constant _ | Absent | Variable _ | Column _ | Count -> seal e
+  | Table t -> seal { e with node = Table (C.map_table go t) }
   | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ ->
     let e = C.map go e in
     (match e.node with
@@ -1652,27 +1677,27 @@ let rec lower env (e : C.expr) : C.expr =
        let guard selects (x : C.expr) =
          match x.node with
          | Guarded _ -> x
-         | _ when C.reduces x -> { x with node = Guarded (selects, x) }
+         | _ when C.reduces x -> seal { x with node = Guarded (selects, x) }
          | _ -> x
        in
        let a = guard c a
-       and b = guard (make c.span c.typ (Unary (Not, c))) b in
-       let chosen = { e with node = If (c, a, b) } in
+       and b = guard (sealed c.span c.typ (Unary (Not, c))) b in
+       let chosen = seal { e with node = If (c, a, b) } in
        if T.is_optional c.typ
        then (
          let typ = T.optional e.typ in
-         make
+         sealed
            e.span
            typ
            (If
-              ( make c.span (T.column (T.single Bool)) (Builtin (Absent, [ c ]))
-              , make e.span typ Absent
-              , { chosen with typ } )))
+              ( sealed c.span (T.column (T.single Bool)) (Builtin (Absent, [ c ]))
+              , sealed e.span typ Absent
+              , seal { chosen with typ } )))
        else chosen
      | _ ->
        (match operands e with
         | Some (operands, build) -> lift env e operands build
-        | None -> e))
+        | None -> seal e))
   | Match (subject, arms) ->
     let subject = go subject in
     let columnar =
@@ -1695,14 +1720,14 @@ let rec lower env (e : C.expr) : C.expr =
           arms
       in
       decide e.span subject arms e.typ ~columnar)
-    else { e with node = Match (subject, C.map_arms go arms) }
+    else seal { e with node = Match (subject, C.map_arms go arms) }
   | Call { body = Some body; _ } -> go body
   | Call { helper; args; body = None } ->
     let args = List.map go args in
     (match Scope.helper env helper with
      | Some h ->
        let f =
-         make
+         sealed
            e.span
            (T.single (Arrow (List.map (fun (a : C.expr) -> a.typ) args, e.typ)))
            (Variable helper)
@@ -1715,7 +1740,7 @@ let rec lower env (e : C.expr) : C.expr =
     go
       (List.fold_right2
          (fun id (arg : C.expr) (body : C.expr) ->
-            make e.span body.typ (Let (id, arg, body)))
+            sealed e.span body.typ (Let (id, arg, body)))
          ids
          args
          body)
@@ -1726,13 +1751,13 @@ let rec lower env (e : C.expr) : C.expr =
      | Variable id ->
        (match Scope.helper env id with
         | Some h when h.shared -> call_shared env e h f args
-        | _ -> { e with node = Apply (f, args) })
-     | _ -> { e with node = Apply (f, args) })
+        | _ -> seal { e with node = Apply (f, args) })
+     | _ -> seal { e with node = Apply (f, args) })
   | Let (id, v, body) ->
     let v = go v in
     if C.shape v = Columnar
     then go (C.replace [ id, v ] body)
-    else { e with node = Let (id, v, go body) }
+    else seal { e with node = Let (id, v, go body) }
   | Reduce (r, d, x) ->
     let x =
       match go x with
@@ -1747,8 +1772,8 @@ let rec lower env (e : C.expr) : C.expr =
         (Prelude.name (Reduction r)
          ^ " reduces a single value here, because the expression it reads does not \
             depend on any column");
-    { e with node = Reduce (r, d, x) }
-  | _ -> C.map go e
+    seal { e with node = Reduce (r, d, x) }
+  | _ -> seal (C.map go e)
 
 and lift env (e : C.expr) operands (build : C.expr list -> C.node) =
   let scalar (x : C.expr) = C.shape x = Scalar && not (is_list x.typ) in
@@ -1764,7 +1789,7 @@ and lift env (e : C.expr) operands (build : C.expr list -> C.node) =
                 let id = fresh_id env name in
                 ( Some (id, o.value)
                 , { o with
-                    value = make o.value.span (retype o.value.typ) (C.Variable id)
+                    value = sealed o.value.span (retype o.value.typ) (C.Variable id)
                   } ))
               else None, o)
            operands)
@@ -1777,15 +1802,15 @@ and lift env (e : C.expr) operands (build : C.expr list -> C.node) =
     let bound, elements = bind over_vector "element" list_element in
     let elements = List.map (fun o -> { o with vectors = false }) elements in
     let body = lift env { e with typ = list_element e.typ } elements build in
-    { (each e.span bound body) with typ = e.typ })
+    seal { (each e.span bound body) with typ = e.typ })
   else if C.shape e = Scalar && List.exists over_absence operands
   then (
     let bound, operands = bind over_absence "v" T.present in
-    make
+    sealed
       e.span
       (T.optional e.typ)
-      (Lift (bound, { e with node = build (values operands); typ = T.present e.typ })))
-  else { e with node = build (values operands) }
+      (Lift (bound, seal { e with node = build (values operands); typ = T.present e.typ })))
+  else seal { e with node = build (values operands) }
 
 and lowered_instance (h : helper) =
   let copy = T.instantiation 1 h.scheme in
@@ -1803,7 +1828,7 @@ and call_shared env (e : C.expr) (h : helper) f args =
       |> C.replace (List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args)
     in
     iter_deep (fun x -> T.default x.typ) body;
-    { (lower env body) with typ = e.typ })
+    seal { (lower env body) with typ = e.typ })
   else
     lift
       env
@@ -1822,7 +1847,7 @@ and pattern_values (subject : C.expr) (p : C.pattern) =
   | Present p -> pattern_values { subject with typ = T.present subject.typ } p
   | Fields fields ->
     List.map
-      (fun (n, id) -> id, make subject.span (T.fresh max_int) (Field (subject, n)))
+      (fun (n, id) -> id, sealed subject.span (T.fresh max_int) (Field (subject, n)))
       fields
   | Elements ps ->
     (match subject.node with
@@ -1835,20 +1860,20 @@ and pattern_values (subject : C.expr) (p : C.pattern) =
 and decide span subject arms typ ~columnar =
   let column t = if columnar then T.column t else t in
   let known (e : C.expr) =
-    make
+    sealed
       e.span
       (column (T.single Bool))
-      (Coalesce (e, make e.span (T.single Bool) (Constant (Bool false))))
+      (Coalesce (e, sealed e.span (T.single Bool) (Constant (Bool false))))
   in
   let both a b =
     match a, b with
     | None, t | t, None -> t
     | Some (a : C.expr), Some (b : C.expr) ->
-      Some (make span (column (T.single Bool)) (Binary (And, a, b)))
+      Some (sealed span (column (T.single Bool)) (Binary (And, a, b)))
   in
   let compare (s : C.expr) op (c : C.constant) =
     let literal =
-      make
+      sealed
         span
         (T.single
            (match c with
@@ -1857,15 +1882,15 @@ and decide span subject arms typ ~columnar =
             | _ -> T.scalar s.typ))
         (Constant c)
     in
-    known (make span (column (T.single Bool)) (Binary (op, s, literal)))
+    known (sealed span (column (T.single Bool)) (Binary (op, s, literal)))
   in
   let rec test (s : C.expr) = function
     | C.Wildcard | Bind _ | Fields _ -> None
     | Named (_, p) -> test s p
-    | Missing -> Some (make span (column (T.single Bool)) (Builtin (Absent, [ s ])))
+    | Missing -> Some (sealed span (column (T.single Bool)) (Builtin (Absent, [ s ])))
     | Present p ->
       both
-        (Some (make span (column (T.single Bool)) (Builtin (Present, [ s ]))))
+        (Some (sealed span (column (T.single Bool)) (Builtin (Present, [ s ]))))
         (test s p)
     | Equals c -> Some (compare s Equal c)
     | Between (low, high) ->
@@ -1895,7 +1920,7 @@ and decide span subject arms typ ~columnar =
           Some
             (List.fold_left
                (fun (a : C.expr) b ->
-                  make span (column (T.single Bool)) (Binary (Or, a, b)))
+                  sealed span (column (T.single Bool)) (Binary (Or, a, b)))
                t
                rest)
         | [] -> None)
@@ -1911,34 +1936,10 @@ and decide span subject arms typ ~columnar =
     List.fold_left
       (fun (otherwise : C.expr) (arm : C.arm) ->
          match both (test subject arm.pattern) (Option.map known arm.guard) with
-         | Some t -> make span typ (If (t, arm.body, otherwise))
+         | Some t -> sealed span typ (If (t, arm.body, otherwise))
          | None -> arm.body)
       last.body
       earlier
-;;
-
-let rec settle (e : C.expr) : C.expr =
-  let typ = T.resolve e.typ in
-  let node : C.node =
-    match e.node with
-    | Constant (Number s) ->
-      (match T.repr (T.scalar typ) with
-       | Int -> Constant (Int (Int64.of_string s))
-       | Float -> Constant (Float (exact_float e.span s))
-       | _ -> Constant (Number s))
-    | Convert x ->
-      let x = settle x in
-      (match T.repr (T.scalar x.typ), T.repr (T.scalar typ) with
-       | Int, Int | Float, Float -> x.node
-       | _ -> Convert x)
-    | Table t -> Table (settle_table t)
-    | _ -> (C.map settle e).node
-  in
-  { e with node; typ }
-
-and settle_table (t : C.table) =
-  let t = C.map_table settle t in
-  { t with schema = List.map (fun (n, typ) -> n, T.resolve (T.element typ)) t.schema }
 ;;
 
 let resolve_pending (pending : requirement list) =
@@ -1988,7 +1989,7 @@ let finish ctx (e : C.expr) =
       Not_a_value
       "A function that reduces its argument as a column can be called, or passed to a \
        function that calls it, but not kept or shown as a value";
-  settle e
+  e
 ;;
 
 let parameter_type env (p : Syntax.parameter) =
@@ -2079,7 +2080,7 @@ let compiled env (h : helper) =
     params;
   iter_deep (fun x -> T.default ~numbers:false x.typ) body;
   let typ = T.single (Arrow (params, body.typ)) in
-  settle
+  seal
     (make
        body.span
        typ
