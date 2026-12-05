@@ -20,6 +20,10 @@ command = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp
 startup = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp"]
 command = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp"]
 
+[benchmarks.many-groups-r]
+repetitions = 5
+command = ["Rscript", "_build/bench/groups.R"]
+
 [benchmarks.bind-first-rows]
 startup = ["uv", "run", "--frozen", "python", "dev/bench.py", "bind-first-rows"]
 command = ["uv", "run", "--frozen", "--no-sync", "python", "dev/bench.py", "bind-first-rows"]

@@ -34,6 +34,20 @@ def prepare(size):
     programs.mkdir(parents=True, exist_ok=True)
     for kind in ("csv", "parquet"):
         shutil.copyfile(inputs() / f"{size}-{kind}.rp", programs / f"{kind}.rp")
+    groups = programs / "groups.rp"
+    groups.write_text(
+        f'let trips = read_parquet("{(inputs() / f"{size}.parquet").as_posix()}")\n'
+        "let counts = trips |> mutate(group = id % 20000) |> summarize(rows = n(), by = group)\n",
+        encoding="utf-8",
+    )
+    rupam = str(ROOT / "_build" / "install" / "default" / "bin" / "rupam")
+    for command in (["lock"], ["compile", "--output", str(programs / "groups.R")]):
+        subprocess.run(
+            [rupam, *command, "--target", "r-dplyr", str(groups)],
+            cwd=programs,
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
 
 
 def evict_windows(path):
