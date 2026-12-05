@@ -135,13 +135,20 @@ available_gib() {
   if [ -r /proc/meminfo ]; then
     awk '/^MemAvailable:/ { a = $2 } /^MemFree:/ { f = $2 } END { print int((a ? a : f) / 1048576) }' /proc/meminfo
   else
-    vm_stat | awk -v page="$(pagesize)" '/^Pages (free|inactive|speculative)/ { gsub(/\./, "", $NF); n += $NF } END { print int(n * page / 1073741824) }'
+    local page pages
+    page=$(sysctl -n hw.pagesize)
+    pages=$(vm_stat | awk '/^Pages (free|inactive|speculative)/ { gsub(/\./, "", $NF); n += $NF } END { printf "%d\n", n }')
+    echo $((pages * page / 1073741824))
   fi
 }
 
 choose_jobs() {
   local cores gib
-  cores=$(getconf _NPROCESSORS_ONLN)
+  if [ -r /proc/meminfo ] || [ "$platform" = windows ]; then
+    cores=$(getconf _NPROCESSORS_ONLN)
+  else
+    cores=$(sysctl -n hw.logicalcpu)
+  fi
   gib=$(available_gib)
   jobs=$((gib < cores ? gib : cores))
   jobs=$((jobs < 1 ? 1 : jobs))
