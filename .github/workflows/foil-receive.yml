@@ -54,7 +54,7 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2.14.0
         with:
           working-directory: .github/r
-      - run: cargo install --locked --git https://github.com/VisruthSK/foil --rev 86b0f3afda60093764ebb633a8d38b9e01a29882 foil
+      - run: cargo install --locked --git https://github.com/VisruthSK/foil --rev 86b0f3afda60093764ebb633a8d38b9e01a29882 foil-bench
       - env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: opam exec -- uv run --frozen foil --repetitions 10 --baseline "$BASE" --candidate HEAD
