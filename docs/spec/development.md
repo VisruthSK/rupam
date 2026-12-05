@@ -71,9 +71,11 @@ Every performance claim comes from [foil](https://github.com/VisruthSK/foil),
 which runs two revisions in randomised pairs, each in its own clean worktree,
 and reports the effect with a Bayesian bootstrap interval. `foil.toml` defines
 the benchmarks: `check-csv` and `check-parquet`, each cold (the input evicted
-from the file cache before every run) and warm, and `bind-first-rows`, the
-REPL binding a Parquet file and printing its first page. Run `foil` from the
-main checkout; `foil --benchmark check-csv-cold` runs one.
+from the file cache before every run) and warm; `many-groups-r`, the compiled
+R for a 20,000-group summary; and `bind-first-rows`, the REPL binding a
+Parquet file and printing its first page. Run `foil` from the main checkout;
+`foil --benchmark check-csv-cold` runs one. CI runs every benchmark on each
+pull request against its base and posts the report as a comment.
 
 `scripts/dev data SIZE` writes the inputs deterministically under `bench/`,
 so every machine measures the same bytes: a CSV file with quoted fields,
