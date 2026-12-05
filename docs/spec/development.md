@@ -21,7 +21,7 @@ opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupa
 - **Linux and macOS:** any switch, active in the shell that runs
   `scripts/dev`.
 - **Windows:** Git for Windows, and opam's own root with a switch named
-  `rupam-win`. For `scripts/dev wsl`, a WSL distribution other than
+  `rupam-win`, used unless another switch is active. For `scripts/dev wsl`, a WSL distribution other than
   `docker-desktop` whose root user has an opam switch named `rupam-552`,
   with uv and R on the standard `PATH`.
 

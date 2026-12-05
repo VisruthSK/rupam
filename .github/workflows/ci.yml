@@ -146,7 +146,11 @@ jobs:
         with:
           working-directory: .github/r
 
-      - if: env.RUN_COMPILER == 'true'
+      - if: env.RUN_COMPILER == 'true' && runner.os != 'Windows'
+        run: opam exec -- scripts/dev check
+      - if: failure() && env.RUN_COMPILER == 'true' && runner.os != 'Windows'
+        run: cat _build/log/*.log
+      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
         run: opam exec -- uv run --locked dune runtest
-      - if: env.RUN_COMPILER == 'true'
+      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
         run: opam exec -- uv run --locked dune build @integration

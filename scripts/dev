@@ -23,12 +23,15 @@ diff_command=()
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*)
     platform=windows
-    opam_root=$(cygpath -u "$LOCALAPPDATA")/opam
-    prefix=$opam_root/${switch:-rupam-win}
-    OPAM_SWITCH_PREFIX=$(cygpath -w "$prefix")
-    export OPAM_SWITCH_PREFIX
-    export PATH="$prefix/bin:$PATH"
-    cygwin=$opam_root/.cygwin/root/bin
+    dune_path=
+    if [ -z "${OPAM_SWITCH_PREFIX:-}" ]; then
+      opam_root=$(cygpath -u "$LOCALAPPDATA")/opam
+      prefix=$opam_root/${switch:-rupam-win}
+      OPAM_SWITCH_PREFIX=$(cygpath -w "$prefix")
+      export OPAM_SWITCH_PREFIX
+      export PATH="$prefix/bin:$PATH"
+      dune_path="$prefix/bin:$opam_root/.cygwin/root/bin:"
+    fi
     build=${RUPAM_BUILD_DIR:-$root/_build}
     venv=${RUPAM_VENV:-$root/.venv}
     venv_bin=$venv/Scripts
@@ -54,7 +57,7 @@ esac
 
 unprivileged() {
   if [ "$platform" = windows ]; then
-    PATH="$prefix/bin:$cygwin:$PATH" command "$@"
+    PATH="$dune_path$PATH" command "$@"
     return
   fi
   if [ "$(id -u)" != 0 ]; then
