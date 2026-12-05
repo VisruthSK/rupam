@@ -1,0 +1,10 @@
+Package: rupamtests
+Title: R Packages the Rupam Test Suites Run Against
+Version: 0.0.0
+Imports:
+    arrow,
+    bit64,
+    dplyr,
+    jsonlite,
+    tidyr,
+    tzdb

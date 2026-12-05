@@ -1,0 +1,55 @@
+name: Benchmarks
+
+on:
+  pull_request:
+    types: [labeled, synchronize]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  foil:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      DUNE_CACHE: enabled-except-user-rules
+      DUNE_CACHE_ROOT: ${{ github.workspace }}/../dune-cache
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ocaml/setup-ocaml@v3.9.1
+        with:
+          ocaml-compiler: "5.5.2"
+      - id: opam
+        uses: actions/cache@v6.1.0
+        with:
+          path: _opam
+          key: opam-${{ runner.os }}-${{ runner.arch }}-5.5.2-${{ hashFiles('*.opam', '*.opam.locked') }}
+      - run: opam install --deps-only --depext-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
+      - if: steps.opam.outputs.cache-hit != 'true'
+        run: opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ${{ github.workspace }}/../dune-cache
+          key: dune-${{ runner.os }}-${{ runner.arch }}-5.5.2-${{ github.sha }}
+          restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-5.5.2-
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - run: cargo install --locked --git https://github.com/VisruthSK/foil --rev 86b0f3afda60093764ebb633a8d38b9e01a29882 foil
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        run: opam exec -- uv run --frozen foil --repetitions 10 --baseline "$BASE" --candidate HEAD
+      - if: always()
+        run: cat bench/results/*/report.txt >> "$GITHUB_STEP_SUMMARY"
