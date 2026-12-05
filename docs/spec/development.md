@@ -8,17 +8,98 @@ All of it is internal. The `dev/` executable links the compiler library and is
 never installed; `scripts/dev` is its only entry point. The installed `rupam`
 command has no debug flags, commands or environment variables.
 
+## Setup
+
+Every platform needs opam with OCaml 5.5.2, [uv](https://docs.astral.sh/uv/)
+and R with the packages listed in `.github/r/DESCRIPTION`. In the opam switch,
+install the locked dependencies:
+
+```
+opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
+```
+
+- **Linux and macOS:** any switch, active in the shell that runs
+  `scripts/dev`.
+- **Windows:** Git for Windows, and opam's own root with a switch named
+  `rupam-win`. For `scripts/dev wsl`, a WSL distribution other than
+  `docker-desktop` whose root user has an opam switch named `rupam-552`,
+  with uv and R on the standard `PATH`.
+
+The first build downloads the vendored libraries for the platform it runs on.
+
 ## Build and check
 
-`scripts/dev check` builds, checks formatting and runs the unit, cram and
-conformance tests, printing failures only. `scripts/dev watch` rebuilds and
-reruns affected tests on change. `scripts/dev full` adds the R and Python
-integration tests. `scripts/dev promote` accepts changed expect and cram
-output. Each command exits nonzero on any failure.
+`scripts/dev` is the one entry point on every platform, run from Bash (Git
+Bash on Windows). It finds the platform's toolchain itself: the project opam
+switch on Linux and macOS, and on Windows the native `rupam-win` switch with
+its MinGW compiler.
 
-On Windows the commands run in WSL against the working tree, with the build
-directory outside `/mnt/c`. The `rupam` command runs the binary in that build
-directory, so every successful build is immediately the installed version.
+`scripts/dev check` builds, checks formatting and runs the unit, cram,
+conformance and R and Python integration tests natively, printing one line
+per suite and the tail of a failing suite's log; full logs are kept under the
+build directory. `scripts/dev unit` and `scripts/dev integration` run either
+half. `scripts/dev promote` accepts changed expect and cram output. Each
+command exits nonzero on any failure.
+
+On Windows, `scripts/dev wsl COMMAND` runs `scripts/dev COMMAND` in WSL
+against the same working tree, as the unprivileged tester user, with the
+build directory outside `/mnt/c`. `scripts/dev all` runs `check` natively and
+then in WSL and prints one summary; on Linux and macOS it is `check`.
+
+`scripts/dev test TARGET` runs part of a suite: a test directory
+(`test/cli`), one cram file (`test/integration/lock.t`), a dune alias
+(`@fmt`), or `conformance` with `--target r-dplyr` or `--target
+python-polars` to run the active fixtures on those targets only.
+`scripts/dev watch` rebuilds and reruns affected tests on change.
+
+Before a suite starts, `scripts/dev` compares available memory with the
+number of cores and lowers dune's parallelism when memory is short, so a
+suite runs slower instead of failing partway.
+
+### Worktrees and the build cache
+
+`scripts/dev worktree NAME` creates branch `NAME` in `.worktrees/NAME` and
+copies the ignored vendored libraries into it. Each worktree has its own build
+directory, so worktrees never wait on each other's build lock, and every
+build uses dune's shared cache, so a new worktree or a branch switch rebuilds
+only what changed. Compilation is cached; test actions are not, because their
+results depend on the installed R and Python, which the cache cannot see.
+
+## Benchmarks
+
+Every performance claim comes from [foil](https://github.com/VisruthSK/foil),
+which runs two revisions in randomised pairs, each in its own clean worktree,
+and reports the effect with a Bayesian bootstrap interval. `foil.toml` defines
+the benchmarks: `check-csv` and `check-parquet`, each cold (the input evicted
+from the file cache before every run) and warm, and `bind-first-rows`, the
+REPL binding a Parquet file and printing its first page. Run `foil` from the
+main checkout; `foil --benchmark check-csv-cold` runs one.
+
+`scripts/dev data SIZE` writes the inputs deterministically under `bench/`,
+so every machine measures the same bytes: a CSV file with quoted fields,
+missing values, dates and long strings, and the same rows as Parquet.
+
+A pull request that claims a speed-up includes the `foil` report for each
+machine it ran on, with its CPU, core count, drive and operating system,
+measured cold first and then warm.
+
+## Editing source
+
+`scripts/dev edit` applies raw text blocks from standard input, so no shell or
+language escaping stands between an edit and the file:
+
+```
+@@@ FILE path/to/file.ml
+<<<<
+old text
+====
+new text
+>>>>
+```
+
+Every old block must occur exactly once, and all edits are applied together
+or not at all. `scripts/dev edit --check` prints the resulting diff without
+writing.
 
 ## Code structure
 

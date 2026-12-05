@@ -1,7 +1,24 @@
 open Rupam_fixture
 
-let targets = Fixture.targets
 let on_target = Fixture.on_target
+
+let chosen_targets =
+  let rec chosen = function
+    | "--target" :: name :: rest when List.mem name Fixture.targets -> name :: chosen rest
+    | "--target" :: name :: _ ->
+      prerr_endline
+        ("unknown target "
+         ^ name
+         ^ "; expected one of "
+         ^ String.concat ", " Fixture.targets);
+      exit 2
+    | _ :: rest -> chosen rest
+    | [] -> []
+  in
+  chosen (List.tl (Array.to_list Sys.argv))
+;;
+
+let targets = if chosen_targets = [] then Fixture.targets else chosen_targets
 
 let triage fixtures =
   let groups = Hashtbl.create 16 in
@@ -89,7 +106,7 @@ let () =
   let failures =
     if Array.mem "--triage" Sys.argv
     then triage fixtures
-    else if Array.mem "--targets" Sys.argv
+    else if Array.mem "--targets" Sys.argv || chosen_targets <> []
     then on_targets fixtures
     else reference fixtures
   in
