@@ -447,6 +447,79 @@ let map f e =
   { e with node }
 ;;
 
+let rec rewrite f e =
+  let e = map (rewrite f) (f e) in
+  match e.node with
+  | Table t -> { e with node = Table (map_table (rewrite f) t) }
+  | _ -> e
+;;
+
+let iter f e =
+  ignore
+    (rewrite
+       (fun x ->
+          f x;
+          x)
+       e)
+;;
+
+let rec pattern_ids = function
+  | Wildcard | Equals _ | Missing | Between _ -> []
+  | Bind id -> [ id ]
+  | Named (id, p) -> id :: pattern_ids p
+  | Present p -> pattern_ids p
+  | Fields fields -> List.map snd fields
+  | Tag (_, ps) | Elements ps | Either ps -> List.concat_map pattern_ids ps
+;;
+
+let binders e =
+  let found = ref [] in
+  iter
+    (fun x ->
+       let bound =
+         match x.node with
+         | Lift (bound, _) | Each (bound, _) -> List.map fst bound
+         | Let (id, _, _) -> [ id ]
+         | Lambda (ids, _) -> ids
+         | Match (_, arms) -> List.concat_map (fun a -> pattern_ids a.pattern) arms
+         | _ -> []
+       in
+       List.iter
+         (fun (id : id) ->
+            if not (List.exists (fun (b : id) -> b.stamp = id.stamp) !found)
+            then found := id :: !found)
+         bound)
+    e;
+  List.rev !found
+;;
+
+let rename f =
+  let rec pattern = function
+    | (Wildcard | Equals _ | Missing | Between _) as p -> p
+    | Bind i -> Bind (f i)
+    | Named (i, p) -> Named (f i, pattern p)
+    | Present p -> Present (pattern p)
+    | Fields fields -> Fields (List.map (fun (n, i) -> n, f i) fields)
+    | Tag (t, ps) -> Tag (t, List.map pattern ps)
+    | Elements ps -> Elements (List.map pattern ps)
+    | Either ps -> Either (List.map pattern ps)
+  in
+  let bound = List.map (fun (i, x) -> f i, x) in
+  rewrite (fun e ->
+    let node =
+      match e.node with
+      | Variable v -> Variable (f v)
+      | Lift (b, body) -> Lift (bound b, body)
+      | Each (b, body) -> Each (bound b, body)
+      | Let (i, v, body) -> Let (f i, v, body)
+      | Lambda (ids, body) -> Lambda (List.map f ids, body)
+      | Match (s, arms) ->
+        Match (s, List.map (fun a -> { a with pattern = pattern a.pattern }) arms)
+      | node -> node
+    in
+    { e with node })
+;;
+
 let rec substitute (id : id) (value : expr) (e : expr) : expr =
   match e.node with
   | Variable v when v.stamp = id.stamp -> { e with node = value.node }

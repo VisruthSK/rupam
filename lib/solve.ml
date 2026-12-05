@@ -1,0 +1,388 @@
+type shape =
+  | Scalar
+  | Vector
+  | Column
+
+type span = Lexing.position * Lexing.position
+
+type use =
+  { at : span
+  ; allowed : shape list
+  }
+
+type value =
+  | Shape of shape
+  | Presence of bool
+
+type index = state ref
+
+and state =
+  | Free of
+      { level : int
+      ; domain : value list
+      ; uses : use list
+      ; rules : rule list
+      }
+  | Known of
+      { value : value
+      ; origin : use list
+      }
+  | Linked of index
+
+and rule =
+  { constraint_ : constraint_
+  ; mutable settled : bool
+  }
+
+and constraint_ =
+  | Join of
+      { into : index
+      ; from : index list
+      }
+  | Select of
+      { into : index
+      ; by : index
+      ; column : index
+      ; other : index
+      }
+
+exception Mismatch
+exception Shapes of use * use
+
+let every = [ Scalar; Vector; Column ]
+
+let rec root (i : index) =
+  match !i with
+  | Linked next ->
+    let r = root next in
+    i := Linked r;
+    r
+  | _ -> i
+;;
+
+let now i =
+  match !(root i) with
+  | Known { value; _ } -> Some value
+  | Free _ | Linked _ -> None
+;;
+
+let shape_now s =
+  match now s with
+  | Some (Shape k) -> Some k
+  | Some (Presence _) | None -> None
+;;
+
+let presence_now p =
+  match now p with
+  | Some (Presence b) -> Some b
+  | Some (Shape _) | None -> None
+;;
+
+let free level domain = ref (Free { level; domain; uses = []; rules = [] })
+let known value = ref (Known { value; origin = [] })
+
+let fresh_shape ?(allowed = every) level =
+  free level (List.map (fun k -> Shape k) allowed)
+;;
+
+let known_shape k = known (Shape k)
+let fresh_presence level = free level [ Presence false; Presence true ]
+let known_presence b = known (Presence b)
+
+let uses i =
+  match !(root i) with
+  | Free { uses; _ } -> uses
+  | Known { origin; _ } -> origin
+  | Linked _ -> []
+;;
+
+let domain i =
+  match !(root i) with
+  | Free { domain; _ } -> domain
+  | Known { value; _ } -> [ value ]
+  | Linked _ -> []
+;;
+
+let allows s k = List.mem (Shape k) (domain s)
+
+let shapes s =
+  List.filter_map
+    (function
+      | Shape k -> Some k
+      | Presence _ -> None)
+    (domain s)
+;;
+
+let bottom = function
+  | Shape _ -> Shape Scalar
+  | Presence _ -> Presence false
+;;
+
+let is_bottom v = v = bottom v
+
+let conflict earlier later =
+  let disjoint ((a : use), (b : use)) =
+    not (List.exists (fun k -> List.mem k b.allowed) a.allowed)
+  in
+  let pairs = List.concat_map (fun a -> List.map (fun b -> a, b) later) earlier in
+  match List.find_opt disjoint pairs, List.rev earlier, List.rev later with
+  | Some (a, b), _, _ | None, a :: _, b :: _ -> raise (Shapes (a, b))
+  | None, _, _ -> raise Mismatch
+;;
+
+let distinct indices =
+  List.fold_left
+    (fun acc i ->
+       let i = root i in
+       if List.memq i acc then acc else i :: acc)
+    []
+    indices
+  |> List.rev
+;;
+
+let members rule =
+  match rule.constraint_ with
+  | Join { into; from } -> into :: from
+  | Select { into; by; column; other } -> [ into; by; column; other ]
+;;
+
+let rec settle rule =
+  if not rule.settled
+  then (
+    match rule.constraint_ with
+    | Join { into; from } -> settle_join rule into from
+    | Select { into; by; column; other } -> settle_select rule into by column other)
+
+and settle_join rule into from =
+  let operands = distinct from in
+  let raised =
+    List.filter_map
+      (fun i ->
+         match now i with
+         | Some v when not (is_bottom v) -> Some (v, i)
+         | Some _ | None -> None)
+      operands
+  in
+  let free = List.filter (fun i -> now i = None) operands in
+  let close () = rule.settled <- true in
+  match raised, free, now into with
+  | (v, i) :: rest, _, _ ->
+    (match List.find_opt (fun (w, _) -> w <> v) rest with
+     | Some (_, j) -> conflict (uses i) (uses j)
+     | None ->
+       close ();
+       List.iter (fun s -> narrow s [ bottom v; v ] (uses i)) free;
+       narrow into [ v ] (uses i))
+  | [], [], _ ->
+    close ();
+    narrow into [ bottom (List.hd (domain into)) ] []
+  | [], [ i ], _ ->
+    close ();
+    merge into i
+  | [], _, Some v when is_bottom v ->
+    close ();
+    List.iter (fun s -> narrow s [ v ] (uses into)) free
+  | [], _, Some v -> List.iter (fun s -> narrow s [ bottom v; v ] (uses into)) free
+  | [], _, None -> ()
+
+and settle_select rule into by column other =
+  let take branch =
+    rule.settled <- true;
+    merge into branch
+  in
+  match !(root by) with
+  | Known { value = Shape Column; _ } -> take column
+  | Known _ -> take other
+  | Free { domain; _ } when not (List.mem (Shape Column) domain) -> take other
+  | Free _ | Linked _ ->
+    (match now column, now other with
+     | Some a, Some b when a = b ->
+       rule.settled <- true;
+       narrow into [ a ] []
+     | _ -> ())
+
+and narrow i allowed because =
+  let i = root i in
+  match !i with
+  | Known { value; origin } ->
+    if not (List.mem value allowed) then conflict origin because
+  | Free f ->
+    let narrowed = List.filter (fun v -> List.mem v allowed) f.domain in
+    let uses = f.uses @ List.filter (fun u -> not (List.mem u f.uses)) because in
+    (match narrowed with
+     | [] -> conflict f.uses because
+     | [ value ] ->
+       i := Known { value; origin = uses };
+       List.iter settle f.rules
+     | _ ->
+       i := Free { f with domain = narrowed; uses };
+       if List.length narrowed < List.length f.domain then List.iter settle f.rules)
+  | Linked _ -> assert false
+
+and merge a b =
+  let a = root a
+  and b = root b in
+  if a != b
+  then (
+    match !a, !b with
+    | Known { value; origin }, _ -> narrow b [ value ] origin
+    | _, Known { value; origin } -> narrow a [ value ] origin
+    | Free x, Free y ->
+      let domain = List.filter (fun v -> List.mem v y.domain) x.domain in
+      if domain = [] then conflict x.uses y.uses;
+      let rules = x.rules @ y.rules in
+      a := Free { x with level = min x.level y.level; rules };
+      b := Linked a;
+      narrow a domain y.uses;
+      List.iter settle rules
+    | Linked _, _ | _, Linked _ -> assert false)
+;;
+
+let attach constraint_ =
+  let rule = { constraint_; settled = false } in
+  List.iter
+    (fun i ->
+       let i = root i in
+       match !i with
+       | Free f -> i := Free { f with rules = rule :: f.rules }
+       | Known _ | Linked _ -> ())
+    (members rule);
+  settle rule
+;;
+
+let restrict ?at allowed s =
+  narrow
+    s
+    (List.map (fun k -> Shape k) allowed)
+    (Option.to_list (Option.map (fun at -> { at; allowed }) at))
+;;
+
+let set_presence p b = narrow p [ Presence b ] []
+let join into from = attach (Join { into; from })
+let at_most lower upper = join upper [ upper; lower ]
+let select into ~by ~column ~other = attach (Select { into; by; column; other })
+
+let lower_level level i =
+  match !i with
+  | Free f when f.level > level -> i := Free { f with level }
+  | Free _ | Known _ | Linked _ -> ()
+;;
+
+let above level i =
+  match !(root i) with
+  | Free f -> f.level > level
+  | Known _ | Linked _ -> false
+;;
+
+let default ~shapes ~presences =
+  let free i = now i = None in
+  let collections, rest =
+    List.partition (fun s -> not (allows s Scalar)) (List.filter free shapes)
+  in
+  List.iter (fun s -> if free s then narrow s [ List.hd (domain s) ] []) collections;
+  List.iter (fun s -> if free s then restrict [ Scalar ] s) rest;
+  List.iter (fun p -> if free p then set_presence p false) presences
+;;
+
+let reachable level indices =
+  let found = ref [] in
+  let rec visit i =
+    let i = root i in
+    if above level i && not (List.memq i !found)
+    then (
+      found := i :: !found;
+      match !i with
+      | Free { rules; _ } ->
+        List.iter
+          (fun rule -> if not rule.settled then List.iter visit (members rule))
+          rules
+      | Known _ | Linked _ -> ())
+  in
+  List.iter visit indices;
+  List.rev !found
+;;
+
+let copy level indices =
+  let copies =
+    List.filter_map
+      (fun i ->
+         let i = root i in
+         match !i with
+         | Free f -> Some (i, ref (Free { f with level; rules = [] }))
+         | Known _ | Linked _ -> None)
+      indices
+  in
+  let index i =
+    let i = root i in
+    Option.value (List.assq_opt i copies) ~default:i
+  in
+  let pending =
+    List.fold_left
+      (fun pending (i, _) ->
+         match !i with
+         | Free { rules; _ } ->
+           List.fold_left
+             (fun pending rule ->
+                if rule.settled || List.memq rule pending
+                then pending
+                else rule :: pending)
+             pending
+             rules
+         | Known _ | Linked _ -> pending)
+      []
+      copies
+  in
+  List.iter
+    (fun rule ->
+       attach
+         (match rule.constraint_ with
+          | Join { into; from } -> Join { into = index into; from = List.map index from }
+          | Select { into; by; column; other } ->
+            Select
+              { into = index into
+              ; by = index by
+              ; column = index column
+              ; other = index other
+              }))
+    (List.rev pending);
+  if copies = [] then None else Some index
+;;
+
+let displays_column by =
+  match shape_now by with
+  | Some k -> k = Column
+  | None -> allows by Column && not (allows by Scalar)
+;;
+
+let rec missing_from ~visible seen p =
+  let p = root p in
+  match !p with
+  | Known { value; _ } -> value = Presence true
+  | Linked _ -> false
+  | Free _ when List.memq p visible || List.memq p seen -> false
+  | Free { rules; _ } ->
+    let seen = p :: seen in
+    let defining =
+      List.filter
+        (fun rule ->
+           (not rule.settled)
+           &&
+           match rule.constraint_ with
+           | Join { into; _ } | Select { into; _ } -> root into == p)
+        rules
+    in
+    let sources rule =
+      match rule.constraint_ with
+      | Join { from; _ } -> from
+      | Select { by; column; other; _ } ->
+        if shape_now by = None && allows by Scalar
+        then [ column; other ]
+        else [ (if displays_column by then column else other) ]
+    in
+    defining = []
+    || List.exists
+         (fun rule -> List.exists (missing_from ~visible seen) (sources rule))
+         defining
+;;
+
+let possibly_missing ~visible p = missing_from ~visible [] p

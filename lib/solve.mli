@@ -1,0 +1,39 @@
+type shape =
+  | Scalar
+  | Vector
+  | Column
+
+type span = Lexing.position * Lexing.position
+
+type use =
+  { at : span
+  ; allowed : shape list
+  }
+
+type index
+
+exception Mismatch
+exception Shapes of use * use
+
+val every : shape list
+val root : index -> index
+val fresh_shape : ?allowed:shape list -> int -> index
+val known_shape : shape -> index
+val fresh_presence : int -> index
+val known_presence : bool -> index
+val shape_now : index -> shape option
+val presence_now : index -> bool option
+val allows : index -> shape -> bool
+val shapes : index -> shape list
+val restrict : ?at:span -> shape list -> index -> unit
+val set_presence : index -> bool -> unit
+val merge : index -> index -> unit
+val join : index -> index list -> unit
+val at_most : index -> index -> unit
+val select : index -> by:index -> column:index -> other:index -> unit
+val lower_level : int -> index -> unit
+val above : int -> index -> bool
+val default : shapes:index list -> presences:index list -> unit
+val reachable : int -> index list -> index list
+val copy : int -> index list -> (index -> index) option
+val possibly_missing : visible:index list -> index -> bool

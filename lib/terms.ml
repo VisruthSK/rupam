@@ -120,6 +120,28 @@ let constant span = function
   | Absent -> assert false
 ;;
 
+let constant_base level : C.constant -> T.base = function
+  | Number _ -> T.fresh_base ~kind:Number level
+  | Int _ -> Int
+  | Float _ -> Float
+  | Text _ -> String
+  | Bool _ -> Bool
+  | Date _ -> Date
+;;
+
+let policy_of ?span = function
+  | Some p -> p
+  | None -> Diagnostic.fail ?span Invalid_policy "A missing policy is skip, keep or error"
+;;
+
+let policy (x : Syntax.expr) =
+  policy_of
+    ~span:x.span
+    (match x.form with
+     | Name (_, n) -> List.assoc_opt n C.policies
+     | _ -> None)
+;;
+
 let with_base (x : C.expr) base = { (T.parts x.typ) with base }
 
 let to_float (x : C.expr) =

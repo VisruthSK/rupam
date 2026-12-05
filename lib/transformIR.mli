@@ -211,6 +211,10 @@ val loaded : item list -> Contract.t list
 val map : (expr -> expr) -> expr -> expr
 val map_table : (expr -> expr) -> table -> table
 val map_arms : (expr -> expr) -> arm list -> arm list
+val rewrite : (expr -> expr) -> expr -> expr
+val iter : (expr -> unit) -> expr -> unit
+val binders : expr -> id list
+val rename : (id -> id) -> expr -> expr
 val substitute : id -> expr -> expr -> expr
 val replace : (id * expr) list -> expr -> expr
 val mentions : id list -> expr -> bool

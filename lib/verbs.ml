@@ -34,23 +34,10 @@ let names =
 ;;
 
 let mem name = List.mem name names
-let fail span code message = Diagnostic.fail ~span code message
-let make span typ node = { C.node; typ; span }
+let fail = Scope.fail
+let make = Terms.make
 let distinct xs = List.length xs = List.length (List.sort_uniq compare xs)
-
-let column span (t : C.table) name =
-  match T.field 1 (C.row t) name with
-  | Some typ -> typ
-  | None ->
-    let hint =
-      List.map (fun n -> Distance.between n name, n) (C.names t)
-      |> List.sort compare
-      |> function
-      | (d, n) :: _ when d <= 2 -> ". Did you mean " ^ n ^ "?"
-      | _ -> ""
-    in
-    fail span Unknown_column ("No column named " ^ name ^ hint)
-;;
+let column span (t : C.table) name = Terms.column 1 span (C.row t) name
 
 let typ (t : C.table) name =
   match T.field 1 (C.row t) name with
@@ -221,12 +208,7 @@ let grouping span (t : C.table) (arguments : arguments) =
 
 let options (arguments : arguments) =
   let policy label =
-    Option.map
-      (fun (x : Syntax.expr) ->
-         match x.form with
-         | Name (_, n) when List.mem_assoc n C.policies -> List.assoc n C.policies
-         | _ -> fail x.span Invalid_policy "A missing policy is skip, keep or error")
-      (List.assoc_opt (Some (Plain label)) arguments)
+    Option.map Terms.policy (List.assoc_opt (Some (Plain label)) arguments)
   in
   ( policy "missing"
   , policy "group_missing"
@@ -449,10 +431,7 @@ let filter context span (t : C.table) arguments =
     let policy =
       match options with
       | [] -> context.missing
-      | [ (Some (Plain "missing"), p) ] ->
-        (match p.form with
-         | Name (_, n) when List.mem_assoc n C.policies -> Some (List.assoc n C.policies)
-         | _ -> fail p.span Invalid_policy "A missing policy is skip, keep or error")
+      | [ (Some (Plain "missing"), p) ] -> Some (Terms.policy p)
       | _ -> fail span Wrong_arguments "filter takes conditions and an optional missing ="
     in
     let predicate = context.expression ?missing:policy ~rows:Nonempty (C.row t) x in

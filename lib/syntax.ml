@@ -282,3 +282,13 @@ let map f x =
   in
   { x with form }
 ;;
+
+let rec iter f x =
+  f x;
+  ignore
+    (map
+       (fun child ->
+          iter f child;
+          child)
+       x)
+;;
