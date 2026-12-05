@@ -63,6 +63,15 @@ let constrain span f =
 
 let parts ?allowed span t = constrain span (fun () -> T.parts ?allowed t)
 
+let pointwise ?(shaped = []) span level (operands : T.t list) base : T.t =
+  { shape =
+      constrain span (fun () ->
+        T.join_shapes level (List.map (fun (t : T.t) -> t.shape) (shaped @ operands)))
+  ; presence = T.join_presence level (List.map (fun (t : T.t) -> t.presence) operands)
+  ; base
+  }
+;;
+
 let closest name candidates =
   List.filter (( <> ) name) candidates
   |> List.map (fun n -> Distance.between n name, n)
@@ -209,6 +218,79 @@ let row_signature level (row : Prelude.row) =
   | Sequence ->
     let n = number () in
     [ n; n; n ], T.vector n
+;;
+
+type operand =
+  { value : C.expr
+  ; vectors : bool
+  ; strict : bool
+  }
+
+let operands (e : C.expr) =
+  let one vectors strict value = { value; vectors; strict } in
+  match e.node with
+  | Binary (op, a, b) ->
+    let vectors = vector_operator op
+    and strict = op <> And && op <> Or in
+    Some
+      ( [ one vectors strict a; one vectors strict b ]
+      , function
+        | [ a; b ] -> C.Binary (op, a, b)
+        | _ -> assert false )
+  | Unary (op, x) ->
+    Some
+      ( [ one (op = Negate) true x ]
+      , function
+        | [ x ] -> C.Unary (op, x)
+        | _ -> assert false )
+  | Builtin (row, xs) ->
+    let params, _ = row_signature 1 row in
+    let flags =
+      if List.length params = List.length xs
+      then List.map elementwise params
+      else List.map (fun _ -> false) xs
+    in
+    let strict = row <> Present && row <> Absent in
+    Some
+      ( List.map2 (fun vectors x -> one vectors strict x) flags xs
+      , fun xs -> C.Builtin (row, xs) )
+  | Member (v, set) ->
+    Some
+      ( [ one false true v ]
+      , function
+        | [ v ] -> C.Member (v, set)
+        | _ -> assert false )
+  | Text pieces ->
+    let shown =
+      List.filter_map
+        (function
+          | C.Shown (x, _) -> Some (one false true x)
+          | Fixed _ -> None)
+        pieces
+    in
+    let rec rebuild values = function
+      | [] -> []
+      | C.Fixed s :: rest -> C.Fixed s :: rebuild values rest
+      | Shown (_, format) :: rest ->
+        (match values with
+         | v :: values -> C.Shown (v, format) :: rebuild values rest
+         | [] -> assert false)
+    in
+    Some (shown, fun values -> C.Text (rebuild values pieces))
+  | Convert x ->
+    Some
+      ( [ one true false x ]
+      , function
+        | [ x ] -> C.Convert x
+        | _ -> assert false )
+  | If (c, a, b) ->
+    let vector = T.shape_now c.typ.shape = Some Vector in
+    Some
+      ( [ one vector (not vector) c ]
+      , function
+        | [ c ] -> C.If (c, a, b)
+        | _ -> assert false )
+  | _ -> None
 ;;
 
 let builtin_type level : Prelude.builtin -> T.t =

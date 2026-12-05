@@ -75,10 +75,12 @@ Six things are written twice or more:
      origin; a free index collects uses; a conflict cites both sides.
 3. **One pointwise rule.** `Terms.pointwise operands value` returns the
    result type: the join of the operands' shapes and presences. Every
-   pointwise construct calls it. Core exposes one operand view,
-   `C.operands : expr -> (expr list * (expr list -> node)) option`, and
-   lowering lifts through that view with one rule instead of one case per
-   node kind.
+   pointwise construct calls it. `Terms.operands : C.expr -> (operand list *
+   (C.expr list -> C.node)) option` is the one operand view, and lowering
+   lifts through it with one rule instead of one case per node kind. An
+   operand says whether it lifts over vectors and whether a missing value
+   lifts. Those facts come from `row_signature` and `vector_operator` in
+   `Terms`, so the view lives there rather than in Core.
 4. **One requirement.** A requirement has a kind (`Policy`, `Order` or
    `Group`), the index it inspects, the parameters it depends on, its
    origin, and the call it came through. Every kind is latent in a helper's

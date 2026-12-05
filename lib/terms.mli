@@ -4,6 +4,15 @@ val expect : Diagnostic.span -> Types.t -> Types.t -> unit
 val expect_base : Diagnostic.span -> Types.base -> Types.base -> unit
 val constrain : Diagnostic.span -> (unit -> 'a) -> 'a
 val parts : ?allowed:Types.shape list -> Diagnostic.span -> Types.t -> Types.t
+
+val pointwise
+  :  ?shaped:Types.t list
+  -> Diagnostic.span
+  -> int
+  -> Types.t list
+  -> Types.base
+  -> Types.t
+
 val closest : string -> string list -> string option
 val did_you_mean : string option -> string
 val column : int -> Diagnostic.span -> Types.row -> string -> Types.t
@@ -21,6 +30,17 @@ val common
 val vector_operator : Syntax.binary -> bool
 val elementwise : Types.t -> bool
 val row_signature : int -> Prelude.row -> Types.t list * Types.t
+
+type operand =
+  { value : TransformIR.expr
+  ; vectors : bool
+  ; strict : bool
+  }
+
+val operands
+  :  TransformIR.expr
+  -> (operand list * (TransformIR.expr list -> TransformIR.node)) option
+
 val builtin_type : int -> Prelude.builtin -> Types.t
 
 val annotation
