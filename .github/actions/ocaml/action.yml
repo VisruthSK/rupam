@@ -50,13 +50,12 @@ runs:
           echo 'C:\.opam\.cygwin\root\bin' > _opam/ci-path
           printf '%s\n' BASH_ENV="$BASH_ENV" CYGWIN="$CYGWIN" MSYS="$MSYS" > _opam/ci-env
         fi
-        opam var bin >> _opam/ci-path
+        opam var bin | tr -d '\r' >> _opam/ci-path
         {
           echo "OPAM_SWITCH_PREFIX=$(opam var prefix)"
           echo "CAML_LD_LIBRARY_PATH=$(opam var stublibs)$separator$(opam var lib)/ocaml/stublibs"
           echo "OCAML_TOPLEVEL_PATH=$(opam var toplevel)"
-        } >> _opam/ci-env
-        sed -i 's/\r$//' _opam/ci-env _opam/ci-path
+        } | tr -d '\r' >> _opam/ci-env
     - if: inputs.fresh != 'true' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6.1.0
       with:
