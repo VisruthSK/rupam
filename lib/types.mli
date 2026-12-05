@@ -14,6 +14,7 @@ type use =
   ; allowed : shape list
   }
 
+type index
 type shape_var
 type presence_var
 
@@ -53,8 +54,7 @@ and var =
 
 type scheme =
   { quantified : var ref list
-  ; shapes : shape_var list
-  ; presences : presence_var list
+  ; indices : index list
   ; body : t
   }
 
