@@ -109,7 +109,7 @@ and table =
   { source : source
   ; stages : stage list
   ; schema : (string * Types.t) list
-  ; rest : Types.t option
+  ; rest : Types.base option
   ; keys : string list list
   ; order : string list option
   ; restricted : string list

@@ -123,7 +123,7 @@ and table =
   { source : source
   ; stages : stage list
   ; schema : (string * Types.t) list
-  ; rest : Types.t option
+  ; rest : Types.base option
   ; keys : string list list
   ; order : string list option
   ; restricted : string list
@@ -238,9 +238,9 @@ let decided = function
 ;;
 
 let shape e =
-  match Types.repr e.typ with
-  | Column _ -> Columnar
-  | _ -> Scalar
+  match Types.shape_now e.typ.shape with
+  | Some Column -> Columnar
+  | Some (Scalar | Vector) | None -> Scalar
 ;;
 
 let names table = List.map fst table.schema

@@ -1,7 +1,7 @@
 # A smaller checker
 
-**Status:** Proposed for `0.0.0-alpha.2`, after pull request 9 merges. It
-changes no semantics: every test passes with its expected output unchanged.
+**Status:** Proposed for `0.0.0-alpha.2`, after pull request 9 merges. Apart
+from `[T]?` (see Specification changes) it changes no semantics.
 
 ## Objective
 
@@ -66,6 +66,13 @@ Six things are written twice or more:
    away. `[τ]`, `Column<τ>` and `τ?` become notation for known indices, and
    `repr` only follows links. `optional`, `element` and `is_optional` keep
    their signatures as views, so the backends do not change.
+   - Every value type is the triple; there is no bare `Int`. Type variables
+     range over bases.
+   - A single value holding a whole vector has the base `Nested`, so `[τ]?`
+     is a scalar, optional `Nested [τ]`. Vectors of vectors use the same
+     base and are not otherwise exposed.
+   - A known index is immutable and keeps the uses that fixed it as its
+     origin; a free index collects uses; a conflict cites both sides.
 3. **One pointwise rule.** `Terms.pointwise operands value` returns the
    result type: the join of the operands' shapes and presences. Every
    pointwise construct calls it. Core exposes one operand view,
@@ -115,13 +122,16 @@ most code.
 
 ## Specification changes
 
-None: what checks, what each target computes and the rules in
-`docs/theory/inference.md` are unchanged.
+One: `[T]?` is a whole vector or `None`, as `T?` already reads, and `[T?]`
+is a vector whose items may be `None` (C166, C167). The checker used to read
+`[T]?` as `[T?]`. Everything else that checks, what each target computes and
+the rules in `docs/theory/inference.md` are unchanged.
 
 ## Done
 
 - Every unit, cram, conformance, integration, differential and target test
-  passes with no expected output changed, on Linux and native Windows, and
+  passes with no expected output changed apart from the `[T]?` cases, on
+  Linux and native Windows, and
   CI is green.
 - `Types.t` has no `Option`, `List`, `Column`, `Shaped` or `Maybe`
   constructor. There is one `requirement` type, one helper call node and

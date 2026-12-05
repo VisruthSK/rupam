@@ -181,7 +181,7 @@ and node names (e : C.expr) : P.expr =
   | Constant c -> constant c
   | Absent -> P.Null
   | Variable { stamp = 0; name } ->
-    (match Prelude.find name, T.repr e.typ with
+    (match Prelude.find name, T.repr e.typ.base with
      | Some (Row row), Arrow (params, _) ->
        let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
        P.Lambda (ps, builtin row (List.map (fun p -> P.Name p) ps))

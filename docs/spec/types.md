@@ -275,6 +275,8 @@ from observation order. Vectors have an intrinsic position order.
 
 - `T?` is a `T` or `None`; `Some(v)` matches a present value. Nested options
   are flattened. A `T` lifts to `T?` without an explicit constructor.
+- `[T]?` is a whole vector or `None`; `[T?]` is a vector whose items may be
+  `None`. A column's missingness is per row: `Column<T?>`.
 - A `T?` is accepted as `T` only when presence has been established.
 - Arithmetic and ordinary comparisons propagate `None`. Comparing directly
   against literal `None` using `==` or `!=` is a type error: use `none(x)` or

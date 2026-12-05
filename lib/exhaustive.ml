@@ -5,16 +5,17 @@ open Scope
 
 let uncovered env level subject (arms : Syntax.arm list) =
   let heads t =
-    match T.repr t with
-    | Bool -> [ `Constant (Syntax.Bool true), []; `Constant (Syntax.Bool false), [] ]
-    | Option inner -> [ `Constant Syntax.Absent, []; `Constructor "Some", [ inner ] ]
-    | Tuple fields -> [ `Product, fields ]
-    | Variant (name, _) ->
+    match T.option_value t, T.repr t.T.base with
+    | Some inner, _ -> [ `Constant Syntax.Absent, []; `Constructor "Some", [ inner ] ]
+    | None, Bool ->
+      [ `Constant (Syntax.Bool true), []; `Constant (Syntax.Bool false), [] ]
+    | None, Tuple fields -> [ `Product, fields ]
+    | None, Variant (name, _) ->
       List.assoc name env.variants
       |> List.map (fun (tag, scheme) ->
         let fields, result =
           match T.instantiate level scheme with
-          | Arrow (fields, result) -> fields, result
+          | { base = Arrow (fields, result); _ } -> fields, result
           | result -> [], result
         in
         T.unify t result;
@@ -36,7 +37,7 @@ let uncovered env level subject (arms : Syntax.arm list) =
       rows
   in
   let covers t rows =
-    let integral = T.repr t = Int in
+    let integral = T.scalar t = Int in
     let number = function
       | Syntax.Int s | Float s -> float_of_string s
       | _ -> nan

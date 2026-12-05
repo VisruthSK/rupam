@@ -150,7 +150,7 @@ let select span (t : C.table) (arguments : arguments) =
               ( { form = Name (Bare, "where"); _ }
               , [ (None, { form = Name (Bare, ("is_numeric" | "is_number")); _ }) ] )
         ; _
-        } ) -> List.filter (fun n -> T.numeric (T.present (typ t n))) fields
+        } ) -> List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields
     | None, { form = Range (a, b); _ } -> range (resolve a) (resolve b)
     | (Some _ | None), x -> [ resolve x ]
   in
@@ -245,16 +245,16 @@ let present span (t : C.table) keys =
            Some
              (make
                 span
-                (T.Column T.Bool)
-                (Builtin (Present, [ make span (T.Column typ) (Column k) ])))
+                (T.column (T.single Bool))
+                (Builtin (Present, [ make span (T.column typ) (Column k) ])))
          else None)
       keys
   in
   match tests with
-  | [] -> make span T.Bool (Constant (Bool true))
+  | [] -> make span (T.single Bool) (Constant (Bool true))
   | first :: rest ->
     List.fold_left
-      (fun a b -> make span (T.Column T.Bool) (Binary (And, a, b)))
+      (fun a b -> make span (T.column (T.single Bool)) (Binary (And, a, b)))
       first
       rest
 ;;
@@ -292,7 +292,10 @@ let apply_group_policy span policy (t : C.table) keys =
           t.schema
     }
   | Some Fail ->
-    add span (Filter (make span (T.Column T.Bool) (Require (present span t keys)))) t
+    add
+      span
+      (Filter (make span (T.column (T.single Bool)) (Require (present span t keys))))
+      t
   | Some Keep | None -> t
 ;;
 
@@ -323,7 +326,7 @@ let summarize context span (t : C.table) arguments =
         | Some label, x ->
           let rows = if keys = [] then Possibly_empty else Nonempty in
           let value = context.expression ?missing ~rows (C.row t) x in
-          (try T.restrict [ T.Scalar ] (T.parts 1 value.typ).shape with
+          (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
            | T.Shapes _ | T.Mismatch ->
              fail x.span Scalar_required "A summary needs one value per group");
           ordered x.span t value;
@@ -385,7 +388,7 @@ let mutate context span (t : C.table) arguments =
          let typ = typ t k in
          add
            span
-           (Mutate { name = copy; value = make span (T.Column typ) (Column k); by = [] })
+           (Mutate { name = copy; value = make span (T.column typ) (Column k); by = [] })
            { t with schema = t.schema @ [ copy, typ ] })
       t
       entry
@@ -406,7 +409,7 @@ let mutate context span (t : C.table) arguments =
              then
                make
                  value.span
-                 (T.Column (T.optional (T.element value.typ)))
+                 (T.column (T.optional (T.element value.typ)))
                  (If
                     ( present span t keys
                     , value
@@ -464,16 +467,16 @@ let filter context span (t : C.table) arguments =
     if C.shape predicate <> Columnar
     then
       fail x.span Row_domain_mismatch "filter needs a condition on this table's columns";
-    T.unify T.Bool (T.scalar predicate.typ);
-    let constant b = make span T.Bool (Constant (Bool b)) in
+    T.unify_base T.Bool (T.scalar predicate.typ);
+    let constant b = make span (T.single Bool) (Constant (Bool b)) in
     let predicate =
       match T.is_optional predicate.typ, policy with
       | false, _ -> predicate
       | true, Some Skip ->
-        make span (T.Column T.Bool) (Coalesce (predicate, constant false))
+        make span (T.column (T.single Bool)) (Coalesce (predicate, constant false))
       | true, Some Keep ->
-        make span (T.Column T.Bool) (Coalesce (predicate, constant true))
-      | true, Some Fail -> make span (T.Column T.Bool) (Require predicate)
+        make span (T.column (T.single Bool)) (Coalesce (predicate, constant true))
+      | true, Some Fail -> make span (T.column (T.single Bool)) (Require predicate)
       | true, None ->
         fail
           x.span
@@ -579,7 +582,7 @@ let pivot span (t : C.table) wider arguments =
     and levels = column_names (argument "levels") in
     if levels = [] || not (distinct levels)
     then fail span Pivot_shape "levels must be distinct and nonempty";
-    if T.repr (T.present (column span t names_from)) <> String
+    if T.scalar (column span t names_from) <> String
     then fail span Pivot_shape "names_from must be a String column";
     let value = T.optional (column span t values_from) in
     let ids = List.filter (fun n -> n <> names_from && n <> values_from) (C.names t) in
@@ -608,19 +611,20 @@ let pivot span (t : C.table) wider arguments =
     let element =
       List.fold_left
         (fun acc typ ->
-           match T.repr acc, T.repr (T.present typ) with
+           match T.repr acc, T.scalar typ with
            | Int, Float | Float, Int -> T.Float
-           | _ ->
-             (try T.unify acc (T.present typ) with
+           | _, scalar ->
+             (try T.unify_base acc scalar with
               | T.Mismatch -> fail span Pivot_shape "Pivoted columns must share a type");
              acc)
-        (T.present (List.hd types))
+        (T.scalar (List.hd types))
         types
     in
-    let value = if List.exists T.is_optional types then T.Option element else element in
+    let element = T.single element in
+    let value = if List.exists T.is_optional types then T.optional element else element in
     let ids = List.filter (fun n -> not (List.mem n columns)) (C.names t) in
     let schema =
-      List.map (fun n -> n, typ t n) ids @ [ names_to, T.String; values_to, value ]
+      List.map (fun n -> n, typ t n) ids @ [ names_to, T.single String; values_to, value ]
     in
     if not (distinct (List.map fst schema))
     then fail span Pivot_shape "The pivot repeats a column name";

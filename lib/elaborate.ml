@@ -65,15 +65,15 @@ let policy_message ?helper reduction =
      makes the result missing, missing = error stops the run"
 ;;
 
-let surely_present level t = T.presence_now (T.parts level t).presence = Some false
+let surely_present t = T.presence_now (T.parts t).presence = Some false
 
-let decide_policy level policy reduced =
-  C.Decided (if surely_present level reduced then C.Skip else policy)
+let decide_policy policy reduced =
+  C.Decided (if surely_present reduced then C.Skip else policy)
 ;;
 
 let reduction_policy ctx span reduction missing (v : C.expr) =
   match missing with
-  | Some p -> decide_policy ctx.level p v.typ
+  | Some p -> decide_policy p v.typ
   | None ->
     incr ctx.env.supply;
     require
@@ -176,10 +176,7 @@ let propagates (id : C.id) body =
 
 let lifts_over_vectors (h : helper) =
   List.map
-    (fun t ->
-       match T.repr t with
-       | T.Shaped (s, _) -> T.allows s Vector && T.allows s Scalar
-       | _ -> false)
+    (fun (t : T.t) -> T.allows t.shape Vector && T.allows t.shape Scalar)
     (parameter_types h)
 ;;
 
@@ -246,17 +243,8 @@ let freshen env (e : C.expr) =
       e)
 ;;
 
-let is_list t =
-  match T.repr t with
-  | List _ -> true
-  | _ -> false
-;;
-
-let list_element t =
-  match T.repr t with
-  | List e -> e
-  | t -> t
-;;
+let is_list (t : T.t) = T.shape_now t.shape = Some Vector
+let list_element t = Option.value (T.vector_element t) ~default:t
 
 let rec static_length (x : C.expr) =
   match x.node with
@@ -278,7 +266,7 @@ let each span bound (body : C.expr) =
           "Vectors of lengths %s do not combine element by element; Rupam never recycles \
            the shorter one"
           (String.concat " and " (List.map string_of_int lengths))));
-  make span (T.List body.typ) (Each (bound, body))
+  make span (T.vector body.typ) (Each (bound, body))
 ;;
 
 let column_required name (p : parameter) (h : helper) span =
@@ -293,43 +281,42 @@ let column_required name (p : parameter) (h : helper) span =
        (Scope.signature h))
 ;;
 
-let single ctx (x : C.expr) =
-  let p = parts x.span ctx.level x.typ in
+let single (x : C.expr) =
+  let p = parts x.span x.typ in
   constrain x.span (fun () -> T.restrict ~at:x.span [ T.Scalar ] p.shape);
   p
 ;;
 
 let shape_join ctx span shapes = constrain span (fun () -> T.join_shapes ctx.level shapes)
 let row_shapes = [ T.Scalar; T.Column ]
+let scope_shape (t : T.t) = t.shape
+let flag presence = { (T.single Bool) with presence }
 
-let rec shape_of t =
-  match T.repr t with
-  | T.Shaped (s, _) -> Some s
-  | Maybe (_, inner) -> shape_of inner
-  | Column _ -> Some (T.known_shape Column)
-  | List _ -> Some (T.known_shape Vector)
-  | Var _ -> None
-  | _ -> Some (T.known_shape Scalar)
+let none level =
+  { T.base = T.fresh_base level
+  ; shape = T.fresh_shape ~allowed:[ Scalar; Column ] level
+  ; presence = T.known_presence true
+  }
 ;;
 
-let reduction_presence ctx (input : T.parts) =
+let reduction_presence ctx (input : T.t) =
   let empty = T.fresh_presence ctx.level in
   T.select_presence empty ~by:input.shape ~column:ctx.empty ~other:(T.known_presence true);
   T.join_presence ctx.level [ input.presence; empty ]
 ;;
 
-let helper_scope copy (h : helper) = copy (T.Maybe (h.empty, T.Bool))
+let helper_scope copy (h : helper) = copy (flag h.empty)
 let no_rows = "when there are no rows, and a summarize without by = may see none"
 
-let reduction_in ~present level (e : C.expr) =
+let reduction_in ~present (e : C.expr) =
   let found = ref None in
   ignore
     (C.exists
        (fun (x : C.expr) ->
           match x.node with
           | Reduce (r, _, input)
-            when (not present)
-                 || (C.shape input = Columnar && surely_present level input.typ) ->
+            when (not present) || (C.shape input = Columnar && surely_present input.typ)
+            ->
             found := Some (r, x.span);
             true
           | _ -> false)
@@ -344,7 +331,7 @@ let empty_rows span inside =
     ~span
     ~related:
       (Option.to_list
-         (Option.map reduces_here (List.find_map (reduction_in ~present:false 1) inside)))
+         (Option.map reduces_here (List.find_map (reduction_in ~present:false) inside)))
     Empty_rows
     ("This needs a value from a reduction, which has none "
      ^ no_rows
@@ -363,12 +350,12 @@ let close_scope ctx span shape ~inside =
 ;;
 
 let enter_helper ctx span copy (h : helper) =
-  try T.unify (helper_scope copy h) (T.Maybe (ctx.empty, T.Bool)) with
+  try T.unify (helper_scope copy h) (flag ctx.empty) with
   | T.Mismatch -> empty_rows span [ h.body ]
 ;;
 
 let missing_condition ctx (c : C.expr) ~what ~wrap =
-  match T.presence_now ctx.empty, reduction_in ~present:true ctx.level c with
+  match T.presence_now ctx.empty, reduction_in ~present:true c with
   | Some true, Some reduction ->
     Diagnostic.fail
       ~span:c.span
@@ -393,11 +380,7 @@ let rec expr ctx (x : Syntax.expr) : C.expr =
   | _ ->
     let inner = { ctx with empty = T.fresh_presence ctx.level; enclosing = ctx.empty } in
     let e = node inner x in
-    close_scope
-      inner
-      x.span
-      (Option.value (shape_of e.typ) ~default:(T.known_shape Scalar))
-      ~inside:[ e ];
+    close_scope inner x.span (scope_shape e.typ) ~inside:[ e ];
     e
 
 and node ctx (x : Syntax.expr) : C.expr =
@@ -406,26 +389,27 @@ and node ctx (x : Syntax.expr) : C.expr =
   let make = make span in
   let here = expr ctx in
   match x.form with
-  | Literal Absent -> make (T.Option (T.fresh ctx.level)) Absent
+  | Literal Absent -> make (none ctx.level) Absent
   | Literal (Int _ as l) ->
     make (T.fresh ~kind:Number ctx.level) (Constant (constant span l))
   | Literal l ->
     let c = constant span l in
     make
-      (match c with
-       | Float _ -> T.Float
-       | Text _ -> T.String
-       | Bool _ -> T.Bool
-       | Date _ -> T.Date
-       | Int _ | Number _ -> T.Int)
+      (T.single
+         (match c with
+          | Float _ -> T.Float
+          | Text _ -> T.String
+          | Bool _ -> T.Bool
+          | Date _ -> T.Date
+          | Int _ | Number _ -> T.Int))
       (Constant c)
   | Name (reference, n) -> name ctx span reference n
   | Annotated (inner, a) ->
     let v = here inner in
     let t = annotation ctx.env [] ctx.level a in
-    (match T.repr t, T.repr v.typ with
-     | Option _, (Option _ | Var _) -> expect span t v.typ
-     | Option inner, _ -> expect span inner (T.present v.typ)
+    (match T.option_value t with
+     | Some inner when T.presence_now v.typ.presence = Some false ->
+       expect span inner (T.present v.typ)
      | _ -> expect span t v.typ);
     v
   | Call ({ form = Name (Bare, "Some"); _ }, [ (None, v) ]) ->
@@ -447,11 +431,11 @@ and node ctx (x : Syntax.expr) : C.expr =
     chain ctx span (here first) (List.map (fun (op, x) -> op, here x) links)
   | If (c, a, b) ->
     let c = here c in
-    let pc = parts ~allowed:row_shapes c.span ctx.level c.typ in
-    expect c.span T.Bool pc.value;
-    let a, b, t = common ctx.level span (expr (present_after ctx c) a) (here b) in
-    let pa = parts span ctx.level a.typ
-    and pb = parts span ctx.level b.typ in
+    let pc = parts ~allowed:row_shapes c.span c.typ in
+    expect_base c.span T.Bool pc.base;
+    let a, b, t = common span (expr (present_after ctx c) a) (here b) in
+    let pa = parts span a.typ
+    and pb = parts span b.typ in
     let shape = shape_join ctx span [ pc.shape; pa.shape; pb.shape ] in
     close_scope ctx span shape ~inside:[ c; a; b ];
     (try T.set_presence pc.presence false with
@@ -462,40 +446,42 @@ and node ctx (x : Syntax.expr) : C.expr =
          ~what:"condition"
          ~wrap:"coalesce(condition, FALSE) or coalesce(condition, TRUE)");
     make
-      (T.assemble
-         { shape
-         ; presence = T.join_presence ctx.level [ pc.presence; pa.presence; pb.presence ]
-         ; value = t
-         })
+      { T.shape
+      ; presence = T.join_presence ctx.level [ pc.presence; pa.presence; pb.presence ]
+      ; base = t
+      }
       (If (c, a, b))
   | Member (v, set) ->
     let v = here v
     and set = here set in
-    let pv = parts ~allowed:row_shapes span ctx.level v.typ in
-    expect span (T.List pv.value) set.typ;
+    let pv = parts ~allowed:row_shapes span v.typ in
+    expect span (T.vector (T.single pv.base)) set.typ;
     if ctx.columns <> None
     then (
       match set.node with
       | List _ -> ()
       | _ -> fail set.span Wrong_arguments "%in% needs a list of values");
-    make (T.assemble { pv with value = T.Bool }) (Member (v, set))
+    make { pv with base = T.Bool } (Member (v, set))
   | Interpolate pieces -> interpolate ctx span pieces
   | List xs -> list ctx span (List.map here xs)
   | Tuple xs ->
     let xs = List.map here xs in
-    make (T.Tuple (List.map (fun (x : C.expr) -> x.typ) xs)) (Tuple xs)
+    make (T.single (Tuple (List.map (fun (x : C.expr) -> x.typ) xs))) (Tuple xs)
   | Record fields ->
     let names = List.map fst fields in
     if List.length names <> List.length (List.sort_uniq compare names)
     then fail span Duplicate_name "A record repeats a field name";
     let fields = List.map (fun (n, v) -> n, here v) fields in
     make
-      (T.Record (T.closed (List.map (fun (n, (v : C.expr)) -> n, v.typ) fields)))
+      (T.single (Record (T.closed (List.map (fun (n, (v : C.expr)) -> n, v.typ) fields))))
       (Record fields)
   | Field (v, n) ->
     let v = here v in
     let t = T.fresh ctx.level in
-    expect span (T.Record { fields = [ n, t ]; rest = Some (T.fresh ctx.level) }) v.typ;
+    expect
+      span
+      (T.single (Record { fields = [ n, t ]; rest = Some (T.fresh_base ctx.level) }))
+      v.typ;
     make t (Field (v, n))
   | Local (n, v, body) ->
     (match ctx.columns with
@@ -525,31 +511,31 @@ and node ctx (x : Syntax.expr) : C.expr =
     match_ ctx span subject (present_arms span subject arms)
   | Fallback (a, b) -> fallback ctx span (here a) (here b)
   | Sequence r ->
-    let a = lower_bound ctx (here r.first) r.first_closed in
-    let b = upper_bound ctx (here r.last) r.last_closed in
-    make (T.List T.Int) (Sequence (a, b))
+    let a = lower_bound (here r.first) r.first_closed in
+    let b = upper_bound (here r.last) r.last_closed in
+    make (T.vector (T.single Int)) (Sequence (a, b))
   | Index (subject, selection) ->
     let subject = here subject in
-    let p = parts subject.span ctx.level subject.typ in
+    let p = parts subject.span subject.typ in
     constrain subject.span (fun () -> T.restrict ~at:subject.span [ T.Vector ] p.shape);
-    let element = T.assemble { p with shape = T.known_shape T.Scalar } in
+    let element = { p with shape = T.known_shape T.Scalar } in
     let bound (x : Syntax.expr) inclusive =
       match x.form with
       | Last -> None
-      | _ -> Some (upper_bound ctx (here x) inclusive)
+      | _ -> Some (upper_bound (here x) inclusive)
     in
     (match selection with
      | Element { form = Sequence r; _ } ->
        let low =
          match r.first.form with
          | Last -> None
-         | _ -> Some (lower_bound ctx (here r.first) r.first_closed)
+         | _ -> Some (lower_bound (here r.first) r.first_closed)
        in
        make subject.typ (Slice (subject, low, bound r.last r.last_closed))
      | Element { form = Last; _ } -> make element (Element (subject, None))
-     | Element i -> make element (Element (subject, Some (position ctx (here i))))
+     | Element i -> make element (Element (subject, Some (position (here i))))
      | From (i, closed) ->
-       make subject.typ (Slice (subject, Some (lower_bound ctx (here i) closed), None))
+       make subject.typ (Slice (subject, Some (lower_bound (here i) closed), None))
      | Upto (i, inclusive) -> make subject.typ (Slice (subject, None, bound i inclusive)))
   | Last -> fail span Wrong_arguments "end refers to the last position inside x[...]"
   | Tap _ ->
@@ -567,41 +553,39 @@ and node ctx (x : Syntax.expr) : C.expr =
 
 and list ctx span (xs : C.expr list) =
   match xs with
-  | [] -> make span (T.List (T.fresh ctx.level)) (List [])
+  | [] -> make span (T.vector (T.fresh_element ctx.level)) (List [])
   | first :: rest ->
     let value =
       List.fold_left
         (fun t (x : C.expr) ->
-           let _, _, t = common ctx.level x.span { first with typ = t } x in
+           let _, _, t = common x.span { first with typ = T.single t } x in
            t)
-        (parts span ctx.level first.typ).value
+        (parts span first.typ).base
         rest
     in
     let xs =
       List.map
         (fun (x : C.expr) ->
-           match T.repr value, T.repr (parts span ctx.level x.typ).value with
-           | Float, Int -> to_float ctx.level x
+           match T.repr value, T.repr (parts span x.typ).base with
+           | Float, Int -> to_float x
            | _ -> x)
         xs
     in
     let ps =
-      List.map
-        (fun (x : C.expr) -> parts ~allowed:[ T.Scalar; Vector ] x.span ctx.level x.typ)
-        xs
+      List.map (fun (x : C.expr) -> parts ~allowed:[ T.Scalar; Vector ] x.span x.typ) xs
     in
     let shape = (List.hd ps).shape in
     List.iter
-      (fun (p : T.parts) -> constrain span (fun () -> T.merge_shapes shape p.shape))
+      (fun (p : T.t) -> constrain span (fun () -> T.merge_shapes shape p.shape))
       ps;
     let presence =
-      T.join_presence ctx.level (List.map (fun (p : T.parts) -> p.presence) ps)
+      T.join_presence ctx.level (List.map (fun (p : T.t) -> p.presence) ps)
     in
-    make span (T.List (T.assemble { shape; presence; value })) (List xs)
+    make span (T.vector { T.shape; presence; base = value }) (List xs)
 
 and name ctx span reference n =
   let make = make span in
-  let as_column t = make (T.Column t) (C.Column n) in
+  let as_column t = make (T.column t) (C.Column n) in
   let lexical () =
     match List.assoc_opt n ctx.env.names with
     | Some (Value { id; scheme }) ->
@@ -610,7 +594,7 @@ and name ctx span reference n =
     | Some (Table_value { id; table }) ->
       Some
         (make
-           (T.Table (T.closed table.schema))
+           (T.single (Table (T.closed table.schema)))
            (Table { table with source = Bound id; stages = [] }))
     | Some (Helper h) when h.shared ->
       Some (make (T.instantiate ctx.level h.scheme) (Variable h.id))
@@ -673,10 +657,10 @@ and expanded ctx span n (h : helper) =
   let args = List.map2 (fun (id : C.id) t -> make span t (Variable id)) ids params in
   let body : C.expr = instance ctx span n h copy args ~missing:ctx.missing in
   ctx.contextual := ids @ !(ctx.contextual);
-  make span (T.Arrow (params, body.typ)) (Lambda (ids, body))
+  make span (T.single (Arrow (params, body.typ))) (Lambda (ids, body))
 
 and arrow = function
-  | T.Arrow (params, result) -> params, result
+  | { T.base = Arrow (params, result); _ } -> params, result
   | _ -> invalid_arg "A helper scheme is a function type"
 
 and chain ctx span first links =
@@ -736,37 +720,37 @@ and present_after ctx condition =
 
 and unary ctx span op (v : C.expr) =
   let allowed = if op = Negate then T.every else row_shapes in
-  let p = parts ~allowed span ctx.level v.typ in
+  let p = parts ~allowed span v.typ in
   let value =
     match op with
     | Not ->
-      expect span T.Bool p.value;
+      expect_base span T.Bool p.base;
       T.Bool
     | Negate ->
-      expect span (T.fresh ~kind:Number ctx.level) p.value;
-      p.value
+      expect_base span (T.fresh_base ~kind:Number ctx.level) p.base;
+      p.base
   in
-  make span (T.assemble { p with value }) (Unary (op, v))
+  make span { p with base = value } (Unary (op, v))
 
 and binary ctx span op (a : C.expr) (b : C.expr) =
   let level = ctx.level in
   let allowed = if vector_operator op then T.every else row_shapes in
-  let pa = parts ~allowed a.span level a.typ
-  and pb = parts ~allowed b.span level b.typ in
-  let number t = expect span (T.fresh ~kind:Number level) t in
+  let pa = parts ~allowed a.span a.typ
+  and pb = parts ~allowed b.span b.typ in
+  let number t = expect_base span (T.fresh_base ~kind:Number level) t in
   let a, b, value =
     match op with
     | Div | Power ->
-      number pa.value;
-      number pb.value;
-      to_float level a, to_float level b, T.Float
+      number pa.base;
+      number pb.base;
+      to_float a, to_float b, T.Float
     | Approx ->
-      number pa.value;
-      number pb.value;
-      to_float level a, to_float level b, T.Bool
-    | (Add | Sub) when T.repr pa.value = Date || T.repr pb.value = Date ->
+      number pa.base;
+      number pb.base;
+      to_float a, to_float b, T.Bool
+    | (Add | Sub) when T.repr pa.base = Date || T.repr pb.base = Date ->
       let result =
-        match op, T.repr pa.value, T.repr pb.value with
+        match op, T.repr pa.base, T.repr pb.base with
         | (Add | Sub), Date, (Duration | Period) -> T.Date
         | Sub, Date, Date -> T.Int
         | _ ->
@@ -776,15 +760,15 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
             "Dates take + or - with days(), months() or years(), and - with another Date"
       in
       a, b, result
-    | (Add | Sub) when List.mem (T.repr pa.value) [ T.Duration; T.Period ] ->
-      common ~allowed level span a b
+    | (Add | Sub) when List.mem (T.repr pa.base) [ T.Duration; T.Period ] ->
+      common ~allowed span a b
     | _ ->
-      let a, b, t = common ~allowed level span a b in
+      let a, b, t = common ~allowed span a b in
       ( a
       , b
       , (match op with
          | And | Or ->
-           expect span T.Bool t;
+           expect_base span T.Bool t;
            T.Bool
          | Equal | Not_equal -> T.Bool
          | Less | Greater | Less_equal | Greater_equal ->
@@ -799,11 +783,10 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
   in
   make
     span
-    (T.assemble
-       { shape = shape_join ctx span [ pa.shape; pb.shape ]
-       ; presence = T.join_presence level [ pa.presence; pb.presence ]
-       ; value
-       })
+    { T.shape = shape_join ctx span [ pa.shape; pb.shape ]
+    ; presence = T.join_presence level [ pa.presence; pb.presence ]
+    ; base = value
+    }
     (Binary (op, a, b))
 
 and arguments ctx span callee args =
@@ -857,7 +840,7 @@ and call ctx span (f : Syntax.expr) args =
        let params, result = arrow (copy h.scheme.body) in
        let values =
          List.map2
-           (fun (p, param) v -> pass ctx param v ~on_scalar:(column_required n p h))
+           (fun (p, param) v -> pass param v ~on_scalar:(column_required n p h))
            (List.combine h.parameters params)
            values
        in
@@ -918,7 +901,7 @@ and call ctx span (f : Syntax.expr) args =
        if List.length values <> arity
        then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" n arity);
        (match T.instantiate ctx.level scheme with
-        | Arrow (params, result) ->
+        | { base = Arrow (params, result); _ } ->
           List.iter2 (fun p (v : C.expr) -> expect v.span p v.typ) params values;
           make result (Construct (n, values))
         | t -> make t (Construct (n, [])))
@@ -930,7 +913,6 @@ and call ctx span (f : Syntax.expr) args =
     apply ctx span callee (List.map (fun (_, a) -> expr ctx a) args)
 
 and pass
-      ctx
       ?(on_scalar =
         fun span ->
           fail
@@ -941,21 +923,25 @@ and pass
       param
       (v : C.expr)
   =
-  match T.repr param with
-  | Var { contents = Unbound { kind = Any; _ } } | Arrow _ ->
+  match T.repr param.base with
+  | Var { contents = Unbound { kind = Any; _ } }
+    when T.shape_now param.shape = None && T.presence_now param.presence = None ->
+    expect v.span param v.typ;
+    v
+  | Arrow _ ->
     expect v.span param v.typ;
     v
   | _ ->
-    let pp = parts v.span ctx.level param
-    and pv = parts v.span ctx.level v.typ in
+    let pp = parts v.span param
+    and pv = parts v.span v.typ in
     if T.shape_now pv.shape = Some T.Scalar && not (T.allows pp.shape T.Scalar)
     then on_scalar v.span;
     constrain v.span (fun () -> T.merge_shapes pp.shape pv.shape);
     let v =
-      match T.repr pp.value, T.repr pv.value with
-      | Float, Int -> to_float ctx.level v
+      match T.repr pp.base, T.repr pv.base with
+      | Float, Int -> to_float v
       | _ ->
-        expect v.span pp.value pv.value;
+        expect_base v.span pp.base pv.base;
         v
     in
     (try T.at_most pv.presence pp.presence with
@@ -981,7 +967,7 @@ and lambda ctx span params body types =
       types
   in
   let body = expr { ctx with env } body in
-  make span (T.Arrow (types, body.typ)) (Lambda (ids, body))
+  make span (T.single (Arrow (types, body.typ))) (Lambda (ids, body))
 
 and transform ctx span n args =
   let node form : Syntax.expr = { form; span } in
@@ -1035,9 +1021,9 @@ and transform ctx span n args =
          (Call (name "map", [ None, x; None, node (Lambda ([ "·v" ], value (name "·v"))) ])))
 
 and apply ctx span (f : C.expr) values =
-  match T.repr f.typ with
+  match T.repr f.typ.base with
   | Arrow (params, result) when List.length params = List.length values ->
-    make span result (Apply (f, List.map2 (pass ctx) params values))
+    make span result (Apply (f, List.map2 pass params values))
   | Arrow (params, _) ->
     fail
       span
@@ -1048,7 +1034,10 @@ and apply ctx span (f : C.expr) values =
          (List.length values))
   | _ ->
     let result = T.fresh ctx.level in
-    expect span (T.Arrow (List.map (fun (v : C.expr) -> v.typ) values, result)) f.typ;
+    expect
+      span
+      (T.single (Arrow (List.map (fun (v : C.expr) -> v.typ) values, result)))
+      f.typ;
     make span result (Apply (f, values))
 
 and instance ctx span name (h : helper) copy values ~missing =
@@ -1059,7 +1048,7 @@ and instance ctx span name (h : helper) copy values ~missing =
          let reduced = copy r.reduced in
          let decision =
            match missing with
-           | Some p -> decide_policy ctx.level p reduced
+           | Some p -> decide_policy p reduced
            | None ->
              let sources =
                List.concat_map
@@ -1087,36 +1076,43 @@ and instance ctx span name (h : helper) copy values ~missing =
   |> C.replace (List.map2 (fun (p : parameter) v -> p.id, v) h.parameters values)
   |> discharge decisions
 
-and lower_bound ctx (x : C.expr) closed =
-  let x = position ctx x in
+and lower_bound (x : C.expr) closed =
+  let x = position x in
   if closed
   then x
-  else make x.span T.Int (Binary (Add, x, make x.span T.Int (Constant (Int 1L))))
+  else
+    make
+      x.span
+      (T.single Int)
+      (Binary (Add, x, make x.span (T.single Int) (Constant (Int 1L))))
 
-and upper_bound ctx (x : C.expr) inclusive =
-  let x = position ctx x in
+and upper_bound (x : C.expr) inclusive =
+  let x = position x in
   if inclusive
   then x
-  else make x.span T.Int (Binary (Sub, x, make x.span T.Int (Constant (Int 1L))))
+  else
+    make
+      x.span
+      (T.single Int)
+      (Binary (Sub, x, make x.span (T.single Int) (Constant (Int 1L))))
 
-and position ctx (x : C.expr) =
-  let p = single ctx x in
-  expect x.span T.Int p.value;
+and position (x : C.expr) =
+  let p = single x in
+  expect_base x.span T.Int p.base;
   (try T.set_presence p.presence false with
    | T.Mismatch -> fail x.span Type_mismatch "Expected Int, found Int?");
   x
 
 and fallback ctx span (v : C.expr) alternative =
-  let pv = parts span ctx.level v.typ
-  and pa = parts span ctx.level alternative.typ in
-  let v, alternative, t = common ctx.level span v alternative in
+  let pv = parts span v.typ
+  and pa = parts span alternative.typ in
+  let v, alternative, t = common span v alternative in
   make
     span
-    (T.assemble
-       { shape = shape_join ctx span [ pv.shape; pa.shape ]
-       ; presence = pa.presence
-       ; value = t
-       })
+    { T.shape = shape_join ctx span [ pv.shape; pa.shape ]
+    ; presence = pa.presence
+    ; base = t
+    }
     (Coalesce (v, alternative))
 
 and present_arms span (subject : C.expr) arms =
@@ -1132,9 +1128,7 @@ and present_arms span (subject : C.expr) arms =
 and builtin ctx span n b args =
   let missing, values = arguments ctx span n args in
   let element (xs : C.expr) =
-    match T.repr xs.typ with
-    | List e -> e
-    | _ -> T.fresh ctx.level
+    Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)
   in
   let values =
     match b, values with
@@ -1180,32 +1174,34 @@ and builtin ctx span n b args =
     scalar_row ctx span row params result values
   | Reduction Count, [] ->
     if ctx.columns = None then fail span Column_required "n() counts the rows of a table";
-    make span T.Int Count
+    make span (T.single Int) Count
   | Reduction r, [ v ] ->
     let pv =
-      try T.parts ~at:span ~allowed:T.collection ctx.level v.typ with
+      try T.parts ~at:span ~allowed:T.collection v.typ with
       | T.Shapes (earlier, later) -> shape_failure span earlier later
       | T.Mismatch ->
         fail span Column_required (n ^ " needs a column or a vector, not a single value")
     in
     let policy = reduction_policy ctx span r missing v in
     let v =
-      match r, T.repr pv.value with
+      match r, T.repr pv.base with
       | (Sum | Mean), Bool ->
-        let constant i = make span T.Int (Constant (Int (Int64.of_int i))) in
-        make span (T.assemble { pv with value = T.Int }) (If (v, constant 1, constant 0))
+        let constant i = make span (T.single Int) (Constant (Int (Int64.of_int i))) in
+        make span { pv with base = T.Int } (If (v, constant 1, constant 0))
       | _ -> v
     in
-    let value = (T.parts ctx.level v.typ).value in
-    let one_present t = T.Maybe (reduction_presence ctx pv, t) in
+    let value = (T.parts v.typ).base in
+    let one_present base =
+      { (T.single base) with presence = reduction_presence ctx pv }
+    in
     let v, result =
       match r with
       | Sum | Min | Max ->
-        expect span (T.fresh ~kind:Number ctx.level) value;
+        expect_base span (T.fresh_base ~kind:Number ctx.level) value;
         v, one_present value
-      | Mean | Median -> to_float ctx.level v, one_present T.Float
-      | Var | Sd -> to_float ctx.level v, T.Option T.Float
-      | Distinct | Count -> v, T.Int
+      | Mean | Median -> to_float v, one_present T.Float
+      | Var | Sd -> to_float v, T.optional (T.single Float)
+      | Distinct | Count -> v, T.single Int
       | First | Last -> v, one_present value
     in
     make span result (Reduce (r, policy, v))
@@ -1215,7 +1211,7 @@ and scalar_row ctx span row params result values =
   let values =
     match row, values with
     | (Pmin | Pmax), [ a; b ] ->
-      let a, b, _ = common ctx.level span a b in
+      let a, b, _ = common span a b in
       [ a; b ]
     | _ -> values
   in
@@ -1224,12 +1220,12 @@ and scalar_row ctx span row params result values =
       (fun param (v : C.expr) ->
          if elementwise param
          then (
-           let pv = parts v.span ctx.level v.typ in
+           let pv = parts v.span v.typ in
            let v =
-             match T.repr (T.present param), T.repr pv.value with
-             | Float, Int -> to_float ctx.level v
+             match T.scalar param, T.repr pv.base with
+             | Float, Int -> to_float v
              | target, _ ->
-               expect v.span target pv.value;
+               expect_base v.span target pv.base;
                v
            in
            v, Some pv)
@@ -1247,22 +1243,29 @@ and scalar_row ctx span row params result values =
       T.join_presence
         ctx.level
         (T.known_presence (T.is_optional result)
-         :: List.map (fun (p : T.parts) -> p.presence) lifted)
+         :: List.map (fun (p : T.t) -> p.presence) lifted)
   in
-  make
-    span
-    (T.assemble
-       { shape = shape_join ctx span (List.map (fun (p : T.parts) -> p.shape) lifted)
-       ; presence
-       ; value = T.present (T.resolve result)
-       })
-    (Builtin (row, List.map fst operands))
+  let shape () = shape_join ctx span (List.map (fun (p : T.t) -> p.shape) lifted) in
+  let typ : T.t =
+    match lifted, T.shape_now result.shape with
+    | [], _ -> result
+    | _, Some Vector ->
+      let shape = shape ()
+      and presence =
+        T.join_presence ctx.level (List.map (fun (p : T.t) -> p.presence) lifted)
+      in
+      if T.shape_now shape = Some Scalar && T.presence_now presence = Some false
+      then result
+      else { shape; presence; base = Nested result }
+    | _ -> { shape = shape (); presence; base = result.base }
+  in
+  make span typ (Builtin (row, List.map fst operands))
 
 and foreign ctx span m f args =
   let values = List.map (fun (_, a) -> expr ctx a) args in
   match m, f, values with
   | "polars", "sqrt", [ v ] ->
-    let v = to_float ctx.level v in
+    let v = to_float v in
     make span v.typ (Foreign ("polars", "sqrt", [ v ]))
   | _ -> fail span Unknown_name (Printf.sprintf "%s has no function %s" m f)
 
@@ -1273,10 +1276,11 @@ and interpolate ctx span pieces =
         | Text_piece s -> [ `Fixed s ]
         | Slot { value; format; echo } ->
           let v = expr ctx value in
-          let p = parts ~allowed:row_shapes v.span ctx.level v.typ in
-          (match T.repr p.value, format with
+          let p = parts ~allowed:row_shapes v.span v.typ in
+          (match T.repr p.base, format with
            | (Int | Float), _ | Var _, None | (Bool | String), None -> ()
-           | Var _, Some _ -> expect span (T.fresh ~kind:Number ctx.level) p.value
+           | Var _, Some _ ->
+             expect_base span (T.fresh_base ~kind:Number ctx.level) p.base
            | String, Some f
              when not (String.exists (fun c -> String.contains "dfeg%" c) f) -> ()
            | _, Some _ ->
@@ -1285,7 +1289,7 @@ and interpolate ctx span pieces =
              fail
                v.span
                Type_mismatch
-               ("Interpolation shows numbers, text and Bool, not " ^ T.display t));
+               ("Interpolation shows numbers, text and Bool, not " ^ T.display_base t));
           Option.to_list (Option.map (fun e -> `Fixed e) echo) @ [ `Shown (v, format, p) ])
       pieces
   in
@@ -1298,12 +1302,10 @@ and interpolate ctx span pieces =
   in
   make
     span
-    (T.assemble
-       { shape = shape_join ctx span (List.map (fun (p : T.parts) -> p.shape) shown)
-       ; presence =
-           T.join_presence ctx.level (List.map (fun (p : T.parts) -> p.presence) shown)
-       ; value = T.String
-       })
+    { T.shape = shape_join ctx span (List.map (fun (p : T.t) -> p.shape) shown)
+    ; presence = T.join_presence ctx.level (List.map (fun (p : T.t) -> p.presence) shown)
+    ; base = T.String
+    }
     (Text
        (List.map
           (function
@@ -1313,11 +1315,18 @@ and interpolate ctx span pieces =
 
 and match_ ctx span (subject : C.expr) syntax_arms =
   let level = ctx.level in
-  let result = T.fresh level in
-  let ps = parts ~allowed:row_shapes span level subject.typ in
-  let view = T.assemble { ps with shape = T.known_shape T.Scalar } in
-  let shaped t = T.Shaped (ps.shape, t) in
-  let presence_test t = expect span (T.Option (T.fresh level)) t in
+  let result = T.fresh_base level in
+  let ps = parts ~allowed:row_shapes span subject.typ in
+  let view = { ps with shape = T.known_shape T.Scalar } in
+  let shaped (t : T.t) =
+    match T.shape_now t.shape, T.shape_now ps.shape with
+    | (Some Scalar | None), _ -> { t with shape = ps.shape }
+    | _, Some Scalar -> t
+    | _ -> { T.base = Nested t; shape = ps.shape; presence = T.known_presence false }
+  in
+  let presence_test t =
+    expect span { (T.fresh_element level) with presence = T.known_presence true } t
+  in
   let rec pattern t = function
     | Syntax.Wildcard -> C.Wildcard, []
     | Bind n ->
@@ -1332,22 +1341,22 @@ and match_ ctx span (subject : C.expr) syntax_arms =
       C.Missing, []
     | Pliteral l ->
       let c = constant span l in
-      let value = (T.parts level t).value in
+      let value = (T.parts t).base in
       (match c with
-       | Number _ -> expect span (T.fresh ~kind:Number level) value
-       | Float _ -> expect span T.Float value
-       | Text _ -> expect span T.String value
-       | Bool _ -> expect span T.Bool value
-       | Date _ -> expect span T.Date value
+       | Number _ -> expect_base span (T.fresh_base ~kind:Number level) value
+       | Float _ -> expect_base span T.Float value
+       | Text _ -> expect_base span T.String value
+       | Bool _ -> expect_base span T.Bool value
+       | Date _ -> expect_base span T.Date value
        | Int _ -> ());
       C.Equals c, []
     | Prange { low; high } ->
-      let value = (T.parts level t).value in
-      expect span (T.fresh ~kind:Number level) value;
+      let value = (T.parts t).base in
+      expect_base span (T.fresh_base ~kind:Number level) value;
       List.iter
         (fun (b : Syntax.bound) ->
            match b.value with
-           | Syntax.Float _ -> expect span T.Float value
+           | Syntax.Float _ -> expect_base span T.Float value
            | _ -> ())
         (Option.to_list low @ Option.to_list high);
       let bound =
@@ -1356,12 +1365,12 @@ and match_ ctx span (subject : C.expr) syntax_arms =
       C.Between (bound low, bound high), []
     | Precord names ->
       let fields = List.map (fun n -> n, T.fresh level) names in
-      expect span (T.Record { fields; rest = Some (T.fresh level) }) t;
+      expect span (T.single (Record { fields; rest = Some (T.fresh_base level) })) t;
       let ids = List.map (fun (n, ft) -> n, fresh_id ctx.env n, ft) fields in
       C.Fields (List.map (fun (n, id, _) -> n, id) ids), ids
     | Ptuple ps ->
       let ts = List.map (fun _ -> T.fresh level) ps in
-      expect span (T.Tuple ts) t;
+      expect span (T.single (Tuple ts)) t;
       let ps, vars = List.split (List.map2 pattern ts ps) in
       C.Elements ps, List.concat vars
     | Palt [] -> C.Either [], []
@@ -1394,7 +1403,7 @@ and match_ ctx span (subject : C.expr) syntax_arms =
       in
       let fields, variant =
         match T.instantiate level scheme with
-        | Arrow (fields, variant) -> fields, variant
+        | { base = Arrow (fields, variant); _ } -> fields, variant
         | variant -> [], variant
       in
       if List.length fields <> List.length ps
@@ -1421,8 +1430,8 @@ and match_ ctx span (subject : C.expr) syntax_arms =
            Option.map
              (fun g ->
                 let g = expr inner g in
-                let pg = parts ~allowed:row_shapes g.span level g.typ in
-                expect g.span T.Bool pg.value;
+                let pg = parts ~allowed:row_shapes g.span g.typ in
+                expect_base g.span T.Bool pg.base;
                 (try T.set_presence pg.presence false with
                  | T.Mismatch ->
                    missing_condition inner g ~what:"guard" ~wrap:"coalesce(guard, FALSE)");
@@ -1430,8 +1439,8 @@ and match_ ctx span (subject : C.expr) syntax_arms =
              arm.guard
          in
          let body = expr inner arm.body in
-         let pb = parts body.span level body.typ in
-         expect body.span result pb.value;
+         let pb = parts body.span body.typ in
+         expect_base body.span result pb.base;
          { C.pattern = p; guard; body }, pb)
       syntax_arms
   in
@@ -1445,18 +1454,16 @@ and match_ ctx span (subject : C.expr) syntax_arms =
   let bodies = List.map snd arms in
   make
     span
-    (T.assemble
-       { shape =
-           shape_join ctx span (ps.shape :: List.map (fun (p : T.parts) -> p.shape) bodies)
-       ; presence =
-           T.join_presence level (List.map (fun (p : T.parts) -> p.presence) bodies)
-       ; value = result
-       })
+    { T.shape =
+        shape_join ctx span (ps.shape :: List.map (fun (p : T.t) -> p.shape) bodies)
+    ; presence = T.join_presence level (List.map (fun (p : T.t) -> p.presence) bodies)
+    ; base = result
+    }
     (Match (subject, List.map fst arms))
 
 and retype_table (e : C.expr) =
   match e.node with
-  | Table t -> { e with typ = T.Table (T.closed t.schema) }
+  | Table t -> { e with typ = T.single (Table (T.closed t.schema)) }
   | _ -> e
 
 and table ctx (x : Syntax.expr) : C.table =
@@ -1464,11 +1471,11 @@ and table ctx (x : Syntax.expr) : C.table =
   match e.node with
   | Table t -> t
   | Variable id ->
-    let rest = T.fresh ctx.level in
-    (try T.unify e.typ (T.Table { fields = []; rest = Some rest }) with
+    let rest = T.fresh_base ctx.level in
+    (try T.unify e.typ (T.single (Table { fields = []; rest = Some rest })) with
      | T.Mismatch -> fail x.span Not_a_table ("Expected a table, found " ^ T.display e.typ));
     let row =
-      match T.repr e.typ with
+      match T.repr e.typ.base with
       | Table row -> T.resolve_row row
       | _ -> T.closed []
     in
@@ -1504,7 +1511,9 @@ and source ctx span (f : Syntax.expr) args : C.table =
       List.map
         (fun (c : Input.column) ->
            match c.typ with
-           | Supported t -> c.name, if c.nullable then T.Option t else t
+           | Supported t ->
+             let t = T.single t in
+             c.name, if c.nullable then T.optional t else t
            | Unsupported other ->
              fail
                span
@@ -1545,7 +1554,7 @@ and source ctx span (f : Syntax.expr) args : C.table =
         (fun (c : Contract.column) ->
            let t =
              match List.assoc_opt c.name physical with
-             | Some (Supported t) -> t
+             | Some (Supported t) -> T.single t
              | Some (Unsupported other) ->
                fail
                  span
@@ -1557,7 +1566,7 @@ and source ctx span (f : Syntax.expr) args : C.table =
                  Unknown_column
                  ("Contract column " ^ c.name ^ " is missing from the file")
            in
-           c.name, if c.required then t else T.Option t)
+           c.name, if c.required then t else T.optional t)
         table.columns
     in
     let flagged f =
@@ -1707,7 +1716,7 @@ let rec lower env (e : C.expr) : C.expr =
           e.span
           typ
           (If
-             ( make c.span (T.Column T.Bool) (Builtin (Absent, [ c ]))
+             ( make c.span (T.column (T.single Bool)) (Builtin (Absent, [ c ]))
              , make e.span typ Absent
              , { chosen with typ } )))
       else chosen)
@@ -1822,7 +1831,7 @@ and pointwise env (e : C.expr) operands (build : C.expr list -> C.node) =
 
 and lowered_instance (h : helper) =
   let copy = T.instantiation 1 h.scheme in
-  T.unify (helper_scope copy h) (T.Option T.Bool);
+  T.unify (helper_scope copy h) (T.optional (T.single Bool));
   copy, fst (arrow (copy h.scheme.body))
 
 and call_shared env (e : C.expr) (h : helper) f args =
@@ -1866,34 +1875,40 @@ and pattern_values (subject : C.expr) (p : C.pattern) =
   | Either [] -> []
 
 and decide span subject arms typ ~columnar =
-  let column t = if columnar then T.Column t else t in
+  let column t = if columnar then T.column t else t in
   let known (e : C.expr) =
-    make e.span (column T.Bool) (Coalesce (e, make e.span T.Bool (Constant (Bool false))))
+    make
+      e.span
+      (column (T.single Bool))
+      (Coalesce (e, make e.span (T.single Bool) (Constant (Bool false))))
   in
   let both a b =
     match a, b with
     | None, t | t, None -> t
     | Some (a : C.expr), Some (b : C.expr) ->
-      Some (make span (column T.Bool) (Binary (And, a, b)))
+      Some (make span (column (T.single Bool)) (Binary (And, a, b)))
   in
   let compare (s : C.expr) op (c : C.constant) =
     let literal =
       make
         span
-        (match c with
-         | Text _ -> T.String
-         | Bool _ -> T.Bool
-         | _ -> T.scalar s.typ)
+        (T.single
+           (match c with
+            | Text _ -> T.String
+            | Bool _ -> T.Bool
+            | _ -> T.scalar s.typ))
         (Constant c)
     in
-    known (make span (column T.Bool) (Binary (op, s, literal)))
+    known (make span (column (T.single Bool)) (Binary (op, s, literal)))
   in
   let rec test (s : C.expr) = function
     | C.Wildcard | Bind _ | Fields _ -> None
     | Named (_, p) -> test s p
-    | Missing -> Some (make span (column T.Bool) (Builtin (Absent, [ s ])))
+    | Missing -> Some (make span (column (T.single Bool)) (Builtin (Absent, [ s ])))
     | Present p ->
-      both (Some (make span (column T.Bool) (Builtin (Present, [ s ])))) (test s p)
+      both
+        (Some (make span (column (T.single Bool)) (Builtin (Present, [ s ]))))
+        (test s p)
     | Equals c -> Some (compare s Equal c)
     | Between (low, high) ->
       both
@@ -1921,7 +1936,8 @@ and decide span subject arms typ ~columnar =
         | t :: rest ->
           Some
             (List.fold_left
-               (fun (a : C.expr) b -> make span (column T.Bool) (Binary (Or, a, b)))
+               (fun (a : C.expr) b ->
+                  make span (column (T.single Bool)) (Binary (Or, a, b)))
                t
                rest)
         | [] -> None)
@@ -2018,7 +2034,11 @@ let finish ctx (e : C.expr) =
 ;;
 
 let parameter_type env (p : Syntax.parameter) =
-  let shaped ?allowed t = T.Shaped (T.fresh_shape ?allowed 1, t) in
+  let shaped ?allowed (t : T.t) =
+    if T.shape_now t.shape = Some Scalar
+    then { t with shape = T.fresh_shape ?allowed 1 }
+    else t
+  in
   match p.annotation with
   | None -> T.fresh 1
   | Some (Named ("Value", [ a ])) -> annotation env [] 1 a
@@ -2061,20 +2081,23 @@ let table_function env name (params : Syntax.parameter list) (body : Syntax.expr
   bind env name (Table_function template), []
 ;;
 
-let rec mentions_arrow t =
-  match T.repr t with
+let rec mentions_arrow (t : T.t) =
+  match T.repr t.base with
   | Arrow _ -> true
-  | Option t | List t | Column t | Shaped (_, t) | Maybe (_, t) -> mentions_arrow t
+  | Nested t -> mentions_arrow t
   | Tuple ts | Variant (_, ts) -> List.exists mentions_arrow ts
   | Record row | Table row -> List.exists (fun (_, t) -> mentions_arrow t) row.fields
   | _ -> false
 ;;
 
-let rec scalar_compatible t =
-  match T.repr t with
-  | Column _ -> false
-  | Shaped (s, t) -> T.allows s T.Scalar && scalar_compatible t
-  | Option t | List t | Maybe (_, t) -> scalar_compatible t
+let rec scalar_compatible (t : T.t) =
+  (match T.shape_now t.shape with
+   | Some Column -> false
+   | Some (Scalar | Vector) -> true
+   | None -> T.allows t.shape Scalar)
+  &&
+  match T.repr t.base with
+  | Nested t -> scalar_compatible t
   | Tuple ts | Variant (_, ts) -> List.for_all scalar_compatible ts
   | Arrow (ts, t) -> List.for_all scalar_compatible (t :: ts)
   | Record row | Table row -> List.for_all (fun (_, t) -> scalar_compatible t) row.fields
@@ -2085,17 +2108,19 @@ let compiled env (h : helper) =
   let copy, params = lowered_instance h in
   let body = retype copy h.body in
   List.iter2
-    (fun absence param ->
-       match T.repr param with
-       | Var _ | Arrow _ -> ()
+    (fun absence (param : T.t) ->
+       match T.repr param.base with
+       | Arrow _ -> ()
+       | Var _ when T.shape_now param.shape = None && T.presence_now param.presence = None
+         -> ()
        | _ ->
-         let p = T.parts 1 param in
-         if T.shape_now p.shape = None then T.restrict [ T.Scalar ] p.shape;
-         if T.presence_now p.presence = None then T.set_presence p.presence (not absence))
+         if T.shape_now param.shape = None then T.restrict [ T.Scalar ] param.shape;
+         if T.presence_now param.presence = None
+         then T.set_presence param.presence (not absence))
     (lifts_over_absence h)
     params;
   iter_deep (fun x -> T.default ~numbers:false x.typ) body;
-  let typ = T.Arrow (params, body.typ) in
+  let typ = T.single (Arrow (params, body.typ)) in
   settle
     (make
        body.span
@@ -2138,12 +2163,12 @@ let function_ env name (params : Syntax.parameter list) body =
     let body = expr ctx body in
     let requirements = List.rev !(ctx.pending) in
     let types = List.map (fun (_, _, t) -> t) declared in
-    let arrow = T.Arrow (types, body.typ) in
+    let arrow = T.single (Arrow (types, body.typ)) in
     let scheme =
       T.generalize_over
         0
         arrow
-        ((T.Maybe (ctx.empty, T.Bool) :: types_of body)
+        ((flag ctx.empty :: types_of body)
          @ List.map (fun (r : requirement) -> r.reduced) requirements)
     in
     let id = fresh_id env name in
@@ -2214,7 +2239,7 @@ let public span (t : C.table) =
 
 let table_expr span (t : C.table) =
   let t = public span t in
-  make span (T.Table (T.closed t.schema)) (C.Table t)
+  make span (T.single (Table (T.closed t.schema))) (C.Table t)
 ;;
 
 let declaration env (d : Syntax.declaration) =
@@ -2258,21 +2283,24 @@ let declaration env (d : Syntax.declaration) =
   | Alias (name, params, body) ->
     if List.mem_assoc name env.types
     then Diagnostic.fail Duplicate_name ("Duplicate type " ^ name);
-    let ps = List.map (fun n -> n, T.fresh 1) params in
+    let ps = List.map (fun n -> n, T.single (T.fresh_base 1)) params in
     let t = annotation env ps 1 body in
     ( { env with
-        types = (name, T.generalize 0 (T.Arrow (List.map snd ps, t))) :: env.types
+        types =
+          (name, T.generalize 0 (T.single (Arrow (List.map snd ps, t)))) :: env.types
       }
     , [] )
   | Type (name, params, constructors) ->
     if List.mem_assoc name env.types
     then Diagnostic.fail Duplicate_name ("Duplicate type " ^ name);
-    let ps = List.map (fun n -> n, T.fresh 1) params in
-    let t = T.Variant (name, List.map snd ps) in
+    let ps = List.map (fun n -> n, T.single (T.fresh_base 1)) params in
+    let t = T.single (Variant (name, List.map snd ps)) in
     let env =
       { env with
         types =
-          (name, T.generalize 0 (if ps = [] then t else T.Arrow (List.map snd ps, t)))
+          ( name
+          , T.generalize 0 (if ps = [] then t else T.single (Arrow (List.map snd ps, t)))
+          )
           :: env.types
       }
     in
@@ -2284,7 +2312,8 @@ let declaration env (d : Syntax.declaration) =
              || List.mem_assoc tag tags
            then Diagnostic.fail Duplicate_name ("Duplicate constructor " ^ tag);
            let args = List.map (fun (_, a) -> annotation env ps 1 a) fields in
-           (tag, T.generalize 0 (if args = [] then t else T.Arrow (args, t))) :: tags)
+           (tag, T.generalize 0 (if args = [] then t else T.single (Arrow (args, t))))
+           :: tags)
         []
         constructors
       |> List.rev
@@ -2294,7 +2323,7 @@ let declaration env (d : Syntax.declaration) =
         (fun env (tag, (scheme : T.scheme)) ->
            let arity =
              match scheme.body with
-             | Arrow (args, _) -> List.length args
+             | { base = Arrow (args, _); _ } -> List.length args
              | _ -> 0
            in
            bind env tag (Constructor { scheme; arity }))

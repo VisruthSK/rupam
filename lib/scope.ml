@@ -119,7 +119,7 @@ let table_parameters template =
 let signature (h : helper) = T.display h.scheme.body
 
 let parameter_types (h : helper) =
-  match T.repr h.scheme.body with
+  match T.repr h.scheme.body.base with
   | Arrow (types, _) -> types
   | _ -> []
 ;;
@@ -169,11 +169,8 @@ let needs (h : helper) =
   let listed = String.concat ", " in
   let columnar =
     List.filter_map
-      (fun ((p : parameter), t) ->
-         match T.repr t with
-         | Column _ | Var _ -> Some p
-         | Shaped (s, _) when T.allows s Column -> Some p
-         | _ -> None)
+      (fun ((p : parameter), (t : T.t)) ->
+         if T.allows t.shape Column then Some p else None)
       (List.combine h.parameters (parameter_types h))
   in
   let reduced = reduced h in
@@ -223,7 +220,8 @@ let needs (h : helper) =
 
 let describe = function
   | Value { scheme; _ } -> Some (T.display scheme.body)
-  | Table_value { table; _ } -> Some (T.display (T.Table (T.closed table.schema)))
+  | Table_value { table; _ } ->
+    Some (T.display (T.single (Table (T.closed table.schema))))
   | Helper h -> Some (String.concat "; " (signature h :: needs h))
   | Table_function template ->
     let tables = table_parameters template in

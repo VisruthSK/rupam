@@ -26,7 +26,7 @@ and shape_state =
       }
   | Shape_known of
       { shape : shape
-      ; uses : use list
+      ; origin : use list
       }
   | Shape_link of shape_var
 
@@ -62,6 +62,12 @@ and select =
   }
 
 type t =
+  { base : base
+  ; shape : shape_var
+  ; presence : presence_var
+  }
+
+and base =
   | Int
   | Float
   | Bool
@@ -69,21 +75,17 @@ type t =
   | Date
   | Duration
   | Period
-  | Option of t
-  | List of t
-  | Column of t
   | Tuple of t list
   | Record of row
   | Table of row
   | Variant of string * t list
   | Arrow of t list * t
+  | Nested of t
   | Var of var ref
-  | Shaped of shape_var * t
-  | Maybe of presence_var * t
 
 and row =
   { fields : (string * t) list
-  ; rest : t option
+  ; rest : base option
   }
 
 and var =
@@ -91,7 +93,7 @@ and var =
       { level : int
       ; kind : kind
       }
-  | Link of t
+  | Link of base
 
 type scheme =
   { quantified : var ref list
@@ -105,7 +107,6 @@ exception Shapes of use * use
 
 let every = [ Scalar; Vector; Column ]
 let collection = [ Vector; Column ]
-let fresh ?(kind = Any) level = Var (ref (Unbound { level; kind }))
 let mono body = { quantified = []; shapes = []; presences = []; body }
 let closed fields = { fields; rest = None }
 
@@ -140,33 +141,80 @@ let presence_now p =
 ;;
 
 let rec repr = function
-  | Var { contents = Link t } -> repr t
-  | Shaped (s, t) as shaped ->
-    (match shape_now s with
-     | Some Scalar -> repr t
-     | Some Vector -> List t
-     | Some Column -> Column t
-     | None -> shaped)
-  | Maybe (p, t) as maybe ->
-    (match presence_now p, repr t with
-     | _, (Option _ as o) -> o
-     | Some false, t -> t
-     | Some true, t -> Option t
-     | None, _ -> maybe)
-  | t -> t
+  | Var { contents = Link b } -> repr b
+  | b -> b
 ;;
 
 let fresh_shape ?(allowed = every) level =
   ref (Shape_free { level; allowed; uses = []; joins = []; selects = [] })
 ;;
 
-let known_shape shape = ref (Shape_known { shape; uses = [] })
+let known_shape shape = ref (Shape_known { shape; origin = [] })
 let fresh_presence level = ref (Presence_free { level; joins = []; selects = [] })
 let known_presence b = ref (Presence_known b)
+let fresh_base ?(kind = Any) level = Var (ref (Unbound { level; kind }))
+let single base = { base; shape = known_shape Scalar; presence = known_presence false }
+
+let fresh ?(kind = Any) level =
+  match kind with
+  | Number -> single (fresh_base ~kind level)
+  | Any ->
+    { base = fresh_base level
+    ; shape = fresh_shape level
+    ; presence = fresh_presence level
+    }
+;;
+
+let fresh_element level =
+  { base = fresh_base level; shape = known_shape Scalar; presence = fresh_presence level }
+;;
+
+let present t =
+  match shape_now t.shape, presence_now t.presence, repr t.base with
+  | Some Scalar, Some true, Nested inner -> inner
+  | _ -> { t with presence = known_presence false }
+;;
+
+let optional t =
+  match shape_now t.shape with
+  | Some Vector ->
+    { base = Nested t; shape = known_shape Scalar; presence = known_presence true }
+  | _ -> { t with presence = known_presence true }
+;;
+
+let vector t =
+  match shape_now t.shape with
+  | Some (Vector | Column) ->
+    { base = Nested t; shape = known_shape Vector; presence = known_presence false }
+  | _ -> { t with shape = known_shape Vector }
+;;
+
+let column t = { t with shape = known_shape Column }
+
+let vector_element t =
+  if shape_now t.shape = Some Vector
+  then Some { t with shape = known_shape Scalar }
+  else None
+;;
+
+let option_value t =
+  if shape_now t.shape = Some Scalar && presence_now t.presence = Some true
+  then Some (present t)
+  else None
+;;
+
+let is_optional t = presence_now t.presence = Some true
+
+let element t =
+  if shape_now t.shape = Some Vector then t else { t with shape = known_shape Scalar }
+;;
+
+let scalar t = repr t.base
 
 let shape_uses s =
   match !(find_shape s) with
-  | Shape_free { uses; _ } | Shape_known { uses; _ } -> uses
+  | Shape_free { uses; _ } -> uses
+  | Shape_known { origin; _ } -> origin
   | Shape_link _ -> []
 ;;
 
@@ -314,18 +362,15 @@ let rec settle_shapes (j : shape_join) =
 and narrow s allowed because =
   let s = find_shape s in
   match !s with
-  | Shape_known { shape; uses } ->
-    if not (List.mem shape allowed)
-    then conflict uses because
-    else if because <> []
-    then s := Shape_known { shape; uses = add_uses uses because }
+  | Shape_known { shape; origin } ->
+    if not (List.mem shape allowed) then conflict origin because
   | Shape_free f ->
     let narrowed = List.filter (fun k -> List.mem k allowed) f.allowed in
     let uses = add_uses f.uses because in
     (match narrowed with
      | [] -> conflict f.uses because
      | [ shape ] ->
-       s := Shape_known { shape; uses };
+       s := Shape_known { shape; origin = uses };
        List.iter settle_shapes f.joins;
        List.iter settle_select f.selects
      | _ ->
@@ -342,8 +387,8 @@ and merge_shapes a b =
   if a != b
   then (
     match !a, !b with
-    | Shape_known { shape; uses }, _ -> narrow b [ shape ] uses
-    | _, Shape_known { shape; uses } -> narrow a [ shape ] uses
+    | Shape_known { shape; origin }, _ -> narrow b [ shape ] origin
+    | _, Shape_known { shape; origin } -> narrow a [ shape ] origin
     | Shape_free x, Shape_free y ->
       let allowed = List.filter (fun k -> List.mem k y.allowed) x.allowed in
       if allowed = [] then conflict x.uses y.uses;
@@ -420,88 +465,50 @@ let select_presence chosen ~by ~column ~other =
   attach_select { chosen; by; column; other; select_done = false }
 ;;
 
-let rec optional t =
-  match repr t with
-  | Option _ -> t
-  | List inner -> List (optional inner)
-  | Column inner -> Column (optional inner)
-  | Shaped (s, inner) -> Shaped (s, optional inner)
-  | Maybe (_, inner) -> optional inner
-  | t -> Option t
-;;
-
-let rec present t =
-  match repr t with
-  | Option inner | Maybe (_, inner) -> present inner
-  | List inner -> List (present inner)
-  | Column inner -> Column (present inner)
-  | Shaped (s, inner) -> Shaped (s, present inner)
-  | t -> t
-;;
-
-let rec is_optional t =
-  match repr t with
-  | Option _ -> true
-  | List inner | Column inner | Shaped (_, inner) | Maybe (_, inner) -> is_optional inner
-  | _ -> false
-;;
-
-let rec element t =
-  match repr t with
-  | Column inner -> inner
-  | Shaped (s, inner) when shape_now s <> Some Vector -> element inner
-  | t -> t
-;;
-
-let scalar t = present (element t)
-
 let rec iter_all ~types ~shapes ~presences t =
+  shapes (find_shape t.shape);
+  presences (find_presence t.presence);
+  iter_base ~types ~shapes ~presences t.base
+
+and iter_base ~types ~shapes ~presences b =
   let go = iter_all ~types ~shapes ~presences in
-  match repr t with
+  match repr b with
   | Var v -> types v
-  | Shaped (s, t) ->
-    shapes (find_shape s);
-    go t
-  | Maybe (p, t) ->
-    presences (find_presence p);
-    go t
-  | Option t | List t | Column t -> go t
+  | Nested t -> go t
   | Tuple ts | Variant (_, ts) -> List.iter go ts
   | Record row | Table row ->
     List.iter (fun (_, t) -> go t) row.fields;
-    Option.iter go row.rest
+    Option.iter (iter_base ~types ~shapes ~presences) row.rest
   | Arrow (args, result) -> List.iter go (result :: args)
   | Int | Float | Bool | String | Date | Duration | Period -> ()
 ;;
 
 let ignore_var _ = ()
 
-let rec resolve t =
-  match repr t with
-  | Option t -> optional (resolve t)
-  | List t -> List (resolve t)
-  | Column t -> Column (resolve t)
-  | Shaped (s, t) -> Shaped (s, resolve t)
-  | Maybe (p, t) -> Maybe (p, resolve t)
+let rec resolve t = { t with base = resolve_base t.base }
+
+and resolve_base b =
+  match repr b with
+  | Nested t -> Nested (resolve t)
   | Tuple ts -> Tuple (List.map resolve ts)
   | Variant (n, ts) -> Variant (n, List.map resolve ts)
   | Record row -> Record (resolve_row row)
   | Table row -> Table (resolve_row row)
   | Arrow (args, result) -> Arrow (List.map resolve args, resolve result)
-  | t -> t
+  | b -> b
 
 and resolve_row row =
   let rec flatten fields = function
     | None -> fields, None
-    | Some t ->
-      (match repr t with
+    | Some b ->
+      (match repr b with
        | Record { fields = more; rest } | Table { fields = more; rest } ->
          flatten (fields @ more) rest
-       | t -> fields, Some t)
+       | b -> fields, Some b)
   in
   let fields, rest = flatten row.fields row.rest in
   { fields = List.map (fun (n, t) -> n, resolve t) fields
-  ; rest = Option.map resolve rest
+  ; rest = Option.map resolve_base rest
   }
 ;;
 
@@ -536,7 +543,7 @@ let default ?(numbers = true) t =
 ;;
 
 let default_numbers t =
-  match repr t with
+  match repr t.base with
   | Arrow _ -> ()
   | _ -> default t
 ;;
@@ -595,9 +602,20 @@ let printer () =
       names := (v, (kind, n)) :: !names;
       n
   in
-  let rec render (columns, visible) t =
+  let rec render ((columns, visible) as context) t =
+    let base = render_base context t.base in
+    let inner = if possibly_missing visible [] t.presence then base ^ "?" else base in
+    match !(find_shape t.shape) with
+    | Shape_known { shape = Vector; _ } -> "[" ^ inner ^ "]"
+    | Shape_known { shape = Column; _ } -> "Column<" ^ inner ^ ">"
+    | Shape_free { allowed; _ } when not (List.mem Scalar allowed) ->
+      if allowed = [ Vector ] && not (List.memq (find_shape t.shape) columns)
+      then "[" ^ inner ^ "]"
+      else "Column<" ^ inner ^ ">"
+    | _ -> inner
+  and render_base (columns, visible) b =
     let show = render (columns, visible) in
-    match repr t with
+    match repr b with
     | Int -> "Int"
     | Float -> "Float"
     | Bool -> "Bool"
@@ -605,17 +623,7 @@ let printer () =
     | Date -> "Date"
     | Duration -> "Duration"
     | Period -> "Period"
-    | Option t -> show t ^ "?"
-    | List t -> "[" ^ show t ^ "]"
-    | Column t -> "Column<" ^ show t ^ ">"
-    | Shaped (s, t) ->
-      (match !(find_shape s) with
-       | Shape_free { allowed; _ } when not (List.mem Scalar allowed) ->
-         if allowed = [ Vector ] && not (List.memq (find_shape s) columns)
-         then "[" ^ show t ^ "]"
-         else "Column<" ^ show t ^ ">"
-       | _ -> show t)
-    | Maybe (p, t) -> if possibly_missing visible [] p then show t ^ "?" else show t
+    | Nested t -> show t
     | Tuple ts -> "(" ^ String.concat ", " (List.map show ts) ^ ")"
     | Record row -> render_row (columns, visible) row
     | Table row -> "Table<" ^ render_row (columns, visible) row ^ ">"
@@ -643,17 +651,20 @@ let printer () =
     let fields =
       List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ render context t) row.fields
     in
-    let rest = Option.to_list (Option.map (fun t -> ".." ^ render context t) row.rest) in
+    let rest =
+      Option.to_list (Option.map (fun b -> ".." ^ render_base context b) row.rest)
+    in
     "{" ^ String.concat ", " (fields @ rest) ^ "}"
   in
-  render ([], [])
+  render ([], []), render_base ([], [])
 ;;
 
-let display t = printer () t
+let display t = fst (printer ()) t
+let display_base b = snd (printer ()) b
 
-let occurs_and_adjust var level t =
-  iter_all
-    t
+let occurs_and_adjust var level b =
+  iter_base
+    b
     ~types:(fun v ->
       if v == var then raise Mismatch;
       match !v with
@@ -683,8 +694,39 @@ let allows s k =
 ;;
 
 let rec unify ?at a b =
+  let restrict = restrict ?at in
+  let values a b =
+    merge_presence a.presence b.presence;
+    unify_base ?at a.base b.base
+  in
+  let holds single collection =
+    set_presence single.presence false;
+    unify_base ?at single.base (Nested collection)
+  in
+  let towards free known k =
+    if k = Vector && not (allows free.shape Vector)
+    then (
+      restrict [ Scalar ] free.shape;
+      holds free known)
+    else (
+      restrict [ k ] free.shape;
+      values free known)
+  in
+  if a != b
+  then (
+    match shape_now a.shape, shape_now b.shape with
+    | None, None ->
+      merge_shapes a.shape b.shape;
+      values a b
+    | None, Some k -> towards a b k
+    | Some k, None -> towards b a k
+    | Some j, Some k when j = k -> values a b
+    | Some Scalar, Some _ -> holds a b
+    | Some _, Some Scalar -> holds b a
+    | Some _, Some _ -> raise Mismatch)
+
+and unify_base ?at a b =
   let unify = unify ?at in
-  let shape s k = restrict ?at [ k ] s in
   match repr a, repr b with
   | Var x, Var y when x == y -> ()
   | Var ({ contents = Unbound { level; kind } } as v), t
@@ -693,42 +735,10 @@ let rec unify ?at a b =
      | Number, Var ({ contents = Unbound u } as w) ->
        w := Unbound { u with kind = Number };
        v := Link t
-     | Number, Shaped (s, inner) ->
-       shape s Scalar;
-       unify (Var v) inner
-     | Number, Maybe (p, inner) ->
-       set_presence p false;
-       unify (Var v) inner
      | Number, t when not (numeric t) -> raise Mismatch
      | _ ->
        occurs_and_adjust v level t;
        v := Link t)
-  | Shaped (s, x), Shaped (r, y) ->
-    merge_shapes s r;
-    unify x y
-  | Shaped (s, x), (List t as l) | (List t as l), Shaped (s, x) ->
-    if allows s Vector
-    then (
-      shape s Vector;
-      unify x t)
-    else (
-      shape s Scalar;
-      unify x l)
-  | Shaped (s, x), Column t | Column t, Shaped (s, x) ->
-    shape s Column;
-    unify x t
-  | Shaped (s, x), t | t, Shaped (s, x) ->
-    shape s Scalar;
-    unify x t
-  | Maybe (p, x), Maybe (q, y) ->
-    merge_presence p q;
-    unify x y
-  | Maybe (p, x), Option t | Option t, Maybe (p, x) ->
-    set_presence p true;
-    unify x t
-  | Maybe (p, x), t | t, Maybe (p, x) ->
-    set_presence p false;
-    unify x t
   | Int, Int
   | Float, Float
   | Bool, Bool
@@ -736,7 +746,7 @@ let rec unify ?at a b =
   | Date, Date
   | Duration, Duration
   | Period, Period -> ()
-  | Option a, Option b | List a, List b | Column a, Column b -> unify a b
+  | Nested x, Nested y -> unify x y
   | Tuple xs, Tuple ys when List.length xs = List.length ys -> List.iter2 unify xs ys
   | Variant (m, xs), Variant (n, ys) when m = n && List.length xs = List.length ys ->
     List.iter2 unify xs ys
@@ -747,7 +757,8 @@ let rec unify ?at a b =
   | _ -> raise Mismatch
 
 and unify_rows ?at r s =
-  let unify = unify ?at in
+  let unify = unify ?at
+  and unify_base = unify_base ?at in
   let r = resolve_row r
   and s = resolve_row s in
   let missing xs ys = List.filter (fun (n, _) -> not (List.mem_assoc n ys)) xs in
@@ -759,11 +770,11 @@ and unify_rows ?at r s =
   | None, None -> if only_r <> [] || only_s <> [] then raise Mismatch
   | Some a, None ->
     if only_r <> [] then raise Mismatch;
-    unify a (open_row only_s None)
+    unify_base a (open_row only_s None)
   | None, Some b ->
     if only_s <> [] then raise Mismatch;
-    unify b (open_row only_r None)
-  | Some a, Some b when only_r = [] && only_s = [] -> unify a b
+    unify_base b (open_row only_r None)
+  | Some a, Some b when only_r = [] && only_s = [] -> unify_base a b
   | Some a, Some b ->
     if repr a == repr b then raise Mismatch;
     let level =
@@ -771,62 +782,18 @@ and unify_rows ?at r s =
       | Var { contents = Unbound x }, Var { contents = Unbound y } -> min x.level y.level
       | _ -> max_int
     in
-    let rest = fresh level in
-    unify a (open_row only_s (Some rest));
-    unify b (open_row only_r (Some rest))
+    let rest = fresh_base level in
+    unify_base a (open_row only_s (Some rest));
+    unify_base b (open_row only_r (Some rest))
 ;;
 
-type parts =
-  { shape : shape_var
-  ; presence : presence_var
-  ; value : t
-  }
-
-let rec parts ?at ?(allowed = every) level t =
-  let restrict = restrict ?at in
-  let fixed shape presence value =
-    let s = known_shape shape in
-    restrict allowed s;
-    { shape = s; presence = known_presence presence; value }
-  in
-  let inner shape value =
-    match repr value with
-    | Option v -> fixed shape true v
-    | Maybe (p, v) ->
-      let s = known_shape shape in
-      restrict allowed s;
-      { shape = s; presence = p; value = v }
-    | Var { contents = Unbound { kind = Any; level = l } } as v ->
-      let p = fresh_presence l
-      and value = fresh l in
-      unify v (Maybe (p, value));
-      let s = known_shape shape in
-      restrict allowed s;
-      { shape = s; presence = p; value }
-    | v -> fixed shape false v
-  in
-  let rec linked = function
-    | Var { contents = Link t } -> linked t
-    | t -> t
-  in
-  match linked t, repr t with
-  | Shaped (s, inner_type), _ ->
-    restrict allowed s;
-    let p = parts ?at level inner_type in
-    { p with shape = s }
-  | _, List v when List.mem Vector allowed -> inner Vector v
-  | _, Column v -> inner Column v
-  | _, (Var { contents = Unbound { kind = Any; level = l } } as v) ->
-    let s = fresh_shape l
-    and p = fresh_presence l
-    and value = fresh l in
-    unify v (Shaped (s, Maybe (p, value)));
-    restrict allowed s;
-    { shape = s; presence = p; value }
-  | _, t -> inner Scalar t
+let parts ?at ?(allowed = every) t =
+  if shape_now t.shape = Some Vector && not (List.mem Vector allowed)
+  then single (Nested t)
+  else (
+    restrict ?at allowed t.shape;
+    t)
 ;;
-
-let assemble { shape; presence; value } = Shaped (shape, Maybe (presence, value))
 
 let generic level t =
   let found = ref false in
@@ -903,7 +870,7 @@ let instantiation level { quantified; shapes; presences; _ } =
     List.map
       (fun v ->
          match !v with
-         | Unbound { kind; _ } -> v, fresh ~kind level
+         | Unbound { kind; _ } -> v, fresh_base ~kind level
          | Link _ -> v, Var v)
       quantified
   in
@@ -980,21 +947,21 @@ let instantiation level { quantified; shapes; presences; _ } =
          })
     (List.rev !pending_selects);
   let rec copy t =
-    match repr t with
-    | Var v -> Option.value (List.assq_opt v type_vars) ~default:t
-    | Shaped (s, t) -> Shaped (shape s, copy t)
-    | Maybe (p, t) -> Maybe (presence p, copy t)
-    | Option t -> Option (copy t)
-    | List t -> List (copy t)
-    | Column t -> Column (copy t)
+    { base = copy_base t.base; shape = shape t.shape; presence = presence t.presence }
+  and copy_base b =
+    match repr b with
+    | Var v -> Option.value (List.assq_opt v type_vars) ~default:b
+    | Nested t -> Nested (copy t)
     | Tuple ts -> Tuple (List.map copy ts)
     | Variant (n, ts) -> Variant (n, List.map copy ts)
     | Record row -> Record (copy_row row)
     | Table row -> Table (copy_row row)
     | Arrow (args, result) -> Arrow (List.map copy args, copy result)
-    | t -> t
+    | b -> b
   and copy_row { fields; rest } =
-    { fields = List.map (fun (n, t) -> n, copy t) fields; rest = Option.map copy rest }
+    { fields = List.map (fun (n, t) -> n, copy t) fields
+    ; rest = Option.map copy_base rest
+    }
   in
   if quantified = [] && shape_vars = [] && presence_vars = [] then Fun.id else copy
 ;;
@@ -1012,7 +979,7 @@ let field level row name =
           | None -> through r.rest)
        | Var { contents = Unbound _ } as v ->
          let t = fresh level in
-         unify v (Record { fields = [ name, t ]; rest = Some (fresh level) });
+         unify_base v (Record { fields = [ name, t ]; rest = Some (fresh_base level) });
          Some t
        | _ -> None)
   in
@@ -1023,3 +990,4 @@ let field level row name =
 
 let known row = (resolve_row row).fields
 let sexp_of_t t = Sexplib0.Sexp.Atom (display t)
+let sexp_of_base b = Sexplib0.Sexp.Atom (display_base b)

@@ -42,15 +42,18 @@ let shape_failure span (earlier : T.use) (later : T.use) =
        ^ " elsewhere; a materialised vector does not line up with a table's rows")
 ;;
 
-let expect span expected actual =
-  try T.unify ~at:span expected actual with
+let mismatch span unify display expected actual =
+  try unify expected actual with
   | T.Mismatch ->
     fail
       span
       Type_mismatch
-      (Printf.sprintf "Expected %s, found %s" (T.display expected) (T.display actual))
+      (Printf.sprintf "Expected %s, found %s" (display expected) (display actual))
   | T.Shapes (earlier, later) -> shape_failure span earlier later
 ;;
+
+let expect span = mismatch span (T.unify ~at:span) T.display
+let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base
 
 let constrain span f =
   try f () with
@@ -58,7 +61,7 @@ let constrain span f =
   | T.Mismatch -> fail span Type_mismatch "These values do not have compatible types"
 ;;
 
-let parts ?allowed span level t = constrain span (fun () -> T.parts ?allowed level t)
+let parts ?allowed span t = constrain span (fun () -> T.parts ?allowed t)
 
 let closest name candidates =
   List.filter (( <> ) name) candidates
@@ -108,25 +111,25 @@ let constant span = function
   | Absent -> assert false
 ;;
 
-let with_value level (x : C.expr) value = T.assemble { (T.parts level x.typ) with value }
+let with_base (x : C.expr) base = { (T.parts x.typ) with base }
 
-let to_float level (x : C.expr) =
-  let p = T.parts level x.typ in
-  match T.repr p.value, x.node with
+let to_float (x : C.expr) =
+  let p = T.parts x.typ in
+  match T.repr p.base, x.node with
   | Float, _ -> x
   | Var _, Constant (Number _) ->
-    expect x.span T.Float p.value;
+    expect_base x.span T.Float p.base;
     x
   | Int, Constant (Int i) ->
     { x with
       node = Constant (Float (exact_float x.span (Int64.to_string i)))
-    ; typ = with_value level x T.Float
+    ; typ = with_base x T.Float
     }
   | (Int | Var _), _ ->
-    expect x.span (T.fresh ~kind:Number max_int) p.value;
-    { x with node = Convert x; typ = with_value level x T.Float }
+    expect_base x.span (T.fresh_base ~kind:Number max_int) p.base;
+    { x with node = Convert x; typ = with_base x T.Float }
   | _ ->
-    expect x.span T.Float p.value;
+    expect_base x.span T.Float p.base;
     x
 ;;
 
@@ -136,23 +139,21 @@ let literal (x : C.expr) =
   | _ -> false
 ;;
 
-let promote level span (x : C.expr) target =
-  expect span (T.fresh ~kind:Number max_int) target;
-  { x with node = Convert x; typ = with_value level x target }
+let promote span (x : C.expr) target =
+  expect_base span (T.fresh_base ~kind:Number max_int) target;
+  { x with node = Convert x; typ = with_base x target }
 ;;
 
-let common ?allowed level span (a : C.expr) (b : C.expr) =
-  let ea = (T.parts ?allowed level a.typ).value
-  and eb = (T.parts ?allowed level b.typ).value in
+let common ?allowed span (a : C.expr) (b : C.expr) =
+  let ea = (T.parts ?allowed a.typ).base
+  and eb = (T.parts ?allowed b.typ).base in
   match T.repr ea, T.repr eb with
-  | Int, Float -> to_float level a, b, T.Float
-  | Float, Int -> a, to_float level b, T.Float
-  | Int, Var { contents = Unbound _ } when not (literal b) ->
-    promote level span a eb, b, eb
-  | Var { contents = Unbound _ }, Int when not (literal a) ->
-    a, promote level span b ea, ea
+  | Int, Float -> to_float a, b, T.Float
+  | Float, Int -> a, to_float b, T.Float
+  | Int, Var { contents = Unbound _ } when not (literal b) -> promote span a eb, b, eb
+  | Var { contents = Unbound _ }, Int when not (literal a) -> a, promote span b ea, ea
   | _ ->
-    expect span ea eb;
+    expect_base span ea eb;
     a, b, ea
 ;;
 
@@ -161,97 +162,104 @@ let vector_operator : Syntax.binary -> bool = function
   | _ -> false
 ;;
 
-let elementwise param =
-  match T.repr param with
-  | List _ | Var { contents = Unbound { kind = Any; _ } } -> false
-  | _ -> true
-;;
+let elementwise (param : T.t) = T.shape_now param.shape = Some Scalar
 
 let row_signature level (row : Prelude.row) =
   let number () = T.fresh ~kind:Number level in
+  let int = T.single Int
+  and float = T.single Float
+  and bool = T.single Bool
+  and string = T.single String
+  and date = T.single Date in
+  let arrow args result = T.single (Arrow (args, result)) in
   match row with
   | Abs ->
     let a = number () in
     [ a ], a
-  | Sign -> [ number () ], T.Int
-  | Sqrt | Exp | Log | Log2 | Log10 | Floor | Ceiling | Trunc | Round ->
-    [ T.Float ], T.Float
-  | Round_digits -> [ T.Float; T.Int ], T.Float
+  | Sign -> [ number () ], int
+  | Sqrt | Exp | Log | Log2 | Log10 | Floor | Ceiling | Trunc | Round -> [ float ], float
+  | Round_digits -> [ float; int ], float
   | Pmin | Pmax ->
     let a = number () in
     [ a; a ], a
-  | Present | Absent -> [ T.Option (T.fresh level) ], T.Bool
-  | Length -> [ T.String ], T.Int
-  | Lower | Upper | Trim -> [ T.String ], T.String
-  | Starts | Ends | Detect -> [ T.String; T.String ], T.Bool
-  | Year_of | Month_of | Day_of | Wday | Yday -> [ T.Date ], T.Int
-  | Floor_year | Floor_month | Floor_week -> [ T.Date ], T.Date
-  | Days -> [ T.Int ], T.Duration
-  | Months | Years -> [ T.Int ], T.Period
-  | Parse_date -> [ T.String; T.String ], T.Option T.Date
-  | Size -> [ T.List (T.fresh level) ], T.Int
+  | Present | Absent -> [ T.optional (T.fresh_element level) ], bool
+  | Length -> [ string ], int
+  | Lower | Upper | Trim -> [ string ], string
+  | Starts | Ends | Detect -> [ string; string ], bool
+  | Year_of | Month_of | Day_of | Wday | Yday -> [ date ], int
+  | Floor_year | Floor_month | Floor_week -> [ date ], date
+  | Days -> [ int ], T.single Duration
+  | Months | Years -> [ int ], T.single Period
+  | Parse_date -> [ string; string ], T.optional date
+  | Size -> [ T.vector (T.fresh_element level) ], int
   | Reverse | Sorted | Deduplicate ->
-    let a = T.List (T.fresh level) in
+    let a = T.vector (T.fresh_element level) in
     [ a ], a
   | Map_each ->
-    let a = T.fresh level
-    and b = T.fresh level in
-    [ T.List a; T.Arrow ([ a ], b) ], T.List b
+    let a = T.fresh_element level
+    and b = T.fresh_element level in
+    [ T.vector a; arrow [ a ] b ], T.vector b
   | Retain ->
-    let a = T.fresh level in
-    [ T.List a; T.Arrow ([ a ], T.Bool) ], T.List a
+    let a = T.fresh_element level in
+    [ T.vector a; arrow [ a ] bool ], T.vector a
   | Fold ->
-    let a = T.fresh level
+    let a = T.fresh_element level
     and b = T.fresh level in
-    [ T.List a; b; T.Arrow ([ b; a ], b) ], b
+    [ T.vector a; b; arrow [ b; a ] b ], b
   | Sequence ->
     let n = number () in
-    [ n; n; n ], T.List n
+    [ n; n; n ], T.vector n
 ;;
 
-let builtin_type level = function
-  | Prelude.Row row ->
+let builtin_type level : Prelude.builtin -> T.t =
+  let arrow args result = T.single (Arrow (args, result)) in
+  function
+  | Row row ->
     let args, result = row_signature level row in
-    T.Arrow (args, result)
+    arrow args result
   | Reduction (Sum | Min | Max) ->
     let a = T.fresh ~kind:Number level in
-    T.Arrow ([ T.Option a ], T.Option a)
+    arrow [ T.optional a ] (T.optional a)
   | Reduction (Mean | Median | Var | Sd) ->
-    T.Arrow ([ T.Option (T.fresh ~kind:Number level) ], T.Option T.Float)
-  | Reduction Distinct -> T.Arrow ([ T.Option (T.fresh level) ], T.Int)
+    arrow [ T.optional (T.fresh ~kind:Number level) ] (T.optional (T.single Float))
+  | Reduction Distinct -> arrow [ T.optional (T.fresh_element level) ] (T.single Int)
   | Reduction (First | Last) ->
-    let a = T.fresh level in
-    T.Arrow ([ T.Option a ], T.Option a)
-  | Reduction Count -> T.Arrow ([], T.Int)
+    let a = T.fresh_element level in
+    arrow [ T.optional a ] (T.optional a)
+  | Reduction Count -> arrow [] (T.single Int)
   | Coalesce ->
-    let a = T.fresh level in
-    T.Arrow ([ T.Option a; a ], a)
+    let a = T.fresh_element level in
+    arrow [ T.optional a; a ] a
 ;;
 
-let rec annotation env params level = function
+let rec annotation env params level : Syntax.annotation -> T.t = function
   | Arow (fields, rest) ->
-    T.Record
-      { fields = List.map (fun (n, a) -> n, annotation env params level a) fields
-      ; rest =
-          Option.map
-            (fun n -> Option.value (List.assoc_opt n params) ~default:(T.fresh level))
-            rest
-      }
-  | Atuple ts -> T.Tuple (List.map (annotation env params level) ts)
-  | Alist t -> T.List (annotation env params level t)
+    T.single
+      (Record
+         { fields = List.map (fun (n, a) -> n, annotation env params level a) fields
+         ; rest =
+             Option.map
+               (fun n ->
+                  match List.assoc_opt n params with
+                  | Some (t : T.t) -> t.base
+                  | None -> T.fresh_base level)
+               rest
+         })
+  | Atuple ts -> T.single (Tuple (List.map (annotation env params level) ts))
+  | Alist t -> T.vector (annotation env params level t)
   | Aarrow (a, b) ->
-    T.Arrow ([ annotation env params level a ], annotation env params level b)
+    T.single (Arrow ([ annotation env params level a ], annotation env params level b))
   | Optional a -> T.optional (annotation env params level a)
   | Named (n, args) ->
     let args = List.map (annotation env params level) args in
     (match n, args with
-     | "Int", [] -> T.Int
-     | "Float", [] -> T.Float
-     | "String", [] -> T.String
-     | "Bool", [] -> T.Bool
-     | "List", [ t ] -> T.List t
+     | "Int", [] -> T.single Int
+     | "Float", [] -> T.single Float
+     | "String", [] -> T.single String
+     | "Bool", [] -> T.single Bool
+     | "List", [ t ] -> T.vector t
      | "Option", [ t ] -> T.optional t
-     | "Table", [ T.Record row ] -> T.Table row
+     | "Table", [ { base = Record row; _ } ] -> T.single (Table row)
      | "Number", [] -> T.fresh ~kind:Number level
      | ("Value" | "Column" | "Key"), [ _ ] | "Selector", [] ->
        Diagnostic.fail
@@ -262,7 +270,7 @@ let rec annotation env params level = function
        (match List.assoc_opt n env.types with
         | Some scheme ->
           (match T.instantiate level scheme with
-           | T.Arrow (ps, t) when List.length ps = List.length args ->
+           | { base = Arrow (ps, t); _ } when List.length ps = List.length args ->
              List.iter2 T.unify ps args;
              t
            | t when args = [] -> t

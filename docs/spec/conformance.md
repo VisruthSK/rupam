@@ -200,6 +200,8 @@ obligations emit no redundant runtime assertions.
 | C163 | `t |> make_key(trip)` where `make_key` is undefined | `unknown-name` for `make_key`, not for `trip` |
 | C164 | session explores several bindings, then saves `result` | saved source and exports contain only `result` and its dependencies |
 | C165 | `square([1, 2, 3])`; `[1, 2] + [3, 4]` | `[1, 4, 9]`; `[4, 6]`: functions and operators lift over vectors |
+| C166 | `Some([1, 2, 3])`; `[1, None]` | `[Int]?`; `[Int?]`: a whole vector or None, and a vector whose items may be None |
+| C167 | `let xs: [Int]? = None`; `let ys: [Int]? = [1, 2]`; then `xs` | both accepted; `xs : [Int]?`, a vector or None |
 
 ## Additional implementation requirements
 

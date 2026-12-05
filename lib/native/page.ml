@@ -20,10 +20,10 @@ type part =
   | Index
   | Note
 
-let element (c : column) = Types.repr (Types.present c.typ)
+let element (c : column) = Types.scalar c.typ
 
 let format_cell ~digits typ =
-  match Types.repr (Types.present typ) with
+  match Types.scalar typ with
   | Float -> Option.map (fun s -> Display.rounded ~digits (float_of_string s))
   | _ -> Fun.id
 ;;
@@ -40,7 +40,7 @@ let cell t = function
   | None -> None
   | Some text ->
     Some
-      (match Types.repr (Types.present t) with
+      (match Types.scalar t with
        | Bool -> Display.bool (String.lowercase_ascii text = "true")
        | Date -> Option.fold ~none:text ~some:Calendar.to_iso (int_of_string_opt text)
        | _ -> text)
