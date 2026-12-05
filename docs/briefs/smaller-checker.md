@@ -100,12 +100,15 @@ Six things are written twice or more:
    Every site that forces presence would also have to record it, including
    `unify`, which cannot record requirements. That trade removes little
    code and spreads the rule across the checker.
-5. **One call path.** A call stays `Call (helper, instance, args)` in Core
-   until lowering, carrying its instantiated scheme and requirement
-   decisions. Lowering applies the host function when the solved instance
-   is scalar-compatible and needs nothing from its context, and inlines the
-   body otherwise. A helper passed as a value is a `Call` whose arguments
-   are its fresh parameters, inside a lambda.
+5. **One call path.** A call stays `Call { helper; args; body }` in Core
+   until lowering. For a helper that is not shared, `body` is the
+   instantiated body with its requirement decisions discharged, so checks
+   during inference still see the reductions inside it. Lowering is the one
+   place that chooses: it applies the host function to a shared helper,
+   lifting over columnar arguments, and inlines the body otherwise. Whether
+   a helper is shared is still decided once, at its definition, so the
+   generated code does not change. A helper passed as a value is a `Call`
+   whose arguments are its fresh parameters, inside a lambda.
 6. **One demand.** `demand ~reason span index` marks an index as needing a
    present value. Its reason (condition, guard, position or argument)
    chooses the message: the reason's own diagnostic when the value can be

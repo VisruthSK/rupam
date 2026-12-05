@@ -162,6 +162,7 @@ and node names (e : C.expr) : R.expr =
   | Match (subject, arms) -> match_ names subject arms
   | Lambda (ids, body) -> R.Function (List.map (Host.name names) ids, go body)
   | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
+  | Call _ -> invalid_arg "A helper call reached the R host before lowering"
   | Construct (tag, args) -> R.call "rp_variant" (R.String tag :: List.map go args)
   | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
   | Tuple xs | List xs -> R.call "list" (List.map go xs)

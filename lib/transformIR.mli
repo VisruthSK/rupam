@@ -68,6 +68,7 @@ and node =
   | Match of expr * arm list
   | Lambda of id list * expr
   | Apply of expr * expr list
+  | Call of call
   | Construct of string * expr list
   | Let of id * expr * expr
   | Tuple of expr list
@@ -81,6 +82,12 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+
+and call =
+  { helper : id
+  ; args : expr list
+  ; body : expr option
+  }
 
 and arm =
   { pattern : pattern
@@ -195,6 +202,7 @@ val row : table -> Types.row
 val exists : (expr -> bool) -> expr -> bool
 val columns : expr -> string list
 val reduces : expr -> bool
+val inlined : expr -> expr
 val sources : table -> string list
 val files : table -> file list
 val contracts : table -> string list

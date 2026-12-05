@@ -82,6 +82,7 @@ and node =
   | Match of expr * arm list
   | Lambda of id list * expr
   | Apply of expr * expr list
+  | Call of call
   | Construct of string * expr list
   | Let of id * expr * expr
   | Tuple of expr list
@@ -95,6 +96,12 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+
+and call =
+  { helper : id
+  ; args : expr list
+  ; body : expr option
+  }
 
 and arm =
   { pattern : pattern
@@ -268,8 +275,9 @@ let rec exists f e =
   | If (a, b, c) -> any [ a; b; c ]
   | Lift (bound, body) | Each (bound, body) -> any (body :: List.map snd bound)
   | Match (x, arms) ->
-    any (x :: List.concat_map (fun a -> a.body :: Option.to_list a.guard) arms)
+    any (x :: List.concat_map (fun (a : arm) -> a.body :: Option.to_list a.guard) arms)
   | Apply (g, xs) -> any (g :: xs)
+  | Call c -> any (c.args @ Option.to_list c.body)
   | Record fs -> any (List.map snd fs)
   | Text pieces ->
     any
@@ -317,6 +325,12 @@ let reduces =
     match e.node with
     | Reduce _ | Count -> true
     | _ -> false)
+;;
+
+let rec inlined e =
+  match e.node with
+  | Call { body = Some body; _ } -> inlined body
+  | _ -> e
 ;;
 
 let rec sources table =
@@ -387,7 +401,9 @@ let rec map_table f t =
 ;;
 
 let map_arms f arms =
-  List.map (fun a -> { a with guard = Option.map f a.guard; body = f a.body }) arms
+  List.map
+    (fun (a : arm) -> { a with guard = Option.map f a.guard; body = f a.body })
+    arms
 ;;
 
 let map f e =
@@ -408,6 +424,7 @@ let map f e =
     | Match (x, arms) -> Match (f x, map_arms f arms)
     | Lambda (ids, body) -> Lambda (ids, f body)
     | Apply (g, xs) -> Apply (f g, List.map f xs)
+    | Call c -> Call { c with args = List.map f c.args; body = Option.map f c.body }
     | Construct (n, xs) -> Construct (n, List.map f xs)
     | Let (id, v, body) -> Let (id, f v, f body)
     | Tuple xs -> Tuple (List.map f xs)

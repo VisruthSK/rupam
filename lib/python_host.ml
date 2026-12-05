@@ -240,6 +240,7 @@ and node names (e : C.expr) : P.expr =
   | Match (subject, arms) -> match_ names subject arms
   | Lambda (ids, body) -> P.Lambda (List.map (Host.name names) ids, go body)
   | Apply (f, args) -> P.Call (go f, List.map (fun a -> P.Positional (go a)) args)
+  | Call _ -> invalid_arg "A helper call reached the Python host before lowering"
   | Construct (tag, args) -> P.Tuple (P.Str tag :: List.map go args)
   | Let (id, v, body) ->
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])

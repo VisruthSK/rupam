@@ -487,6 +487,7 @@ let filter context span (t : C.table) arguments =
       | _ -> []
     in
     let rec strict (e : C.expr) =
+      let e = C.inlined e in
       match e.node with
       | Column n -> [ n ]
       | Binary ((And | Or), _, _) -> []

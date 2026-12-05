@@ -175,7 +175,8 @@ let propagates (id : C.id) body =
           | Field _
           | Lift _
           | Let _
-          | Apply _ -> false
+          | Apply _
+          | Call _ -> false
           | Binary (op, _, _) -> op = And || op = Or
           | Builtin (row, _) -> row = Present || row = Absent
           | _ -> true)
@@ -255,7 +256,7 @@ let is_list (t : T.t) = T.shape_now t.shape = Some Vector
 let list_element t = Option.value (T.vector_element t) ~default:t
 
 let rec static_length (x : C.expr) =
-  match x.node with
+  match (C.inlined x).node with
   | List xs -> Some (List.length xs)
   | Each ((_, first) :: _, _) -> static_length first
   | _ -> None
@@ -460,7 +461,7 @@ and node ctx (x : Syntax.expr) : C.expr =
     expect span (T.vector (T.single pv.base)) set.typ;
     if ctx.columns <> None
     then (
-      match set.node with
+      match (C.inlined set).node with
       | List _ -> ()
       | _ -> fail set.span Wrong_arguments "%in% needs a list of values");
     make (pointwise span ctx.level [ pv ] T.Bool) (Member (v, set))
@@ -699,7 +700,7 @@ and chain ctx span first links =
     conjunction
 
 and established (e : C.expr) =
-  match e.node with
+  match (C.inlined e).node with
   | Builtin (Present, [ ({ node = Column _ | Variable _; _ } as x) ]) -> [ x ]
   | Binary (And, a, b) -> established a @ established b
   | _ -> []
@@ -843,7 +844,7 @@ and call ctx span (f : Syntax.expr) args =
        if h.shared
        then (
          enter_helper ctx span copy h;
-         make result (Apply (make (copy h.scheme.body) (Variable h.id), values)))
+         make result (Call { helper = h.id; args = values; body = None }))
        else instance ctx span n h copy values ~missing
      | Some (Table_function template) ->
        let given_missing, syntax = arguments ctx span n args in
@@ -1069,10 +1070,13 @@ and instance ctx span name (h : helper) copy values ~missing =
            None)
       h.requirements
   in
-  retype copy h.body
-  |> freshen ctx.env
-  |> C.replace (List.map2 (fun (p : parameter) v -> p.id, v) h.parameters values)
-  |> discharge decisions
+  let body =
+    retype copy h.body
+    |> freshen ctx.env
+    |> C.replace (List.map2 (fun (p : parameter) v -> p.id, v) h.parameters values)
+    |> discharge decisions
+  in
+  make span body.typ (Call { helper = h.id; args = values; body = Some body })
 
 and lower_bound (x : C.expr) closed =
   let x = position x in
@@ -1673,6 +1677,19 @@ let rec lower env (e : C.expr) : C.expr =
       in
       decide e.span subject arms e.typ ~columnar)
     else { e with node = Match (subject, C.map_arms go arms) }
+  | Call { body = Some body; _ } -> go body
+  | Call { helper; args; body = None } ->
+    let args = List.map go args in
+    (match Scope.helper env helper with
+     | Some h ->
+       let f =
+         make
+           e.span
+           (T.single (Arrow (List.map (fun (a : C.expr) -> a.typ) args, e.typ)))
+           (Variable helper)
+       in
+       call_shared env e h f args
+     | None -> invalid_arg "A helper call names a helper that is not in scope")
   | Apply ({ node = Lambda (ids, body); _ }, args) when List.length ids = List.length args
     ->
     let args = List.map go args in

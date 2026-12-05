@@ -168,6 +168,7 @@ let rec expression names (e : C.expr) : R.expr =
       (R.Binary (In_set, x, R.call "c" (List.map go items)))
   | Text pieces -> text names pieces
   | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
+  | Call _ -> invalid_arg "A helper call reached dplyr before lowering"
   | Foreign (m, f, _) ->
     Diagnostic.fail
       ~span:e.span
