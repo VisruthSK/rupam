@@ -1,8 +1,7 @@
 # A fast developer loop
 
-**Status:** Not started. First on `0.0.0-alpha.2`, because every later step is
-cheaper with it. One pull request from `main`; use maintained tools, not new
-infrastructure.
+**Status:** In review as pull request 20. Remaining: CI setup time, and
+`viewer-sort` once index views land.
 
 ## Objective
 
@@ -68,7 +67,8 @@ interval. That replaces the alternating ad hoc scripts used so far.
 - A pull request that claims a speed-up includes the `foil` report for the
   machines it ran on (CPU, cores, drive, OS). Measure cold first, and never
   tune for one machine (`AGENTS.md`, Performance).
-- In CI, an opt-in `foil` job on Linux with a fixed small input catches large
+- In CI, a `foil` job on Linux benchmarks every pull request against its base
+  and posts the report as a comment, as loo does with touchstone; it catches large
   regressions. Its interval is reported, not enforced.
 
 ## 4. CI on standard steps

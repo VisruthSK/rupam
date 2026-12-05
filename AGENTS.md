@@ -24,6 +24,10 @@ Talk to the author before any real design work: new or changed semantics, langua
 - Keep hot traversals stack-safe. Coalesce edits, cancel stale work and keep expensive operations off the UI loop. Respect FFI ownership, GC rooting and runtime-lock rules.
 - Profile representative native builds before optimizing. Measure allocations, latency and memory separately from backend execution. Defer domain parallelism until after MVP; then use bounded Domainslib pools and deterministic merges.
 
+## Editing
+
+- Edit source with the Edit tool or `scripts/dev edit`, which reads raw old and new blocks from standard input (`--check` prints the diff instead). Never embed source in another language's string literals: their escapes silently rewrite it.
+
 ## Verification
 
 - Run the project's development checks and relevant integration tests. Test invariants, failure atomicity and cancellation. Use expect tests, round trips and property-based differential tests against the reference evaluator.

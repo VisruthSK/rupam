@@ -9,11 +9,7 @@ if [ -n "$bad" ]; then
   echo "$bad" >&2
   exit 1
 fi
-if command -v dune >/dev/null 2>&1; then
-  scripts/dev fmt-check
-else
-  wsl -d Debian -u root -e bash -lc 'cd "$(wslpath "$1")" && scripts/dev fmt-check' _ "$(pwd -W)"
-fi || {
+scripts/dev fmt-check || {
   echo "Formatting differs. Run scripts/dev fmt, then commit again." >&2
   exit 1
 }

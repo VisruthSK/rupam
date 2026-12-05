@@ -1,7 +1,30 @@
 open Rupam_fixture
+module Target = Rupam.Target
 
-let targets = Fixture.targets
-let on_target = Fixture.on_target
+let usage problem =
+  prerr_endline
+    (problem
+     ^ "\nusage: conformance [--pending | --triage | --targets | --target NAME...]\n"
+     ^ "NAME is one of "
+     ^ String.concat ", " (List.map fst Target.targets));
+  exit 2
+;;
+
+let chosen_targets =
+  let rec chosen = function
+    | "--target" :: name :: rest ->
+      (match List.assoc_opt name Target.targets with
+       | Some target -> target :: chosen rest
+       | None -> usage ("unknown target " ^ name))
+    | [ "--target" ] -> usage "--target needs a target name"
+    | ("--pending" | "--triage" | "--targets") :: rest -> chosen rest
+    | argument :: _ -> usage ("unknown argument " ^ argument)
+    | [] -> []
+  in
+  chosen (List.tl (Array.to_list Sys.argv))
+;;
+
+let targets = if chosen_targets = [] then Target.all else chosen_targets
 
 let triage fixtures =
   let groups = Hashtbl.create 16 in
@@ -63,20 +86,25 @@ let on_targets fixtures =
     List.concat_map
       (fun (f : Fixture.t) ->
          List.filter_map
-           (fun name ->
+           (fun target ->
               match f.status with
-              | Active -> Some (name, f)
-              | Dialect listed when List.mem name listed -> Some (name, f)
+              | Active -> Some (target, f)
+              | Dialect listed when List.mem target listed -> Some (target, f)
               | Dialect _ | Pending -> None)
            targets)
       fixtures
   in
   let failures =
     List.filter_map
-      (fun (name, (f : Fixture.t)) ->
-         match on_target name f with
+      (fun (target, (f : Fixture.t)) ->
+         match Fixture.on_target target f with
          | Failed problems ->
-           Some (Printf.sprintf "%s on %s: %s" f.id name (String.concat "; " problems))
+           Some
+             (Printf.sprintf
+                "%s on %s: %s"
+                f.id
+                (Target.name target)
+                (String.concat "; " problems))
          | Passed | Unspecified -> None)
       runs
   in
@@ -89,7 +117,7 @@ let () =
   let failures =
     if Array.mem "--triage" Sys.argv
     then triage fixtures
-    else if Array.mem "--targets" Sys.argv
+    else if Array.mem "--targets" Sys.argv || chosen_targets <> []
     then on_targets fixtures
     else reference fixtures
   in
