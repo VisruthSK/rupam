@@ -122,7 +122,7 @@ jobs:
           use-public-rspm: true
           windows-path-include-rtools: false
       - id: r-packages
-        if: env.RUN_COMPILER == 'true'
+        if: env.RUN_COMPILER == 'true' && !matrix.fresh
         uses: actions/cache@v6.1.0
         with:
           path: ${{ env.R_LIBS_USER }}
