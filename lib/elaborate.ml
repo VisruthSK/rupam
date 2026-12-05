@@ -362,24 +362,59 @@ let enter_helper ctx span copy (h : helper) =
   | T.Mismatch -> empty_rows span [ h.body ]
 ;;
 
-let missing_condition ctx (c : C.expr) ~what ~wrap =
-  match T.presence_now ctx.empty, reduction_in ~present:true c with
-  | Some true, Some reduction ->
-    Diagnostic.fail
-      ~span:c.span
-      ~related:[ reduces_here reduction ]
-      Empty_rows
-      ("This "
-       ^ what
-       ^ " has no value "
-       ^ no_rows
-       ^ ". Group with by =, or wrap it in "
-       ^ wrap)
-  | _ ->
-    fail
-      c.span
-      Optional_condition
-      ("This " ^ what ^ " is missing where its inputs are missing. Wrap it in " ^ wrap)
+type reason =
+  | Condition
+  | Guard
+  | Position
+  | Argument of
+      { expected : T.t
+      ; upper : T.presence_var
+      }
+
+let demand ctx ~reason (x : C.expr) presence =
+  let wrap =
+    match reason with
+    | Condition ->
+      Some ("condition", "coalesce(condition, FALSE) or coalesce(condition, TRUE)")
+    | Guard -> Some ("guard", "coalesce(guard, FALSE)")
+    | Position | Argument _ -> None
+  in
+  try
+    match reason with
+    | Argument { upper; _ } -> T.at_most presence upper
+    | Condition | Guard | Position -> T.set_presence presence false
+  with
+  | T.Mismatch ->
+    (match T.presence_now ctx.empty, reduction_in ~present:true x, wrap with
+     | Some true, Some reduction, Some (what, wrap) ->
+       Diagnostic.fail
+         ~span:x.span
+         ~related:[ reduces_here reduction ]
+         Empty_rows
+         ("This "
+          ^ what
+          ^ " has no value "
+          ^ no_rows
+          ^ ". Group with by =, or wrap it in "
+          ^ wrap)
+     | Some true, Some _, None -> empty_rows x.span [ x ]
+     | _, _, Some (what, wrap) ->
+       fail
+         x.span
+         Optional_condition
+         ("This " ^ what ^ " is missing where its inputs are missing. Wrap it in " ^ wrap)
+     | _, _, None ->
+       (match reason with
+        | Argument { expected; _ } ->
+          fail
+            x.span
+            Type_mismatch
+            (Printf.sprintf
+               "Expected %s, found %s"
+               (T.display expected)
+               (T.display (T.optional x.typ)))
+        | Condition | Guard | Position ->
+          fail x.span Type_mismatch "Expected Int, found Int?"))
 ;;
 
 let rec expr ctx (x : Syntax.expr) : C.expr =
@@ -446,13 +481,7 @@ and node ctx (x : Syntax.expr) : C.expr =
     and pb = parts span b.typ in
     let typ = pointwise span ctx.level [ pc; pa; pb ] t in
     close_scope ctx span typ.shape ~inside:[ c; a; b ];
-    (try T.set_presence pc.presence false with
-     | T.Mismatch ->
-       missing_condition
-         ctx
-         c
-         ~what:"condition"
-         ~wrap:"coalesce(condition, FALSE) or coalesce(condition, TRUE)");
+    demand ctx ~reason:Condition c pc.presence;
     make typ (If (c, a, b))
   | Member (v, set) ->
     let v = here v
@@ -514,8 +543,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     match_ ctx span subject (present_arms span subject arms)
   | Fallback (a, b) -> fallback ctx span (here a) (here b)
   | Sequence r ->
-    let a = lower_bound (here r.first) r.first_closed in
-    let b = upper_bound (here r.last) r.last_closed in
+    let a = lower_bound ctx (here r.first) r.first_closed in
+    let b = upper_bound ctx (here r.last) r.last_closed in
     make (T.vector (T.single Int)) (Sequence (a, b))
   | Index (subject, selection) ->
     let subject = here subject in
@@ -525,20 +554,20 @@ and node ctx (x : Syntax.expr) : C.expr =
     let bound (x : Syntax.expr) inclusive =
       match x.form with
       | Last -> None
-      | _ -> Some (upper_bound (here x) inclusive)
+      | _ -> Some (upper_bound ctx (here x) inclusive)
     in
     (match selection with
      | Element { form = Sequence r; _ } ->
        let low =
          match r.first.form with
          | Last -> None
-         | _ -> Some (lower_bound (here r.first) r.first_closed)
+         | _ -> Some (lower_bound ctx (here r.first) r.first_closed)
        in
        make subject.typ (Slice (subject, low, bound r.last r.last_closed))
      | Element { form = Last; _ } -> make element (Element (subject, None))
-     | Element i -> make element (Element (subject, Some (position (here i))))
+     | Element i -> make element (Element (subject, Some (position ctx (here i))))
      | From (i, closed) ->
-       make subject.typ (Slice (subject, Some (lower_bound (here i) closed), None))
+       make subject.typ (Slice (subject, Some (lower_bound ctx (here i) closed), None))
      | Upto (i, inclusive) -> make subject.typ (Slice (subject, None, bound i inclusive)))
   | Last -> fail span Wrong_arguments "end refers to the last position inside x[...]"
   | Tap _ ->
@@ -837,7 +866,7 @@ and call ctx span (f : Syntax.expr) args =
        let params, result = arrow (copy h.scheme.body) in
        let values =
          List.map2
-           (fun (p, param) v -> pass param v ~on_scalar:(column_required n p h))
+           (fun (p, param) v -> pass ctx param v ~on_scalar:(column_required n p h))
            (List.combine h.parameters params)
            values
        in
@@ -910,6 +939,7 @@ and call ctx span (f : Syntax.expr) args =
     apply ctx span callee (List.map (fun (_, a) -> expr ctx a) args)
 
 and pass
+      ctx
       ?(on_scalar =
         fun span ->
           fail
@@ -941,15 +971,7 @@ and pass
         expect_base v.span pp.base pv.base;
         v
     in
-    (try T.at_most pv.presence pp.presence with
-     | T.Mismatch ->
-       fail
-         v.span
-         Type_mismatch
-         (Printf.sprintf
-            "Expected %s, found %s"
-            (T.display param)
-            (T.display (T.optional v.typ))));
+    demand ctx ~reason:(Argument { expected = param; upper = pp.presence }) v pv.presence;
     v
 
 and lambda ctx span params body types =
@@ -1020,7 +1042,7 @@ and transform ctx span n args =
 and apply ctx span (f : C.expr) values =
   match T.repr f.typ.base with
   | Arrow (params, result) when List.length params = List.length values ->
-    make span result (Apply (f, List.map2 pass params values))
+    make span result (Apply (f, List.map2 (pass ctx) params values))
   | Arrow (params, _) ->
     fail
       span
@@ -1078,8 +1100,8 @@ and instance ctx span name (h : helper) copy values ~missing =
   in
   make span body.typ (Call { helper = h.id; args = values; body = Some body })
 
-and lower_bound (x : C.expr) closed =
-  let x = position x in
+and lower_bound ctx (x : C.expr) closed =
+  let x = position ctx x in
   if closed
   then x
   else
@@ -1088,8 +1110,8 @@ and lower_bound (x : C.expr) closed =
       (T.single Int)
       (Binary (Add, x, make x.span (T.single Int) (Constant (Int 1L))))
 
-and upper_bound (x : C.expr) inclusive =
-  let x = position x in
+and upper_bound ctx (x : C.expr) inclusive =
+  let x = position ctx x in
   if inclusive
   then x
   else
@@ -1098,11 +1120,10 @@ and upper_bound (x : C.expr) inclusive =
       (T.single Int)
       (Binary (Sub, x, make x.span (T.single Int) (Constant (Int 1L))))
 
-and position (x : C.expr) =
+and position ctx (x : C.expr) =
   let p = single x in
   expect_base x.span T.Int p.base;
-  (try T.set_presence p.presence false with
-   | T.Mismatch -> fail x.span Type_mismatch "Expected Int, found Int?");
+  demand ctx ~reason:Position x p.presence;
   x
 
 and fallback ctx span (v : C.expr) alternative =
@@ -1424,9 +1445,7 @@ and match_ ctx span (subject : C.expr) syntax_arms =
                 let g = expr inner g in
                 let pg = parts ~allowed:row_shapes g.span g.typ in
                 expect_base g.span T.Bool pg.base;
-                (try T.set_presence pg.presence false with
-                 | T.Mismatch ->
-                   missing_condition inner g ~what:"guard" ~wrap:"coalesce(guard, FALSE)");
+                demand inner ~reason:Guard g pg.presence;
                 g)
              arm.guard
          in
