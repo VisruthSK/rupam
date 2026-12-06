@@ -315,6 +315,6 @@ let builtins () =
            | Prelude.Coalesce ->
              "(a?, ..., a?, a) -> a; the first present argument, or a? when every \
               argument is optional"
-           | b -> T.display (builtin_type 1 b) ))
+           | b -> T.display (Builtins.typ 1 b) ))
       Prelude.all
 ;;

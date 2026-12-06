@@ -31,20 +31,6 @@ val common
   -> TransformIR.expr * TransformIR.expr * Types.base
 
 val vector_operator : Syntax.binary -> bool
-val elementwise : Types.t -> bool
-val row_signature : int -> Prelude.row -> Types.t list * Types.t
-
-type operand =
-  { value : TransformIR.expr
-  ; vectors : bool
-  ; strict : bool
-  }
-
-val operands
-  :  TransformIR.expr
-  -> (operand list * (TransformIR.expr list -> TransformIR.node)) option
-
-val builtin_type : int -> Prelude.builtin -> Types.t
 
 val annotation
   :  Scope.env
