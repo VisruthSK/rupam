@@ -6,7 +6,7 @@ expected = '''one row per id; the absent cell is `None`'''
 [run]
 source = '''
 let s = read_csv("conformance/data/long.csv")
-let t = s |> pivot_wider(names_from = k, values_from = v, levels = [a, b])
+let t = s |> pivot_wider(names_from = k, values_from = v, levels = [a, b]) |> arrange(id)
 '''
 
 [expect]
