@@ -6,11 +6,11 @@ expected = '''group-dependent result optional and excluded row None; row count u
 [run]
 source = '''
 let s = read_csv("conformance/data/groups.csv")
-let t = s |> mutate(m = mean(x), by = g, group_missing = skip) |> select(m)
+let t = s |> mutate(m = mean(x), by = g, group_missing = skip) |> select(g, x, m)
 '''
 
 [expect]
-value = '''m
-3.0
-None
-3.0'''
+value = '''g,x,m
+"A",2,3.0
+None,9,None
+"A",4,3.0'''

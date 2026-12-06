@@ -7,12 +7,12 @@ expected = '''element-wise; `s : Float`'''
 source = '''
 let s = read_csv("conformance/data/sales.csv")
 let square(x) = x * x
-let t = s |> mutate(sq = square(revenue)) |> select(sq)
+let t = s |> mutate(sq = square(revenue)) |> select(id, sq)
 '''
 
 [expect]
-value = '''sq
-10000.0
-40000.0
-90000.0
-2500.0'''
+value = '''id,sq
+1,10000.0
+2,40000.0
+3,90000.0
+4,2500.0'''

@@ -6,10 +6,10 @@ expected = '''`[3.0,0.0]`; full-group reduction, not selected subset'''
 [run]
 source = '''
 let s = read_csv("conformance/data/flags.csv")
-let t = s |> mutate(r = if (flag) mean(x) else 0.0, by = g) |> select(r)
+let t = s |> mutate(r = if (flag) mean(x) else 0.0, by = g) |> select(g, x, flag, r)
 '''
 
 [expect]
-value = '''r
-3.0
-0.0'''
+value = '''g,x,flag,r
+"A",2.0,TRUE,3.0
+"A",4.0,FALSE,0.0'''

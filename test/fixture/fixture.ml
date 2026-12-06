@@ -160,12 +160,7 @@ let on_session session source =
     }
 ;;
 
-type ordering =
-  | Unordered
-  | Sorted of string list
-  | Total
-
-let ordering source =
+let unordered source =
   match
     Elaborate.program
       (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
@@ -176,74 +171,19 @@ let ordering source =
      | ( Define (_, { node = Table t; _ })
        | Show { node = Table t; _ }
        | Write ({ node = Table t; _ }, _) )
-       :: _ ->
-       (match t.order with
-        | None -> Some Unordered
-        | Some [] -> Some Total
-        | Some sorted when List.exists (List.for_all (fun c -> List.mem c sorted)) t.keys
-          -> Some Total
-        | Some sorted -> Some (Sorted sorted))
-     | _ -> None)
-  | exception _ -> None
+       :: _ -> t.order = None
+     | _ -> false)
+  | exception _ -> false
 ;;
 
-let cells line =
-  let buffer = Buffer.create 16 in
-  let rec go i quoted acc =
-    if i = String.length line
-    then List.rev (Buffer.contents buffer :: acc)
-    else (
-      match line.[i], quoted with
-      | '\\', true when i + 1 < String.length line ->
-        Buffer.add_char buffer line.[i];
-        Buffer.add_char buffer line.[i + 1];
-        go (i + 2) true acc
-      | '"', _ ->
-        Buffer.add_char buffer '"';
-        go (i + 1) (not quoted) acc
-      | ',', false ->
-        let cell = Buffer.contents buffer in
-        Buffer.clear buffer;
-        go (i + 1) false (cell :: acc)
-      | c, _ ->
-        Buffer.add_char buffer c;
-        go (i + 1) quoted acc)
-  in
-  go 0 false []
-;;
-
-let blocks ordering text =
+let rows_as_bag text =
   match String.split_on_char '\n' text with
-  | [] -> [], []
-  | header :: rows ->
-    let names = cells header in
-    let key row =
-      match ordering with
-      | Unordered -> []
-      | Sorted sorted ->
-        List.filter_map
-          (fun (n, c) -> if List.mem n sorted then Some c else None)
-          (List.combine names (cells row))
-      | Total -> [ row ]
-    in
-    let grouped =
-      List.fold_left
-        (fun groups row ->
-           match groups with
-           | (k, members) :: rest when k = key row -> (k, row :: members) :: rest
-           | _ -> (key row, [ row ]) :: groups)
-        []
-        rows
-    in
-    names, List.rev_map (fun (_, members) -> List.sort compare members) grouped
+  | header :: rows -> header :: List.sort compare rows
+  | [] -> []
 ;;
 
-let same ordering expected actual =
-  match ordering with
-  | Some ordering ->
-    (try blocks ordering expected = blocks ordering actual with
-     | Invalid_argument _ -> expected = actual)
-  | None -> expected = actual
+let same ~unordered expected actual =
+  if unordered then rows_as_bag expected = rows_as_bag actual else expected = actual
 ;;
 
 let check ?session fixture =
@@ -256,7 +196,7 @@ let check ?session fixture =
       | Some session -> on_session session source
     in
     let expect = if session = None then expect else { expect with typ = None } in
-    let ordering = if expect.value = None then None else ordering source in
+    let unordered = expect.value <> None && unordered source in
     let compare ?(equal = String.equal) what expected actual =
       match expected with
       | Some e when not (Option.fold ~none:false ~some:(equal e) actual) ->
@@ -278,7 +218,7 @@ let check ?session fixture =
        List.filter_map
          Fun.id
          [ compare "type" expect.typ outcome.typ
-         ; compare ~equal:(same ordering) "value" expect.value outcome.value
+         ; compare ~equal:(same ~unordered) "value" expect.value outcome.value
          ; compare "diagnostic" expect.diagnostic outcome.diagnostic
          ]
      with

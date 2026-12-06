@@ -8,11 +8,11 @@ source = '''
 let s = read_csv("conformance/data/grouped.csv")
 let center(x) = x - mean(x)
 let apply(f, x) = f(x)
-let t = s |> mutate(z = apply(center, value), by = group) |> select(z)
+let t = s |> mutate(z = apply(center, value), by = group) |> select(group, value, z)
 '''
 
 [expect]
-value = '''z
--1.0
-1.0
-0.0'''
+value = '''group,value,z
+"A",1.0,-1.0
+"A",3.0,1.0
+"B",5.0,0.0'''
