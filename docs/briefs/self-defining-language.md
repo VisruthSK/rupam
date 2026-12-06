@@ -26,6 +26,9 @@ each function.
   (`Prelude.missing_is_value`), and every backend lowers each one by hand.
   A primitive fold with an identity and a combine function would replace the
   variant. `first` and `last` need order, which alpha.3 makes a requirement.
+- `center`, `scale`, `standardize` and `rescale` are a desugaring in the
+  checker (`standardize` in `lib/infer.ml`). They are the first candidates to
+  become Rupam definitions, deferred from pull request 12 to this experiment.
 - [Future](../spec/future.md) defers recursion as host functions without
   vectorisation, so a total, vectorised Core matches the current design. A
   recursive helper would lower to a host function, outside the total fragment.

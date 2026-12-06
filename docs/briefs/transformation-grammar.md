@@ -36,7 +36,8 @@ the [smaller checker](smaller-checker.md) brief, `AGENTS.md`.
 
 ## Design rules
 
-- **One checker.** A verb is a typed rule in `lib/verbs.ml` that elaborates
+- **One checker.** A verb is declared once in `lib/verb.ml` and is a typed
+  rule in `lib/verbs.ml` that elaborates
   to Typed Core, the language's definition; `Lower` then maps it to
   TransformIR. It uses the solver's shapes, presence and requirements:
   missing policy, group scope and the new order requirement. No verb has its

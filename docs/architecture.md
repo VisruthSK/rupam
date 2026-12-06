@@ -44,10 +44,23 @@ shapes, optionality, refinements and missing policies are one judgment. The
 REPL, `rupam check`, `rupam compile`, the language server and the conformance
 runner all call it.
 
+The judgment is split by stage:
+
+- `Infer` elaborates expressions to Core, records requirements, and calls
+  `Pattern`, `Source` and `Verbs`.
+- `Solve` holds the shape and presence indices under `Types`.
+- `Helper` instantiates helpers.
+- `Lower` turns solved Core into the Core the dialects read.
+- `Elaborate` handles declarations and helper definitions.
+
+`Verb` declares each table verb once, and `Prelude` each builtin.
+
 ## Back ends
 
 A host lowers scalar core to its language and owns printing, worker startup and
-source maps. A dialect lowers table core to its library. `R_host` with `Dplyr`
-and `Python_host` with `Polars` each turn items into a script. The REPL sends
+source maps. A dialect lowers table core to its library. `Dialect` makes the
+decisions every dialect shares (missing-policy forms, unchecked checks
+removed), and `Dplyr` and `Polars` render them. `R_host` with `Dplyr` and
+`Python_host` with `Polars` each turn items into a script. The REPL sends
 the same statements to a persistent worker, so each binding is evaluated once
 and later items refer to it by name.

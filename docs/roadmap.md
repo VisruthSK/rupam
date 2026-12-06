@@ -66,10 +66,13 @@ Windows.
 5. **Property-based testing** ([brief](briefs/property-testing.md)) with
    QCheck: type-directed generators, targets against the reference,
    extraction and round trips, failures shrunk to pending fixtures.
-6. **One definition per rule** ([brief](briefs/language-core.md)):
-   `elaborate.ml` split into `Solve`, `Infer`, `Verbs`, `Lower` and
-   `Elaborate`; verbs and builtins from one table; one lowered form shared by
-   dplyr and Polars; one source for conformance cases.
+6. **One definition per rule** ([brief](briefs/language-core.md)). Done in
+   [pull request 12](https://github.com/VisruthSK/rupam/pull/12): the checker
+   split into `Solve`, `Types`, `Infer`, `Pattern`, `Source`, `Helper`,
+   `Lower` and `Elaborate`; verbs declared once in `Verb` and builtins in
+   `Prelude`, with a test that the spec lists each one; the decisions dplyr
+   and Polars share made once in `Dialect`. Left: one source for conformance
+   cases, and the reread.
 7. **Theory: a contextual modal calculus** for helpers' latent requirements
    (group scope, missing policies, order), stated in `docs/theory/` and the
    Lean model alongside pull requests [9](https://github.com/VisruthSK/rupam/pull/9) and [12](https://github.com/VisruthSK/rupam/pull/12),

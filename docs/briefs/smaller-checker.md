@@ -142,3 +142,12 @@ the rules in `docs/theory/inference.md` are unchanged.
   constructor. There is one `requirement` type, one helper call node and
   one demand function.
 - `Scope.needs` and the row-order check read requirements and scan no Core.
+
+## Implemented
+
+Pull request 12 also splits the checker into modules, as step 1 of
+[one definition per rule](language-core.md) plans: `Solve`, `Types`,
+`Infer`, `Pattern`, `Source`, `Helper`, `Lower` and `Elaborate`. A helper's
+body is instantiated in one place (`Helper.body`) for inlining and for
+lowering shared helpers, and a missing policy is parsed in one place
+(`Terms.policy`).
