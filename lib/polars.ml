@@ -208,10 +208,9 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
           ; P.Keyword ("separator", P.Str "")
           ] )
     | Reduce (r, decision, x) ->
-      reduce ~deferred ~checked ~scalar e r (C.decided decision) x
+      reduce ~deferred ~checked ~scalar (Dialect.reduction ~checked r decision x)
     | Let (id, v, body) -> go (C.substitute id v body)
-    | Lift (bound, body) ->
-      go (List.fold_left (fun body (id, value) -> C.substitute id value body) body bound)
+    | Lift (bound, body) -> go (Dialect.lifted bound body)
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
@@ -223,13 +222,19 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         Unsupported_feature
         "This expression has no Polars lowering")
 
-and reduce ?(deferred = false) ~checked ~scalar (e : C.expr) r policy x =
+and reduce
+      ?(deferred = false)
+      ~checked
+      ~scalar
+      ({ reduction = r; input = x; drop_missing; _ } as plan : Dialect.reduction)
+  =
   let source = expression ~checked ~scalar x in
   let a =
-    if policy = C.Fail && checked
+    if plan.require_present
     then batches source (P.Name "rp_present") (dtype x.typ)
     else source
   in
+  let drop a = if drop_missing then P.meth a "drop_nulls" [] else a in
   let ddof = [ P.Keyword ("ddof", P.Int "1") ] in
   let value =
     match (r : Prelude.reduction) with
@@ -252,14 +257,10 @@ and reduce ?(deferred = false) ~checked ~scalar (e : C.expr) r policy x =
     | Min -> P.meth a "min" []
     | Max -> P.meth a "max" []
     | Count -> length
-    | Distinct when policy = C.Keep -> cast (P.meth a "n_unique" []) "Int64"
-    | Distinct -> cast (P.meth (P.meth a "drop_nulls" []) "n_unique" []) "Int64"
-    | First | Last ->
-      let present = if policy = C.Skip then P.meth a "drop_nulls" [] else a in
-      P.meth present (if r = First then "first" else "last") []
+    | Distinct -> cast (P.meth (drop a) "n_unique" []) "Int64"
+    | First | Last -> P.meth (drop a) (if r = First then "first" else "last") []
   in
-  ignore e;
-  if policy = C.Keep && not (Prelude.missing_is_value r)
+  if plan.missing_if_any
   then choose (P.Binary (Equal, P.meth source "null_count" [], P.Int "0")) value P.Null
   else value
 ;;
@@ -316,7 +317,6 @@ let step ~checked ~scalar span : C.step -> P.link list =
     ]
   | Take n -> [ at "head" [ P.Positional (P.Int (string_of_int n)) ] ]
   | Distinct _ -> [ at "unique" [ P.Keyword ("maintain_order", P.Bool true) ] ]
-  | Assert_key _ when not checked -> []
   | Assert_key columns ->
     [ at "pipe" [ P.Positional (P.Name "rp_assert_key"); P.Positional (P.names columns) ]
     ]
@@ -351,16 +351,16 @@ let file (f : C.file) =
     ]
 ;;
 
-let rec table ~checked ~scalar ~name (t : C.table) =
+let rec render ~checked ~scalar ~name (t : C.table) =
   let base =
     match t.source with
     | Read f | Load { file = f; _ } -> file f
     | Bound id -> P.Name (name id)
     | Join { left; right; key; kind; relationship; covered } ->
-      let l = table ~checked ~scalar ~name left
-      and r = table ~checked ~scalar ~name right in
+      let l = render ~checked ~scalar ~name left
+      and r = render ~checked ~scalar ~name right in
       let l =
-        if covered && checked
+        if covered
         then P.call "rp_covered" [ l; r; P.Str key; P.Str (C.join_name kind) ]
         else l
       in
@@ -409,4 +409,8 @@ let rec table ~checked ~scalar ~name (t : C.table) =
   with
   | [] -> base
   | links -> P.Chain (base, links)
+;;
+
+let table ~checked ~scalar ~name t =
+  render ~checked ~scalar ~name (Dialect.table ~checked t)
 ;;

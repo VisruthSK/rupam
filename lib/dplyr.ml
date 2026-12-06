@@ -150,16 +150,10 @@ let rec expression names (e : C.expr) : R.expr =
       ; R.String (Host.policy_name names policy)
       ; go x
       ]
-  | Reduce (r, decision, x) -> reduce names r (C.decided decision) x
+  | Reduce (r, decision, x) ->
+    reduce names (Dialect.reduction ~checked:(Host.checked names) r decision x)
   | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
-  | Lift (bound, body) ->
-    let substituted =
-      List.fold_left
-        (fun body ((id : C.id), (value : C.expr)) -> C.substitute id value body)
-        body
-        bound
-    in
-    go substituted
+  | Lift (bound, body) -> go (Dialect.lifted bound body)
   | Member (x, { node = List items; _ }) ->
     let x = go x in
     if_else
@@ -192,13 +186,9 @@ let rec expression names (e : C.expr) : R.expr =
       Unsupported_feature
       "This expression has no dplyr lowering"
 
-and reduce names r policy x =
-  let source = expression names x in
-  let x =
-    if policy = C.Fail && Host.checked names
-    then R.call "rp_present" [ source ]
-    else source
-  in
+and reduce names ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction) =
+  let source = expression names input in
+  let x = if plan.require_present then R.call "rp_present" [ source ] else source in
   let present f = R.Call (f, [ R.Positional x; R.Named ("na.rm", R.Logical true) ]) in
   let unless_empty value = if_else (R.call "all" [ R.call "is.na" [ x ] ]) R.Na value in
   let value =
@@ -219,17 +209,15 @@ and reduce names r policy x =
         (R.qualified
            "dplyr"
            "n_distinct"
-           [ R.Positional x; R.Named ("na.rm", R.Logical (policy <> C.Keep)) ])
+           [ R.Positional x; R.Named ("na.rm", R.Logical drop_missing) ])
     | First | Last ->
       R.qualified
         "dplyr"
         (if r = First then "first" else "last")
-        [ R.Positional x; R.Named ("na_rm", R.Logical (policy = C.Skip)) ]
+        [ R.Positional x; R.Named ("na_rm", R.Logical drop_missing) ]
     | Count -> integer64 (R.qualified "dplyr" "n" [])
   in
-  if policy = C.Keep && not (Prelude.missing_is_value r)
-  then if_else (R.call "anyNA" [ source ]) R.Na value
-  else value
+  if plan.missing_if_any then if_else (R.call "anyNA" [ source ]) R.Na value else value
 
 and text names pieces =
   let shown =
@@ -335,16 +323,16 @@ let file (f : C.file) =
     ]
 ;;
 
-let rec table names (t : C.table) =
+let rec render names (t : C.table) =
   let base =
     match t.source with
     | Read f | Load { file = f; _ } -> file f
     | Bound id -> R.Name (Host.name names id)
     | Join { left; right; key; kind; relationship; covered } ->
-      let left_table = table names left
-      and right_table = table names right in
+      let left_table = render names left
+      and right_table = render names right in
       let left_table =
-        if covered && Host.checked names
+        if covered
         then
           R.call
             "rp_covered"
@@ -375,7 +363,6 @@ let rec table names (t : C.table) =
   List.fold_left
     (fun input (s : C.stage) ->
        match s.step with
-       | Assert_key _ when not (Host.checked names) -> input
        | Summarize { measures; _ } as kind ->
          let summarised = R.pipe input (R.Located (s.at, step names kind)) in
          (match deferred_counts measures with
@@ -392,3 +379,5 @@ let rec table names (t : C.table) =
     base
     t.stages
 ;;
+
+let table names t = render names (Dialect.table ~checked:(Host.checked names) t)
