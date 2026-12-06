@@ -508,3 +508,56 @@ let%expect_test "a chain of nested helpers costs linear elaboration" =
     80 helpers: 324 elaborations
     |}]
 ;;
+
+let%expect_test "verb options are read against each verb's declaration" =
+  let sales = "let s = read_csv(\"../conformance/data/sales.csv\")\n" in
+  let groups = "let g = read_csv(\"../conformance/data/groups.csv\")\n" in
+  let orders =
+    "let o = read_csv(\"../conformance/data/orders.csv\")\n\
+     let c = read_csv(\"../conformance/data/customers.csv\")\n"
+  in
+  List.iter
+    (fun program ->
+       let lines = String.split_on_char '\n' program in
+       print_string (List.nth lines (List.length lines - 1) ^ "\n  ");
+       explain program)
+    [ sales ^ "let t = s |> filter(revenue > 0.0, cutoff = 1)"
+    ; sales ^ "let t = s |> filter(cost > 0.0, missing = skip, missing = keep)"
+    ; sales ^ "let t = s |> arrange(n = revenue)"
+    ; sales ^ "let t = s |> slice_head(n = -1)"
+    ; groups ^ "let t = g |> count(g)"
+    ; groups ^ "let t = g |> count(g, group_missing = keep)"
+    ; orders ^ "let t = o |> left_join(c, by = customer_id, unmatched = maybe)"
+    ; orders ^ "let t = o |> semi_join(c, by = customer_id, unmatched = error)"
+    ; orders ^ "let t = o |> left_join(c, by = customer_id, how = left)"
+    ];
+  [%expect
+    {|
+    let t = s |> filter(revenue > 0.0, cutoff = 1)
+      2:9  unknown-option
+      filter takes no option named cutoff
+    let t = s |> filter(cost > 0.0, missing = skip, missing = keep)
+      2:9  wrong-arguments
+      missing is given twice
+    let t = s |> arrange(n = revenue)
+      2:9  unknown-option
+      arrange takes no option named n
+    let t = s |> slice_head(n = -1)
+      2:29  wrong-arguments
+      slice_head takes n = count
+    let t = g |> count(g)
+      2:9  missing-policy-required
+      The grouping key g can be missing. Say what to do with those rows: group_missing = skip leaves them out, keep makes missing a group, error stops the run
+    let t = g |> count(g, group_missing = keep)
+      accepted
+    let t = o |> left_join(c, by = customer_id, unmatched = maybe)
+      3:57  wrong-arguments
+      unmatched is allow or error
+    let t = o |> semi_join(c, by = customer_id, unmatched = error)
+      3:9  wrong-arguments
+      unmatched = error is not available on semi_join
+    let t = o |> left_join(c, by = customer_id, how = left)
+      3:9  unknown-option
+      left_join takes no option named how
+    |}]
+;;

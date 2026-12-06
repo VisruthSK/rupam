@@ -17,13 +17,37 @@ type output =
   | Print
   | Write_parquet
 
+type _ option_ =
+  | Missing : TransformIR.policy option_
+  | Group_missing : TransformIR.policy option_
+  | By : string list option_
+  | Join_by : (string * string) option_
+  | Relationship : TransformIR.relationship option_
+  | Unmatched : bool option_
+  | N : int option_
+  | Cols : string list option_
+  | Names_to : string option_
+  | Values_to : string option_
+  | Names_from : string option_
+  | Values_from : string option_
+  | Levels : string list option_
+
+type any_option = Option : 'a option_ -> any_option
+
+type labels =
+  | Options_only
+  | Column_names
+
 type declaration =
   { name : string
   ; usage : string
-  ; options : string list
+  ; options : any_option list
+  ; labels : labels
   ; cases : string list
   }
 
+val label : 'a option_ -> string
+val labels : declaration -> string list
 val all : t list
 val outputs : output list
 val declaration : t -> declaration

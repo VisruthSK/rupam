@@ -24,7 +24,7 @@ let insert s =
 
 let verbs =
   List.map
-    (fun (d : Verb.declaration) -> d.name, d.usage, d.options)
+    (fun (d : Verb.declaration) -> d.name, d.usage, Verb.labels d)
     (List.map Verb.declaration Verb.all @ List.map Verb.output Verb.outputs)
 ;;
 

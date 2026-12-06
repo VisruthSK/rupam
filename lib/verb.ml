@@ -19,15 +19,58 @@ type output =
   | Print
   | Write_parquet
 
+type _ option_ =
+  | Missing : C.policy option_
+  | Group_missing : C.policy option_
+  | By : string list option_
+  | Join_by : (string * string) option_
+  | Relationship : C.relationship option_
+  | Unmatched : bool option_
+  | N : int option_
+  | Cols : string list option_
+  | Names_to : string option_
+  | Values_to : string option_
+  | Names_from : string option_
+  | Values_from : string option_
+  | Levels : string list option_
+
+type any_option = Option : 'a option_ -> any_option
+
+type labels =
+  | Options_only
+  | Column_names
+
 type declaration =
   { name : string
   ; usage : string
-  ; options : string list
+  ; options : any_option list
+  ; labels : labels
   ; cases : string list
   }
 
-let declare ?(cases = []) name usage options = { name; usage; options; cases }
-let grouped = [ "by"; "missing"; "group_missing" ]
+let label : type a. a option_ -> string = function
+  | Missing -> "missing"
+  | Group_missing -> "group_missing"
+  | By | Join_by -> "by"
+  | Relationship -> "relationship"
+  | Unmatched -> "unmatched"
+  | N -> "n"
+  | Cols -> "cols"
+  | Names_to -> "names_to"
+  | Values_to -> "values_to"
+  | Names_from -> "names_from"
+  | Values_from -> "values_from"
+  | Levels -> "levels"
+;;
+
+let labels d = List.map (fun (Option o) -> label o) d.options
+
+let declare ?(cases = []) ?(labels = Options_only) name usage options =
+  { name; usage; options; labels; cases }
+;;
+
+let policies = [ Option Missing; Option Group_missing ]
+let grouped = Option By :: policies
 
 let join kind =
   let relationship =
@@ -52,7 +95,7 @@ let join kind =
     (match relationship with
      | Some r -> "other, by = key, relationship = " ^ r
      | None -> "other, by = key")
-    (if relationship = None then [ "by" ] else [ "by"; "relationship" ])
+    [ Option Join_by; Option Relationship; Option Unmatched ]
 ;;
 
 let declaration = function
@@ -61,27 +104,39 @@ let declaration = function
       ~cases:[ "C07"; "C13"; "C14" ]
       "filter"
       "condition, missing = skip | keep | error"
-      [ "missing" ]
+      [ Option Missing ]
   | Select ->
-    declare ~cases:[ "C08"; "C09"; "C130" ] "select" "columns to keep, in order" []
+    declare
+      ~cases:[ "C08"; "C09"; "C130" ]
+      ~labels:Column_names
+      "select"
+      "columns to keep, in order"
+      []
   | Mutate ->
     declare
       ~cases:[ "C02"; "C03"; "C04"; "C05"; "C06"; "C10" ]
+      ~labels:Column_names
       "mutate"
       "name = value, ..., by = key"
       grouped
-  | Rename -> declare ~cases:[ "C168" ] "rename" "new = old" []
+  | Rename -> declare ~cases:[ "C168" ] ~labels:Column_names "rename" "new = old" []
   | Summarize ->
     declare
       ~cases:[ "C13"; "C14"; "C59"; "C104" ]
+      ~labels:Column_names
       "summarize"
       "name = reduction, ..., by = key"
       grouped
   | Arrange -> declare ~cases:[ "C18"; "C38" ] "arrange" "key, desc(key)" []
   | Slice_head ->
-    declare ~cases:[ "C18"; "C19" ] "slice_head" "n = rows of an arranged table" [ "n" ]
-  | Count -> declare ~cases:[ "C169" ] "count" "columns to count rows by" []
-  | Distinct -> declare ~cases:[ "C17"; "C70" ] "distinct" "columns" []
+    declare
+      ~cases:[ "C18"; "C19" ]
+      "slice_head"
+      "n = rows of an arranged table"
+      [ Option N ]
+  | Count -> declare ~cases:[ "C169" ] "count" "columns to count rows by" policies
+  | Distinct ->
+    declare ~cases:[ "C17"; "C70" ] ~labels:Column_names "distinct" "columns" policies
   | Assert_key ->
     declare ~cases:[ "C18" ] "assert_key" "columns that identify each row" []
   | Pivot_longer ->
@@ -89,13 +144,13 @@ let declaration = function
       ~cases:[ "C170" ]
       "pivot_longer"
       "cols = (a, b), names_to = k, values_to = v"
-      [ "cols"; "names_to"; "values_to" ]
+      [ Option Cols; Option Names_to; Option Values_to ]
   | Pivot_wider ->
     declare
       ~cases:[ "C171" ]
       "pivot_wider"
       "names_from = k, values_from = v, levels = [..]"
-      [ "names_from"; "values_from"; "levels" ]
+      [ Option Names_from; Option Values_from; Option Levels ]
   | Join kind -> join kind
 ;;
 
