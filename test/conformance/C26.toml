@@ -7,12 +7,12 @@ expected = '''native code, no callback'''
 source = '''
 let s = read_csv("conformance/data/sales.csv")
 let size(v) = match v { 100.0=.. => "big", _ => "small" }
-let t = s |> mutate(k = size(revenue)) |> select(k)
+let t = s |> mutate(k = size(revenue)) |> select(id, k)
 '''
 
 [expect]
-value = '''k
-"big"
-"big"
-"big"
-"small"'''
+value = '''id,k
+1,"big"
+2,"big"
+3,"big"
+4,"small"'''

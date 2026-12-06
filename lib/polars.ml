@@ -23,7 +23,7 @@ let choose condition yes no =
 ;;
 
 let dtype t =
-  match T.repr (T.present t) with
+  match T.repr (T.scalar t) with
   | Int -> "Int64"
   | Float -> "Float64"
   | Bool -> "Boolean"
@@ -111,7 +111,7 @@ let operator : Syntax.binary -> P.operator = function
 let columnar =
   C.exists (fun e ->
     match e.node with
-    | Reduce (_, _, { shape = Scalar; _ }) -> false
+    | Reduce (_, _, x) when C.shape x = Scalar -> false
     | Column _ | Reduce _ | Count -> true
     | _ -> false)
 ;;
@@ -119,7 +119,7 @@ let columnar =
 let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
   let go = expression ~deferred ~checked ~scalar in
   let narrow x = if deferred then x else narrow x in
-  let integer = T.repr (T.present e.typ) = Int in
+  let integer = T.repr (T.scalar e.typ) = Int in
   if not (columnar e)
   then
     P.Call (pl "lit", [ P.Positional (scalar e); P.Keyword ("dtype", pl (dtype e.typ)) ])
@@ -129,7 +129,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
     | If (c, a, b) -> choose (go c) (go a) (go b)
     | Guarded (selects, value) ->
       let any = P.meth (go selects) "any" [] in
-      if checked && T.repr (T.present value.typ) = Int
+      if checked && T.repr (T.scalar value.typ) = Int
       then narrow (choose any (expression ~deferred:true ~checked ~scalar value) P.Null)
       else choose any (go value) P.Null
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
@@ -156,7 +156,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
             , P.Call
                 (pl "max_horizontal", positional [ magnitude (go a); magnitude (go b) ])
             ) )
-    | Binary (((Add | Sub) as op), a, b) when T.repr (T.present a.typ) = Date ->
+    | Binary (((Add | Sub) as op), a, b) when T.repr (T.scalar a.typ) = Date ->
       let offset sign =
         P.meth
           (P.Attribute (go a, "dt"))
@@ -167,7 +167,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
                  , [ P.Positional (P.Str (sign ^ "{}mo")); P.Positional (go b) ] ))
           ]
       in
-      (match op, T.repr (T.present b.typ) with
+      (match op, T.repr (T.scalar b.typ) with
        | Add, Period -> offset ""
        | Sub, Period -> offset "-"
        | Sub, Date ->
@@ -187,7 +187,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         | C.Fixed s -> P.Call (pl "lit", [ P.Positional (P.Str s) ])
         | Shown (x, format) ->
           let v = go x in
-          (match format, T.repr (T.present x.typ) with
+          (match format, T.repr (T.scalar x.typ) with
            | Some spec, _ -> batches v (P.call "rp_formatter" [ P.Str spec ]) "String"
            | None, String -> v
            | None, Int -> cast v "String"
@@ -207,10 +207,10 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         , [ P.Positional (P.List (List.map part pieces))
           ; P.Keyword ("separator", P.Str "")
           ] )
-    | Reduce (r, policy, x) -> reduce ~deferred ~checked ~scalar e r policy x
+    | Reduce (r, decision, x) ->
+      reduce ~deferred ~checked ~scalar (Dialect.reduction ~checked r decision x)
     | Let (id, v, body) -> go (C.substitute id v body)
-    | Lift (bound, body) ->
-      go (List.fold_left (fun body (id, value) -> C.substitute id value body) body bound)
+    | Lift (bound, body) -> go (Dialect.lifted bound body)
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
@@ -222,19 +222,25 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         Unsupported_feature
         "This expression has no Polars lowering")
 
-and reduce ?(deferred = false) ~checked ~scalar (e : C.expr) r policy x =
+and reduce
+      ?(deferred = false)
+      ~checked
+      ~scalar
+      ({ reduction = r; input = x; drop_missing; _ } as plan : Dialect.reduction)
+  =
   let source = expression ~checked ~scalar x in
   let a =
-    if policy = C.Fail && checked
+    if plan.require_present
     then batches source (P.Name "rp_present") (dtype x.typ)
     else source
   in
+  let drop a = if drop_missing then P.meth a "drop_nulls" [] else a in
   let ddof = [ P.Keyword ("ddof", P.Int "1") ] in
   let value =
     match (r : Prelude.reduction) with
     | Sum ->
       let total =
-        if T.repr (T.present x.typ) = Int
+        if T.repr (T.scalar x.typ) = Int
         then
           if checked && deferred
           then P.meth (wide a) "sum" []
@@ -251,14 +257,10 @@ and reduce ?(deferred = false) ~checked ~scalar (e : C.expr) r policy x =
     | Min -> P.meth a "min" []
     | Max -> P.meth a "max" []
     | Count -> length
-    | Distinct when policy = C.Keep -> cast (P.meth a "n_unique" []) "Int64"
-    | Distinct -> cast (P.meth (P.meth a "drop_nulls" []) "n_unique" []) "Int64"
-    | First | Last ->
-      let present = if policy = C.Skip then P.meth a "drop_nulls" [] else a in
-      P.meth present (if r = First then "first" else "last") []
+    | Distinct -> cast (P.meth (drop a) "n_unique" []) "Int64"
+    | First | Last -> P.meth (drop a) (if r = First then "first" else "last") []
   in
-  ignore e;
-  if policy = C.Keep && not (Prelude.missing_is_value r)
+  if plan.missing_if_any
   then choose (P.Binary (Equal, P.meth source "null_count" [], P.Int "0")) value P.Null
   else value
 ;;
@@ -315,7 +317,6 @@ let step ~checked ~scalar span : C.step -> P.link list =
     ]
   | Take n -> [ at "head" [ P.Positional (P.Int (string_of_int n)) ] ]
   | Distinct _ -> [ at "unique" [ P.Keyword ("maintain_order", P.Bool true) ] ]
-  | Assert_key _ when not checked -> []
   | Assert_key columns ->
     [ at "pipe" [ P.Positional (P.Name "rp_assert_key"); P.Positional (P.names columns) ]
     ]
@@ -350,16 +351,16 @@ let file (f : C.file) =
     ]
 ;;
 
-let rec table ~checked ~scalar ~name (t : C.table) =
+let rec render ~checked ~scalar ~name (t : C.table) =
   let base =
     match t.source with
     | Read f | Load { file = f; _ } -> file f
     | Bound id -> P.Name (name id)
     | Join { left; right; key; kind; relationship; covered } ->
-      let l = table ~checked ~scalar ~name left
-      and r = table ~checked ~scalar ~name right in
+      let l = render ~checked ~scalar ~name left
+      and r = render ~checked ~scalar ~name right in
       let l =
-        if covered && checked
+        if covered
         then P.call "rp_covered" [ l; r; P.Str key; P.Str (C.join_name kind) ]
         else l
       in
@@ -370,19 +371,28 @@ let rec table ~checked ~scalar ~name (t : C.table) =
         | Semi | Anti -> []
         | _ -> List.filter (( <> ) key) (C.names right)
       in
+      let mirrored : C.relationship -> C.relationship = function
+        | Many_to_one -> One_to_many
+        | One_to_many -> Many_to_one
+        | (One_to_one | Many_to_many) as r -> r
+      in
+      let probe, build, kind, relationship =
+        match kind with
+        | Right -> r, l, C.Left, Option.map mirrored relationship
+        | _ -> l, r, kind, relationship
+      in
       P.Chain
-        ( l
+        ( probe
         , [ P.link
               "join"
-              ([ P.Positional r
+              ([ P.Positional build
                ; P.Keyword ("on", P.Str key)
                ; P.Keyword ("how", P.Str (C.join_name kind))
                ; P.Keyword
                    ( "maintain_order"
                    , P.Str
-                       (match C.join_name kind with
-                        | "right" -> "right"
-                        | "full" -> "left_right"
+                       (match kind with
+                        | Full -> "left_right"
                         | _ -> "left") )
                ]
                @ (match relationship with
@@ -408,4 +418,8 @@ let rec table ~checked ~scalar ~name (t : C.table) =
   with
   | [] -> base
   | links -> P.Chain (base, links)
+;;
+
+let table ~checked ~scalar ~name t =
+  render ~checked ~scalar ~name (Dialect.table ~checked t)
 ;;

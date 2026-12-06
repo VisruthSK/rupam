@@ -90,7 +90,7 @@ obligations emit no redundant runtime assertions.
 | C59 | `let avg(x) = mean(x)` then `summarize(m = avg(x), missing = skip)` for `[1,None,3]` | `2.0`; helper inherits policy |
 | C60 | `mean_active(data, x)` filters active then reduces x; call with `revenue - cost`, rows as `(active, revenue, cost)` = `(TRUE,100,60),(FALSE,200,20),(TRUE,300,250)` | `45.0`, not `90.0` or a length error |
 | C61 | helper replaces revenue with `revenue * 2` then averages substituted `revenue - cost`, initial `(100,60)` | `140.0`; removed referenced column gives a diagnostic |
-| C62 | `let center2(x) = x - mean(x); let f(x) = mean(center2(x))` with x `[2.0,4.0]` | scalar `0.0`; nested reduction stays in group scope |
+| C62 | `let center2(x) = x - mean(x); let f(x) = mean(center2(x))` with x `[2.0,4.0]`, summarized with `missing = skip` | scalar `0.0`; nested reduction stays in group scope |
 | C63 | mutate using an independently materialised vector of the same length, or two filtered table domains | reject positional attachment and cross-domain arithmetic |
 | C64 | guarded whole conversion of `[None,2.0]`; inactive elements of a well-typed guarded branch | `[0,2]` for `if (some(x)) Int(round(x)) else 0`; no failure from inactive elements |
 | C65 | required CustomerId joined to optional CustomerId with `missing = skip`; differing sign refinements | compatible keys; missing never matches; Int/Float key pair rejected |
@@ -129,7 +129,7 @@ obligations emit no redundant runtime assertions.
 
 | C99 | `let zero = 0.0; x == zero` versus `x == 0.0`, including signed zero and tiny nonzero | identical exact results and refinements |
 | C100 | `set missing = skip; let avg(x) = mean(x)` called in a verb with `missing = keep`, x `[1,None,3]` | lexical skip yields 2.0; helper with no lexical policy inherits propagate and yields None |
-| C101 | pass contextual `mean_by` through a higher-order forwarding helper | deferred expression, group scope and policy requirements preserved; mixed incompatible value/column role rejected with annotation or split-parameter diagnostic |
+| C101 | pass contextual `mean_by` through a higher-order forwarding helper | deferred expression, group scope and policy requirements preserved; a parameter used both as a single value and reduced rejected with `shape-conflict` |
 | C102 | helper captures lexical `offset`; an earlier mutation adds column `offset` | captured reference remains lexical; explicit column reference sees added column; a genuinely ambiguous fresh name fails |
 | C103 | `` mutate(`missing` = none(x), `by` = region, by = region) `` | output columns named missing and by; grouping uses input region; duplicate decoded output names rejected; formatter preserves required quotes |
 | C104 | `summarize(m = mean(x), by = region, missing = skip, group_missing = keep)` with `(None,1),(None,None),(A,3)` | missing-region group retained with mean 1; A mean 3 |
@@ -200,13 +200,24 @@ obligations emit no redundant runtime assertions.
 | C163 | `t |> make_key(trip)` where `make_key` is undefined | `unknown-name` for `make_key`, not for `trip` |
 | C164 | session explores several bindings, then saves `result` | saved source and exports contain only `result` and its dependencies |
 | C165 | `square([1, 2, 3])`; `[1, 2] + [3, 4]` | `[1, 4, 9]`; `[4, 6]`: functions and operators lift over vectors |
+| C166 | `Some([1, 2, 3])`; `[1, None]` | `[Int]?`; `[Int?]`: a whole vector or None, and a vector whose items may be None |
+| C167 | `let xs: [Int]? = None`; `let ys: [Int]? = [1, 2]`; then `xs` | both accepted; `xs : [Int]?`, a vector or None |
+| C168 | `rename(income = revenue)` | column renamed in place, values unchanged |
+| C169 | `count(region)` | one row per region with its row count `n : Int` |
+| C170 | `pivot_longer(cols = [x, y], names_to = k, values_to = v)` | one row per cell: the column name in `k`, its value in `v` |
+| C171 | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell | one row per id; the absent cell is `None` |
+| C172 | `inner_join` with a missing key and unmatched rows | only matched rows; a missing key never matches |
+| C173 | `right_join` with an unmatched right row | every right row kept; left columns optional |
+| C174 | `full_join` with a missing key and unmatched rows on both sides | every row of both tables; the key coalesced; a missing key never matches |
+| C175 | `semi_join` with a missing key | left rows with a match, left columns only |
+| C176 | `anti_join` with a missing key | left rows without a match, including the row whose key is missing |
 
 ## Additional implementation requirements
 
 The interaction cases above are normative acceptance criteria, not results of
 executed tests. The typed-core inference rules described in Types must be
 specified as a minimal calculus and tested before implementing the full
-standard library. Add concrete fixtures for the supported role annotations,
+standard library. Add concrete fixtures for the supported parameter annotations,
 constraint solving and generalisation, policy capture and call instantiation.
 Include negative cases and confirm that a proof derived from one target or
 snapshot is never reused for a different one without valid shared evidence.

@@ -36,7 +36,8 @@ the [smaller checker](smaller-checker.md) brief, `AGENTS.md`.
 
 ## Design rules
 
-- **One checker.** A verb is a typed rule in `lib/verbs.ml` that elaborates
+- **One checker.** A verb is declared once in `lib/verb.ml` and is a typed
+  rule in `lib/verbs.ml` that elaborates
   to Typed Core, the language's definition; `Lower` then maps it to
   TransformIR. It uses the solver's shapes, presence and requirements:
   missing policy, group scope and the new order requirement. No verb has its
@@ -46,6 +47,13 @@ the [smaller checker](smaller-checker.md) brief, `AGENTS.md`.
   `arrange` on a key, a `by =` group and a unique column discharge it. The
   order witness survives `filter` and projections (C73). The smaller checker
   already plans `Order` as a requirement kind, so this step completes it.
+- **The order witness also serves the conformance runner.** Today a table
+  records only the sort columns still visible, so after `arrange(a, b)`
+  drops `b` it reads as sorted by `a` with ties, though the spec keeps the
+  whole sequence. The runner therefore compares every sorted result
+  exactly. Once the witness records the full sort key, compare sorted
+  results with ties as ordered tie blocks, as `docs/spec/conformance.md`
+  asks, and add a case with genuine ties.
 - **Static schemas.** `across` and pivots expand at check time from schemas,
   enums or locked levels. Levels discovered at run time are provisional
   until a lock commits them (C115).

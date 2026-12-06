@@ -1,7 +1,12 @@
 # Infer helpers once, with their requirements in their types
 
-**Status:** Not started. One pull request from `main`; alpha.2, item 1 of the
-roadmap.
+**Status:** Implemented in pull request 9, whose
+[principal types](principal-helper-types.md) replace the parameter roles
+described below with shape and presence indices. Helpers whose bodies pipe a
+table through verbs keep the substitution semantics of
+[Tables](../spec/tables.md#column-names) and are still checked at each call;
+row-domain requirements are planned for `0.0.0-alpha.3`, after guarded
+evaluation.
 
 ## Objective
 

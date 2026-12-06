@@ -5,7 +5,7 @@ type format =
 [@@deriving sexp_of]
 
 type physical =
-  | Supported of Types.t
+  | Supported of Types.base
   | Unsupported of string
 
 type column =

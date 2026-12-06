@@ -6,11 +6,11 @@ expected = '''enum column; exhaustive without `_`'''
 [run]
 source = '''
 let s = read_csv("conformance/data/bmi.csv")
-let t = s |> mutate(c = match bmi { ..<18.5 => "Under", 18.5=..<25.0 => "Healthy", 25.0=.. => "Over" }) |> select(c)
+let t = s |> mutate(c = match bmi { ..<18.5 => "Under", 18.5=..<25.0 => "Healthy", 25.0=.. => "Over" }) |> select(bmi, c)
 '''
 
 [expect]
-value = '''c
-"Under"
-"Healthy"
-"Over"'''
+value = '''bmi,c
+17.0,"Under"
+22.0,"Healthy"
+30.0,"Over"'''

@@ -6,12 +6,12 @@ expected = '''no failure; result `Float`; `revenue ?? 0.0 > 1.0` parses as `(rev
 [run]
 source = '''
 let s = read_csv("conformance/data/sales.csv")
-let t = s |> mutate(big = cost ?? 0.0 > 1.0) |> select(big)
+let t = s |> mutate(big = cost ?? 0.0 > 1.0) |> select(id, big)
 '''
 
 [expect]
-value = '''big
-TRUE
-FALSE
-TRUE
-FALSE'''
+value = '''id,big
+1,TRUE
+2,FALSE
+3,TRUE
+4,FALSE'''

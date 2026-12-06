@@ -182,7 +182,7 @@ let observe r (d : Syntax.declaration) =
      | Some (Contract contract) ->
        Contract.describe contract;
        true
-     | Some (Function _ as f) ->
+     | Some ((Helper _ | Table_function _) as f) ->
        Option.iter (fun t -> Printf.printf "%s : %s\n" name t) (Scope.describe f);
        true
      | _ -> false)

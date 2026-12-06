@@ -1,5 +1,21 @@
+type parameter =
+  { name : string
+  ; id : TransformIR.id
+  }
+
+type helper =
+  { id : TransformIR.id
+  ; parameters : parameter list
+  ; scheme : Types.scheme
+  ; body : TransformIR.expr
+  ; requirements : Requirement.t list
+  ; empty : Types.presence_var
+  ; shared : bool
+  }
+
 type template =
   { params : string list
+  ; tables : string list
   ; body : Syntax.expr
   ; closure : env
   }
@@ -13,11 +29,8 @@ and binding =
       { id : TransformIR.id
       ; table : TransformIR.table
       }
-  | Function of
-      { id : TransformIR.id option
-      ; scheme : Types.scheme option
-      ; template : template
-      }
+  | Helper of helper
+  | Table_function of template
   | Constructor of
       { scheme : Types.scheme
       ; arity : int
@@ -36,6 +49,7 @@ and env =
   ; directory : string
   ; strict : bool
   ; supply : int ref
+  ; elaborated : int ref
   }
 
 and inputs =
@@ -50,7 +64,9 @@ val fresh_id : env -> string -> TransformIR.id
 val fail : Diagnostic.span -> Diagnostic.code -> string -> 'a
 val bind : env -> string -> binding -> env
 val lookup : env -> string -> binding option
+val helper : env -> TransformIR.id -> helper option
+val signature : helper -> string
+val parameter_types : helper -> Types.t list
 val bindings : env -> (string * binding * string) list
-val table_parameters : template -> string list
 val describe : binding -> string option
 val origin : env -> TransformIR.table -> string

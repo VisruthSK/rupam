@@ -6,12 +6,12 @@ expected = '''`s : Float`'''
 [run]
 source = '''
 let s = read_csv("conformance/data/sales.csv")
-let t = s |> mutate(c = coalesce(cost, 0.0)) |> select(c)
+let t = s |> mutate(c = coalesce(cost, 0.0)) |> select(id, c)
 '''
 
 [expect]
-value = '''c
-60.0
-0.0
-250.0
--5.0'''
+value = '''id,c
+1,60.0
+2,0.0
+3,250.0
+4,-5.0'''

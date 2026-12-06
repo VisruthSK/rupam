@@ -112,6 +112,29 @@ let on_targets fixtures =
   failures
 ;;
 
+let declared fixtures =
+  List.concat_map
+    (fun verb ->
+       let ({ name; cases; _ } : Rupam.Verb.declaration) = Rupam.Verb.declaration verb in
+       let calls (f : Fixture.t) =
+         match f.source with
+         | Some source -> Astring.String.is_infix ~affix:(name ^ "(") source
+         | None -> false
+       in
+       (if cases = [] then [ name ^ ": declares no conformance case" ] else [])
+       @ List.filter_map
+           (fun id ->
+              match List.find_opt (fun (f : Fixture.t) -> f.id = id) fixtures with
+              | None -> Some (name ^ ": declares " ^ id ^ ", which does not exist")
+              | Some { status = Pending | Dialect _; _ } ->
+                Some (name ^ ": declares " ^ id ^ ", which is not active on every target")
+              | Some f when not (calls f) ->
+                Some (name ^ ": declares " ^ id ^ ", which never calls it")
+              | Some _ -> None)
+           cases)
+    Rupam.Verb.all
+;;
+
 let () =
   let fixtures = Fixture.all "conformance" in
   let failures =
@@ -119,7 +142,7 @@ let () =
     then triage fixtures
     else if Array.mem "--targets" Sys.argv || chosen_targets <> []
     then on_targets fixtures
-    else reference fixtures
+    else declared fixtures @ reference fixtures
   in
   List.iter prerr_endline failures;
   if failures <> [] then exit 1

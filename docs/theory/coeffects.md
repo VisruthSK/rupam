@@ -29,8 +29,13 @@ selection unchanged. [Lean policy model](../../formal/Rupam/Policy.lean)
 
 Combining the requirements of subexpressions and prioritising policy
 suppliers are two operations. The policy resolution proofs cover the latter
-after a decision point has been identified. Abstraction, application and
-generalisation still need a typing judgment that tracks latent requirements
-through function values. An extraction proof will need to account for that
-judgment and for lexical binding identity, stage-relative column resolution
-and guarded evaluation. [Types, Contextual requirements](../spec/types.md#contextual-requirements)
+after a decision point has been identified. [Inference](inference.md) gives
+the former as HM(X) with implicit parameters. A reduction without a policy
+adds `?missing ⊢ p` for the presence `p` of its input. Abstraction keeps the
+requirement in the scheme, and application instantiates it at the argument
+and supplies the call site's policy. The
+[implicit-parameter model](../../formal/Rupam/Implicit.lean) proves that
+these latent requirements give the same decisions as the inlined body,
+through helpers of helpers. A full extraction proof still has to account for
+lexical binding identity, stage-relative column resolution and guarded
+evaluation. [Types, Contextual requirements](../spec/types.md#contextual-requirements)

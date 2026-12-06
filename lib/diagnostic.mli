@@ -12,7 +12,6 @@ type code =
   | Unknown_type
   | Unknown_module
   | Unknown_setting
-  | Unknown_verb
   | Unknown_option
   | Type_mismatch
   | Infinite_type
@@ -24,10 +23,13 @@ type code =
   | Invalid_policy
   | Missing_policy_required
   | Missing_under_error
+  | Empty_rows
   | Int_range
   | Inexact_float
   | Arithmetic_overflow
   | Row_domain_mismatch
+  | Length_mismatch
+  | Shape_conflict
   | Column_required
   | Scalar_required
   | Duplicate_name
@@ -62,11 +64,12 @@ type t =
   { code : code
   ; span : span option
   ; message : string
+  ; related : (span * string) list
   }
 
 exception Error of t
 
-val fail : ?span:span -> code -> string -> 'a
+val fail : ?span:span -> ?related:(span * string) list -> code -> string -> 'a
 val of_exn : exn -> t
 val locate : span -> (unit -> 'a) -> 'a
 val name : code -> string

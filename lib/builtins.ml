@@ -1,0 +1,282 @@
+open Syntax
+module T = Types
+module C = TransformIR
+open Terms
+
+type context =
+  { level : int
+  ; in_table : bool
+  ; ledger : Requirement.ledger
+  ; empty : T.presence_var
+  ; expr : Syntax.expr -> C.expr
+  ; lambda : Syntax.span -> string list -> Syntax.expr -> T.t list -> C.expr
+  }
+
+let fail = Scope.fail
+let elementwise (param : T.t) = T.shape_now param.shape = Some Scalar
+
+let signature level (row : Prelude.row) =
+  let number () = T.fresh ~kind:Number level in
+  let int = T.single Int
+  and float = T.single Float
+  and bool = T.single Bool
+  and string = T.single String
+  and date = T.single Date in
+  let arrow args result = T.single (Arrow (args, result)) in
+  match row with
+  | Abs ->
+    let a = number () in
+    [ a ], a
+  | Sign -> [ number () ], int
+  | Sqrt | Exp | Log | Log2 | Log10 | Floor | Ceiling | Trunc | Round -> [ float ], float
+  | Round_digits -> [ float; int ], float
+  | Pmin | Pmax ->
+    let a = number () in
+    [ a; a ], a
+  | Present | Absent -> [ T.optional (T.fresh_element level) ], bool
+  | Length -> [ string ], int
+  | Lower | Upper | Trim -> [ string ], string
+  | Starts | Ends | Detect -> [ string; string ], bool
+  | Year_of | Month_of | Day_of | Wday | Yday -> [ date ], int
+  | Floor_year | Floor_month | Floor_week -> [ date ], date
+  | Days -> [ int ], T.single Duration
+  | Months | Years -> [ int ], T.single Period
+  | Parse_date -> [ string; string ], T.optional date
+  | Size -> [ T.vector (T.fresh_element level) ], int
+  | Reverse | Sorted | Deduplicate ->
+    let a = T.vector (T.fresh_element level) in
+    [ a ], a
+  | Map_each ->
+    let a = T.fresh_element level
+    and b = T.fresh_element level in
+    [ T.vector a; arrow [ a ] b ], T.vector b
+  | Retain ->
+    let a = T.fresh_element level in
+    [ T.vector a; arrow [ a ] bool ], T.vector a
+  | Fold ->
+    let a = T.fresh_element level
+    and b = T.fresh level in
+    [ T.vector a; b; arrow [ b; a ] b ], b
+  | Sequence ->
+    let n = number () in
+    [ n; n; n ], T.vector n
+;;
+
+let typ level : Prelude.builtin -> T.t =
+  let arrow args result = T.single (Arrow (args, result)) in
+  function
+  | Row row ->
+    let args, result = signature level row in
+    arrow args result
+  | Reduction (Sum | Min | Max) ->
+    let a = T.fresh ~kind:Number level in
+    arrow [ T.optional a ] (T.optional a)
+  | Reduction (Mean | Median | Var | Sd) ->
+    arrow [ T.optional (T.fresh ~kind:Number level) ] (T.optional (T.single Float))
+  | Reduction Distinct -> arrow [ T.optional (T.fresh_element level) ] (T.single Int)
+  | Reduction (First | Last) ->
+    let a = T.fresh_element level in
+    arrow [ T.optional a ] (T.optional a)
+  | Reduction Count -> arrow [] (T.single Int)
+  | Coalesce ->
+    let a = T.fresh_element level in
+    arrow [ T.optional a; a ] a
+;;
+
+let reduction_presence ctx (input : T.t) =
+  let empty = T.fresh_presence ctx.level in
+  T.select_presence empty ~by:input.shape ~column:ctx.empty ~other:(T.known_presence true);
+  T.join_presence ctx.level [ input.presence; empty ]
+;;
+
+let standardizers = [ "center"; "scale"; "standardize"; "rescale" ]
+
+let standardize ~in_table span n args =
+  let node form : Syntax.expr = { form; span } in
+  let name n = node (Name (Bare, n)) in
+  let binary op a b = node (Binary (op, a, b)) in
+  let policy, x =
+    match List.partition (fun (label, _) -> label = Some (Plain "missing")) args with
+    | policy, [ (None, x) ] -> policy, x
+    | _ -> fail span Wrong_arguments (n ^ " takes one column or vector and missing =")
+  in
+  let reduce f = node (Call (name f, (None, x) :: policy)) in
+  let locals, divisor =
+    match n with
+    | "center" -> [ "·mean", reduce "mean" ], None
+    | "scale" -> [ "·sd", reduce "sd" ], Some (name "·sd")
+    | "standardize" -> [ "·mean", reduce "mean"; "·sd", reduce "sd" ], Some (name "·sd")
+    | _ ->
+      ( [ "·min", reduce "min"; "·max", reduce "max" ]
+      , Some (binary Sub (name "·max") (name "·min")) )
+  in
+  let shifted v =
+    match n with
+    | "scale" -> v
+    | "rescale" -> binary Sub v (name "·min")
+    | _ -> binary Sub v (name "·mean")
+  in
+  let value v =
+    match divisor with
+    | None -> shifted v
+    | Some d ->
+      let nonzero =
+        node
+          (Call
+             ( name "coalesce"
+             , [ None, binary Not_equal d (node (Literal (Float "0.0")))
+               ; None, node (Literal (Bool false))
+               ] ))
+      in
+      node (If (nonzero, binary Div (shifted v) d, node (Literal Absent)))
+  in
+  let body =
+    if in_table
+    then value x
+    else
+      node
+        (Call (name "map", [ None, x; None, node (Lambda ([ "·v" ], value (name "·v"))) ]))
+  in
+  List.fold_right (fun (n, e) body -> node (Local (n, e, body))) locals body
+;;
+
+let fallback level span (v : C.expr) (alternative : C.expr) =
+  let pv = parts span v.typ
+  and pa = parts span alternative.typ in
+  let v, alternative, t = common span v alternative in
+  make span (pointwise ~shaped:[ pv ] span level [ pa ] t) (Coalesce (v, alternative))
+;;
+
+let rec apply ctx span n (b : Prelude.builtin) ~missing values =
+  let element (xs : C.expr) =
+    Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)
+  in
+  let values =
+    match b, values with
+    | Row (Map_each | Retain), [ xs; ({ form = Lambda (ps, body); _ } as f) ] ->
+      let xs = ctx.expr xs in
+      [ xs; ctx.lambda f.span ps body [ element xs ] ]
+    | Row Fold, [ xs; init; ({ form = Lambda (ps, body); _ } as f) ] ->
+      let xs = ctx.expr xs
+      and init = ctx.expr init in
+      [ xs; init; ctx.lambda f.span ps body [ init.typ; element xs ] ]
+    | _ -> List.map ctx.expr values
+  in
+  match b, values with
+  | Prelude.Coalesce, (_ :: _ :: _ as values) ->
+    let rec chain = function
+      | [ last ] -> last
+      | v :: rest -> fallback ctx.level span v (chain rest)
+      | [] -> assert false
+    in
+    chain values
+  | Row row, values ->
+    let row, values =
+      match row, values with
+      | Round, [ _; _ ] -> Prelude.Round_digits, values
+      | Floor_month, [ x; { node = Constant (Text unit); _ } ] ->
+        ( (match unit with
+           | "year" -> Prelude.Floor_year
+           | "month" -> Floor_month
+           | "week" -> Floor_week
+           | _ ->
+             fail
+               span
+               Wrong_arguments
+               "floor_date takes unit \"year\", \"month\" or \"week\"")
+        , [ x ] )
+      | Floor_month, [ _; _ ] ->
+        fail span Wrong_arguments "floor_date needs a literal unit"
+      | row, _ -> row, values
+    in
+    let params, result = signature ctx.level row in
+    if List.length params <> List.length values
+    then fail span Wrong_arguments ("Wrong arguments to " ^ n);
+    scalar_row ctx span row params result values
+  | Reduction Count, [] ->
+    if not ctx.in_table then fail span Column_required "n() counts the rows of a table";
+    make span (T.single Int) Count
+  | Reduction r, [ v ] -> reduction ctx span n r missing v
+  | _ -> fail span Wrong_arguments ("Wrong arguments to " ^ n)
+
+and reduction ctx span n r missing (v : C.expr) =
+  let pv =
+    try T.parts ~at:span ~allowed:T.collection v.typ with
+    | T.Shapes (earlier, later) -> shape_failure span earlier later
+    | T.Mismatch ->
+      fail span Column_required (n ^ " needs a column or a vector, not a single value")
+  in
+  let policy = Requirement.reduction ctx.ledger span r missing v in
+  let v =
+    match r, T.repr pv.base with
+    | (Sum | Mean), Bool ->
+      let constant i = make span (T.single Int) (Constant (Int (Int64.of_int i))) in
+      make span { pv with base = T.Int } (If (v, constant 1, constant 0))
+    | _ -> v
+  in
+  let value = (T.parts v.typ).base in
+  let one_present base = { (T.single base) with presence = reduction_presence ctx pv } in
+  let v, result =
+    match r with
+    | Sum | Min | Max ->
+      expect_base span (T.fresh_base ~kind:Number ctx.level) value;
+      v, one_present value
+    | Mean | Median -> to_float v, one_present T.Float
+    | Var | Sd -> to_float v, T.optional (T.single Float)
+    | Distinct | Count -> v, T.single Int
+    | First | Last -> v, one_present value
+  in
+  make span result (Reduce (r, policy, v))
+
+and scalar_row ctx span row params result values =
+  let values =
+    match row, values with
+    | (Pmin | Pmax), [ a; b ] ->
+      let a, b, _ = common span a b in
+      [ a; b ]
+    | _ -> values
+  in
+  let operands =
+    List.map2
+      (fun param (v : C.expr) ->
+         if elementwise param
+         then (
+           let pv = parts v.span v.typ in
+           let v =
+             match T.scalar param, T.repr pv.base with
+             | Float, Int -> to_float v
+             | target, _ ->
+               expect_base v.span target pv.base;
+               v
+           in
+           v, Some pv)
+         else (
+           expect v.span param v.typ;
+           v, None))
+      params
+      values
+  in
+  let lifted = List.filter_map snd operands in
+  let typ : T.t =
+    match lifted, T.shape_now result.shape, row with
+    | [], _, _ -> result
+    | _, Some Vector, _ ->
+      let held = pointwise span ctx.level lifted (Nested result) in
+      if T.shape_now held.shape = Some Scalar && T.presence_now held.presence = Some false
+      then result
+      else held
+    | _, _, (Present | Absent) ->
+      pointwise
+        span
+        ctx.level
+        (List.map (fun (p : T.t) -> { p with presence = T.known_presence false }) lifted)
+        result.base
+    | _ ->
+      pointwise
+        span
+        ctx.level
+        ({ result with shape = T.known_shape Scalar } :: lifted)
+        result.base
+  in
+  make span typ (Builtin (row, List.map fst operands))
+;;

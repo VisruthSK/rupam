@@ -360,7 +360,9 @@ let show path keys =
     ^ ": "
     ^
     match c.typ with
-    | Supported t -> Types.display (if c.nullable then Types.optional t else t)
+    | Supported t ->
+      let t = Types.single t in
+      Types.display (if c.nullable then Types.optional t else t)
     | Unsupported raw -> raw
   in
   print_endline (String.concat ", " (List.map typed (Data_file.columns path)));

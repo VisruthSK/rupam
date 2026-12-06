@@ -173,13 +173,24 @@ and form =
   | If of expr * expr * expr
   | Lambda of string list * expr
 
+type parameter =
+  { name : string
+  ; annotation : annotation option
+  }
+
+let sexp_of_parameter = function
+  | { name; annotation = None } -> Sexplib0.Sexp.Atom name
+  | { name; annotation = Some a } ->
+    Sexplib0.Sexp.List [ Atom name; sexp_of_annotation a ]
+;;
+
 type declaration =
   | Alias of string * string list * annotation
   | Type of string * string list * variant list
   | Import of string * string
   | Contract of string * string
   | Setting of string * string
-  | Let of string * string list option * expr
+  | Let of string * parameter list option * expr
   | Evaluate of expr
 [@@deriving sexp_of]
 
@@ -270,4 +281,14 @@ let map f x =
     | (Name _ | Literal _) as form -> form
   in
   { x with form }
+;;
+
+let rec iter f x =
+  f x;
+  ignore
+    (map
+       (fun child ->
+          iter f child;
+          child)
+       x)
 ;;

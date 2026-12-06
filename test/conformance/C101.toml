@@ -1,4 +1,17 @@
 id = "C101"
-status = "pending"
+status = "active"
 case = '''pass contextual `mean_by` through a higher-order forwarding helper'''
 expected = '''deferred expression, group scope and policy requirements preserved; mixed incompatible value/column role rejected with annotation or split-parameter diagnostic'''
+
+[run]
+source = '''
+let s = read_csv("conformance/data/coalesce.csv")
+let mean_by(x) = mean(x)
+let forward(f, x) = f(x)
+let t = s |> summarize(m = forward(mean_by, x), by = g, missing = skip) |> arrange(g)
+'''
+
+[expect]
+value = '''g,m
+"A",5.0
+"B",2.0'''

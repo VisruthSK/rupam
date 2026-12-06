@@ -1,0 +1,18 @@
+id = "C174"
+status = "active"
+case = '''`full_join` with a missing key and unmatched rows on both sides'''
+expected = '''every row of both tables; the key coalesced; a missing key never matches'''
+
+[run]
+source = '''
+let o = read_csv("conformance/data/orders.csv")
+let c = read_csv("conformance/data/customers.csv")
+let t = o |> full_join(c, by = customer_id, relationship = many_to_one) |> select(order, customer_id, name)
+'''
+
+[expect]
+value = '''order,customer_id,name
+10,1,"Ann"
+11,None,None
+12,3,None
+None,2,"Bo"'''

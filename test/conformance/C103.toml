@@ -6,12 +6,12 @@ expected = '''output columns named missing and by; grouping uses input region; d
 [run]
 source = '''
 let s = read_csv("conformance/data/sales.csv")
-let t = s |> mutate(`missing` = none(cost), `by` = region, by = region) |> select(`missing`, `by`)
+let t = s |> mutate(`missing` = none(cost), `by` = region, by = region) |> select(id, `missing`, `by`)
 '''
 
 [expect]
-value = '''missing,by
-FALSE,"North"
-TRUE,"South"
-FALSE,"North"
-FALSE,"East"'''
+value = '''id,missing,by
+1,FALSE,"North"
+2,TRUE,"South"
+3,FALSE,"North"
+4,FALSE,"East"'''

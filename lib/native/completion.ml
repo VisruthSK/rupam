@@ -23,30 +23,9 @@ let insert s =
 ;;
 
 let verbs =
-  [ "filter", "condition, missing = skip | keep | error", [ "missing" ]
-  ; "select", "columns to keep, in order", []
-  ; "mutate", "name = value, ..., by = key", [ "by"; "missing"; "group_missing" ]
-  ; "rename", "new = old", []
-  ; "summarize", "name = reduction, ..., by = key", [ "by"; "missing"; "group_missing" ]
-  ; "arrange", "key, desc(key)", []
-  ; "slice_head", "n = rows of an arranged table", [ "n" ]
-  ; "count", "columns to count rows by", []
-  ; "distinct", "columns", []
-  ; "left_join", "other, by = key, relationship = many_to_one", [ "by"; "relationship" ]
-  ; "inner_join", "other, by = key, relationship = many_to_one", [ "by"; "relationship" ]
-  ; "right_join", "other, by = key, relationship = one_to_many", [ "by"; "relationship" ]
-  ; "full_join", "other, by = key, relationship = one_to_one", [ "by"; "relationship" ]
-  ; "semi_join", "other, by = key", [ "by" ]
-  ; "anti_join", "other, by = key", [ "by" ]
-  ; ( "pivot_longer"
-    , "cols = (a, b), names_to = k, values_to = v"
-    , [ "cols"; "names_to"; "values_to" ] )
-  ; ( "pivot_wider"
-    , "names_from = k, values_from = v, levels = [..]"
-    , [ "names_from"; "values_from"; "levels" ] )
-  ; "print", "show the table", []
-  ; "write_parquet", "path", []
-  ]
+  List.map
+    (fun (d : Verb.declaration) -> d.name, d.usage, Verb.labels d)
+    (List.map Verb.declaration Verb.all @ List.map Verb.output Verb.outputs)
 ;;
 
 let verb name =
@@ -144,7 +123,7 @@ let functions session =
   @ List.filter_map
       (fun (_, (b : Scope.binding), s) ->
          match b with
-         | Function _ -> Some { s with kind = Function }
+         | Helper _ | Table_function _ -> Some { s with kind = Function }
          | _ -> None)
       (bindings session)
 ;;
@@ -153,7 +132,7 @@ let values session =
   List.filter_map
     (fun (_, (b : Scope.binding), s) ->
        match b with
-       | Function _ -> None
+       | Helper _ | Table_function _ -> None
        | _ -> Some s)
     (bindings session)
 ;;

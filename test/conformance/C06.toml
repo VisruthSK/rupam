@@ -6,12 +6,12 @@ expected = '''`revenue` replaced in place'''
 [run]
 source = '''
 let s = read_csv("conformance/data/sales.csv")
-let t = s |> mutate(revenue = revenue + 1.0) |> select(region, revenue)
+let t = s |> mutate(revenue = revenue + 1.0) |> select(id, region, revenue)
 '''
 
 [expect]
-value = '''region,revenue
-"North",101.0
-"South",201.0
-"North",301.0
-"East",51.0'''
+value = '''id,region,revenue
+1,"North",101.0
+2,"South",201.0
+3,"North",301.0
+4,"East",51.0'''

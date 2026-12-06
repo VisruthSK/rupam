@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 77 of 156 cases are active on `main`.
+boundary (see Before 1.0.0). Today 83 of 159 cases are active on `main`.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -38,7 +38,7 @@ Windows.
    [brief](briefs/helper-inference.md)): one HM(X) solver over types, shapes
    and presence, with missing policies as implicit parameters
    ([theory](theory/inference.md); C62, C101, C160, C161, C162, C165, C37).
-2. **A smaller checker** ([pull request 12](https://github.com/VisruthSK/rupam/pull/12), stacked on 9): one index solver,
+2. **A smaller checker** ([pull request 12](https://github.com/VisruthSK/rupam/pull/12), [brief](briefs/smaller-checker.md)): one index solver,
    one type representation, one requirement mechanism, each requirement with
    its origin.
 3. **Refinement-carrying predicates**: a helper that returns a Boolean carries
@@ -66,10 +66,15 @@ Windows.
 5. **Property-based testing** ([brief](briefs/property-testing.md)) with
    QCheck: type-directed generators, targets against the reference,
    extraction and round trips, failures shrunk to pending fixtures.
-6. **One definition per rule** ([brief](briefs/language-core.md)):
-   `elaborate.ml` split into `Solve`, `Infer`, `Verbs`, `Lower` and
-   `Elaborate`; verbs and builtins from one table; one lowered form shared by
-   dplyr and Polars; one source for conformance cases.
+6. **One definition per rule** ([brief](briefs/language-core.md)). Done in
+   [pull request 12](https://github.com/VisruthSK/rupam/pull/12): the checker
+   split into `Solve`, `Types`, `Requirement`, `Infer`, `Builtins`,
+   `Template`, `Pattern`, `Source`, `Helper`, `Lower` and `Elaborate`; verbs
+   declared once in `Verb` with typed options, and builtins in `Prelude`,
+   with a test that the spec lists each one; the decisions dplyr
+   and Polars share made once in `Dialect`; each verb declaration lists its
+   conformance cases (C168–C176 added so every verb has one). Left: the
+   reread.
 7. **Theory: a contextual modal calculus** for helpers' latent requirements
    (group scope, missing policies, order), stated in `docs/theory/` and the
    Lean model alongside pull requests [9](https://github.com/VisruthSK/rupam/pull/9) and [12](https://github.com/VisruthSK/rupam/pull/12),
@@ -81,7 +86,9 @@ Windows.
 
 1. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)):
    order and windows, `across`, reshaping, `bind_rows`, `expand` and
-   `complete`, table literals and `lookup`, `validate`.
+   `complete`, table literals and `lookup`, `validate`. The order witness
+   (C73) also lets the conformance runner compare tied rows as the spec
+   asks; until then it compares every sorted result exactly.
 2. **B2T2 in full**: every program in the
    [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs on
    every target, and [the datasheet](b2t2.md) records each as supported.
@@ -117,19 +124,23 @@ Windows.
 7. **Guarded evaluation in Core**: active rows and the enclosing group
    represented together, with their Core semantics fixed before the interface
    is written (C110, C119, C121, C123; fixes C11 on dplyr).
-8. **An intrinsically typed Core**: Core values exist only through checked
-    constructors behind abstract types (GADTs where they pay), so an addition
-    needs compatible operands and an aligned column operation needs domain
-    evidence, and invalid Core cannot be built. The same holds at the
-    interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
-    works this way for its fragments.
-9. **A verified semantic kernel, designed**: a small checker that validates
+8. **Row domains for helpers**, on guarded evaluation's active rows: a
+   row-domain index on `Column` in the helper solver, so a helper that
+   combines columns from different stages or filters is rejected at the call
+   ([brief](briefs/principal-helper-types.md), design item 4).
+9. **An intrinsically typed Core**: Core values exist only through checked
+   constructors behind abstract types (GADTs where they pay), so an addition
+   needs compatible operands and an aligned column operation needs domain
+   evidence, and invalid Core cannot be built. The same holds at the
+   interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
+   works this way for its fragments.
+10. **A verified semantic kernel, designed**: a small checker that validates
     checked programs and each transformation's result. The large inference
     and optimisation code then needs no trust for soundness: only the kernel
     is proved. Completeness and principality still need their own proofs.
     Settle the design before alpha.4, so the interface feeds the kernel.
 
-10. **A self-defining statistical language** (high priority,
+11. **A self-defining statistical language** (high priority,
     [brief](briefs/self-defining-language.md)): statistical operations defined
     in Rupam on a small verified set of Core primitives, native code derived
     from semantics through verified rewrites, and a total Core. It decides
