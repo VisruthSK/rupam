@@ -4,18 +4,12 @@ module C = TransformIR
 open Scope
 open Terms
 
-type definition =
-  { parameters : C.id list
-  ; locals : (int * C.id list) list ref
-  }
-
 type ctx =
   { env : env
   ; level : int
   ; columns : T.row option
   ; missing : C.policy option
-  ; definition : definition option
-  ; pending : requirement list ref
+  ; ledger : Requirement.ledger
   ; contextual : C.id list ref
   ; empty : T.presence_var
   ; enclosing : T.presence_var
@@ -31,90 +25,24 @@ let context ?parameters env =
   ; level = 1
   ; columns = None
   ; missing = env.missing
-  ; definition = Option.map (fun parameters -> { parameters; locals = ref [] }) parameters
-  ; pending = ref []
+  ; ledger =
+      Requirement.ledger
+        ?parameters
+        ~stamp:(fun () ->
+          incr env.supply;
+          !(env.supply))
+        ()
   ; contextual = ref []
   ; empty = scope
   ; enclosing = scope
   }
 ;;
 
-let requirements ctx = List.rev !(ctx.pending)
+let requirements ctx = Requirement.raised ctx.ledger
 let contextual ctx = !(ctx.contextual)
 let scope ctx = ctx.empty
-let same (a : C.id) (b : C.id) = a.stamp = b.stamp
-
-let depends ctx (e : C.expr) =
-  match ctx.definition with
-  | None -> []
-  | Some d ->
-    let found = ref [] in
-    let add (id : C.id) =
-      if not (List.exists (same id) !found) then found := id :: !found
-    in
-    C.iter
-      (fun x ->
-         match x.node with
-         | Variable v ->
-           List.iter (fun id -> if same id v then add id) d.parameters;
-           Option.iter (List.iter add) (List.assoc_opt v.stamp !(d.locals))
-         | _ -> ())
-      e;
-    List.rev !found
-;;
-
-let remember ctx (id : C.id) (value : C.expr) =
-  match ctx.definition, depends ctx value with
-  | Some d, (_ :: _ as sources) -> d.locals := (id.stamp, sources) :: !(d.locals)
-  | _ -> ()
-;;
-
-let require ctx (r : requirement) =
-  ctx.pending := r :: !(ctx.pending);
-  C.Pending r.stamp
-;;
-
-let stamp ctx =
-  incr ctx.env.supply;
-  !(ctx.env.supply)
-;;
-
+let close ctx e = Requirement.close ctx.ledger e
 let surely_present t = T.presence_now t.T.presence = Some false
-
-let decide_policy policy reduced =
-  C.Decided (if surely_present reduced then Skip else policy)
-;;
-
-let reduction_requirements ctx span reduction missing (v : C.expr) =
-  let raise kind =
-    require
-      ctx
-      { stamp = stamp ctx
-      ; kind
-      ; reduced = v.typ
-      ; depends = depends ctx v
-      ; origin = span
-      ; reduction
-      ; via = None
-      }
-  in
-  let policy =
-    match missing with
-    | Some p -> decide_policy p v.typ
-    | None -> raise Policy
-  in
-  if Prelude.positional reduction then ignore (raise Order);
-  if ctx.definition <> None && depends ctx v <> [] then ignore (raise Group);
-  policy
-;;
-
-let discharge decisions =
-  C.rewrite (fun (e : C.expr) ->
-    match e.node with
-    | Reduce (r, Pending stamp, x) when List.mem_assoc stamp decisions ->
-      { e with node = Reduce (r, List.assoc stamp decisions, x) }
-    | _ -> e)
-;;
 
 let rec substitute names (x : Syntax.expr) =
   match x.form with
@@ -433,7 +361,7 @@ and local ctx span n v body =
     then inline v
     else (
       let id = fresh_id ctx.env n in
-      remember ctx id v;
+      Requirement.remember ctx.ledger id v;
       let scheme = T.generalize ctx.level v.typ in
       let body = expr { ctx with env = bind ctx.env n (Value { id; scheme }) } body in
       make span body.typ (Let (id, v, body)))
@@ -796,7 +724,7 @@ and expand ctx span n (template : template) args =
       env
     ; missing
     ; columns = Option.map (fun _ -> T.closed []) ctx.columns
-    ; definition = None
+    ; ledger = Requirement.outside ctx.ledger
     }
     (substitute deferred template.body)
 
@@ -872,37 +800,17 @@ and apply ctx span (f : C.expr) values =
 
 and instance ctx span name (h : helper) copy values ~missing =
   enter_helper ctx span copy h;
-  let again (r : requirement) =
-    let sources =
-      List.concat_map
-        (fun ((p : parameter), v) ->
-           if List.exists (same p.id) r.depends then depends ctx v else [])
-        (List.combine h.parameters values)
-    in
-    require
-      ctx
-      { r with
-        stamp = stamp ctx
-      ; reduced = copy r.reduced
-      ; depends = List.sort_uniq (fun (a : C.id) b -> compare a.stamp b.stamp) sources
-      ; via = (if ctx.definition = None then Some (name, span) else None)
-      }
-  in
-  let decisions =
-    List.filter_map
-      (fun (r : requirement) ->
-         match r.kind, missing with
-         | Policy, Some p -> Some (r.stamp, decide_policy p (copy r.reduced))
-         | Policy, None -> Some (r.stamp, again r)
-         | Order, _ ->
-           ignore (again r);
-           None
-         | Group, _ ->
-           if ctx.definition <> None then ignore (again r);
-           None)
+  let discharge =
+    Requirement.instantiate
+      ctx.ledger
+      ~via:(name, span)
+      ~parameters:(List.map (fun (p : parameter) -> p.id) h.parameters)
+      ~arguments:values
+      ~copy
+      ~missing
       h.requirements
   in
-  let body = discharge decisions (Helper.body ctx.env h copy values) in
+  let body = discharge (Helper.body ctx.env h copy values) in
   make span body.typ (Call { helper = h.id; args = values; body = Some body })
 
 and bound ctx op (x : C.expr) closed =
@@ -997,7 +905,7 @@ and reduction ctx span n r missing (v : C.expr) =
     | T.Mismatch ->
       fail span Column_required (n ^ " needs a column or a vector, not a single value")
   in
-  let policy = reduction_requirements ctx span r missing v in
+  let policy = Requirement.reduction ctx.ledger span r missing v in
   let v =
     match r, T.repr pv.base with
     | (Sum | Mean), Bool ->
@@ -1180,11 +1088,6 @@ and table ctx (x : Syntax.expr) : C.table =
   | _ -> fail x.span Not_a_table ("Expected a table, found " ^ T.display e.typ)
 
 and stage_context ctx : Verbs.context =
-  let rec since before = function
-    | rs when rs == before -> []
-    | r :: rest -> r :: since before rest
-    | [] -> []
-  in
   { expression =
       (fun ?missing ?ordered ~rows row x ->
         let empty =
@@ -1193,7 +1096,7 @@ and stage_context ctx : Verbs.context =
              | Nonempty -> false
              | Possibly_empty -> true)
         in
-        let before = !(ctx.pending) in
+        let before = Requirement.mark ctx.ledger in
         let e =
           expr
             { ctx with
@@ -1204,11 +1107,7 @@ and stage_context ctx : Verbs.context =
             }
             x
         in
-        if
-          ordered = Some false
-          && List.exists
-               (fun (r : requirement) -> r.kind = Order)
-               (since before !(ctx.pending))
+        if ordered = Some false && Requirement.raised_since ctx.ledger before Order
         then
           fail
             x.span
@@ -1220,43 +1119,4 @@ and stage_context ctx : Verbs.context =
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
   }
-;;
-
-let policy_message ?helper reduction =
-  let name = Prelude.name (Reduction reduction) in
-  (match helper with
-   | Some h -> h ^ " reduces a column that can be missing, through " ^ name ^ ". "
-   | None -> name ^ " reads a column that can be missing. ")
-  ^ "Say what to do with missing values: missing = skip ignores them, missing = keep \
-     makes the result missing, missing = error stops the run"
-;;
-
-let decide (r : requirement) =
-  match r.via with
-  | _ when not (T.is_optional r.reduced) -> r.stamp, C.Decided C.Skip
-  | Some (helper, site) ->
-    Diagnostic.fail
-      ~span:site
-      ~related:
-        [ r.origin, Prelude.name (Reduction r.reduction) ^ " reduces the column here" ]
-      Missing_policy_required
-      (policy_message ~helper r.reduction)
-  | None when T.shape_now r.reduced.shape = Some Vector ->
-    fail
-      r.origin
-      Missing_policy_required
-      (Prelude.name (Reduction r.reduction)
-       ^ " reads a vector that can hold None. Say what to do with them: missing = skip, \
-          keep or error")
-  | None -> fail r.origin Missing_policy_required (policy_message r.reduction)
-;;
-
-let close ctx (e : C.expr) =
-  C.iter (fun x -> T.default_numbers x.typ) e;
-  List.iter (fun (r : requirement) -> T.default r.reduced) !(ctx.pending);
-  discharge
-    (List.map
-       decide
-       (List.filter (fun (r : requirement) -> r.kind = Policy) (requirements ctx)))
-    e
 ;;

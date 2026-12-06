@@ -3,27 +3,12 @@ type parameter =
   ; id : TransformIR.id
   }
 
-type requirement_kind =
-  | Policy
-  | Order
-  | Group
-
-type requirement =
-  { stamp : int
-  ; kind : requirement_kind
-  ; reduced : Types.t
-  ; depends : TransformIR.id list
-  ; origin : Syntax.span
-  ; reduction : Prelude.reduction
-  ; via : (string * Syntax.span) option
-  }
-
 type helper =
   { id : TransformIR.id
   ; parameters : parameter list
   ; scheme : Types.scheme
   ; body : TransformIR.expr
-  ; requirements : requirement list
+  ; requirements : Requirement.t list
   ; empty : Types.presence_var
   ; shared : bool
   }

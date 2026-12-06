@@ -6,27 +6,12 @@ type parameter =
   ; id : C.id
   }
 
-type requirement_kind =
-  | Policy
-  | Order
-  | Group
-
-type requirement =
-  { stamp : int
-  ; kind : requirement_kind
-  ; reduced : T.t
-  ; depends : C.id list
-  ; origin : Syntax.span
-  ; reduction : Prelude.reduction
-  ; via : (string * Syntax.span) option
-  }
-
 type helper =
   { id : C.id
   ; parameters : parameter list
   ; scheme : T.scheme
   ; body : C.expr
-  ; requirements : requirement list
+  ; requirements : Requirement.t list
   ; empty : T.presence_var
   ; shared : bool
   }
@@ -146,9 +131,9 @@ let needs (h : helper) =
   let name r = Prelude.name (Reduction r) in
   let listed = String.concat ", " in
   let of_kind kind =
-    List.filter (fun (r : requirement) -> r.kind = kind) h.requirements
+    List.filter (fun (r : Requirement.t) -> r.kind = kind) h.requirements
   in
-  let reads (r : requirement) =
+  let reads (r : Requirement.t) =
     List.filter
       (fun (p : parameter) ->
          List.exists (fun (id : C.id) -> id.stamp = p.id.stamp) r.depends)
@@ -162,21 +147,22 @@ let needs (h : helper) =
   in
   let uses kind keep =
     List.concat_map
-      (fun (r : requirement) ->
+      (fun (r : Requirement.t) ->
          List.filter_map
            (fun p -> if keep p then Some (p.name, name r.reduction) else None)
            (reads r))
       (of_kind kind)
   in
-  let grouped = clauses h (uses Group (fun p -> List.memq p columnar)) in
+  let grouped = clauses h (uses Requirement.Group (fun p -> List.memq p columnar)) in
   let positional =
     List.sort_uniq
       compare
       (List.filter_map
-         (fun (r : requirement) -> if reads r = [] then None else Some (name r.reduction))
-         (of_kind Order))
+         (fun (r : Requirement.t) ->
+            if reads r = [] then None else Some (name r.reduction))
+         (of_kind Requirement.Order))
   in
-  let missing = clauses h (uses Policy (fun _ -> true)) in
+  let missing = clauses h (uses Requirement.Policy (fun _ -> true)) in
   List.map
     (fun (rs, names) ->
        Printf.sprintf

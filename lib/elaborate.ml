@@ -119,7 +119,7 @@ let helper env name (params : Syntax.parameter list) body =
       0
       arrow
       ((Helper.flag (Infer.scope ctx) :: !inside)
-       @ List.map (fun (r : requirement) -> r.reduced) requirements)
+       @ List.map (fun (r : Requirement.t) -> r.reduced) requirements)
   in
   let id = fresh_id env name in
   let converts_generically =
@@ -131,7 +131,8 @@ let helper env name (params : Syntax.parameter list) body =
       body
   in
   let shared =
-    (not (List.exists (fun (r : requirement) -> r.kind = Policy) requirements))
+    (not
+       (List.exists (fun (r : Requirement.t) -> r.kind = Requirement.Policy) requirements))
     && (not (List.exists mentions_arrow types))
     && scalar_compatible arrow
     && (not converts_generically)
