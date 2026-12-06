@@ -86,7 +86,9 @@ Windows.
 
 1. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)):
    order and windows, `across`, reshaping, `bind_rows`, `expand` and
-   `complete`, table literals and `lookup`, `validate`.
+   `complete`, table literals and `lookup`, `validate`. The order witness
+   (C73) also lets the conformance runner compare tied rows as the spec
+   asks; until then it compares every sorted result exactly.
 2. **B2T2 in full**: every program in the
    [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs on
    every target, and [the datasheet](b2t2.md) records each as supported.
