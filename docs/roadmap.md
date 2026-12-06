@@ -68,9 +68,10 @@ Windows.
    extraction and round trips, failures shrunk to pending fixtures.
 6. **One definition per rule** ([brief](briefs/language-core.md)). Done in
    [pull request 12](https://github.com/VisruthSK/rupam/pull/12): the checker
-   split into `Solve`, `Types`, `Infer`, `Pattern`, `Source`, `Helper`,
-   `Lower` and `Elaborate`; verbs declared once in `Verb` and builtins in
-   `Prelude`, with a test that the spec lists each one; the decisions dplyr
+   split into `Solve`, `Types`, `Requirement`, `Infer`, `Builtins`,
+   `Template`, `Pattern`, `Source`, `Helper`, `Lower` and `Elaborate`; verbs
+   declared once in `Verb` with typed options, and builtins in `Prelude`,
+   with a test that the spec lists each one; the decisions dplyr
    and Polars share made once in `Dialect`; each verb declaration lists its
    conformance cases (C168–C176 added so every verb has one). Left: the
    reread.

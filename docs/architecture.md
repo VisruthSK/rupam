@@ -46,14 +46,19 @@ runner all call it.
 
 The judgment is split by stage:
 
-- `Infer` elaborates expressions to Core, records requirements, and calls
-  `Pattern`, `Source` and `Verbs`.
+- `Infer` elaborates expressions to Core. It calls `Verbs` for table verbs,
+  `Builtins` for builtins, `Pattern` for match patterns, `Source` for files
+  and contracts, and `Template` to expand table functions.
+- `Requirement` keeps the ledger of requirements an elaboration raises
+  (missing policy, order, group scope), reraises them through helpers, and
+  decides and discharges them when the item closes.
 - `Solve` holds the shape and presence indices under `Types`.
 - `Helper` instantiates helpers.
 - `Lower` turns solved Core into the Core the dialects read.
 - `Elaborate` handles declarations and helper definitions.
 
-`Verb` declares each table verb once, and `Prelude` each builtin.
+`Verb` declares each table verb once, with its options and their kinds, and
+`Prelude` each builtin.
 
 ## Back ends
 

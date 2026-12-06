@@ -39,7 +39,10 @@ one-line edit in each module, before and after.
 |---|---|
 | `Solve` | the index solver for shapes and presence |
 | `Types` | value types over `Solve`: unification, generalisation, display |
-| `Infer` | expressions, calls, reductions and their requirements |
+| `Infer` | expressions and calls |
+| `Requirement` | the requirement ledger: raise, reraise through a helper, decide, discharge |
+| `Builtins` | each builtin's signature and checker rule, reductions and coalesce |
+| `Template` | table functions: detection, definition and hygienic expansion |
 | `Pattern` | match patterns and the names they bind |
 | `Source` | file and contract schemas |
 | `Helper` | instantiating a helper's body, and how it lifts |
@@ -75,8 +78,12 @@ verbs not yet built: `test/unit/spec_test.ml` fails when a built verb or
 builtin is missing from `docs/spec/tables.md` or `docs/spec/stdlib.md`.
 Each declaration also lists its conformance cases; the conformance runner
 fails when a verb lists none, or lists a case that is missing, not active on
-every target, or never calls the verb. Requirements are not yet part of the
-declarations.
+every target, or never calls the verb. Each declared option carries its
+kind (policy, columns, join key, relationship, count, column name), and
+`Verbs` reads every option through one typed reader against the
+declaration, so an undeclared or repeated option fails the same way on every
+verb and completion offers exactly what the checker accepts. Requirements
+are not yet part of the declarations.
 
 ## 3. Lowering shared below the dialects
 
