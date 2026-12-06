@@ -44,13 +44,6 @@ let scope ctx = ctx.empty
 let close ctx e = Requirement.close ctx.ledger e
 let surely_present t = T.presence_now t.T.presence = Some false
 
-let rec substitute names (x : Syntax.expr) =
-  match x.form with
-  | Name (Bare, n) when List.mem_assoc n names -> List.assoc n names
-  | Lambda (params, _) when List.exists (fun p -> List.mem_assoc p names) params -> x
-  | _ -> Syntax.map (substitute names) x
-;;
-
 let table_value span (t : C.table) =
   make span (T.single (Table (T.closed t.schema))) (Table t)
 ;;
@@ -633,35 +626,15 @@ and helper_call ctx span n (h : helper) values ~missing =
 and expand ctx span n (template : template) args =
   let given_missing, syntax = arguments ctx span n args in
   takes span n (List.length template.params) syntax;
-  let tables = Scope.table_parameters template in
-  let deferred, given =
-    List.partition
-      (fun (p, _) -> not (List.mem p tables))
-      (List.combine template.params syntax)
-  in
-  let aliases = ref [] in
-  let rec hygienic (x : Syntax.expr) =
-    match x.form with
-    | Name (Bare, n) when List.mem_assoc n ctx.env.names ->
-      let alias = "\xc2\xb7" ^ n in
-      if not (List.mem_assoc alias !aliases)
-      then aliases := (alias, List.assoc n ctx.env.names) :: !aliases;
-      { x with form = Name (Bare, alias) }
-    | _ -> Syntax.map hygienic x
-  in
-  let deferred = List.map (fun (p, x) -> p, hygienic x) deferred in
-  let values = List.map (fun (_, x) -> expr ctx x) given in
-  let closure =
-    List.fold_left
-      (fun env (alias, binding) -> bind env alias binding)
-      template.closure
-      !aliases
-  in
+  let expansion = Template.expand ctx.env template syntax in
   let env =
-    List.fold_left2 (fun env (p, _) v -> bind env p (Inline v)) closure given values
+    List.fold_left
+      (fun env (p, x) -> bind env p (Inline (expr ctx x)))
+      expansion.closure
+      expansion.tables
   in
   let missing =
-    match closure.missing with
+    match expansion.closure.missing with
     | Some _ as fixed -> fixed
     | None -> given_missing
   in
@@ -672,7 +645,7 @@ and expand ctx span n (template : template) args =
     ; columns = Option.map (fun _ -> T.closed []) ctx.columns
     ; ledger = Requirement.outside ctx.ledger
     }
-    (substitute deferred template.body)
+    expansion.body
 
 and pass
       ctx

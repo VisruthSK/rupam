@@ -15,6 +15,7 @@ type helper =
 
 type template =
   { params : string list
+  ; tables : string list
   ; body : Syntax.expr
   ; closure : env
   }
@@ -67,6 +68,5 @@ val helper : env -> TransformIR.id -> helper option
 val signature : helper -> string
 val parameter_types : helper -> Types.t list
 val bindings : env -> (string * binding * string) list
-val table_parameters : template -> string list
 val describe : binding -> string option
 val origin : env -> TransformIR.table -> string

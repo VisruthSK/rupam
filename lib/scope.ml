@@ -18,6 +18,7 @@ type helper =
 
 type template =
   { params : string list
+  ; tables : string list
   ; body : Syntax.expr
   ; closure : env
   }
@@ -89,18 +90,6 @@ let fresh_id env name =
 
 let fail span code message = Diagnostic.fail ~span code message
 let bind env name binding = { env with names = (name, binding) :: env.names }
-
-let table_parameters template =
-  let piped = ref [] in
-  Syntax.iter
-    (fun x ->
-       match x.form with
-       | Pipe ({ form = Name (Bare, p); _ }, _) -> piped := p :: !piped
-       | _ -> ())
-    template.body;
-  List.filter (fun p -> List.mem p !piped) template.params
-;;
-
 let signature (h : helper) = T.display h.scheme.body
 
 let parameter_types (h : helper) =
@@ -185,12 +174,11 @@ let describe = function
   | Table_value { table; _ } ->
     Some (T.display (T.single (Table (T.closed table.schema))))
   | Helper h -> Some (String.concat "; " (signature h :: needs h))
-  | Table_function template ->
-    let tables = table_parameters template in
+  | Table_function { params; tables; _ } ->
     let kind p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
     Some
       ("("
-       ^ String.concat ", " (List.map kind template.params)
+       ^ String.concat ", " (List.map kind params)
        ^ ") -> "
        ^ if tables = [] then "column" else "Table")
   | Constructor { scheme; _ } -> Some (T.display scheme.body)

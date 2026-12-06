@@ -25,17 +25,6 @@ let finish env ctx e =
   e
 ;;
 
-let uses_table_verb body =
-  let found = ref false in
-  Syntax.iter
-    (fun x ->
-       match x.form with
-       | Call ({ form = Name (Bare, n); _ }, _) when Verb.find n <> None -> found := true
-       | _ -> ())
-    body;
-  !found
-;;
-
 let parameter_type env (p : Syntax.parameter) =
   let shaped ?allowed (t : T.t) =
     if T.shape_now t.shape = Some Scalar
@@ -53,23 +42,6 @@ let parameter_type env (p : Syntax.parameter) =
        ^ ": Key<T> and Selector describe parameters of table functions, whose bodies \
           pipe a table through verbs")
   | Some a -> shaped (annotation env [] 1 a)
-;;
-
-let table_function env name (params : Syntax.parameter list) (body : Syntax.expr) =
-  let annotate (p : Syntax.parameter) (body : Syntax.expr) =
-    match p.annotation with
-    | None -> body
-    | Some a ->
-      let var = { body with form = Name (Bare, p.name) } in
-      { body with form = Local (p.name, { body with form = Annotated (var, a) }, body) }
-  in
-  let template =
-    { params = List.map (fun (p : Syntax.parameter) -> p.name) params
-    ; body = List.fold_right annotate params body
-    ; closure = env
-    }
-  in
-  bind env name (Table_function template), []
 ;;
 
 let rec mentions_arrow (t : T.t) =
@@ -153,8 +125,8 @@ let helper env name (params : Syntax.parameter list) body =
 ;;
 
 let function_ env name params body =
-  if uses_table_verb body
-  then table_function env name params body
+  if Template.defines body
+  then bind env name (Table_function (Template.define env params body)), []
   else helper env name params body
 ;;
 
