@@ -17,13 +17,10 @@ type context =
 
 type arguments = (Syntax.label option * Syntax.expr) list
 
-val names : string list
-val mem : string -> bool
-
 val apply
   :  context
   -> Diagnostic.span
-  -> string
+  -> Verb.t
   -> TransformIR.table
   -> arguments
   -> TransformIR.table

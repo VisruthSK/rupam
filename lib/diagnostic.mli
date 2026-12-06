@@ -12,7 +12,6 @@ type code =
   | Unknown_type
   | Unknown_module
   | Unknown_setting
-  | Unknown_verb
   | Unknown_option
   | Type_mismatch
   | Infinite_type

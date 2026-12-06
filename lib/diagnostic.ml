@@ -12,7 +12,6 @@ type code =
   | Unknown_type
   | Unknown_module
   | Unknown_setting
-  | Unknown_verb
   | Unknown_option
   | Type_mismatch
   | Infinite_type
@@ -101,7 +100,6 @@ let name = function
   | Unknown_type -> "unknown-type"
   | Unknown_module -> "unknown-module"
   | Unknown_setting -> "unknown-setting"
-  | Unknown_verb -> "unknown-verb"
   | Unknown_option -> "unknown-option"
   | Type_mismatch -> "type-mismatch"
   | Infinite_type -> "infinite-type"
@@ -175,7 +173,6 @@ let explanation = function
   | Unknown_type -> "No type with this name and number of parameters is declared."
   | Unknown_module -> "Modules and foreign imports are not available for this name."
   | Unknown_setting -> "`use` accepts `missing` and `group_missing`."
-  | Unknown_verb -> "This name is not a table verb or a table function in scope."
   | Unknown_option -> "The verb or function takes no option with this name."
   | Type_mismatch ->
     "The expression has a different type from the one its context requires. Convert \

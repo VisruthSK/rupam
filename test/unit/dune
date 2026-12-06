@@ -2,7 +2,9 @@
  (name rupam_unit)
  (inline_tests
   (deps
-   (glob_files ../conformance/data/*.csv)))
- (libraries rupam rupam_native reference)
+   (glob_files ../conformance/data/*.csv)
+   ../../docs/spec/tables.md
+   ../../docs/spec/stdlib.md))
+ (libraries rupam rupam_native reference astring)
  (preprocess
   (pps ppx_expect)))

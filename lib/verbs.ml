@@ -16,24 +16,6 @@ type context =
 
 type arguments = (Syntax.label option * Syntax.expr) list
 
-let names =
-  [ "filter"
-  ; "mutate"
-  ; "select"
-  ; "rename"
-  ; "summarize"
-  ; "count"
-  ; "arrange"
-  ; "slice_head"
-  ; "distinct"
-  ; "assert_key"
-  ; "pivot_longer"
-  ; "pivot_wider"
-  ]
-  @ List.map fst C.join_kinds
-;;
-
-let mem name = List.mem name names
 let fail = Scope.fail
 let make = Terms.make
 let distinct xs = List.length xs = List.length (List.sort_uniq compare xs)
@@ -619,7 +601,7 @@ let join context span kind (left : C.table) arguments : C.table =
     | (None, x) :: options -> context.table x, options
     | _ -> fail span Wrong_arguments "A join needs the table to join"
   in
-  let verb = C.join_name kind ^ "_join" in
+  let verb = Verb.name (Join kind) in
   let key, right_key =
     match List.assoc_opt (Some (Plain "by")) options with
     | Some { form = Name (_, k); _ } -> k, k
@@ -736,14 +718,14 @@ let join context span kind (left : C.table) arguments : C.table =
   }
 ;;
 
-let apply context span name (t : C.table) arguments =
-  match name, arguments with
-  | "filter", _ -> filter context span t arguments
-  | "mutate", _ -> mutate context span t arguments
-  | "select", _ -> select span t arguments
-  | "rename", _ -> rename span t arguments
-  | "summarize", _ -> summarize context span t arguments
-  | "count", _ ->
+let apply context span (verb : Verb.t) (t : C.table) arguments =
+  match verb, arguments with
+  | Filter, _ -> filter context span t arguments
+  | Mutate, _ -> mutate context span t arguments
+  | Select, _ -> select span t arguments
+  | Rename, _ -> rename span t arguments
+  | Summarize, _ -> summarize context span t arguments
+  | Count, _ ->
     let at form = { Syntax.form; span } in
     summarize
       context
@@ -752,8 +734,8 @@ let apply context span name (t : C.table) arguments =
       [ Some (Plain "n"), at (Call (at (Name (Bare, "n")), []))
       ; Some (Plain "by"), at (List (List.map snd arguments))
       ]
-  | "arrange", _ -> arrange context span t arguments
-  | "slice_head", [ (Some (Plain "n"), { form = Literal (Int n); _ }) ] ->
+  | Arrange, _ -> arrange context span t arguments
+  | Slice_head, [ (Some (Plain "n"), { form = Literal (Int n); _ }) ] ->
     if not (total t)
     then
       fail
@@ -764,8 +746,8 @@ let apply context span name (t : C.table) arguments =
     (match int_of_string_opt n with
      | Some k when k >= 0 -> add span (Take k) t
      | _ -> fail span Wrong_arguments "slice_head needs a nonnegative n")
-  | "slice_head", _ -> fail span Wrong_arguments "slice_head takes n = count"
-  | "distinct", _ ->
+  | Slice_head, _ -> fail span Wrong_arguments "slice_head takes n = count"
+  | Distinct, _ ->
     let missing, group_missing, rest = options arguments in
     let projected = if rest = [] then t else select span t rest in
     let columns = C.names projected in
@@ -774,7 +756,7 @@ let apply context span name (t : C.table) arguments =
     let t = add span (Distinct columns) projected in
     let t = { t with keys = [ columns ]; order = None } in
     if List.exists (fun c -> List.mem c t.restricted) columns then everything t else t
-  | "assert_key", _ ->
+  | Assert_key, _ ->
     let columns =
       List.map
         (function
@@ -792,9 +774,7 @@ let apply context span name (t : C.table) arguments =
         t.schema
     in
     add span (Assert_key columns) { t with schema; keys = columns :: t.keys }
-  | "pivot_longer", _ -> pivot span t false arguments
-  | "pivot_wider", _ -> pivot span t true arguments
-  | name, _ when List.mem_assoc name C.join_kinds ->
-    join context span (List.assoc name C.join_kinds) t arguments
-  | _ -> fail span Unknown_verb ("Unknown table verb " ^ name)
+  | Pivot_longer, _ -> pivot span t false arguments
+  | Pivot_wider, _ -> pivot span t true arguments
+  | Join kind, _ -> join context span kind t arguments
 ;;

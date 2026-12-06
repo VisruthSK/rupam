@@ -552,7 +552,7 @@ and name ctx span reference n =
         | None ->
           let columns = List.map fst known in
           let names =
-            List.map fst ctx.env.names @ Verbs.names @ List.map fst Prelude.all
+            List.map fst ctx.env.names @ Verb.names @ List.map fst Prelude.all
           in
           (match closest n (columns @ names) with
            | Some m when List.mem m columns ->
@@ -708,32 +708,33 @@ and takes span n count given =
 
 and call ctx span (f : Syntax.expr) args =
   match f.form with
-  | Name (Bare, n) when Verbs.mem n ->
-    (match args with
-     | (None, input) :: rest ->
-       table_value span (Verbs.apply (stage_context ctx) span n (table ctx input) rest)
-     | _ -> fail span Wrong_arguments (n ^ " needs a table"))
-  | Name (Bare, n) when Source.mem n ->
-    table_value span (Source.table ctx.env span n args)
   | Name (Bare, n) ->
-    (match lookup ctx.env n, Prelude.find n with
-     | None, _ when List.mem n standardizers -> expr ctx (standardize ctx span n args)
-     | None, Some b -> builtin ctx span n b args
-     | Some (Helper h), _ ->
-       let missing, syntax = arguments ctx span n args in
-       takes span n (List.length h.parameters) syntax;
-       helper_call ctx span n h (List.map (expr ctx) syntax) ~missing
-     | Some (Table_function template), _ -> expand ctx span n template args
-     | Some (Constructor { scheme; arity }), _ ->
-       let values = List.map (fun (_, a) -> expr ctx a) args in
-       if List.length values <> arity
-       then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" n arity);
-       (match T.instantiate ctx.level scheme with
-        | { base = Arrow (params, result); _ } ->
-          List.iter2 (fun p (v : C.expr) -> expect v.span p v.typ) params values;
-          make span result (Construct (n, values))
-        | t -> make span t (Construct (n, [])))
-     | _ -> apply_syntax ctx span f args)
+    (match Verb.find n, args with
+     | Some verb, (None, input) :: rest ->
+       table_value span (Verbs.apply (stage_context ctx) span verb (table ctx input) rest)
+     | Some _, _ -> fail span Wrong_arguments (n ^ " needs a table")
+     | None, _ when Source.mem n -> table_value span (Source.table ctx.env span n args)
+     | None, _ -> named_call ctx span f n args)
+  | _ -> apply_syntax ctx span f args
+
+and named_call ctx span f n args =
+  match lookup ctx.env n, Prelude.find n with
+  | None, _ when List.mem n standardizers -> expr ctx (standardize ctx span n args)
+  | None, Some b -> builtin ctx span n b args
+  | Some (Helper h), _ ->
+    let missing, syntax = arguments ctx span n args in
+    takes span n (List.length h.parameters) syntax;
+    helper_call ctx span n h (List.map (expr ctx) syntax) ~missing
+  | Some (Table_function template), _ -> expand ctx span n template args
+  | Some (Constructor { scheme; arity }), _ ->
+    let values = List.map (fun (_, a) -> expr ctx a) args in
+    if List.length values <> arity
+    then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" n arity);
+    (match T.instantiate ctx.level scheme with
+     | { base = Arrow (params, result); _ } ->
+       List.iter2 (fun p (v : C.expr) -> expect v.span p v.typ) params values;
+       make span result (Construct (n, values))
+     | t -> make span t (Construct (n, [])))
   | _ -> apply_syntax ctx span f args
 
 and apply_syntax ctx span f args =

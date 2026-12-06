@@ -30,7 +30,7 @@ let uses_table_verb body =
   Syntax.iter
     (fun x ->
        match x.form with
-       | Call ({ form = Name (Bare, n); _ }, _) when Verbs.mem n -> found := true
+       | Call ({ form = Name (Bare, n); _ }, _) when Verb.find n <> None -> found := true
        | _ -> ())
     body;
   !found
@@ -186,7 +186,7 @@ let evaluate env (x : Syntax.expr) =
   let ctx = Infer.context env in
   let shown t = Infer.table_value x.span (public x.span t) in
   let finish = finish env ctx in
-  match piped "write_parquet" x, piped "print" x with
+  match piped (Verb.output Write_parquet).name x, piped (Verb.output Print).name x with
   | Some (t, [ (None, { form = Literal (Text path); _ }) ]), _ ->
     [ C.Write (finish (shown (Infer.table ctx t)), path) ]
   | _, Some (t, []) -> [ C.Show (finish (shown (Infer.table ctx t))) ]
