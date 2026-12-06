@@ -202,6 +202,15 @@ obligations emit no redundant runtime assertions.
 | C165 | `square([1, 2, 3])`; `[1, 2] + [3, 4]` | `[1, 4, 9]`; `[4, 6]`: functions and operators lift over vectors |
 | C166 | `Some([1, 2, 3])`; `[1, None]` | `[Int]?`; `[Int?]`: a whole vector or None, and a vector whose items may be None |
 | C167 | `let xs: [Int]? = None`; `let ys: [Int]? = [1, 2]`; then `xs` | both accepted; `xs : [Int]?`, a vector or None |
+| C168 | `rename(income = revenue)` | column renamed in place, values unchanged |
+| C169 | `count(region)` | one row per region with its row count `n : Int` |
+| C170 | `pivot_longer(cols = [x, y], names_to = k, values_to = v)` | one row per cell: the column name in `k`, its value in `v` |
+| C171 | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell | one row per id; the absent cell is `None` |
+| C172 | `inner_join` with a missing key and unmatched rows | only matched rows; a missing key never matches |
+| C173 | `right_join` with an unmatched right row | every right row kept; left columns optional |
+| C174 | `full_join` with a missing key and unmatched rows on both sides | every row of both tables; the key coalesced; a missing key never matches |
+| C175 | `semi_join` with a missing key | left rows with a match, left columns only |
+| C176 | `anti_join` with a missing key | left rows without a match, including the row whose key is missing |
 
 ## Additional implementation requirements
 

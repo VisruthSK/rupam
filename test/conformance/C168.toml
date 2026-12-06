@@ -1,0 +1,17 @@
+id = "C168"
+status = "active"
+case = '''`rename(income = revenue)`'''
+expected = '''column renamed in place, values unchanged'''
+
+[run]
+source = '''
+let s = read_csv("conformance/data/sales.csv")
+let t = s |> rename(income = revenue) |> select(region, income)
+'''
+
+[expect]
+value = '''region,income
+"North",100.0
+"South",200.0
+"North",300.0
+"East",50.0'''

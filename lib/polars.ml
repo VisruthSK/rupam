@@ -371,19 +371,28 @@ let rec render ~checked ~scalar ~name (t : C.table) =
         | Semi | Anti -> []
         | _ -> List.filter (( <> ) key) (C.names right)
       in
+      let mirrored : C.relationship -> C.relationship = function
+        | Many_to_one -> One_to_many
+        | One_to_many -> Many_to_one
+        | (One_to_one | Many_to_many) as r -> r
+      in
+      let probe, build, kind, relationship =
+        match kind with
+        | Right -> r, l, C.Left, Option.map mirrored relationship
+        | _ -> l, r, kind, relationship
+      in
       P.Chain
-        ( l
+        ( probe
         , [ P.link
               "join"
-              ([ P.Positional r
+              ([ P.Positional build
                ; P.Keyword ("on", P.Str key)
                ; P.Keyword ("how", P.Str (C.join_name kind))
                ; P.Keyword
                    ( "maintain_order"
                    , P.Str
-                       (match C.join_name kind with
-                        | "right" -> "right"
-                        | "full" -> "left_right"
+                       (match kind with
+                        | Full -> "left_right"
                         | _ -> "left") )
                ]
                @ (match relationship with

@@ -1,0 +1,15 @@
+id = "C175"
+status = "active"
+case = '''`semi_join` with a missing key'''
+expected = '''left rows with a match, left columns only'''
+
+[run]
+source = '''
+let o = read_csv("conformance/data/orders.csv")
+let c = read_csv("conformance/data/customers.csv")
+let t = o |> semi_join(c, by = customer_id) |> select(order)
+'''
+
+[expect]
+value = '''order
+10'''

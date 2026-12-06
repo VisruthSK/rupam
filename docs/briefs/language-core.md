@@ -73,7 +73,10 @@ stay in `Prelude`, with signatures derived from their checker rules. The
 spec's tables stay handwritten, because they are the author's prose and list
 verbs not yet built: `test/unit/spec_test.ml` fails when a built verb or
 builtin is missing from `docs/spec/tables.md` or `docs/spec/stdlib.md`.
-Requirements and conformance cases are not yet part of the declarations.
+Each declaration also lists its conformance cases; the conformance runner
+fails when a verb lists none, or lists a case that is missing, not active on
+every target, or never calls the verb. Requirements are not yet part of the
+declarations.
 
 ## 3. Lowering shared below the dialects
 

@@ -1,0 +1,15 @@
+id = "C171"
+status = "active"
+case = '''`pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell'''
+expected = '''one row per id; the absent cell is `None`'''
+
+[run]
+source = '''
+let s = read_csv("conformance/data/long.csv")
+let t = s |> pivot_wider(names_from = k, values_from = v, levels = [a, b])
+'''
+
+[expect]
+value = '''id,a,b
+1,10,20
+2,30,None'''

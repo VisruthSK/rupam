@@ -21,6 +21,7 @@ type declaration =
   { name : string
   ; usage : string
   ; options : string list
+  ; cases : string list
   }
 
 val all : t list

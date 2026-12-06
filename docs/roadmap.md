@@ -71,8 +71,9 @@ Windows.
    split into `Solve`, `Types`, `Infer`, `Pattern`, `Source`, `Helper`,
    `Lower` and `Elaborate`; verbs declared once in `Verb` and builtins in
    `Prelude`, with a test that the spec lists each one; the decisions dplyr
-   and Polars share made once in `Dialect`. Left: one source for conformance
-   cases, and the reread.
+   and Polars share made once in `Dialect`; each verb declaration lists its
+   conformance cases (C168–C176 added so every verb has one). Left: the
+   reread.
 7. **Theory: a contextual modal calculus** for helpers' latent requirements
    (group scope, missing policies, order), stated in `docs/theory/` and the
    Lean model alongside pull requests [9](https://github.com/VisruthSK/rupam/pull/9) and [12](https://github.com/VisruthSK/rupam/pull/12),

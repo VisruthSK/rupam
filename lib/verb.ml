@@ -23,9 +23,10 @@ type declaration =
   { name : string
   ; usage : string
   ; options : string list
+  ; cases : string list
   }
 
-let declare name usage options = { name; usage; options }
+let declare ?(cases = []) name usage options = { name; usage; options; cases }
 let grouped = [ "by"; "missing"; "group_missing" ]
 
 let join kind =
@@ -36,7 +37,17 @@ let join kind =
     | Full -> Some "one_to_one"
     | Semi | Anti -> None
   in
+  let cases =
+    match kind with
+    | Left -> [ "C15"; "C16"; "C67" ]
+    | Inner -> [ "C172" ]
+    | Right -> [ "C173" ]
+    | Full -> [ "C174" ]
+    | Semi -> [ "C175" ]
+    | Anti -> [ "C176" ]
+  in
   declare
+    ~cases
     (C.join_name kind ^ "_join")
     (match relationship with
      | Some r -> "other, by = key, relationship = " ^ r
@@ -45,23 +56,43 @@ let join kind =
 ;;
 
 let declaration = function
-  | Filter -> declare "filter" "condition, missing = skip | keep | error" [ "missing" ]
-  | Select -> declare "select" "columns to keep, in order" []
-  | Mutate -> declare "mutate" "name = value, ..., by = key" grouped
-  | Rename -> declare "rename" "new = old" []
-  | Summarize -> declare "summarize" "name = reduction, ..., by = key" grouped
-  | Arrange -> declare "arrange" "key, desc(key)" []
-  | Slice_head -> declare "slice_head" "n = rows of an arranged table" [ "n" ]
-  | Count -> declare "count" "columns to count rows by" []
-  | Distinct -> declare "distinct" "columns" []
-  | Assert_key -> declare "assert_key" "columns that identify each row" []
+  | Filter ->
+    declare
+      ~cases:[ "C07"; "C13"; "C14" ]
+      "filter"
+      "condition, missing = skip | keep | error"
+      [ "missing" ]
+  | Select ->
+    declare ~cases:[ "C08"; "C09"; "C130" ] "select" "columns to keep, in order" []
+  | Mutate ->
+    declare
+      ~cases:[ "C02"; "C03"; "C04"; "C05"; "C06"; "C10" ]
+      "mutate"
+      "name = value, ..., by = key"
+      grouped
+  | Rename -> declare ~cases:[ "C168" ] "rename" "new = old" []
+  | Summarize ->
+    declare
+      ~cases:[ "C13"; "C14"; "C59"; "C104" ]
+      "summarize"
+      "name = reduction, ..., by = key"
+      grouped
+  | Arrange -> declare ~cases:[ "C18"; "C38" ] "arrange" "key, desc(key)" []
+  | Slice_head ->
+    declare ~cases:[ "C18"; "C19" ] "slice_head" "n = rows of an arranged table" [ "n" ]
+  | Count -> declare ~cases:[ "C169" ] "count" "columns to count rows by" []
+  | Distinct -> declare ~cases:[ "C17"; "C70" ] "distinct" "columns" []
+  | Assert_key ->
+    declare ~cases:[ "C18" ] "assert_key" "columns that identify each row" []
   | Pivot_longer ->
     declare
+      ~cases:[ "C170" ]
       "pivot_longer"
       "cols = (a, b), names_to = k, values_to = v"
       [ "cols"; "names_to"; "values_to" ]
   | Pivot_wider ->
     declare
+      ~cases:[ "C171" ]
       "pivot_wider"
       "names_from = k, values_from = v, levels = [..]"
       [ "names_from"; "values_from"; "levels" ]
