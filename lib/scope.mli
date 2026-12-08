@@ -16,6 +16,7 @@ and binding =
   | Function of
       { id : TransformIR.id option
       ; scheme : Types.scheme option
+      ; proposition : Fact.proposition option
       ; template : template
       }
   | Constructor of

@@ -109,6 +109,7 @@ and table =
   ; keys : string list list
   ; order : string list option
   ; restricted : string list
+  ; refinements : (string * Interval.t) list
   }
 
 and source =

@@ -19,6 +19,7 @@ and binding =
   | Function of
       { id : C.id option
       ; scheme : T.scheme option
+      ; proposition : Fact.proposition option
       ; template : template
       }
   | Constructor of
@@ -95,7 +96,17 @@ let table_parameters template =
 
 let describe = function
   | Value { scheme; _ } -> Some (T.display scheme.body)
-  | Table_value { table; _ } -> Some (T.display (T.Table (T.closed table.schema)))
+  | Table_value { table; _ } ->
+    let shape = T.display (T.Table (T.closed table.schema)) in
+    let facts =
+      List.filter_map
+        (fun (name, _) ->
+           Option.map
+             (Interval.describe ~subject:name)
+             (List.assoc_opt name table.refinements))
+        table.schema
+    in
+    Some (if facts = [] then shape else shape ^ " where " ^ String.concat ", " facts)
   | Function { scheme = Some scheme; _ } -> Some (T.display scheme.body)
   | Function { template; _ } ->
     let tables = table_parameters template in

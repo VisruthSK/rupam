@@ -51,6 +51,16 @@ let uses_table_verb body =
   !found
 ;;
 
+let proposition_of (env : env) (id : C.id) =
+  List.find_map
+    (fun (_, binding) ->
+       match binding with
+       | Function { id = Some f; proposition; _ } when f.C.stamp = id.C.stamp ->
+         proposition
+       | _ -> None)
+    env.names
+;;
+
 let rec expr ctx (x : Syntax.expr) : C.expr =
   let span = x.span in
   let make = make span in
@@ -341,11 +351,20 @@ and chain ctx span first links =
     bound
     conjunction
 
-and established (e : C.expr) =
-  match e.node with
-  | Builtin (Present, [ ({ node = Column _ | Variable _; _ } as x) ]) -> [ x ]
-  | Binary (And, a, b) -> established a @ established b
-  | _ -> []
+and established ctx (e : C.expr) =
+  let facts = Fact.assume ~propositions:(proposition_of ctx.env) Fact.empty e true in
+  let present = Fact.present_subjects facts in
+  let found = ref [] in
+  ignore
+    (C.exists
+       (fun (x : C.expr) ->
+          (match Fact.subject_of x with
+           | Some s when List.exists (Fact.same s) present && not (List.memq x !found) ->
+             found := x :: !found
+           | _ -> ());
+          false)
+       e);
+  !found
 
 and present_after ctx condition =
   List.fold_left
@@ -361,7 +380,7 @@ and present_after ctx condition =
          { ctx with env = { ctx.env with names = (id.name, refined) :: ctx.env.names } }
        | _ -> ctx)
     ctx
-    (established condition)
+    (established ctx condition)
 
 and binary ctx span op a b =
   let make = make span in
@@ -456,7 +475,7 @@ and call ctx span (f : Syntax.expr) args =
     builtin ctx span n (Option.get (Prelude.find n)) args
   | Name (Bare, n) ->
     (match List.assoc_opt n ctx.env.names with
-     | Some (Function { template; id; scheme }) ->
+     | Some (Function { template; id; scheme; _ }) ->
        let _, syntax = arguments ctx span n args in
        if List.length syntax <> List.length template.params
        then
@@ -1204,6 +1223,7 @@ and table ctx (x : Syntax.expr) : C.table =
     ; keys = []
     ; order = None
     ; restricted = []
+    ; refinements = []
     }
   | _ -> fail x.span Not_a_table ("Expected a table, found " ^ T.display e.typ)
 
@@ -1244,6 +1264,7 @@ and source ctx span (f : Syntax.expr) args : C.table =
     ; keys = []
     ; order = None
     ; restricted = []
+    ; refinements = []
     }
   | Name (_, "load"), [ (None, { form = Field ({ form = Name (Bare, d); _ }, n); _ }) ] ->
     let contract =
@@ -1306,6 +1327,7 @@ and source ctx span (f : Syntax.expr) args : C.table =
         @ List.map (fun n -> [ n ]) (flagged (fun c -> c.unique))
     ; order = None
     ; restricted = flagged (fun c -> c.restricted)
+    ; refinements = []
     }
   | _ -> fail span Wrong_arguments "A reader takes one file path"
 
@@ -1422,16 +1444,29 @@ let finish ~default (e : C.expr) =
 let function_ env name params body =
   let template = { params; body; closure = env } in
   if uses_table_verb body
-  then bind env name (Function { id = None; scheme = None; template }), []
+  then
+    ( bind env name (Function { id = None; scheme = None; proposition = None; template })
+    , [] )
   else (
     let ctx = { env; level = 1; columns = None; missing = env.missing } in
     let host () =
       let lambda = expr ctx { body with form = Lambda (params, body) } in
       let id = fresh_id env name in
+      let proposition =
+        match lambda.node with
+        | Lambda (parameters, result) ->
+          Some (Fact.prove ~propositions:(proposition_of env) parameters result)
+        | _ -> None
+      in
       ( bind
           env
           name
-          (Function { id = Some id; scheme = Some (T.generalize 0 lambda.typ); template })
+          (Function
+             { id = Some id
+             ; scheme = Some (T.generalize 0 lambda.typ)
+             ; proposition
+             ; template
+             })
       , [ C.Define (id, finish ~default:false lambda) ] )
     in
     let contextual () =
@@ -1447,7 +1482,11 @@ let function_ env name params body =
       let missing = Some (Option.value ctx.missing ~default:C.Skip) in
       let result = expr { ctx with env = inner; missing } body in
       let scheme = T.generalize 0 (T.Arrow (types, result.typ)) in
-      bind env name (Function { id = None; scheme = Some scheme; template }), []
+      ( bind
+          env
+          name
+          (Function { id = None; scheme = Some scheme; proposition = None; template })
+      , [] )
     in
     try host () with
     | Diagnostic.Error { code = Column_required | Missing_policy_required; _ } ->

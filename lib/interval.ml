@@ -1,0 +1,312 @@
+type bound =
+  { value : float
+  ; closed : bool
+  }
+
+type t =
+  { low : bound option
+  ; high : bound option
+  ; nonzero : bool
+  ; integral : bool
+  }
+
+let exact_limit = 4503599627370496.0
+let representable value = Float.abs value <= exact_limit
+
+let tighten_low ~integral = function
+  | None -> None
+  | Some { value; closed } ->
+    if integral
+    then (
+      let value =
+        if closed || not (Float.is_integer value) then Float.ceil value else value +. 1.0
+      in
+      if representable value then Some { value; closed = true } else None)
+    else Some { value; closed }
+;;
+
+let tighten_high ~integral = function
+  | None -> None
+  | Some { value; closed } ->
+    if integral
+    then (
+      let value =
+        if closed || not (Float.is_integer value) then Float.floor value else value -. 1.0
+      in
+      if representable value then Some { value; closed = true } else None)
+    else Some { value; closed }
+;;
+
+let make ~integral ~nonzero low high =
+  let open_at_zero = function
+    | Some { value = 0.0; closed = true } when nonzero ->
+      Some { value = 0.0; closed = false }
+    | b -> b
+  in
+  let finite = function
+    | Some { value; _ } when Float.is_nan value || Float.abs value = infinity -> None
+    | b -> b
+  in
+  { low = tighten_low ~integral (open_at_zero (finite low))
+  ; high = tighten_high ~integral (open_at_zero (finite high))
+  ; nonzero
+  ; integral
+  }
+;;
+
+let top ~integral = make ~integral ~nonzero:false None None
+
+let point ~integral value =
+  make
+    ~integral
+    ~nonzero:(value <> 0.0)
+    (Some { value; closed = true })
+    (Some { value; closed = true })
+;;
+
+let above ~integral ~closed value =
+  make ~integral ~nonzero:false (Some { value; closed }) None
+;;
+
+let below ~integral ~closed value =
+  make ~integral ~nonzero:false None (Some { value; closed })
+;;
+
+let nonzero ~integral = make ~integral ~nonzero:true None None
+let integral t = t.integral
+let for_values ~integral t = make ~integral ~nonzero:t.nonzero t.low t.high
+let low t = t.low
+let high t = t.high
+
+let is_empty t =
+  match t.low, t.high with
+  | Some l, Some h ->
+    l.value > h.value
+    || (l.value = h.value
+        && ((not l.closed) || (not h.closed) || (t.nonzero && l.value = 0.0)))
+  | _ -> false
+;;
+
+let is_top t = t.low = None && t.high = None && not t.nonzero
+
+let excludes_zero t =
+  t.nonzero
+  ||
+  match t.low, t.high with
+  | Some l, _ when l.value > 0.0 || (l.value = 0.0 && not l.closed) -> true
+  | _, Some h when h.value < 0.0 || (h.value = 0.0 && not h.closed) -> true
+  | _ -> false
+;;
+
+let tighter_low a b =
+  match a, b with
+  | None, x | x, None -> x
+  | Some a, Some b ->
+    if a.value > b.value
+    then Some a
+    else if b.value > a.value
+    then Some b
+    else Some { a with closed = a.closed && b.closed }
+;;
+
+let tighter_high a b =
+  match a, b with
+  | None, x | x, None -> x
+  | Some a, Some b ->
+    if a.value < b.value
+    then Some a
+    else if b.value < a.value
+    then Some b
+    else Some { a with closed = a.closed && b.closed }
+;;
+
+let looser_low a b =
+  match a, b with
+  | None, _ | _, None -> None
+  | Some a, Some b ->
+    if a.value < b.value
+    then Some a
+    else if b.value < a.value
+    then Some b
+    else Some { a with closed = a.closed || b.closed }
+;;
+
+let looser_high a b =
+  match a, b with
+  | None, _ | _, None -> None
+  | Some a, Some b ->
+    if a.value > b.value
+    then Some a
+    else if b.value > a.value
+    then Some b
+    else Some { a with closed = a.closed || b.closed }
+;;
+
+let meet a b =
+  make
+    ~integral:(a.integral && b.integral)
+    ~nonzero:(a.nonzero || b.nonzero)
+    (tighter_low a.low b.low)
+    (tighter_high a.high b.high)
+;;
+
+let join a b =
+  make
+    ~integral:(a.integral && b.integral)
+    ~nonzero:(excludes_zero a && excludes_zero b)
+    (looser_low a.low b.low)
+    (looser_high a.high b.high)
+;;
+
+let low_within a b =
+  match a, b with
+  | _, None -> true
+  | None, Some _ -> false
+  | Some a, Some b -> a.value > b.value || (a.value = b.value && a.closed <= b.closed)
+;;
+
+let high_within a b =
+  match a, b with
+  | _, None -> true
+  | None, Some _ -> false
+  | Some a, Some b -> a.value < b.value || (a.value = b.value && a.closed <= b.closed)
+;;
+
+let subset a ~of_ =
+  is_empty a
+  || (low_within a.low of_.low
+      && high_within a.high of_.high
+      && ((not of_.nonzero) || excludes_zero a))
+;;
+
+let negate t =
+  let mirrored = Option.map (fun b -> { b with value = -.b.value }) in
+  make ~integral:t.integral ~nonzero:t.nonzero (mirrored t.high) (mirrored t.low)
+;;
+
+let abs t =
+  match t.low, t.high with
+  | Some l, _ when l.value >= 0.0 -> t
+  | _, Some h when h.value <= 0.0 -> negate t
+  | low, high ->
+    let mirrored = Option.map (fun b -> { b with value = -.b.value }) low in
+    make
+      ~integral:t.integral
+      ~nonzero:t.nonzero
+      (Some { value = 0.0; closed = true })
+      (looser_high mirrored high)
+;;
+
+let infinite_low = { value = neg_infinity; closed = false }
+let infinite_high = { value = infinity; closed = false }
+let low_or_infinite = Option.value ~default:infinite_low
+let high_or_infinite = Option.value ~default:infinite_high
+
+let settle ~integral ~strict_zero { value; closed } =
+  { value
+  ; closed = (if integral then closed else closed || not (strict_zero && value = 0.0))
+  }
+;;
+
+let add a b =
+  let integral = a.integral && b.integral in
+  let la = low_or_infinite a.low
+  and lb = low_or_infinite b.low
+  and ha = high_or_infinite a.high
+  and hb = high_or_infinite b.high in
+  let low = { value = la.value +. lb.value; closed = la.closed && lb.closed } in
+  let high = { value = ha.value +. hb.value; closed = ha.closed && hb.closed } in
+  make
+    ~integral
+    ~nonzero:false
+    (Some (settle ~integral ~strict_zero:true low))
+    (Some (settle ~integral ~strict_zero:true high))
+;;
+
+let sub a b = add a (negate b)
+
+let mul a b =
+  let integral = a.integral && b.integral in
+  let ends t = [ low_or_infinite t.low; high_or_infinite t.high ] in
+  let corners =
+    List.concat_map
+      (fun x ->
+         List.map
+           (fun y ->
+              let value =
+                if x.value = 0.0 || y.value = 0.0 then 0.0 else x.value *. y.value
+              in
+              { value; closed = x.closed && y.closed })
+           (ends b))
+      (ends a)
+  in
+  let extreme better =
+    List.fold_left
+      (fun best c ->
+         match best with
+         | None -> Some c
+         | Some best ->
+           if better c.value best.value
+           then Some c
+           else if c.value = best.value
+           then Some { best with closed = best.closed || c.closed }
+           else Some best)
+      None
+      corners
+  in
+  let settle_corner = Option.map (settle ~integral ~strict_zero:false) in
+  make
+    ~integral
+    ~nonzero:(integral && excludes_zero a && excludes_zero b)
+    (settle_corner (extreme ( < )))
+    (settle_corner (extreme ( > )))
+;;
+
+let to_float t = make ~integral:false ~nonzero:t.nonzero t.low t.high
+let equal a b = a = b
+
+let number value =
+  let rec shortest digits =
+    let text = Printf.sprintf "%.*g" digits value in
+    if digits >= 17 || Float.of_string text = value then text else shortest (digits + 1)
+  in
+  shortest 1
+;;
+
+let display t =
+  let low =
+    match t.low with
+    | None -> "(-inf"
+    | Some { value; closed } -> (if closed then "[" else "(") ^ number value
+  in
+  let high =
+    match t.high with
+    | None -> "inf)"
+    | Some { value; closed } -> number value ^ if closed then "]" else ")"
+  in
+  low ^ ", " ^ high
+;;
+
+let describe ~subject t =
+  let bound_text = function
+    | None -> ""
+    | Some { value; closed } -> number value ^ if closed then "=" else "<"
+  in
+  let range =
+    match t.low, t.high with
+    | None, None -> []
+    | low, high ->
+      let upper =
+        match high with
+        | None -> ""
+        | Some { value; closed } -> (if closed then "=" else "<") ^ number value
+      in
+      [ Printf.sprintf "%s in %s..%s" subject (bound_text low) upper ]
+  in
+  let exclusion =
+    if t.nonzero && not (excludes_zero { t with nonzero = false })
+    then [ subject ^ " != 0" ]
+    else []
+  in
+  String.concat ", " (range @ exclusion)
+;;

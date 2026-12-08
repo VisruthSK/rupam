@@ -118,6 +118,7 @@ and table =
   ; keys : string list list
   ; order : string list option
   ; restricted : string list
+  ; refinements : (string * (Interval.t[@sexp.opaque])) list
   }
 
 and source =

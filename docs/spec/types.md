@@ -353,8 +353,26 @@ Sources:
   powers, `sqrt` and `exp` are nonnegative; `abs` of a nonzero value is
   positive. `sqrt` of a positive finite value is positive. Infer stronger facts
   only when valid for the actual representation;
+- interval arithmetic on a table's columns: a column carries an interval and
+  a nonzero fact, `filter` adds them, and `mutate` computes them for the new
+  column from `+`, `-`, `*`, negation, `abs` and `Int` to `Float` conversion.
+  After `filter(age >= 18 and age <= 65)`, `mutate(remaining = 100 - age)`
+  gives `remaining` the interval `35=..=82`. `Int` intervals have closed
+  integer bounds; `Float` bounds are closed unless an exact zero bound
+  survives addition, so a sum of positive `Float` values is positive and a
+  product may underflow to zero. Bounds beyond 2^52 are dropped. `select` and
+  `rename` carry intervals, `summarize` and the pivots keep those of the
+  columns they keep unchanged, and joins keep none;
 - `n()` is `> 0` within a nonempty group and `>= 0` over an arbitrary table;
 - comparisons and presence tests in filters, `if` branches and match guards;
+- calls of helpers that return a Boolean. A helper's scheme records two
+  propositions about its parameters: what holds when it returns `TRUE` and what
+  holds when it returns `FALSE`, each a conjunction of presence, interval and
+  nonzero facts, inferred from the body and instantiated at the arguments.
+  `let adult(age) = age >= 18` used in `filter(adult(age))` refines `age`
+  exactly as `filter(age >= 18)` does. `and`, `or` and `not` combine
+  propositions: a disjunction keeps only what both alternatives establish.
+  Facts about non-column arguments are not retained;
 - validated contract assertions that entail the property;
 - `positive(x)`, `nonnegative(x)` and `nonzero(x)` return the refined value
   or `None`; `ratio(a, b)` returns `None` for missing operands or zero divisor,
