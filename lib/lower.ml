@@ -12,11 +12,11 @@ let seal (e : C.expr) : C.expr =
   let typ = T.resolve e.typ in
   let node : C.node =
     match e.node with
-    | Constant (Number s) ->
+    | Constant (Number i) ->
       (match T.repr (T.scalar typ) with
-       | Int -> Constant (Int (Int64.of_string s))
-       | Float -> Constant (Float (exact_float e.span s))
-       | _ -> Constant (Number s))
+       | Int -> Constant (Int i)
+       | Float -> Constant (Float (Integer.to_float i))
+       | _ -> Constant (Number i))
     | Convert x ->
       (match T.repr (T.scalar x.typ), T.repr (T.scalar typ) with
        | Int, Int | Float, Float -> x.node

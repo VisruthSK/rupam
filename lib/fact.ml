@@ -158,12 +158,8 @@ let rec interval t (e : C.expr) =
   let known = Option.bind (subject_of e) (interval_of t) |> Option.value ~default:top in
   let computed =
     match (C.inlined e).node with
-    | Constant (Int i) -> Interval.point ~integral (Int64.to_float i)
+    | Constant (Int i | Number i) -> Interval.point ~integral (Integer.to_float i)
     | Constant (Float f) -> Interval.point ~integral f
-    | Constant (Number s) ->
-      (match Float.of_string_opt s with
-       | Some f -> Interval.point ~integral f
-       | None -> top)
     | Unary (Negate, a) -> Interval.negate (interval t a)
     | Binary (Sub, a, b) ->
       let by_operands = Interval.sub (interval t a) (interval t b) in

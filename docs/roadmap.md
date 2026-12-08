@@ -70,16 +70,16 @@ Windows.
    Still open: contract bounds as intervals (C147, waits for contract
    validation in alpha.3 item 4); discharging pending domain obligations
    from ingestion evidence and the lock (C27, with the evidence work); a
-   runtime check that names the violated domain, which needs guarded
-   evaluation (alpha.3 item 7) so that it never fails on rows a guard
-   excludes; and the formal semantics of the refinement rules, part of the
+   development check in the session that names the violated domain, which
+   needs guarded evaluation (alpha.3 item 7) so that it never fails on rows
+   a guard excludes; and the formal semantics of the refinement rules, part of the
    Refinements row of full formal verification (Before 1.0.0).
 4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
    groups ran for minutes in R. Time it on `main`, profile the per-group
    wrappers, and lower grouped reductions to vectorised dplyr. Counts are
    done ([pull request 21](https://github.com/VisruthSK/rupam/pull/21));
-   reductions over `Int` wait on C helpers in a Rupam R package
-   ([issue 23](https://github.com/VisruthSK/rupam/issues/23)).
+   `Int` is a 53-bit integer stored as an R double, so reductions over it
+   are native dplyr calls.
 5. **Property-based testing** ([brief](briefs/property-testing.md)) with
    QCheck: type-directed generators, targets against the reference,
    extraction and round trips, failures shrunk to pending fixtures.

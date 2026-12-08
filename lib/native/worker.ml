@@ -156,19 +156,14 @@ let cancel w =
          | Unix.Unix_error (Unix.ESRCH, _, _) -> ()))
 ;;
 
-let overflow message = Astring.String.is_infix ~affix:"to `i64` failed" message
-
 let host_error message =
   let lines = String.split_on_char '\n' message |> List.map String.trim in
-  if overflow message
-  then "arithmetic overflow: Int out of range"
-  else (
-    match List.rev (List.filter (String.starts_with ~prefix:"! ") lines) with
-    | last :: _ -> String.sub last 2 (String.length last - 2)
-    | [] ->
-      (match List.filter (fun l -> l <> "") lines with
-       | first :: _ -> first
-       | [] -> message))
+  match List.rev (List.filter (String.starts_with ~prefix:"! ") lines) with
+  | last :: _ -> String.sub last 2 (String.length last - 2)
+  | [] ->
+    (match List.filter (fun l -> l <> "") lines with
+     | first :: _ -> first
+     | [] -> message)
 ;;
 
 let language w = w.language
@@ -216,7 +211,6 @@ let evaluate w script =
     Diagnostic.fail
       (match Option.bind reply.code Diagnostic.of_name with
        | Some code -> code
-       | None when overflow message -> Arithmetic_overflow
        | None -> Host_failure)
       (host_error message)
   | None, output -> Option.value output ~default:""

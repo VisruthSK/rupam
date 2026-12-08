@@ -4,7 +4,7 @@ A dialect is a host language and table library.
 
 | Dialect | Host | Libraries |
 | --- | --- | --- |
-| `r-dplyr` | R | dplyr, tidyr, bit64, arrow |
+| `r-dplyr` | R | dplyr, tidyr, arrow |
 | `python-polars` | Python | polars, pyarrow |
 
 ## Compilation
@@ -69,8 +69,8 @@ The manifest is derived from the TransformIR, lock and capability table.
 ## Checks and adapters
 
 Checks run during development and never in exported code. The session lowers
-every expression with checks for overflow, exact Int-to-Float conversion,
-finite results, keys, join coverage and `missing = error`, so the REPL,
+every expression with checks for Int overflow, finite results, keys, join
+coverage and `missing = error`, so the REPL,
 viewer and preview report them as diagnostics against the real data. Compiled
 scripts and `:code` lower the same program without those checks: Rupam
 established the facts during development and at lock time. An obligation
@@ -81,8 +81,8 @@ differ in value; emit it only when used.
 
 | Adapter category | Required behavior |
 | --- | --- |
-| numeric representation | exact Int and finite floats, as established by Rupam |
-| reductions | undefined statistics and empty/all-missing sums return `None`; exact integer accumulation; explicit policies |
+| numeric representation | R stores `Int` and `Float` as doubles, Polars as `Int64` and `Float64`; Rupam's types keep them distinct, and `Int` columns cross Arrow and Parquet boundaries as `int64` |
+| reductions | undefined statistics and empty/all-missing sums return `None`; native `Int` sums, exact under the magnitude bound; explicit policies |
 | table semantics | exact join, ordering, pivot, grouping and schema rules where host defaults differ |
 | ingestion | exact parsing, optionality and normalisation of NaN; reject infinity |
 | display | rupam formatting; omit restricted values |

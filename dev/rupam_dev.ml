@@ -363,6 +363,7 @@ let show path keys =
     | Supported t ->
       let t = Types.single t in
       Types.display (if c.nullable then Types.optional t else t)
+    | Beyond_int_range -> "BIGINT"
     | Unsupported raw -> raw
   in
   print_endline (String.concat ", " (List.map typed (Data_file.columns path)));

@@ -19,6 +19,14 @@ let mem n = List.mem_assoc n names
 
 let supported span name : Input.physical -> T.t = function
   | Supported t -> T.single t
+  | Beyond_int_range ->
+    fail
+      span
+      Int_range
+      (Printf.sprintf
+         "Column %s holds whole numbers outside the Int range %s"
+         name
+         Integer.range)
   | Unsupported other ->
     fail
       span

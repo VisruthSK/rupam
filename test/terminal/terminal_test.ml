@@ -119,10 +119,19 @@ let project dir args =
     { project with target = { value = Some chosen; origin = Session "--target" } }
 ;;
 
+let r_user_library =
+  let home key = Option.value (Sys.getenv_opt key) ~default:"" in
+  match Sys.getenv_opt "R_LIBS_USER" with
+  | Some library -> library
+  | None when Sys.win32 -> Filename.concat (home "LOCALAPPDATA") "R/win-library/%v"
+  | None -> Filename.concat (home "HOME") "R/%p-library/%v"
+;;
+
 let session ?(env = []) ~dir args f =
   let path = List.find_opt (fun a -> Filename.check_suffix a ".rp") args in
   let base =
-    [ "HOME", dir
+    [ "R_LIBS_USER", r_user_library
+    ; "HOME", dir
     ; "USERPROFILE", dir
     ; "LOCALAPPDATA", Filename.concat dir "state"
     ; "XDG_CONFIG_HOME", Filename.concat dir "config"

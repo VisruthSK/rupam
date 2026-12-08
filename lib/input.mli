@@ -6,6 +6,7 @@ type format =
 
 type physical =
   | Supported of Types.base
+  | Beyond_int_range
   | Unsupported of string
 
 type column =

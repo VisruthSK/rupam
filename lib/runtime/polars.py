@@ -28,6 +28,12 @@ def rp_result(frame, path):
     return data.height
 
 
+def rp_int_column(series):
+    if (series.abs() >= 2**53).any():
+        raise RupamError("arithmetic-overflow", "arithmetic overflow: Int out of range")
+    return series.cast(pl.Int64)
+
+
 def rp_finite(series):
     if (series.is_infinite() | series.is_nan()).any():
         raise RupamError("arithmetic-overflow", "arithmetic overflow: a result is not finite")

@@ -98,18 +98,12 @@ let column level span row name =
        ^ did_you_mean (closest name (List.map fst (T.known row))))
 ;;
 
-let exact_float span s =
-  match Int64.of_string_opt s with
-  | Some i when Int64.to_float i < 2. ** 63. && Int64.of_float (Int64.to_float i) = i ->
-    Int64.to_float i
-  | _ -> fail span Inexact_float (s ^ " is not exactly representable as Float64")
-;;
-
 let constant span = function
   | Syntax.Int s ->
-    (match Int64.of_string_opt s with
-     | Some _ -> C.Number s
-     | None -> fail span Int_range "Integer literal is outside the Int range")
+    (match Integer.of_string s with
+     | Some i -> C.Number i
+     | None ->
+       fail span Int_range ("Integer literal is outside the Int range " ^ Integer.range))
   | Float s -> Float (float_of_string s)
   | Text s -> Text s
   | Bool b -> Bool b
@@ -152,10 +146,7 @@ let to_float (x : C.expr) =
     expect_base x.span T.Float p.base;
     x
   | Int, Constant (Int i) ->
-    { x with
-      node = Constant (Float (exact_float x.span (Int64.to_string i)))
-    ; typ = with_base x T.Float
-    }
+    { x with node = Constant (Float (Integer.to_float i)); typ = with_base x T.Float }
   | (Int | Var _), _ ->
     expect_base x.span (T.fresh_base ~kind:Number max_int) p.base;
     { x with node = Convert x; typ = with_base x T.Float }

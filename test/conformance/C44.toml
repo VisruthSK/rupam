@@ -1,11 +1,11 @@
 id = "C44"
 status = "active"
-case = '''maximum portable Int plus one; literal `-9_223_372_036_854_775_808`'''
+case = '''maximum Int plus one; literal `9_007_199_254_740_992`'''
 expected = '''overflow; out-of-range literal error'''
 
 [run]
 source = '''
-9_223_372_036_854_775_807 + 1
+9_007_199_254_740_991 + 1
 '''
 
 [expect]

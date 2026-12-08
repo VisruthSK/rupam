@@ -17,8 +17,8 @@ streams. Foreign fixtures run only in their declared dialect.
 Test REPL/script agreement on the same lock, checking full data rather than
 only preview rows. Test that Rupam refuses stale locks and that failed
 relocking leaves previous proofs stale. Code-generation tests check that
-standalone scripts perform no lock or snapshot verification and that proved
-obligations emit no redundant runtime assertions.
+standalone scripts perform no lock or snapshot verification and contain no
+checks.
 
 ## Required cases
 
@@ -71,8 +71,8 @@ obligations emit no redundant runtime assertions.
 | --- | --- | --- |
 | C41 | `let inc(x) = x + 1; (inc(2), inc(2.5))` | `(3, 3.5) : (Int, Float)` |
 | C42 | `100 * 0.75`; `[1, 2.5]`; `if (TRUE) 1 else 2.5` | `75.0`; `[1.0, 2.5]`; `1.0`, all float elements/results |
-| C43 | `let i = 9_007_199_254_740_993; i * 1.0` | precision-loss error; `9_007_199_254_740_992` promotes exactly |
-| C44 | maximum portable Int plus one; literal `-9_223_372_036_854_775_808` | overflow; out-of-range literal error |
+| C43 | `let i = 9_007_199_254_740_991; i * 1.0` | `9007199254740991.0 : Float`; every Int promotes to Float exactly |
+| C44 | maximum Int plus one; literal `9_007_199_254_740_992` | overflow; out-of-range literal error |
 | C45 | `1e308 * 1e308` | arithmetic-overflow; never infinity or `None` |
 | C46 | `let x = 1e-200 * 1e-200; 1.0 / x` | x is zero; divisor refinement not established, type error |
 | C47 | `exp(-1000.0)` | `0.0`, no positive refinement |
@@ -139,10 +139,10 @@ obligations emit no redundant runtime assertions.
 | C108 | `slice_min(score, n = 2, ties = drop)` with scores `[1,1,2]` then with `[1,2,2]` | first succeeds with sorted tied output; second needs cutoff tie-breaker |
 | C109 | validate predicates `[TRUE,FALSE,None,None]`, `[None,None]`, empty under skip | counts 1/1/2 and fraction 0.5; all unknown and empty yield undefined fraction, thresholds not applied |
 | C110 | fully inactive conditional branch containing integer sum of `[MAX,1]` | no overflow; if any row selects branch, full-group sum runs and fails |
-| C111 | integer sum `[MAX,1,-MAX]` and permutations | exact 1, no intermediate overflow |
+| C111 | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range |
 | C112 | write/read required empty string and optional None to CSV | quoted empty string stays present; unquoted empty remains missing |
 | C113 | select no columns from a three-row table | zero columns, three rows, n() = 3 |
-| C114 | random-dependent key or nonzero assertion after successful preview | no snapshot proof; necessary runtime check remains |
+| C114 | random-dependent key or nonzero assertion after successful preview | no snapshot proof; the obligation is reported and blocks a strict export |
 | C115 | discover pivot levels B,A in full exploration without explicit levels | provisional A,B schema; explicit lock commits; changed levels require relock and downstream check |
 | C116 | source schema discovery accepted by explicit lock | no manual schema declaration needed; inferred schema remains provisional before acceptance |
 | C117 | R proves an obligation through floating reduction, Python not evaluated | R proof cannot discharge Python obligation |

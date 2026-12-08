@@ -327,9 +327,11 @@ write_csv(summary, "summary.csv")
   identifier text as strings; ambiguous types default to String. Explicit
   schemas parse exactly, including nominal wrappers, and reject malformed
   values rather than making them missing. Read raw text to clean with parsers.
-- Read integers exactly (no intermediate floating-point parsing). Reading
-  converts NaN to `None` and rejects infinity; requiredness and refinements
-  are checked after normalisation. Unrepresentable values fail.
+- Read integers exactly (no intermediate floating-point parsing). An integer
+  column holding a value outside the Int range is not inferred as `Int`, and
+  reading it as `Int` fails. Reading converts NaN to `None` and rejects
+  infinity; requiredness and refinements are checked after normalisation.
+  Unrepresentable values fail.
 - CSV writing emits `None` as an unquoted empty field and present empty String
   as `""`; quote and double embedded quotes as needed to preserve content.
   Numeric output uses a round-trip representation for the stored finite value;

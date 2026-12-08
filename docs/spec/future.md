@@ -84,7 +84,7 @@ browser execution backend: the `sql-duckdb` dialect on duckdb-wasm.
 Talon (raven-ml) is evaluated as a replacement for DuckDB in ingestion, schema
 inspection, validation scans and Arrow access. It is adopted only if it
 matches on native Windows builds, full-file CSV/TSV inference, Parquet, Arrow
-IPC and memory mapping, exact 64-bit integers, finite floats, structured
+IPC and memory mapping, exact Int values, finite floats, structured
 errors and buffer lifetimes, and wins on cold and warm ingestion, scans, peak
 memory and packaging. DuckDB stays until then.
 

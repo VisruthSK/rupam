@@ -1,13 +1,13 @@
-suppressPackageStartupMessages(library(bit64))
-
-rp_variant <- function(tag, ...) structure(list(...), tag = tag)
+rp_variant <- function(tag, shapes, ...) structure(list(...), tag = tag, shapes = shapes)
 
 rp_dynamic <- function(v) {
   tag <- attr(v, "tag")
-  if (!is.null(tag))
-    return(if (length(v) == 0) tag else paste0(tag, "(", paste(vapply(v, rp_dynamic, ""), collapse = ", "), ")"))
+  if (!is.null(tag)) {
+    if (length(v) == 0) return(tag)
+    shapes <- jsonlite::fromJSON(attr(v, "shapes"), simplifyVector = FALSE)
+    return(paste0(tag, "(", paste(mapply(rp_format, v, shapes), collapse = ", "), ")"))
+  }
   if (is.null(v)) return("None")
-  if (bit64::is.integer64(v)) return(as.character(v))
   if (is.logical(v)) return(if (v) "TRUE" else "FALSE")
   if (is.double(v)) return(rp_float(v))
   if (is.character(v)) return(encodeString(v, quote = '"'))
@@ -21,7 +21,7 @@ rp_dynamic <- function(v) {
 rp_format <- function(v, shape) {
   if (is.character(shape)) {
     return(switch(shape,
-      int = as.character(v),
+      int = format(v, scientific = FALSE),
       float = rp_float(v),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
       string = encodeString(v, quote = '"'),
@@ -121,16 +121,17 @@ rp_vreduce <- function(kind, policy, xs) {
     if (!length(kept)) return(NULL)
     return(kept[[if (kind == "first") 1L else length(kept)]])
   }
-  if (kind == "n_distinct") return(bit64::as.integer64(length(rp_unique(kept))))
+  if (kind == "n_distinct") return(as.numeric(length(rp_unique(kept))))
   present <- xs[!absent]
   if (!length(present) || (kind %in% c("var", "sd") && length(present) < 2)) return(NULL)
   v <- do.call(c, present)
   switch(kind,
     sum = sum(v),
+    int_sum = rp_int_sum(v),
     min = min(v),
     max = max(v),
-    mean = mean(as.double(v)),
-    median = stats::median(as.double(v)),
-    var = stats::var(as.double(v)),
-    sd = stats::sd(as.double(v)))
+    mean = mean(v),
+    median = stats::median(v),
+    var = stats::var(v),
+    sd = stats::sd(v))
 }

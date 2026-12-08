@@ -29,8 +29,6 @@ rp_present <- function(x) {
   x
 }
 
-options(arrow.int64_downcast = FALSE)
-
 rp_read <- function(path, format, columns) {
   types <- list(Int64 = arrow::int64(), Float64 = arrow::float64(), Bool = arrow::boolean(), String = arrow::utf8(), Date = arrow::date32())
   data <- if (format == "parquet") {
@@ -41,20 +39,26 @@ rp_read <- function(path, format, columns) {
                             parse_options = arrow::CsvParseOptions$create(delimiter = if (format == "tsv") "\t" else ",", ignore_empty_lines = FALSE),
                             as_data_frame = FALSE)
   }
-  data <- dplyr::as_tibble(as.data.frame(data))
+  data <- dplyr::collect(dplyr::mutate(data, dplyr::across(dplyr::all_of(names(columns)[columns == "Int64"]), as.double)))
   data[] <- lapply(data, function(x) {
-    if (is.double(x) && !bit64::is.integer64(x)) x[is.nan(x)] <- NA
+    if (is.double(x)) x[is.nan(x)] <- NA
     x
   })
   data
 }
 
-rp_result <- function(data, path) {
-  arrow::write_ipc_file(data, path, chunk_size = 65536L, compression = "uncompressed")
+rp_arrow <- function(data, ints) {
+  table <- arrow::arrow_table(data)
+  for (name in ints) table[[name]] <- table[[name]]$cast(arrow::int64())
+  table
+}
+
+rp_result <- function(data, path, ints) {
+  arrow::write_ipc_file(rp_arrow(data, ints), path, chunk_size = 65536L, compression = "uncompressed")
   nrow(data)
 }
 
-rp_write <- function(data, path) {
-  arrow::write_parquet(data, path)
+rp_write <- function(data, path, ints) {
+  arrow::write_parquet(rp_arrow(data, ints), path)
   invisible(data)
 }

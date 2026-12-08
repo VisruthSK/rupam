@@ -30,8 +30,6 @@ let reserved =
 ;;
 
 let names () = Host.names reserved
-let number a = R.call "as.numeric" [ a ]
-let integer64 a = R.qualified "bit64" "as.integer64" [ R.Positional a ]
 let is_null a = R.call "is.null" [ a ]
 
 let conjunction = function
@@ -46,7 +44,7 @@ let builtin (row : Prelude.row) args =
   | None ->
     (match row, args with
      | Abs, [ a ] -> R.call "abs" [ a ]
-     | Sign, [ a ] -> integer64 (R.call "sign" [ number a ])
+     | Sign, [ a ] -> R.call "sign" [ a ]
      | Sqrt, [ a ] -> R.call "sqrt" [ a ]
      | Exp, [ a ] -> R.call "exp" [ a ]
      | Log, [ a ] -> R.call "log" [ a ]
@@ -62,7 +60,7 @@ let builtin (row : Prelude.row) args =
      | Present, [ a ] -> R.Not (is_null a)
      | Absent, [ a ] -> is_null a
      | Length, [ a ] ->
-       integer64
+       Dplyr.double
          (R.Call (R.Name "nchar", [ R.Positional a; R.Named ("type", R.String "chars") ]))
      | Lower, [ a ] -> R.call "tolower" [ a ]
      | Upper, [ a ] -> R.call "toupper" [ a ]
@@ -73,7 +71,7 @@ let builtin (row : Prelude.row) args =
        R.Call
          ( R.Name "grepl"
          , [ R.Positional b; R.Positional a; R.Named ("perl", R.Logical true) ] )
-     | Size, [ a ] -> integer64 (R.call "length" [ a ])
+     | Size, [ a ] -> Dplyr.double (R.call "length" [ a ])
      | Reverse, [ a ] -> R.call "rev" [ a ]
      | Sorted, [ a ] -> R.call "rp_sort" [ a ]
      | Deduplicate, [ a ] -> R.call "rp_unique" [ a ]
@@ -102,12 +100,11 @@ let operator : Syntax.binary -> R.operator = function
   | Or -> Either_scalar
 ;;
 
-let checked names v = if Host.checked names then R.call "rp_checked" [ v ] else v
+let checked names v = if Host.checked names then R.call "rp_finite" [ v ] else v
 
 let constant : C.constant -> R.expr = function
-  | Int i -> integer64 (R.String (Int64.to_string i))
+  | Int i | Number i -> Dplyr.integer i
   | Float f -> R.Number (R.number f)
-  | Number s -> R.Number s
   | Text s -> R.String s
   | Bool b -> R.Logical b
   | Date d -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
@@ -134,12 +131,14 @@ and node names (e : C.expr) : R.expr =
   | Binary (Approx, a, b) -> R.call "rp_approx" [ go a; go b ]
   | Binary (((And | Or) as op), a, b) when T.is_optional a.typ || T.is_optional b.typ ->
     R.call (if op = And then "rp_and" else "rp_or") [ go a; go b ]
+  | Binary (((Add | Sub | Mul) as op), a, b)
+    when Host.checked names && Host.integer a && Host.integer b ->
+    R.call "rp_int" [ R.Binary (operator op, go a, go b) ]
   | Binary (op, a, b) ->
     Option.value
       (Dplyr.date_arithmetic op a.typ b.typ (go a) (go b))
       ~default:(R.Binary (operator op, go a, go b))
-  | Convert x when Host.checked names -> R.call "rp_exact_float" [ go x ]
-  | Convert x -> number (go x)
+  | Convert x -> go x
   | Lift (bound, body) ->
     let tests = List.map (fun (id, _) -> is_null (name id)) bound in
     let test =
@@ -163,7 +162,11 @@ and node names (e : C.expr) : R.expr =
   | Lambda (ids, body) -> R.Function (List.map (Host.name names) ids, go body)
   | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
   | Call _ -> invalid_arg "A helper call reached the R host before lowering"
-  | Construct (tag, args) -> R.call "rp_variant" (R.String tag :: List.map go args)
+  | Construct (tag, args) ->
+    let shapes = `List (List.map (fun (a : C.expr) -> Host.descriptor a.typ) args) in
+    R.call
+      "rp_variant"
+      (R.String tag :: R.String (Yojson.Basic.to_string shapes) :: List.map go args)
   | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
   | Tuple xs | List xs -> R.call "list" (List.map go xs)
   | Sequence (a, b) -> R.call "rp_seq" [ go a; go b ]
@@ -191,11 +194,12 @@ and node names (e : C.expr) : R.expr =
       (List.map
          (function
            | C.Fixed s -> R.String s
-           | Shown (x, Some spec) -> R.call "rp_format_number" [ go x; R.String spec ]
+           | Shown (x, Some spec) ->
+             R.call "rp_format_number" [ go x; R.String (Host.number_format x spec) ]
            | Shown (x, None) ->
              (match T.repr (T.scalar x.typ) with
               | String -> go x
-              | Int -> R.call "as.character" [ go x ]
+              | Int -> Dplyr.integer_text (go x)
               | Float -> R.call "rp_float" [ go x ]
               | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
               | _ -> R.call "rp_dynamic" [ go x ]))
@@ -207,12 +211,7 @@ and node names (e : C.expr) : R.expr =
       Dialect_capability
       ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
   | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
-    R.call
-      "rp_vreduce"
-      [ R.String (Prelude.name (Reduction r))
-      ; R.String (Host.policy_name names policy)
-      ; go x
-      ]
+    Dplyr.vector_reduction names r policy x (go x)
   | Column _ | Reduce _ | Count ->
     Diagnostic.fail ~span:e.span Column_required "A column expression needs a table verb"
 
@@ -325,7 +324,9 @@ let statement names : C.item -> R.statement option = function
      | Table t ->
        Some
          (R.Expression
-            (R.pipe (Dplyr.table names t) (R.call "rp_write" [ R.String path ])))
+            (R.pipe
+               (Dplyr.table names t)
+               (R.call "rp_write" [ R.String path; Dplyr.integer_columns t ])))
      | _ -> None)
 ;;
 
@@ -340,5 +341,10 @@ let script items =
 
 let result names (t : C.table) ~path =
   R.Expression
-    (R.call "cat" [ R.call "rp_result" [ Dplyr.table names t; R.String path ] ])
+    (R.call
+       "cat"
+       [ R.call
+           "rp_result"
+           [ Dplyr.table names t; R.String path; Dplyr.integer_columns t ]
+       ])
 ;;

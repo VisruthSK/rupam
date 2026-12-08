@@ -17,9 +17,9 @@ type decision =
   | Pending of int
 
 type constant =
-  | Int of int64
+  | Int of Integer.t
   | Float of float
-  | Number of string
+  | Number of Integer.t
   | Text of string
   | Bool of bool
   | Date of int

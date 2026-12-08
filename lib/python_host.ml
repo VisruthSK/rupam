@@ -154,9 +154,8 @@ let operator : Syntax.binary -> P.operator = function
 ;;
 
 let constant : C.constant -> P.expr = function
-  | Int i -> P.Int (Int64.to_string i)
+  | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
-  | Number s -> P.Int s
   | Text s -> P.Str s
   | Bool b -> P.Bool b
   | Date d ->
@@ -189,8 +188,6 @@ and node names (e : C.expr) : P.expr =
   | Variable id -> name id
   | Builtin (row, args) -> builtin row (List.map go args)
   | Unary (Not, x) -> P.Unary (Not, go x)
-  | Unary (Negate, x) when integer && Host.checked names ->
-    P.call "rp_int" [ P.Unary (Negate, go x) ]
   | Unary (Negate, x) -> P.Unary (Negate, go x)
   | Binary (Approx, a, b) ->
     P.Call
@@ -218,7 +215,6 @@ and node names (e : C.expr) : P.expr =
     else P.call "rp_real" [ v ]
   | Binary (Power, a, b) -> as_float (P.Binary (Power, go a, go b))
   | Binary (op, a, b) -> P.Binary (operator op, go a, go b)
-  | Convert x when Host.checked names -> P.call "rp_exact_float" [ go x ]
   | Convert x -> as_float (go x)
   | Lift (bound, body) ->
     let tests =
@@ -279,7 +275,10 @@ and node names (e : C.expr) : P.expr =
   | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
     P.call
       "rp_vreduce"
-      [ P.Str (Prelude.name (Reduction r)); P.Str (Host.policy_name names policy); go x ]
+      [ P.Str (Host.reduction_kind names r x)
+      ; P.Str (Host.policy_name names policy)
+      ; go x
+      ]
   | Column _ | Reduce _ | Count ->
     Diagnostic.fail ~span:e.span Column_required "A column expression needs a table verb"
 

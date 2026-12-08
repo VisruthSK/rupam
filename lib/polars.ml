@@ -8,11 +8,6 @@ let positional xs = List.map (fun x -> P.Positional x) xs
 let cast x dtype = P.meth x "cast" [ P.Positional (pl dtype) ]
 let alias n e = P.meth e "alias" [ P.Positional (P.Str n) ]
 let wide e = cast e "Int128"
-
-let narrow e =
-  P.meth e "cast" [ P.Positional (pl "Int64"); P.Keyword ("strict", P.Bool true) ]
-;;
-
 let length = cast (P.Call (pl "len", [])) "Int64"
 
 let choose condition yes no =
@@ -35,6 +30,26 @@ let dtype t =
 
 let batches e f dtype' =
   P.meth e "map_batches" [ P.Positional f; P.Keyword ("return_dtype", pl dtype') ]
+;;
+
+let narrow ~aggregated e =
+  P.meth
+    e
+    "map_batches"
+    [ P.Positional (P.Name "rp_int_column")
+    ; P.Keyword ("return_dtype", pl "Int64")
+    ; P.Keyword ("returns_scalar", P.Bool aggregated)
+    ]
+;;
+
+let int_max = P.Int (Integer.to_string Integer.max)
+
+let overflow =
+  P.Call
+    ( pl "lit"
+    , [ P.Positional (P.Binary (Add, int_max, P.Int "1"))
+      ; P.Keyword ("dtype", pl "Int128")
+      ] )
 ;;
 
 let dt x name = cast (P.meth (P.Attribute (x, "dt")) name []) "Int64"
@@ -118,7 +133,7 @@ let columnar =
 
 let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
   let go = expression ~deferred ~checked ~scalar in
-  let narrow x = if deferred then x else narrow x in
+  let narrow x = if deferred then x else narrow ~aggregated:(C.shape e = Scalar) x in
   let integer = T.repr (T.scalar e.typ) = Int in
   if not (columnar e)
   then
@@ -143,7 +158,6 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
     | Convert x -> cast (go x) "Float64"
     | Count -> length
     | Unary (Not, x) -> P.Unary (Invert, go x)
-    | Unary (Negate, x) when integer && checked -> narrow (P.Unary (Negate, wide (go x)))
     | Unary (Negate, x) -> P.Unary (Negate, go x)
     | Binary (Approx, a, b) ->
       let magnitude x = P.meth x "abs" [] in
@@ -240,13 +254,16 @@ and reduce
     match (r : Prelude.reduction) with
     | Sum ->
       let total =
-        if T.repr (T.scalar x.typ) = Int
-        then
-          if checked && deferred
-          then P.meth (wide a) "sum" []
-          else if checked
-          then narrow (P.meth (wide a) "sum" [])
-          else P.meth a "sum" []
+        if checked && T.repr (T.scalar x.typ) = Int
+        then (
+          let magnitude = P.meth (P.meth (wide a) "abs" []) "sum" [] in
+          let exact =
+            choose
+              (P.Binary (Less_equal, magnitude, int_max))
+              (P.meth (wide a) "sum" [])
+              overflow
+          in
+          if deferred then exact else narrow ~aggregated:true exact)
         else P.meth a "sum" []
       in
       choose (P.Binary (Greater, P.meth a "count" [], P.Int "0")) total P.Null

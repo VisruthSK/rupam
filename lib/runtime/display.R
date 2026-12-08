@@ -36,12 +36,12 @@ rp_format_number <- function(x, spec) {
     negative <- v < 0
     v <- abs(v)
     body <- switch(if (nzchar(type)) type else "s",
-      d = prettyNum(if (bit64::is.integer64(v)) as.character(v) else format(v, scientific = FALSE), big.mark = if (grouping) "," else ""),
-      f = formatC(as.numeric(v), format = "f", digits = precision, big.mark = if (grouping) "," else ""),
-      e = sprintf("%.*e", precision, as.numeric(v)),
-      g = sprintf("%.*g", max(precision, 1L), as.numeric(v)),
-      `%` = paste0(formatC(as.numeric(v) * 100, format = "f", digits = precision, big.mark = if (grouping) "," else ""), "%"),
-      s = if (is.double(v) && !bit64::is.integer64(v)) rp_float(v) else as.character(v))
+      d = prettyNum(format(v, scientific = FALSE), big.mark = if (grouping) "," else ""),
+      f = formatC(v, format = "f", digits = precision, big.mark = if (grouping) "," else ""),
+      e = sprintf("%.*e", precision, v),
+      g = sprintf("%.*g", max(precision, 1L), v),
+      `%` = paste0(formatC(v * 100, format = "f", digits = precision, big.mark = if (grouping) "," else ""), "%"),
+      s = if (is.double(v)) rp_float(v) else v)
     prefix <- if (negative) "-" else if (sign == "+") "+" else if (sign == " ") " " else ""
     padding <- max(0L, width - nchar(prefix) - nchar(body))
     pad <- strrep(fill, padding)

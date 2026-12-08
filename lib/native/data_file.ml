@@ -42,14 +42,30 @@ let columns path : Input.column list =
     then "count(*) FILTER (WHERE " ^ column ^ " IS NULL OR isnan(" ^ column ^ "))"
     else "count(*) - count(" ^ column ^ ")"
   in
+  let limit = Integer.to_string Integer.max in
+  let outside (name, physical) =
+    if physical = "BIGINT"
+    then
+      "count(*) FILTER (WHERE "
+      ^ quote name
+      ^ " NOT BETWEEN -"
+      ^ limit
+      ^ " AND "
+      ^ limit
+      ^ ")"
+    else "0"
+  in
   let _, counts =
     query
       ("SELECT "
-       ^ String.concat ", " (List.map missing described)
+       ^ String.concat ", " (List.map missing described @ List.map outside described)
        ^ " FROM "
        ^ reader path)
   in
-  let typ = function
+  let columns = List.length described in
+  let nonzero i = Option.value counts.(0).(i) ~default:"0" <> "0" in
+  let typ i = function
+    | "BIGINT" when nonzero (columns + i) -> Beyond_int_range
     | "BIGINT" | "INTEGER" -> Supported Types.Int
     | "DOUBLE" -> Supported Types.Float
     | "BOOLEAN" -> Supported Types.Bool
@@ -58,10 +74,6 @@ let columns path : Input.column list =
     | other -> Unsupported other
   in
   List.mapi
-    (fun i (name, physical) ->
-       { name
-       ; typ = typ physical
-       ; nullable = Option.value counts.(0).(i) ~default:"0" <> "0"
-       })
+    (fun i (name, physical) -> { name; typ = typ i physical; nullable = nonzero i })
     described
 ;;

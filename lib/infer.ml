@@ -901,7 +901,7 @@ and bound ctx op (x : C.expr) closed =
   then x
   else (
     let int = T.single Int in
-    make x.span int (Binary (op, x, make x.span int (Constant (Int 1L)))))
+    make x.span int (Binary (op, x, make x.span int (Constant (Int Integer.one)))))
 
 and position ctx (x : C.expr) =
   let p = single x in
@@ -958,9 +958,8 @@ and interpolate ctx span pieces =
 
 and pattern_interval ~integral (p : C.pattern) =
   let value = function
-    | C.Int i -> Some (Int64.to_float i)
+    | C.Int i | Number i -> Some (Integer.to_float i)
     | Float f -> Some f
-    | Number n -> Float.of_string_opt n
     | _ -> None
   in
   match p with

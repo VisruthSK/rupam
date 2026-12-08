@@ -19,7 +19,7 @@ class RupamError(Exception):
 
 
 def rp_int(x):
-    if not -(2**63) < x < 2**63:
+    if abs(x) >= 2**53:
         raise RupamError("arithmetic-overflow", "arithmetic overflow: Int out of range")
     return x
 
@@ -89,12 +89,6 @@ def rp_format(v, shape):
 def rp_show(value, shape):
     return rp_format(value, json.loads(shape))
 
-
-def rp_exact_float(i):
-    f = float(i)
-    if int(f) != i:
-        raise RupamError("inexact-float", f"{i} has no exact Float value")
-    return f
 
 
 def rp_each(f, *vectors):
@@ -171,9 +165,10 @@ def rp_vreduce(kind, policy, xs):
         return len(dict.fromkeys(kept))
     if not present or (kind in ("var", "sd") and len(present) < 2):
         return None
-    if kind == "sum":
-        total = sum(present)
-        return total
+    if kind == "int_sum":
+        rp_int(sum(map(abs, present)))
+    if kind in ("sum", "int_sum"):
+        return sum(present)
     if kind in ("min", "max"):
         return min(present) if kind == "min" else max(present)
     floats = [float(v) for v in present]

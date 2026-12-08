@@ -3,15 +3,17 @@ rp_fail <- function(code, message) {
                  list(message = message, call = NULL, code = code)))
 }
 
-rp_exact_float <- function(x) {
-  d <- suppressWarnings(as.double(x))
-  if (any(!is.na(x) & bit64::as.integer64(d) != x)) rp_fail("inexact-float", "an Int has no exact Float value")
-  d
+rp_int <- function(x) {
+  if (any(abs(x) > 9007199254740991, na.rm = TRUE)) rp_fail("arithmetic-overflow", "arithmetic overflow: Int out of range")
+  x
 }
 
-rp_checked <- function(x) {
-  withCallingHandlers(
-    if (is.double(x) && any(is.nan(x) | is.infinite(x))) rp_fail("arithmetic-overflow", "arithmetic overflow: a result is not finite") else x,
-    warning = function(w) if (grepl("integer64 overflow", conditionMessage(w))) rp_fail("arithmetic-overflow", "arithmetic overflow: Int out of range")
-  )
+rp_int_sum <- function(x) {
+  rp_int(sum(abs(x), na.rm = TRUE))
+  sum(x, na.rm = TRUE)
+}
+
+rp_finite <- function(x) {
+  if (is.double(x) && any(is.nan(x) | is.infinite(x))) rp_fail("arithmetic-overflow", "arithmetic overflow: a result is not finite")
+  x
 }
