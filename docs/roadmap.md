@@ -57,6 +57,11 @@ Windows.
    Hindley–Milner, inferred (Liquid-style) refinements, coeffects, row
    polymorphism, cardinality and snapshot evidence
    ([future](spec/future.md), the working paper).
+   Done in [pull request 26](https://github.com/VisruthSK/rupam/pull/26):
+   propositions in helper schemes, interval and nonzero facts through filters,
+   branches and `mutate`, and refined parameter and alias annotations with
+   `refinement-required`. Still open: contract bounds as intervals (C147),
+   relations between columns, congruences and linear relations.
 4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
    groups ran for minutes in R. Time it on `main`, profile the per-group
    wrappers, and lower grouped reductions to vectorised dplyr. Counts are
