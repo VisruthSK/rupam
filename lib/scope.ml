@@ -34,6 +34,7 @@ and env =
   { names : (string * binding) list
   ; inputs : inputs
   ; types : (string * T.scheme) list
+  ; refined : (string * Interval.t) list
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -60,6 +61,7 @@ let empty ?(inputs = offline) ~directory ~strict () =
   { names = []
   ; inputs
   ; types = []
+  ; refined = []
   ; variants = []
   ; missing = None
   ; group_missing = None

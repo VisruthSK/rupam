@@ -96,3 +96,105 @@ let%expect_test "summaries keep only the grouping keys' bounds" =
     {|let grouped = people |> filter(age > 30) |> summarize(total = sum(score), by = age)|};
   [%expect {| grouped : Table<{age: Int, total: Float?}> where age in 31=.. |}]
 ;;
+
+let%expect_test "a refined parameter accepts a value inside its interval" =
+  show
+    {|let p(x: Float in 0=..=1) = x
+let inside = p(0.5)
+let edge = p(1.0)|};
+  [%expect
+    {|
+    p : (Float) -> Float
+    inside : Float
+    edge : Float
+    |}]
+;;
+
+let%expect_test "a refined parameter rejects a value outside its interval" =
+  show
+    {|let p(x: Float in 0=..=1) = x
+let outside = p(1.5)|};
+  [%expect {| refinement-required |}]
+;;
+
+let%expect_test "sign refinements" =
+  show
+    {|let q(x: Float > 0) = 1.0 / x
+let ok = q(2.0)|};
+  [%expect
+    {|
+    q : (Float) -> Float
+    ok : Float
+    |}];
+  show
+    {|let q(x: Float > 0) = 1.0 / x
+let zero = q(0.0)|};
+  [%expect {| refinement-required |}];
+  show
+    {|let q(x: Int != 0) = 10 / x
+let ok = q(3)
+let zero = q(0)|};
+  [%expect {| refinement-required |}]
+;;
+
+let%expect_test "an alias carries its interval" =
+  show
+    {|type Probability = Float in 0=..=1
+let r(x: Probability) = x
+let ok = r(0.25)|};
+  [%expect
+    {|
+    r : (Float) -> Float
+    ok : Float
+    |}];
+  show
+    {|type Probability = Float in 0=..=1
+let r(x: Probability) = x
+let bad = r(2.0)|};
+  [%expect {| refinement-required |}]
+;;
+
+let%expect_test "a filter establishes what a refined helper needs" =
+  show
+    {|let positive(v: Int > 0) = v * 2
+let guarded = people |> filter(age > 0) |> mutate(doubled = positive(age))|};
+  [%expect
+    {|
+    positive : (Int) -> Int
+    guarded : Table<{age: Int, income: Int?, score: Float, doubled: Int}> where age in 1=.., doubled in 2=..
+    |}];
+  show
+    {|let positive(v: Int > 0) = v * 2
+let unguarded = people |> mutate(doubled = positive(age))|};
+  [%expect {| refinement-required |}]
+;;
+
+let%expect_test "a branch establishes what a refined helper needs" =
+  show
+    {|let positive(v: Float > 0) = v * 2.0
+let safe(w) = if (w > 0.0) positive(w) else 0.0|};
+  [%expect
+    {|
+    positive : (Float) -> Float
+    safe : (Float) -> Float
+    |}];
+  show
+    {|let positive(v: Float > 0) = v * 2.0
+let guessed(w) = positive(w)|};
+  [%expect {| refinement-required |}]
+;;
+
+let%expect_test "refined parameters compose" =
+  show
+    {|let a(x: Float > 0) = x
+let b(y: Float > 0) = a(y)|};
+  [%expect
+    {|
+    a : (Float) -> Float
+    b : (Float) -> Float
+    |}];
+  show
+    {|let a(x: Float > 0) = x
+let c(z) = a(z)|};
+  [%expect {| refinement-required |}]
+;;

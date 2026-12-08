@@ -31,6 +31,7 @@ and env =
   { names : (string * binding) list
   ; inputs : inputs
   ; types : (string * Types.scheme) list
+  ; refined : (string * Interval.t) list
   ; variants : (string * (string * Types.scheme) list) list
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option

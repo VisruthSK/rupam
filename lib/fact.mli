@@ -8,6 +8,7 @@ type proposition =
   { parameters : TransformIR.id list
   ; when_true : t
   ; when_false : t
+  ; requires : (TransformIR.id * Interval.t) list
   }
 
 val empty : t
@@ -26,6 +27,8 @@ val assume
   -> TransformIR.expr
   -> bool
   -> t
+
+val restrict : t -> subject -> Interval.t -> t
 
 val prove
   :  ?propositions:(TransformIR.id -> proposition option)

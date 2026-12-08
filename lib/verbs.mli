@@ -1,6 +1,6 @@
 type context =
   { expression :
-      ?missing:TransformIR.policy -> Types.row -> Syntax.expr -> TransformIR.expr
+      ?missing:TransformIR.policy -> TransformIR.table -> Syntax.expr -> TransformIR.expr
   ; table : Syntax.expr -> TransformIR.table
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option

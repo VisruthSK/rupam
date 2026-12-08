@@ -14,6 +14,7 @@ type proposition =
   { parameters : C.id list
   ; when_true : t
   ; when_false : t
+  ; requires : (C.id * Interval.t) list
   }
 
 let same a b =
@@ -122,6 +123,8 @@ let learn t subject restriction =
   then t
   else { t with intervals = (subject, refined) :: without subject t.intervals }
 ;;
+
+let restrict = learn
 
 let join a b =
   { intervals =
@@ -271,6 +274,7 @@ let prove ?propositions parameters body =
   { parameters
   ; when_true = about_parameters (assume ?propositions empty body true)
   ; when_false = about_parameters (assume ?propositions empty body false)
+  ; requires = []
   }
 ;;
 

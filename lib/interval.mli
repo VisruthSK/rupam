@@ -29,3 +29,4 @@ val to_float : t -> t
 val equal : t -> t -> bool
 val display : t -> string
 val describe : subject:string -> t -> string
+val notation : t -> string

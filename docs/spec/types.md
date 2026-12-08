@@ -327,6 +327,14 @@ type Longitude = Float in -180=..=180
 type Count = Int in 0=..
 ```
 
+The sign forms are `> n` and `>= n` with a numeric literal `n`, and `!= 0`;
+upper bounds are written with `in`, as in `Float in ..=100`. A refined
+annotation on a helper parameter is a latent requirement recorded with the
+helper's propositions: each call checks the argument's known interval against
+it, and the body may assume it. A refined annotation on a binding is checked
+where it is written. A type alias carries its interval, so
+`type Probability = Float in 0=..=1` refines every use.
+
 An interval is a refinement like the sign forms (`Float > 0` is
 `Float in 0<..`): it has no runtime representation, flows through inference,
 discharges obligations, establishes match exhaustiveness and is established

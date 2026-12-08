@@ -44,6 +44,7 @@ let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
 %left AND
 %nonassoc NOT
 %left GT LT GE LE NE EQUAL APPROX IN
+%nonassoc GENERIC
 %right FALLBACK
 %nonassoc COLON CLOSED_CLOSED CLOSED_OPEN OPEN_CLOSED OPEN_OPEN
 %left PLUS MINUS
@@ -71,6 +72,10 @@ decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
 type_params: /* empty */ { [] } | LT names GT { List.rev $2 };
 annotation: ident { Named ($1,[]) } | ident LT annotations GT { Named ($1,List.rev $3) }
  | annotation QUESTION { Optional $1 }
+ | annotation IN range { Refined ($1,Within $3) }
+ | annotation GT signed { Refined ($1,Within { low = Some { value = $3; closed = false }; high = None }) }
+ | annotation GE signed { Refined ($1,Within { low = Some { value = $3; closed = true }; high = None }) }
+ | annotation NE signed { Refined ($1,Excludes $3) }
  | annotation TYPEARROW annotation { Aarrow ($1,$3) }
  | LP annotations RP { match List.rev $2 with [t] -> t | ts -> Atuple ts }
  | LB annotation RB { Alist $2 }
@@ -78,7 +83,7 @@ annotation: ident { Named ($1,[]) } | ident LT annotations GT { Named ($1,List.r
  | LC typed_fields RC { Arow (List.rev $2,None) }
  | LC DOTDOT ident RC { Arow ([],Some $3) }
  | LC typed_fields COMMA DOTDOT ident RC { Arow (List.rev $2,Some $5) };
-annotations: annotation { [$1] } | annotations COMMA annotation { $3 :: $1 };
+annotations: annotation %prec GENERIC { [$1] } | annotations COMMA annotation %prec GENERIC { $3 :: $1 };
 variants: BAR variant { [$2] } | variants BAR variant { $3 :: $1 };
 variant: ident { $1,[] } | ident LP typed_fields RP { $1,List.rev $3 };
 typed_fields: ident COLON annotation { [$1,$3] } | typed_fields COMMA ident COLON annotation { ($3,$5) :: $1 };
@@ -93,11 +98,12 @@ alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]
  | LC names COMMA DOTDOT RC { Precord (List.rev $2) }
  | literal { Pliteral $1 }
  | MINUS bound { Pliteral (negative $2) }
- | signed between signed { Prange { low = Some { value = $1; closed = fst $2 }; high = Some { value = $3; closed = snd $2 } } }
- | DOTDOTEQ signed { Prange { low = None; high = Some { value = $2; closed = true } } }
- | DOTDOTLT signed { Prange { low = None; high = Some { value = $2; closed = false } } }
- | signed from { Prange { low = Some { value = $1; closed = $2 }; high = None } }
+ | range { Prange $1 }
  | LP pattern COMMA patterns RP { Ptuple ($2 :: List.rev $4) };
+range: signed between signed { { low = Some { value = $1; closed = fst $2 }; high = Some { value = $3; closed = snd $2 } } }
+ | DOTDOTEQ signed { { low = None; high = Some { value = $2; closed = true } } }
+ | DOTDOTLT signed { { low = None; high = Some { value = $2; closed = false } } }
+ | signed from { { low = Some { value = $1; closed = $2 }; high = None } };
 bound: INT { Int $1 } | FLOAT { Float $1 };
 signed: bound { $1 } | MINUS bound { negative $2 };
 patterns: pattern { [$1] } | patterns COMMA pattern { $3 :: $1 };

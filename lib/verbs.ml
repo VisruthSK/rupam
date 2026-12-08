@@ -3,7 +3,7 @@ module T = Types
 module C = TransformIR
 
 type context =
-  { expression : ?missing:C.policy -> T.row -> Syntax.expr -> C.expr
+  { expression : ?missing:C.policy -> C.table -> Syntax.expr -> C.expr
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -317,7 +317,7 @@ let summarize context span (t : C.table) arguments =
       (function
         | Some (Plain "by"), _ -> None
         | Some label, x ->
-          let value = context.expression ?missing (C.row t) x in
+          let value = context.expression ?missing t x in
           if value.shape <> Scalar
           then fail x.span Scalar_required "A summary needs one value per group";
           ordered x.span t value;
@@ -402,7 +402,7 @@ let mutate context span (t : C.table) arguments =
            fail x.span Wrong_arguments "mutate needs named columns"
          | Some label, x ->
            let name = label_name label in
-           let value = context.expression ?missing (C.row t) x in
+           let value = context.expression ?missing t x in
            ordered x.span t value;
            let value =
              if policy = Some Skip && C.reduces value
@@ -468,7 +468,7 @@ let filter context span (t : C.table) arguments =
          | _ -> fail p.span Invalid_policy "A missing policy is skip, keep or error")
       | _ -> fail span Wrong_arguments "filter takes conditions and an optional missing ="
     in
-    let predicate = context.expression ?missing:policy (C.row t) x in
+    let predicate = context.expression ?missing:policy t x in
     let condition = predicate in
     if predicate.shape <> Columnar
     then
@@ -516,8 +516,8 @@ let arrange context span (t : C.table) arguments =
     List.map
       (function
         | None, { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
-          context.expression (C.row t) x, C.Descending
-        | None, x -> context.expression (C.row t) x, C.Ascending
+          context.expression t x, C.Descending
+        | None, x -> context.expression t x, C.Ascending
         | Some _, (x : Syntax.expr) ->
           fail x.span Wrong_arguments "arrange takes columns, not named arguments")
       arguments

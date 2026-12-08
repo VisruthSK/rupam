@@ -5,10 +5,17 @@ open Scope
 open Terms
 open Exhaustive
 
+type requirements =
+  { parameters : C.id list
+  ; mutable found : (C.id * Interval.t) list
+  }
+
 type ctx =
   { env : env
   ; level : int
   ; columns : T.row option
+  ; facts : Fact.t
+  ; requirements : requirements option
   ; missing : C.policy option
   }
 
@@ -88,6 +95,7 @@ let rec expr ctx (x : Syntax.expr) : C.expr =
      | Option _, (Option _ | Var _) -> expect span t v.typ
      | Option inner, _ -> expect span inner v.typ
      | _ -> expect span t v.typ);
+    Option.iter (require ~declared:true ctx span v) (requirement ctx.env [] ctx.level a);
     v
   | Call ({ form = Name (Bare, "Some"); _ }, [ (None, v) ]) ->
     let v = here v in
@@ -109,7 +117,10 @@ let rec expr ctx (x : Syntax.expr) : C.expr =
       | _ -> assert false)
   | Binary (And, a, b) ->
     let a = here a in
-    binary ctx span And a (expr (present_after ctx a) b)
+    binary ctx span And a (expr (refine ctx a true) b)
+  | Binary (Or, a, b) ->
+    let a = here a in
+    binary ctx span Or a (expr (refine ctx a false) b)
   | Binary (op, a, b) -> binary ctx span op (here a) (here b)
   | Chain (first, links) ->
     chain ctx span (here first) (List.map (fun (op, x) -> op, here x) links)
@@ -123,7 +134,9 @@ let rec expr ctx (x : Syntax.expr) : C.expr =
         "This condition is missing where its inputs are missing. Wrap it in \
          coalesce(condition, FALSE) or coalesce(condition, TRUE)";
     expect c.span T.Bool c.typ;
-    let a, b, t = common span (expr (present_after ctx c) a) (here b) in
+    let a, b, t =
+      common span (expr (refine ctx c true) a) (expr (refine ctx c false) b)
+    in
     let guard selects (x : C.expr) =
       if c.shape = Columnar && C.reduces x
       then { x with node = Guarded (selects, x) }
@@ -184,20 +197,42 @@ let rec expr ctx (x : Syntax.expr) : C.expr =
     expect span (T.Record { fields = [ n, t ]; rest = Some (T.fresh ctx.level) }) v.typ;
     make v.shape t (Field (v, n))
   | Local (n, v, body) ->
+    let assumed =
+      match v.form with
+      | Annotated (_, a) -> requirement ctx.env [] ctx.level a
+      | _ -> None
+    in
+    let known facts (subject : Fact.subject option) =
+      match subject, assumed with
+      | Some subject, Some interval -> Fact.restrict facts subject interval
+      | _ -> facts
+    in
     (match ctx.columns with
      | Some _ ->
        let v = here v in
-       expr { ctx with env = bind ctx.env n (Inline v) } body
+       expr
+         { ctx with
+           env = bind ctx.env n (Inline v)
+         ; facts = known ctx.facts (Fact.subject_of v)
+         }
+         body
      | None ->
        let v = expr { ctx with level = ctx.level + 1 } v in
        if v.shape = Columnar
-       then expr { ctx with env = bind ctx.env n (Inline v) } body
+       then
+         expr
+           { ctx with
+             env = bind ctx.env n (Inline v)
+           ; facts = known ctx.facts (Fact.subject_of v)
+           }
+           body
        else (
          let id = fresh_id ctx.env n in
          let body =
            expr
              { ctx with
                env = bind ctx.env n (Value { id; scheme = T.generalize ctx.level v.typ })
+             ; facts = known ctx.facts (Some (Variable id))
              }
              body
          in
@@ -351,8 +386,8 @@ and chain ctx span first links =
     bound
     conjunction
 
-and established ctx (e : C.expr) =
-  let facts = Fact.assume ~propositions:(proposition_of ctx.env) Fact.empty e true in
+and established ctx (e : C.expr) truth =
+  let facts = Fact.assume ~propositions:(proposition_of ctx.env) Fact.empty e truth in
   let present = Fact.present_subjects facts in
   let found = ref [] in
   ignore
@@ -366,7 +401,10 @@ and established ctx (e : C.expr) =
        e);
   !found
 
-and present_after ctx condition =
+and refine ctx condition truth =
+  let facts =
+    Fact.assume ~propositions:(proposition_of ctx.env) ctx.facts condition truth
+  in
   List.fold_left
     (fun ctx (x : C.expr) ->
        match x.node, ctx.columns with
@@ -379,8 +417,8 @@ and present_after ctx condition =
          let refined = Inline { x with typ = T.present x.typ } in
          { ctx with env = { ctx.env with names = (id.name, refined) :: ctx.env.names } }
        | _ -> ctx)
-    ctx
-    (established ctx condition)
+    { ctx with facts }
+    (established ctx condition truth)
 
 and binary ctx span op a b =
   let make = make span in
@@ -613,7 +651,37 @@ and call ctx span (f : Syntax.expr) args =
     let callee = expr ctx f in
     apply ctx span callee (List.map (fun (_, a) -> expr ctx a) args)
 
-and lambda ctx span params body types =
+and require ?(declared = false) ctx span (v : C.expr) required =
+  let pending =
+    match v.node, ctx.requirements with
+    | Variable id, Some r
+      when declared && List.exists (fun (p : C.id) -> p.stamp = id.stamp) r.parameters ->
+      Some (r, id)
+    | _ -> None
+  in
+  match pending with
+  | Some (r, id) ->
+    let earlier = List.assoc_opt id r.found in
+    let combined =
+      Option.fold ~none:required ~some:(fun e -> Interval.meet e required) earlier
+    in
+    r.found <- (id, combined) :: List.remove_assoc id r.found
+  | None ->
+    let actual = Fact.interval ctx.facts v in
+    if not (Interval.subset actual ~of_:required)
+    then
+      fail
+        span
+        Refinement_required
+        (Printf.sprintf
+           "This value needs to lie in %s, but it is only known to lie in %s. Filter \
+            or             branch on the condition first"
+           (Interval.notation required)
+           (Interval.notation actual))
+
+and lambda ctx span params body types = fst (definition ctx span params body types)
+
+and definition ctx span params body types =
   if List.length params <> List.length types
   then fail span Wrong_arguments "This function takes a different number of arguments";
   let ids = List.map (fresh_id ctx.env) params in
@@ -624,8 +692,9 @@ and lambda ctx span params body types =
       (List.combine params ids)
       types
   in
-  let body = expr { ctx with env } body in
-  make span Scalar (T.Arrow (types, body.typ)) (Lambda (ids, body))
+  let requirements = { parameters = ids; found = [] } in
+  let body = expr { ctx with env; requirements = Some requirements } body in
+  make span Scalar (T.Arrow (types, body.typ)) (Lambda (ids, body)), requirements.found
 
 and transform ctx span n args =
   let node form : Syntax.expr = { form; span } in
@@ -683,6 +752,23 @@ and apply ctx span (f : C.expr) values =
   match T.repr f.typ with
   | Arrow (params, result) when List.length params = List.length values ->
     let values = List.map2 (coerce ctx) params values in
+    (match f.node with
+     | Variable id ->
+       Option.iter
+         (fun (p : Fact.proposition) ->
+            if List.length p.parameters = List.length values
+            then
+              List.iter
+                (fun (parameter, required) ->
+                   List.iter2
+                     (fun (candidate : C.id) (argument : C.expr) ->
+                        if candidate.stamp = parameter.C.stamp
+                        then require ctx argument.span argument required)
+                     p.parameters
+                     values)
+                p.requires)
+         (proposition_of ctx.env id)
+     | _ -> ());
     let shape = shape_of span values in
     let lifted =
       List.map2
@@ -1337,13 +1423,19 @@ and verb ctx span name input options : C.node =
 
 and stage_context ctx : Verbs.context =
   { expression =
-      (fun ?missing row x ->
+      (fun ?missing (table : C.table) x ->
         let missing =
           match missing with
           | Some p -> Some p
           | None -> ctx.env.missing
         in
-        expr { ctx with columns = Some row; missing } x)
+        expr
+          { ctx with
+            columns = Some (C.row table)
+          ; facts = Fact.of_columns table.refinements
+          ; missing
+          }
+          x)
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
@@ -1448,14 +1540,32 @@ let function_ env name params body =
     ( bind env name (Function { id = None; scheme = None; proposition = None; template })
     , [] )
   else (
-    let ctx = { env; level = 1; columns = None; missing = env.missing } in
+    let ctx =
+      { env
+      ; level = 1
+      ; columns = None
+      ; facts = Fact.empty
+      ; requirements = None
+      ; missing = env.missing
+      }
+    in
     let host () =
-      let lambda = expr ctx { body with form = Lambda (params, body) } in
+      let lambda, requires =
+        definition
+          ctx
+          body.span
+          params
+          body
+          (List.map (fun _ -> T.fresh ctx.level) params)
+      in
       let id = fresh_id env name in
       let proposition =
         match lambda.node with
         | Lambda (parameters, result) ->
-          Some (Fact.prove ~propositions:(proposition_of env) parameters result)
+          Some
+            { (Fact.prove ~propositions:(proposition_of env) parameters result) with
+              requires
+            }
         | _ -> None
       in
       ( bind
@@ -1471,16 +1581,25 @@ let function_ env name params body =
     in
     let contextual () =
       let types = List.map (fun _ -> T.fresh 1) params in
+      let ids = List.map (fresh_id env) params in
       let inner =
         List.fold_left2
-          (fun inner p t ->
-             bind inner p (Inline (make body.span Columnar t (Variable (fresh_id env p)))))
+          (fun inner (p, id) t ->
+             bind inner p (Inline (make body.span Columnar t (Variable id))))
           env
-          params
+          (List.combine params ids)
           types
       in
       let missing = Some (Option.value ctx.missing ~default:C.Skip) in
-      let result = expr { ctx with env = inner; missing } body in
+      let result =
+        expr
+          { ctx with
+            env = inner
+          ; missing
+          ; requirements = Some { parameters = ids; found = [] }
+          }
+          body
+      in
       let scheme = T.generalize 0 (T.Arrow (types, result.typ)) in
       ( bind
           env
@@ -1539,7 +1658,15 @@ let table_expr span (t : C.table) =
 ;;
 
 let declaration env (d : Syntax.declaration) =
-  let ctx = { env; level = 1; columns = None; missing = env.missing } in
+  let ctx =
+    { env
+    ; level = 1
+    ; columns = None
+    ; facts = Fact.empty
+    ; requirements = None
+    ; missing = env.missing
+    }
+  in
   match d with
   | Let (name, Some params, body) | Let (name, None, { form = Lambda (params, body); _ })
     -> function_ env name params body
@@ -1566,8 +1693,14 @@ let declaration env (d : Syntax.declaration) =
     then Diagnostic.fail Duplicate_name ("Duplicate type " ^ name);
     let ps = List.map (fun n -> n, T.fresh 1) params in
     let t = annotation env ps 1 body in
+    let refined =
+      match requirement env ps 1 body with
+      | Some interval -> (name, interval) :: env.refined
+      | None -> env.refined
+    in
     ( { env with
         types = (name, T.generalize 0 (T.Arrow (List.map snd ps, t))) :: env.types
+      ; refined
       }
     , [] )
   | Type (name, params, constructors) ->

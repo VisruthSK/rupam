@@ -287,26 +287,39 @@ let display t =
   low ^ ", " ^ high
 ;;
 
+let range_text t =
+  match t.low, t.high with
+  | None, None -> None
+  | low, high ->
+    let lower =
+      match low with
+      | None -> ""
+      | Some { value; closed } -> number value ^ if closed then "=" else "<"
+    in
+    let upper =
+      match high with
+      | None -> ""
+      | Some { value; closed } -> (if closed then "=" else "<") ^ number value
+    in
+    Some (lower ^ ".." ^ upper)
+;;
+
+let strictly_nonzero t = t.nonzero && not (excludes_zero { t with nonzero = false })
+
+let notation t =
+  match range_text t, strictly_nonzero t with
+  | None, false -> "any value"
+  | Some range, false -> range
+  | None, true -> "!= 0"
+  | Some range, true -> range ^ " and != 0"
+;;
+
 let describe ~subject t =
-  let bound_text = function
-    | None -> ""
-    | Some { value; closed } -> number value ^ if closed then "=" else "<"
-  in
-  let range =
-    match t.low, t.high with
-    | None, None -> []
-    | low, high ->
-      let upper =
-        match high with
-        | None -> ""
-        | Some { value; closed } -> (if closed then "=" else "<") ^ number value
-      in
-      [ Printf.sprintf "%s in %s..%s" subject (bound_text low) upper ]
-  in
-  let exclusion =
-    if t.nonzero && not (excludes_zero { t with nonzero = false })
-    then [ subject ^ " != 0" ]
-    else []
-  in
-  String.concat ", " (range @ exclusion)
+  String.concat
+    ", "
+    (List.filter_map
+       Fun.id
+       [ Option.map (fun range -> subject ^ " in " ^ range) (range_text t)
+       ; (if strictly_nonzero t then Some (subject ^ " != 0") else None)
+       ])
 ;;
