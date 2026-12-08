@@ -252,7 +252,7 @@ let grid_table ~digits ~selected (v : Viewer.t) (page : Rupam_native.Page.t) =
                Table.column
                  ~width:(`Fixed cell_width)
                  ~alignment:
-                   (if Rupam.Types.numeric (Rupam.Types.present c.typ)
+                   (if Rupam.Types.numeric (Rupam.Types.scalar c.typ)
                     then `Right
                     else `Left)
                  c.name)

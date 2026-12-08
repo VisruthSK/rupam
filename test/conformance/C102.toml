@@ -8,12 +8,12 @@ source = '''
 let s = read_csv("conformance/data/sales.csv")
 let offset = 10
 let add(v) = v + offset
-let t = s |> mutate(offset = 1) |> mutate(z = add(id)) |> select(z)
+let t = s |> mutate(offset = 1) |> mutate(z = add(id)) |> select(id, z)
 '''
 
 [expect]
-value = '''z
-11
-12
-13
-14'''
+value = '''id,z
+1,11
+2,12
+3,13
+4,14'''

@@ -1,37 +1,36 @@
+val make : Syntax.span -> Types.t -> TransformIR.node -> TransformIR.expr
+val shape_failure : Diagnostic.span -> Types.use -> Types.use -> 'a
 val expect : Diagnostic.span -> Types.t -> Types.t -> unit
+val expect_base : Diagnostic.span -> Types.base -> Types.base -> unit
+val constrain : Diagnostic.span -> (unit -> 'a) -> 'a
+val parts : ?allowed:Types.shape list -> Diagnostic.span -> Types.t -> Types.t
 
-val make
-  :  Syntax.span
-  -> TransformIR.shape
+val pointwise
+  :  ?shaped:Types.t list
+  -> Diagnostic.span
+  -> int
+  -> Types.t list
+  -> Types.base
   -> Types.t
-  -> TransformIR.node
-  -> TransformIR.expr
 
-val align : 'a -> TransformIR.shape -> TransformIR.shape -> TransformIR.shape
-val shape_of : 'a -> TransformIR.expr list -> TransformIR.shape
 val closest : string -> string list -> string option
 val did_you_mean : string option -> string
 val column : int -> Diagnostic.span -> Types.row -> string -> Types.t
 val exact_float : Diagnostic.span -> string -> float
 val constant : Diagnostic.span -> Syntax.literal -> TransformIR.constant
+val constant_base : int -> TransformIR.constant -> Types.base
+val policy_of : ?span:Diagnostic.span -> TransformIR.policy option -> TransformIR.policy
+val policy : Syntax.expr -> TransformIR.policy
 val to_float : TransformIR.expr -> TransformIR.expr
 
 val common
-  :  Diagnostic.span
+  :  ?allowed:Types.shape list
+  -> Diagnostic.span
   -> TransformIR.expr
   -> TransformIR.expr
-  -> TransformIR.expr * TransformIR.expr * Types.t
+  -> TransformIR.expr * TransformIR.expr * Types.base
 
-val lift
-  :  Scope.env
-  -> Syntax.span
-  -> TransformIR.shape
-  -> TransformIR.expr list
-  -> (TransformIR.expr list -> TransformIR.expr)
-  -> TransformIR.expr
-
-val row_signature : int -> Prelude.row -> Types.t list * Types.t
-val builtin_type : int -> Prelude.builtin -> Types.t
+val vector_operator : Syntax.binary -> bool
 
 val annotation
   :  Scope.env

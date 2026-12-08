@@ -269,7 +269,7 @@ let submission t name =
 
 let cell_literal typ value =
   let lit value = node (Syntax.Literal value) in
-  match Types.repr (Types.present typ), value with
+  match Types.scalar typ, value with
   | _, Arrow_result.Missing -> lit Absent
   | Bool, Bool b -> lit (Bool b)
   | Int, Int i -> lit (Int (Int64.to_string i))

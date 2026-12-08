@@ -76,25 +76,34 @@ let csv (names, rows) = String.concat "\n" (List.map (String.concat ",") (names 
 let evaluate source =
   match
     let declarations = Frontend.parse (Lexing.from_string source) in
-    let _, items =
+    let scope, items =
       Elaborate.program
         (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
         declarations
     in
     let env, shown = Reference.run [] items in
-    match List.rev items with
-    | TransformIR.Define (id, e) :: _ ->
-      let render v =
-        match Reference.rows v with
-        | Some (names, rows) ->
-          String.concat "\n" (List.map (String.concat ",") (names :: rows))
-        | None -> Reference.display v
-      in
-      Some (Types.display e.typ), Option.map render (List.assoc_opt id.stamp env)
-    | (Show e | Write (e, _)) :: _ ->
-      ( Some (Types.display e.typ)
-      , Option.map (fun (_, v) -> Reference.display v) (List.nth_opt (List.rev shown) 0) )
-    | Variant _ :: _ | [] -> None, None
+    match List.rev declarations, List.rev items with
+    | { declaration = Let (name, Some _, _); _ } :: _, _ ->
+      ( (match Scope.lookup scope name with
+         | Some (Helper h) -> Some (Scope.signature h)
+         | binding -> Option.bind binding Scope.describe)
+      , None )
+    | _, items ->
+      (match items with
+       | TransformIR.Define (id, e) :: _ ->
+         let render v =
+           match Reference.rows v with
+           | Some (names, rows) ->
+             String.concat "\n" (List.map (String.concat ",") (names :: rows))
+           | None -> Reference.display v
+         in
+         Some (Types.display e.typ), Option.map render (List.assoc_opt id.stamp env)
+       | (Show e | Write (e, _)) :: _ ->
+         ( Some (Types.display e.typ)
+         , Option.map
+             (fun (_, v) -> Reference.display v)
+             (List.nth_opt (List.rev shown) 0) )
+       | Variant _ :: _ | [] -> None, None)
   with
   | typ, value -> { typ; value; diagnostic = None; message = None }
   | exception exn ->
@@ -151,6 +160,32 @@ let on_session session source =
     }
 ;;
 
+let unordered source =
+  match
+    Elaborate.program
+      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Frontend.parse (Lexing.from_string source))
+  with
+  | _, items ->
+    (match List.rev items with
+     | ( Define (_, { node = Table t; _ })
+       | Show { node = Table t; _ }
+       | Write ({ node = Table t; _ }, _) )
+       :: _ -> t.order = None
+     | _ -> false)
+  | exception _ -> false
+;;
+
+let rows_as_bag text =
+  match String.split_on_char '\n' text with
+  | header :: rows -> header :: List.sort compare rows
+  | [] -> []
+;;
+
+let same ~unordered expected actual =
+  if unordered then rows_as_bag expected = rows_as_bag actual else expected = actual
+;;
+
 let check ?session fixture =
   match fixture.source, fixture.expect with
   | None, _ | Some _, { typ = None; value = None; diagnostic = None; _ } -> Unspecified
@@ -161,9 +196,10 @@ let check ?session fixture =
       | Some session -> on_session session source
     in
     let expect = if session = None then expect else { expect with typ = None } in
-    let compare what expected actual =
+    let unordered = expect.value <> None && unordered source in
+    let compare ?(equal = String.equal) what expected actual =
       match expected with
-      | Some e when Some e <> actual ->
+      | Some e when not (Option.fold ~none:false ~some:(equal e) actual) ->
         Some
           (Printf.sprintf
              "%s: expected %s, got %s"
@@ -182,7 +218,7 @@ let check ?session fixture =
        List.filter_map
          Fun.id
          [ compare "type" expect.typ outcome.typ
-         ; compare "value" expect.value outcome.value
+         ; compare ~equal:(same ~unordered) "value" expect.value outcome.value
          ; compare "diagnostic" expect.diagnostic outcome.diagnostic
          ]
      with

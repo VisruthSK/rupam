@@ -6,11 +6,11 @@ expected = '''`["A", None, "B"]`, type `String?`'''
 [run]
 source = '''
 let s = read_csv("conformance/data/scores.csv")
-let t = s |> mutate(g = match? score { 90=.. => "A", ..<90 => "B" }) |> select(g)
+let t = s |> mutate(g = match? score { 90=.. => "A", ..<90 => "B" }) |> select(score, g)
 '''
 
 [expect]
-value = '''g
-"A"
-None
-"B"'''
+value = '''score,g
+95,"A"
+None,None
+10,"B"'''

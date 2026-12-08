@@ -67,7 +67,7 @@ decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | SET ident EQ ident { Setting ($2,$4) }
  | LET ident COLON annotation EQ expr { Let ($2,None,at $startpos $endpos (Annotated ($6,$4))) }
  | LET ident EQ expr { Let ($2,None,$4) }
- | LET ident LP params RP return_type EQ expr { Let ($2,Some (List.map fst $4),parameters $4 (result_annotation $6 $8)) }
+ | LET ident LP params RP return_type EQ expr { Let ($2,Some (List.map (fun (name,annotation) -> { name; annotation }) $4),result_annotation $6 $8) }
  | expr { Evaluate $1 };
 type_params: /* empty */ { [] } | LT names GT { List.rev $2 };
 annotation: ident { Named ($1,[]) } | ident LT annotations GT { Named ($1,List.rev $3) }

@@ -12,6 +12,10 @@ type policy =
   | Keep
   | Fail
 
+type decision =
+  | Decided of policy
+  | Pending of int
+
 type constant =
   | Int of int64
   | Float of float
@@ -41,7 +45,6 @@ type relationship =
 type expr =
   { node : node
   ; typ : Types.t
-  ; shape : shape
   ; span : Syntax.span
   }
 
@@ -51,12 +54,13 @@ and node =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * expr list
-  | Reduce of Prelude.reduction * policy * expr
+  | Reduce of Prelude.reduction * decision * expr
   | Count
   | Unary of Syntax.unary * expr
   | Binary of Syntax.binary * expr * expr
   | Convert of expr
   | Lift of (id * expr) list * expr
+  | Each of (id * expr) list * expr
   | If of expr * expr * expr
   | Coalesce of expr * expr
   | Require of expr
@@ -64,6 +68,7 @@ and node =
   | Match of expr * arm list
   | Lambda of id list * expr
   | Apply of expr * expr list
+  | Call of call
   | Construct of string * expr list
   | Let of id * expr * expr
   | Tuple of expr list
@@ -77,6 +82,12 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+
+and call =
+  { helper : id
+  ; args : expr list
+  ; body : expr option
+  }
 
 and arm =
   { pattern : pattern
@@ -105,7 +116,7 @@ and table =
   { source : source
   ; stages : stage list
   ; schema : (string * Types.t) list
-  ; rest : Types.t option
+  ; rest : Types.base option
   ; keys : string list list
   ; order : string list option
   ; restricted : string list
@@ -186,17 +197,29 @@ val relationship_name : relationship -> string
 val relationships : (string * relationship) list
 val policy_name : policy -> string
 val policies : (string * policy) list
+val decided : decision -> policy
+val shape : expr -> shape
 val names : table -> string list
 val row : table -> Types.row
 val exists : (expr -> bool) -> expr -> bool
 val columns : expr -> string list
 val reduces : expr -> bool
+val inlined : expr -> expr
 val sources : table -> string list
 val files : table -> file list
 val contracts : table -> string list
 val loaded_by : table -> Contract.t list
 val loaded : item list -> Contract.t list
+val map : (expr -> expr) -> expr -> expr
+val map_table : (expr -> expr) -> table -> table
+val map_arms : (expr -> expr) -> arm list -> arm list
+val rewrite : (expr -> expr) -> expr -> expr
+val iter : (expr -> unit) -> expr -> unit
+val binders : expr -> id list
+val rename : (id -> id) -> expr -> expr
 val substitute : id -> expr -> expr -> expr
+val replace : (id * expr) list -> expr -> expr
+val mentions : id list -> expr -> bool
 val tabular : item list -> bool
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t

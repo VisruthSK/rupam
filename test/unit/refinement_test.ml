@@ -94,7 +94,7 @@ let%expect_test "rename and select carry bounds" =
 let%expect_test "summaries keep only the grouping keys' bounds" =
   show
     {|let grouped = people |> filter(age > 30) |> summarize(total = sum(score), by = age)|};
-  [%expect {| grouped : Table<{age: Int, total: Float?}> where age in 31=.. |}]
+  [%expect {| grouped : Table<{age: Int, total: Float}> where age in 31=.. |}]
 ;;
 
 let%expect_test "a refined parameter accepts a value inside its interval" =
@@ -213,7 +213,7 @@ let chained = people |> filter(age < income, missing = skip) |> filter(income < 
   [%expect
     {|
     shifted : Table<{age: Int, income: Int, score: Float}> where age - income in ..=-6
-    chained : Table<{age: Int, income: Int, score: Float, room: Int}> where income in ..=999, age - income in ..=-1
+    chained : Table<{age: Int, income: Int, score: Float, room: Int}> where age in ..=998, income in ..=999, room in 2=.., age - income in ..=-1
     |}]
 ;;
 
@@ -233,4 +233,10 @@ let replaced = people |> filter(age < income, missing = skip) |> mutate(age = 0)
     renamed : Table<{a: Int, income: Int, score: Float}> where a - income in ..=-1
     replaced : Table<{age: Int, income: Int, score: Float}> where age in 0=..=0
     |}]
+;;
+
+let%expect_test "a relation and an interval bound each other" =
+  show {|let bounded = people |> filter(age < income and income < 1000, missing = skip)|};
+  [%expect
+    {| bounded : Table<{age: Int, income: Int, score: Float}> where age in ..=998, income in ..=999, age - income in ..=-1 |}]
 ;;

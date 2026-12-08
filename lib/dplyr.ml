@@ -11,7 +11,7 @@ let if_else c a b =
 let all_of names = R.call "all_of" [ R.strings names ]
 
 let missing typ =
-  match T.repr (T.present typ) with
+  match T.repr (T.scalar typ) with
   | Int -> R.Namespaced ("bit64", "NA_integer64_")
   | Float -> R.Name "NA_real_"
   | String -> R.Name "NA_character_"
@@ -60,7 +60,7 @@ let dates (row : Prelude.row) args =
 ;;
 
 let date_arithmetic (op : Syntax.binary) ta tb a b =
-  match op, T.repr (T.present ta), T.repr (T.present tb) with
+  match op, T.repr (T.scalar ta), T.repr (T.scalar tb) with
   | Add, Date, Period -> Some (R.call "rp_add_months" [ a; b ])
   | Sub, Date, Period -> Some (R.call "rp_add_months" [ a; R.Negate b ])
   | Sub, Date, Date ->
@@ -120,7 +120,7 @@ let rec expression names (e : C.expr) : R.expr =
   | Constant (Text s) -> R.String s
   | Constant (Date d) -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
   | Absent -> missing e.typ
-  | If (c, a, b) when c.shape = Scalar -> R.If (go c, go a, go b)
+  | If (c, a, b) when C.shape c = Scalar -> R.If (go c, go a, go b)
   | If (c, a, b) -> if_else (go c) (go a) (go b)
   | Guarded (selects, value) ->
     R.If
@@ -143,23 +143,17 @@ let rec expression names (e : C.expr) : R.expr =
   | Require x when Host.checked names -> R.call "rp_present" [ go x ]
   | Require x -> go x
   | Count -> integer64 (R.qualified "dplyr" "n" [])
-  | Reduce (r, policy, x) when x.shape = Scalar ->
+  | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
     R.call
       "rp_vreduce"
       [ R.String (Prelude.name (Reduction r))
       ; R.String (Host.policy_name names policy)
       ; go x
       ]
-  | Reduce (r, policy, x) -> reduce names r policy x
+  | Reduce (r, decision, x) ->
+    reduce names (Dialect.reduction ~checked:(Host.checked names) r decision x)
   | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
-  | Lift (bound, body) ->
-    let substituted =
-      List.fold_left
-        (fun body ((id : C.id), (value : C.expr)) -> C.substitute id value body)
-        body
-        bound
-    in
-    go substituted
+  | Lift (bound, body) -> go (Dialect.lifted bound body)
   | Member (x, { node = List items; _ }) ->
     let x = go x in
     if_else
@@ -168,12 +162,14 @@ let rec expression names (e : C.expr) : R.expr =
       (R.Binary (In_set, x, R.call "c" (List.map go items)))
   | Text pieces -> text names pieces
   | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
+  | Call _ -> invalid_arg "A helper call reached dplyr before lowering"
   | Foreign (m, f, _) ->
     Diagnostic.fail
       ~span:e.span
       Dialect_capability
       ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
   | Member _
+  | Each _
   | Sequence _
   | Element _
   | Slice _
@@ -190,13 +186,9 @@ let rec expression names (e : C.expr) : R.expr =
       Unsupported_feature
       "This expression has no dplyr lowering"
 
-and reduce names r policy x =
-  let source = expression names x in
-  let x =
-    if policy = C.Fail && Host.checked names
-    then R.call "rp_present" [ source ]
-    else source
-  in
+and reduce names ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction) =
+  let source = expression names input in
+  let x = if plan.require_present then R.call "rp_present" [ source ] else source in
   let present f = R.Call (f, [ R.Positional x; R.Named ("na.rm", R.Logical true) ]) in
   let unless_empty value = if_else (R.call "all" [ R.call "is.na" [ x ] ]) R.Na value in
   let value =
@@ -217,17 +209,15 @@ and reduce names r policy x =
         (R.qualified
            "dplyr"
            "n_distinct"
-           [ R.Positional x; R.Named ("na.rm", R.Logical (policy <> C.Keep)) ])
+           [ R.Positional x; R.Named ("na.rm", R.Logical drop_missing) ])
     | First | Last ->
       R.qualified
         "dplyr"
         (if r = First then "first" else "last")
-        [ R.Positional x; R.Named ("na_rm", R.Logical (policy = C.Skip)) ]
+        [ R.Positional x; R.Named ("na_rm", R.Logical drop_missing) ]
     | Count -> integer64 (R.qualified "dplyr" "n" [])
   in
-  if policy = C.Keep && not (Prelude.missing_is_value r)
-  then if_else (R.call "anyNA" [ source ]) R.Na value
-  else value
+  if plan.missing_if_any then if_else (R.call "anyNA" [ source ]) R.Na value else value
 
 and text names pieces =
   let shown =
@@ -241,7 +231,7 @@ and text names pieces =
     | C.Fixed s -> R.String s
     | Shown (x, format) ->
       let v = expression names x in
-      (match format, T.repr (T.present x.typ) with
+      (match format, T.repr (T.scalar x.typ) with
        | Some spec, _ -> R.call "rp_format_number" [ v; R.String spec ]
        | None, String -> v
        | None, Int -> R.call "as.character" [ v ]
@@ -271,7 +261,7 @@ let deferred_counts measures =
   List.filter_map
     (fun (name, (x : C.expr)) ->
        match x.node with
-       | Count | Reduce (Count, (Skip | Fail), _) -> Some name
+       | Count | Reduce (Count, Decided (Skip | Fail), _) -> Some name
        | _ -> None)
     measures
 ;;
@@ -333,16 +323,16 @@ let file (f : C.file) =
     ]
 ;;
 
-let rec table names (t : C.table) =
+let rec render names (t : C.table) =
   let base =
     match t.source with
     | Read f | Load { file = f; _ } -> file f
     | Bound id -> R.Name (Host.name names id)
     | Join { left; right; key; kind; relationship; covered } ->
-      let left_table = table names left
-      and right_table = table names right in
+      let left_table = render names left
+      and right_table = render names right in
       let left_table =
-        if covered && Host.checked names
+        if covered
         then
           R.call
             "rp_covered"
@@ -373,7 +363,6 @@ let rec table names (t : C.table) =
   List.fold_left
     (fun input (s : C.stage) ->
        match s.step with
-       | Assert_key _ when not (Host.checked names) -> input
        | Summarize { measures; _ } as kind ->
          let summarised = R.pipe input (R.Located (s.at, step names kind)) in
          (match deferred_counts measures with
@@ -390,3 +379,5 @@ let rec table names (t : C.table) =
     base
     t.stages
 ;;
+
+let table names t = render names (Dialect.table ~checked:(Host.checked names) t)

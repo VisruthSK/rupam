@@ -26,6 +26,10 @@ each function.
   (`Prelude.missing_is_value`), and every backend lowers each one by hand.
   A primitive fold with an identity and a combine function would replace the
   variant. `first` and `last` need order, which alpha.3 makes a requirement.
+- `center`, `scale`, `standardize` and `rescale` are a desugaring in the
+  checker (`standardize` in `lib/builtins.ml`). They are the first candidates
+  to become Rupam definitions, deferred from pull request 12 to this
+  experiment.
 - [Future](../spec/future.md) defers recursion as host functions without
   vectorisation, so a total, vectorised Core matches the current design. A
   recursive helper would lower to a host function, outside the total fragment.
@@ -61,6 +65,56 @@ the guaranteed fragment, as the spec already defers it. Totality strengthens
 speculative evaluation (live previews), optimisation, verification and
 reasoning about computations, without restricting ordinary data
 transformation.
+
+## Lessons from pull request 12
+
+Pull request 12 split the checker into modules and declared each verb
+once. The code is easier to follow, but not smaller. `lib/` grew from
+13,590 lines at the start of that work to 14,076. New modules and their
+interfaces cost lines. Moving code between modules saves nothing; only
+removing per-operation special cases makes the compiler smaller.
+
+Today each builtin is written out in up to eight places, roughly 200 match
+arms in all (counted by constructor name):
+
+| Place | What it holds per operation | Arms |
+|---|---|---|
+| `lib/prelude.ml` | name, flags such as `missing_is_value` and `positional` | 38 |
+| `lib/builtins.ml` | signature and checker rule; special cases for `round` with digits, `floor_date` units, `pmin`/`pmax`, and the lambdas of `map`, `keep` and `fold` | 28 |
+| `lib/dialect.ml` | how each reduction treats missing values | 3 |
+| `lib/dplyr.ml`, `lib/polars.ml` | one lowering per operation and dialect | 28 + 28 |
+| `lib/r_host.ml`, `lib/python_host.ml` | scalar lowering per host | 20 + 24 |
+| `reference/reference.ml` | evaluation | 38 |
+| `lib/runtime/*` | R and Python helpers some lowerings call | |
+
+To cut this down, in order of payoff:
+
+1. **One fold primitive for reductions.** Replace `Reduce of
+   Prelude.reduction` with a fold that has an identity, a combine function
+   and a presence rule. Then the reduction arms in every backend,
+   `Dialect.reduction` and the presence rules in `Builtins.reduction` all
+   disappear. Missing policy is already an implicit requirement
+   (`Requirement`), so a definition in Rupam gets it without new machinery.
+2. **Native lowering as data.** Where a definition matches a host
+   operation (`mean`, `sd`, `stats::cor`, `pl.corr`), recognise its
+   normalised form once and look up the host name in a table. Do not keep one
+   match arm per operation per backend. The backends then only print.
+3. **Row builtins as definitions or typed externs.** Most of
+   `Builtins.signature` is arithmetic, string and date functions with fixed
+   types. Write each one once in Rupam: as a definition where Core suffices,
+   otherwise as a typed external declaration whose per-host name is data.
+   Then the special cases in `Builtins.apply` go too.
+4. **The standardizers first.** Deleting `Builtins.standardize` (about 50
+   lines) is the cheapest pilot for the whole approach.
+5. **Derived verbs after typed table functions.** `count` is
+   `summarize(n = n(), by = ...)`; `distinct` and `slice_head` are similar
+   compositions. Once table functions are typed (C137, which replaces
+   `Template`), define such verbs in Rupam. Their arms in `Verbs`, `Dplyr` and
+   `Polars` then disappear, and `Template` with them.
+
+Report the result as lines removed from `lib/builtins.ml`, `lib/dialect.ml`,
+the four backend files, `lib/prelude.ml` and `reference/reference.ml`,
+against the lines of Rupam definitions added.
 
 ## Questions to answer first
 

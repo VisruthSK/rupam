@@ -232,8 +232,11 @@ let declaration = function
   | Contract (path, name) -> Printf.sprintf "use contract %S as %s" path name
   | Setting (name, value) -> "set " ^ name ^ " = " ^ value
   | Let (name, ps, body) ->
+    let parameter (p : parameter) =
+      p.name ^ Option.fold ~none:"" ~some:(fun a -> ": " ^ annotation a) p.annotation
+    in
     let params =
-      Option.fold ~none:"" ~some:(fun ps -> "(" ^ String.concat ", " ps ^ ")") ps
+      Option.fold ~none:"" ~some:(fun ps -> "(" ^ comma parameter ps ^ ")") ps
     in
     let body = expr body in
     "let "

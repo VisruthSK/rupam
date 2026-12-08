@@ -6,11 +6,11 @@ expected = '''m `[3.0,None,3.0]`, y `[3,10,5]`; three rows'''
 [run]
 source = '''
 let s = read_csv("conformance/data/groups.csv")
-let t = s |> mutate(m = mean(x), y = x + 1, by = g, missing = skip) |> select(m, y)
+let t = s |> mutate(m = mean(x), y = x + 1, by = g, missing = skip) |> select(g, x, m, y)
 '''
 
 [expect]
-value = '''m,y
-3.0,3
-None,10
-3.0,5'''
+value = '''g,x,m,y
+"A",2,3.0,3
+None,9,None,10
+"A",4,3.0,5'''

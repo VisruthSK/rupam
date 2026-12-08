@@ -1,0 +1,20 @@
+let documented text name =
+  List.exists
+    (fun close -> Astring.String.is_infix ~affix:("`" ^ name ^ close) text)
+    [ "`"; "(" ]
+;;
+
+let undocumented file names =
+  let text = In_channel.with_open_bin file In_channel.input_all in
+  List.filter (fun n -> not (documented text n)) names
+;;
+
+let%expect_test "every built verb and builtin is in the specification" =
+  List.iter
+    print_endline
+    (undocumented "../../docs/spec/tables.md" Rupam.Verb.names
+     @ undocumented
+         "../../docs/spec/stdlib.md"
+         (List.sort_uniq compare (List.map fst Rupam.Prelude.all)));
+  [%expect {| |}]
+;;

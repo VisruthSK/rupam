@@ -9,13 +9,13 @@ type t =
   { intervals : (subject * Interval.t) list
   ; relations : (subject * subject * Interval.t) list
   ; present : subject list
+  ; helpers : C.id -> (C.id list * C.expr) option
   }
 
 type proposition =
   { parameters : C.id list
   ; when_true : t
   ; when_false : t
-  ; requires : (C.id * Interval.t) list
   }
 
 let same a b =
@@ -25,7 +25,8 @@ let same a b =
   | _ -> false
 ;;
 
-let empty = { intervals = []; relations = []; present = [] }
+let empty = { intervals = []; relations = []; present = []; helpers = (fun _ -> None) }
+let with_helpers helpers t = { t with helpers }
 
 let of_table (table : C.table) =
   { empty with
@@ -78,7 +79,7 @@ let relation t x y =
 ;;
 
 let rec subject_of (e : C.expr) =
-  match e.node with
+  match (C.inlined e).node with
   | Column n -> Some (Column n)
   | Variable id -> Some (Variable id)
   | Convert x -> subject_of x
@@ -86,15 +87,21 @@ let rec subject_of (e : C.expr) =
 ;;
 
 let numeric typ =
-  match T.repr (T.present typ) with
+  match T.repr (T.present typ).base with
   | T.Int | T.Float | T.Var { contents = T.Unbound { kind = T.Number; _ } } -> true
   | _ -> false
 ;;
 
 let integral (e : C.expr) =
-  match T.repr (T.present e.typ) with
+  match T.repr (T.present e.typ).base with
   | T.Int -> true
   | _ -> false
+;;
+
+let with_interval t subject interval =
+  if Interval.is_top interval
+  then t
+  else { t with intervals = (subject, interval) :: without subject t.intervals }
 ;;
 
 let rec interval t (e : C.expr) =
@@ -102,7 +109,7 @@ let rec interval t (e : C.expr) =
   let top = Interval.top ~integral in
   let known = Option.bind (subject_of e) (interval_of t) |> Option.value ~default:top in
   let computed =
-    match e.node with
+    match (C.inlined e).node with
     | Constant (Int i) -> Interval.point ~integral (Int64.to_float i)
     | Constant (Float f) -> Interval.point ~integral f
     | Constant (Number s) ->
@@ -125,13 +132,26 @@ let rec interval t (e : C.expr) =
     | Binary (Mul, a, b) -> Interval.mul (interval t a) (interval t b)
     | Builtin (Abs, [ a ]) -> Interval.abs (interval t a)
     | Convert a -> Interval.to_float (interval t a)
+    | Call { helper; args; body = None } ->
+      (match t.helpers helper with
+       | Some (parameters, body) when List.length parameters = List.length args ->
+         let inner =
+           List.fold_left2
+             (fun inner parameter argument ->
+                with_interval inner (Variable parameter) (interval t argument))
+             { empty with helpers = t.helpers }
+             parameters
+             args
+         in
+         interval inner body
+       | _ -> top)
     | _ -> top
   in
   Interval.for_values ~integral (Interval.meet known computed)
 ;;
 
 let rec strict (e : C.expr) =
-  match e.node with
+  match (C.inlined e).node with
   | Column _ | Variable _ -> Option.to_list (subject_of e)
   | Binary ((And | Or), _, _) -> []
   | Binary (_, a, b) -> strict a @ strict b
@@ -166,7 +186,8 @@ let learn t subject restriction =
 let restrict = learn
 
 let join a b =
-  { intervals =
+  { a with
+    intervals =
       List.filter_map
         (fun (s, i) ->
            Option.bind (interval_of b s) (fun j ->
@@ -297,7 +318,7 @@ let rec affine t (e : C.expr) =
     (match Interval.as_point (interval t e) with
      | Some c -> Some (None, c)
      | None ->
-       (match e.node with
+       (match (C.inlined e).node with
         | Binary (Add, a, b) ->
           (match affine t a, affine t b with
            | Some (Some s, c), Some (None, d) | Some (None, d), Some (Some s, c) ->
@@ -330,13 +351,26 @@ let relate t (l : C.expr) op (r : C.expr) =
   | _ -> t
 ;;
 
+let propagate t =
+  List.fold_left
+    (fun t (x, y, related) ->
+       let integral = Interval.integral related in
+       let top = Interval.top ~integral in
+       let ix = Option.value (interval_of t x) ~default:top
+       and iy = Option.value (interval_of t y) ~default:top in
+       let t = learn t x (Interval.add iy related) in
+       learn t y (Interval.sub ix related))
+    t
+    t.relations
+;;
+
 let compare_facts t op (l : C.expr) (r : C.expr) =
   let t = mark_present t (strict l @ strict r) in
   let t = relate t l op r in
   let il = interval t l
   and ir = interval t r in
   let t = constrain t l op ir in
-  constrain t r (mirrored op) il
+  propagate (constrain t r (mirrored op) il)
 ;;
 
 let transfer t ~from ~onto =
@@ -349,9 +383,8 @@ let transfer t ~from ~onto =
      | None -> t)
 ;;
 
-let rec assume ?propositions t (e : C.expr) truth =
-  let assume t e truth = assume ?propositions t e truth in
-  match e.node, truth with
+let rec assume t (e : C.expr) truth =
+  match (C.inlined e).node, truth with
   | Unary (Not, a), _ -> assume t a (not truth)
   | Binary (And, a, b), true | Binary (Or, a, b), false ->
     assume (assume t a truth) b truth
@@ -378,13 +411,18 @@ let rec assume ?propositions t (e : C.expr) truth =
       bound
   | Let (id, value, body), _ ->
     transfer (assume t body truth) ~from:(Variable id) ~onto:value
-  | Apply ({ node = Variable f; _ }, args), _ ->
-    (match Option.bind propositions (fun lookup -> lookup f) with
+  | Apply ({ node = Variable f; _ }, args), _ | Call { helper = f; args; body = None }, _
+    ->
+    (match
+       Option.map
+         (fun (parameters, body) -> prove t.helpers parameters body)
+         (t.helpers f)
+     with
      | Some p when List.length p.parameters = List.length args ->
        let about = if truth then p.when_true else p.when_false in
        let merged =
-         { intervals = about.intervals @ t.intervals
-         ; relations = t.relations
+         { t with
+           intervals = about.intervals @ t.intervals
          ; present = about.present @ t.present
          }
        in
@@ -403,20 +441,20 @@ let rec assume ?propositions t (e : C.expr) truth =
        }
      | _ -> t)
   | _ -> if truth then mark_present t (strict e) else t
-;;
 
-let prove ?propositions parameters body =
+and prove helpers parameters body =
+  let base = { empty with helpers } in
   let about_parameters t =
     let is_parameter s = List.exists (fun id -> same s (Variable id)) parameters in
-    { intervals = List.filter (fun (s, _) -> is_parameter s) t.intervals
+    { t with
+      intervals = List.filter (fun (s, _) -> is_parameter s) t.intervals
     ; relations = []
     ; present = List.filter is_parameter t.present
     }
   in
   { parameters
-  ; when_true = about_parameters (assume ?propositions empty body true)
-  ; when_false = about_parameters (assume ?propositions empty body false)
-  ; requires = []
+  ; when_true = about_parameters (assume base body true)
+  ; when_false = about_parameters (assume base body false)
   }
 ;;
 
@@ -426,7 +464,8 @@ let named names = function
 ;;
 
 let drop_columns t names =
-  { intervals = List.filter (fun (s, _) -> not (named names s)) t.intervals
+  { t with
+    intervals = List.filter (fun (s, _) -> not (named names s)) t.intervals
   ; relations =
       List.filter (fun (x, y, _) -> not (named names x || named names y)) t.relations
   ; present = List.filter (fun s -> not (named names s)) t.present
@@ -438,7 +477,8 @@ let keep_columns t names =
     | Column n -> List.mem n names
     | Variable _ -> true
   in
-  { intervals = List.filter (fun (s, _) -> keeps s) t.intervals
+  { t with
+    intervals = List.filter (fun (s, _) -> keeps s) t.intervals
   ; relations = List.filter (fun (x, y, _) -> keeps x && keeps y) t.relations
   ; present = List.filter keeps t.present
   }
@@ -449,7 +489,8 @@ let rename_columns t f =
     | Column n -> Column (f n)
     | Variable _ as v -> v
   in
-  { intervals = List.map (fun (s, i) -> rename s, i) t.intervals
+  { t with
+    intervals = List.map (fun (s, i) -> rename s, i) t.intervals
   ; relations = List.map (fun (x, y, i) -> rename x, rename y, i) t.relations
   ; present = List.map rename t.present
   }
