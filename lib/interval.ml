@@ -98,6 +98,13 @@ let excludes_zero t =
   | _ -> false
 ;;
 
+let as_point t =
+  match t.low, t.high with
+  | Some { value = l; closed = true }, Some { value = h; closed = true } when l = h ->
+    Some l
+  | _ -> None
+;;
+
 let tighter_low a b =
   match a, b with
   | None, x | x, None -> x

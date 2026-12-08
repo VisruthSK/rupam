@@ -198,3 +198,39 @@ let b(y: Float > 0) = a(y)|};
 let c(z) = a(z)|};
   [%expect {| refinement-required |}]
 ;;
+
+let%expect_test "an ordering between columns bounds their difference" =
+  show
+    {|let ordered = people |> filter(age < income, missing = skip) |> mutate(gap = income - age)|};
+  [%expect
+    {| ordered : Table<{age: Int, income: Int, score: Float, gap: Int}> where gap in 1=.., age - income in ..=-1 |}]
+;;
+
+let%expect_test "offsets and transitivity" =
+  show
+    {|let shifted = people |> filter(age + 5 < income, missing = skip)
+let chained = people |> filter(age < income, missing = skip) |> filter(income < 1000) |> mutate(room = 1000 - age)|};
+  [%expect
+    {|
+    shifted : Table<{age: Int, income: Int, score: Float}> where age - income in ..=-6
+    chained : Table<{age: Int, income: Int, score: Float, room: Int}> where income in ..=999, age - income in ..=-1
+    |}]
+;;
+
+let%expect_test "float orderings carry only exact relations" =
+  show
+    {|let before = people |> filter(score < 3.0 and score > 0.0) |> mutate(twice = score + score)|};
+  [%expect
+    {| before : Table<{age: Int, income: Int?, score: Float, twice: Float}> where score in 0<..<3, twice in 0<..=6 |}]
+;;
+
+let%expect_test "relations follow renames and die with replaced columns" =
+  show
+    {|let renamed = people |> filter(age < income, missing = skip) |> rename(a = age)
+let replaced = people |> filter(age < income, missing = skip) |> mutate(age = 0)|};
+  [%expect
+    {|
+    renamed : Table<{a: Int, income: Int, score: Float}> where a - income in ..=-1
+    replaced : Table<{age: Int, income: Int, score: Float}> where age in 0=..=0
+    |}]
+;;

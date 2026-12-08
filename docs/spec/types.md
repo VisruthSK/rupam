@@ -371,6 +371,14 @@ Sources:
   product may underflow to zero. Bounds beyond 2^52 are dropped. `select` and
   `rename` carry intervals, `summarize` and the pivots keep those of the
   columns they keep unchanged, and joins keep none;
+- relations between columns, kept as difference bounds: `x - y` lies in an
+  interval, learned from comparisons between two columns (`a < b`, `a <= b`,
+  `a == b`, `a != b`) and from comparisons with constant offsets (`a + 5 < b`),
+  and closed under transitivity. After `filter(a < b)`, `b - a` is `>= 1` for
+  `Int` and `> 0` for `Float`. `Float` relations carry only exact zero bounds,
+  because offsets would not survive rounding. A relation ends when either
+  column is replaced or dropped; `select` and `rename` carry it, joins keep
+  none;
 - `n()` is `> 0` within a nonempty group and `>= 0` over an arbitrary table;
 - comparisons and presence tests in filters, `if` branches and match guards;
 - calls of helpers that return a Boolean. A helper's scheme records two

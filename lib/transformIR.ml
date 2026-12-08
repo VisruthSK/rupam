@@ -119,6 +119,7 @@ and table =
   ; order : string list option
   ; restricted : string list
   ; refinements : (string * (Interval.t[@sexp.opaque])) list
+  ; relations : (string * string * (Interval.t[@sexp.opaque])) list
   }
 
 and source =

@@ -60,8 +60,9 @@ Windows.
    Done in [pull request 26](https://github.com/VisruthSK/rupam/pull/26):
    propositions in helper schemes, interval and nonzero facts through filters,
    branches and `mutate`, and refined parameter and alias annotations with
-   `refinement-required`. Still open: contract bounds as intervals (C147),
-   relations between columns, congruences and linear relations.
+   `refinement-required`, and relations between columns as difference
+   bounds. Still open: contract bounds as intervals (C147, waits for contract
+   validation in alpha.3), congruences and general linear relations.
 4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
    groups ran for minutes in R. Time it on `main`, profile the per-group
    wrappers, and lower grouped reductions to vectorised dplyr. Counts are

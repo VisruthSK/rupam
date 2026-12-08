@@ -107,6 +107,9 @@ let describe = function
              (Interval.describe ~subject:name)
              (List.assoc_opt name table.refinements))
         table.schema
+      @ List.map
+          (fun (x, y, i) -> Interval.describe ~subject:(x ^ " - " ^ y) i)
+          table.relations
     in
     Some (if facts = [] then shape else shape ^ " where " ^ String.concat ", " facts)
   | Function { scheme = Some scheme; _ } -> Some (T.display scheme.body)

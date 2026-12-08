@@ -12,10 +12,12 @@ type proposition =
   }
 
 val empty : t
+val numeric : Types.t -> bool
 val same : subject -> subject -> bool
 val subject_of : TransformIR.expr -> subject option
-val of_columns : (string * Interval.t) list -> t
+val of_table : TransformIR.table -> t
 val columns : t -> (string * Interval.t) list
+val relations : t -> (string * string * Interval.t) list
 val present_columns : t -> string list
 val present_subjects : t -> subject list
 val interval_of : t -> subject -> Interval.t option

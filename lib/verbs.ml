@@ -112,6 +112,7 @@ let rename_columns changes (t : C.table) =
   ; order = Option.map (List.map renamed) t.order
   ; restricted = List.map renamed t.restricted
   ; refinements = List.map (fun (n, i) -> renamed n, i) t.refinements
+  ; relations = List.map (fun (x, y, i) -> renamed x, renamed y, i) t.relations
   }
 ;;
 
@@ -184,6 +185,10 @@ let select span (t : C.table) (arguments : arguments) =
         schema = List.map (fun n -> n, typ t n) selected
       ; restricted = List.filter (fun n -> List.mem n selected) t.restricted
       ; refinements = List.filter (fun (n, _) -> List.mem n selected) t.refinements
+      ; relations =
+          List.filter
+            (fun (x, y, _) -> List.mem x selected && List.mem y selected)
+            t.relations
       }
   in
   let kept = add span (Select selected) kept in
@@ -343,11 +348,13 @@ let summarize context span (t : C.table) arguments =
   ; order = (if keys = [] then Some [] else None)
   ; restricted
   ; refinements = List.filter (fun (n, _) -> List.mem n keys) t.refinements
+  ; relations =
+      List.filter (fun (x, y, _) -> List.mem x keys && List.mem y keys) t.relations
   }
 ;;
 
 let computed_refinement name facts (value : C.expr) =
-  if T.numeric (T.present value.typ) && not (C.reduces value)
+  if Fact.numeric value.typ && not (C.reduces value)
   then (
     let interval = Fact.interval facts value in
     if Interval.is_top interval then [] else [ name, interval ])
@@ -431,12 +438,15 @@ let mutate context span (t : C.table) arguments =
            in
            let refinements =
              List.remove_assoc name t.refinements
-             @ computed_refinement name (Fact.of_columns t.refinements) value
+             @ computed_refinement name (Fact.of_table t) value
+           in
+           let relations =
+             List.filter (fun (x, y, _) -> x <> name && y <> name) t.relations
            in
            add
              x.span
              (Mutate { name; value; by = keys })
-             { t with schema; restricted; refinements })
+             { t with schema; restricted; refinements; relations })
       t
       rest
   in
@@ -493,7 +503,7 @@ let filter context span (t : C.table) arguments =
     let decides_every_row =
       (not (T.is_optional condition.typ)) || policy = Some Skip || policy = Some Fail
     in
-    let known = Fact.of_columns t.refinements in
+    let known = Fact.of_table t in
     let facts = if decides_every_row then Fact.assume known condition true else known in
     let refined = Fact.present_columns facts in
     let t = add span (Filter predicate) t in
@@ -504,6 +514,7 @@ let filter context span (t : C.table) arguments =
             (fun (n, typ) -> n, if List.mem n refined then T.present typ else typ)
             t.schema
       ; refinements = Fact.columns facts
+      ; relations = Fact.relations facts
       }
     in
     if private_ t predicate then everything t else t
@@ -587,6 +598,8 @@ let pivot span (t : C.table) wider arguments =
         (List.filter (fun n -> List.mem n ids) t.restricted
          @ if hidden then levels else [])
     ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
+    ; relations =
+        List.filter (fun (x, y, _) -> List.mem x ids && List.mem y ids) t.relations
     })
   else (
     let columns = column_names (argument "cols")
@@ -624,6 +637,8 @@ let pivot span (t : C.table) wider arguments =
         (List.filter (fun n -> List.mem n ids) t.restricted
          @ if hidden then [ values_to ] else [])
     ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
+    ; relations =
+        List.filter (fun (x, y, _) -> List.mem x ids && List.mem y ids) t.relations
     })
 ;;
 
@@ -748,6 +763,7 @@ let join context span kind (left : C.table) arguments : C.table =
   ; order = None
   ; restricted = (if List.mem key hidden then List.map fst schema else hidden)
   ; refinements = []
+  ; relations = []
   }
 ;;
 

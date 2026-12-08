@@ -1310,6 +1310,7 @@ and table ctx (x : Syntax.expr) : C.table =
     ; order = None
     ; restricted = []
     ; refinements = []
+    ; relations = []
     }
   | _ -> fail x.span Not_a_table ("Expected a table, found " ^ T.display e.typ)
 
@@ -1351,6 +1352,7 @@ and source ctx span (f : Syntax.expr) args : C.table =
     ; order = None
     ; restricted = []
     ; refinements = []
+    ; relations = []
     }
   | Name (_, "load"), [ (None, { form = Field ({ form = Name (Bare, d); _ }, n); _ }) ] ->
     let contract =
@@ -1414,6 +1416,7 @@ and source ctx span (f : Syntax.expr) args : C.table =
     ; order = None
     ; restricted = flagged (fun c -> c.restricted)
     ; refinements = []
+    ; relations = []
     }
   | _ -> fail span Wrong_arguments "A reader takes one file path"
 
@@ -1430,11 +1433,7 @@ and stage_context ctx : Verbs.context =
           | None -> ctx.env.missing
         in
         expr
-          { ctx with
-            columns = Some (C.row table)
-          ; facts = Fact.of_columns table.refinements
-          ; missing
-          }
+          { ctx with columns = Some (C.row table); facts = Fact.of_table table; missing }
           x)
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
