@@ -357,3 +357,57 @@ let v = unguarded(-1.0)|};
     This operation needs 0<.., but its operand is -1=..=-1 here, so it can never succeed
     |}]
 ;;
+
+let%expect_test "safe helpers return the value or None and carry their bound" =
+  show
+    {|let guarded = people |> mutate(p = positive(age), n = nonnegative(score), z = nonzero(age), r = ratio(score, age))
+let logged = guarded |> mutate(l = log(p))|};
+  explain
+    {|let fine(x) = ratio(1.0, x)
+let zero = fine(0.0)|};
+  [%expect
+    {|
+    guarded : Table<{age: Int, income: Int?, score: Float, p: Int?, n: Float?, z: Int?, r: Float?}> where p in 1=.., n in 0=.., z != 0
+    logged : Table<{age: Int, income: Int?, score: Float, p: Int?, n: Float?, z: Int?, r: Float?, l: Float?}> where p in 1=.., n in 0=.., z != 0
+    accepted
+    |}]
+;;
+
+let%expect_test "range arms, earlier arms and bound variables refine the arm" =
+  explain
+    {|let f(x) = match x { ..<1.0 => 0.0, _ => log(x) }
+let v = f(-3.0)|};
+  explain
+    {|let f(x) = match x { 1.0=.. => log(x), _ => 0.0 }
+let v = f(-2.0)|};
+  explain
+    {|let f(x) = match x { n => log(n) }
+let v = f(-1.0)|};
+  [%expect
+    {|
+    accepted
+    accepted
+    This operation needs 0<.., but its operand is -1=..=-1 here, so it can never succeed
+    |}]
+;;
+
+let%expect_test "known bounds make a range match exhaustive" =
+  show
+    {|let banded = people |> filter(age >= 0) |> mutate(band = match age { 0=..<18 => 1, 18=.. => 2 })|};
+  show {|let open = people |> mutate(band = match age { 0=..<18 => 1, 18=.. => 2 })|};
+  [%expect
+    {|
+    banded : Table<{age: Int, income: Int?, score: Float, band: Int}> where age in 0=..
+    nonexhaustive-match
+    |}]
+;;
+
+let%expect_test "n() is positive in a group and nonnegative over a whole table" =
+  show {|let grouped = people |> summarize(s = sqrt(-n()), by = age)|};
+  show {|let whole = people |> summarize(s = sqrt(-n()))|};
+  [%expect
+    {|
+    refinement-required
+    whole : Table<{s: Float}>
+    |}]
+;;

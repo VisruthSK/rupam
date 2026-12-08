@@ -1,0 +1,14 @@
+id = "C195"
+status = "active"
+case = '''`match v { n => log(n) }` called with `-1.0`'''
+expected = '''the bound variable carries the subject's requirement to the call: `refinement-required`'''
+
+[run]
+source = '''
+let f(v) = match v { n => log(n) }
+let bad = f(-1.0)
+'''
+
+[expect]
+diagnostic = "refinement-required"
+message = "needs 0<.., but its operand is -1=..=-1"

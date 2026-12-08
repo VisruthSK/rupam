@@ -5,6 +5,7 @@ type subject =
 type t
 
 val empty : t
+val with_rows : nonempty:bool -> t -> t
 
 val with_helpers
   :  (TransformIR.id -> (TransformIR.id list * TransformIR.expr) option)

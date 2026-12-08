@@ -29,6 +29,7 @@ val sub : t -> t -> t
 val mul : t -> t -> t
 val to_float : t -> t
 val modulo : t -> t -> t
+val complement : t -> t option
 val equal : t -> t -> bool
 val display : t -> string
 val describe : subject:string -> t -> string

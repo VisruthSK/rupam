@@ -424,6 +424,14 @@ let mul a b =
 
 let to_float t = make ~integral:false ~nonzero:t.nonzero t.low t.high
 
+let complement t =
+  let flipped = Option.map (fun b -> { b with closed = not b.closed }) in
+  match t.low, t.high with
+  | Some _, None -> Some (make ~integral:t.integral ~nonzero:false None (flipped t.low))
+  | None, Some _ -> Some (make ~integral:t.integral ~nonzero:false (flipped t.high) None)
+  | _ -> None
+;;
+
 let floored r d =
   let m = r mod d in
   if m <> 0 && m < 0 <> (d < 0) then m + d else m

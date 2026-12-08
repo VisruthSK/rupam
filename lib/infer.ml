@@ -12,6 +12,7 @@ type ctx =
   ; parameters : C.id list
   ; obligations : Fact.obligation list ref
   ; locals : (C.id * C.expr) list
+  ; domains : bool
   ; missing : C.policy option
   ; ledger : Requirement.ledger
   ; contextual : C.id list ref
@@ -45,6 +46,7 @@ let context ?parameters ?(facts = Fact.empty) env =
   ; parameters = Option.value parameters ~default:[]
   ; obligations = ref []
   ; locals = []
+  ; domains = true
   ; missing = env.missing
   ; ledger =
       Requirement.ledger
@@ -59,6 +61,7 @@ let context ?parameters ?(facts = Fact.empty) env =
   }
 ;;
 
+let safe_helpers = [ "positive"; "nonnegative"; "nonzero"; "ratio" ]
 let requirements ctx = Requirement.raised ctx.ledger
 let obligations ctx = List.rev !(ctx.obligations)
 let facts ctx = ctx.facts
@@ -623,11 +626,15 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
     (make span (pointwise span level [ pa; pb ] value) (Binary (op, a, b)))
 
 and obligate ctx span (e : C.expr) =
-  List.iter (discharge ctx span) (Fact.obligation e);
+  if ctx.domains then List.iter (discharge ctx span) (Fact.obligation e);
   e
 
 and discharge ctx span obligation =
-  let obligation = Fact.map_obligation (C.replace ctx.locals) obligation in
+  let obligation =
+    match Fact.check ctx.facts obligation with
+    | Proven -> obligation
+    | Invalid | Unknown -> Fact.map_obligation (C.replace ctx.locals) obligation
+  in
   match Fact.check ctx.facts obligation with
   | Proven -> ()
   | Invalid ->
@@ -697,6 +704,7 @@ and call ctx span (f : Syntax.expr) args =
 
 and named_call ctx span f n args =
   match lookup ctx.env n, Prelude.find n with
+  | None, _ when List.mem n safe_helpers -> safe ctx span n args
   | None, _ when List.mem n Builtins.standardizers ->
     expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n args)
   | None, Some b ->
@@ -717,6 +725,34 @@ and named_call ctx span f n args =
        make span result (Construct (n, values))
      | t -> make span t (Construct (n, [])))
   | _ -> apply_syntax ctx span f args
+
+and safe ctx span n args =
+  let _, syntax = arguments ctx span n args in
+  takes span n (if n = "ratio" then 2 else 1) syntax;
+  let operands = List.map (expr ctx) syntax in
+  let hidden = List.mapi (fun i _ -> Printf.sprintf "%s operand %d" n i) operands in
+  let env =
+    List.fold_left2 (fun env h v -> bind env h (Inline v)) ctx.env hidden operands
+  in
+  let node form : Syntax.expr = { form; span } in
+  let absent = node (Literal Absent) in
+  let guard x op =
+    node
+      (Call
+         ( node (Name (Bare, "coalesce"))
+         , [ None, node (Binary (op, x, node (Literal (Int "0"))))
+           ; None, node (Literal (Bool false))
+           ] ))
+  in
+  let body =
+    match n, List.map (fun h -> node (Name (Bare, h))) hidden with
+    | "positive", [ x ] -> node (If (guard x Greater, x, absent))
+    | "nonnegative", [ x ] -> node (If (guard x Greater_equal, x, absent))
+    | "nonzero", [ x ] -> node (If (guard x Not_equal, x, absent))
+    | _, [ a; b ] -> node (If (guard b Not_equal, node (Binary (Div, a, b)), absent))
+    | _ -> fail span Wrong_arguments (n ^ " takes a number")
+  in
+  expr { ctx with env; domains = false } body
 
 and apply_syntax ctx span f args =
   let callee = expr ctx f in
@@ -920,6 +956,40 @@ and interpolate ctx span pieces =
     (pointwise span ctx.level (List.concat shown) T.String)
     (Text (List.concat pieces))
 
+and pattern_interval ~integral (p : C.pattern) =
+  let value = function
+    | C.Int i -> Some (Int64.to_float i)
+    | Float f -> Some f
+    | Number n -> Float.of_string_opt n
+    | _ -> None
+  in
+  match p with
+  | Between (low, high) ->
+    let side make = function
+      | None -> Some (Interval.top ~integral)
+      | Some (c, closed) -> Option.map (fun v -> make ~integral ~closed v) (value c)
+    in
+    (match
+       ( side (fun ~integral ~closed v -> Interval.above ~integral ~closed v) low
+       , side (fun ~integral ~closed v -> Interval.below ~integral ~closed v) high )
+     with
+     | Some l, Some h -> Some (Interval.meet l h)
+     | _ -> None)
+  | Equals c -> Option.map (Interval.point ~integral) (value c)
+  | Named (_, p) | Present p -> pattern_interval ~integral p
+  | _ -> None
+
+and bound_whole (p : C.pattern) =
+  match p with
+  | Bind id | Named (id, _) -> Some id
+  | Present p -> bound_whole p
+  | _ -> None
+
+and restrict_subject facts (subject : C.expr) interval =
+  match Fact.subject_of subject with
+  | Some s -> Fact.restrict facts s interval
+  | None -> facts
+
 and match_ ctx span (subject : C.expr) syntax_arms =
   let level = ctx.level in
   let result = T.fresh_base level in
@@ -931,10 +1001,35 @@ and match_ ctx span (subject : C.expr) syntax_arms =
     | _, Some Scalar -> t
     | _ -> { T.base = Nested t; shape = ps.shape; presence = T.known_presence false }
   in
+  let integral = T.repr (T.scalar subject.typ) = Int in
+  let excluded = ref [] in
   let arms =
     List.map
       (fun (arm : Syntax.arm) ->
          let p, vars = Pattern.check ctx.env level span view arm.pattern in
+         let within = pattern_interval ~integral p in
+         let ctx =
+           let assumed =
+             List.fold_left
+               (fun facts i -> restrict_subject facts subject i)
+               ctx.facts
+               (Option.to_list within @ !excluded)
+           in
+           let ctx = { ctx with facts = assumed } in
+           match bound_whole p with
+           | Some id ->
+             { ctx with
+               facts =
+                 Fact.restrict ctx.facts (Variable id) (Fact.interval ctx.facts subject)
+             ; locals = (id, C.replace ctx.locals subject) :: ctx.locals
+             }
+           | None -> ctx
+         in
+         if arm.guard = None
+         then (
+           match within with
+           | Some i -> excluded := Option.to_list (Interval.complement i) @ !excluded
+           | None -> ());
          let env =
            List.fold_left
              (fun env (n, id, t) -> bind env n (Value { id; scheme = T.mono (shaped t) }))
@@ -964,7 +1059,14 @@ and match_ ctx span (subject : C.expr) syntax_arms =
          { C.pattern = p; guard; body }, pb)
       syntax_arms
   in
-  (match Exhaustive.uncovered ctx.env level view syntax_arms with
+  (match
+     Exhaustive.uncovered
+       ~within:(Fact.interval ctx.facts subject)
+       ctx.env
+       level
+       view
+       syntax_arms
+   with
    | Some p ->
      fail
        span
@@ -1024,7 +1126,10 @@ and stage_context ctx : Verbs.context =
           expr
             { ctx with
               columns = Some (C.row table)
-            ; facts = known_facts ctx.env (Fact.of_table table)
+            ; facts =
+                Fact.with_rows
+                  ~nonempty:(rows = Nonempty)
+                  (known_facts ctx.env (Fact.of_table table))
             ; missing = (if missing = None then ctx.env.missing else missing)
             ; empty
             ; enclosing = empty

@@ -110,7 +110,8 @@ scripts/dev watch               rebuild and rerun tests on every change
 scripts/dev promote             accept changed expect and cram output
 scripts/dev fmt                 format the code
 scripts/dev fmt-check           fail if formatting differs (the pre-commit hook)
-scripts/dev conformance         run conformance fixtures, showing why runnable pending ones fail
+scripts/dev conformance [ARGS]  run conformance fixtures, showing why runnable pending ones fail;
+                                --targets or --target NAME... runs them on R and Python too
 scripts/dev stages STAGE FILE   print tokens, syntax, typed, transform-ir or code
 scripts/dev fixture ID FILE     record FILE as a pending conformance fixture with its observed outcome
 scripts/dev mcp                 serve compiler inspection tools over stdio
@@ -336,7 +337,10 @@ PY
   watch) dune build --watch @default @runtest ;;
   promote) dune promote ;;
   fmt) dune fmt || true ;;
-  conformance) conformance --pending ;;
+  conformance)
+    shift
+    conformance --pending "$@"
+    ;;
   stages)
     shift
     dune build dev/rupam_dev.exe

@@ -1,0 +1,14 @@
+id = "C194"
+status = "active"
+case = '''`match v { ..<1.0 => 0.0, _ => log(v) }` called with `-3.0`'''
+expected = '''the arm after an unguarded half-line arm knows `v >= 1`, so `log` needs no proof: `0.0`'''
+
+[run]
+source = '''
+let f(v) = match v { ..<1.0 => 0.0, _ => log(v) }
+f(-3.0)
+'''
+
+[expect]
+type = "Float"
+value = '''0.0'''

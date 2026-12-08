@@ -63,11 +63,16 @@ Windows.
    that tighten column intervals; refined parameter and alias annotations
    with `refinement-required`; and the domain requirements of `/`, `%`,
    `sqrt`, `log` and `^` checked against the facts, with invalid operands
-   rejected and helpers passing unproven requirements to their calls.
+   rejected and helpers passing unproven requirements to their calls; the
+   safe helpers `positive`, `nonnegative`, `nonzero` and `ratio`; `n()`
+   facts; and match arms refined by their patterns, with known bounds
+   counting toward exhaustiveness.
    Still open: contract bounds as intervals (C147, waits for contract
-   validation in alpha.3 item 4), and discharging pending domain obligations
-   from ingestion evidence and the lock (C27, with the evidence work), and the
-   formal semantics of the refinement rules in `formal/`.
+   validation in alpha.3 item 4); discharging pending domain obligations
+   from ingestion evidence and the lock (C27, with the evidence work); a
+   runtime check that names the violated domain, which needs guarded
+   evaluation (alpha.3 item 7) so that it never fails on rows a guard
+   excludes; and the formal semantics of the refinement rules in `formal/`.
 4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
    groups ran for minutes in R. Time it on `main`, profile the per-group
    wrappers, and lower grouped reductions to vectorised dplyr. Counts are

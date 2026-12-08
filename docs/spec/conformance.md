@@ -225,6 +225,13 @@ obligations emit no redundant runtime assertions.
 | C188 | `type Probability = Float in 0=..=1`; `let p(x: Probability) = x`; `p(1.5)` | `refinement-required` naming the alias's interval |
 | C189 | `match x { _ if x > 0.0 => log(x), _ => 0.0 }` called with `-1.0` | the guard protects its arm: `0.0` |
 | C190 | `mutate(q = 8.0 / x)` over data whose `x` is not proved nonzero | a pending obligation over the snapshot, not a type error; values computed |
+| C191 | `mutate(r = ratio(y, x), p = positive(x))` | `ratio` is `None` for a zero divisor and `positive` for a nonpositive value; `p in 1=..` |
+| C192 | `let fine(x) = ratio(1.0, x)`; `fine(0.0)` | safe helpers have no domain requirement: `None` |
+| C193 | `summarize(s = sqrt(-n()), by = x)` | `n()` is at least 1 in a group, so the operand is negative: `refinement-required` |
+| C194 | `match v { ..<1.0 => 0.0, _ => log(v) }` called with `-3.0` | the arm after an unguarded half-line arm knows `v >= 1`, so `log` needs no proof: `0.0` |
+| C195 | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` |
+| C196 | `filter(x >= 0) \|> mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })` | the known bound makes the range match exhaustive |
+| C197 | `mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })` with no bound on `x` | negative values are uncovered: `nonexhaustive-match` |
 
 ## Additional implementation requirements
 

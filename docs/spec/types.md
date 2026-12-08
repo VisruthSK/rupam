@@ -466,6 +466,11 @@ Sources:
   `0=..<m` for positive `m` and `m<..=0` for negative `m`;
 - `n()` is `> 0` within a nonempty group and `>= 0` over an arbitrary table;
 - comparisons and presence tests in filters, `if` branches and match guards;
+- match patterns: a range or numeric literal arm knows its bounds, an arm
+  after an unguarded half-line arm (`..<18`, `65=..`) knows the complement,
+  and a variable bound to the whole subject carries the subject's facts and
+  requirements. Known bounds count toward exhaustiveness, so after
+  `filter(age >= 0)` the arms `0=..<18` and `18=..` cover `age`;
 - calls of helpers that return a Boolean. A helper's scheme records two
   propositions about its parameters: what holds when it returns `TRUE` and what
   holds when it returns `FALSE`, each a conjunction of presence, interval and
@@ -477,7 +482,9 @@ Sources:
 - validated contract assertions that entail the property;
 - `positive(x)`, `nonnegative(x)` and `nonzero(x)` return the refined value
   or `None`; `ratio(a, b)` returns `None` for missing operands or zero divisor,
-  otherwise `a / b`.
+  otherwise `a / b`. They have no domain requirement themselves, and their
+  results carry the refinement for their present values, as any
+  `if c then x else None` carries what `c` establishes about `x`.
 
 A missing domain proof is a pending obligation if it concerns a concrete,
 pure computation over a fully known snapshot; otherwise it is a type error
