@@ -249,6 +249,12 @@ let declaration env (d : Syntax.declaration) =
       | Table table -> Table_value { id; table }
       | _ -> Value { id; scheme = T.generalize 0 e.typ }
     in
+    let interval = Fact.interval (Infer.facts ctx) e in
+    let env =
+      if Fact.numeric e.typ && C.shape e <> Columnar && not (Interval.is_top interval)
+      then { env with known = (id, interval) :: env.known }
+      else env
+    in
     bind env name binding, [ C.Define (id, e) ]
   | Evaluate x -> env, evaluate env x
   | Alias (name, params, body) ->

@@ -1,0 +1,15 @@
+id = "C179"
+status = "active"
+case = '''`filter(x < y and y < 1000)`'''
+expected = '''relation and interval tighten each other: `x <= 998`'''
+
+[run]
+source = '''
+let p = read_csv("conformance/data/pairs.csv")
+let t = p |> filter(x < y and y < 1000)
+'''
+
+[expect]
+value = '''x,y
+0,5'''
+refinements = "x in ..=998, y in ..=999, x - y in ..=-1"

@@ -11,6 +11,7 @@ type ctx =
   ; facts : Fact.t
   ; parameters : C.id list
   ; obligations : Fact.obligation list ref
+  ; locals : (C.id * C.expr) list
   ; missing : C.policy option
   ; ledger : Requirement.ledger
   ; contextual : C.id list ref
@@ -24,7 +25,12 @@ let helpers_of env (id : C.id) =
     (Scope.helper env id)
 ;;
 
-let known_facts env facts = Fact.with_helpers (helpers_of env) facts
+let known_facts env facts =
+  List.fold_left
+    (fun facts (id, interval) -> Fact.restrict facts (Variable id) interval)
+    (Fact.with_helpers (helpers_of env) facts)
+    env.known
+;;
 
 let context ?parameters ?(facts = Fact.empty) env =
   let scope =
@@ -38,6 +44,7 @@ let context ?parameters ?(facts = Fact.empty) env =
   ; facts = known_facts env facts
   ; parameters = Option.value parameters ~default:[]
   ; obligations = ref []
+  ; locals = []
   ; missing = env.missing
   ; ledger =
       Requirement.ledger
@@ -54,6 +61,7 @@ let context ?parameters ?(facts = Fact.empty) env =
 
 let requirements ctx = Requirement.raised ctx.ledger
 let obligations ctx = List.rev !(ctx.obligations)
+let facts ctx = ctx.facts
 let contextual ctx = !(ctx.contextual)
 let scope ctx = ctx.empty
 let close ctx e = Requirement.close ctx.ledger e
@@ -342,6 +350,7 @@ and local ctx span n v_syntax body =
           { ctx with
             env = bind ctx.env n (Value { id; scheme })
           ; facts = known ctx.facts (Some (Variable id))
+          ; locals = (id, C.replace ctx.locals v) :: ctx.locals
           }
           body
       in
@@ -618,6 +627,7 @@ and obligate ctx span (e : C.expr) =
   e
 
 and discharge ctx span obligation =
+  let obligation = Fact.map_obligation (C.replace ctx.locals) obligation in
   match Fact.check ctx.facts obligation with
   | Proven -> ()
   | Invalid ->
@@ -942,7 +952,13 @@ and match_ ctx span (subject : C.expr) syntax_arms =
                 g)
              arm.guard
          in
-         let body = expr inner arm.body in
+         let body =
+           expr
+             (match guard with
+              | Some g -> refine inner g true
+              | None -> inner)
+             arm.body
+         in
          let pb = parts body.span body.typ in
          expect_base body.span result pb.base;
          { C.pattern = p; guard; body }, pb)

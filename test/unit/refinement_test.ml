@@ -330,3 +330,30 @@ let mirrored = people |> filter(age >= -income, missing = skip) |> mutate(total 
     mirrored : Table<{age: Int, income: Int, score: Float, total: Int}> where total in 0=.., age + income in 0=..
     |}]
 ;;
+
+let%expect_test "a requirement through a local binding moves to calls" =
+  explain
+    {|let inverse(x) = {
+  let d = x - 1.0
+  1.0 / d
+}
+let bad = inverse(1.0)|};
+  explain
+    {|let local = {
+  let d = 0.0
+  1.0 / d
+}|};
+  explain
+    {|let guarded(x) = match x { _ if x > 0.0 => log(x), _ => 0.0 }
+let v = guarded(-1.0)|};
+  explain
+    {|let unguarded(x) = match x { _ => log(x) }
+let v = unguarded(-1.0)|};
+  [%expect
+    {|
+    This operation needs != 0, but its operand is 0=..=0 here, so it can never succeed
+    This operation needs != 0, but its operand is 0=..=0 here, so it can never succeed
+    accepted
+    This operation needs 0<.., but its operand is -1=..=-1 here, so it can never succeed
+    |}]
+;;

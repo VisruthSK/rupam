@@ -11,6 +11,7 @@ type outcome =
   ; value : string option
   ; diagnostic : string option
   ; message : string option
+  ; refinements : string option
   }
 
 type t =
@@ -58,7 +59,8 @@ let load file =
       { typ = expected "type"
       ; value = expected "value"
       ; diagnostic = expected "diagnostic"
-      ; message = None
+      ; message = expected "message"
+      ; refinements = expected "refinements"
       }
   }
 ;;
@@ -105,13 +107,14 @@ let evaluate source =
              (List.nth_opt (List.rev shown) 0) )
        | Variant _ :: _ | [] -> None, None)
   with
-  | typ, value -> { typ; value; diagnostic = None; message = None }
+  | typ, value -> { typ; value; diagnostic = None; message = None; refinements = None }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
     ; value = None
     ; diagnostic = Some (Diagnostic.name d.code)
     ; message = Some d.message
+    ; refinements = None
     }
 ;;
 
@@ -150,13 +153,14 @@ let on_session session source =
         None
         events
   with
-  | value -> { typ = None; value; diagnostic = None; message = None }
+  | value -> { typ = None; value; diagnostic = None; message = None; refinements = None }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
     ; value = None
     ; diagnostic = Some (Diagnostic.name d.code)
     ; message = Some d.message
+    ; refinements = None
     }
 ;;
 
@@ -176,6 +180,40 @@ let unordered source =
   | exception _ -> false
 ;;
 
+let refinements source =
+  match
+    Elaborate.program
+      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Frontend.parse (Lexing.from_string source))
+  with
+  | env, _ ->
+    (match List.rev (Scope.bindings env) with
+     | (_, _, description) :: _ ->
+       let marker = " where " in
+       let rec find i =
+         if i + String.length marker > String.length description
+         then ""
+         else if String.sub description i (String.length marker) = marker
+         then
+           String.sub
+             description
+             (i + String.length marker)
+             (String.length description - i - String.length marker)
+         else find (i + 1)
+       in
+       Some (find 0)
+     | [] -> None)
+  | exception _ -> None
+;;
+
+let contains text part =
+  let n = String.length part in
+  let rec from i =
+    i + n <= String.length text && (String.sub text i n = part || from (i + 1))
+  in
+  from 0
+;;
+
 let rows_as_bag text =
   match String.split_on_char '\n' text with
   | header :: rows -> header :: List.sort compare rows
@@ -188,7 +226,9 @@ let same ~unordered expected actual =
 
 let check ?session fixture =
   match fixture.source, fixture.expect with
-  | None, _ | Some _, { typ = None; value = None; diagnostic = None; _ } -> Unspecified
+  | None, _
+  | Some _, { typ = None; value = None; diagnostic = None; refinements = None; _ } ->
+    Unspecified
   | Some source, expect ->
     let outcome =
       match session with
@@ -220,6 +260,19 @@ let check ?session fixture =
          [ compare "type" expect.typ outcome.typ
          ; compare ~equal:(same ~unordered) "value" expect.value outcome.value
          ; compare "diagnostic" expect.diagnostic outcome.diagnostic
+         ; (match expect.message, outcome.message with
+            | Some part, Some actual when contains actual part -> None
+            | Some part, actual ->
+              Some
+                (Printf.sprintf
+                   "message: expected one containing %s, got %s"
+                   part
+                   (Option.value actual ~default:"nothing"))
+            | None, _ -> None)
+         ; (match expect.refinements with
+            | Some facts when session = None ->
+              compare "refinements" (Some facts) (refinements source)
+            | _ -> None)
          ]
      with
      | [] -> Passed

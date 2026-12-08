@@ -1,0 +1,14 @@
+id = "C189"
+status = "active"
+case = '''`match x { _ if x > 0.0 => log(x), _ => 0.0 }` called with `-1.0` and with an unguarded arm'''
+expected = '''the guard protects its arm: `0.0`; without it, `refinement-required`'''
+
+[run]
+source = '''
+let guarded(x) = match x { _ if x > 0.0 => log(x), _ => 0.0 }
+guarded(-1.0)
+'''
+
+[expect]
+type = "Float"
+value = '''0.0'''

@@ -1,0 +1,13 @@
+id = "C182"
+status = "active"
+case = '''`3.0 / 0.0`'''
+expected = '''`refinement-required`: the divisor is known to be 0'''
+
+[run]
+source = '''
+let bad = 3.0 / 0.0
+'''
+
+[expect]
+diagnostic = "refinement-required"
+message = "needs != 0, but its operand is 0=..=0"

@@ -1,0 +1,16 @@
+id = "C190"
+status = "active"
+case = '''`mutate(h = 8.0 / x)` over data whose `x` is not proved nonzero'''
+expected = '''a pending obligation over the snapshot, not a type error; the values are computed'''
+
+[run]
+source = '''
+let h = read_csv("conformance/data/halves.csv")
+let t = h |> mutate(q = 8.0 / x)
+'''
+
+[expect]
+value = '''x,q
+2.0,4.0
+4.0,2.0'''
+refinements = ""

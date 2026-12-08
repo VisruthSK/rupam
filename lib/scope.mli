@@ -46,6 +46,7 @@ and env =
   ; inputs : inputs
   ; types : (string * Types.scheme) list
   ; refined : (string * Interval.t) list
+  ; known : (TransformIR.id * Interval.t) list
   ; variants : (string * (string * Types.scheme) list) list
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option
