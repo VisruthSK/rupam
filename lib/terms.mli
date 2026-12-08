@@ -38,3 +38,10 @@ val annotation
   -> int
   -> Syntax.annotation
   -> Types.t
+
+val requirement
+  :  Scope.env
+  -> (string * Types.t) list
+  -> int
+  -> Syntax.annotation
+  -> Interval.t option

@@ -27,7 +27,16 @@ let supported span name : Input.physical -> T.t = function
 ;;
 
 let table_of ?(keys = []) ?(restricted = []) source schema : C.table =
-  { source; stages = []; schema; rest = None; keys; order = None; restricted }
+  { source
+  ; stages = []
+  ; schema
+  ; rest = None
+  ; keys
+  ; order = None
+  ; restricted
+  ; refinements = []
+  ; relations = []
+  }
 ;;
 
 let read env span reader path =

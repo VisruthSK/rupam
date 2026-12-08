@@ -8,6 +8,7 @@ type outcome =
   ; value : string option
   ; diagnostic : string option
   ; message : string option
+  ; refinements : string option
   }
 
 type t =

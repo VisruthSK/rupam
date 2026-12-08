@@ -79,7 +79,22 @@ let helper env name (params : Syntax.parameter list) body =
       env
       declared
   in
-  let ctx = Infer.context ~parameters:(List.map (fun (_, id, _) -> id) declared) inner in
+  let requires =
+    List.filter_map
+      (fun ((p : Syntax.parameter), (_, id, _)) ->
+         Option.bind p.annotation (fun a ->
+           Option.map (fun interval -> id, interval) (requirement env [] 1 a)))
+      (List.combine params declared)
+  in
+  let facts =
+    List.fold_left
+      (fun facts (id, interval) -> Fact.restrict facts (Variable id) interval)
+      Fact.empty
+      requires
+  in
+  let ctx =
+    Infer.context ~parameters:(List.map (fun (_, id, _) -> id) declared) ~facts inner
+  in
   let body = Infer.expr ctx body in
   let requirements = Infer.requirements ctx in
   let types = List.map (fun (_, _, t) -> t) declared in
@@ -116,6 +131,8 @@ let helper env name (params : Syntax.parameter list) body =
     ; scheme
     ; body
     ; requirements
+    ; requires
+    ; obligations = Infer.obligations ctx
     ; empty = Infer.scope ctx
     ; shared
     }
@@ -232,12 +249,23 @@ let declaration env (d : Syntax.declaration) =
       | Table table -> Table_value { id; table }
       | _ -> Value { id; scheme = T.generalize 0 e.typ }
     in
+    let interval = Fact.interval (Infer.facts ctx) e in
+    let env =
+      if Fact.numeric e.typ && C.shape e <> Columnar && not (Interval.is_top interval)
+      then { env with known = (id, interval) :: env.known }
+      else env
+    in
     bind env name binding, [ C.Define (id, e) ]
   | Evaluate x -> env, evaluate env x
   | Alias (name, params, body) ->
     fresh_type env name;
     let ps = type_parameters params in
-    ( declare_type env name (T.single (Arrow (List.map snd ps, annotation env ps 1 body)))
+    let env =
+      declare_type env name (T.single (Arrow (List.map snd ps, annotation env ps 1 body)))
+    in
+    ( (match requirement env ps 1 body with
+       | Some interval -> { env with refined = (name, interval) :: env.refined }
+       | None -> env)
     , [] )
   | Type (name, params, constructors) -> variant env name params constructors
   | Import ("polars", alias) ->

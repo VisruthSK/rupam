@@ -21,6 +21,7 @@ type code =
   | Not_a_table
   | Optional_condition
   | Invalid_policy
+  | Refinement_required
   | Missing_policy_required
   | Missing_under_error
   | Empty_rows

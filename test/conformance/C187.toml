@@ -1,0 +1,14 @@
+id = "C187"
+status = "active"
+case = '''`let inverse(x) = 1.0 / x`; `inverse(4.0)`'''
+expected = '''a call inside the domain is accepted'''
+
+[run]
+source = '''
+let inverse(x) = 1.0 / x
+inverse(4.0)
+'''
+
+[expect]
+type = "Float"
+value = '''0.25'''

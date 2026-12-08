@@ -211,6 +211,7 @@ let rec annotation env params level : Syntax.annotation -> T.t = function
   | Aarrow (a, b) ->
     T.single (Arrow ([ annotation env params level a ], annotation env params level b))
   | Optional a -> T.optional (annotation env params level a)
+  | Refined (a, _) -> annotation env params level a
   | Named (n, args) ->
     let args = List.map (annotation env params level) args in
     (match n, args with
@@ -237,4 +238,47 @@ let rec annotation env params level : Syntax.annotation -> T.t = function
            | t when args = [] -> t
            | _ -> Diagnostic.fail Unknown_type ("Wrong number of type arguments to " ^ n))
         | None -> Diagnostic.fail Unknown_type ("Unknown type " ^ n)))
+;;
+
+let number_of = function
+  | Syntax.Int text | Float text -> Float.of_string_opt text
+  | _ -> None
+;;
+
+let rec requirement env params level (a : Syntax.annotation) =
+  match a with
+  | Optional inner -> requirement env params level inner
+  | Named (("Value" | "Column"), [ inner ]) -> requirement env params level inner
+  | Named (name, []) -> List.assoc_opt name env.Scope.refined
+  | Refined (inner, refinement) ->
+    let base = T.repr (T.present (annotation env params level inner)).base in
+    let integral = base = T.Int in
+    if not (base = T.Int || base = T.Float)
+    then Diagnostic.fail Wrong_arguments "Only Int and Float can be refined";
+    let bound value =
+      match number_of value with
+      | Some v -> v
+      | None -> Diagnostic.fail Wrong_arguments "A refinement bound is a number"
+    in
+    let own =
+      match refinement with
+      | Excludes value ->
+        if bound value <> 0.0
+        then Diagnostic.fail Wrong_arguments "Only zero can be excluded";
+        Interval.nonzero ~integral
+      | Within { low; high } ->
+        let side make = function
+          | Some ({ value; closed } : Syntax.bound) ->
+            make ~integral ~closed (bound value)
+          | None -> Interval.top ~integral
+        in
+        Interval.meet
+          (side (fun ~integral ~closed v -> Interval.above ~integral ~closed v) low)
+          (side (fun ~integral ~closed v -> Interval.below ~integral ~closed v) high)
+    in
+    Some
+      (match requirement env params level inner with
+       | Some earlier -> Interval.meet earlier own
+       | None -> own)
+  | _ -> None
 ;;

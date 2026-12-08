@@ -8,7 +8,8 @@ type rows =
 
 type context =
   { expression :
-      ?missing:C.policy -> ?ordered:bool -> rows:rows -> T.row -> Syntax.expr -> C.expr
+      ?missing:C.policy -> ?ordered:bool -> rows:rows -> C.table -> Syntax.expr -> C.expr
+  ; facts : C.table -> Fact.t
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -85,6 +86,8 @@ let rename_columns changes (t : C.table) =
   ; keys = List.map (List.map renamed) t.keys
   ; order = Option.map (List.map renamed) t.order
   ; restricted = List.map renamed t.restricted
+  ; refinements = List.map (fun (n, i) -> renamed n, i) t.refinements
+  ; relations = List.map (fun (x, c, y, i) -> renamed x, c, renamed y, i) t.relations
   }
 ;;
 
@@ -247,6 +250,11 @@ let select span (t : C.table) (arguments : arguments) =
       { t with
         schema = List.map (fun n -> n, typ t n) selected
       ; restricted = List.filter (fun n -> List.mem n selected) t.restricted
+      ; refinements = List.filter (fun (n, _) -> List.mem n selected) t.refinements
+      ; relations =
+          List.filter
+            (fun (x, _, y, _) -> List.mem x selected && List.mem y selected)
+            t.relations
       }
   in
   let kept = add span (Select selected) kept in
@@ -338,9 +346,7 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
       (function
         | Some label, (x : Syntax.expr) ->
           let rows = if keys = [] then Possibly_empty else Nonempty in
-          let value =
-            context.expression ?missing ~ordered:(t.order <> None) ~rows (C.row t) x
-          in
+          let value = context.expression ?missing ~ordered:(t.order <> None) ~rows t x in
           (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
            | T.Shapes _ | T.Mismatch ->
              fail x.span Scalar_required "A summary needs one value per group");
@@ -365,6 +371,9 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
   ; keys = [ keys ]
   ; order = (if keys = [] then Some [] else None)
   ; restricted
+  ; refinements = List.filter (fun (n, _) -> List.mem n keys) t.refinements
+  ; relations =
+      List.filter (fun (x, _, y, _) -> List.mem x keys && List.mem y keys) t.relations
   }
 ;;
 
@@ -372,6 +381,14 @@ let summarize context span t g =
   let missing = get g Missing in
   let group_missing = get g Group_missing in
   summary context span t ~missing ~group_missing (grouping span t g) g.rest
+;;
+
+let computed_refinement name facts (value : C.expr) =
+  if Fact.numeric value.typ && not (C.reduces value)
+  then (
+    let interval = Fact.interval facts value in
+    if Interval.is_top interval then [] else [ name, interval ])
+  else []
 ;;
 
 let mutate context span (t : C.table) g =
@@ -423,12 +440,7 @@ let mutate context span (t : C.table) g =
          | Some label, x ->
            let name = label_name label in
            let value =
-             context.expression
-               ?missing
-               ~ordered:(t.order <> None)
-               ~rows:Nonempty
-               (C.row t)
-               x
+             context.expression ?missing ~ordered:(t.order <> None) ~rows:Nonempty t x
            in
            let value =
              if policy = Some Skip && C.reduces value
@@ -456,7 +468,17 @@ let mutate context span (t : C.table) g =
              List.filter (( <> ) name) t.restricted
              @ if private_ t value then [ name ] else []
            in
-           add x.span (Mutate { name; value; by = keys }) { t with schema; restricted })
+           let refinements =
+             List.remove_assoc name t.refinements
+             @ computed_refinement name (context.facts t) value
+           in
+           let relations =
+             List.filter (fun (x, _, y, _) -> x <> name && y <> name) t.relations
+           in
+           add
+             x.span
+             (Mutate { name; value; by = keys })
+             { t with schema; restricted; refinements; relations })
       t
       g.rest
   in
@@ -483,7 +505,7 @@ let filter context span (t : C.table) g =
       | Some p -> Some p
       | None -> context.missing
     in
-    let predicate = context.expression ?missing:policy ~rows:Nonempty (C.row t) x in
+    let predicate = context.expression ?missing:policy ~rows:Nonempty t x in
     let condition = predicate in
     if C.shape predicate <> Columnar
     then
@@ -506,33 +528,12 @@ let filter context span (t : C.table) g =
            those rows: missing = skip drops them, missing = keep keeps them, missing = \
            error stops the run"
     in
-    let rec present (x : Syntax.expr) =
-      match x.form with
-      | Call
-          ( { form = Name (Bare, "some"); _ }
-          , [ (None, { form = Name ((Bare | Column), n); _ }) ] ) -> [ n ]
-      | Binary (And, a, b) -> present a @ present b
-      | _ -> []
+    let decides_every_row =
+      (not (T.is_optional condition.typ)) || policy = Some Skip || policy = Some Fail
     in
-    let rec strict (e : C.expr) =
-      let e = C.inlined e in
-      match e.node with
-      | Column n -> [ n ]
-      | Binary ((And | Or), _, _) -> []
-      | Binary (_, a, b) -> strict a @ strict b
-      | Unary (_, a) | Convert a -> strict a
-      | Builtin ((Present | Absent), _) -> []
-      | Builtin (_, args) -> List.concat_map strict args
-      | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict v) bound @ strict body
-      | _ -> []
-    in
-    let rec blocks (e : C.expr) =
-      match e.node with
-      | Binary (And, a, b) -> blocks a @ blocks b
-      | Binary (Or, a, b) -> List.filter (fun n -> List.mem n (blocks b)) (blocks a)
-      | _ -> strict e
-    in
-    let refined = present x @ if policy = Some Skip then blocks condition else [] in
+    let known = context.facts t in
+    let facts = if decides_every_row then Fact.assume known condition true else known in
+    let refined = Fact.present_columns facts in
     let t = add span (Filter predicate) t in
     let t =
       { t with
@@ -540,6 +541,8 @@ let filter context span (t : C.table) g =
           List.map
             (fun (n, typ) -> n, if List.mem n refined then T.present typ else typ)
             t.schema
+      ; refinements = Fact.columns facts
+      ; relations = Fact.relations facts
       }
     in
     if private_ t predicate then everything t else t
@@ -552,8 +555,8 @@ let arrange context span (t : C.table) g =
     List.map
       (function
         | { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
-          context.expression ~rows:Nonempty (C.row t) x, C.Descending
-        | x -> context.expression ~rows:Nonempty (C.row t) x, C.Ascending)
+          context.expression ~rows:Nonempty t x, C.Descending
+        | x -> context.expression ~rows:Nonempty t x, C.Ascending)
       (positional g)
   in
   let sorted =
@@ -616,6 +619,9 @@ let pivot span (t : C.table) wider g =
     ; restricted =
         (List.filter (fun n -> List.mem n ids) t.restricted
          @ if hidden then levels else [])
+    ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
+    ; relations =
+        List.filter (fun (x, _, y, _) -> List.mem x ids && List.mem y ids) t.relations
     })
   else (
     let columns = need Cols
@@ -653,6 +659,9 @@ let pivot span (t : C.table) wider g =
     ; restricted =
         (List.filter (fun n -> List.mem n ids) t.restricted
          @ if hidden then [ values_to ] else [])
+    ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
+    ; relations =
+        List.filter (fun (x, _, y, _) -> List.mem x ids && List.mem y ids) t.relations
     })
 ;;
 
@@ -751,6 +760,8 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   ; keys
   ; order = None
   ; restricted = (if List.mem key hidden then List.map fst schema else hidden)
+  ; refinements = []
+  ; relations = []
   }
 ;;
 

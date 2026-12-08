@@ -21,6 +21,7 @@ type code =
   | Not_a_table
   | Optional_condition
   | Invalid_policy
+  | Refinement_required
   | Missing_policy_required
   | Missing_under_error
   | Empty_rows
@@ -109,6 +110,7 @@ let name = function
   | Not_a_table -> "not-a-table"
   | Optional_condition -> "optional-condition"
   | Invalid_policy -> "invalid-policy"
+  | Refinement_required -> "refinement-required"
   | Missing_policy_required -> "missing-policy-required"
   | Missing_under_error -> "missing-under-error"
   | Empty_rows -> "empty-rows"
@@ -188,6 +190,9 @@ let explanation = function
     "A condition can be missing for some rows. `filter` needs `missing = skip`, `keep` \
      or `error`; `if` needs a present Bool, for example from `coalesce` or `some(x)`."
   | Invalid_policy -> "A missing-value policy is `skip`, `keep` or `error`."
+  | Refinement_required ->
+    "A refined parameter or annotation needs a value whose interval is known to lie \
+     inside the required one. Filter or branch on the condition first."
   | Missing_policy_required ->
     "A reduction or grouping reads values that can be missing. Choose `missing =` (or \
      `group_missing =` for grouping keys): `skip` leaves them out, `keep` makes the \

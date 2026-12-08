@@ -7,9 +7,10 @@ type context =
       ?missing:TransformIR.policy
       -> ?ordered:bool
       -> rows:rows
-      -> Types.row
+      -> TransformIR.table
       -> Syntax.expr
       -> TransformIR.expr
+  ; facts : TransformIR.table -> Fact.t
   ; table : Syntax.expr -> TransformIR.table
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option

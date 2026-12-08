@@ -401,6 +401,14 @@ type Longitude = Float in -180=..=180
 type Count = Int in 0=..
 ```
 
+The sign forms are `> n` and `>= n` with a numeric literal `n`, and `!= 0`;
+upper bounds are written with `in`, as in `Float in ..=100`. A refined
+annotation on a helper parameter is a latent requirement recorded with the
+helper's propositions: each call checks the argument's known interval against
+it, and the body may assume it. A refined annotation on a binding is checked
+where it is written. A type alias carries its interval, so
+`type Probability = Float in 0=..=1` refines every use.
+
 An interval is a refinement like the sign forms (`Float > 0` is
 `Float in 0<..`): it has no runtime representation, flows through inference,
 discharges obligations, establishes match exhaustiveness and is established
@@ -427,17 +435,69 @@ Sources:
   powers, `sqrt` and `exp` are nonnegative; `abs` of a nonzero value is
   positive. `sqrt` of a positive finite value is positive. Infer stronger facts
   only when valid for the actual representation;
+- interval arithmetic on a table's columns: a column carries an interval and
+  a nonzero fact, `filter` adds them, and `mutate` computes them for the new
+  column from `+`, `-`, `*`, negation, `abs` and `Int` to `Float` conversion.
+  After `filter(age >= 18 and age <= 65)`, `mutate(remaining = 100 - age)`
+  gives `remaining` the interval `35=..=82`. `Int` intervals have closed
+  integer bounds; `Float` bounds are closed unless an exact zero bound
+  survives addition, so a sum of positive `Float` values is positive and a
+  product may underflow to zero. Bounds beyond 2^52 are dropped. `select` and
+  `rename` carry intervals, `summarize` and the pivots keep those of the
+  columns they keep unchanged, and joins keep none;
+- relations between columns, kept as octagon bounds: `x - y` or `x + y` lies
+  in an interval, learned from comparisons whose sides are sums and
+  differences of at most two columns and constants (`a < b`, `a + 5 < b`,
+  `a + b <= 100`, `a >= -b`), and closed under combination: two bounds sharing
+  a column yield the bound on the other two, and `x - y` with `x + y` bounds
+  `x` itself. Relations and column intervals tighten each other, so after
+  `filter(age < income and income < 1000)` `age` is `<= 998`, and after
+  `filter(age + income <= 100 and income >= 30)` it is `<= 70`. After
+  `filter(a < b)`, `b - a` is `>= 1` for `Int` and `> 0` for `Float`. `Float`
+  relations carry only exact zero bounds, because offsets would not survive
+  rounding. A relation ends when either column is replaced or dropped;
+  `select` and `rename` carry it, joins keep none;
+- residue classes of `Int` values: `x % m == r` holds for every value, learned
+  from filters such as `x % 2 == 1` (and `x % 2 != 0`) and from constants, and
+  carried through `+`, `-`, `*`, negation, `abs` and disjunction. A class with a
+  nonzero residue makes the value nonzero, so after `filter(x % 2 == 1)`,
+  `10 / x` needs no further proof. Interval bounds round to the class, and
+  `x % m` is the constant residue when the class determines it, otherwise
+  `0=..<m` for positive `m` and `m<..=0` for negative `m`;
 - `n()` is `> 0` within a nonempty group and `>= 0` over an arbitrary table;
 - comparisons and presence tests in filters, `if` branches and match guards;
+- match patterns: a range or numeric literal arm knows its bounds, an arm
+  after an unguarded half-line arm (`..<18`, `65=..`) knows the complement,
+  and a variable bound to the whole subject carries the subject's facts and
+  requirements. Known bounds count toward exhaustiveness, so after
+  `filter(age >= 0)` the arms `0=..<18` and `18=..` cover `age`;
+- calls of helpers that return a Boolean. A helper's scheme records two
+  propositions about its parameters: what holds when it returns `TRUE` and what
+  holds when it returns `FALSE`, each a conjunction of presence, interval and
+  nonzero facts, inferred from the body and instantiated at the arguments.
+  `let adult(age) = age >= 18` used in `filter(adult(age))` refines `age`
+  exactly as `filter(age >= 18)` does. `and`, `or` and `not` combine
+  propositions: a disjunction keeps only what both alternatives establish.
+  Facts about non-column arguments are not retained;
 - validated contract assertions that entail the property;
 - `positive(x)`, `nonnegative(x)` and `nonzero(x)` return the refined value
   or `None`; `ratio(a, b)` returns `None` for missing operands or zero divisor,
-  otherwise `a / b`.
+  otherwise `a / b`. They have no domain requirement themselves, and their
+  results carry the refinement for their present values, as any
+  `if c then x else None` carries what `c` establishes about `x`.
 
 A missing domain proof is a pending obligation if it concerns a concrete,
 pure computation over a fully known snapshot; otherwise it is a type error
 unless a necessary dynamic check is explicitly supported for an effect-dependent
-operation. During exploration, inspect all relevant present operands at the
+operation. An operand whose known interval and residue class exclude every
+valid value is a `refinement-required` error where it is written. Inside a
+helper, an unproven requirement on an operand that mentions the helper's
+parameters becomes a latent requirement of the helper: each call substitutes
+its arguments and checks it again, so it becomes an error at a call that
+passes an invalid value, passes on to the calling helper, or becomes a pending
+obligation over the caller's data. An unproven operand that depends on a
+foreign call is a `refinement-required` error, since no snapshot can establish
+it. During exploration, inspect all relevant present operands at the
 operation's actual evaluation scope, respecting guards. Explicit locking accepts
 successful snapshot-specific proofs; failed obligations identify the invalid
 domain and suggest a filter or safe helper. A known-invalid constant is rejected

@@ -87,6 +87,11 @@ type annotation =
   | Aarrow of annotation * annotation
   | Named of string * annotation list
   | Optional of annotation
+  | Refined of annotation * refinement
+
+and refinement =
+  | Within of range
+  | Excludes of literal
 [@@deriving sexp_of]
 
 type variant = string * (string * annotation) list [@@deriving sexp_of]

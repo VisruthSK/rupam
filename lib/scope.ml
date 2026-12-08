@@ -12,6 +12,8 @@ type helper =
   ; scheme : T.scheme
   ; body : C.expr
   ; requirements : Requirement.t list
+  ; requires : (TransformIR.id * Interval.t) list
+  ; obligations : Fact.obligation list
   ; empty : T.presence_var
   ; shared : bool
   }
@@ -46,6 +48,8 @@ and env =
   { names : (string * binding) list
   ; inputs : inputs
   ; types : (string * T.scheme) list
+  ; refined : (string * Interval.t) list
+  ; known : (TransformIR.id * Interval.t) list
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -73,6 +77,8 @@ let empty ?(inputs = offline) ~directory ~strict () =
   { names = []
   ; inputs
   ; types = []
+  ; refined = []
+  ; known = []
   ; variants = []
   ; missing = None
   ; group_missing = None
@@ -172,7 +178,25 @@ let needs (h : helper) =
 let describe = function
   | Value { scheme; _ } -> Some (T.display scheme.body)
   | Table_value { table; _ } ->
-    Some (T.display (T.single (Table (T.closed table.schema))))
+    let shape = T.display (T.single (Table (T.closed table.schema))) in
+    let facts =
+      List.filter_map
+        (fun (name, _) ->
+           Option.map
+             (Interval.describe ~subject:name)
+             (List.assoc_opt name table.refinements))
+        table.schema
+      @ List.map
+          (fun (x, combination, y, i) ->
+             let operator =
+               match combination with
+               | TransformIR.Difference -> " - "
+               | Sum -> " + "
+             in
+             Interval.describe ~subject:(x ^ operator ^ y) i)
+          table.relations
+    in
+    Some (if facts = [] then shape else shape ^ " where " ^ String.concat ", " facts)
   | Helper h -> Some (String.concat "; " (signature h :: needs h))
   | Table_function { params; tables; _ } ->
     let kind p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in

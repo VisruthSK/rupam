@@ -57,6 +57,23 @@ Windows.
    Hindley–Milner, inferred (Liquid-style) refinements, coeffects, row
    polymorphism, cardinality and snapshot evidence
    ([future](spec/future.md), the working paper).
+   Done in [pull request 26](https://github.com/VisruthSK/rupam/pull/26):
+   propositions in helper schemes; interval, nonzero and residue-class facts
+   through filters, branches and `mutate`; octagon relations between columns
+   that tighten column intervals; refined parameter and alias annotations
+   with `refinement-required`; and the domain requirements of `/`, `%`,
+   `sqrt`, `log` and `^` checked against the facts, with invalid operands
+   rejected and helpers passing unproven requirements to their calls; the
+   safe helpers `positive`, `nonnegative`, `nonzero` and `ratio`; `n()`
+   facts; and match arms refined by their patterns, with known bounds
+   counting toward exhaustiveness.
+   Still open: contract bounds as intervals (C147, waits for contract
+   validation in alpha.3 item 4); discharging pending domain obligations
+   from ingestion evidence and the lock (C27, with the evidence work); a
+   runtime check that names the violated domain, which needs guarded
+   evaluation (alpha.3 item 7) so that it never fails on rows a guard
+   excludes; and the formal semantics of the refinement rules, part of the
+   Refinements row of full formal verification (Before 1.0.0).
 4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
    groups ran for minutes in R. Time it on `main`, profile the per-group
    wrappers, and lower grouped reductions to vectorised dplyr. Counts are
@@ -99,7 +116,9 @@ Windows.
 4. **data-dict, exemplary**: contracts imported, validated and locked from a
    YAML data dictionary with no manual schema, and the contract validation
    cases active (required, ranges, NaN and infinity, keys and foreign keys,
-   malformed fields).
+   malformed fields). Validated contract bounds become intervals the checker
+   uses, so a contracted column discharges refinement and domain
+   requirements (C147).
 5. **The elevator demo**, first version: reproduce Hadley Wickham's
    [Data dictionaries, parquet, & Claude](https://www.youtube.com/watch?v=jVqArueBFqA)
    (Data Science Lab, 23 June 2026), which cleans NYC elevator data while
@@ -123,7 +142,10 @@ Windows.
 
 7. **Guarded evaluation in Core**: active rows and the enclosing group
    represented together, with their Core semantics fixed before the interface
-   is written (C110, C119, C121, C123; fixes C11 on dplyr).
+   is written (C110, C119, C121, C123; fixes C11 on dplyr). With it, the
+   development checks name the violated requirement of `/`, `%`, `sqrt`,
+   `log` and `^` and suggest a filter or safe helper, instead of reporting a
+   non-finite result, without failing on rows a guard excludes.
 8. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
    combines columns from different stages or filters is rejected at the call
@@ -249,10 +271,16 @@ before and after.
 
 1. **One snapshot, evidence from the single read**: one canonical input
    snapshot across preview, proof checking and export (C22, C90, C96), with
-   the evidence obligations demand recorded in the lock.
+   the evidence obligations demand recorded in the lock. The evidence comes
+   from one fused scan when a file is read (presence, bounds, nonzero,
+   positivity, exact representability), run asynchronously so input and
+   rendering never wait on it.
 2. **Evidence and locking**: incremental `:lock`, `:unlock`, `:refresh`,
    schema discovery accepted by lock, obligations discharged by locked
-   evidence, and presence from evidence.
+   evidence, and presence from evidence. Pending domain obligations over
+   data, such as an unproven divisor, are listed by the session, discharged
+   by that evidence, recorded by `:lock`, and block a strict export while
+   unresolved (C27).
 3. **Exhaustiveness from evidence** (C158, C159).
 4. **Complete semantic source maps**: generated R, Python and SQL, host
    failures and Quarto cells map back to the Rupam expressions they came

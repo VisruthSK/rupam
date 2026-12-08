@@ -1,4 +1,14 @@
 id = "C46"
-status = "pending"
+status = "active"
 case = '''`let x = 1e-200 * 1e-200; 1.0 / x`'''
 expected = '''x is zero; divisor refinement not established, type error'''
+
+[run]
+source = '''
+let x = 1e-200 * 1e-200
+let bad = 1.0 / x
+'''
+
+[expect]
+diagnostic = "refinement-required"
+message = "needs != 0, but its operand is 0=..=0"
