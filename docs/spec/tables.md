@@ -304,15 +304,22 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
 ```text
 use contract "data-dict.yaml" as shop
 let orders = load(shop.orders)
-let visits = read_csv("visits.csv", schema = {id: PatientId, site: String, age: Int?})
+let visits = read_csv("visits.csv", schema = {id: String, site: String, age: Int?})
 let raw = read_parquet("raw.parquet")
 write_parquet(summary, "summary.parquet")
 write_csv(summary, "summary.csv")
 ```
 
-- `load` reads a contracted table ([Contracts](contracts.md)). `schema =`
-  checks exactly the named columns against the given schema; schema order
-  determines output order. Extra, duplicate or absent columns are errors.
+- `load` reads a contracted table ([Contracts](contracts.md)).
+- `schema =` on `read_csv`, `read_tsv` or `read_parquet` takes a closed record
+  type naming every column of the file exactly once; extra, duplicate or
+  absent columns are errors, and schema order determines output order. Each
+  column type is `Int`, `Float`, `Bool`, `String` or `Date`, optionally `?`,
+  with no refinement. It must match the file's column, except that an integer
+  column may be declared `String`: CSV fields are then read as their exact
+  text and Parquet integers as their decimal digits. A column with missing
+  values must be declared `T?`. An integer column holding a value outside the
+  `Int` range is an `int-range` error unless it is declared `String`.
 - Without `schema =` the schema is inferred and the table is marked inferred.
   Inference examines the full locked source, not only a sample. Inferred
   tables may be explored; strict export/run and external writes require an

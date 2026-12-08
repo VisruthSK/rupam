@@ -39,6 +39,7 @@ rp_read <- function(path, format, columns) {
                             parse_options = arrow::CsvParseOptions$create(delimiter = if (format == "tsv") "\t" else ",", ignore_empty_lines = FALSE),
                             as_data_frame = FALSE)
   }
+  for (name in names(columns)[columns == "String"]) data[[name]] <- data[[name]]$cast(arrow::utf8())
   data <- dplyr::collect(dplyr::mutate(data, dplyr::across(dplyr::all_of(names(columns)[columns == "Int64"]), as.double)))
   data[] <- lapply(data, function(x) {
     if (is.double(x)) x[is.nan(x)] <- NA

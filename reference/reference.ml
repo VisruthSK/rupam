@@ -565,8 +565,20 @@ and read (file : C.file) =
     | Parquet -> "read_parquet"
     | Csv | Tsv -> "read_csv"
   in
+  let texts =
+    List.filter_map
+      (fun (n, typ) ->
+         match T.repr (T.scalar typ), file.format with
+         | String, (Csv | Tsv) -> Some (Data_file.literal n ^ ": 'VARCHAR'")
+         | _ -> None)
+      file.columns
+  in
+  let options =
+    if texts = [] then "" else ", types = {" ^ String.concat ", " texts ^ "}"
+  in
   let names, rows =
-    Data_file.query ("SELECT * FROM " ^ reader ^ "(" ^ Data_file.literal file.path ^ ")")
+    Data_file.query
+      ("SELECT * FROM " ^ reader ^ "(" ^ Data_file.literal file.path ^ options ^ ")")
   in
   let parse typ = function
     | None -> Missing

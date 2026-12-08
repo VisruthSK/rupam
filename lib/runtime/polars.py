@@ -19,7 +19,8 @@ def rp_read(path, format, columns):
                 strings_can_be_null=True,
             ),
         )
-    return pl.from_arrow(table).with_columns(pl.col(pl.Float64).fill_nan(None)).lazy()
+    texts = [name for name, kind in columns.items() if kind == "String"]
+    return pl.from_arrow(table).with_columns(pl.col(pl.Float64).fill_nan(None), pl.col(texts).cast(pl.String)).lazy()
 
 
 def rp_result(frame, path):

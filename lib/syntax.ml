@@ -155,6 +155,7 @@ and form =
   | Match of expr * arm list
   | Member of expr * expr
   | Annotated of expr * annotation
+  | Type_literal of annotation
   | Name of reference * string
   | Tuple of expr list
   | List of expr list
@@ -256,6 +257,7 @@ let map f x =
            pieces)
     | Member (a, b) -> Member (f a, f b)
     | Annotated (a, t) -> Annotated (f a, t)
+    | Type_literal _ as form -> form
     | Tuple xs -> Tuple (List.map f xs)
     | List xs -> List (List.map f xs)
     | Record fs -> Record (List.map (fun (n, v) -> n, f v) fs)

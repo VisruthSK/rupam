@@ -222,6 +222,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     let c = constant span l in
     make (T.single (constant_base ctx.level c)) (Constant c)
   | Name (reference, n) -> name ctx span reference n
+  | Type_literal _ ->
+    fail span Wrong_arguments "A record type is written only as a reader's schema ="
   | Annotated (inner, a) ->
     let v = here inner in
     let t = annotation ctx.env [] ctx.level a in

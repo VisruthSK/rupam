@@ -22,6 +22,14 @@ is an exact whole number between -9_007_199_254_740_991 and
 `int-range`. The generated script reads those integers exactly in both
 dialects and turns NaN into a missing value.
 
+```text
+let accounts = read_csv("accounts.csv", schema = {id: String, balance: Float?})
+```
+
+`schema =` declares every column of the file and the order you want them in.
+Declaring an integer column `String` reads it as text, which keeps leading
+zeros and identifiers too large for `Int`.
+
 ## Contracts
 
 ```text
