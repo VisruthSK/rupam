@@ -25,7 +25,10 @@ let () =
        let script, _ = B.script items in
        if not (Astring.String.is_infix ~affix:"heavy" script)
        then failwith ("generated code lacks the binding:\n" ^ script))
-    [ (module Backend.R_dplyr); (module Backend.Python_polars) ];
+    [ (module Backend.R_tidypolars)
+    ; (module Backend.R_dplyr)
+    ; (module Backend.Python_polars)
+    ];
   match
     Elaborate.program (Scope.empty ~directory:"." ~strict:true ()) (Frontend.read source)
   with

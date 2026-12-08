@@ -30,8 +30,8 @@ dialect = "dplyr"
 
 | Language | Dialects |
 | --- | --- |
-| `r` | `dplyr` |
-| `python` | `polars` |
+| `r` | `tidypolars` (default), `dplyr` |
+| `python` | `polars` (default) |
 
 `--target r-dplyr` and `:target python-polars` choose a pair atomically.
 Every session runs against a target. `rupam repl` takes it from `--target`,
@@ -41,8 +41,8 @@ a number key to move, Enter to select, or Esc to cancel. A non-interactive
 REPL without a target fails with `missing-target`.
 The chosen interpreter is checked before the prompt appears; the worker
 starts on first use.
-`:language` and `:dialect` change one part; a language change that leaves no
-unambiguous dialect requires a choice. `:options` shows both and their origins.
+`:language` and `:dialect` change one part; a language without a dialect
+takes that language's default dialect. `:options` shows both and their origins.
 
 Changing the target keeps accepted source and target-independent checked facts
 and never mutates bindings. A dialect change within a language reuses the

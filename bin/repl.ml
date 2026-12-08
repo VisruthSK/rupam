@@ -47,7 +47,7 @@ let help =
   ; ":validate TABLE", "run data-dict validation now"
   ; ( ":code [TARGET] NAME [--full | --expr]"
     , "generated code: the definition, a standalone script, or the expression" )
-  ; ":target [TARGET]", "show or set the target: r-dplyr or python-polars"
+  ; ":target [TARGET]", "show or set the target: r-tidypolars, r-dplyr or python-polars"
   ; ":language LANGUAGE", "switch the host language: r or python"
   ; ":dialect DIALECT", "switch the dialect: dplyr or polars"
   ; ":options", "effective settings and their sources"
@@ -486,15 +486,14 @@ let dispatch r = function
       (match Session.target r.session with
        | Some t -> Target.name t
        | None ->
-         "No target yet. Choose one with :target r-dplyr or :target python-polars.");
+         "No target yet. Choose one with :target r-tidypolars, :target r-dplyr or \
+          :target python-polars.");
     true
   | Target (Some target) ->
     retarget r target;
     true
   | Language language ->
-    (match Target.dialects_of language with
-     | [ d ] -> retarget r (Option.get (Target.make language d))
-     | _ -> report "Choose a dialect for this language with :target");
+    retarget r (Target.default language);
     true
   | Dialect dialect ->
     retarget r (Option.get (Target.make (Target.language_of dialect) dialect));

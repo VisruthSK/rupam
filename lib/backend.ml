@@ -7,15 +7,26 @@ module type BACKEND = sig
   val table : Host.names -> TransformIR.table -> string
 end
 
-module R_dplyr = struct
+module R_tables (Tables : sig
+    val adapters : string
+  end) =
+struct
   let names = R_host.names
-  let preamble = Adapters.r ^ Adapters.dplyr
-  let script = R_host.script
+  let preamble = Adapters.r ^ Tables.adapters
+  let script = R_host.script ~tables:Tables.adapters
   let render statements = fst (R_syntax.program statements)
   let statements names items = render (R_host.statements names items)
   let result names table ~path = render [ R_host.result names table ~path ]
   let table names table = R_syntax.render (Dplyr.table names table)
 end
+
+module R_dplyr = R_tables (struct
+    let adapters = Adapters.dplyr
+  end)
+
+module R_tidypolars = R_tables (struct
+    let adapters = Adapters.dplyr ^ Adapters.tidypolars
+  end)
 
 module Python_polars = struct
   let names = Python_host.names
@@ -29,6 +40,7 @@ end
 
 let of_target (target : Target.t) : (module BACKEND) =
   match target.dialect with
+  | Tidypolars -> (module R_tidypolars)
   | Dplyr -> (module R_dplyr)
   | Polars -> (module Python_polars)
 ;;

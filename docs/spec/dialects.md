@@ -4,8 +4,13 @@ A dialect is a host language and table library.
 
 | Dialect | Host | Libraries |
 | --- | --- | --- |
+| `r-tidypolars` | R | tidypolars, polars, dplyr, tidyr, arrow |
 | `r-dplyr` | R | dplyr, tidyr, arrow |
 | `python-polars` | Python | polars, pyarrow |
+
+`r-tidypolars` emits the same dplyr pipelines as `r-dplyr`. Its readers scan
+inputs lazily with polars, so a pipeline stays a polars lazy query until a
+result is written or shown.
 
 ## Compilation
 
