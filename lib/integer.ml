@@ -7,14 +7,10 @@ exception Overflow
 let max = (1 lsl 53) - 1
 
 let range =
-  let grouped n =
-    let digits = string_of_int n in
-    let length = String.length digits in
-    String.concat
-      ""
-      (List.init length (fun i ->
-         let separator = if i > 0 && (length - i) mod 3 = 0 then "_" else "" in
-         separator ^ String.make 1 digits.[i]))
+  let rec grouped n =
+    if n < 1000
+    then string_of_int n
+    else Printf.sprintf "%s_%03d" (grouped (n / 1000)) (n mod 1000)
   in
   Printf.sprintf "-%s to %s" (grouped max) (grouped max)
 ;;
@@ -35,12 +31,6 @@ let of_string s =
   match Int64.of_string_opt s with
   | Some n -> of_int64 n
   | None -> None
-;;
-
-let of_float f =
-  if Float.is_integer f && Float.abs f <= Float.of_int max
-  then Some (Float.to_int f)
-  else None
 ;;
 
 let to_int n = n
@@ -71,4 +61,3 @@ let sum xs =
 ;;
 
 let compare = Int.compare
-let equal = Int.equal

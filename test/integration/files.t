@@ -91,3 +91,8 @@ A schema names each column of the file once, with a plain column type.
   bad.rp:1:11  type-mismatch
     Column score is Float in the file, not Int
   [123]
+
+In CSV any column may be read as text, and integers as Float.
+
+  $ printf 'let ids = read_csv("ids.csv", schema = {id: Float, code: String, score: String?})\nids\n' > text.rp
+  $ rupam check text.rp

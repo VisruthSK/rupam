@@ -39,7 +39,12 @@ let supported span name : Input.physical -> T.t = function
 
 let column_bases = T.[ Int; Float; Bool; String; Date ]
 
-let declared env span (c : Input.column) annotation =
+let declared env span format (c : Input.column) annotation =
+  let text =
+    match (format : Input.format) with
+    | Csv | Tsv -> true
+    | Parquet -> false
+  in
   let resolve f = Diagnostic.locate span (fun () -> f env [] 0 annotation) in
   if Option.is_some (resolve Terms.requirement)
   then fail span Wrong_arguments ("Schema column " ^ c.name ^ " cannot be refined");
@@ -61,6 +66,8 @@ let declared env span (c : Input.column) annotation =
   let display b = T.display (T.single b) in
   (match c.typ, base with
    | Supported physical, _ when physical = base -> ()
+   | _, String when text -> ()
+   | (Supported Int | Beyond_int_range), Float when text -> ()
    | (Supported Int | Beyond_int_range), String -> ()
    | Supported physical, _ ->
      fail
@@ -85,7 +92,7 @@ let declared env span (c : Input.column) annotation =
   if optional then T.optional (T.single base) else T.single base
 ;;
 
-let schema_columns env span file fields =
+let schema_columns env span format file fields =
   let names = List.map fst fields in
   List.iter
     (fun n ->
@@ -97,7 +104,7 @@ let schema_columns env span file fields =
   List.map
     (fun (c : Input.column) ->
        match List.assoc_opt c.name fields with
-       | Some annotation -> c.name, declared env span c annotation
+       | Some annotation -> c.name, declared env span format c annotation
        | None ->
          fail
            span
@@ -130,7 +137,7 @@ let read env span reader path schema =
   let file = Diagnostic.locate span (fun () -> env.inputs.columns path) in
   let columns =
     match schema with
-    | Some fields -> schema_columns env span file fields
+    | Some fields -> schema_columns env span format file fields
     | None ->
       List.map
         (fun (c : Input.column) ->

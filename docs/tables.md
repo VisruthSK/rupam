@@ -27,7 +27,7 @@ let accounts = read_csv("accounts.csv", schema = {id: String, balance: Float?})
 ```
 
 `schema =` declares every column of the file and the order you want them in.
-Declaring an integer column `String` reads it as text, which keeps leading
+A CSV column declared `String` is read as its exact text, which keeps leading
 zeros and identifiers too large for `Int`.
 
 ## Contracts
