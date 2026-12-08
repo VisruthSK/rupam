@@ -13,8 +13,8 @@ let all_of names = R.call "all_of" [ R.strings names ]
 let missing typ =
   match T.repr (T.scalar typ) with
   | Int -> R.Namespaced ("bit64", "NA_integer64_")
-  | Float -> R.Name "NA_real_"
-  | String -> R.Name "NA_character_"
+  | Float -> R.Na_real
+  | String -> R.Na_character
   | Date -> R.call "as.Date" [ R.Na ]
   | _ -> R.Na
 ;;
@@ -197,7 +197,7 @@ and reduce names ({ reduction = r; input; drop_missing; _ } as plan : Dialect.re
       R.qualified
         "dplyr"
         "na_if"
-        [ R.Positional (present (R.Name "mean")); R.Positional (R.Name "NaN") ]
+        [ R.Positional (present (R.Name "mean")); R.Positional R.Not_a_number ]
     | Median -> present (R.Namespaced ("stats", "median"))
     | Var -> present (R.Namespaced ("stats", "var"))
     | Sd -> present (R.Namespaced ("stats", "sd"))
@@ -248,7 +248,7 @@ and text names pieces =
          (fun a b -> R.Binary (Either, a, R.call "is.na" [ b ]))
          (R.call "is.na" [ first ])
          rest)
-      (R.Name "NA_character_")
+      R.Na_character
       joined
 ;;
 

@@ -25,6 +25,9 @@ type expr =
   | Logical of bool
   | Null
   | Na
+  | Na_real
+  | Na_character
+  | Not_a_number
   | Name of string
   | Namespaced of string * string
   | Call of expr * argument list

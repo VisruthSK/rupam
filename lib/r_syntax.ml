@@ -25,6 +25,9 @@ type expr =
   | Logical of bool
   | Null
   | Na
+  | Na_real
+  | Na_character
+  | Not_a_number
   | Name of string
   | Namespaced of string * string
   | Call of expr * argument list
@@ -108,20 +111,65 @@ let rec precedence = function
 
 let quote s = Yojson.Basic.to_string (`String s)
 
+let reserved =
+  [ "if"
+  ; "else"
+  ; "repeat"
+  ; "while"
+  ; "function"
+  ; "for"
+  ; "in"
+  ; "next"
+  ; "break"
+  ; "TRUE"
+  ; "FALSE"
+  ; "NULL"
+  ; "Inf"
+  ; "NaN"
+  ; "NA"
+  ; "NA_integer_"
+  ; "NA_real_"
+  ; "NA_complex_"
+  ; "NA_character_"
+  ; "..."
+  ]
+;;
+
+let digit c = c >= '0' && c <= '9'
+
 let identifier name =
+  let length = String.length name in
+  let dotted_digit = length >= 2 && name.[0] = '.' && digit name.[1] in
+  let dots =
+    length >= 3
+    && String.sub name 0 2 = ".."
+    && String.for_all digit (String.sub name 2 (length - 2))
+  in
   let plain =
     name <> ""
     && String.for_all
          (fun c ->
             (c >= 'a' && c <= 'z')
             || (c >= 'A' && c <= 'Z')
-            || (c >= '0' && c <= '9')
+            || digit c
             || c = '_'
             || c = '.')
          name
-    && not (name.[0] >= '0' && name.[0] <= '9')
+    && (not (digit name.[0]))
+    && name.[0] <> '_'
+    && (not dotted_digit)
+    && (not dots)
+    && not (List.mem name reserved)
   in
-  if plain then name else "`" ^ name ^ "`"
+  if plain
+  then name
+  else (
+    let escaped =
+      String.concat "\\\\" (String.split_on_char '\\' name)
+      |> String.split_on_char '`'
+      |> String.concat "\\`"
+    in
+    "`" ^ escaped ^ "`")
 ;;
 
 let rec stages = function
@@ -140,6 +188,9 @@ let rec expr d indent level e =
    | Logical b -> Document.text d (if b then "TRUE" else "FALSE")
    | Null -> Document.text d "NULL"
    | Na -> Document.text d "NA"
+   | Na_real -> Document.text d "NA_real_"
+   | Na_character -> Document.text d "NA_character_"
+   | Not_a_number -> Document.text d "NaN"
    | Name n -> Document.text d (identifier n)
    | Namespaced (package, n) -> Document.text d (package ^ "::" ^ identifier n)
    | Located (span, e) ->
