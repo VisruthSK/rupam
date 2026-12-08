@@ -13,6 +13,7 @@ type helper =
   ; body : C.expr
   ; requirements : Requirement.t list
   ; requires : (TransformIR.id * Interval.t) list
+  ; obligations : Fact.obligation list
   ; empty : T.presence_var
   ; shared : bool
   }
@@ -184,7 +185,13 @@ let describe = function
              (List.assoc_opt name table.refinements))
         table.schema
       @ List.map
-          (fun (x, y, i) -> Interval.describe ~subject:(x ^ " - " ^ y) i)
+          (fun (x, combination, y, i) ->
+             let operator =
+               match combination with
+               | TransformIR.Difference -> " - "
+               | Sum -> " + "
+             in
+             Interval.describe ~subject:(x ^ operator ^ y) i)
           table.relations
     in
     Some (if facts = [] then shape else shape ^ " where " ^ String.concat ", " facts)

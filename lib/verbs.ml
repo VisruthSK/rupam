@@ -87,7 +87,7 @@ let rename_columns changes (t : C.table) =
   ; order = Option.map (List.map renamed) t.order
   ; restricted = List.map renamed t.restricted
   ; refinements = List.map (fun (n, i) -> renamed n, i) t.refinements
-  ; relations = List.map (fun (x, y, i) -> renamed x, renamed y, i) t.relations
+  ; relations = List.map (fun (x, c, y, i) -> renamed x, c, renamed y, i) t.relations
   }
 ;;
 
@@ -253,7 +253,7 @@ let select span (t : C.table) (arguments : arguments) =
       ; refinements = List.filter (fun (n, _) -> List.mem n selected) t.refinements
       ; relations =
           List.filter
-            (fun (x, y, _) -> List.mem x selected && List.mem y selected)
+            (fun (x, _, y, _) -> List.mem x selected && List.mem y selected)
             t.relations
       }
   in
@@ -373,7 +373,7 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
   ; restricted
   ; refinements = List.filter (fun (n, _) -> List.mem n keys) t.refinements
   ; relations =
-      List.filter (fun (x, y, _) -> List.mem x keys && List.mem y keys) t.relations
+      List.filter (fun (x, _, y, _) -> List.mem x keys && List.mem y keys) t.relations
   }
 ;;
 
@@ -473,7 +473,7 @@ let mutate context span (t : C.table) g =
              @ computed_refinement name (context.facts t) value
            in
            let relations =
-             List.filter (fun (x, y, _) -> x <> name && y <> name) t.relations
+             List.filter (fun (x, _, y, _) -> x <> name && y <> name) t.relations
            in
            add
              x.span
@@ -621,7 +621,7 @@ let pivot span (t : C.table) wider g =
          @ if hidden then levels else [])
     ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
     ; relations =
-        List.filter (fun (x, y, _) -> List.mem x ids && List.mem y ids) t.relations
+        List.filter (fun (x, _, y, _) -> List.mem x ids && List.mem y ids) t.relations
     })
   else (
     let columns = need Cols
@@ -661,7 +661,7 @@ let pivot span (t : C.table) wider g =
          @ if hidden then [ values_to ] else [])
     ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
     ; relations =
-        List.filter (fun (x, y, _) -> List.mem x ids && List.mem y ids) t.relations
+        List.filter (fun (x, _, y, _) -> List.mem x ids && List.mem y ids) t.relations
     })
 ;;
 

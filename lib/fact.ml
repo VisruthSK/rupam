@@ -5,9 +5,18 @@ type subject =
   | Column of string
   | Variable of C.id
 
+type literal = int * subject
+
+type relation =
+  { first : subject
+  ; combination : C.combination
+  ; second : subject
+  ; within : Interval.t
+  }
+
 type t =
   { intervals : (subject * Interval.t) list
-  ; relations : (subject * subject * Interval.t) list
+  ; relations : relation list
   ; present : subject list
   ; helpers : C.id -> (C.id list * C.expr) option
   }
@@ -31,14 +40,19 @@ let with_helpers helpers t = { t with helpers }
 let of_table (table : C.table) =
   { empty with
     intervals = List.map (fun (n, i) -> Column n, i) table.refinements
-  ; relations = List.map (fun (x, y, i) -> Column x, Column y, i) table.relations
+  ; relations =
+      List.map
+        (fun (x, combination, y, within) ->
+           { first = Column x; combination; second = Column y; within })
+        table.relations
   }
 ;;
 
 let relations t =
   List.filter_map
     (function
-      | Column x, Column y, i -> Some (x, y, i)
+      | { first = Column x; combination; second = Column y; within } ->
+        Some (x, combination, y, within)
       | _ -> None)
     t.relations
 ;;
@@ -67,16 +81,34 @@ let interval_of t subject =
 
 let without subject entries = List.filter (fun (s, _) -> not (same s subject)) entries
 
-let relation t x y =
+let literals r =
+  let second_sign =
+    match r.combination with
+    | C.Difference -> -1
+    | Sum -> 1
+  in
+  (1, r.first), (second_sign, r.second)
+;;
+
+let same_literal (s, x) (s', y) = s = s' && same x y
+let opposite (s, x) = -s, x
+let scaled sign i = if sign > 0 then i else Interval.negate i
+
+let combination t a b =
   List.find_map
-    (fun (p, q, i) ->
-       if same p x && same q y
-       then Some i
-       else if same p y && same q x
-       then Some (Interval.negate i)
+    (fun r ->
+       let p, q = literals r in
+       if (same_literal p a && same_literal q b) || (same_literal p b && same_literal q a)
+       then Some r.within
+       else if
+         (same_literal p (opposite a) && same_literal q (opposite b))
+         || (same_literal p (opposite b) && same_literal q (opposite a))
+       then Some (Interval.negate r.within)
        else None)
     t.relations
 ;;
+
+let relation t x y = combination t (1, x) (-1, y)
 
 let rec subject_of (e : C.expr) =
   match (C.inlined e).node with
@@ -117,7 +149,6 @@ let rec interval t (e : C.expr) =
        | Some f -> Interval.point ~integral f
        | None -> top)
     | Unary (Negate, a) -> Interval.negate (interval t a)
-    | Binary (Add, a, b) -> Interval.add (interval t a) (interval t b)
     | Binary (Sub, a, b) ->
       let by_operands = Interval.sub (interval t a) (interval t b) in
       (match
@@ -129,8 +160,27 @@ let rec interval t (e : C.expr) =
             Interval.meet by_operands (Interval.for_values ~integral related)
           | None -> by_operands)
        | None -> by_operands)
+    | Binary (Add, a, b)
+      when Option.is_some (subject_of a) && Option.is_some (subject_of b) ->
+      let by_operands = Interval.add (interval t a) (interval t b) in
+      (match subject_of a, subject_of b with
+       | Some x, Some y ->
+         (match combination t (1, x) (1, y) with
+          | Some related ->
+            Interval.meet by_operands (Interval.for_values ~integral related)
+          | None -> by_operands)
+       | _ -> by_operands)
+    | Binary (Add, a, b) -> Interval.add (interval t a) (interval t b)
     | Binary (Mul, a, b) -> Interval.mul (interval t a) (interval t b)
+    | Binary (Mod, a, b) -> Interval.modulo (interval t a) (interval t b)
     | Builtin (Abs, [ a ]) -> Interval.abs (interval t a)
+    | Builtin (Sqrt, [ a ]) ->
+      let positive = Interval.above ~integral:false ~closed:false 0.0 in
+      Interval.above
+        ~integral:false
+        ~closed:(not (Interval.subset (Interval.to_float (interval t a)) ~of_:positive))
+        0.0
+    | Builtin (Exp, [ _ ]) -> Interval.above ~integral:false ~closed:true 0.0
     | Convert a -> Interval.to_float (interval t a)
     | Call { helper; args; body = None } ->
       (match t.helpers helper with
@@ -196,10 +246,11 @@ let join a b =
         a.intervals
   ; relations =
       List.filter_map
-        (fun (x, y, i) ->
-           Option.bind (relation b x y) (fun j ->
-             let joined = Interval.join i j in
-             if Interval.is_top joined then None else Some (x, y, joined)))
+        (fun r ->
+           let p, q = literals r in
+           Option.bind (combination b p q) (fun j ->
+             let within = Interval.join r.within j in
+             if Interval.is_top within then None else Some { r with within }))
         a.relations
   ; present = List.filter (fun s -> List.exists (same s) b.present) a.present
   }
@@ -253,119 +304,186 @@ let restriction ~integral (op : Syntax.binary) (other : Interval.t) =
 ;;
 
 let relation_limit = 64
-let pair p q (x, y, _) = (same p x && same q y) || (same p y && same q x)
 
-let store t x y related =
-  let others = List.filter (fun r -> not (pair x y r)) t.relations in
-  if Interval.is_top related
-  then { t with relations = others }
-  else { t with relations = (x, y, related) :: others }
+let oriented ((s1, x) : literal) ((s2, y) : literal) within =
+  let s2, within = if s1 > 0 then s2, within else -s2, Interval.negate within in
+  { first = x
+  ; combination = (if s2 > 0 then C.Sum else C.Difference)
+  ; second = y
+  ; within
+  }
 ;;
 
-let strengthen t x y addition =
+let store t a b within =
+  let kept =
+    List.filter
+      (fun r -> Option.is_none (combination { t with relations = [ r ] } a b))
+      t.relations
+  in
+  if Interval.is_top within
+  then { t with relations = kept }
+  else if List.length kept >= relation_limit
+  then t
+  else { t with relations = oriented a b within :: kept }
+;;
+
+let strengthen t a b addition =
   let integral = Interval.integral addition in
-  let current = Option.value (relation t x y) ~default:(Interval.top ~integral) in
+  let current = Option.value (combination t a b) ~default:(Interval.top ~integral) in
   store
     t
-    x
-    y
+    a
+    b
     (Interval.for_values
        ~integral:(Interval.integral current)
        (Interval.meet current addition))
 ;;
 
-let learn_relation t x y addition =
-  if same x y || List.length t.relations >= relation_limit
+type derived =
+  | Pair of literal * literal * Interval.t
+  | Single of subject * Interval.t
+
+let derive (a, b, i) r =
+  let c, d = literals r in
+  let j = r.within in
+  List.filter_map
+    (fun ((p, u), (q, v)) ->
+       if not (same (snd p) (snd q))
+       then None
+       else (
+         let u, v, k =
+           if fst p = -fst q
+           then u, v, Interval.add i j
+           else u, opposite v, Interval.sub i j
+         in
+         if same (snd u) (snd v)
+         then
+           if fst u = fst v
+           then
+             Some
+               (Single
+                  ( snd u
+                  , scaled (fst u) (Interval.mul k (Interval.point ~integral:false 0.5))
+                  ))
+           else None
+         else Some (Pair (u, v, k))))
+    [ (a, b), (c, d); (a, b), (d, c); (b, a), (c, d); (b, a), (d, c) ]
+;;
+
+let rec learn_relation ?(depth = 2) t a b addition =
+  if same (snd a) (snd b)
   then t
   else (
-    let before = t in
-    let t = strengthen t x y addition in
-    let combined = Option.value (relation t x y) ~default:addition in
-    let others =
-      List.concat_map (fun (p, q, _) -> [ p; q ]) before.relations
-      |> List.filter (fun s -> not (same s x || same s y))
-    in
-    let into =
-      List.filter_map (fun z -> Option.map (fun a -> z, a) (relation before z x)) others
-    and out_of =
-      List.filter_map (fun z -> Option.map (fun b -> z, b) (relation before y z)) others
-    in
-    let t =
-      List.fold_left (fun t (z, a) -> strengthen t z y (Interval.add a combined)) t into
-    in
-    let t =
-      List.fold_left (fun t (z, b) -> strengthen t x z (Interval.add combined b)) t out_of
-    in
-    List.fold_left
-      (fun t (z, a) ->
-         List.fold_left
-           (fun t (z', b) ->
-              if same z z'
-              then t
-              else strengthen t z z' (Interval.add (Interval.add a combined) b))
-           t
-           out_of)
-      t
-      into)
+    let before = t.relations in
+    let t = strengthen t a b addition in
+    match combination t a b with
+    | None -> t
+    | Some combined ->
+      if depth = 0
+      then t
+      else
+        List.fold_left
+          (fun t derived ->
+             match derived with
+             | Single (x, k) ->
+               learn t x (Interval.for_values ~integral:(Interval.integral addition) k)
+             | Pair (u, v, k) -> learn_relation ~depth:(depth - 1) t u v k)
+          t
+          (List.concat_map (derive (a, b, combined)) before))
 ;;
 
 let permitted (e : C.expr) offset = integral e || offset = 0.0
 
-let rec affine t (e : C.expr) =
+let rec linear t (e : C.expr) =
   match subject_of e with
-  | Some s -> Some (Some s, 0.0)
+  | Some s -> Some ([ 1, s ], 0.0)
   | None ->
     (match Interval.as_point (interval t e) with
-     | Some c -> Some (None, c)
+     | Some c -> Some ([], c)
      | None ->
+       let negated (terms, c) = List.map (fun (s, x) -> -s, x) terms, -.c in
        (match (C.inlined e).node with
         | Binary (Add, a, b) ->
-          (match affine t a, affine t b with
-           | Some (Some s, c), Some (None, d) | Some (None, d), Some (Some s, c) ->
-             Some (Some s, c +. d)
+          (match linear t a, linear t b with
+           | Some (p, c), Some (q, d) -> Some (p @ q, c +. d)
            | _ -> None)
         | Binary (Sub, a, b) ->
-          (match affine t a, affine t b with
-           | Some (Some s, c), Some (None, d) -> Some (Some s, c -. d)
+          (match linear t a, linear t b with
+           | Some (p, c), Some q -> Some (p @ fst (negated q), c +. snd (negated q))
            | _ -> None)
+        | Unary (Negate, a) -> Option.map negated (linear t a)
         | _ -> None))
 ;;
 
+let collect terms =
+  List.fold_left
+    (fun acc (s, x) ->
+       match List.partition (fun (_, y) -> same x y) acc with
+       | [ (s', _) ], rest -> if s + s' = 0 then rest else (s + s', x) :: rest
+       | _ -> (s, x) :: acc)
+    []
+    terms
+  |> List.rev
+;;
+
 let constrain t (x : C.expr) op (other : Interval.t) =
-  match affine t x with
-  | Some (Some subject, offset) when numeric x.typ && permitted x offset ->
+  match Option.map (fun (terms, c) -> collect terms, c) (linear t x) with
+  | Some ([ (sign, subject) ], offset)
+    when numeric x.typ && permitted x offset && Int.abs sign = 1 ->
     let integral = integral x in
     let shifted =
       if offset = 0.0 then other else Interval.sub other (Interval.point ~integral offset)
     in
-    learn t subject (restriction ~integral op shifted)
+    learn t subject (scaled sign (restriction ~integral op shifted))
   | _ -> t
 ;;
 
 let relate t (l : C.expr) op (r : C.expr) =
-  match affine t l, affine t r with
-  | Some (Some x, c), Some (Some y, d)
-    when numeric l.typ && permitted l c && permitted l d ->
-    let integral = integral l in
-    learn_relation t x y (restriction ~integral op (Interval.point ~integral (d -. c)))
+  match linear t l, linear t r with
+  | Some (p, c), Some (q, d) when numeric l.typ ->
+    (match collect (p @ List.map (fun (s, x) -> -s, x) q) with
+     | [ ((s1, _) as a); ((s2, _) as b) ]
+       when Int.abs s1 = 1 && Int.abs s2 = 1 && permitted l (d -. c) ->
+       let integral = integral l in
+       learn_relation t a b (restriction ~integral op (Interval.point ~integral (d -. c)))
+     | _ -> t)
   | _ -> t
 ;;
 
 let propagate t =
   List.fold_left
-    (fun t (x, y, related) ->
-       let integral = Interval.integral related in
+    (fun t r ->
+       let (s1, x), (s2, y) = literals r in
+       let integral = Interval.integral r.within in
        let top = Interval.top ~integral in
        let ix = Option.value (interval_of t x) ~default:top
        and iy = Option.value (interval_of t y) ~default:top in
-       let t = learn t x (Interval.add iy related) in
-       learn t y (Interval.sub ix related))
+       let t = learn t x (scaled s1 (Interval.sub r.within (scaled s2 iy))) in
+       learn t y (scaled s2 (Interval.sub r.within (scaled s1 ix))))
     t
     t.relations
 ;;
 
+let residue_class t (op : Syntax.binary) (l : C.expr) (r : C.expr) =
+  match (C.inlined l).node, Interval.as_point (interval t r) with
+  | Binary (Mod, x, d), Some c when integral x && Float.is_integer c ->
+    (match subject_of x, Interval.as_point (interval t d) with
+     | Some subject, Some d when Float.is_integer d && d <> 0.0 ->
+       let d = Float.to_int d
+       and c = Float.to_int c in
+       let valid = if d > 0 then 0 <= c && c < d else d < c && c <= 0 in
+       (match op with
+        | Equal when valid -> learn t subject (Interval.congruent ~modulus:d ~residue:c)
+        | Not_equal when valid && Int.abs d = 2 ->
+          learn t subject (Interval.congruent ~modulus:2 ~residue:(1 - Int.abs c))
+        | _ -> t)
+     | _ -> t)
+  | _ -> t
+;;
+
 let compare_facts t op (l : C.expr) (r : C.expr) =
   let t = mark_present t (strict l @ strict r) in
+  let t = residue_class (residue_class t op l r) (mirrored op) r l in
   let t = relate t l op r in
   let il = interval t l
   and ir = interval t r in
@@ -458,6 +576,86 @@ and prove helpers parameters body =
   }
 ;;
 
+type obligation =
+  | Within of C.expr * Interval.t
+  | Power of C.expr * C.expr
+
+type verdict =
+  | Proven
+  | Invalid
+  | Unknown
+
+let obligation (e : C.expr) =
+  let positive = Interval.above ~integral:false ~closed:false 0.0
+  and nonnegative = Interval.above ~integral:false ~closed:true 0.0 in
+  match (C.inlined e).node with
+  | Binary ((Div | Mod), _, b) -> [ Within (b, Interval.nonzero ~integral:(integral b)) ]
+  | Binary (Power, a, b) -> [ Power (a, b) ]
+  | Builtin (Sqrt, [ x ]) -> [ Within (x, nonnegative) ]
+  | Builtin ((Log | Log2 | Log10), [ x ]) -> [ Within (x, positive) ]
+  | _ -> []
+;;
+
+let operands = function
+  | Within (x, _) -> [ x ]
+  | Power (a, b) -> [ a; b ]
+;;
+
+let map_obligation f = function
+  | Within (x, required) -> Within (f x, required)
+  | Power (a, b) -> Power (f a, f b)
+;;
+
+let check t = function
+  | Within (x, required) ->
+    let known = interval t x in
+    let required = Interval.for_values ~integral:(Interval.integral known) required in
+    if Interval.subset known ~of_:required
+    then Proven
+    else if Interval.is_empty (Interval.meet known required)
+    then Invalid
+    else Unknown
+  | Power (a, b) ->
+    let ia = interval t a
+    and ib = interval t b in
+    let positive = Interval.above ~integral:false ~closed:false 0.0
+    and nonnegative = Interval.above ~integral:false ~closed:true 0.0 in
+    let inside i r = Interval.subset (Interval.to_float i) ~of_:r
+    and meets i r = not (Interval.is_empty (Interval.meet (Interval.to_float i) r)) in
+    let whole_point = Option.map (fun v -> Float.is_integer v) (Interval.as_point ib) in
+    let surely_whole = integral b || whole_point = Some true
+    and possibly_whole = integral b || whole_point <> Some false in
+    if
+      inside ia positive
+      || (inside ia nonnegative && inside ib nonnegative)
+      || (surely_whole && (Interval.excludes_zero ia || inside ib nonnegative))
+    then Proven
+    else if
+      (not (meets ia positive))
+      && (not (meets ia nonnegative && meets ib nonnegative))
+      && not
+           (possibly_whole
+            && ((not (Interval.as_point ia = Some 0.0)) || meets ib nonnegative))
+    then Invalid
+    else Unknown
+;;
+
+let requirement_text = function
+  | Within (_, required) -> Interval.notation required
+  | Power _ ->
+    "a base above 0, or a base and exponent both at least 0, or a whole exponent with a \
+     nonzero base or an exponent at least 0"
+;;
+
+let known_text t = function
+  | Within (x, _) -> Interval.notation (interval t x)
+  | Power (a, b) ->
+    Printf.sprintf
+      "base %s, exponent %s"
+      (Interval.notation (interval t a))
+      (Interval.notation (interval t b))
+;;
+
 let named names = function
   | Column n -> List.mem n names
   | Variable _ -> false
@@ -467,7 +665,7 @@ let drop_columns t names =
   { t with
     intervals = List.filter (fun (s, _) -> not (named names s)) t.intervals
   ; relations =
-      List.filter (fun (x, y, _) -> not (named names x || named names y)) t.relations
+      List.filter (fun r -> not (named names r.first || named names r.second)) t.relations
   ; present = List.filter (fun s -> not (named names s)) t.present
   }
 ;;
@@ -479,7 +677,7 @@ let keep_columns t names =
   in
   { t with
     intervals = List.filter (fun (s, _) -> keeps s) t.intervals
-  ; relations = List.filter (fun (x, y, _) -> keeps x && keeps y) t.relations
+  ; relations = List.filter (fun r -> keeps r.first && keeps r.second) t.relations
   ; present = List.filter keeps t.present
   }
 ;;
@@ -491,7 +689,10 @@ let rename_columns t f =
   in
   { t with
     intervals = List.map (fun (s, i) -> rename s, i) t.intervals
-  ; relations = List.map (fun (x, y, i) -> rename x, rename y, i) t.relations
+  ; relations =
+      List.map
+        (fun r -> { r with first = rename r.first; second = rename r.second })
+        t.relations
   ; present = List.map rename t.present
   }
 ;;

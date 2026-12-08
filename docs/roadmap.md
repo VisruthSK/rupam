@@ -58,11 +58,16 @@ Windows.
    polymorphism, cardinality and snapshot evidence
    ([future](spec/future.md), the working paper).
    Done in [pull request 26](https://github.com/VisruthSK/rupam/pull/26):
-   propositions in helper schemes, interval and nonzero facts through filters,
-   branches and `mutate`, and refined parameter and alias annotations with
-   `refinement-required`, and relations between columns as difference
-   bounds. Still open: contract bounds as intervals (C147, waits for contract
-   validation in alpha.3), congruences and general linear relations.
+   propositions in helper schemes; interval, nonzero and residue-class facts
+   through filters, branches and `mutate`; octagon relations between columns
+   that tighten column intervals; refined parameter and alias annotations
+   with `refinement-required`; and the domain requirements of `/`, `%`,
+   `sqrt`, `log` and `^` checked against the facts, with invalid operands
+   rejected and helpers passing unproven requirements to their calls.
+   Still open: contract bounds as intervals (C147, waits for contract
+   validation in alpha.3 item 4), and discharging pending domain obligations
+   from ingestion evidence and the lock (C27, with the evidence work), and the
+   formal semantics of the refinement rules in `formal/`.
 4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
    groups ran for minutes in R. Time it on `main`, profile the per-group
    wrappers, and lower grouped reductions to vectorised dplyr. Counts are

@@ -161,7 +161,7 @@ let guarded = people |> filter(age > 0) |> mutate(doubled = positive(age))|};
   [%expect
     {|
     positive : (Int) -> Int
-    guarded : Table<{age: Int, income: Int?, score: Float, doubled: Int}> where age in 1=.., doubled in 2=..
+    guarded : Table<{age: Int, income: Int?, score: Float, doubled: Int}> where age in 1=.., doubled in 2=.., doubled % 2 == 0
     |}];
   show
     {|let positive(v: Int > 0) = v * 2
@@ -239,4 +239,94 @@ let%expect_test "a relation and an interval bound each other" =
   show {|let bounded = people |> filter(age < income and income < 1000, missing = skip)|};
   [%expect
     {| bounded : Table<{age: Int, income: Int, score: Float}> where age in ..=998, income in ..=999, age - income in ..=-1 |}]
+;;
+
+let explain source =
+  match Frontend.parse (Lexing.from_string source) with
+  | items ->
+    (match
+       Elaborate.program
+         (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+         items
+     with
+     | _ -> print_endline "accepted"
+     | exception exn -> print_endline (Diagnostic.of_exn exn).message)
+;;
+
+let%expect_test "a divisor known to be zero is rejected" =
+  explain {|let bad = 3.0 / 0.0|};
+  explain {|let root = sqrt(-4.0)|};
+  explain {|let logged = log(0.0)|};
+  explain {|let power = (-8.0) ^ 0.5|};
+  [%expect
+    {|
+    This operation needs != 0, but its operand is 0=..=0 here, so it can never succeed
+    This operation needs 0=.., but its operand is -4=..=-4 here, so it can never succeed
+    This operation needs 0<.., but its operand is 0=..=0 here, so it can never succeed
+    This operation needs a base above 0, or a base and exponent both at least 0, or a whole exponent with a nonzero base or an exponent at least 0, but its operand is base -8=..=-8, exponent 0.5=..=0.5 here, so it can never succeed
+    |}]
+;;
+
+let%expect_test "known operands inside the domain are accepted" =
+  explain
+    {|let fine = 3.0 / 2.0
+let root = sqrt(4.0)
+let power = 2.0 ^ -1.0
+let whole = (-2.0) ^ 3
+let branch(x) = if (x > 0.0) log(x) else None|};
+  [%expect {| accepted |}]
+;;
+
+let%expect_test "unproven operands over data are pending, proven ones are clean" =
+  show
+    {|let rates = people |> mutate(per = score / age, logged = log(score))
+let positive = people |> filter(score > 0.0) |> mutate(logged = log(score))|};
+  [%expect
+    {|
+    rates : Table<{age: Int, income: Int?, score: Float, per: Float, logged: Float}>
+    positive : Table<{age: Int, income: Int?, score: Float, logged: Float}> where score in 0<..
+    |}]
+;;
+
+let%expect_test "a helper's domain requirement moves to its calls" =
+  explain
+    {|let inverse(x) = 1.0 / x
+let fine = inverse(2.0)|};
+  explain
+    {|let inverse(x) = 1.0 / x
+let bad = inverse(0.0)|};
+  explain
+    {|let inverse(x) = 1.0 / x
+let twice(y) = inverse(y - 1.0)
+let bad = twice(1.0)|};
+  explain
+    {|let inverse(x: Float != 0) = 1.0 / x
+let fine = inverse(2.0)|};
+  [%expect
+    {|
+    accepted
+    This operation needs != 0, but its operand is 0=..=0 here, so it can never succeed
+    This operation needs != 0, but its operand is 0=..=0 here, so it can never succeed
+    accepted
+    |}]
+;;
+
+let%expect_test "a residue filter gives a residue class" =
+  show
+    {|let odd = people |> filter(age % 2 == 1) |> mutate(half = 10 / age, next = age + 1, rest = age % 2)|};
+  [%expect
+    {| odd : Table<{age: Int, income: Int?, score: Float, half: Float, next: Int, rest: Int}> where age % 2 == 1, next % 2 == 0, rest in 1=..=1 |}]
+;;
+
+let%expect_test "sums of columns are relations too" =
+  show
+    {|let bounded = people |> filter(age + income <= 100 and income >= 30, missing = skip)
+let paired = people |> filter(age - income >= 0 and income + score >= 0.0, missing = skip)
+let mirrored = people |> filter(age >= -income, missing = skip) |> mutate(total = age + income)|};
+  [%expect
+    {|
+    bounded : Table<{age: Int, income: Int, score: Float}> where age in ..=70, income in 30=.., age + income in ..=100
+    paired : Table<{age: Int, income: Int, score: Float}> where score + income in 0=.., age - income in 0=.., score + age in 0=..
+    mirrored : Table<{age: Int, income: Int, score: Float, total: Int}> where total in 0=.., age + income in 0=..
+    |}]
 ;;

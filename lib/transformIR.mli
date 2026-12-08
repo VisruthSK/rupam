@@ -36,6 +36,10 @@ type join_kind =
   | Semi
   | Anti
 
+type combination =
+  | Difference
+  | Sum
+
 type relationship =
   | One_to_one
   | Many_to_one
@@ -121,7 +125,7 @@ and table =
   ; order : string list option
   ; restricted : string list
   ; refinements : (string * Interval.t) list
-  ; relations : (string * string * Interval.t) list
+  ; relations : (string * combination * string * Interval.t) list
   }
 
 and source =

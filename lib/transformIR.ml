@@ -49,6 +49,11 @@ type join_kind =
   | Anti
 [@@deriving sexp_of]
 
+type combination =
+  | Difference
+  | Sum
+[@@deriving sexp_of]
+
 type relationship =
   | One_to_one
   | Many_to_one
@@ -135,7 +140,7 @@ and table =
   ; order : string list option
   ; restricted : string list
   ; refinements : (string * (Interval.t[@sexp.opaque])) list
-  ; relations : (string * string * (Interval.t[@sexp.opaque])) list
+  ; relations : (string * combination * string * (Interval.t[@sexp.opaque])) list
   }
 
 and source =

@@ -100,3 +100,74 @@ let%expect_test "subset and emptiness" =
     (Interval.is_empty (Interval.meet (float_above false 1.0) (float_below true 1.0)));
   [%expect {| true false true |}]
 ;;
+
+let notation t = print_endline (Interval.notation t)
+
+let%expect_test "residue classes combine through arithmetic" =
+  let even = Interval.congruent ~modulus:2 ~residue:0
+  and odd = Interval.congruent ~modulus:2 ~residue:1 in
+  let three = Interval.point ~integral:true 3.0 in
+  notation (Interval.add even odd);
+  notation (Interval.add odd odd);
+  notation (Interval.mul even (Interval.top ~integral:true));
+  notation (Interval.mul three odd);
+  notation
+    (Interval.join
+       (Interval.point ~integral:true 1.0)
+       (Interval.point ~integral:true 7.0));
+  notation (Interval.negate (Interval.congruent ~modulus:5 ~residue:2));
+  [%expect
+    {|
+    % 2 == 1
+    % 2 == 0
+    % 2 == 0
+    % 6 == 3
+    1=..=7 and % 6 == 1
+    % 5 == 3
+    |}]
+;;
+
+let%expect_test "residue classes meet by the Chinese remainder theorem" =
+  notation
+    (Interval.meet
+       (Interval.congruent ~modulus:2 ~residue:1)
+       (Interval.congruent ~modulus:3 ~residue:2));
+  print_endline
+    (string_of_bool
+       (Interval.is_empty
+          (Interval.meet
+             (Interval.congruent ~modulus:2 ~residue:0)
+             (Interval.congruent ~modulus:4 ~residue:1))));
+  notation (Interval.meet (Interval.congruent ~modulus:2 ~residue:1) (int_above true 4.0));
+  notation
+    (Interval.meet
+       (Interval.congruent ~modulus:10 ~residue:3)
+       (Interval.meet (int_above true 0.0) (int_below true 25.0)));
+  [%expect
+    {|
+    % 6 == 5
+    true
+    5=.. and % 2 == 1
+    3=..=23 and % 10 == 3
+    |}]
+;;
+
+let%expect_test "an odd value is nonzero and modulo follows its class" =
+  let odd = Interval.congruent ~modulus:2 ~residue:1 in
+  print_endline (string_of_bool (Interval.excludes_zero odd));
+  notation
+    (Interval.modulo
+       (Interval.congruent ~modulus:6 ~residue:4)
+       (Interval.point ~integral:true 3.0));
+  notation
+    (Interval.modulo (Interval.top ~integral:true) (Interval.point ~integral:true 4.0));
+  notation
+    (Interval.modulo (Interval.top ~integral:true) (Interval.point ~integral:true (-4.0)));
+  [%expect
+    {|
+    true
+    1=..=1
+    0=..=3
+    -3=..=0
+    |}]
+;;

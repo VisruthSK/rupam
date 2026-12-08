@@ -10,6 +10,7 @@ type helper =
   ; body : TransformIR.expr
   ; requirements : Requirement.t list
   ; requires : (TransformIR.id * Interval.t) list
+  ; obligations : Fact.obligation list
   ; empty : Types.presence_var
   ; shared : bool
   }

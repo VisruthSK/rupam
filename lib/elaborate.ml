@@ -132,6 +132,7 @@ let helper env name (params : Syntax.parameter list) body =
     ; body
     ; requirements
     ; requires
+    ; obligations = Infer.obligations ctx
     ; empty = Infer.scope ctx
     ; shared
     }

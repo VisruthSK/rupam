@@ -9,6 +9,8 @@ type ctx =
   ; level : int
   ; columns : T.row option
   ; facts : Fact.t
+  ; parameters : C.id list
+  ; obligations : Fact.obligation list ref
   ; missing : C.policy option
   ; ledger : Requirement.ledger
   ; contextual : C.id list ref
@@ -34,6 +36,8 @@ let context ?parameters ?(facts = Fact.empty) env =
   ; level = 1
   ; columns = None
   ; facts = known_facts env facts
+  ; parameters = Option.value parameters ~default:[]
+  ; obligations = ref []
   ; missing = env.missing
   ; ledger =
       Requirement.ledger
@@ -49,6 +53,7 @@ let context ?parameters ?(facts = Fact.empty) env =
 ;;
 
 let requirements ctx = Requirement.raised ctx.ledger
+let obligations ctx = List.rev !(ctx.obligations)
 let contextual ctx = !(ctx.contextual)
 let scope ctx = ctx.empty
 let close ctx e = Requirement.close ctx.ledger e
@@ -603,7 +608,45 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
            t
          | Div | Power | Approx -> assert false) )
   in
-  make span (pointwise span level [ pa; pb ] value) (Binary (op, a, b))
+  obligate
+    ctx
+    span
+    (make span (pointwise span level [ pa; pb ] value) (Binary (op, a, b)))
+
+and obligate ctx span (e : C.expr) =
+  List.iter (discharge ctx span) (Fact.obligation e);
+  e
+
+and discharge ctx span obligation =
+  match Fact.check ctx.facts obligation with
+  | Proven -> ()
+  | Invalid ->
+    fail
+      span
+      Refinement_required
+      (Printf.sprintf
+         "This operation needs %s, but its operand is %s here, so it can never succeed"
+         (Fact.requirement_text obligation)
+         (Fact.known_text ctx.facts obligation))
+  | Unknown ->
+    let operands = Fact.operands obligation in
+    if List.exists (C.mentions ctx.parameters) operands
+    then ctx.obligations := obligation :: !(ctx.obligations)
+    else if
+      List.exists
+        (C.exists (fun (e : C.expr) ->
+           match e.node with
+           | Foreign _ -> true
+           | _ -> false))
+        operands
+    then
+      fail
+        span
+        Refinement_required
+        (Printf.sprintf
+           "This operation needs %s, and its operand comes from a foreign call, so no \n\
+           \            data can establish it. Filter or branch on the condition first"
+           (Fact.requirement_text obligation))
 
 and arguments ctx span callee args =
   let missing =
@@ -648,7 +691,7 @@ and named_call ctx span f n args =
     expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n args)
   | None, Some b ->
     let missing, values = arguments ctx span n args in
-    Builtins.apply (builtins ctx) span n b ~missing values
+    obligate ctx span (Builtins.apply (builtins ctx) span n b ~missing values)
   | Some (Helper h), _ ->
     let missing, syntax = arguments ctx span n args in
     takes span n (List.length h.parameters) syntax;
@@ -687,6 +730,10 @@ and helper_call ctx span n (h : helper) values ~missing =
          h.parameters
          values)
     h.requires;
+  let bound = List.combine (List.map (fun (p : parameter) -> p.id) h.parameters) values in
+  List.iter
+    (fun o -> discharge ctx span (Fact.map_obligation (C.replace bound) o))
+    h.obligations;
   if h.shared
   then (
     enter_helper ctx span copy h;
