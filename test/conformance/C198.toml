@@ -1,0 +1,14 @@
+id = "C198"
+status = "active"
+case = '''`let a = s |> mutate(y = x + x)` over `[MAX, 1, 1]`, then `a |> select(g)`'''
+expected = '''arithmetic-overflow: a check in a bound table still runs when a later table reads it'''
+
+[run]
+source = '''
+let s = read_csv("conformance/data/overflow.csv")
+let a = s |> mutate(y = x + x)
+let t = a |> select(g)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

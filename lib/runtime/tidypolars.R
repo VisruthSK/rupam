@@ -15,7 +15,7 @@ rp_collect <- function(data, ints) {
   frames <- polars::pl$collect_all(c(list(rp_polars(data, ints)),
                                      lapply(checks, function(check) polars::as_polars_lf(check[[1]]))))
   for (i in seq_along(checks))
-    if (isTRUE(any(as.data.frame(frames[[i + 1]])$c))) checks[[i]][[2]]()
+    if (isTRUE(any(as.data.frame(frames[[i + 1]])$c, na.rm = TRUE))) checks[[i]][[2]]()
   frames[[1]]
 }
 

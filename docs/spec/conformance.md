@@ -232,6 +232,9 @@ checks.
 | C195 | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` |
 | C196 | `filter(x >= 0) \|> mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })` | the known bound makes the range match exhaustive |
 | C197 | `mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })` with no bound on `x` | negative values are uncovered: `nonexhaustive-match` |
+| C198 | `let a = s \|> mutate(y = x + x)` over `[MAX, 1, 1]`, then `a \|> select(g)` | the bound table's check still runs: `arithmetic-overflow` |
+| C199 | `let k = s \|> assert_key(id)` over ids `[1, 1, 2]`, then `k \|> select(v)` | the bound table's key check still runs: `not-a-key` |
+| C200 | `let j = o \|> left_join(c, ..., unmatched = error)` with an unmatched left row, then `j \|> select(customer_id)` | the bound join's coverage check still runs: `join-keys` |
 
 ## Additional implementation requirements
 

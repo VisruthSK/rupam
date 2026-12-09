@@ -19,11 +19,12 @@ let if_else c a b =
 ;;
 
 let all_of names = R.call "all_of" [ R.strings names ]
+let missing_text = R.call "as.character" [ R.Na ]
 
 let missing typ =
   match T.repr (T.scalar typ) with
   | Int | Float -> R.Na_real
-  | String -> R.Na_character
+  | String -> missing_text
   | Date -> R.call "as.Date" [ R.Na ]
   | _ -> R.Na
 ;;
@@ -374,7 +375,7 @@ module Make (Tables : TABLES) = struct
            (fun a b -> R.Binary (Either, a, R.call "is.na" [ b ]))
            (R.call "is.na" [ first ])
            rest)
-        R.Na_character
+        missing_text
         joined
   ;;
 
@@ -436,13 +437,12 @@ module Make (Tables : TABLES) = struct
   let check frame failure = R.call "list" [ frame; R.Function ([], failure) ]
 
   let flagged input ?(by = []) condition failure =
-    let grouped = R.pipe input (summarise (R.Named ("c", condition) :: by_columns by)) in
-    let frame =
+    let grouped =
       if by = []
-      then grouped
-      else R.pipe grouped (summarise [ R.Named ("c", any_of (R.Name "c")) ])
+      then input
+      else R.pipe input (R.call "group_by" (List.map (fun n -> R.Name n) by))
     in
-    check frame failure
+    check (R.pipe grouped (summarise [ R.Named ("c", condition) ])) failure
   ;;
 
   let repeated input columns failure =

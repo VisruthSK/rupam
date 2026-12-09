@@ -1,0 +1,15 @@
+id = "C200"
+status = "active"
+case = '''left join with an unmatched left row and `unmatched = error` bound as `j`, then `j |> select(customer_id)`'''
+expected = '''join-keys: a coverage check in a bound table still runs when a later table reads it'''
+
+[run]
+source = '''
+let o = read_csv("conformance/data/orders.csv")
+let c = read_csv("conformance/data/customers.csv")
+let j = o |> left_join(c, by = customer_id, relationship = many_to_one, unmatched = error)
+let t = j |> select(customer_id)
+'''
+
+[expect]
+diagnostic = "join-keys"
