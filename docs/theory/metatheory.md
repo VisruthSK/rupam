@@ -125,6 +125,7 @@ ranges.
 | `sliceAtPositions_length`, `sliceAtPositions_at`, `reduceVector_push`, `memberOfVector_unknown_iff` | A checked slice visits the requested positions in order. A vector fold evaluates from left to right. For a present membership operand, an absent candidate can make a miss unknown. [Syntax](../spec/syntax.md#ranges-and-indexing) · [Standard library](../spec/stdlib.md#vectors) |
 | `addCalendarMonths_index`, `addCalendarMonths_day`, `addCalendarYears_index` | Calendar offsets move by the requested number of months, and clamp the day to the resulting month's length. [Types](../spec/types.md#dates-and-times) |
 | `PolicyDemand.resolve_sound`, `DischargesPolicy.resolve`, `PolicyDemand.resolve_failure_iff` | A policy stays fixed once captured. An unresolved policy takes the first applicable source, and fails when none is available. [Missing values](../spec/missing.md#scope) |
+| `Term.profile_inline`, `Term.extraction_preserves_decisions`, `Term.profile_pointwise_perm` | Nested helper calls and their inlined forms choose the same policies in the modeled fragment. Swapping pointwise operands permutes their requirements. [Types](../spec/types.md#contextual-requirements) |
 | `Group.completeCoalesce_when_present`, `Group.completeCoalesce_when_missing`, `Group.coalesce_preserves_rows` | A grouped coalesce demands its fallback only where needed, with the full group available to a demanded reduction. Grouped mutation preserves alignment. [Types](../spec/types.md#shapes-and-lifting) · [Tables](../spec/tables.md#verbs) |
 
 Run `lake build` in `formal/` to check the proofs. From the repository root,
@@ -132,9 +133,8 @@ Run `lake build` in `formal/` to check the proofs. From the repository root,
 `formal/check.py` against the same TOML expectations used by the OCaml
 reference runner.
 The Lean cases translate the fixture inputs by hand. C100 and C101 exercise
-missing policies and higher-order forwarding. C101 is pending in this
-worktree's OCaml suite and active on `origin/main` revision `6cd1384`.
-C124 is active in both fixture sets. The check also compiles a Lean example
+missing policies and higher-order forwarding. C101 and C124 are active
+in the OCaml conformance suite. The check also compiles a Lean example
 for C111, which remains pending in the OCaml reference suite.
 
 The Lean workflow runs on changes under `formal/` or to the workflow file.

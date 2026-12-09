@@ -4,13 +4,14 @@ open Rupam_native
 type status =
   | Active
   | Pending
-  | Dialect of string list
+  | Dialect of Target.t list
 
 type outcome =
   { typ : string option
   ; value : string option
   ; diagnostic : string option
   ; message : string option
+  ; refinements : string option
   }
 
 type t =
@@ -43,7 +44,14 @@ let load file =
             ( get Toml.Lenses.(key "dialects" |-- array |-- strings)
             , get Toml.Lenses.(key "reason" |-- string) )
           with
-          | Some dialects, Some _ -> Dialect dialects
+          | Some names, Some _ ->
+            Dialect
+              (List.map
+                 (fun name ->
+                    match List.assoc_opt name Target.targets with
+                    | Some target -> target
+                    | None -> failwith (file ^ ": unknown dialect " ^ name))
+                 names)
           | _ -> failwith (file ^ ": a dialect fixture lists dialects and a reason"))
        | _ -> failwith (file ^ ": status must be active, pending or dialect"))
   ; source = get Toml.Lenses.(key "run" |-- table |-- key "source" |-- string)
@@ -51,7 +59,8 @@ let load file =
       { typ = expected "type"
       ; value = expected "value"
       ; diagnostic = expected "diagnostic"
-      ; message = None
+      ; message = expected "message"
+      ; refinements = expected "refinements"
       }
   }
 ;;
@@ -69,33 +78,43 @@ let csv (names, rows) = String.concat "\n" (List.map (String.concat ",") (names 
 let evaluate source =
   match
     let declarations = Frontend.parse (Lexing.from_string source) in
-    let _, items =
+    let scope, items =
       Elaborate.program
         (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
         declarations
     in
     let env, shown = Reference.run [] items in
-    match List.rev items with
-    | TransformIR.Define (id, e) :: _ ->
-      let render v =
-        match Reference.rows v with
-        | Some (names, rows) ->
-          String.concat "\n" (List.map (String.concat ",") (names :: rows))
-        | None -> Reference.display v
-      in
-      Some (Types.display e.typ), Option.map render (List.assoc_opt id.stamp env)
-    | (Show e | Write (e, _)) :: _ ->
-      ( Some (Types.display e.typ)
-      , Option.map (fun (_, v) -> Reference.display v) (List.nth_opt (List.rev shown) 0) )
-    | Variant _ :: _ | [] -> None, None
+    match List.rev declarations, List.rev items with
+    | { declaration = Let (name, Some _, _); _ } :: _, _ ->
+      ( (match Scope.lookup scope name with
+         | Some (Helper h) -> Some (Scope.signature h)
+         | binding -> Option.bind binding Scope.describe)
+      , None )
+    | _, items ->
+      (match items with
+       | TransformIR.Define (id, e) :: _ ->
+         let render v =
+           match Reference.rows v with
+           | Some (names, rows) ->
+             String.concat "\n" (List.map (String.concat ",") (names :: rows))
+           | None -> Reference.display v
+         in
+         Some (Types.display e.typ), Option.map render (List.assoc_opt id.stamp env)
+       | (Show e | Write (e, _)) :: _ ->
+         ( Some (Types.display e.typ)
+         , Option.map
+             (fun (_, v) -> Reference.display v)
+             (List.nth_opt (List.rev shown) 0) )
+       | Variant _ :: _ | [] -> None, None)
   with
-  | typ, value -> { typ; value; diagnostic = None; message = None }
+  | typ, value -> { typ; value; diagnostic = None; message = None; refinements = None }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
     ; value = None
     ; diagnostic = Some (Diagnostic.name d.code)
     ; message = Some d.message
+    ; refinements = None
     }
 ;;
 
@@ -134,19 +153,82 @@ let on_session session source =
         None
         events
   with
-  | value -> { typ = None; value; diagnostic = None; message = None }
+  | value -> { typ = None; value; diagnostic = None; message = None; refinements = None }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
     ; value = None
     ; diagnostic = Some (Diagnostic.name d.code)
     ; message = Some d.message
+    ; refinements = None
     }
+;;
+
+let unordered source =
+  match
+    Elaborate.program
+      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Frontend.parse (Lexing.from_string source))
+  with
+  | _, items ->
+    (match List.rev items with
+     | ( Define (_, { node = Table t; _ })
+       | Show { node = Table t; _ }
+       | Write ({ node = Table t; _ }, _) )
+       :: _ -> t.order = None
+     | _ -> false)
+  | exception _ -> false
+;;
+
+let refinements source =
+  match
+    Elaborate.program
+      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Frontend.parse (Lexing.from_string source))
+  with
+  | env, _ ->
+    (match List.rev (Scope.bindings env) with
+     | (_, _, description) :: _ ->
+       let marker = " where " in
+       let rec find i =
+         if i + String.length marker > String.length description
+         then ""
+         else if String.sub description i (String.length marker) = marker
+         then
+           String.sub
+             description
+             (i + String.length marker)
+             (String.length description - i - String.length marker)
+         else find (i + 1)
+       in
+       Some (find 0)
+     | [] -> None)
+  | exception _ -> None
+;;
+
+let contains text part =
+  let n = String.length part in
+  let rec from i =
+    i + n <= String.length text && (String.sub text i n = part || from (i + 1))
+  in
+  from 0
+;;
+
+let rows_as_bag text =
+  match String.split_on_char '\n' text with
+  | header :: rows -> header :: List.sort compare rows
+  | [] -> []
+;;
+
+let same ~unordered expected actual =
+  if unordered then rows_as_bag expected = rows_as_bag actual else expected = actual
 ;;
 
 let check ?session fixture =
   match fixture.source, fixture.expect with
-  | None, _ | Some _, { typ = None; value = None; diagnostic = None; _ } -> Unspecified
+  | None, _
+  | Some _, { typ = None; value = None; diagnostic = None; refinements = None; _ } ->
+    Unspecified
   | Some source, expect ->
     let outcome =
       match session with
@@ -154,9 +236,10 @@ let check ?session fixture =
       | Some session -> on_session session source
     in
     let expect = if session = None then expect else { expect with typ = None } in
-    let compare what expected actual =
+    let unordered = expect.value <> None && unordered source in
+    let compare ?(equal = String.equal) what expected actual =
       match expected with
-      | Some e when Some e <> actual ->
+      | Some e when not (Option.fold ~none:false ~some:(equal e) actual) ->
         Some
           (Printf.sprintf
              "%s: expected %s, got %s"
@@ -175,19 +258,30 @@ let check ?session fixture =
        List.filter_map
          Fun.id
          [ compare "type" expect.typ outcome.typ
-         ; compare "value" expect.value outcome.value
+         ; compare ~equal:(same ~unordered) "value" expect.value outcome.value
          ; compare "diagnostic" expect.diagnostic outcome.diagnostic
+         ; (match expect.message, outcome.message with
+            | Some part, Some actual when contains actual part -> None
+            | Some part, actual ->
+              Some
+                (Printf.sprintf
+                   "message: expected one containing %s, got %s"
+                   part
+                   (Option.value actual ~default:"nothing"))
+            | None, _ -> None)
+         ; (match expect.refinements with
+            | Some facts when session = None ->
+              compare "refinements" (Some facts) (refinements source)
+            | _ -> None)
          ]
      with
      | [] -> Passed
      | problems -> Failed problems)
 ;;
 
-let targets = [ "r-dplyr"; "python-polars" ]
-
-let on_target name fixture =
+let on_target target fixture =
   let session = Session.create ~project:Project.standalone ~directory:"." in
-  Session.set_target session (List.assoc name Target.targets) ~origin:"fixture";
+  Session.set_target session target ~origin:"fixture";
   Fun.protect
     ~finally:(fun () -> Session.close session)
     (fun () -> check ~session fixture)

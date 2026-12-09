@@ -1,9 +1,15 @@
 #!/bin/sh
-if command -v dune >/dev/null 2>&1; then
-  scripts/dev fmt-check
-else
-  wsl -d Debian -u root -e bash -lc 'cd "$(wslpath "$1")" && scripts/dev fmt-check' _ "$(pwd -W)"
-fi || {
+bad=$(git diff --cached --name-only --diff-filter=ACM -- '*.ml' '*.mli' '*.mll' '*.mly' '*.c' '*.h' '*.R' '*.py' '*.sh' '*.t' '*.md' 'scripts/*' | while IFS= read -r f; do
+  all=$(git show ":$f" | wc -c)
+  clean=$(git show ":$f" | LC_ALL=C tr -d '\000-\010\013-\037' | wc -c)
+  [ "$all" -eq "$clean" ] || echo "$f"
+done)
+if [ -n "$bad" ]; then
+  echo "Raw control characters in these files; write escapes such as \r instead:" >&2
+  echo "$bad" >&2
+  exit 1
+fi
+scripts/dev fmt-check || {
   echo "Formatting differs. Run scripts/dev fmt, then commit again." >&2
   exit 1
 }

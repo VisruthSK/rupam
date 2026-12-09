@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - 'docs/spec/**'
-      - 'docs/theory/**'
+      - 'docs/**'
       - 'formal/**'
+      - '*.md'
       - '.github/workflows/lean.yml'
   pull_request:
   merge_group:
@@ -31,26 +31,24 @@ jobs:
         with:
           fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '0' || '1' }}
           persist-credentials: false
-      # The required PR checks need a status even when all paths are ignored.
       - name: Check for compiler changes
         id: paths
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        shell: bash
         run: |
           changed=$(git diff --name-only --no-renames "$BASE" HEAD -- . \
-            ':(exclude,glob)docs/spec/**' \
-            ':(exclude,glob)docs/theory/**' \
+            ':(exclude,glob)docs/**' \
             ':(exclude,glob)formal/**' \
+            ':(exclude,glob)*.md' \
             ':(exclude,literal).github/workflows/lean.yml')
           if [[ -z "$changed" ]]; then
             echo 'compiler=false' >> "$GITHUB_OUTPUT"
           fi
-      - run: shellcheck scripts/fetch-deps scripts/dev scripts/lock-deps
-        if: steps.paths.outputs.compiler != 'false'
-      - run: python3 dev/declared.py .
-        if: steps.paths.outputs.compiler != 'false'
+      - if: steps.paths.outputs.compiler != 'false'
+        run: shellcheck scripts/fetch-deps scripts/dev scripts/lock-deps
+      - if: steps.paths.outputs.compiler != 'false'
+        run: python3 dev/declared.py .
 
   test:
     needs: scripts
@@ -65,7 +63,8 @@ jobs:
           - os: ubuntu-latest
             ocaml: "5.4"
             fresh: true
-    # Keep the required matrix check names while skipping the compiler steps.
+    # Required checks are named per matrix entry, so a documentation-only change
+    # still runs each entry, on a small runner with every step skipped.
     runs-on: ${{ needs.scripts.outputs.compiler == 'false' && 'ubuntu-slim' || matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -75,11 +74,11 @@ jobs:
         shell: bash
     env:
       RUN_COMPILER: ${{ needs.scripts.outputs.compiler != 'false' }}
-      DUNE_CACHE: enabled
+      DUNE_CACHE: enabled-except-user-rules
       DUNE_CACHE_ROOT: ${{ github.workspace }}/../dune-cache
     steps:
-      - uses: actions/checkout@v7.0.1
-        if: env.RUN_COMPILER == 'true'
+      - if: env.RUN_COMPILER == 'true'
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -94,49 +93,51 @@ jobs:
       - if: env.RUN_COMPILER == 'true' && steps.vendor.outputs.cache-hit != 'true'
         run: scripts/fetch-deps
 
-      - uses: ocaml/setup-ocaml@v3.9.1
-        if: env.RUN_COMPILER == 'true'
+      - if: env.RUN_COMPILER == 'true'
+        uses: $/.github/actions/ocaml
         with:
           ocaml-compiler: ${{ matrix.ocaml || '5.5.2' }}
-      - id: opam
-        if: env.RUN_COMPILER == 'true' && !matrix.fresh
+          fresh: ${{ matrix.fresh || false }}
+      - if: env.RUN_COMPILER == 'true'
         uses: actions/cache@v6.1.0
-        with:
-          path: _opam
-          key: opam-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-${{ hashFiles('*.opam', '*.opam.locked') }}
-      - if: env.RUN_COMPILER == 'true' && !matrix.fresh
-        run: opam install --deps-only --depext-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
-      - if: env.RUN_COMPILER == 'true' && matrix.fresh
-        run: opam install . --deps-only --with-test --with-dev-setup
-      - if: env.RUN_COMPILER == 'true' && !matrix.fresh && steps.opam.outputs.cache-hit != 'true'
-        run: opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
-      - uses: actions/cache@v6.1.0
-        if: env.RUN_COMPILER == 'true'
         with:
           path: ${{ github.workspace }}/../dune-cache
           key: dune-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-${{ github.sha }}
           restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-
-      - run: opam exec -- dune build @all
-        if: env.RUN_COMPILER == 'true'
+      - if: env.RUN_COMPILER == 'true'
+        run: dune build @all
 
-      - uses: astral-sh/setup-uv@v10.4.0
-        if: env.RUN_COMPILER == 'true'
+      - if: env.RUN_COMPILER == 'true'
+        uses: astral-sh/setup-uv@v10.4.0
         with:
-          enable-cache: true
-      - run: uv sync --locked
-        if: env.RUN_COMPILER == 'true'
+          enable-cache: ${{ runner.os != 'Windows' }}
+          cache-dependency-glob: uv.lock
+      - if: env.RUN_COMPILER == 'true'
+        run: uv sync --locked
 
-      - uses: r-lib/actions/setup-r@v2.14.0
+      - id: r
         if: env.RUN_COMPILER == 'true'
+        uses: r-lib/actions/setup-r@v2.14.0
         with:
           use-public-rspm: true
           windows-path-include-rtools: false
-      - uses: r-lib/actions/setup-r-dependencies@v2.14.0
-        if: env.RUN_COMPILER == 'true'
+      - id: r-packages
+        if: env.RUN_COMPILER == 'true' && !matrix.fresh
+        uses: actions/cache@v6.1.0
         with:
-          packages: any::dplyr, any::tidyr, any::bit64, any::jsonlite, any::arrow, any::tzdb
+          path: ${{ env.R_LIBS_USER }}
+          key: r-${{ runner.os }}-${{ runner.arch }}-${{ steps.r.outputs.installed-r-version }}-${{ hashFiles('.github/r/DESCRIPTION') }}
+      - if: env.RUN_COMPILER == 'true' && steps.r-packages.outputs.cache-hit != 'true'
+        uses: r-lib/actions/setup-r-dependencies@v2.14.0
+        with:
+          working-directory: .github/r
+          cache: false
 
-      - run: opam exec -- uv run --locked dune runtest
-        if: env.RUN_COMPILER == 'true'
-      - run: opam exec -- uv run --locked dune build @integration
-        if: env.RUN_COMPILER == 'true'
+      - if: env.RUN_COMPILER == 'true' && runner.os != 'Windows'
+        run: scripts/dev check
+      - if: failure() && env.RUN_COMPILER == 'true' && runner.os != 'Windows'
+        run: cat _build/log/*.log
+      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
+        run: uv run --locked dune runtest
+      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
+        run: uv run --locked dune build @integration

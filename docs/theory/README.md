@@ -9,6 +9,7 @@ mechanisation in `formal/` proves its properties incrementally.
 | --- | --- |
 | [Calculus](calculus.md) | syntax and typing judgments of the core calculus λR |
 | [Coeffects](coeffects.md) | contextual requirements and their composition |
+| [Inference](inference.md) | principal schemes with shape, presence and policy constraints |
 | [Domains](domains.md) | observation identity, alignment and grouping |
 | [Refinements](refinements.md) | predicates, inference and evidence |
 | [Semantics](semantics.md) | operational semantics and failure |

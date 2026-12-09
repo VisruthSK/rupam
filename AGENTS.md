@@ -2,6 +2,8 @@
 
 The language specification defines semantics; implementation shortcuts do not. Resolve ambiguities explicitly and update the specification when semantics change.
 
+Talk to the author before any real design work: new or changed semantics, language features, architecture, module boundaries, public interfaces, protocols and file formats, or a brief's plan that does not work as written. Bring the problem, the options and a recommendation, and wait for the decision. Do not settle a design question by implementing one answer.
+
 ## OCaml
 
 - Give every library module an explicit `.mli`. Keep APIs small; hide mutable representations and enforce invariants through abstract types and checked constructors.
@@ -22,7 +24,24 @@ The language specification defines semantics; implementation shortcuts do not. R
 - Keep hot traversals stack-safe. Coalesce edits, cancel stale work and keep expensive operations off the UI loop. Respect FFI ownership, GC rooting and runtime-lock rules.
 - Profile representative native builds before optimizing. Measure allocations, latency and memory separately from backend execution. Defer domain parallelism until after MVP; then use bounded Domainslib pools and deterministic merges.
 
+## Editing
+
+- Edit source with the Edit tool or `scripts/dev edit`, which reads raw old and new blocks from standard input (`--check` prints the diff instead). Never embed source in another language's string literals: their escapes silently rewrite it.
+
 ## Verification
 
 - Run the project's development checks and relevant integration tests. Test invariants, failure atomicity and cancellation. Use expect tests, round trips and property-based differential tests against the reference evaluator.
 - Record unsupported semantics as pending conformance cases. Never weaken guarantees, suppress failures or promote unverified outputs. Report actual test and benchmark results.
+
+## Formal verification
+
+- From alpha.4, every new construct gets formal semantics in `formal/`.
+  Changes to existing semantics regenerate their definitions, existing
+  proofs keep passing, and unproved obligations are tracked explicitly.
+  Document every trusted dependency and assumption.
+- Prove whatever is small enough to prove when it lands; design new
+  grammars with their proofs in mind.
+
+## Website
+
+- The author writes every word of prose on the website and in the user documentation. Agents build the site, its components and the reference generator, and never write or edit that prose.

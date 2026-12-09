@@ -1,0 +1,16 @@
+id = "C169"
+status = "active"
+case = '''`count(region)`'''
+expected = '''one row per region with its row count `n : Int`'''
+
+[run]
+source = '''
+let s = read_csv("conformance/data/sales.csv")
+let t = s |> count(region)
+'''
+
+[expect]
+value = '''region,n
+"North",2
+"South",1
+"East",1'''

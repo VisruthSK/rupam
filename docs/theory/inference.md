@@ -1,0 +1,167 @@
+# Inference with shape, presence and policy constraints
+
+The helper checker infers qualified schemes over types, shapes, presence,
+and missing-policy implicits. This page gives the constraint domain and
+the inference rules. The [specification map](specification-map.md#shape-presence-and-policy-constraints)
+records the proved fragment and the remaining compiler obligations.
+[Types, Contextual requirements](../spec/types.md#contextual-requirements)
+
+## Constraint domain
+
+A type is `τ@s^p`: a value type τ, a shape index `s` and a presence index
+`p`.
+
+| Index | Values | Order |
+| --- | --- | --- |
+| shape `s` | `Scalar`, `Vector`, `Column`, or a variable | `Scalar ≤ Vector`, `Scalar ≤ Column` |
+| presence `p` | `req`, `opt`, or a variable | `req ≤ opt` |
+
+`Vector ⊔ Column` is undefined: a materialised vector never lines up with a
+table's rows. `[τ]` is `τ@Vector`, `Column<τ>` is `τ@Column` and `τ?` is
+`τ^opt`.
+
+A shape variable carries a domain, a subset of the three shapes. `Coll s`
+restricts the domain to `{Vector, Column}`. Comparisons and equality range
+over `{Scalar, Column}`, because a vector compares whole. A constraint set X
+contains:
+
+- equalities between types, solved by unification with rows;
+- joins `s = s₁ ⊔ … ⊔ sₙ` and `p = p₁ ⊔ … ⊔ pₙ`;
+- domain restrictions on shape variables, each recorded with the source
+  span of the use that imposed it;
+- selections `p = s ▷ (p_c, p_o)`: `p` is `p_c` when `s = Column` and `p_o`
+  otherwise;
+- `Number τ`;
+- the implicit `?missing ⊢ p` of each reduction without a policy.
+
+## Rules
+
+Γ is the lexical environment and ε a presence index, the emptiness of the
+rows `e` is evaluated over: `opt` when there may be none, `req` when there
+is at least one. The judgment is `Γ; ε ⊢ e : σ | C`, with C the latent
+requirements. A node of shape `s` checks its children under
+`s ▷ (req, ε)`: the entries of a column exist only over rows that exist.
+Rules that do not mention ε pass it to their premises this way.
+
+    Γ(x) = ∀ᾱ. X ⇒ σ         θ fresh for ᾱ
+    ──────────────────────────────────────── Var
+    Γ ⊢ x : θσ | θX
+
+    Γ, x : σ₁ ⊢ e : σ₂ | C
+    ──────────────────────────── Abs
+    Γ ⊢ λx. e : σ₁ → σ₂ | ∅      (C becomes latent in the scheme)
+
+    Γ ⊢ f : σ₁ → σ₂ | C₁    Γ ⊢ a : σ₁' | C₂    σ₁' ≤ σ₁
+    ──────────────────────────────────────────────────── App
+    Γ ⊢ f a : σ₂ | C₁ ∪ C₂ ∪ latent(f)
+
+    Γ ⊢ a : τ@s₁^p₁   Γ ⊢ b : τ@s₂^p₂   Number τ
+    ────────────────────────────────────────────── Pointwise
+    Γ ⊢ a + b : τ@(s₁ ⊔ s₂)^(p₁ ⊔ p₂)
+
+    Γ; ε ⊢ a : τ@s^p     Coll s     no explicit policy
+    ──────────────────────────────────────────────────────── Reduce
+    Γ; ε ⊢ mean(a) : Float@Scalar^(p ⊔ s ▷ (ε, opt)) | {?missing ⊢ p}
+
+    Γ ⊢ e : σ | C     ᾱ = ftv(σ, C) ∖ ftv(Γ)
+    ─────────────────────────────────────────── Gen
+    Γ ⊢ let f = e : ∀ᾱ. C ⇒ σ
+
+Subsumption `σ' ≤ σ` at an argument equates shapes and value types and
+orders presence, `p' ≤ p`, so a required value may be passed where an
+optional one is accepted. A single value is never reinterpreted as a
+collection, so a reduction of an expression that depends on no column or
+vector is rejected whether it is written inline or reached through a
+helper.
+
+`mean` over a column with no missing values is missing only when there are
+no rows, so its presence is the emptiness ε; over a vector, which may be
+empty, it is `opt`. `var` and `sd` need two present values and are always
+`opt`. A pooled `summarize` checks its measures under `ε = opt`; a grouped
+verb, `mutate`, `filter` and `arrange` under `ε = req`, because a group
+from `by =` always has rows and a row-wise expression is evaluated only for
+rows that exist. In `mean(x - mean(x))` the inner `mean` is checked under
+`Column ▷ (req, ε) = req`, so `x - mean(x)` has present entries and the
+outer `mean` needs no policy, while the outer result is still `opt` in a
+pooled summary. A helper's body is checked under a fresh ε that becomes an
+implicit of its scheme, like a missing policy, and each call joins it with
+the caller's.
+
+`?missing ⊢ p` holds trivially when `p = req`. `missing =` on a call or
+verb, or a lexical `set missing`, binds the implicit. A requirement whose
+presence variable is free in a helper body stays in the helper's scheme, and
+the Var rule instantiates it at each use. That use is in the caller's
+context, so `apply(center, x)` carries `center`'s requirement without rank-N
+types (Lewis, Shields, Meijer and Launchbury, *Implicit parameters*, 2000).
+A requirement still open at a top-level binding or verb is an error at the
+outermost helper call.
+
+## Solving
+
+Unification is ordinary first-order unification over value types and rows.
+When it meets a shape or presence variable, it binds the variable instead of
+the structure. `Shaped(s, τ)` against `[τ']` sets `s = Vector` when the
+domain of `s` allows it, otherwise `s = Scalar` with `τ = [τ']`. Joins and
+domains propagate to a fixpoint:
+
+- an operand with a collection shape fixes the result to that shape and
+  restricts every other operand to `{Scalar, k}`;
+- if every operand is `Scalar`, so is the result; if one operand remains
+  free, the result is that operand;
+- a `Scalar` result forces every operand to `Scalar`;
+- an `opt` operand makes the result `opt`; if every operand is `req`, so is
+  the result; a `req` result forces every operand to `req`;
+- a selection whose shape is known, or whose domain excludes `Column`,
+  identifies `p` with the chosen branch; one whose branches are equal and
+  known fixes `p` to that value. Otherwise it waits for its shape.
+
+An empty domain is a type error naming the two recorded uses whose domains
+do not meet, so `let f(n) = sum(1=..=n) + sum(n)` reports the range bound
+and the reduction. Generalisation quantifies over the free type, shape and
+presence variables of the body. It also quantifies over every variable
+connected to them by an unsolved join or selection, keeping those in the
+scheme. Instantiation copies them with fresh variables.
+
+Numeric literals keep their `Number` constraint in schemes and default to
+`Int` only at a top-level binding. The implementation also defaults free
+presence indices to `req` and selects shapes from the remaining domains.
+These choices specialise a scheme. Constraint interactions can make a
+default fail even when another assignment succeeds.
+
+## Principality
+
+Odersky, Sulzmann and Wehr (*Type inference with constrained types*, 1999)
+give conditions under which a constraint domain supports principal
+inference. For Rupam, the Lean solver proves completeness of finite index
+enumeration and factors every solution of guarded ordinary type equations
+through a principal branch. This includes presence-dependent missing
+policies. The compiler currently propagates constraints locally and
+selects one representation when it unifies with a vector. Both choices
+need separate correctness arguments. The [solver counterexamples](specification-map.md#counterexamples-in-the-compiler)
+give cases where local propagation leaves a contradiction and where an
+early choice discards a valid representation.
+
+The unit tests check `sum(xs) + length(xs)` in both orders. The property
+test `helpers check in either operand order` compares the displayed
+schemes or diagnostic codes of generated bodies.
+
+## Extraction
+
+Let `e[x := a]` be inlining and `let f(x) = e in f(a)` extraction. If both
+are well-typed, the extraction obligation requires the instance of
+`f`'s scheme at `a` to agree with the type of `e[x := a]`. In the
+modeled policy fragment the decisions are the same in both forms: a
+requirement that was latent in `f` is decided at the call, in the same
+context where the inlined reduction is decided. The Lean model proves this
+for the policy fragment ([Implicit.lean](../../formal/Rupam/Implicit.lean)).
+The emptiness implicit composes the same way: a helper's ε is joined with
+the caller's at the call, where the inlined body would be checked. The Lean
+model does not cover it yet.
+`test/differential` checks the full checker by generating helpers and
+requiring the same verdict and the same values in both forms.
+
+Lexical binding identity, stage-relative column resolution and guarded
+evaluation are hygienic by construction: helper bodies are elaborated once
+against their definition environment, and calls substitute elaborated
+arguments rather than syntax. Refinements and table stages are outside the
+principality claim.

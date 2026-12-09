@@ -122,7 +122,7 @@ and node names (e : C.expr) : R.expr =
   | Constant c -> constant c
   | Absent -> R.Null
   | Variable { stamp = 0; name } ->
-    (match Prelude.find name, T.repr e.typ with
+    (match Prelude.find name, T.repr e.typ.base with
      | Some (Row row), Arrow (params, _) ->
        let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
        R.Function (ps, builtin row (List.map (fun p -> R.Name p) ps))
@@ -151,12 +151,18 @@ and node names (e : C.expr) : R.expr =
     R.Block
       ( List.map (fun (id, x) -> Host.name names id, go x) bound
       , R.If (test, R.Null, go body) )
+  | Each (bound, body) ->
+    R.call
+      "rp_each"
+      (R.Function (List.map (fun (id, _) -> Host.name names id) bound, go body)
+       :: List.map (fun (_, x) -> go x) bound)
   | If (c, a, b) -> R.If (go c, go a, go b)
   | Coalesce (a, b) -> R.call "rp_coalesce" [ go a; go b ]
   | Require x | Guarded (_, x) -> go x
   | Match (subject, arms) -> match_ names subject arms
   | Lambda (ids, body) -> R.Function (List.map (Host.name names) ids, go body)
   | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
+  | Call _ -> invalid_arg "A helper call reached the R host before lowering"
   | Construct (tag, args) -> R.call "rp_variant" (R.String tag :: List.map go args)
   | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
   | Tuple xs | List xs -> R.call "list" (List.map go xs)
@@ -187,7 +193,7 @@ and node names (e : C.expr) : R.expr =
            | C.Fixed s -> R.String s
            | Shown (x, Some spec) -> R.call "rp_format_number" [ go x; R.String spec ]
            | Shown (x, None) ->
-             (match T.repr (T.present x.typ) with
+             (match T.repr (T.scalar x.typ) with
               | String -> go x
               | Int -> R.call "as.character" [ go x ]
               | Float -> R.call "rp_float" [ go x ]
@@ -200,7 +206,7 @@ and node names (e : C.expr) : R.expr =
       ~span:e.span
       Dialect_capability
       ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
-  | Reduce (r, policy, x) when x.shape = Scalar ->
+  | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
     R.call
       "rp_vreduce"
       [ R.String (Prelude.name (Reduction r))

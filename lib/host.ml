@@ -48,8 +48,16 @@ let name names (id : C.id) =
     chosen
 ;;
 
-let rec descriptor t : Yojson.Basic.t =
-  match T.repr t with
+let rec descriptor (t : T.t) : Yojson.Basic.t =
+  let value =
+    if T.presence_now t.presence = Some true
+    then `List [ `String "option"; base t.base ]
+    else base t.base
+  in
+  if T.shape_now t.shape = Some Vector then `List [ `String "list"; value ] else value
+
+and base b : Yojson.Basic.t =
+  match T.repr b with
   | Int -> `String "int"
   | Float -> `String "float"
   | Bool -> `String "bool"
@@ -57,8 +65,7 @@ let rec descriptor t : Yojson.Basic.t =
   | Date -> `String "date"
   | Duration -> `String "duration"
   | Period -> `String "period"
-  | List t -> `List [ `String "list"; descriptor t ]
-  | Option t -> `List [ `String "option"; descriptor t ]
+  | Nested t -> descriptor t
   | Tuple ts -> `List (`String "tuple" :: List.map descriptor ts)
   | Record row ->
     `List
@@ -72,8 +79,8 @@ let rec descriptor t : Yojson.Basic.t =
   | Arrow _ -> `String "function"
 ;;
 
-let float e = T.repr (T.present e.C.typ) = Float
-let integer e = T.repr (T.present e.C.typ) = Int
+let float e = T.scalar e.C.typ = Float
+let integer e = T.scalar e.C.typ = Int
 
 let risky =
   C.exists (fun e ->
@@ -110,7 +117,7 @@ let nonportable items =
 ;;
 
 let column_kind t =
-  match T.repr (T.present t) with
+  match T.scalar t with
   | Int -> "Int64"
   | Float -> "Float64"
   | Bool -> "Bool"

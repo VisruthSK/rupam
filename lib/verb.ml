@@ -1,0 +1,181 @@
+module C = TransformIR
+
+type t =
+  | Filter
+  | Mutate
+  | Select
+  | Rename
+  | Summarize
+  | Count
+  | Arrange
+  | Slice_head
+  | Distinct
+  | Assert_key
+  | Pivot_longer
+  | Pivot_wider
+  | Join of C.join_kind
+
+type output =
+  | Print
+  | Write_parquet
+
+type _ option_ =
+  | Missing : C.policy option_
+  | Group_missing : C.policy option_
+  | By : string list option_
+  | Join_by : (string * string) option_
+  | Relationship : C.relationship option_
+  | Unmatched : bool option_
+  | N : int option_
+  | Cols : string list option_
+  | Names_to : string option_
+  | Values_to : string option_
+  | Names_from : string option_
+  | Values_from : string option_
+  | Levels : string list option_
+
+type any_option = Option : 'a option_ -> any_option
+
+type labels =
+  | Options_only
+  | Column_names
+
+type declaration =
+  { name : string
+  ; usage : string
+  ; options : any_option list
+  ; labels : labels
+  ; cases : string list
+  }
+
+let label : type a. a option_ -> string = function
+  | Missing -> "missing"
+  | Group_missing -> "group_missing"
+  | By | Join_by -> "by"
+  | Relationship -> "relationship"
+  | Unmatched -> "unmatched"
+  | N -> "n"
+  | Cols -> "cols"
+  | Names_to -> "names_to"
+  | Values_to -> "values_to"
+  | Names_from -> "names_from"
+  | Values_from -> "values_from"
+  | Levels -> "levels"
+;;
+
+let labels d = List.map (fun (Option o) -> label o) d.options
+
+let declare ?(cases = []) ?(labels = Options_only) name usage options =
+  { name; usage; options; labels; cases }
+;;
+
+let policies = [ Option Missing; Option Group_missing ]
+let grouped = Option By :: policies
+
+let join kind =
+  let relationship =
+    match kind with
+    | C.Inner | Left -> Some "many_to_one"
+    | Right -> Some "one_to_many"
+    | Full -> Some "one_to_one"
+    | Semi | Anti -> None
+  in
+  let cases =
+    match kind with
+    | Left -> [ "C15"; "C16"; "C67" ]
+    | Inner -> [ "C172" ]
+    | Right -> [ "C173" ]
+    | Full -> [ "C174" ]
+    | Semi -> [ "C175" ]
+    | Anti -> [ "C176" ]
+  in
+  declare
+    ~cases
+    (C.join_name kind ^ "_join")
+    (match relationship with
+     | Some r -> "other, by = key, relationship = " ^ r
+     | None -> "other, by = key")
+    [ Option Join_by; Option Relationship; Option Unmatched ]
+;;
+
+let declaration = function
+  | Filter ->
+    declare
+      ~cases:[ "C07"; "C13"; "C14" ]
+      "filter"
+      "condition, missing = skip | keep | error"
+      [ Option Missing ]
+  | Select ->
+    declare
+      ~cases:[ "C08"; "C09"; "C130" ]
+      ~labels:Column_names
+      "select"
+      "columns to keep, in order"
+      []
+  | Mutate ->
+    declare
+      ~cases:[ "C02"; "C03"; "C04"; "C05"; "C06"; "C10" ]
+      ~labels:Column_names
+      "mutate"
+      "name = value, ..., by = key"
+      grouped
+  | Rename -> declare ~cases:[ "C168" ] ~labels:Column_names "rename" "new = old" []
+  | Summarize ->
+    declare
+      ~cases:[ "C13"; "C14"; "C59"; "C104" ]
+      ~labels:Column_names
+      "summarize"
+      "name = reduction, ..., by = key"
+      grouped
+  | Arrange -> declare ~cases:[ "C18"; "C38" ] "arrange" "key, desc(key)" []
+  | Slice_head ->
+    declare
+      ~cases:[ "C18"; "C19" ]
+      "slice_head"
+      "n = rows of an arranged table"
+      [ Option N ]
+  | Count -> declare ~cases:[ "C169" ] "count" "columns to count rows by" policies
+  | Distinct ->
+    declare ~cases:[ "C17"; "C70" ] ~labels:Column_names "distinct" "columns" policies
+  | Assert_key ->
+    declare ~cases:[ "C18" ] "assert_key" "columns that identify each row" []
+  | Pivot_longer ->
+    declare
+      ~cases:[ "C170" ]
+      "pivot_longer"
+      "cols = (a, b), names_to = k, values_to = v"
+      [ Option Cols; Option Names_to; Option Values_to ]
+  | Pivot_wider ->
+    declare
+      ~cases:[ "C171" ]
+      "pivot_wider"
+      "names_from = k, values_from = v, levels = [..]"
+      [ Option Names_from; Option Values_from; Option Levels ]
+  | Join kind -> join kind
+;;
+
+let output = function
+  | Print -> declare "print" "show the table" []
+  | Write_parquet -> declare "write_parquet" "path" []
+;;
+
+let all =
+  [ Filter
+  ; Select
+  ; Mutate
+  ; Rename
+  ; Summarize
+  ; Arrange
+  ; Slice_head
+  ; Count
+  ; Distinct
+  ; Assert_key
+  ]
+  @ List.map (fun k -> Join k) [ Left; Inner; Right; Full; Semi; Anti ]
+  @ [ Pivot_longer; Pivot_wider ]
+;;
+
+let outputs = [ Print; Write_parquet ]
+let name v = (declaration v).name
+let names = List.map name all
+let find n = List.find_opt (fun v -> name v = n) all

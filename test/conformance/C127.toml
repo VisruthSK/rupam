@@ -6,11 +6,11 @@ expected = '''exhaustive; selects per row'''
 [run]
 source = '''
 let s = read_csv("conformance/data/pairs.csv")
-let t = s |> mutate(c = match x, y { 0, _ => "A", _, 0 => "B", _, _ => "C" }) |> select(c)
+let t = s |> mutate(c = match x, y { 0, _ => "A", _, 0 => "B", _, _ => "C" }) |> select(x, y, c)
 '''
 
 [expect]
-value = '''c
-"A"
-"B"
-"C"'''
+value = '''x,y,c
+0,5,"A"
+3,0,"B"
+2,2,"C"'''

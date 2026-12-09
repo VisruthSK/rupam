@@ -24,18 +24,24 @@ fetch() {
 }
 
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) platform=linux-amd64 sha=2d5655fd5948dfb0cd16df5fc8f7cdf0b37948374cf0629af995cf4a5e3a4c82 ;;
-  Linux-aarch64) platform=linux-arm64 sha=3d581ff935f1836363cc459e640737cdc1892ab3ed69e74853e93f01d9d071f0 ;;
-  Darwin-x86_64) platform=osx-amd64 sha=c4458122a44182f8e790d2b1e731139d7f8437ce0b14fe5a0e461612979db76b ;;
-  Darwin-arm64) platform=osx-arm64 sha=adaada35202db67d010b06277320aa700f1313d9997b549a948349c9fd749a41 ;;
-  MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) platform=windows-mingw sha=99a432db9e0edca8ddde279747f3dbd56605492f5a5d7eca879525a4c68f772c ;;
+  Linux-x86_64) platform=linux-amd64 sha=2d5655fd5948dfb0cd16df5fc8f7cdf0b37948374cf0629af995cf4a5e3a4c82 into=linux-amd64 ;;
+  Linux-aarch64) platform=linux-arm64 sha=3d581ff935f1836363cc459e640737cdc1892ab3ed69e74853e93f01d9d071f0 into=linux-arm64 ;;
+  Darwin-x86_64) platform=osx-amd64 sha=c4458122a44182f8e790d2b1e731139d7f8437ce0b14fe5a0e461612979db76b into=macosx-amd64 ;;
+  Darwin-arm64) platform=osx-arm64 sha=adaada35202db67d010b06277320aa700f1313d9997b549a948349c9fd749a41 into=macosx-arm64 ;;
+  MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) platform=windows-mingw sha=99a432db9e0edca8ddde279747f3dbd56605492f5a5d7eca879525a4c68f772c into=mingw64-amd64 ;;
   *) echo "No DuckDB $duckdb static build for $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
 
+rm -f "$root"/vendor/duckdb/*.a "$root"/vendor/duckdb/duckdb*.h
+if [ "${1:-}" = --if-missing ] && [ -e "$root/vendor/duckdb/$into/libduckdb_static.a" ] && [ -e "$root/vendor/nanoarrow/LICENSE.txt" ]; then
+  exit 0
+fi
+
 fetch "https://github.com/duckdb/duckdb/releases/download/v$duckdb/duckdb-static-libs-$platform.tar.gz" \
   "$work/duckdb.tar.gz" "$sha"
-find "$root/vendor/duckdb" -mindepth 1 ! -name dune ! -name ucrt.c -delete
-tar xzf "$work/duckdb.tar.gz" -C "$root/vendor/duckdb" \
+rm -rf "${root:?}/vendor/duckdb/$into"
+mkdir -p "$root/vendor/duckdb/$into"
+tar xzf "$work/duckdb.tar.gz" -C "$root/vendor/duckdb/$into" \
   duckdb.h duckdb_static_extension.h \
   libduckdb_static.a libparquet_extension.a libjson_extension.a libcore_functions_extension.a
 curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \

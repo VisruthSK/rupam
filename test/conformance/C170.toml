@@ -1,0 +1,19 @@
+id = "C170"
+status = "active"
+case = '''`pivot_longer(cols = [x, y], names_to = k, values_to = v)`'''
+expected = '''one row per cell: the column name in `k`, its value in `v`'''
+
+[run]
+source = '''
+let s = read_csv("conformance/data/pairs.csv")
+let t = s |> pivot_longer(cols = [x, y], names_to = k, values_to = v)
+'''
+
+[expect]
+value = '''k,v
+"x",0
+"y",5
+"x",3
+"y",0
+"x",2
+"y",2'''

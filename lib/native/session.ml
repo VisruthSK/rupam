@@ -307,7 +307,7 @@ let column_summary r name =
   Fun.protect
     ~finally:(fun () -> Arrow_result.close arrow)
     (fun () ->
-       match Types.repr (Types.present (List.assoc name r.table.schema)) with
+       match Types.scalar (List.assoc name r.table.schema) with
        | Float -> Arrow_result.Numeric (Arrow_result.summary arrow ~column)
        | Int ->
          let summary = Arrow_result.summary arrow ~column in
@@ -346,9 +346,7 @@ let cell r ~row name =
   then Diagnostic.fail Restricted_output "This column is restricted";
   let typ = List.assoc name r.table.schema in
   ( typ
-  , match
-      Types.repr (Types.present typ), Arrow_result.value r.arrow row (column_index r name)
-    with
+  , match Types.scalar typ, Arrow_result.value r.arrow row (column_index r name) with
     | Date, Int days -> Arrow_result.Date (Int64.to_int days)
     | _, value -> value )
 ;;

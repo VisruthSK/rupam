@@ -167,22 +167,28 @@ example : indexVector #v[10, 20, 30] (integer 0) = (none : Option Nat) := rfl
 example : indexVector (#v[] : Vector Nat 0) (integer 1) = none := rfl
 
 private def groupMeasurements : Vector Nat 3 := #v[2, 9, 4]
+private def groupKeys : Vector (Option String) 3 := #v[some "A", none, some "A"]
 
 private def groupedMeans : Outcome (List (Option Float)) := do
-  let keys : Vector (Option String) 3 := #v[some "A", none, some "A"]
-  let partition ← Grouping.start (domain := ⟨10, 3⟩) keys.get Option.isNone .skip
+  let partition ← Grouping.start (domain := ⟨10, 3⟩) groupKeys.get Option.isNone .skip
   let summary ← partition.summarize fun _ group =>
     fixtureMean (group.rows.map fun row => (groupMeasurements.get row).toFloat)
   pure ((List.finRange 3).map fun row => (partition.broadcastSummary summary row).join)
 
-private def c105 : Outcome String :=
-  renderFloatColumn "m" <$> groupedMeans
+private def groupedMeanRows : Outcome (List String) := do
+  let means ← groupedMeans
+  pure ((List.finRange 3).zipWith (fun row mean =>
+    let key := renderOption (fun value => (Lean.Json.str value).compress) (groupKeys.get row)
+    s!"{key},{groupMeasurements.get row},{renderOption renderFloat mean}") means)
+
+private def c105 : Outcome String := do
+  let rows ← groupedMeanRows
+  pure (String.intercalate "\n" ("g,x,m" :: rows))
 
 private def c57 : Outcome String := do
-  let means ← groupedMeans
+  let rows ← groupedMeanRows
   let changes := groupMeasurements.toList.map (· + 1)
-  pure (String.intercalate "\n" ("m,y" :: means.zipWith
-    (fun mean change => s!"{renderOption renderFloat mean},{change}") changes))
+  pure (String.intercalate "\n" ("g,x,m,y" :: rows.zipWith (fun row change => s!"{row},{change}") changes))
 
 private def c107 : Outcome String := do
   let before : Vector String 3 := #v["A", "A", "B"]
@@ -193,8 +199,8 @@ private def c107 : Outcome String := do
   let rows := (List.finRange 3).map fun row =>
     let label := (Lean.Json.str (after.get row)).compress
     let mean := (partition.broadcastSummary summary row).join
-    s!"{label},{renderOption renderFloat mean}"
-  pure (String.intercalate "\n" ("group,m" :: rows))
+    s!"{renderFloat (measurements.get row)},{label},{renderOption renderFloat mean}"
+  pure (String.intercalate "\n" ("value,group,m" :: rows))
 
 private def c54 : Outcome String := do
   let cells : Vector (Option RInt) 3 := #v[none, some (integer (-1)), some (integer 2)]
@@ -362,7 +368,10 @@ private def c110 : Outcome String := do
     pure result.toList
   let a ← evaluate groupA
   let b ← evaluate groupB
-  pure (String.intercalate "\n" ("r" :: (a ++ b).map (renderOption (fun value => toString value.val))))
+  let render (label : String) (rows : List (Row ⟨3, 3⟩)) (results : List (Option RInt)) :=
+    rows.zipWith (fun row value =>
+      s!"{(Lean.Json.str label).compress},{(x.get row).val},{renderOption (fun n => toString n.val) value}") results
+  pure (String.intercalate "\n" ("g,x,r" :: (render "A" groupA.rows a ++ render "B" groupB.rows b)))
 
 private def c119 : Outcome String := do
   let group : Group ⟨0, 2⟩ := ⟨[0, 1], by decide⟩
@@ -372,7 +381,10 @@ private def c119 : Outcome String := do
   let values : ScopedCalculation scope Float := .pointwise (fun row => .ok (x.get row))
   let zero : ScopedCalculation scope (Option Float) := .broadcast (fun _ => .ok (some 0.0))
   let result ← (flags.ifThenElse (values.reduce fixtureMean) zero).run scope.members
-  pure (renderFloatColumn "r" result.toList)
+  let rows := group.rows.zipWith (fun row value =>
+    let flag := if row.val == 0 then "TRUE" else "FALSE"
+    s!"\"A\",{renderFloat (x.get row)},{flag},{renderOption renderFloat value}") result.toList
+  pure (String.intercalate "\n" ("g,x,flag,r" :: rows))
 
 private def c123 : Outcome String := do
   let x : Vector (Option Float) 3 := #v[none, some 5.0, some 2.0]
@@ -388,7 +400,11 @@ private def c123 : Outcome String := do
     pure cells.toList
   let a ← evaluate groupA
   let b ← evaluate groupB
-  pure (renderFloatColumn "r" (a ++ b))
+  let render (label : String) (rows : List (Row ⟨1, 3⟩)) (results : List (Option Float)) :=
+    rows.zipWith (fun row value =>
+      s!"{(Lean.Json.str label).compress},{renderOption renderFloat (x.get row)},{renderFloat (y.get row)},{renderOption renderFloat value}")
+      results
+  pure (String.intercalate "\n" ("g,x,y,r" :: (render "A" groupA.rows a ++ render "B" groupB.rows b)))
 
 private def floatType : ContextType Unit := .calculation ()
 private def centerNeeds := [Requirement.collection .group, .missing (.fixed .skip)]
@@ -416,7 +432,10 @@ private def c124 : Outcome String := do
     | .ok calculation => ValuesAt.toList <$> calculation.run context.scope.members
   let a ← evaluate groupA
   let b ← evaluate groupB
-  pure (renderFloatColumn "z" ((a ++ b).map some))
+  let render (label : String) (rows : List (Row ⟨2, 3⟩)) (results : List Float) :=
+    rows.zipWith (fun row value =>
+      s!"{(Lean.Json.str label).compress},{renderFloat (cells.get row)},{renderFloat value}") results
+  pure (String.intercalate "\n" ("group,value,z" :: (render "A" groupA.rows a ++ render "B" groupB.rows b)))
 
 private def c139 : Outcome String := do
   let scope := EvaluationScope.vector 3

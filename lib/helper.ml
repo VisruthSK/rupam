@@ -1,0 +1,65 @@
+module T = Types
+module C = TransformIR
+open Scope
+
+let signature (h : helper) copy =
+  match copy h.scheme.body with
+  | { T.base = Arrow (params, result); _ } -> params, result
+  | _ -> invalid_arg "A helper scheme is a function type"
+;;
+
+let flag presence = { (T.single Bool) with presence }
+let scope copy (h : helper) = copy (flag h.empty)
+let retype copy = C.rewrite (fun (e : C.expr) -> { e with typ = copy e.typ })
+
+let freshen env e =
+  match C.binders e with
+  | [] -> e
+  | bound ->
+    let renamed = List.map (fun (id : C.id) -> id.stamp, fresh_id env id.name) bound in
+    C.rename
+      (fun (id : C.id) -> Option.value (List.assoc_opt id.stamp renamed) ~default:id)
+      e
+;;
+
+let body env (h : helper) copy args =
+  retype copy h.body
+  |> freshen env
+  |> C.replace (List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args)
+;;
+
+let propagates (id : C.id) body =
+  not
+    (C.exists
+       (fun (x : C.expr) ->
+          C.mentions [ id ] x
+          &&
+          match x.node with
+          | Variable _
+          | Constant _
+          | Unary _
+          | Convert _
+          | Field _
+          | Lift _
+          | Let _
+          | Apply _
+          | Call _ -> false
+          | Binary (op, _, _) -> op = And || op = Or
+          | Builtin (row, _) -> row = Present || row = Absent
+          | _ -> true)
+       body)
+;;
+
+let lifts (h : helper) =
+  List.map2
+    (fun (t : T.t) (p : parameter) ->
+       T.allows t.shape Vector && T.allows t.shape Scalar, propagates p.id h.body)
+    (parameter_types h)
+    h.parameters
+;;
+
+let closed (h : helper) =
+  let copy = T.instantiation 1 h.scheme in
+  T.unify (scope copy h) (T.optional (T.single Bool));
+  copy, fst (signature h copy)
+;;

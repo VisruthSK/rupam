@@ -2,8 +2,14 @@ open Syntax
 module T = Types
 module C = TransformIR
 
+type rows =
+  | Nonempty
+  | Possibly_empty
+
 type context =
-  { expression : ?missing:C.policy -> T.row -> Syntax.expr -> C.expr
+  { expression :
+      ?missing:C.policy -> ?ordered:bool -> rows:rows -> C.table -> Syntax.expr -> C.expr
+  ; facts : C.table -> Fact.t
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -11,41 +17,10 @@ type context =
 
 type arguments = (Syntax.label option * Syntax.expr) list
 
-let names =
-  [ "filter"
-  ; "mutate"
-  ; "select"
-  ; "rename"
-  ; "summarize"
-  ; "count"
-  ; "arrange"
-  ; "slice_head"
-  ; "distinct"
-  ; "assert_key"
-  ; "pivot_longer"
-  ; "pivot_wider"
-  ]
-  @ List.map fst C.join_kinds
-;;
-
-let mem name = List.mem name names
-let fail span code message = Diagnostic.fail ~span code message
-let make span shape typ node = { C.node; typ; shape; span }
+let fail = Scope.fail
+let make = Terms.make
 let distinct xs = List.length xs = List.length (List.sort_uniq compare xs)
-
-let column span (t : C.table) name =
-  match T.field 1 (C.row t) name with
-  | Some typ -> typ
-  | None ->
-    let hint =
-      List.map (fun n -> Distance.between n name, n) (C.names t)
-      |> List.sort compare
-      |> function
-      | (d, n) :: _ when d <= 2 -> ". Did you mean " ^ n ^ "?"
-      | _ -> ""
-    in
-    fail span Unknown_column ("No column named " ^ name ^ hint)
-;;
+let column span (t : C.table) name = Terms.column 1 span (C.row t) name
 
 let typ (t : C.table) name =
   match T.field 1 (C.row t) name with
@@ -111,7 +86,100 @@ let rename_columns changes (t : C.table) =
   ; keys = List.map (List.map renamed) t.keys
   ; order = Option.map (List.map renamed) t.order
   ; restricted = List.map renamed t.restricted
+  ; refinements = List.map (fun (n, i) -> renamed n, i) t.refinements
+  ; relations = List.map (fun (x, c, y, i) -> renamed x, c, renamed y, i) t.relations
   }
+;;
+
+type given =
+  { verb : string
+  ; options : (string * Syntax.expr) list
+  ; rest : arguments
+  }
+
+let given span (d : Verb.declaration) (arguments : arguments) =
+  let declared = Verb.labels d in
+  let options, rest =
+    List.partition
+      (function
+        | Some (Plain l), _ -> List.mem l declared
+        | _ -> false)
+      arguments
+  in
+  let options =
+    List.filter_map
+      (function
+        | Some (Plain l), x -> Some (l, x)
+        | _ -> None)
+      options
+  in
+  List.iter
+    (fun l ->
+       if List.length (List.filter (fun (o, _) -> o = l) options) > 1
+       then fail span Wrong_arguments (l ^ " is given twice"))
+    declared;
+  (match d.labels, List.find_map fst rest with
+   | Options_only, Some l ->
+     fail span Unknown_option (d.name ^ " takes no option named " ^ label_name l)
+   | _ -> ());
+  { verb = d.name; options; rest }
+;;
+
+let positional g = List.map snd g.rest
+
+let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
+  fun verb option x ->
+  match option with
+  | Missing -> Terms.policy x
+  | Group_missing -> Terms.policy x
+  | By ->
+    (try column_names x with
+     | Diagnostic.Error { code = Invalid_selector; _ } ->
+       fail
+         x.span
+         Invalid_selector
+         (Printf.sprintf
+            "by = takes a column name or a vector of them, like by = species or by = \
+             [species, island], not %s. Use by = [] for no grouping"
+            (Format.expression x)))
+  | Join_by ->
+    (match x.form with
+     | Name (_, k) -> k, k
+     | Binary (Equal, { form = Name (_, l); _ }, { form = Name (_, r); _ }) -> l, r
+     | _ ->
+       fail x.span Join_keys (verb ^ " needs by = key, or by = (left_key == right_key)"))
+  | Relationship ->
+    (match x.form with
+     | Name (_, name) when List.mem_assoc name C.relationships ->
+       List.assoc name C.relationships
+     | _ ->
+       fail
+         x.span
+         Wrong_arguments
+         "relationship is one_to_one, many_to_one, one_to_many or many_to_many")
+  | Unmatched ->
+    (match x.form with
+     | Name (_, "allow") -> false
+     | Name (_, "error") -> true
+     | _ -> fail x.span Wrong_arguments "unmatched is allow or error")
+  | N ->
+    (match x.form with
+     | Literal (Int n) ->
+       (match int_of_string_opt n with
+        | Some k when k >= 0 -> k
+        | _ -> fail x.span Wrong_arguments "slice_head needs a nonnegative n")
+     | _ -> fail x.span Wrong_arguments "slice_head takes n = count")
+  | Cols -> column_names x
+  | Levels -> column_names x
+  | Names_to -> column_name x
+  | Values_to -> column_name x
+  | Names_from -> column_name x
+  | Values_from -> column_name x
+;;
+
+let get : type a. given -> a Verb.option_ -> a option =
+  fun g option ->
+  Option.map (read g.verb option) (List.assoc_opt (Verb.label option) g.options)
 ;;
 
 let select span (t : C.table) (arguments : arguments) =
@@ -146,7 +214,7 @@ let select span (t : C.table) (arguments : arguments) =
               ( { form = Name (Bare, "where"); _ }
               , [ (None, { form = Name (Bare, ("is_numeric" | "is_number")); _ }) ] )
         ; _
-        } ) -> List.filter (fun n -> T.numeric (T.present (typ t n))) fields
+        } ) -> List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields
     | None, { form = Range (a, b); _ } -> range (resolve a) (resolve b)
     | (Some _ | None), x -> [ resolve x ]
   in
@@ -182,6 +250,11 @@ let select span (t : C.table) (arguments : arguments) =
       { t with
         schema = List.map (fun n -> n, typ t n) selected
       ; restricted = List.filter (fun n -> List.mem n selected) t.restricted
+      ; refinements = List.filter (fun (n, _) -> List.mem n selected) t.refinements
+      ; relations =
+          List.filter
+            (fun (x, _, y, _) -> List.mem x selected && List.mem y selected)
+            t.relations
       }
   in
   let kept = add span (Select selected) kept in
@@ -194,42 +267,12 @@ let select span (t : C.table) (arguments : arguments) =
     result)
 ;;
 
-let grouping span (t : C.table) (arguments : arguments) =
-  match List.filter (fun (label, _) -> label = Some (Plain "by")) arguments with
-  | [] -> []
-  | [ (_, x) ] ->
-    let keys =
-      try column_names x with
-      | Diagnostic.Error { code = Invalid_selector; _ } ->
-        fail
-          x.span
-          Invalid_selector
-          (Printf.sprintf
-             "by = takes a column name or a vector of them, like by = species or by = \
-              [species, island], not %s. Use by = [] for no grouping"
-             (Format.expression x))
-    in
-    List.iter (fun k -> ignore (column span t k)) keys;
-    keys
-  | _ -> fail span Wrong_arguments "by is given twice"
+let existing span t keys =
+  List.iter (fun k -> ignore (column span t k)) keys;
+  keys
 ;;
 
-let options (arguments : arguments) =
-  let policy label =
-    Option.map
-      (fun (x : Syntax.expr) ->
-         match x.form with
-         | Name (_, n) when List.mem_assoc n C.policies -> List.assoc n C.policies
-         | _ -> fail x.span Invalid_policy "A missing policy is skip, keep or error")
-      (List.assoc_opt (Some (Plain label)) arguments)
-  in
-  ( policy "missing"
-  , policy "group_missing"
-  , List.filter
-      (fun (label, _) ->
-         label <> Some (Plain "missing") && label <> Some (Plain "group_missing"))
-      arguments )
-;;
+let grouping span (t : C.table) g = existing span t (Option.value (get g By) ~default:[])
 
 let present span (t : C.table) keys =
   let tests =
@@ -241,16 +284,18 @@ let present span (t : C.table) keys =
            Some
              (make
                 span
-                Columnar
-                T.Bool
-                (Builtin (Present, [ make span Columnar typ (Column k) ])))
+                (T.column (T.single Bool))
+                (Builtin (Present, [ make span (T.column typ) (Column k) ])))
          else None)
       keys
   in
   match tests with
-  | [] -> make span Scalar T.Bool (Constant (Bool true))
+  | [] -> make span (T.single Bool) (Constant (Bool true))
   | first :: rest ->
-    List.fold_left (fun a b -> make span Columnar T.Bool (Binary (And, a, b))) first rest
+    List.fold_left
+      (fun a b -> make span (T.column (T.single Bool)) (Binary (And, a, b)))
+      first
+      rest
 ;;
 
 let group_policy context span (t : C.table) ~missing ~group_missing keys =
@@ -286,46 +331,32 @@ let apply_group_policy span policy (t : C.table) keys =
           t.schema
     }
   | Some Fail ->
-    add span (Filter (make span Columnar T.Bool (Require (present span t keys)))) t
+    add
+      span
+      (Filter (make span (T.column (T.single Bool)) (Require (present span t keys))))
+      t
   | Some Keep | None -> t
 ;;
 
-let ordered span (t : C.table) (value : C.expr) =
-  let positional (e : C.expr) =
-    match e.node with
-    | Reduce (r, _, _) -> Prelude.positional r
-    | _ -> false
-  in
-  if t.order = None && C.exists positional value
-  then
-    fail
-      span
-      Unordered_slice
-      "first and last need a row order. arrange the table, or establish one with \
-       assert_key"
-;;
-
-let summarize context span (t : C.table) arguments =
-  let missing, group_missing, rest = options arguments in
-  let keys = grouping span t rest in
+let summary context span (t : C.table) ~missing ~group_missing keys measures =
   let policy = group_policy context span t ~missing ~group_missing keys in
   let t = apply_group_policy span policy t keys in
   let measures =
-    List.filter_map
+    List.map
       (function
-        | Some (Plain "by"), _ -> None
-        | Some label, x ->
-          let value = context.expression ?missing (C.row t) x in
-          if value.shape <> Scalar
-          then fail x.span Scalar_required "A summary needs one value per group";
-          ordered x.span t value;
-          Some (label_name label, value)
+        | Some label, (x : Syntax.expr) ->
+          let rows = if keys = [] then Possibly_empty else Nonempty in
+          let value = context.expression ?missing ~ordered:(t.order <> None) ~rows t x in
+          (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
+           | T.Shapes _ | T.Mismatch ->
+             fail x.span Scalar_required "A summary needs one value per group");
+          label_name label, value
         | None, x -> fail x.span Wrong_arguments "summarize needs named summaries")
-      rest
+      measures
   in
   let schema =
     List.map (fun k -> k, typ t k) keys
-    @ List.map (fun (n, (v : C.expr)) -> n, v.typ) measures
+    @ List.map (fun (n, (v : C.expr)) -> n, T.element v.typ) measures
   in
   if not (distinct (List.map fst schema))
   then fail span Duplicate_name "A summary repeats a column name";
@@ -340,23 +371,41 @@ let summarize context span (t : C.table) arguments =
   ; keys = [ keys ]
   ; order = (if keys = [] then Some [] else None)
   ; restricted
+  ; refinements = List.filter (fun (n, _) -> List.mem n keys) t.refinements
+  ; relations =
+      List.filter (fun (x, _, y, _) -> List.mem x keys && List.mem y keys) t.relations
   }
 ;;
 
-let mutate context span (t : C.table) arguments =
-  let missing, group_missing, rest = options arguments in
+let summarize context span t g =
+  let missing = get g Missing in
+  let group_missing = get g Group_missing in
+  summary context span t ~missing ~group_missing (grouping span t g) g.rest
+;;
+
+let computed_refinement name facts (value : C.expr) =
+  if Fact.numeric value.typ && not (C.reduces value)
+  then (
+    let interval = Fact.interval facts value in
+    if Interval.is_top interval then [] else [ name, interval ])
+  else []
+;;
+
+let mutate context span (t : C.table) g =
+  let missing = get g Missing in
+  let group_missing = get g Group_missing in
   ignore
     (List.fold_left
        (fun seen -> function
-          | Some label, (x : Syntax.expr) when label <> Plain "by" ->
+          | Some label, (x : Syntax.expr) ->
             let name = label_name label in
             if List.mem name seen
             then fail x.span Duplicate_name ("mutate repeats the column " ^ name);
             name :: seen
           | _ -> seen)
        []
-       rest);
-  let keys = grouping span t rest in
+       g.rest);
+  let keys = grouping span t g in
   let policy = group_policy context span t ~missing ~group_missing keys in
   let t =
     match policy with
@@ -366,9 +415,9 @@ let mutate context span (t : C.table) arguments =
   let reassigned =
     List.exists
       (function
-        | Some label, _ -> label <> Plain "by" && List.mem (label_name label) keys
+        | Some label, _ -> List.mem (label_name label) keys
         | None, _ -> false)
-      rest
+      g.rest
   in
   let entry = if reassigned then List.map (fun k -> k, ".entry_" ^ k) keys else [] in
   let t =
@@ -377,7 +426,7 @@ let mutate context span (t : C.table) arguments =
          let typ = typ t k in
          add
            span
-           (Mutate { name = copy; value = make span Columnar typ (Column k); by = [] })
+           (Mutate { name = copy; value = make span (T.column typ) (Column k); by = [] })
            { t with schema = t.schema @ [ copy, typ ] })
       t
       entry
@@ -386,24 +435,23 @@ let mutate context span (t : C.table) arguments =
   let t =
     List.fold_left
       (fun (t : C.table) -> function
-         | Some (Plain "by"), _ -> t
          | None, (x : Syntax.expr) ->
            fail x.span Wrong_arguments "mutate needs named columns"
          | Some label, x ->
            let name = label_name label in
-           let value = context.expression ?missing (C.row t) x in
-           ordered x.span t value;
+           let value =
+             context.expression ?missing ~ordered:(t.order <> None) ~rows:Nonempty t x
+           in
            let value =
              if policy = Some Skip && C.reduces value
              then
                make
                  value.span
-                 Columnar
-                 (T.optional value.typ)
+                 (T.column (T.optional (T.element value.typ)))
                  (If
                     ( present span t keys
                     , value
-                    , make span Scalar (T.optional value.typ) Absent ))
+                    , make span (T.optional (T.element value.typ)) Absent ))
              else value
            in
            let exists = List.mem_assoc name t.schema in
@@ -411,16 +459,28 @@ let mutate context span (t : C.table) arguments =
            let schema =
              if exists
              then
-               List.map (fun (n, typ) -> n, if n = name then value.typ else typ) t.schema
-             else t.schema @ [ name, value.typ ]
+               List.map
+                 (fun (n, typ) -> n, if n = name then T.element value.typ else typ)
+                 t.schema
+             else t.schema @ [ name, T.element value.typ ]
            in
            let restricted =
              List.filter (( <> ) name) t.restricted
              @ if private_ t value then [ name ] else []
            in
-           add x.span (Mutate { name; value; by = keys }) { t with schema; restricted })
+           let refinements =
+             List.remove_assoc name t.refinements
+             @ computed_refinement name (context.facts t) value
+           in
+           let relations =
+             List.filter (fun (x, _, y, _) -> x <> name && y <> name) t.relations
+           in
+           add
+             x.span
+             (Mutate { name; value; by = keys })
+             { t with schema; restricted; refinements; relations })
       t
-      rest
+      g.rest
   in
   if entry = []
   then t
@@ -430,9 +490,8 @@ let mutate context span (t : C.table) arguments =
     add span (Select names) { t with schema = List.map (fun n -> n, typ t n) names })
 ;;
 
-let filter context span (t : C.table) arguments =
-  let conditions, options = List.partition (fun (label, _) -> label = None) arguments in
-  match List.map snd conditions with
+let filter context span (t : C.table) g =
+  match positional g with
   | first :: rest ->
     let x =
       List.fold_left
@@ -442,28 +501,25 @@ let filter context span (t : C.table) arguments =
         rest
     in
     let policy =
-      match options with
-      | [] -> context.missing
-      | [ (Some (Plain "missing"), p) ] ->
-        (match p.form with
-         | Name (_, n) when List.mem_assoc n C.policies -> Some (List.assoc n C.policies)
-         | _ -> fail p.span Invalid_policy "A missing policy is skip, keep or error")
-      | _ -> fail span Wrong_arguments "filter takes conditions and an optional missing ="
+      match get g Missing with
+      | Some p -> Some p
+      | None -> context.missing
     in
-    let predicate = context.expression ?missing:policy (C.row t) x in
+    let predicate = context.expression ?missing:policy ~rows:Nonempty t x in
     let condition = predicate in
-    if predicate.shape <> Columnar
+    if C.shape predicate <> Columnar
     then
       fail x.span Row_domain_mismatch "filter needs a condition on this table's columns";
-    T.unify T.Bool (T.present predicate.typ);
-    let constant b = make span Scalar T.Bool (Constant (Bool b)) in
+    T.unify_base T.Bool (T.scalar predicate.typ);
+    let constant b = make span (T.single Bool) (Constant (Bool b)) in
     let predicate =
       match T.is_optional predicate.typ, policy with
       | false, _ -> predicate
       | true, Some Skip ->
-        make span Columnar T.Bool (Coalesce (predicate, constant false))
-      | true, Some Keep -> make span Columnar T.Bool (Coalesce (predicate, constant true))
-      | true, Some Fail -> make span Columnar T.Bool (Require predicate)
+        make span (T.column (T.single Bool)) (Coalesce (predicate, constant false))
+      | true, Some Keep ->
+        make span (T.column (T.single Bool)) (Coalesce (predicate, constant true))
+      | true, Some Fail -> make span (T.column (T.single Bool)) (Require predicate)
       | true, None ->
         fail
           x.span
@@ -472,32 +528,12 @@ let filter context span (t : C.table) arguments =
            those rows: missing = skip drops them, missing = keep keeps them, missing = \
            error stops the run"
     in
-    let rec present (x : Syntax.expr) =
-      match x.form with
-      | Call
-          ( { form = Name (Bare, "some"); _ }
-          , [ (None, { form = Name ((Bare | Column), n); _ }) ] ) -> [ n ]
-      | Binary (And, a, b) -> present a @ present b
-      | _ -> []
+    let decides_every_row =
+      (not (T.is_optional condition.typ)) || policy = Some Skip || policy = Some Fail
     in
-    let rec strict (e : C.expr) =
-      match e.node with
-      | Column n -> [ n ]
-      | Binary ((And | Or), _, _) -> []
-      | Binary (_, a, b) -> strict a @ strict b
-      | Unary (_, a) | Convert a -> strict a
-      | Builtin ((Present | Absent), _) -> []
-      | Builtin (_, args) -> List.concat_map strict args
-      | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict v) bound @ strict body
-      | _ -> []
-    in
-    let rec blocks (e : C.expr) =
-      match e.node with
-      | Binary (And, a, b) -> blocks a @ blocks b
-      | Binary (Or, a, b) -> List.filter (fun n -> List.mem n (blocks b)) (blocks a)
-      | _ -> strict e
-    in
-    let refined = present x @ if policy = Some Skip then blocks condition else [] in
+    let known = context.facts t in
+    let facts = if decides_every_row then Fact.assume known condition true else known in
+    let refined = Fact.present_columns facts in
     let t = add span (Filter predicate) t in
     let t =
       { t with
@@ -505,23 +541,23 @@ let filter context span (t : C.table) arguments =
           List.map
             (fun (n, typ) -> n, if List.mem n refined then T.present typ else typ)
             t.schema
+      ; refinements = Fact.columns facts
+      ; relations = Fact.relations facts
       }
     in
     if private_ t predicate then everything t else t
   | [] -> fail span Wrong_arguments "filter needs at least one condition"
 ;;
 
-let arrange context span (t : C.table) arguments =
-  if arguments = [] then fail span Wrong_arguments "arrange needs at least one column";
+let arrange context span (t : C.table) g =
+  if g.rest = [] then fail span Wrong_arguments "arrange needs at least one column";
   let keys =
     List.map
       (function
-        | None, { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
-          context.expression (C.row t) x, C.Descending
-        | None, x -> context.expression (C.row t) x, C.Ascending
-        | Some _, (x : Syntax.expr) ->
-          fail x.span Wrong_arguments "arrange takes columns, not named arguments")
-      arguments
+        | { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
+          context.expression ~rows:Nonempty t x, C.Descending
+        | x -> context.expression ~rows:Nonempty t x, C.Ascending)
+      (positional g)
   in
   let sorted =
     List.map
@@ -554,22 +590,18 @@ let rename span (t : C.table) arguments =
   result
 ;;
 
-let pivot span (t : C.table) wider arguments =
-  let argument n =
-    match List.assoc_opt (Some (Plain n)) arguments with
-    | Some x -> x
-    | None -> fail span Wrong_arguments ("pivot needs " ^ n ^ " =")
-  in
-  if List.length arguments <> 3
+let pivot span (t : C.table) wider g =
+  if g.rest <> [] || List.length g.options <> 3
   then fail span Pivot_shape "A pivot takes exactly three named arguments";
+  let need : type a. a Verb.option_ -> a = fun o -> Option.get (get g o) in
   if wider
   then (
-    let names_from = column_name (argument "names_from")
-    and values_from = column_name (argument "values_from")
-    and levels = column_names (argument "levels") in
+    let names_from = need Names_from
+    and values_from = need Values_from
+    and levels = need Levels in
     if levels = [] || not (distinct levels)
     then fail span Pivot_shape "levels must be distinct and nonempty";
-    if T.repr (T.present (column span t names_from)) <> String
+    if T.scalar (column span t names_from) <> String
     then fail span Pivot_shape "names_from must be a String column";
     let value = T.optional (column span t values_from) in
     let ids = List.filter (fun n -> n <> names_from && n <> values_from) (C.names t) in
@@ -587,30 +619,34 @@ let pivot span (t : C.table) wider arguments =
     ; restricted =
         (List.filter (fun n -> List.mem n ids) t.restricted
          @ if hidden then levels else [])
+    ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
+    ; relations =
+        List.filter (fun (x, _, y, _) -> List.mem x ids && List.mem y ids) t.relations
     })
   else (
-    let columns = column_names (argument "cols")
-    and names_to = column_name (argument "names_to")
-    and values_to = column_name (argument "values_to") in
+    let columns = need Cols
+    and names_to = need Names_to
+    and values_to = need Values_to in
     if columns = [] || not (distinct columns)
     then fail span Pivot_shape "cols must be distinct and nonempty";
     let types = List.map (column span t) columns in
     let element =
       List.fold_left
         (fun acc typ ->
-           match T.repr acc, T.repr (T.present typ) with
+           match T.repr acc, T.scalar typ with
            | Int, Float | Float, Int -> T.Float
-           | _ ->
-             (try T.unify acc (T.present typ) with
+           | _, scalar ->
+             (try T.unify_base acc scalar with
               | T.Mismatch -> fail span Pivot_shape "Pivoted columns must share a type");
              acc)
-        (T.present (List.hd types))
+        (T.scalar (List.hd types))
         types
     in
-    let value = if List.exists T.is_optional types then T.Option element else element in
+    let element = T.single element in
+    let value = if List.exists T.is_optional types then T.optional element else element in
     let ids = List.filter (fun n -> not (List.mem n columns)) (C.names t) in
     let schema =
-      List.map (fun n -> n, typ t n) ids @ [ names_to, T.String; values_to, value ]
+      List.map (fun n -> n, typ t n) ids @ [ names_to, T.single String; values_to, value ]
     in
     if not (distinct (List.map fst schema))
     then fail span Pivot_shape "The pivot repeats a column name";
@@ -623,55 +659,33 @@ let pivot span (t : C.table) wider arguments =
     ; restricted =
         (List.filter (fun n -> List.mem n ids) t.restricted
          @ if hidden then [ values_to ] else [])
+    ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
+    ; relations =
+        List.filter (fun (x, _, y, _) -> List.mem x ids && List.mem y ids) t.relations
     })
 ;;
 
-let join context span kind (left : C.table) arguments : C.table =
-  let right, options =
-    match arguments with
-    | (None, x) :: options -> context.table x, options
-    | _ -> fail span Wrong_arguments "A join needs the table to join"
+let join context span (kind : C.join_kind) (left : C.table) g : C.table =
+  let verb = g.verb in
+  let right =
+    match positional g with
+    | [ x ] -> context.table x
+    | [] -> fail span Wrong_arguments "A join needs the table to join"
+    | _ -> fail span Wrong_arguments (verb ^ " takes one table")
   in
-  let verb = C.join_name kind ^ "_join" in
   let key, right_key =
-    match List.assoc_opt (Some (Plain "by")) options with
-    | Some { form = Name (_, k); _ } -> k, k
-    | Some
-        { form = Binary (Equal, { form = Name (_, l); _ }, { form = Name (_, r); _ }); _ }
-      -> l, r
-    | _ -> fail span Join_keys (verb ^ " needs by = key, or by = (left_key == right_key)")
+    match get g Join_by with
+    | Some keys -> keys
+    | None ->
+      fail span Join_keys (verb ^ " needs by = key, or by = (left_key == right_key)")
   in
   let covered =
-    match List.assoc_opt (Some (Plain "unmatched")) options, kind with
-    | None, _ | Some { form = Name (_, "allow"); _ }, _ -> false
-    | Some { form = Name (_, "error"); _ }, (Semi | Anti) ->
+    match get g Unmatched, kind with
+    | Some true, (Semi | Anti) ->
       fail span Wrong_arguments ("unmatched = error is not available on " ^ verb)
-    | Some { form = Name (_, "error"); _ }, _ -> true
-    | Some _, _ -> fail span Wrong_arguments "unmatched is allow or error"
+    | covered, _ -> covered = Some true
   in
-  let declared =
-    match List.assoc_opt (Some (Plain "relationship")) options with
-    | Some { form = Name (_, name); _ } when List.mem_assoc name C.relationships ->
-      Some (List.assoc name C.relationships)
-    | Some _ ->
-      fail
-        span
-        Wrong_arguments
-        "relationship is one_to_one, many_to_one, one_to_many or many_to_many"
-    | None -> None
-  in
-  (match
-     List.find_opt
-       (fun (n, _) ->
-          n <> Some (Plain "by")
-          && n <> Some (Plain "relationship")
-          && n <> Some (Plain "unmatched"))
-       options
-   with
-   | Some (Some n, _) ->
-     fail span Unknown_option (verb ^ " takes no option named " ^ label_name n)
-   | Some (None, _) -> fail span Wrong_arguments (verb ^ " takes one table")
-   | None -> ());
+  let declared = get g Relationship in
   let right =
     if key = right_key
     then right
@@ -746,27 +760,38 @@ let join context span kind (left : C.table) arguments : C.table =
   ; keys
   ; order = None
   ; restricted = (if List.mem key hidden then List.map fst schema else hidden)
+  ; refinements = []
+  ; relations = []
   }
 ;;
 
-let apply context span name (t : C.table) arguments =
-  match name, arguments with
-  | "filter", _ -> filter context span t arguments
-  | "mutate", _ -> mutate context span t arguments
-  | "select", _ -> select span t arguments
-  | "rename", _ -> rename span t arguments
-  | "summarize", _ -> summarize context span t arguments
-  | "count", _ ->
+let apply context span (verb : Verb.t) (t : C.table) arguments =
+  let g = given span (Verb.declaration verb) arguments in
+  match verb with
+  | Filter -> filter context span t g
+  | Mutate -> mutate context span t g
+  | Select -> select span t g.rest
+  | Rename -> rename span t g.rest
+  | Summarize -> summarize context span t g
+  | Count ->
     let at form = { Syntax.form; span } in
-    summarize
+    let missing = get g Missing in
+    let group_missing = get g Group_missing in
+    summary
       context
       span
       t
-      [ Some (Plain "n"), at (Call (at (Name (Bare, "n")), []))
-      ; Some (Plain "by"), at (List (List.map snd arguments))
-      ]
-  | "arrange", _ -> arrange context span t arguments
-  | "slice_head", [ (Some (Plain "n"), { form = Literal (Int n); _ }) ] ->
+      ~missing
+      ~group_missing
+      (existing span t (List.map column_name (positional g)))
+      [ Some (Plain "n"), at (Call (at (Name (Bare, "n")), [])) ]
+  | Arrange -> arrange context span t g
+  | Slice_head ->
+    let n =
+      match get g N, g.rest with
+      | Some n, [] -> n
+      | _ -> fail span Wrong_arguments "slice_head takes n = count"
+    in
     if not (total t)
     then
       fail
@@ -774,12 +799,11 @@ let apply context span name (t : C.table) arguments =
         Unordered_slice
         "slice_head needs a total order: arrange by columns that include a key of the \
          table, or establish one with assert_key";
-    (match int_of_string_opt n with
-     | Some k when k >= 0 -> add span (Take k) t
-     | _ -> fail span Wrong_arguments "slice_head needs a nonnegative n")
-  | "slice_head", _ -> fail span Wrong_arguments "slice_head takes n = count"
-  | "distinct", _ ->
-    let missing, group_missing, rest = options arguments in
+    add span (Take n) t
+  | Distinct ->
+    let missing = get g Missing in
+    let group_missing = get g Group_missing in
+    let rest = g.rest in
     let projected = if rest = [] then t else select span t rest in
     let columns = C.names projected in
     let policy = group_policy context span projected ~missing ~group_missing columns in
@@ -787,16 +811,14 @@ let apply context span name (t : C.table) arguments =
     let t = add span (Distinct columns) projected in
     let t = { t with keys = [ columns ]; order = None } in
     if List.exists (fun c -> List.mem c t.restricted) columns then everything t else t
-  | "assert_key", _ ->
+  | Assert_key ->
     let columns =
       List.map
-        (function
-          | None, (x : Syntax.expr) ->
-            let n = column_name x in
-            ignore (column x.span t n);
-            n
-          | Some _, x -> fail x.span Wrong_arguments "assert_key takes column names")
-        arguments
+        (fun (x : Syntax.expr) ->
+           let n = column_name x in
+           ignore (column x.span t n);
+           n)
+        (positional g)
     in
     if columns = [] then fail span Wrong_arguments "assert_key needs at least one column";
     let schema =
@@ -805,9 +827,7 @@ let apply context span name (t : C.table) arguments =
         t.schema
     in
     add span (Assert_key columns) { t with schema; keys = columns :: t.keys }
-  | "pivot_longer", _ -> pivot span t false arguments
-  | "pivot_wider", _ -> pivot span t true arguments
-  | name, _ when List.mem_assoc name C.join_kinds ->
-    join context span (List.assoc name C.join_kinds) t arguments
-  | _ -> fail span Unknown_verb ("Unknown table verb " ^ name)
+  | Pivot_longer -> pivot span t false g
+  | Pivot_wider -> pivot span t true g
+  | Join kind -> join context span kind t g
 ;;

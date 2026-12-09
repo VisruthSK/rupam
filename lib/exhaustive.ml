@@ -3,18 +3,19 @@ module T = Types
 module C = TransformIR
 open Scope
 
-let uncovered env level subject (arms : Syntax.arm list) =
+let uncovered ?within env level subject (arms : Syntax.arm list) =
   let heads t =
-    match T.repr t with
-    | Bool -> [ `Constant (Syntax.Bool true), []; `Constant (Syntax.Bool false), [] ]
-    | Option inner -> [ `Constant Syntax.Absent, []; `Constructor "Some", [ inner ] ]
-    | Tuple fields -> [ `Product, fields ]
-    | Variant (name, _) ->
+    match T.option_value t, T.repr t.T.base with
+    | Some inner, _ -> [ `Constant Syntax.Absent, []; `Constructor "Some", [ inner ] ]
+    | None, Bool ->
+      [ `Constant (Syntax.Bool true), []; `Constant (Syntax.Bool false), [] ]
+    | None, Tuple fields -> [ `Product, fields ]
+    | None, Variant (name, _) ->
       List.assoc name env.variants
       |> List.map (fun (tag, scheme) ->
         let fields, result =
           match T.instantiate level scheme with
-          | Arrow (fields, result) -> fields, result
+          | { base = Arrow (fields, result); _ } -> fields, result
           | result -> [], result
         in
         T.unify t result;
@@ -36,7 +37,22 @@ let uncovered env level subject (arms : Syntax.arm list) =
       rows
   in
   let covers t rows =
-    let integral = T.repr t = Int in
+    let integral = T.scalar t = Int in
+    let known = if t == subject then within else None in
+    let start =
+      match Option.bind known Interval.low with
+      | Some { value; closed } -> value, not closed
+      | None -> neg_infinity, false
+    in
+    let finished reach closed =
+      match Option.bind known Interval.high with
+      | Some { value; closed = high_closed } ->
+        let value, high_closed =
+          if integral && high_closed then value +. 1., false else value, high_closed
+        in
+        reach > value || (reach = value && (closed || not high_closed))
+      | None -> reach = infinity
+    in
     let number = function
       | Syntax.Int s | Float s -> float_of_string s
       | _ -> nan
@@ -61,7 +77,7 @@ let uncovered env level subject (arms : Syntax.arm list) =
         Some (if integral then x, true, x +. 1., false else x, true, x, true)
       | _ -> None
     in
-    let reach, _ =
+    let reach, closed =
       List.filter_map
         (function
           | p :: rest when List.for_all catchall rest -> interval p
@@ -76,9 +92,9 @@ let uncovered env level subject (arms : Syntax.arm list) =
                 then high, high_closed
                 else reach, closed || (high = reach && high_closed)
               else reach, closed)
-           (neg_infinity, false)
+           start
     in
-    reach = infinity
+    finished reach closed
   in
   let specialize head arity = function
     | p :: ps when catchall p -> Some (List.init arity (fun _ -> Wildcard) @ ps)

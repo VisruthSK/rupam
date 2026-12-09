@@ -17,6 +17,15 @@ type policy =
   | Fail
 [@@deriving sexp_of]
 
+type decision =
+  | Decided of policy
+  | Pending of int
+
+let sexp_of_decision = function
+  | Decided p -> sexp_of_policy p
+  | Pending stamp -> Sexplib0.Sexp.List [ Atom "Pending"; sexp_of_int stamp ]
+;;
+
 type constant =
   | Int of int64
   | Float of float
@@ -40,6 +49,11 @@ type join_kind =
   | Anti
 [@@deriving sexp_of]
 
+type combination =
+  | Difference
+  | Sum
+[@@deriving sexp_of]
+
 type relationship =
   | One_to_one
   | Many_to_one
@@ -50,7 +64,6 @@ type relationship =
 type expr =
   { node : node
   ; typ : Types.t
-  ; shape : shape
   ; span : Syntax.span
   }
 
@@ -60,12 +73,13 @@ and node =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * expr list
-  | Reduce of Prelude.reduction * policy * expr
+  | Reduce of Prelude.reduction * decision * expr
   | Count
   | Unary of Syntax.unary * expr
   | Binary of Syntax.binary * expr * expr
   | Convert of expr
   | Lift of (id * expr) list * expr
+  | Each of (id * expr) list * expr
   | If of expr * expr * expr
   | Coalesce of expr * expr
   | Require of expr
@@ -73,6 +87,7 @@ and node =
   | Match of expr * arm list
   | Lambda of id list * expr
   | Apply of expr * expr list
+  | Call of call
   | Construct of string * expr list
   | Let of id * expr * expr
   | Tuple of expr list
@@ -86,6 +101,12 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+
+and call =
+  { helper : id
+  ; args : expr list
+  ; body : expr option
+  }
 
 and arm =
   { pattern : pattern
@@ -114,10 +135,12 @@ and table =
   { source : source
   ; stages : stage list
   ; schema : (string * Types.t) list
-  ; rest : Types.t option
+  ; rest : Types.base option
   ; keys : string list list
   ; order : string list option
   ; restricted : string list
+  ; refinements : (string * (Interval.t[@sexp.opaque])) list
+  ; relations : (string * combination * string * (Interval.t[@sexp.opaque])) list
   }
 
 and source =
@@ -222,6 +245,18 @@ let policy_name = function
 ;;
 
 let policies = List.map (fun p -> policy_name p, p) [ Skip; Keep; Fail ]
+
+let decided = function
+  | Decided p -> p
+  | Pending _ -> invalid_arg "A reduction reached lowering with an undischarged policy"
+;;
+
+let shape e =
+  match Types.shape_now e.typ.shape with
+  | Some Column -> Columnar
+  | Some (Scalar | Vector) | None -> Scalar
+;;
+
 let names table = List.map fst table.schema
 let row table = { Types.fields = table.schema; rest = table.rest }
 
@@ -245,10 +280,11 @@ let rec exists f e =
   | Element (x, i) -> any (x :: Option.to_list i)
   | Slice (x, a, b) -> any ((x :: Option.to_list a) @ Option.to_list b)
   | If (a, b, c) -> any [ a; b; c ]
-  | Lift (bound, body) -> any (body :: List.map snd bound)
+  | Lift (bound, body) | Each (bound, body) -> any (body :: List.map snd bound)
   | Match (x, arms) ->
-    any (x :: List.concat_map (fun a -> a.body :: Option.to_list a.guard) arms)
+    any (x :: List.concat_map (fun (a : arm) -> a.body :: Option.to_list a.guard) arms)
   | Apply (g, xs) -> any (g :: xs)
+  | Call c -> any (c.args @ Option.to_list c.body)
   | Record fs -> any (List.map snd fs)
   | Text pieces ->
     any
@@ -298,6 +334,12 @@ let reduces =
     | _ -> false)
 ;;
 
+let rec inlined e =
+  match e.node with
+  | Call { body = Some body; _ } -> inlined body
+  | _ -> e
+;;
+
 let rec sources table =
   match table.source with
   | Read file -> [ file.path ]
@@ -342,28 +384,169 @@ let loaded items =
   List.sort_uniq (fun (a : Contract.t) b -> compare a.path b.path) !found
 ;;
 
-let rec substitute (id : id) (value : expr) (e : expr) : expr =
-  let go = substitute id value in
+let rec map_table f t =
+  let step = function
+    | Filter x -> Filter (f x)
+    | Mutate m -> Mutate { m with value = f m.value }
+    | Summarize s ->
+      Summarize { s with measures = List.map (fun (n, x) -> n, f x) s.measures }
+    | Arrange keys -> Arrange (List.map (fun (x, d) -> f x, d) keys)
+    | ( Select _
+      | Rename _
+      | Take _
+      | Distinct _
+      | Pivot_longer _
+      | Pivot_wider _
+      | Assert_key _ ) as s -> s
+  in
+  let source =
+    match t.source with
+    | Join j -> Join { j with left = map_table f j.left; right = map_table f j.right }
+    | s -> s
+  in
+  { t with source; stages = List.map (fun s -> { s with step = step s.step }) t.stages }
+;;
+
+let map_arms f arms =
+  List.map
+    (fun (a : arm) -> { a with guard = Option.map f a.guard; body = f a.body })
+    arms
+;;
+
+let map f e =
   let node : node =
     match e.node with
-    | Variable v when v.stamp = id.stamp -> value.node
-    | Builtin (r, xs) -> Builtin (r, List.map go xs)
-    | Unary (op, x) -> Unary (op, go x)
-    | Binary (op, a, b) -> Binary (op, go a, go b)
-    | Convert x -> Convert (go x)
-    | If (a, b, c) -> If (go a, go b, go c)
-    | Coalesce (a, b) -> Coalesce (go a, go b)
-    | Apply (f, xs) -> Apply (go f, List.map go xs)
+    | (Constant _ | Absent | Variable _ | Column _ | Count | Table _) as node -> node
+    | Builtin (r, xs) -> Builtin (r, List.map f xs)
+    | Reduce (r, d, x) -> Reduce (r, d, f x)
+    | Unary (op, x) -> Unary (op, f x)
+    | Binary (op, a, b) -> Binary (op, f a, f b)
+    | Convert x -> Convert (f x)
+    | Lift (bound, body) -> Lift (List.map (fun (id, x) -> id, f x) bound, f body)
+    | Each (bound, body) -> Each (List.map (fun (id, x) -> id, f x) bound, f body)
+    | If (a, b, c) -> If (f a, f b, f c)
+    | Coalesce (a, b) -> Coalesce (f a, f b)
+    | Require x -> Require (f x)
+    | Guarded (s, x) -> Guarded (f s, f x)
+    | Match (x, arms) -> Match (f x, map_arms f arms)
+    | Lambda (ids, body) -> Lambda (ids, f body)
+    | Apply (g, xs) -> Apply (f g, List.map f xs)
+    | Call c -> Call { c with args = List.map f c.args; body = Option.map f c.body }
+    | Construct (n, xs) -> Construct (n, List.map f xs)
+    | Let (id, v, body) -> Let (id, f v, f body)
+    | Tuple xs -> Tuple (List.map f xs)
+    | List xs -> List (List.map f xs)
+    | Record fs -> Record (List.map (fun (n, x) -> n, f x) fs)
+    | Field (x, n) -> Field (f x, n)
+    | Member (x, set) -> Member (f x, f set)
+    | Sequence (a, b) -> Sequence (f a, f b)
+    | Element (x, i) -> Element (f x, Option.map f i)
+    | Slice (x, a, b) -> Slice (f x, Option.map f a, Option.map f b)
+    | Foreign (m, g, xs) -> Foreign (m, g, List.map f xs)
     | Text pieces ->
       Text
         (List.map
            (function
-             | Shown (x, f) -> Shown (go x, f)
+             | Shown (x, s) -> Shown (f x, s)
              | p -> p)
            pieces)
-    | node -> node
   in
   { e with node }
+;;
+
+let rec rewrite f e =
+  let e = map (rewrite f) (f e) in
+  match e.node with
+  | Table t -> { e with node = Table (map_table (rewrite f) t) }
+  | _ -> e
+;;
+
+let iter f e =
+  ignore
+    (rewrite
+       (fun x ->
+          f x;
+          x)
+       e)
+;;
+
+let rec pattern_ids = function
+  | Wildcard | Equals _ | Missing | Between _ -> []
+  | Bind id -> [ id ]
+  | Named (id, p) -> id :: pattern_ids p
+  | Present p -> pattern_ids p
+  | Fields fields -> List.map snd fields
+  | Tag (_, ps) | Elements ps | Either ps -> List.concat_map pattern_ids ps
+;;
+
+let binders e =
+  let found = ref [] in
+  iter
+    (fun x ->
+       let bound =
+         match x.node with
+         | Lift (bound, _) | Each (bound, _) -> List.map fst bound
+         | Let (id, _, _) -> [ id ]
+         | Lambda (ids, _) -> ids
+         | Match (_, arms) -> List.concat_map (fun a -> pattern_ids a.pattern) arms
+         | _ -> []
+       in
+       List.iter
+         (fun (id : id) ->
+            if not (List.exists (fun (b : id) -> b.stamp = id.stamp) !found)
+            then found := id :: !found)
+         bound)
+    e;
+  List.rev !found
+;;
+
+let rename f =
+  let rec pattern = function
+    | (Wildcard | Equals _ | Missing | Between _) as p -> p
+    | Bind i -> Bind (f i)
+    | Named (i, p) -> Named (f i, pattern p)
+    | Present p -> Present (pattern p)
+    | Fields fields -> Fields (List.map (fun (n, i) -> n, f i) fields)
+    | Tag (t, ps) -> Tag (t, List.map pattern ps)
+    | Elements ps -> Elements (List.map pattern ps)
+    | Either ps -> Either (List.map pattern ps)
+  in
+  let bound = List.map (fun (i, x) -> f i, x) in
+  rewrite (fun e ->
+    let node =
+      match e.node with
+      | Variable v -> Variable (f v)
+      | Lift (b, body) -> Lift (bound b, body)
+      | Each (b, body) -> Each (bound b, body)
+      | Let (i, v, body) -> Let (f i, v, body)
+      | Lambda (ids, body) -> Lambda (List.map f ids, body)
+      | Match (s, arms) ->
+        Match (s, List.map (fun a -> { a with pattern = pattern a.pattern }) arms)
+      | node -> node
+    in
+    { e with node })
+;;
+
+let rec substitute (id : id) (value : expr) (e : expr) : expr =
+  match e.node with
+  | Variable v when v.stamp = id.stamp -> { e with node = value.node }
+  | _ -> map (substitute id value) e
+;;
+
+let rec replace (bindings : (id * expr) list) (e : expr) : expr =
+  match e.node with
+  | Variable v ->
+    (match List.find_opt (fun ((id : id), _) -> id.stamp = v.stamp) bindings with
+     | Some (_, value) -> value
+     | None -> e)
+  | _ -> map (replace bindings) e
+;;
+
+let mentions ids =
+  exists (fun e ->
+    match e.node with
+    | Variable v -> List.exists (fun (id : id) -> id.stamp = v.stamp) ids
+    | _ -> false)
 ;;
 
 let tabular items =

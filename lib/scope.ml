@@ -1,8 +1,26 @@
 module T = Types
 module C = TransformIR
 
+type parameter =
+  { name : string
+  ; id : C.id
+  }
+
+type helper =
+  { id : C.id
+  ; parameters : parameter list
+  ; scheme : T.scheme
+  ; body : C.expr
+  ; requirements : Requirement.t list
+  ; requires : (TransformIR.id * Interval.t) list
+  ; obligations : Fact.obligation list
+  ; empty : T.presence_var
+  ; shared : bool
+  }
+
 type template =
   { params : string list
+  ; tables : string list
   ; body : Syntax.expr
   ; closure : env
   }
@@ -16,11 +34,8 @@ and binding =
       { id : C.id
       ; table : C.table
       }
-  | Function of
-      { id : C.id option
-      ; scheme : T.scheme option
-      ; template : template
-      }
+  | Helper of helper
+  | Table_function of template
   | Constructor of
       { scheme : T.scheme
       ; arity : int
@@ -33,12 +48,15 @@ and env =
   { names : (string * binding) list
   ; inputs : inputs
   ; types : (string * T.scheme) list
+  ; refined : (string * Interval.t) list
+  ; known : (TransformIR.id * Interval.t) list
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
   ; directory : string
   ; strict : bool
   ; supply : int ref
+  ; elaborated : int ref
   }
 
 and inputs =
@@ -59,12 +77,15 @@ let empty ?(inputs = offline) ~directory ~strict () =
   { names = []
   ; inputs
   ; types = []
+  ; refined = []
+  ; known = []
   ; variants = []
   ; missing = None
   ; group_missing = None
   ; directory
   ; strict
   ; supply = ref 0
+  ; elaborated = ref 0
   }
 ;;
 
@@ -75,34 +96,113 @@ let fresh_id env name =
 
 let fail span code message = Diagnostic.fail ~span code message
 let bind env name binding = { env with names = (name, binding) :: env.names }
+let signature (h : helper) = T.display h.scheme.body
 
-let table_parameters template =
-  let piped = ref [] in
-  let rec visit (x : Syntax.expr) =
-    (match x.form with
-     | Pipe ({ form = Name (Bare, p); _ }, _) -> piped := p :: !piped
-     | _ -> ());
-    ignore
-      (Syntax.map
-         (fun child ->
-            visit child;
-            child)
-         x)
+let parameter_types (h : helper) =
+  match T.repr h.scheme.body.base with
+  | Arrow (types, _) -> types
+  | _ -> []
+;;
+
+let clauses (h : helper) uses =
+  List.fold_left
+    (fun groups (p : parameter) ->
+       match
+         List.sort_uniq
+           compare
+           (List.filter_map (fun (n, r) -> if n = p.name then Some r else None) uses)
+       with
+       | [] -> groups
+       | rs when List.mem_assoc rs groups ->
+         List.map
+           (fun (k, names) -> k, if k = rs then names @ [ p.name ] else names)
+           groups
+       | rs -> groups @ [ rs, [ p.name ] ])
+    []
+    h.parameters
+;;
+
+let needs (h : helper) =
+  let name r = Prelude.name (Reduction r) in
+  let listed = String.concat ", " in
+  let of_kind kind =
+    List.filter (fun (r : Requirement.t) -> r.kind = kind) h.requirements
   in
-  visit template.body;
-  List.filter (fun p -> List.mem p !piped) template.params
+  let reads (r : Requirement.t) =
+    List.filter
+      (fun (p : parameter) ->
+         List.exists (fun (id : C.id) -> id.stamp = p.id.stamp) r.depends)
+      h.parameters
+  in
+  let columnar =
+    List.filter_map
+      (fun ((p : parameter), (t : T.t)) ->
+         if T.allows t.shape Column then Some p else None)
+      (List.combine h.parameters (parameter_types h))
+  in
+  let uses kind keep =
+    List.concat_map
+      (fun (r : Requirement.t) ->
+         List.filter_map
+           (fun p -> if keep p then Some (p.name, name r.reduction) else None)
+           (reads r))
+      (of_kind kind)
+  in
+  let grouped = clauses h (uses Requirement.Group (fun p -> List.memq p columnar)) in
+  let positional =
+    List.sort_uniq
+      compare
+      (List.filter_map
+         (fun (r : Requirement.t) ->
+            if reads r = [] then None else Some (name r.reduction))
+         (of_kind Requirement.Order))
+  in
+  let missing = clauses h (uses Requirement.Policy (fun _ -> true)) in
+  List.map
+    (fun (rs, names) ->
+       Printf.sprintf
+         "reduces %s per group (%s)"
+         (String.concat " and " names)
+         (listed rs))
+    grouped
+  @ (if positional = [] then [] else [ "needs row order (" ^ listed positional ^ ")" ])
+  @ List.map
+      (fun (rs, names) ->
+         Printf.sprintf
+           "needs missing = when %s can be missing%s"
+           (String.concat " or " names)
+           (if List.mem (rs, names) grouped then "" else " (" ^ listed rs ^ ")"))
+      missing
 ;;
 
 let describe = function
   | Value { scheme; _ } -> Some (T.display scheme.body)
-  | Table_value { table; _ } -> Some (T.display (T.Table (T.closed table.schema)))
-  | Function { scheme = Some scheme; _ } -> Some (T.display scheme.body)
-  | Function { template; _ } ->
-    let tables = table_parameters template in
-    let role p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
+  | Table_value { table; _ } ->
+    let shape = T.display (T.single (Table (T.closed table.schema))) in
+    let facts =
+      List.filter_map
+        (fun (name, _) ->
+           Option.map
+             (Interval.describe ~subject:name)
+             (List.assoc_opt name table.refinements))
+        table.schema
+      @ List.map
+          (fun (x, combination, y, i) ->
+             let operator =
+               match combination with
+               | TransformIR.Difference -> " - "
+               | Sum -> " + "
+             in
+             Interval.describe ~subject:(x ^ operator ^ y) i)
+          table.relations
+    in
+    Some (if facts = [] then shape else shape ^ " where " ^ String.concat ", " facts)
+  | Helper h -> Some (String.concat "; " (signature h :: needs h))
+  | Table_function { params; tables; _ } ->
+    let kind p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
     Some
       ("("
-       ^ String.concat ", " (List.map role template.params)
+       ^ String.concat ", " (List.map kind params)
        ^ ") -> "
        ^ if tables = [] then "column" else "Table")
   | Constructor { scheme; _ } -> Some (T.display scheme.body)
@@ -125,6 +225,14 @@ let bindings env =
 ;;
 
 let lookup env name = List.assoc_opt name env.names
+
+let helper env (id : C.id) =
+  List.find_map
+    (function
+      | _, Helper h when h.id.stamp = id.stamp -> Some h
+      | _ -> None)
+    env.names
+;;
 
 let rec origin env (t : C.table) =
   match t.source with

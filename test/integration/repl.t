@@ -5,16 +5,16 @@ The REPL previews the same table in both persistent workers.
   2 rows × 3 columns
     region        String
     transactions  Int
-    total_margin  Float?
+    total_margin  Float
   2 rows × 3 columns, ordered by (total_margin desc, region asc)
      region    transactions  total_margin
-     <String>         <Int>      <Float?>
+     <String>         <Int>       <Float>
   1  North                2         10.00
   2  South                1          5.00
   r-dplyr
   2 rows × 3 columns, ordered by (total_margin desc, region asc)
      region    transactions  total_margin
-     <String>         <Int>      <Float?>
+     <String>         <Int>       <Float>
   1  North                2         10.00
   2  South                1          5.00
 

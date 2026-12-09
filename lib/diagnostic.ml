@@ -12,7 +12,6 @@ type code =
   | Unknown_type
   | Unknown_module
   | Unknown_setting
-  | Unknown_verb
   | Unknown_option
   | Type_mismatch
   | Infinite_type
@@ -22,12 +21,16 @@ type code =
   | Not_a_table
   | Optional_condition
   | Invalid_policy
+  | Refinement_required
   | Missing_policy_required
   | Missing_under_error
+  | Empty_rows
   | Int_range
   | Inexact_float
   | Arithmetic_overflow
   | Row_domain_mismatch
+  | Length_mismatch
+  | Shape_conflict
   | Column_required
   | Scalar_required
   | Duplicate_name
@@ -63,18 +66,22 @@ type t =
   { code : code
   ; span : span option
   ; message : string
+  ; related : (span * string) list
   }
 
 exception Error of t
 
-let fail ?span code message = raise (Error { code; span; message })
+let fail ?span ?(related = []) code message =
+  raise (Error { code; span; message; related })
+;;
 
 let of_exn = function
   | Error d -> d
-  | Sys_error message -> { code = Unreadable_input; span = None; message }
+  | Sys_error message -> { code = Unreadable_input; span = None; message; related = [] }
   | Failure message | Invalid_argument message ->
-    { code = Internal_error; span = None; message }
-  | exn -> { code = Internal_error; span = None; message = Printexc.to_string exn }
+    { code = Internal_error; span = None; message; related = [] }
+  | exn ->
+    { code = Internal_error; span = None; message = Printexc.to_string exn; related = [] }
 ;;
 
 let locate span f =
@@ -94,7 +101,6 @@ let name = function
   | Unknown_type -> "unknown-type"
   | Unknown_module -> "unknown-module"
   | Unknown_setting -> "unknown-setting"
-  | Unknown_verb -> "unknown-verb"
   | Unknown_option -> "unknown-option"
   | Type_mismatch -> "type-mismatch"
   | Infinite_type -> "infinite-type"
@@ -104,12 +110,16 @@ let name = function
   | Not_a_table -> "not-a-table"
   | Optional_condition -> "optional-condition"
   | Invalid_policy -> "invalid-policy"
+  | Refinement_required -> "refinement-required"
   | Missing_policy_required -> "missing-policy-required"
   | Missing_under_error -> "missing-under-error"
+  | Empty_rows -> "empty-rows"
   | Int_range -> "int-range"
   | Inexact_float -> "inexact-float"
   | Arithmetic_overflow -> "arithmetic-overflow"
   | Row_domain_mismatch -> "row-domain-mismatch"
+  | Length_mismatch -> "length-mismatch"
+  | Shape_conflict -> "shape-conflict"
   | Column_required -> "column-required"
   | Scalar_required -> "scalar-required"
   | Duplicate_name -> "duplicate-name"
@@ -165,7 +175,6 @@ let explanation = function
   | Unknown_type -> "No type with this name and number of parameters is declared."
   | Unknown_module -> "Modules and foreign imports are not available for this name."
   | Unknown_setting -> "`use` accepts `missing` and `group_missing`."
-  | Unknown_verb -> "This name is not a table verb or a table function in scope."
   | Unknown_option -> "The verb or function takes no option with this name."
   | Type_mismatch ->
     "The expression has a different type from the one its context requires. Convert \
@@ -181,12 +190,20 @@ let explanation = function
     "A condition can be missing for some rows. `filter` needs `missing = skip`, `keep` \
      or `error`; `if` needs a present Bool, for example from `coalesce` or `some(x)`."
   | Invalid_policy -> "A missing-value policy is `skip`, `keep` or `error`."
+  | Refinement_required ->
+    "A refined parameter or annotation needs a value whose interval is known to lie \
+     inside the required one. Filter or branch on the condition first."
   | Missing_policy_required ->
     "A reduction or grouping reads values that can be missing. Choose `missing =` (or \
      `group_missing =` for grouping keys): `skip` leaves them out, `keep` makes the \
      result missing, `error` stops the run."
   | Missing_under_error ->
     "A missing value reached an operation whose policy is `missing = error`."
+  | Empty_rows ->
+    "A reduction such as `mean` has no value when there are no rows. A `summarize` \
+     without `by =` may see none, so its reductions can be missing even over a column \
+     with no missing values, and they cannot be used where a present value is needed. \
+     Group with `by =`, or give the reduction a fallback with `coalesce`."
   | Int_range -> "The integer is outside the portable Int range."
   | Inexact_float ->
     "The integer cannot be represented exactly as Float64, so it is not promoted \
@@ -197,6 +214,13 @@ let explanation = function
   | Row_domain_mismatch ->
     "Columns from different tables or differently filtered rows cannot be combined by \
      position. Join the tables or compute both columns from the same rows."
+  | Length_mismatch ->
+    "Vectors combined element by element must have the same length. Rupam never recycles \
+     the shorter one."
+  | Shape_conflict ->
+    "A value is used both as a single value and as a column or vector to reduce, and no \
+     shape serves both uses. Split it into two parameters, or annotate it with \
+     `Value<T>` or `Column<T>` when one shape serves every use."
   | Column_required -> "This operation needs a column, not a single value."
   | Scalar_required ->
     "`summarize` needs one value per group. Reduce the column, for example with `mean` \
@@ -282,5 +306,13 @@ let location d =
 
 let render d =
   let location = if location d = "" then "" else location d ^ "  " in
-  location ^ name d.code ^ "\n  " ^ d.message
+  location
+  ^ name d.code
+  ^ "\n  "
+  ^ d.message
+  ^ String.concat
+      ""
+      (List.map
+         (fun ((start, _), note) -> "\n  " ^ position start ^ "  " ^ note)
+         d.related)
 ;;

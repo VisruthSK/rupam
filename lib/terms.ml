@@ -3,27 +3,73 @@ module T = Types
 module C = TransformIR
 open Scope
 
-let expect span expected actual =
-  try T.unify expected actual with
+let make span typ node = { C.node; typ; span }
+
+let shape_failure span (earlier : T.use) (later : T.use) =
+  let single (u : T.use) = u.allowed = [ T.Scalar ] in
+  let collection (u : T.use) = not (List.mem T.Scalar u.allowed) in
+  let code : Diagnostic.code =
+    if (single earlier && collection later) || (collection earlier && single later)
+    then Shape_conflict
+    else Row_domain_mismatch
+  in
+  let described (u : T.use) =
+    match u.allowed with
+    | [ Scalar ] -> "as a single value"
+    | [ Vector ] -> "as a vector"
+    | [ Column ] -> "as a column of the table"
+    | allowed when not (List.mem T.Scalar allowed) -> "as a column or vector to reduce"
+    | _ -> "element by element"
+  in
+  let here = if later.at = (Lexing.dummy_pos, Lexing.dummy_pos) then span else later.at in
+  Diagnostic.fail
+    ~span:here
+    ~related:[ earlier.at, "and " ^ described earlier ^ " here" ]
+    code
+    (match code with
+     | Shape_conflict ->
+       "This value is used "
+       ^ described later
+       ^ " here and "
+       ^ described earlier
+       ^ " elsewhere. Split it into two parameters, or annotate it with Value<T> or \
+          Column<T> if one shape serves every use"
+     | _ ->
+       "This value is used "
+       ^ described later
+       ^ " here and "
+       ^ described earlier
+       ^ " elsewhere; a materialised vector does not line up with a table's rows")
+;;
+
+let mismatch span unify display expected actual =
+  try unify expected actual with
   | T.Mismatch ->
     fail
       span
       Type_mismatch
-      (Printf.sprintf "Expected %s, found %s" (T.display expected) (T.display actual))
+      (Printf.sprintf "Expected %s, found %s" (display expected) (display actual))
+  | T.Shapes (earlier, later) -> shape_failure span earlier later
 ;;
 
-let make span shape typ node = { C.node; typ; shape; span }
+let expect span = mismatch span (T.unify ~at:span) T.display
+let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base
 
-let align span a b =
-  match a, b with
-  | C.Scalar, s | s, C.Scalar -> s
-  | Columnar, Columnar ->
-    ignore span;
-    C.Columnar
+let constrain span f =
+  try f () with
+  | T.Shapes (earlier, later) -> shape_failure span earlier later
+  | T.Mismatch -> fail span Type_mismatch "These values do not have compatible types"
 ;;
 
-let shape_of span xs =
-  List.fold_left (fun s (x : C.expr) -> align span s x.shape) C.Scalar xs
+let parts ?allowed span t = constrain span (fun () -> T.parts ?allowed t)
+
+let pointwise ?(shaped = []) span level (operands : T.t list) base : T.t =
+  { shape =
+      constrain span (fun () ->
+        T.join_shapes level (List.map (fun (t : T.t) -> t.shape) (shaped @ operands)))
+  ; presence = T.join_presence level (List.map (fun (t : T.t) -> t.presence) operands)
+  ; base
+  }
 ;;
 
 let closest name candidates =
@@ -74,150 +120,165 @@ let constant span = function
   | Absent -> assert false
 ;;
 
+let constant_base level : C.constant -> T.base = function
+  | Number _ -> T.fresh_base ~kind:Number level
+  | Int _ -> Int
+  | Float _ -> Float
+  | Text _ -> String
+  | Bool _ -> Bool
+  | Date _ -> Date
+;;
+
+let policy_of ?span = function
+  | Some p -> p
+  | None -> Diagnostic.fail ?span Invalid_policy "A missing policy is skip, keep or error"
+;;
+
+let policy (x : Syntax.expr) =
+  policy_of
+    ~span:x.span
+    (match x.form with
+     | Name (_, n) -> List.assoc_opt n C.policies
+     | _ -> None)
+;;
+
+let with_base (x : C.expr) base = { (T.parts x.typ) with base }
+
 let to_float (x : C.expr) =
-  let typ = if T.is_optional x.typ then T.Option T.Float else T.Float in
-  match T.repr (T.present x.typ), x.node with
+  let p = T.parts x.typ in
+  match T.repr p.base, x.node with
   | Float, _ -> x
   | Var _, Constant (Number _) ->
-    expect x.span T.Float (T.present x.typ);
+    expect_base x.span T.Float p.base;
     x
   | Int, Constant (Int i) ->
-    { x with node = Constant (Float (exact_float x.span (Int64.to_string i))); typ }
+    { x with
+      node = Constant (Float (exact_float x.span (Int64.to_string i)))
+    ; typ = with_base x T.Float
+    }
   | (Int | Var _), _ ->
-    expect x.span (T.fresh ~kind:Number max_int) (T.present x.typ);
-    { x with node = Convert x; typ }
+    expect_base x.span (T.fresh_base ~kind:Number max_int) p.base;
+    { x with node = Convert x; typ = with_base x T.Float }
   | _ ->
-    expect x.span T.Float (T.present x.typ);
+    expect_base x.span T.Float p.base;
     x
 ;;
 
-let common span (a : C.expr) (b : C.expr) =
-  let ea = T.present a.typ
-  and eb = T.present b.typ in
+let literal (x : C.expr) =
+  match x.node with
+  | Constant (Number _) -> true
+  | _ -> false
+;;
+
+let promote span (x : C.expr) target =
+  expect_base span (T.fresh_base ~kind:Number max_int) target;
+  { x with node = Convert x; typ = with_base x target }
+;;
+
+let common ?allowed span (a : C.expr) (b : C.expr) =
+  let ea = (T.parts ?allowed a.typ).base
+  and eb = (T.parts ?allowed b.typ).base in
   match T.repr ea, T.repr eb with
   | Int, Float -> to_float a, b, T.Float
   | Float, Int -> a, to_float b, T.Float
+  | Int, Var { contents = Unbound _ } when not (literal b) -> promote span a eb, b, eb
+  | Var { contents = Unbound _ }, Int when not (literal a) -> a, promote span b ea, ea
   | _ ->
-    expect span ea eb;
+    expect_base span ea eb;
     a, b, ea
 ;;
 
-let lift env span shape operands build =
-  let optional = List.exists (fun (x : C.expr) -> T.is_optional x.typ) operands in
-  if (not optional) || shape = C.Columnar
-  then (
-    let body : C.expr = build operands in
-    if optional then { body with typ = T.optional body.typ } else body)
-  else (
-    let bound, values =
-      List.map
-        (fun (x : C.expr) ->
-           if T.is_optional x.typ
-           then (
-             let id = fresh_id env "v" in
-             Some (id, x), make x.span x.shape (T.present x.typ) (C.Variable id))
-           else None, x)
-        operands
-      |> List.split
-    in
-    let body : C.expr = build values in
-    make span shape (T.optional body.typ) (Lift (List.filter_map Fun.id bound, body)))
+let vector_operator : Syntax.binary -> bool = function
+  | Add | Sub | Mul | Div | Mod | Power -> true
+  | _ -> false
 ;;
 
-let row_signature level (row : Prelude.row) =
-  let number () = T.fresh ~kind:Number level in
-  match row with
-  | Abs ->
-    let a = number () in
-    [ a ], a
-  | Sign -> [ number () ], T.Int
-  | Sqrt | Exp | Log | Log2 | Log10 | Floor | Ceiling | Trunc | Round ->
-    [ T.Float ], T.Float
-  | Round_digits -> [ T.Float; T.Int ], T.Float
-  | Pmin | Pmax ->
-    let a = number () in
-    [ a; a ], a
-  | Present | Absent -> [ T.Option (T.fresh level) ], T.Bool
-  | Length -> [ T.String ], T.Int
-  | Lower | Upper | Trim -> [ T.String ], T.String
-  | Starts | Ends | Detect -> [ T.String; T.String ], T.Bool
-  | Year_of | Month_of | Day_of | Wday | Yday -> [ T.Date ], T.Int
-  | Floor_year | Floor_month | Floor_week -> [ T.Date ], T.Date
-  | Days -> [ T.Int ], T.Duration
-  | Months | Years -> [ T.Int ], T.Period
-  | Parse_date -> [ T.String; T.String ], T.Option T.Date
-  | Size -> [ T.List (T.fresh level) ], T.Int
-  | Reverse | Sorted | Deduplicate ->
-    let a = T.List (T.fresh level) in
-    [ a ], a
-  | Map_each ->
-    let a = T.fresh level
-    and b = T.fresh level in
-    [ T.List a; T.Arrow ([ a ], b) ], T.List b
-  | Retain ->
-    let a = T.fresh level in
-    [ T.List a; T.Arrow ([ a ], T.Bool) ], T.List a
-  | Fold ->
-    let a = T.fresh level
-    and b = T.fresh level in
-    [ T.List a; b; T.Arrow ([ b; a ], b) ], b
-  | Sequence ->
-    let n = number () in
-    [ n; n; n ], T.List n
-;;
-
-let builtin_type level = function
-  | Prelude.Row row ->
-    let args, result = row_signature level row in
-    T.Arrow (args, result)
-  | Reduction (Sum | Min | Max) ->
-    let a = T.fresh ~kind:Number level in
-    T.Arrow ([ T.Option a ], T.Option a)
-  | Reduction (Mean | Median | Var | Sd) ->
-    T.Arrow ([ T.Option (T.fresh ~kind:Number level) ], T.Option T.Float)
-  | Reduction Distinct -> T.Arrow ([ T.Option (T.fresh level) ], T.Int)
-  | Reduction (First | Last) ->
-    let a = T.fresh level in
-    T.Arrow ([ T.Option a ], T.Option a)
-  | Reduction Count -> T.Arrow ([], T.Int)
-  | Coalesce ->
-    let a = T.fresh level in
-    T.Arrow ([ T.Option a; a ], a)
-;;
-
-let rec annotation env params level = function
+let rec annotation env params level : Syntax.annotation -> T.t = function
   | Arow (fields, rest) ->
-    T.Record
-      { fields = List.map (fun (n, a) -> n, annotation env params level a) fields
-      ; rest =
-          Option.map
-            (fun n -> Option.value (List.assoc_opt n params) ~default:(T.fresh level))
-            rest
-      }
-  | Atuple ts -> T.Tuple (List.map (annotation env params level) ts)
-  | Alist t -> T.List (annotation env params level t)
+    T.single
+      (Record
+         { fields = List.map (fun (n, a) -> n, annotation env params level a) fields
+         ; rest =
+             Option.map
+               (fun n ->
+                  match List.assoc_opt n params with
+                  | Some (t : T.t) -> t.base
+                  | None -> T.fresh_base level)
+               rest
+         })
+  | Atuple ts -> T.single (Tuple (List.map (annotation env params level) ts))
+  | Alist t -> T.vector (annotation env params level t)
   | Aarrow (a, b) ->
-    T.Arrow ([ annotation env params level a ], annotation env params level b)
+    T.single (Arrow ([ annotation env params level a ], annotation env params level b))
   | Optional a -> T.optional (annotation env params level a)
+  | Refined (a, _) -> annotation env params level a
   | Named (n, args) ->
     let args = List.map (annotation env params level) args in
     (match n, args with
-     | "Int", [] -> T.Int
-     | "Float", [] -> T.Float
-     | "String", [] -> T.String
-     | "Bool", [] -> T.Bool
-     | "List", [ t ] -> T.List t
+     | "Int", [] -> T.single Int
+     | "Float", [] -> T.single Float
+     | "String", [] -> T.single String
+     | "Bool", [] -> T.single Bool
+     | "List", [ t ] -> T.vector t
      | "Option", [ t ] -> T.optional t
-     | "Table", [ T.Record row ] -> T.Table row
+     | "Table", [ { base = Record row; _ } ] -> T.single (Table row)
+     | "Number", [] -> T.fresh ~kind:Number level
+     | ("Value" | "Column" | "Key"), [ _ ] | "Selector", [] ->
+       Diagnostic.fail
+         Unknown_type
+         (n ^ " constrains a function parameter and is written only there")
      | n, [] when List.mem_assoc n params -> List.assoc n params
      | n, args ->
        (match List.assoc_opt n env.types with
         | Some scheme ->
           (match T.instantiate level scheme with
-           | T.Arrow (ps, t) when List.length ps = List.length args ->
+           | { base = Arrow (ps, t); _ } when List.length ps = List.length args ->
              List.iter2 T.unify ps args;
              t
            | t when args = [] -> t
            | _ -> Diagnostic.fail Unknown_type ("Wrong number of type arguments to " ^ n))
         | None -> Diagnostic.fail Unknown_type ("Unknown type " ^ n)))
+;;
+
+let number_of = function
+  | Syntax.Int text | Float text -> Float.of_string_opt text
+  | _ -> None
+;;
+
+let rec requirement env params level (a : Syntax.annotation) =
+  match a with
+  | Optional inner -> requirement env params level inner
+  | Named (("Value" | "Column"), [ inner ]) -> requirement env params level inner
+  | Named (name, []) -> List.assoc_opt name env.Scope.refined
+  | Refined (inner, refinement) ->
+    let base = T.repr (T.present (annotation env params level inner)).base in
+    let integral = base = T.Int in
+    if not (base = T.Int || base = T.Float)
+    then Diagnostic.fail Wrong_arguments "Only Int and Float can be refined";
+    let bound value =
+      match number_of value with
+      | Some v -> v
+      | None -> Diagnostic.fail Wrong_arguments "A refinement bound is a number"
+    in
+    let own =
+      match refinement with
+      | Excludes value ->
+        if bound value <> 0.0
+        then Diagnostic.fail Wrong_arguments "Only zero can be excluded";
+        Interval.nonzero ~integral
+      | Within { low; high } ->
+        let side make = function
+          | Some ({ value; closed } : Syntax.bound) ->
+            make ~integral ~closed (bound value)
+          | None -> Interval.top ~integral
+        in
+        Interval.meet
+          (side (fun ~integral ~closed v -> Interval.above ~integral ~closed v) low)
+          (side (fun ~integral ~closed v -> Interval.below ~integral ~closed v) high)
+    in
+    Some
+      (match requirement env params level inner with
+       | Some earlier -> Interval.meet earlier own
+       | None -> own)
+  | _ -> None
 ;;

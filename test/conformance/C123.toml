@@ -6,11 +6,11 @@ expected = '''`mean(y)` runs only in groups with a missing `x`, over all of that
 [run]
 source = '''
 let s = read_csv("conformance/data/coalesce.csv")
-let t = s |> mutate(r = coalesce(x, mean(y)), by = g) |> select(r)
+let t = s |> mutate(r = coalesce(x, mean(y)), by = g) |> select(g, x, y, r)
 '''
 
 [expect]
-value = '''r
-2.0
-5.0
-2.0'''
+value = '''g,x,y,r
+"A",None,1.0,2.0
+"A",5.0,3.0,5.0
+"B",2.0,7.0,2.0'''

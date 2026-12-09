@@ -2,20 +2,66 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-switch=${RUPAM_SWITCH:-rupam-552}
-build=${RUPAM_BUILD_DIR:-/opt/rupam-build}
-venv=${RUPAM_VENV:-/root/rupam-python}
 cd "$root"
+if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+  main=$(dirname "$common")
+else
+  main=${root%/.worktrees/*}
+fi
+name=$(basename "$root")
+bench=$main/bench
 
 export OPAMROOTISOK=1
+export DUNE_CACHE=enabled-except-user-rules
 RUPAM_REVISION=$(git describe --always --dirty --abbrev=12 2>/dev/null || true)
 export RUPAM_REVISION
 
 tester=rupam-tester
+switch=${RUPAM_SWITCH:-}
+diff_command=()
+
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*)
+    platform=windows
+    dune_path=
+    if [ -z "${OPAM_SWITCH_PREFIX:-}" ]; then
+      opam_root=$(cygpath -u "$LOCALAPPDATA")/opam
+      prefix=$opam_root/${switch:-rupam-win}
+      OPAM_SWITCH_PREFIX=$(cygpath -w "$prefix")
+      export OPAM_SWITCH_PREFIX
+      export PATH="$prefix/bin:$PATH"
+      dune_path="$prefix/bin:$opam_root/.cygwin/root/bin:"
+    fi
+    build=${RUPAM_BUILD_DIR:-$root/_build}
+    venv=${RUPAM_VENV:-$root/.venv}
+    venv_bin=$venv/Scripts
+    ;;
+  *)
+    platform=unix
+    if [[ $root == /mnt/* ]]; then
+      switch=${switch:-rupam-552}
+      if [ "$root" = "$main" ]; then
+        build=${RUPAM_BUILD_DIR:-/opt/rupam-build}
+      else
+        build=${RUPAM_BUILD_DIR:-/opt/rupam-build-$name}
+      fi
+      venv=${RUPAM_VENV:-/root/rupam-python}
+      git rev-parse --git-dir >/dev/null 2>&1 || diff_command=(--diff-command "diff -u")
+    else
+      build=${RUPAM_BUILD_DIR:-$root/_build}
+      venv=${RUPAM_VENV:-$root/.venv}
+    fi
+    venv_bin=$venv/bin
+    ;;
+esac
 
 unprivileged() {
+  if [ "$platform" = windows ]; then
+    PATH="$dune_path$PATH" command "$@"
+    return
+  fi
   if [ "$(id -u)" != 0 ]; then
-    "$@"
+    command "$@"
     return
   fi
   id "$tester" >/dev/null 2>&1 || useradd --create-home "$tester"
@@ -27,31 +73,45 @@ unprivileged() {
   )
 }
 
+vendored=
 dune() {
+  if [ -z "$vendored" ]; then
+    [ "$root" = "$main" ] || copy_vendor "$root"
+    scripts/fetch-deps --if-missing
+    vendored=1
+  fi
   mkdir -p "$build"
-  (
-    flock 9
-    unprivileged dune "$@" --build-dir "$build"
-  ) 9>"$build/.dev.lock"
+  unprivileged dune "$@" --root "$root" --build-dir "$build" ${diff_command[@]+"${diff_command[@]}"}
 }
 
 usage() {
   cat <<'EOF'
-scripts/dev check               every suite: build, formatting, unit, cram, conformance, integration
+scripts/dev check               every suite natively: build, formatting, unit, cram, conformance, integration;
+                                prints a summary and the tail of a failing suite, full logs under the build dir
+scripts/dev all                 on Windows, check natively and then in WSL, with one summary; elsewhere, check
+scripts/dev wsl COMMAND...      on Windows, run scripts/dev COMMAND in WSL as the unprivileged tester
 scripts/dev unit                build, formatting, unit, cram and reference conformance only
 scripts/dev integration         run the R and Python integration tests
+scripts/dev test TARGET [ARGS]  one directory, cram file (test/cli/repl.t), dune alias (@fmt),
+                                or conformance [--target NAME]... [--pending]
+scripts/dev build [--release]   build and install rupam into the build directory
+scripts/dev worktree NAME [BASE]  new branch NAME in .worktrees/NAME, with the ignored vendor files copied
+scripts/dev data SIZE           write the benchmark inputs bench/SIZE.csv and bench/SIZE.parquet (SIZE as 64M, 1G)
+
 scripts/dev eval 'SOURCE'       run SOURCE on the reference evaluator and every target; show disagreements
 scripts/dev triage              group pending conformance fixtures by why they fail
 scripts/dev activate ID         mark fixture ID active once it passes on every target
 scripts/dev frames [ROWS]       open the viewer on ROWS generated rows with the frame-timing overlay
 scripts/dev repl [ARGS]         run rupam with the development venv, so R/Python targets find their packages
 scripts/dev demo                generate examples/trips.parquet (2M rows) and record examples/demo.gif with VHS
-scripts/dev edit                apply raw old/new blocks from stdin (@@@ FILE path, <<<< old ==== new >>>>)
+scripts/dev edit [--check]      apply raw old/new blocks from stdin (@@@ FILE path, <<<< old ==== new >>>>);
+                                with --check, print the diff instead of writing
 scripts/dev watch               rebuild and rerun tests on every change
 scripts/dev promote             accept changed expect and cram output
 scripts/dev fmt                 format the code
 scripts/dev fmt-check           fail if formatting differs (the pre-commit hook)
-scripts/dev conformance         run conformance fixtures, showing why runnable pending ones fail
+scripts/dev conformance [ARGS]  run conformance fixtures, showing why runnable pending ones fail;
+                                --targets or --target NAME... runs them on R and Python too
 scripts/dev stages STAGE FILE   print tokens, syntax, typed, transform-ir or code
 scripts/dev fixture ID FILE     record FILE as a pending conformance fixture with its observed outcome
 scripts/dev mcp                 serve compiler inspection tools over stdio
@@ -61,17 +121,82 @@ EOF
 suite() {
   local name=$1
   shift
-  if "$@"; then echo "$name: passed"; else echo "$name: FAILED" >&2; return 1; fi
+  mkdir -p "$build/log"
+  local log="$build/log/$name.log"
+  if "$@" >"$log" 2>&1; then
+    echo "$name: passed"
+  else
+    tail -n "${RUPAM_DEV_LINES:-60}" "$log" >&2
+    echo "$name: FAILED (full output in $log)" >&2
+    return 1
+  fi
+}
+
+available_gib() {
+  if [ -r /proc/meminfo ]; then
+    awk '/^MemAvailable:/ { a = $2 } /^MemFree:/ { f = $2 } END { print int((a ? a : f) / 1048576) }' /proc/meminfo
+  else
+    local page pages
+    page=$(sysctl -n hw.pagesize)
+    pages=$(vm_stat | awk '/^Pages (free|inactive|speculative)/ { gsub(/\./, "", $NF); n += $NF } END { printf "%d\n", n }')
+    echo $((pages * page / 1073741824))
+  fi
+}
+
+choose_jobs() {
+  local cores gib
+  if [ -r /proc/meminfo ] || [ "$platform" = windows ]; then
+    cores=$(getconf _NPROCESSORS_ONLN)
+  else
+    cores=$(sysctl -n hw.logicalcpu)
+  fi
+  gib=$(available_gib)
+  jobs=$((gib < cores ? gib : cores))
+  jobs=$((jobs < 1 ? 1 : jobs))
+  if [ "$jobs" -lt "$cores" ]; then
+    echo "memory: ${gib} GiB available, so at most $jobs of $cores jobs at once"
+  fi
+}
+
+copy_vendor() {
+  local into=$1
+  for dir in "$main"/vendor/*/; do
+    for file in "$dir"*; do
+      relative=vendor/$(basename "$dir")/$(basename "$file")
+      if git -C "$main" check-ignore -q "$relative" && [ ! -e "$into/$relative" ]; then
+        mkdir -p "$into/$(dirname "$relative")"
+        cp -r "$file" "$into/$relative"
+      fi
+    done
+  done
+}
+
+worktree() {
+  local name=$1
+  local path="$main/.worktrees/$name"
+  git -C "$main" worktree add -b "$name" "$path" "${2:-HEAD}"
+  copy_vendor "$path"
+  echo "$path"
+}
+
+with_venv() {
+  RUPAM_REVISION='' PATH="$venv_bin:$PATH" "$@"
+}
+
+sync_venv() {
+  UV_PROJECT_ENVIRONMENT=$venv uv sync --frozen --quiet
 }
 
 unit() {
-  suite dependencies python3 dev/declared.py "$root"
-  UV_PROJECT_ENVIRONMENT=$venv uv sync --frozen --quiet
-  RUPAM_REVISION='' PATH="$venv/bin:$PATH" suite unit dune build @default @runtest @fmt
+  sync_venv
+  suite dependencies "$venv_bin/python" dev/declared.py "$root"
+  choose_jobs
+  with_venv suite unit dune build -j "$jobs" @default @runtest @fmt
 }
 
 integration() {
-  RUPAM_REVISION='' PATH="$venv/bin:$PATH" suite integration dune build @integration
+  choose_jobs
+  with_venv suite integration dune build -j "$jobs" @integration
 }
 
 check() {
@@ -81,15 +206,66 @@ check() {
   return "$status"
 }
 
+wsl_run() {
+  local distro
+  distro=$(wsl.exe --list --quiet | tr -d '\0\r' | grep -v '^docker-desktop' | head -n 1)
+  MSYS_NO_PATHCONV=1 wsl.exe --distribution "$distro" --user root --cd "$(cygpath -w "$root")" \
+    --exec /usr/bin/env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    scripts/dev "$@"
+}
+
+all() {
+  if [ "$platform" != windows ]; then
+    check
+    return
+  fi
+  local native=passed linux=passed
+  check || native=FAILED
+  wsl_run check || linux=FAILED
+  echo "windows: $native"
+  echo "linux: $linux"
+  [ "$native" = passed ] && [ "$linux" = passed ]
+}
+
+conformance() {
+  dune build test/conformance.exe
+  (cd test && with_venv "$build/default/test/conformance.exe" "$@")
+}
+
+test_target() {
+  local target=${1%/}
+  shift
+  case "$target" in
+    conformance) conformance "$@" ;;
+    @*) with_venv dune build "$target" ;;
+    *.t) with_venv dune build "@$(dirname "$target")/$(basename "$target" .t)" ;;
+    *)
+      if grep -qs '(alias integration)' "$target/dune"; then
+        with_venv dune build "@$target/integration"
+      else
+        with_venv dune build "@$target/runtest"
+      fi
+      ;;
+  esac
+}
+
+build_install() {
+  if [ "${1:-}" = --release ]; then
+    dune build --profile release @install
+  else
+    dune build @install
+  fi
+}
+
 dev() {
   dune build dev/rupam_dev.exe
-  PATH=$venv/bin:$PATH "$build/default/dev/rupam_dev.exe" "$@"
+  with_venv "$build/default/dev/rupam_dev.exe" "$@"
 }
 
 frames() {
   local rows=${1:-1000000} dir="$build/frames"
   mkdir -p "$dir"
-  "$venv/bin/python" - "$dir/big.parquet" "$rows" <<'PY'
+  "$venv_bin/python" - "$dir/big.parquet" "$rows" <<'PY'
 import sys
 import polars as pl
 n = int(sys.argv[2])
@@ -103,28 +279,36 @@ PY
   printf 'let big = read_parquet("big.parquet")\n' > "$dir/frames.rp"
   dune build bin/rupam_cli.exe
   echo "Type :view big, then scroll; the overlay shows frame time and rate."
-  (cd "$dir" && MATRIX_DEBUG=overlay PATH=$venv/bin:$PATH "$build/default/bin/rupam_cli.exe" repl --target python-polars frames.rp)
+  (cd "$dir" && MATRIX_DEBUG=overlay with_venv "$build/default/bin/rupam_cli.exe" repl --target python-polars frames.rp)
 }
 
 case "${1:-}" in
   check) check ;;
+  all) all ;;
+  wsl) shift; wsl_run "$@" ;;
+  worktree) shift; worktree "$@" ;;
   unit) unit ;;
   integration) integration ;;
+  test) shift; test_target "$@" ;;
+  build) shift; build_install "$@" ;;
+  data)
+    shift
+    sync_venv
+    "$venv_bin/python" dev/data.py "$bench" "$@"
+    ;;
+
   eval) shift; dev eval "$@" ;;
   activate) shift; dev activate "$@" ;;
-  triage)
-    dune build test/conformance.exe
-    (cd test && "$build/default/test/conformance.exe" --triage)
-    ;;
+  triage) conformance --triage ;;
   frames) shift; frames "$@" ;;
   repl)
     shift
     dune build bin/rupam_cli.exe
-    PATH=$venv/bin:$PATH "$build/default/bin/rupam_cli.exe" repl "$@"
+    with_venv "$build/default/bin/rupam_cli.exe" repl "$@"
     ;;
-  edit) python3 dev/edit.py ;;
+  edit) shift; python3 dev/edit.py "$@" ;;
   demo)
-    "$venv/bin/python" - "$root/examples/trips.parquet" <<'PY'
+    "$venv_bin/python" - "$root/examples/trips.parquet" <<'PY'
 import sys
 import polars as pl
 n = 2_000_000
@@ -139,7 +323,7 @@ PY
     (
       cd "$root/examples"
       rm -f analysis.rp demo.mp4 demo.gif
-      VHS_NO_SANDBOX=true PATH="$venv/bin:$build/install/default/bin:$PATH" vhs demo.tape
+      VHS_NO_SANDBOX=true PATH="$venv_bin:$build/install/default/bin:$PATH" vhs demo.tape
       rm -f analysis.rp
       ffmpeg -y -loglevel error -i demo.mp4 -vf \
         "fps=30,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
@@ -154,8 +338,8 @@ PY
   promote) dune promote ;;
   fmt) dune fmt --root "$root" || true ;;
   conformance)
-    dune build test/conformance.exe
-    (cd test && "$build/default/test/conformance.exe" --pending)
+    shift
+    conformance --pending "$@"
     ;;
   stages)
     shift

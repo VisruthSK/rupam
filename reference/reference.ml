@@ -366,7 +366,7 @@ let rec eval env ?rows (e : C.expr) =
   let here = eval env ?rows in
   match e.node with
   | Constant c ->
-    (match c, T.repr (T.present e.typ) with
+    (match c, T.repr (T.scalar e.typ) with
      | Number s, Float -> Float (float_of_string s)
      | c, _ -> constant c)
   | Absent -> Missing
@@ -383,7 +383,8 @@ let rec eval env ?rows (e : C.expr) =
     (match rows with
      | Some { group; _ } -> Int (Int64.of_int (Array.length group))
      | None -> invalid_arg "n() outside a table")
-  | Reduce (r, policy, x) ->
+  | Reduce (r, decision, x) ->
+    let policy = C.decided decision in
     (match rows with
      | Some ({ group; _ } as at) ->
        aggregate
@@ -422,6 +423,26 @@ let rec eval env ?rows (e : C.expr) =
     if List.exists (fun (_, v) -> v = Missing) values
     then Missing
     else eval (values @ env) ?rows body
+  | Each (bound, body) ->
+    let vectors =
+      List.map
+        (fun ((id : C.id), x) ->
+           match here x with
+           | List xs -> id.stamp, xs
+           | _ -> invalid_arg "Element-wise lifting over a value that is not a vector")
+        bound
+    in
+    (match List.sort_uniq compare (List.map (fun (_, xs) -> List.length xs) vectors) with
+     | [] | [ _ ] -> ()
+     | _ ->
+       fail e Length_mismatch "Vectors of different lengths do not combine; no recycling");
+    let length = List.length (snd (List.hd vectors)) in
+    List
+      (List.init length (fun i ->
+         eval
+           (List.map (fun (stamp, xs) -> stamp, List.nth xs i) vectors @ env)
+           ?rows
+           body))
   | If (c, a, b) -> if truth (here c) then here a else here b
   | Coalesce (a, b) ->
     (match here a with
@@ -456,6 +477,7 @@ let rec eval env ?rows (e : C.expr) =
      | None -> fail e Nonexhaustive_match "No match arm applies")
   | Lambda (ids, body) -> Closure (ids, body, env)
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
+  | Call _ -> invalid_arg "A helper call reached the reference evaluator before lowering"
   | Construct (n, xs) -> Variant (n, List.map here xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body
   | Tuple xs -> Tuple (List.map here xs)
@@ -558,7 +580,7 @@ and read (file : C.file) =
   let parse typ = function
     | None -> Missing
     | Some s ->
-      (match T.repr (T.present typ) with
+      (match T.repr (T.scalar typ) with
        | Int -> Int (Int64.of_string s)
        | Float ->
          let f = float_of_string s in

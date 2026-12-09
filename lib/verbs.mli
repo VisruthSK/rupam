@@ -1,6 +1,16 @@
+type rows =
+  | Nonempty
+  | Possibly_empty
+
 type context =
   { expression :
-      ?missing:TransformIR.policy -> Types.row -> Syntax.expr -> TransformIR.expr
+      ?missing:TransformIR.policy
+      -> ?ordered:bool
+      -> rows:rows
+      -> TransformIR.table
+      -> Syntax.expr
+      -> TransformIR.expr
+  ; facts : TransformIR.table -> Fact.t
   ; table : Syntax.expr -> TransformIR.table
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option
@@ -8,13 +18,10 @@ type context =
 
 type arguments = (Syntax.label option * Syntax.expr) list
 
-val names : string list
-val mem : string -> bool
-
 val apply
   :  context
   -> Diagnostic.span
-  -> string
+  -> Verb.t
   -> TransformIR.table
   -> arguments
   -> TransformIR.table

@@ -25,13 +25,11 @@ exercise the interactions. [Types](../spec/types.md)
 · [Toohey et al.'s Lean development](https://github.com/mtoohey31/tabular-types)
 · [OutsideIn(X)](https://simon.peytonjones.org/assets/pdfs/outsideinx.pdf)
 
-This branch's specification snapshot gives two accounts of `Column<T>`.
-The specification on `origin/main` revision `6cd1384` permits the annotation
-on parameters, with whole vectors outside a table and deferred column
-expressions in consuming stages. Result signatures use it as display
-notation. The checked calculus models internal roles. A parser theorem for
-the updated spelling is still open.
-[Specification at the checker revision](https://github.com/VisruthSK/rupam/blob/6cd1384ce38f03aca786a14bb3235f45fc375924/docs/spec/types.md#inference-core)
+The specification permits `Column<T>` on parameters, with whole vectors
+outside a table and deferred column expressions in consuming stages.
+Result signatures use it as display notation. The checked calculus models
+internal roles. A parser theorem for the surface annotation is still open.
+[Types](../spec/types.md#inference-core)
 
 ## 2. Guarded evaluation and helper extraction
 

@@ -48,6 +48,14 @@ rp_seq <- function(first, last, step = 1L) {
   lapply(seq_len(as.integer((last - first) %/% step) + 1L), function(k) first + (k - 1L) * step)
 }
 
+rp_each <- function(f, ...) {
+  vectors <- list(...)
+  if (length(unique(lengths(vectors))) > 1L) {
+    rp_fail("length-mismatch", "Vectors of different lengths do not combine; no recycling")
+  }
+  unname(do.call(Map, c(list(f), vectors)))
+}
+
 rp_element <- function(x, i) {
   n <- length(x)
   if (is.null(i)) i <- n

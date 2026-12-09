@@ -7,6 +7,17 @@ let label_text = function
   | Quoted name -> Identifier.backtick name
 ;;
 
+let range_text { low; high } =
+  (match low with
+   | None -> ""
+   | Some b -> literal_text b.value ^ if b.closed then "=" else "<")
+  ^ ".."
+  ^ Option.fold
+      ~none:""
+      ~some:(fun b -> (if b.closed then "=" else "<") ^ literal_text b.value)
+      high
+;;
+
 let rec annotation = function
   | Atuple ts -> "(" ^ comma annotation ts ^ ")"
   | Alist t -> "[" ^ annotation t ^ "]"
@@ -21,6 +32,8 @@ let rec annotation = function
   | Named (n, []) -> n
   | Named (n, ts) -> n ^ "<" ^ comma annotation ts ^ ">"
   | Optional t -> annotation t ^ "?"
+  | Refined (t, Excludes l) -> annotation t ^ " != " ^ literal_text l
+  | Refined (t, Within range) -> annotation t ^ " in " ^ range_text range
 ;;
 
 let rec pattern = function
@@ -30,15 +43,7 @@ let rec pattern = function
   | Pliteral l -> literal_text l
   | Tag (n, ps) -> n ^ "(" ^ comma pattern ps ^ ")"
   | Ptuple ps -> "(" ^ comma pattern ps ^ ")"
-  | Prange { low; high } ->
-    (match low with
-     | None -> ""
-     | Some b -> literal_text b.value ^ if b.closed then "=" else "<")
-    ^ ".."
-    ^ Option.fold
-        ~none:""
-        ~some:(fun b -> (if b.closed then "=" else "<") ^ literal_text b.value)
-        high
+  | Prange range -> range_text range
   | Palt ps -> String.concat " | " (List.map pattern ps)
   | Pas (n, p) -> n ^ " @ " ^ pattern p
 ;;
@@ -227,8 +232,11 @@ let declaration = function
   | Contract (path, name) -> Printf.sprintf "use contract %S as %s" path name
   | Setting (name, value) -> "set " ^ name ^ " = " ^ value
   | Let (name, ps, body) ->
+    let parameter (p : parameter) =
+      p.name ^ Option.fold ~none:"" ~some:(fun a -> ": " ^ annotation a) p.annotation
+    in
     let params =
-      Option.fold ~none:"" ~some:(fun ps -> "(" ^ String.concat ", " ps ^ ")") ps
+      Option.fold ~none:"" ~some:(fun ps -> "(" ^ comma parameter ps ^ ")") ps
     in
     let body = expr body in
     "let "
