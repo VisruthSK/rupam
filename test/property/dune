@@ -1,0 +1,8 @@
+(executable
+ (name property)
+ (libraries rupam rupam_native reference rupam_fixture qcheck-core))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:property.exe} reference)))
