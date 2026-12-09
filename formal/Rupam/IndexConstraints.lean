@@ -17,6 +17,21 @@ def ShapeIndex.join : ShapeIndex → ShapeIndex → Option ShapeIndex
   | .column, .column => some .column
   | .vector, .column | .column, .vector => none
 
+private def ShapeIndex.JoinResult (initial : ShapeIndex) (operands : List ShapeIndex) :
+    ShapeIndex → Prop
+  | .scalar => initial = .scalar ∧ .vector ∉ operands ∧ .column ∉ operands
+  | .vector => initial ≠ .column ∧ (initial = .vector ∨ .vector ∈ operands) ∧ .column ∉ operands
+  | .column => initial ≠ .vector ∧ (initial = .column ∨ .column ∈ operands) ∧ .vector ∉ operands
+
+private theorem ShapeIndex.fold_join_iff (initial : ShapeIndex) (operands : List ShapeIndex)
+    (result : ShapeIndex) :
+    operands.foldlM ShapeIndex.join initial = some result ↔ initial.JoinResult operands result := by
+  induction operands generalizing initial with
+  | nil => cases initial <;> cases result <;> simp [List.foldlM, JoinResult, pure]
+  | cons head tail ih =>
+    cases initial <;> cases head <;> cases result <;>
+      simp [List.foldlM, ShapeIndex.join, Option.bind, bind, ih, JoinResult]
+
 structure IndexValuation (shapes presences : Nat) where
   shape : Fin shapes → ShapeIndex
   optional : Fin presences → Bool
@@ -46,6 +61,105 @@ def IndexConstraint.Holds (context : PolicyContext) (values : IndexValuation sha
 instance (context : PolicyContext) (values : IndexValuation shapes presences)
     (constraint : IndexConstraint shapes presences) : Decidable (constraint.Holds context values) := by
   cases constraint <;> unfold IndexConstraint.Holds <;> infer_instance
+
+-- This characterization justifies the local propagation from a known
+-- collection operand. It is independent of the operand's position.
+theorem IndexConstraint.shapeJoin_known_collection (context : PolicyContext)
+    (values : IndexValuation shapes presences) (result : Fin shapes) (operands : List (Fin shapes))
+    (collection : ShapeIndex) (notScalar : collection ≠ .scalar)
+    (known : collection ∈ operands.map values.shape) :
+    (IndexConstraint.shapeJoin result operands).Holds context values ↔
+      values.shape result = collection ∧
+        ∀ shape ∈ operands.map values.shape, shape = .scalar ∨ shape = collection := by
+  change operands.foldlM (fun shape operand => shape.join (values.shape operand)) .scalar =
+    some (values.shape result) ↔ _
+  have fold (initial : ShapeIndex) (indices : List (Fin shapes)) :
+      indices.foldlM (fun shape operand => shape.join (values.shape operand)) initial =
+        (indices.map values.shape).foldlM ShapeIndex.join initial := by
+    induction indices generalizing initial with
+    | nil => rfl
+    | cons _ _ ih => simp [List.foldlM, ih]
+  rw [fold, ShapeIndex.fold_join_iff]
+  have vectorOnly : ShapeIndex.column ∉ operands.map values.shape ↔
+      ∀ shape ∈ operands.map values.shape, shape = .scalar ∨ shape = .vector := by
+    constructor
+    · intro absent shape member
+      cases shape <;> simp_all
+    · intro allowed member
+      exact (allowed .column member).elim ShapeIndex.noConfusion ShapeIndex.noConfusion
+  have columnOnly : ShapeIndex.vector ∉ operands.map values.shape ↔
+      ∀ shape ∈ operands.map values.shape, shape = .scalar ∨ shape = .column := by
+    constructor
+    · intro absent shape member
+      cases shape <;> simp_all
+    · intro allowed member
+      exact (allowed .vector member).elim ShapeIndex.noConfusion ShapeIndex.noConfusion
+  cases collection with
+  | scalar => exact False.elim (notScalar rfl)
+  | vector =>
+    cases values.shape result <;> simp [ShapeIndex.JoinResult, known]
+    simpa using vectorOnly
+  | column =>
+    cases values.shape result <;> simp [ShapeIndex.JoinResult, known]
+    simpa using columnOnly
+
+theorem IndexConstraint.select_noncolumn (context : PolicyContext) (values : IndexValuation shapes presences)
+    (result : Fin presences) (shape : Fin shapes) (column other : Fin presences)
+    (excluded : values.shape shape ≠ .column) :
+    (IndexConstraint.select result shape column other).Holds context values ↔
+      values.optional result = values.optional other := by
+  simp [IndexConstraint.Holds, excluded]
+
+theorem IndexConstraint.select_same_branches (context : PolicyContext)
+    (values : IndexValuation shapes presences) (result : Fin presences)
+    (shape : Fin shapes) (column other : Fin presences)
+    (same : values.optional column = values.optional other) :
+    (IndexConstraint.select result shape column other).Holds context values ↔
+      values.optional result = values.optional other := by
+  simp [IndexConstraint.Holds, same]
+
+-- Indices introduced by a scalar reduction that returns a value only
+-- when there is a present input, as in Builtins.reduction_presence.
+structure ReductionIndices (shapes presences : Nat) where
+  inputShape : Fin shapes
+  resultShape : Fin shapes
+  inputPresence : Fin presences
+  resultPresence : Fin presences
+  scopeEmpty : Fin presences
+  vectorEmpty : Fin presences
+  inputEmpty : Fin presences
+
+def ReductionIndices.constraints (indices : ReductionIndices shapes presences) (policy : PolicyDemand) :
+    List (IndexConstraint shapes presences) :=
+  [.allows indices.inputShape [.vector, .column],
+    .allows indices.resultShape [.scalar],
+    .presence indices.vectorEmpty true,
+    .select indices.inputEmpty indices.inputShape indices.scopeEmpty indices.vectorEmpty,
+    .presenceJoin indices.resultPresence [indices.inputPresence, indices.inputEmpty],
+    .policy indices.inputPresence policy]
+
+theorem ReductionIndices.constraints_iff (indices : ReductionIndices shapes presences)
+    (context : PolicyContext) (policy : PolicyDemand) (values : IndexValuation shapes presences) :
+    (∀ constraint ∈ indices.constraints policy, constraint.Holds context values) ↔
+      (values.shape indices.inputShape = .vector ∨ values.shape indices.inputShape = .column) ∧
+      values.shape indices.resultShape = .scalar ∧
+      values.optional indices.vectorEmpty = true ∧
+      values.optional indices.inputEmpty =
+        (if values.shape indices.inputShape = .column then values.optional indices.scopeEmpty else true) ∧
+      values.optional indices.resultPresence =
+        (values.optional indices.inputPresence ||
+          if values.shape indices.inputShape = .column then values.optional indices.scopeEmpty else true) ∧
+      (∃ selected, Term.decide context
+        (policy, if values.optional indices.inputPresence then .optional else .required) = .ok selected) := by
+  have decide_iff : ∀ verdict : Except PolicyError MissingPolicy,
+      verdict.toOption.isSome = true ↔ ∃ selected, verdict = .ok selected := by
+    intro verdict
+    cases verdict <;> simp [Except.toOption]
+  simp only [ReductionIndices.constraints, List.forall_mem_cons]
+  simp [IndexConstraint.Holds, decide_iff]
+  intro _ _ empty
+  by_cases column : values.shape indices.inputShape = .column <;>
+    simp [column, empty] <;> intro selected <;> simp [selected]
 
 private def assignments (domain : List α) : (n : Nat) → List (Fin n → α)
   | 0 => [Fin.elim0]
@@ -355,6 +469,51 @@ theorem IndexedTypeProblem.uniform_complete (problem : IndexedTypeProblem shapes
   have indices := ((problem.admits_iff context values assignment).mp admitted).1
   obtain ⟨solved, member⟩ := all fuel enough values indices ⟨assignment, admitted⟩
   exact ⟨solved, member, problem.branch_principal context fuel values solved member assignment admitted⟩
+
+def IndexedTypeProblem.solveTotal (problem : IndexedTypeProblem shapes presences)
+    (context : PolicyContext) : List (problem.Branch context) :=
+  (IndexConstraint.solve context problem.constraints).map fun values =>
+    ⟨values, solveTypeEquationsTotal (problem.active context values)⟩
+
+theorem IndexedTypeProblem.solveTotal_eq (problem : IndexedTypeProblem shapes presences)
+    (context : PolicyContext) :
+    ∃ bound, ∀ fuel ≥ bound, problem.solve context fuel = problem.solveTotal context := by
+  have commonBound (choices : List (IndexValuation shapes presences)) :
+      ∃ bound, ∀ fuel ≥ bound, ∀ values ∈ choices,
+        solveTypeEquations fuel (problem.active context values) =
+          solveTypeEquationsTotal (problem.active context values) := by
+    induction choices with
+    | nil => exact ⟨0, by simp⟩
+    | cons head tail ih =>
+      obtain ⟨firstBound, _, first⟩ := solveTypeEquationsTotal_eq (problem.active context head)
+      obtain ⟨tailBound, rest⟩ := ih
+      refine ⟨max firstBound tailBound, ?_⟩
+      intro fuel enough values member
+      rcases List.mem_cons.mp member with rfl | inTail
+      · exact first fuel (Nat.le_trans (Nat.le_max_left _ _) enough)
+      · exact rest fuel (Nat.le_trans (Nat.le_max_right _ _) enough) values inTail
+  obtain ⟨bound, stable⟩ := commonBound (IndexConstraint.solve context problem.constraints)
+  refine ⟨bound, fun fuel enough => ?_⟩
+  unfold solve solveTotal
+  apply List.map_congr_left
+  intro values member
+  rw [stable fuel enough values member]
+
+theorem IndexedTypeProblem.solveTotal_principal (problem : IndexedTypeProblem shapes presences)
+    (context : PolicyContext) (values : IndexValuation shapes presences) (assignment : TypeAssignment) :
+    problem.Admits context values assignment ↔
+      ∃ solved : SolvedEquations (problem.active context values),
+        (⟨values, .ok solved⟩ : problem.Branch context) ∈ problem.solveTotal context ∧
+        ∀ name, (solved.assignment name).substitute assignment = assignment name := by
+  obtain ⟨bound, settled⟩ := problem.solveTotal_eq context
+  rw [problem.principal_family context values assignment]
+  constructor
+  · intro ⟨witnessBound, covers⟩
+    let fuel := max bound witnessBound
+    rw [← settled fuel (Nat.le_max_left _ _)]
+    exact covers fuel (Nat.le_max_right _ _)
+  · intro admits
+    exact ⟨bound, fun fuel enough => (settled fuel enough).symm ▸ admits⟩
 
 -- The two representations of a concrete vector impose different base
 -- equations. A later scalar restriction retains the wrapped equation only.

@@ -520,6 +520,265 @@ private theorem simplifyEquations_addFuel (fuel extra : Nat) (pending : List Typ
           exact smaller _ current finished
         next => rfl
 
+private def TypeEquation.names (assignment : TypeAssignment) (equation : TypeEquation) : List Nat :=
+  (equation.left.substitute assignment).variables ++ (equation.right.substitute assignment).variables
+
+private theorem Monotype.variables_substitute (type : Monotype) (replace : TypeAssignment)
+    (name : Nat) (member : name ∈ (type.substitute replace).variables) :
+    ∃ source ∈ type.variables, name ∈ (replace source).variables := by
+  induction type with
+  | «variable» source => exact ⟨source, by simp [Monotype.variables], member⟩
+  | cell type => exact False.elim (List.not_mem_nil member)
+  | arrow input output left right =>
+    rcases List.mem_append.mp member with member | member
+    · obtain ⟨source, inInput, chosen⟩ := left member
+      exact ⟨source, List.mem_append_left _ inInput, chosen⟩
+    · obtain ⟨source, inOutput, chosen⟩ := right member
+      exact ⟨source, List.mem_append_right _ inOutput, chosen⟩
+
+private theorem bound_after_bind (support : List Nat) (current : TypeAssignment)
+    (name : Nat) (value : Monotype) (valueSupported : value.variables ⊆ support)
+    (avoids : name ∉ value.variables) (item : TypeEquation)
+    (itemSupported : item.names current ⊆ support) :
+    item.names (current.bind name value) ⊆ support.filter (· != name) := by
+  let single : TypeAssignment := fun id => if id = name then value else .variable id
+  have after (type : Monotype) (bounded : (type.substitute current).variables ⊆ support) :
+      (type.substitute (current.bind name value)).variables ⊆ support.filter (· != name) := by
+    intro id member
+    rw [show current.bind name value = current.thenApply single from rfl, ← Monotype.substitute_comp] at member
+    obtain ⟨source, old, chosen⟩ := (type.substitute current).variables_substitute single id member
+    apply List.mem_filter.mpr
+    by_cases same : source = name
+    · have inValue : id ∈ value.variables := by simpa [single, same] using chosen
+      exact ⟨valueSupported inValue, by simpa using fun eq : id = name => avoids (eq ▸ inValue)⟩
+    · have equal : id = source := by simpa [single, same, Monotype.variables] using chosen
+      subst id
+      exact ⟨bounded old, by simpa using same⟩
+  intro id member
+  rcases List.mem_append.mp member with member | member
+  · exact after item.left (fun {_} old => itemSupported (List.mem_append_left _ old)) member
+  · exact after item.right (fun {_} old => itemSupported (List.mem_append_right _ old)) member
+
+private theorem without_name_shorter (support : List Nat) (name : Nat) (member : name ∈ support) :
+    (support.filter (· != name)).length < support.length := by
+  induction support with
+  | nil => exact False.elim (List.not_mem_nil member)
+  | cons head tail ih =>
+    by_cases same : head = name
+    · subst head
+      have bound := List.length_filter_le (p := (· != name)) (l := tail)
+      simp
+      omega
+    · have bound := ih ((List.mem_cons.mp member).resolve_left (Ne.symm same))
+      simpa [same, Ne.symm same] using Nat.succ_lt_succ bound
+
+private theorem simplifyEquations_finishes (pending : List TypeEquation) (current : TypeAssignment)
+    (support : List Nat) (stable : current.Stable)
+    (bounded : ∀ item ∈ pending, item.names current ⊆ support) :
+    ∃ fuel, simplifyEquations fuel pending current ≠ .error .stepLimit := by
+  cases pendingShape : pending with
+  | nil => exact ⟨0, by simp [simplifyEquations]⟩
+  | cons equation rest =>
+    rw [pendingShape] at bounded
+    have head := bounded equation List.mem_cons_self
+    have left : (equation.left.substitute current).variables ⊆ support :=
+      fun {_} member => head (List.mem_append_left _ member)
+    have right : (equation.right.substitute current).variables ⊆ support :=
+      fun {_} member => head (List.mem_append_right _ member)
+    have tail : ∀ item ∈ rest, item.names current ⊆ support :=
+      fun item member => bounded item (List.mem_cons_of_mem _ member)
+    have smallerTail : pendingWeight current rest < pendingWeight current (equation :: rest) := by
+      simp only [pendingWeight, equationWeight]
+      omega
+    have afterBind (name : Nat) (value : Monotype) (inSupport : name ∈ support)
+        (covered : value.variables ⊆ support) (fixed : current.FixedOn value)
+        (avoids : name ∉ value.variables) :
+        ∃ fuel, simplifyEquations fuel rest (current.bind name value) ≠ .error .stepLimit := by
+      have shorter := without_name_shorter support name inSupport
+      exact simplifyEquations_finishes rest (current.bind name value) (support.filter (· != name))
+        (current.bind_stable stable name value fixed avoids)
+        (fun item member => bound_after_bind support current name value covered avoids item (tail item member))
+    rcases Decidable.em (equation.left.substitute current = equation.right.substitute current) with equal | unequal
+    · obtain ⟨fuel, finished⟩ := simplifyEquations_finishes rest current support stable tail
+      exact ⟨fuel + 1, by simpa [simplifyEquations, equal] using finished⟩
+    · have leftFixed := current.fixedOn_substitute stable equation.left
+      have rightFixed := current.fixedOn_substitute stable equation.right
+      have shape (fuel : Nat) :
+          simplifyEquations (fuel + 1) (equation :: rest) current =
+            (match equation.left.substitute current, equation.right.substitute current with
+            | .variable name, value | value, .variable name =>
+              if value.variables.contains name then .error (.infiniteType name)
+              else simplifyEquations fuel rest (current.bind name value)
+            | .arrow a b, .arrow c d =>
+              simplifyEquations fuel (⟨a, c⟩ :: ⟨b, d⟩ :: rest) current
+            | _, _ => .error (.incompatible (equation.left.substitute current) (equation.right.substitute current))) := by
+        simp [simplifyEquations, unequal]
+      -- The only steps that can grow the equation trees eliminate a name.
+      cases l : equation.left.substitute current with
+      | «variable» name =>
+        by_cases occurs : name ∈ (equation.right.substitute current).variables
+        · exact ⟨1, by rw [shape, l]; simp [occurs]⟩
+        · have inSupport : name ∈ support := left (by rw [l]; simp [Monotype.variables])
+          obtain ⟨fuel, finished⟩ := afterBind name _ inSupport right rightFixed occurs
+          exact ⟨fuel + 1, by rw [shape, l]; simpa [occurs] using finished⟩
+      | cell t =>
+        cases r : equation.right.substitute current with
+        | «variable» name =>
+          by_cases occurs : name ∈ (equation.left.substitute current).variables
+          · simp [l, Monotype.variables] at occurs
+          · have inSupport : name ∈ support := right (by rw [r]; simp [Monotype.variables])
+            obtain ⟨fuel, finished⟩ := afterBind name _ inSupport left leftFixed occurs
+            exact ⟨fuel + 1, by rw [shape, l, r]; simpa [l, Monotype.variables] using finished⟩
+        | cell _ | arrow _ _ => exact ⟨1, by rw [shape, l, r]; intro impossible; cases impossible⟩
+      | arrow a b =>
+        cases r : equation.right.substitute current with
+        | «variable» name =>
+          by_cases occurs : name ∈ (equation.left.substitute current).variables
+          · have inArrow : name ∈ (Monotype.arrow a b).variables := by rwa [l] at occurs
+            exact ⟨1, by rw [shape, l, r]; simp [inArrow]⟩
+          · have inSupport : name ∈ support := right (by rw [r]; simp [Monotype.variables])
+            obtain ⟨fuel, finished⟩ := afterBind name _ inSupport left leftFixed occurs
+            have absent : name ∉ (Monotype.arrow a b).variables := by rwa [l] at occurs
+            exact ⟨fuel + 1, by rw [shape, l, r]; simpa [l, absent] using finished⟩
+        | cell _ => exact ⟨1, by rw [shape, l, r]; intro impossible; cases impossible⟩
+        | arrow c d =>
+          rw [l] at left leftFixed
+          rw [r] at right rightFixed
+          have fa := a.substitute_unchanged current (fun n m => leftFixed n (List.mem_append_left _ m))
+          have fb := b.substitute_unchanged current (fun n m => leftFixed n (List.mem_append_right _ m))
+          have fc := c.substitute_unchanged current (fun n m => rightFixed n (List.mem_append_left _ m))
+          have fd := d.substitute_unchanged current (fun n m => rightFixed n (List.mem_append_right _ m))
+          have decomposed : ∀ item ∈ (⟨a, c⟩ : TypeEquation) :: ⟨b, d⟩ :: rest,
+              item.names current ⊆ support := by
+            intro item member name appears
+            simp only [List.mem_cons] at member
+            rcases member with rfl | rfl | old
+            · simp only [TypeEquation.names, fa, fc] at appears
+              rcases List.mem_append.mp appears with appears | appears
+              · exact left (List.mem_append_left _ appears)
+              · exact right (List.mem_append_left _ appears)
+            · simp only [TypeEquation.names, fb, fd] at appears
+              rcases List.mem_append.mp appears with appears | appears
+              · exact left (List.mem_append_right _ appears)
+              · exact right (List.mem_append_right _ appears)
+            · exact tail item old appears
+          have smallerArrows : pendingWeight current (⟨a, c⟩ :: ⟨b, d⟩ :: rest) <
+              pendingWeight current (equation :: rest) := by
+            simp only [pendingWeight, equationWeight, fa, fb, fc, fd, l, r, Monotype.arrow.sizeOf_spec]
+            omega
+          obtain ⟨fuel, finished⟩ := simplifyEquations_finishes _ current support stable decomposed
+          exact ⟨fuel + 1, by rwa [shape, l, r]⟩
+termination_by (support.length, pendingWeight current pending)
+decreasing_by
+  · exact Prod.Lex.left _ _ shorter
+  · rw [pendingShape]
+    exact Prod.Lex.right _ smallerTail
+  · rw [pendingShape]
+    exact Prod.Lex.right _ smallerArrows
+
+private theorem simplifyEquations_hasFuel (equations : List TypeEquation) :
+    ∃ bound, simplifyEquations bound equations Monotype.variable ≠ .error .stepLimit := by
+  let support := equations.flatMap (TypeEquation.names Monotype.variable)
+  exact simplifyEquations_finishes equations Monotype.variable support
+    (fun _ _ _ => rfl) (fun item member _ included => List.mem_flatMap.mpr ⟨item, member, included⟩)
+
+private def NeedsMoreFuel (equations : List TypeEquation) (next fuel : Nat) : Prop :=
+  next = 2 * fuel + 1 ∧ simplifyEquations fuel equations Monotype.variable = .error .stepLimit
+
+private theorem searchAccessible (equations : List TypeEquation) (bound : Nat)
+    (complete : simplifyEquations bound equations Monotype.variable ≠ .error .stepLimit)
+    (fuel : Nat) : Acc (NeedsMoreFuel equations) fuel := by
+  constructor
+  intro next step
+  obtain ⟨rfl, unfinished⟩ := step
+  have below : fuel < bound := by
+    by_cases less : fuel < bound
+    · exact less
+    · obtain ⟨extra, same⟩ := Nat.exists_eq_add_of_le (Nat.le_of_not_gt less)
+      rw [same] at unfinished
+      exact False.elim (complete
+        ((simplifyEquations_addFuel bound extra equations Monotype.variable complete).symm.trans unfinished))
+  exact searchAccessible equations bound complete (2 * fuel + 1)
+termination_by bound - fuel
+decreasing_by omega
+
+private theorem searchWellFounded (equations : List TypeEquation) : WellFounded (NeedsMoreFuel equations) := by
+  obtain ⟨bound, complete⟩ := simplifyEquations_hasFuel equations
+  exact ⟨searchAccessible equations bound complete⟩
+
+private def searchUntilDone (equations : List TypeEquation) (fuel : Nat) : Except UnificationError TypeAssignment :=
+  (searchWellFounded equations).fix (C := fun _ => Except UnificationError TypeAssignment)
+    (fun fuel more =>
+      match inspected : simplifyEquations fuel equations Monotype.variable with
+      | .error .stepLimit => more (2 * fuel + 1) ⟨rfl, inspected⟩
+      | answer => answer)
+    fuel
+
+private theorem searchUntilDone_eq (equations : List TypeEquation) (bound : Nat)
+    (complete : simplifyEquations bound equations Monotype.variable ≠ .error .stepLimit)
+    (fuel : Nat) :
+    searchUntilDone equations fuel = simplifyEquations bound equations Monotype.variable := by
+  unfold searchUntilDone
+  rw [WellFounded.fix_eq]
+  split
+  · rename_i limited
+    have strict : fuel < bound := by
+      by_cases less : fuel < bound
+      · exact less
+      · obtain ⟨extra, same⟩ := Nat.exists_eq_add_of_le (Nat.le_of_not_gt less)
+        rw [same] at limited
+        exact False.elim (complete
+          ((simplifyEquations_addFuel bound extra equations Monotype.variable complete).symm.trans limited))
+    exact searchUntilDone_eq equations bound complete (2 * fuel + 1)
+  · rename_i finished
+    by_cases below : fuel ≤ bound
+    · obtain ⟨extra, rfl⟩ := Nat.exists_eq_add_of_le below
+      exact (simplifyEquations_addFuel fuel extra equations Monotype.variable finished).symm
+    · obtain ⟨extra, rfl⟩ := Nat.exists_eq_add_of_le (by omega : bound ≤ fuel)
+      exact simplifyEquations_addFuel bound extra equations Monotype.variable complete
+termination_by bound - fuel
+decreasing_by omega
+
+-- A total entry point for the ordinary solver. The search uses the same
+-- rules and checks the same candidate as the fuelled entry point.
+def solveTypeEquationsTotal (equations : List TypeEquation) :
+    Except UnificationError (SolvedEquations equations) := do
+  let candidate ← searchUntilDone equations 0
+  checkTypeAssignment equations candidate
+
+theorem solveTypeEquationsTotal_eq (equations : List TypeEquation) :
+    ∃ bound, solveTypeEquationsTotal equations ≠ .error .stepLimit ∧
+      ∀ fuel ≥ bound, solveTypeEquations fuel equations = solveTypeEquationsTotal equations := by
+  obtain ⟨bound, searched⟩ := simplifyEquations_hasFuel equations
+  have same : solveTypeEquationsTotal equations = solveTypeEquations bound equations := by
+    unfold solveTypeEquationsTotal solveTypeEquations
+    rw [searchUntilDone_eq equations bound searched 0]
+  refine ⟨bound, ?_, ?_⟩
+  · rw [same]
+    unfold solveTypeEquations
+    cases search : simplifyEquations bound equations Monotype.variable with
+    | error problem =>
+      intro equal
+      cases equal
+      exact searched search
+    | ok candidate =>
+      change checkTypeAssignment equations candidate ≠ .error .stepLimit
+      unfold checkTypeAssignment
+      split <;> intro impossible <;> cases impossible
+  · intro fuel enough
+    rw [same]
+    obtain ⟨extra, rfl⟩ := Nat.exists_eq_add_of_le enough
+    unfold solveTypeEquations
+    rw [simplifyEquations_addFuel bound extra equations Monotype.variable searched]
+
+theorem solveTypeEquations_finishes (equations : List TypeEquation) :
+    ∃ bound, solveTypeEquations bound equations ≠ .error .stepLimit ∧
+      ∀ fuel ≥ bound, solveTypeEquations fuel equations = solveTypeEquations bound equations := by
+  obtain ⟨bound, finished, stable⟩ := solveTypeEquationsTotal_eq equations
+  have same := stable bound (Nat.le_refl _)
+  exact ⟨bound, fun unfinished => finished (same.symm.trans unfinished),
+    fun fuel enough => (stable fuel enough).trans same.symm⟩
+
 theorem solveTypeEquations_rejects_unsatisfiable (fuel : Nat) (equations : List TypeEquation)
     (reason : UnificationError) (rejected : solveTypeEquations fuel equations = .error reason)
     (finished : reason ≠ .stepLimit) :
@@ -559,5 +818,18 @@ theorem solveTypeEquations_mostGeneral (fuel : Nat) (equations : List TypeEquati
     rw [same]
     exact simplifyEquations_factors fuel equations Monotype.variable candidate other
       (fun _ _ _ => rfl) search valid
+
+theorem solveTypeEquationsTotal_succeeds_iff (equations : List TypeEquation) :
+    (∃ result, solveTypeEquationsTotal equations = .ok result) ↔
+      ∃ assignment, ∀ equation ∈ equations, equation.Holds assignment := by
+  constructor
+  · intro ⟨result, _⟩
+    exact ⟨result.assignment, result.sound⟩
+  · intro ⟨assignment, valid⟩
+    obtain ⟨finish, _, stable⟩ := solveTypeEquationsTotal_eq equations
+    obtain ⟨success, accepts⟩ := solveTypeEquations_complete equations assignment valid
+    let fuel := max finish success
+    obtain ⟨result, accepted⟩ := accepts fuel (Nat.le_max_right _ _)
+    exact ⟨result, (stable fuel (Nat.le_max_left _ _)).symm.trans accepted⟩
 
 end Rupam

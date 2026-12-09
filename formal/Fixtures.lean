@@ -1041,6 +1041,16 @@ example :
   ⟨rfl, rfl, rfl⟩
 
 def main : IO Unit := do
+  let typeVar := Monotype.variable 0
+  let expected := Monotype.cell (.required .int)
+  match solveTypeEquationsTotal [⟨.arrow typeVar typeVar, .arrow expected expected⟩] with
+  | .ok result =>
+    unless result.assignment 0 = expected do
+      throw (IO.userError "total unification returned the wrong substitution")
+  | .error _ => throw (IO.userError "total unification failed to solve an arrow equation")
+  match solveTypeEquationsTotal [⟨typeVar, .arrow typeVar typeVar⟩] with
+  | .error (.infiniteType 0) => pure ()
+  | _ => throw (IO.userError "total unification failed to reject a recursive type")
   match c08 with
   | some value => IO.println (Lean.Json.arr #[.str "C08", .str "value", .str value]).compress
   | none => throw (IO.userError "C08: could not project the resolved column range")

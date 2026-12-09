@@ -125,7 +125,12 @@ constraints and infers a compact scheme is still open.
 `solveTypeEquations_mostGeneral` factors every solution through the
 returned unifier. `solveTypeEquations_complete` bounds the required search
 fuel by the size of the pending equations interpreted under a witness
-solution. The bound depends on that witness.
+solution. The bound depends on that witness. `solveTypeEquations_finishes` separately
+proves that all finite equation sets settle, including inconsistent ones.
+The termination measure counts the remaining variable names and then the
+size of the substituted equations. `solveTypeEquationsTotal_succeeds_iff`
+proves that the executable solver without a fuel argument succeeds exactly
+on satisfiable equations.
 `solveTypeEquations_rejects_unsatisfiable` shows that completed
 rejections imply unsatisfiability. `OrdinarySource.infer_eventually_succeeds_iff` connects
 acceptance to existence of a checked ordinary typing.
@@ -144,7 +149,11 @@ The predicates include partial shape joins, presence joins, shape-dependent
 presence and missing-policy requirements. `IndexConstraint.mem_instances`
 fixes the lexical assignment and projects away intermediate indices.
 `IndexConstraint.instances_congr` gives the same projected interfaces for
-any ordering of the same constraints.
+any ordering of the same constraints. The collection-join and selection
+laws justify the corresponding local narrowing rules in `Solve`.
+`ReductionIndices.constraints_iff` follows `Builtins.reduction_presence`:
+column inputs use enclosing-scope emptiness, vector inputs may be empty,
+and optional inputs require a policy.
 
 `IndexedTypeProblem.principal_family` connects this solver to ordinary
 unification. Each index assignment activates its own type equations.
@@ -152,10 +161,12 @@ For every admissible assignment, enough fuel yields a principal unifier
 for its branch through which the assignment factors. Conversely, every
 such factorization is admissible. `IndexedTypeProblem.uniform_complete`
 gives a single sufficient fuel bound for all satisfiable branches of a
-problem. The proof establishes existence of the bound. Exhausting fuel
-leaves an explicit unfinished branch. These theorems start with supplied
-constraints and use ordinary types over cells and arrows. Source generation, structural row
-unification and correspondence with the OCaml solver remain open.
+problem. `IndexedTypeProblem.solveTotal_eq` gives one bound at which even
+unsatisfiable branches have settled. `IndexedTypeProblem.solveTotal_principal`
+states factorisation through the executable total solver. These theorems
+start with supplied constraints and use ordinary types over cells and
+arrows. Source generation, structural row unification and correspondence
+with the OCaml solver remain open.
 [Lean index solver](../../formal/Rupam/IndexConstraints.lean)
 
 ### Counterexamples in the compiler

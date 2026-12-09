@@ -154,9 +154,9 @@ modeled policy fragment the decisions are the same in both forms: a
 requirement that was latent in `f` is decided at the call, in the same
 context where the inlined reduction is decided. The Lean model proves this
 for the policy fragment ([Implicit.lean](../../formal/Rupam/Implicit.lean)).
-The emptiness implicit composes the same way: a helper's ε is joined with
-the caller's at the call, where the inlined body would be checked. The Lean
-model does not cover it yet.
+The checker passes the emptiness implicit through calls. Lean checks
+the reduction's presence equations for the supplied scope emptiness.
+Preservation of that implicit through source-level extraction remains open.
 `test/differential` checks the full checker by generating helpers and
 requiring the same verdict and the same values in both forms.
 
