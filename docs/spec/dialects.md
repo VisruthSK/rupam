@@ -4,8 +4,8 @@ A dialect is a host language and table library.
 
 | Dialect | Host | Libraries |
 | --- | --- | --- |
-| `r-tidypolars` | R | tidypolars, polars, dplyr, tidyr, arrow |
-| `r-dplyr` | R | dplyr, tidyr, arrow |
+| `r-tidypolars` | R | tidypolars, polars, dplyr, tidyr, arrow, lubridate |
+| `r-dplyr` | R | dplyr, tidyr, arrow, lubridate |
 | `python-polars` | Python | polars, pyarrow |
 
 `r-tidypolars` emits the same dplyr pipelines as `r-dplyr`, reading with

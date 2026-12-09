@@ -69,11 +69,20 @@ let dates (row : Prelude.row) args =
   | _ -> None
 ;;
 
-let date_arithmetic (op : Syntax.binary) ta tb a b =
+let add_months a n =
+  R.qualified
+    "lubridate"
+    "add_with_rollback"
+    [ R.Positional a
+    ; R.Positional (R.qualified "lubridate" "period" [ R.Named ("month", n) ])
+    ]
+;;
+
+let date_arithmetic ~add_months (op : Syntax.binary) ta tb a b =
   match op, T.repr (T.scalar ta), T.repr (T.scalar tb) with
-  | Add, Date, Period -> Some (R.call "rp_add_months" [ a; b ])
-  | Sub, Date, Period -> Some (R.call "rp_add_months" [ a; R.Negate b ])
-  | Sub, Date, Date -> Some (double (R.Binary (Subtract, a, b)))
+  | Add, Date, Period -> Some (add_months a b)
+  | Sub, Date, Period -> Some (add_months a (R.Negate b))
+  | Sub, Date, Date -> Some (R.Binary (Subtract, double a, double b))
   | _ -> None
 ;;
 
@@ -144,6 +153,7 @@ module type TABLES = sig
   val read : C.file -> R.expr
   val write : R.expr -> path:string -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
+  val add_months : R.expr -> R.expr -> R.expr
 
   val pivot_wider
     :  R.expr
@@ -250,7 +260,7 @@ module Make (Tables : TABLES) = struct
       int_range checking (R.Binary (operator op, go a, go b))
     | Binary (op, a, b) ->
       Option.value
-        (date_arithmetic op a.typ b.typ (go a) (go b))
+        (date_arithmetic ~add_months:Tables.add_months op a.typ b.typ (go a) (go b))
         ~default:(R.Binary (operator op, go a, go b))
     | Require x -> present checking (go x)
     | Count -> double (R.qualified "dplyr" "n" [])
@@ -675,6 +685,7 @@ module Tibbles = struct
   ;;
 
   let choose c a b = R.If (c, a, b)
+  let add_months = add_months
 
   let pivot_wider input ~ids ~key ~value ~levels =
     R.pipe
@@ -757,6 +768,36 @@ module Tidypolars = struct
   ;;
 
   let choose = if_else
+
+  let add_months x n =
+    let lubridate f args =
+      R.qualified "lubridate" f (List.map (fun a -> R.Positional a) args)
+    in
+    let total =
+      R.Binary
+        ( Add
+        , R.Binary
+            ( Subtract
+            , R.Binary
+                ( Add
+                , R.Binary (Multiply, lubridate "year" [ x ], R.Number "12")
+                , lubridate "month" [ x ] )
+            , R.Number "1" )
+        , n )
+    in
+    let months_left = R.Binary (Modulo, total, R.Number "12") in
+    let year =
+      R.Binary (Divide, R.Binary (Subtract, total, months_left), R.Number "12")
+    in
+    let month = R.Binary (Add, months_left, R.Number "1") in
+    let limit =
+      lubridate "days_in_month" [ lubridate "make_date" [ year; month; R.Number "1" ] ]
+    in
+    let day = lubridate "day" [ x ] in
+    lubridate
+      "make_date"
+      [ year; month; if_else (R.Binary (Greater, day, limit)) limit day ]
+  ;;
 
   let pivot_wider input ~ids ~key ~value ~levels =
     meth

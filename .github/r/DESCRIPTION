@@ -6,6 +6,7 @@ Imports:
     arrow,
     dplyr,
     jsonlite,
+    lubridate,
     polars,
     tidyr,
     tidypolars,

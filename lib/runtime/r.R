@@ -88,14 +88,6 @@ rp_unique <- function(xs) {
   xs[!repeated]
 }
 
-rp_add_months <- function(x, n) {
-  lt <- as.POSIXlt(x)
-  total <- lt$year * 12L + lt$mon + as.integer(n)
-  first <- as.Date(sprintf("%04d-%02d-01", total %/% 12L + 1900L, total %% 12L + 1L))
-  last <- as.Date(sprintf("%04d-%02d-01", (total + 1L) %/% 12L + 1900L, (total + 1L) %% 12L + 1L)) - 1L
-  pmin(first + lt$mday - 1L, last)
-}
-
 rp_parse_date <- function(s, f) {
   d <- as.Date(s, format = f)
   d[!is.na(d) & format(d, f) != s] <- NA

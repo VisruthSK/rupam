@@ -1,7 +1,9 @@
 val dates : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
 val date_arithmetic
-  :  Syntax.binary
+  :  add_months:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
+  -> Syntax.binary
   -> Types.t
   -> Types.t
   -> R_syntax.expr
@@ -32,6 +34,7 @@ module type TABLES = sig
   val read : TransformIR.file -> R_syntax.expr
   val write : R_syntax.expr -> path:string -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
   val pivot_wider
     :  R_syntax.expr
