@@ -154,6 +154,7 @@ module type TABLES = sig
   val write : R.expr -> path:string -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
+  val summarise : R.expr -> by:string list -> R.argument list -> R.expr
 
   val pivot_wider
     :  R.expr
@@ -277,7 +278,13 @@ module Make (Tables : TABLES) = struct
         R.Na
         (R.Binary (In_set, x, R.call "c" (List.map go items)))
     | Text pieces -> text checking names pieces
-    | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
+    | Apply (f, args) ->
+      let callee =
+        match f.node with
+        | Variable id -> R.Name (Host.name names id)
+        | _ -> go f
+      in
+      R.Call (callee, List.map (fun a -> R.Positional (go a)) args)
     | Call _ -> invalid_arg "A helper call reached dplyr before lowering"
     | Foreign (m, f, _) ->
       Diagnostic.fail
@@ -412,16 +419,7 @@ module Make (Tables : TABLES) = struct
       R.Call
         ( R.Name "rename"
         , List.map (fun (fresh, old) -> R.Named (fresh, R.Name old)) changes )
-    | Summarize { by; measures } ->
-      let deferred = deferred_counts measures in
-      let measure (n, x) =
-        R.Named
-          ( n
-          , if List.mem n deferred
-            then R.qualified "dplyr" "n" []
-            else value checking names x )
-      in
-      summarise (List.map measure measures @ by_columns by)
+    | Summarize _ -> invalid_arg "A summary lowers through Tables.summarise"
     | Arrange keys ->
       R.call
         "arrange"
@@ -532,8 +530,18 @@ module Make (Tables : TABLES) = struct
       | Gathered _, Assert_key _ -> input
       | _, Pivot_wider { ids; names_from; values_from; levels } ->
         located (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels)
-      | _, (Summarize { measures; _ } as kind) ->
-        let summarised = R.pipe input (located (step checking names kind)) in
+      | _, Summarize { by; measures } ->
+        let deferred = deferred_counts measures in
+        let measure (n, x) =
+          R.Named
+            ( n
+            , if List.mem n deferred
+              then R.qualified "dplyr" "n" []
+              else value checking names x )
+        in
+        let summarised =
+          located (Tables.summarise input ~by (List.map measure measures))
+        in
         (match deferred_counts measures with
          | [] -> summarised
          | counts ->
@@ -686,6 +694,7 @@ module Tibbles = struct
 
   let choose c a b = R.If (c, a, b)
   let add_months = add_months
+  let summarise input ~by measures = R.pipe input (summarise (measures @ by_columns by))
 
   let pivot_wider input ~ids ~key ~value ~levels =
     R.pipe
@@ -768,6 +777,23 @@ module Tidypolars = struct
   ;;
 
   let choose = if_else
+
+  let summarise input ~by measures =
+    match by with
+    | [] -> R.pipe input (summarise measures)
+    | _ ->
+      R.pipe
+        (R.pipe
+           (R.pipe
+              input
+              (R.Call
+                 ( R.Name "group_by"
+                 , [ R.Positional (all_of by)
+                   ; R.Named ("maintain_order", R.Logical true)
+                   ] )))
+           (summarise measures))
+        (R.call "ungroup" [])
+  ;;
 
   let add_months x n =
     let lubridate f args =

@@ -11,9 +11,13 @@ A dialect is a host language and table library.
 `r-tidypolars` emits the same dplyr pipelines as `r-dplyr`, reading with
 polars lazy scans, writing with `sink_parquet` and widening with polars
 `pivot`, so an exported pipeline stays a polars lazy query until a result is
-written or shown. In the session each check is a polars aggregate over the
-stage it guards, collected in one `collect_all` with the result; the first
-failing check, in source order, raises its diagnostic.
+written or shown. Grouped summaries keep groups in order of first appearance
+with `group_by(..., maintain_order = TRUE)`. In the session each check is a
+polars aggregate over the stage it guards; the first failing check, in source
+order, raises its diagnostic. A shown result is collected in one `collect_all`
+with its checks. A write collects its checks first and then streams the result
+with `sink_parquet`, so a failed check writes nothing and a write never holds
+the table in memory.
 
 ## Compilation
 

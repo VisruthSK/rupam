@@ -10,12 +10,17 @@ rp_polars <- function(data, ints) {
   polars::as_polars_lf(data)$with_columns(polars::pl$col(as.character(ints))$cast(polars::pl$Int64))
 }
 
+rp_raise <- function(checks, flags) {
+  for (i in seq_along(checks))
+    if (isTRUE(any(as.data.frame(flags[[i]])$c, na.rm = TRUE))) checks[[i]][[2]]()
+}
+
+rp_frames <- function(checks) lapply(checks, function(check) polars::as_polars_lf(check[[1]]))
+
 rp_collect <- function(data, ints) {
   checks <- attr(data, "rp_checks")
-  frames <- polars::pl$collect_all(c(list(rp_polars(data, ints)),
-                                     lapply(checks, function(check) polars::as_polars_lf(check[[1]]))))
-  for (i in seq_along(checks))
-    if (isTRUE(any(as.data.frame(frames[[i + 1]])$c, na.rm = TRUE))) checks[[i]][[2]]()
+  frames <- polars::pl$collect_all(c(list(rp_polars(data, ints)), rp_frames(checks)))
+  rp_raise(checks, frames[-1])
   frames[[1]]
 }
 
@@ -26,6 +31,8 @@ rp_result <- function(data, path, ints) {
 }
 
 rp_write <- function(data, path, ints) {
-  rp_collect(data, ints)$write_parquet(path)
+  checks <- attr(data, "rp_checks")
+  if (length(checks) > 0) rp_raise(checks, polars::pl$collect_all(rp_frames(checks)))
+  rp_polars(data, ints)$sink_parquet(path)
   invisible(data)
 }

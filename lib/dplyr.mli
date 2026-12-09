@@ -36,6 +36,12 @@ module type TABLES = sig
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
+  val summarise
+    :  R_syntax.expr
+    -> by:string list
+    -> R_syntax.argument list
+    -> R_syntax.expr
+
   val pivot_wider
     :  R_syntax.expr
     -> ids:string list
