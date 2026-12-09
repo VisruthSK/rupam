@@ -2,9 +2,11 @@ import calendar
 import datetime
 import functools
 import io
+import itertools
 import json
 import math
 import re
+import statistics
 import sys
 
 for stream in (sys.stdout, sys.stderr):
@@ -124,32 +126,6 @@ def rp_slice(x, a, b):
         raise IndexError(f"slice {a}..={b} is outside 1..{n}")
     return x[a - 1 : b]
 
-
-
-def rp_add_months(d, n):
-    total = d.year * 12 + d.month - 1 + n
-    year, month = divmod(total, 12)
-    month += 1
-    return datetime.date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
-
-
-def rp_parse_date(text, fmt):
-    try:
-        return datetime.datetime.strptime(text, fmt).date()
-    except ValueError:
-        return None
-
-
-def rp_and(a, b):
-    if a is False or b is False:
-        return False
-    return None if a is None or b is None else True
-
-
-def rp_or(a, b):
-    if a is True or b is True:
-        return True
-    return None if a is None or b is None else False
 
 
 def rp_vreduce(kind, policy, xs):

@@ -91,9 +91,13 @@ let format_number v spec =
       && (not (grouping && (kind = "e" || kind = "g")))
       && not (kind = "%" && width <> None)
     in
-    if not supported
+    let padded =
+      (not zero) && align <> Some "=" && not (grouping && (kind = "e" || kind = "g"))
+    in
+    if (not supported) && not padded
     then fallback ()
     else (
+      let pad_to, width = if supported then None, width else width, None in
       let flag =
         String.concat
           ""
@@ -118,12 +122,31 @@ let format_number v spec =
             @ (if flag = "" then [] else [ R.Named ("flag", R.String flag) ])
             @ if grouping then [ R.Named ("big.mark", R.String ",") ] else [] )
       in
-      match kind with
-      | "%" ->
-        R.call
-          "paste0"
-          [ formatted (R.Binary (Multiply, v, R.Number "100")) "f"; R.String "%" ]
-      | kind -> formatted v kind)
+      let body =
+        match kind with
+        | "%" ->
+          R.call
+            "paste0"
+            [ formatted (R.Binary (Multiply, v, R.Number "100")) "f"; R.String "%" ]
+        | kind -> formatted v kind
+      in
+      match pad_to with
+      | None -> body
+      | Some w ->
+        R.qualified
+          "stringr"
+          "str_pad"
+          [ R.Positional body
+          ; R.Positional (R.Number w)
+          ; R.Named
+              ( "side"
+              , R.String
+                  (match align with
+                   | Some "<" -> "right"
+                   | Some "^" -> "both"
+                   | _ -> "left") )
+          ; R.Named ("pad", R.String (Option.value fill ~default:" "))
+          ])
 ;;
 
 let rec unlocated = function
@@ -163,7 +186,14 @@ let parse_date s f =
                missing_text)
         ; R.Named ("format", f)
         ] )
-  | _ -> R.call "rp_parse_date" [ s; f ]
+  | _ ->
+    let parsed = R.Call (R.Name "as.Date", [ R.Positional s; R.Named ("format", f) ]) in
+    R.Call
+      ( R.Name "as.Date"
+      , [ R.Positional
+            (if_else (R.Binary (Equal, R.call "format" [ parsed; f ], s)) s missing_text)
+        ; R.Named ("format", f)
+        ] )
 ;;
 
 let dates (row : Prelude.row) args =

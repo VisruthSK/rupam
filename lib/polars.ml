@@ -32,6 +32,30 @@ let batches e f dtype' =
   P.meth e "map_batches" [ P.Positional f; P.Keyword ("return_dtype", pl dtype') ]
 ;;
 
+let elements e f =
+  P.meth e "map_elements" [ P.Positional f; P.Keyword ("return_dtype", pl "String") ]
+;;
+
+let parse_date text format =
+  let parsed =
+    P.meth
+      (P.Attribute (text, "str"))
+      "to_date"
+      [ P.Keyword ("format", format); P.Keyword ("strict", P.Bool false) ]
+  in
+  P.meth
+    (P.Call
+       ( pl "when"
+       , [ P.Positional
+             (P.Binary
+                ( Equal
+                , P.meth (P.Attribute (parsed, "dt")) "to_string" [ P.Positional format ]
+                , text ))
+         ] ))
+    "then"
+    [ P.Positional parsed ]
+;;
+
 let narrow ~aggregated e =
   P.meth
     e
@@ -149,10 +173,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
       else choose any (go value) P.Null
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
     | Builtin (Parse_date, [ s; { node = Constant (Text f); _ } ]) ->
-      P.meth
-        (P.Attribute (go s, "str"))
-        "to_date"
-        [ P.Keyword ("format", P.Str f); P.Keyword ("strict", P.Bool false) ]
+      parse_date (go s) (P.Str f)
     | Builtin (row, args) -> builtin row (List.map go args)
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x -> cast (go x) "Float64"
@@ -202,10 +223,11 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         | Shown (x, format) ->
           let v = go x in
           (match format, T.repr (T.scalar x.typ) with
-           | Some spec, _ -> batches v (P.call "rp_formatter" [ P.Str spec ]) "String"
+           | Some spec, _ ->
+             elements v (P.Lambda ([ "v" ], P.call "format" [ P.Name "v"; P.Str spec ]))
            | None, String -> v
            | None, Int -> cast v "String"
-           | None, Float -> batches v (P.Name "rp_show_float") "String"
+           | None, Float -> elements v (P.Name "repr")
            | None, Bool ->
              P.meth
                v
@@ -347,25 +369,58 @@ let step ~checked ~scalar span : C.step -> P.link list =
         ]
     ]
   | Pivot_wider { ids; names_from; values_from; levels } ->
-    [ at
-        "pipe"
-        (positional
-           [ P.Name "rp_wider"
-           ; P.names ids
-           ; P.Str names_from
-           ; P.Str values_from
-           ; P.names levels
-           ])
-    ]
+    (if checked
+     then
+       [ at
+           "pipe"
+           (positional [ P.Name "rp_pivot_keys"; P.Str names_from; P.names levels ])
+       ]
+     else [])
+    @ [ at
+          "pivot"
+          [ P.Positional (P.Str names_from)
+          ; P.Keyword ("on_columns", P.names levels)
+          ; P.Keyword ("index", P.names ids)
+          ; P.Keyword ("values", P.Str values_from)
+          ]
+      ]
 ;;
 
 let file (f : C.file) =
-  P.call
-    "rp_read"
-    [ P.Str f.path
-    ; P.Str (Input.format_name f.format)
-    ; P.Dict (List.map (fun (n, t) -> P.Str n, P.Str (Host.column_kind t)) f.columns)
-    ]
+  let scan =
+    match f.format with
+    | Parquet ->
+      P.Chain
+        ( P.Call (pl "scan_parquet", [ P.Positional (P.Str f.path) ])
+        , [ P.link "select" [ P.Positional (P.names (List.map fst f.columns)) ]
+          ; P.link
+              "cast"
+              [ P.Positional
+                  (P.Dict (List.map (fun (n, t) -> P.Str n, pl (dtype t)) f.columns))
+              ]
+          ] )
+    | format ->
+      P.Call
+        ( pl "scan_csv"
+        , [ P.Positional (P.Str f.path) ]
+          @ (if format = Input.Tsv then [ P.Keyword ("separator", P.Str "\t") ] else [])
+          @ [ P.Keyword
+                ( "schema_overrides"
+                , P.Dict (List.map (fun (n, t) -> P.Str n, pl (dtype t)) f.columns) )
+            ; P.Keyword ("null_values", P.Str "")
+            ] )
+  in
+  P.Chain
+    ( scan
+    , [ P.link
+          "with_columns"
+          [ P.Positional
+              (P.meth
+                 (P.Call (pl "col", [ P.Positional (pl "Float64") ]))
+                 "fill_nan"
+                 [ P.Positional P.Null ])
+          ]
+      ] )
 ;;
 
 let rec render ~checked ~scalar ~name (t : C.table) =

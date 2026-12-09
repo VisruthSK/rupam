@@ -64,8 +64,3 @@ rp_slice <- function(x, a, b) {
   if (a > b) x[0] else x[a:b]
 }
 
-rp_parse_date <- function(s, f) {
-  d <- as.Date(s, format = f)
-  d[!is.na(d) & format(d, f) != s] <- NA
-  d
-}

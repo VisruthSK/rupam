@@ -104,8 +104,10 @@ Windows.
    atomic R vectors with typed `NA` for `None`, so sequences, indexing,
    slices, `sort`, `unique`, `coalesce`, Boolean operators, vector
    reductions, variants, `~=`, `parse_date`, number formats, and r-dplyr's
-   reads, writes and pivots all lower to native R; `rp_` helpers remain only
-   for session checks and value display.
+   reads, writes and pivots all lower to native R. python-polars reads,
+   pivots, dates, Kleene logic, sequences and vector reductions lower to
+   native Polars and Python. `rp_` helpers remain only for session checks and
+   for printing values in Rupam's own text form.
 
 ## 0.0.0-alpha.3: the full grammar, and the elevator demo
 

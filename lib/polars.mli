@@ -4,3 +4,5 @@ val table
   -> name:(TransformIR.id -> string)
   -> TransformIR.table
   -> Python_syntax.expr
+
+val parse_date : Python_syntax.expr -> Python_syntax.expr -> Python_syntax.expr

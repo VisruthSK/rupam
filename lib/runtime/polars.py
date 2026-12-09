@@ -1,26 +1,4 @@
 import polars as pl
-import pyarrow as pa
-import pyarrow.csv as pacsv
-import pyarrow.parquet as pq
-
-ARROW_TYPES = {"Int64": pa.int64(), "Float64": pa.float64(), "Bool": pa.bool_(), "String": pa.string(), "Date": pa.date32()}
-
-
-def rp_read(path, format, columns):
-    if format == "parquet":
-        table = pq.read_table(path, columns=list(columns))
-    else:
-        table = pacsv.read_csv(
-            path,
-            parse_options=pacsv.ParseOptions(ignore_empty_lines=False, delimiter="\t" if format == "tsv" else ","),
-            convert_options=pacsv.ConvertOptions(
-                column_types={name: ARROW_TYPES[kind] for name, kind in columns.items()},
-                null_values=[""],
-                strings_can_be_null=True,
-            ),
-        )
-    texts = [name for name, kind in columns.items() if kind == "String"]
-    return pl.from_arrow(table).with_columns(pl.col(pl.Float64).fill_nan(None), pl.col(texts).cast(pl.String)).lazy()
 
 
 def rp_result(frame, path):
@@ -57,22 +35,13 @@ def rp_assert_key(frame, columns):
     return frame
 
 
-def rp_show_float(series):
-    return pl.Series([None if v is None else repr(v) for v in series], dtype=pl.String)
-
-
-def rp_formatter(spec):
-    return lambda series: pl.Series([None if v is None else format(v, spec) for v in series], dtype=pl.String)
-
-
 def rp_present(series):
     if series.null_count() > 0:
         raise ValueError("filter condition is missing and missing = error")
     return series
 
 
-def rp_wider(data, ids, key, value, labels):
-    frame = data.collect()
-    if frame.filter(pl.col(key).is_null() | ~pl.col(key).is_in(labels)).height:
+def rp_pivot_keys(data, key, labels):
+    if data.filter(pl.col(key).is_null() | ~pl.col(key).is_in(labels)).select(pl.len()).collect().item():
         raise ValueError("Unexpected pivot key")
-    return frame.lazy().pivot(key, labels, index=ids, values=value)
+    return data
