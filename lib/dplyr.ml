@@ -42,15 +42,128 @@ let operator : Syntax.binary -> R.operator = function
   | Greater_equal -> Greater_equal
   | Equal -> Equal
   | Not_equal -> Not_equal
-  | Approx -> invalid_arg "~= lowers to rp_approx"
+  | Approx -> invalid_arg "~= lowers through approximately"
   | And -> Both
   | Or -> Either
+;;
+
+let approximately a b =
+  R.Binary
+    ( Less_equal
+    , R.call "abs" [ R.Binary (Subtract, a, b) ]
+    , R.Binary
+        ( Multiply
+        , R.call "sqrt" [ R.Dollar (R.Name ".Machine", "double.eps") ]
+        , R.call "pmax" [ R.call "abs" [ a ]; R.call "abs" [ b ] ] ) )
 ;;
 
 let lubridate f args = R.qualified "lubridate" f (List.map (fun a -> R.Positional a) args)
 
 let weekday a =
   R.qualified "lubridate" "wday" [ R.Positional a; R.Named ("week_start", R.Number "1") ]
+;;
+
+let format_spec =
+  Re.compile
+    (Re.Perl.re {|^(?:(.)?([<>^=]))?([-+ ])?(0)?([0-9]+)?(,)?(?:\.([0-9]+))?([dfeg%])$|})
+;;
+
+let format_number v spec =
+  let fallback () = R.call "rp_format_number" [ v; R.String spec ] in
+  match Re.exec_opt format_spec spec with
+  | None -> fallback ()
+  | Some g ->
+    let part i = Re.Group.get_opt g i in
+    let fill = part 1
+    and align = part 2
+    and sign = part 3
+    and zero = Option.is_some (part 4)
+    and width = part 5
+    and grouping = Option.is_some (part 6)
+    and precision = Option.value (part 7) ~default:"6"
+    and kind = Option.get (part 8) in
+    let left = align = Some "<" in
+    let plain_fill = fill = None || fill = Some " " in
+    let supported =
+      plain_fill
+      && (align = None || align = Some ">" || left)
+      && (not (zero && (left || align <> None || grouping)))
+      && (not (grouping && (kind = "e" || kind = "g")))
+      && not (kind = "%" && width <> None)
+    in
+    if not supported
+    then fallback ()
+    else (
+      let flag =
+        String.concat
+          ""
+          ((if left then [ "-" ] else [])
+           @ (if zero then [ "0" ] else [])
+           @ Option.to_list (Option.map (fun s -> if s = "-" then "" else s) sign))
+      in
+      let digits =
+        match kind with
+        | "d" -> []
+        | "g" ->
+          [ R.Named ("digits", R.Number (string_of_int (max 1 (int_of_string precision))))
+          ]
+        | _ -> [ R.Named ("digits", R.Number precision) ]
+      in
+      let formatted value format =
+        R.Call
+          ( R.Name "formatC"
+          , [ R.Positional value; R.Named ("format", R.String format) ]
+            @ digits
+            @ Option.to_list (Option.map (fun w -> R.Named ("width", R.Number w)) width)
+            @ (if flag = "" then [] else [ R.Named ("flag", R.String flag) ])
+            @ if grouping then [ R.Named ("big.mark", R.String ",") ] else [] )
+      in
+      match kind with
+      | "%" ->
+        R.call
+          "paste0"
+          [ formatted (R.Binary (Multiply, v, R.Number "100")) "f"; R.String "%" ]
+      | kind -> formatted v kind)
+;;
+
+let rec unlocated = function
+  | R.Located (_, e) -> unlocated e
+  | e -> e
+;;
+
+let date_pattern format =
+  let buffer = Buffer.create 32 in
+  Buffer.add_char buffer '^';
+  let rec go = function
+    | '%' :: 'Y' :: rest ->
+      Buffer.add_string buffer "[0-9]{4}";
+      go rest
+    | '%' :: ('m' | 'd') :: rest ->
+      Buffer.add_string buffer "[0-9]{2}";
+      go rest
+    | c :: rest ->
+      if String.contains "\\^$.|?*+()[]{}" c then Buffer.add_char buffer '\\';
+      Buffer.add_char buffer c;
+      go rest
+    | [] -> Buffer.add_char buffer '$'
+  in
+  go (List.of_seq (String.to_seq format));
+  Buffer.contents buffer
+;;
+
+let parse_date s f =
+  match unlocated f with
+  | R.String format ->
+    R.Call
+      ( R.Name "as.Date"
+      , [ R.Positional
+            (if_else
+               (R.call "grepl" [ R.String (date_pattern format); s ])
+               s
+               missing_text)
+        ; R.Named ("format", f)
+        ] )
+  | _ -> R.call "rp_parse_date" [ s; f ]
 ;;
 
 let dates (row : Prelude.row) args =
@@ -73,7 +186,7 @@ let dates (row : Prelude.row) args =
          (Subtract, a, lubridate "ddays" [ R.Binary (Subtract, weekday a, R.Number "1") ]))
   | (Days | Months), [ n ] -> Some (R.call "as.integer" [ n ])
   | Years, [ n ] -> Some (R.Binary (Multiply, R.call "as.integer" [ n ], R.Number "12L"))
-  | Parse_date, [ s; f ] -> Some (R.call "rp_parse_date" [ s; f ])
+  | Parse_date, [ s; f ] -> Some (parse_date s f)
   | _ -> None
 ;;
 
@@ -131,15 +244,6 @@ let builtin (row : Prelude.row) args =
             ( R.Name "grepl"
             , [ R.Positional p; R.Positional x; R.Named ("perl", R.Logical true) ] ))
      | _ -> invalid_arg "Wrong arguments to a builtin")
-;;
-
-let vector_reduction names (r : Prelude.reduction) policy (x : C.expr) value =
-  R.call
-    "rp_vreduce"
-    [ R.String (Host.reduction_kind names r x)
-    ; R.String (Host.policy_name names policy)
-    ; value
-    ]
 ;;
 
 let integer_columns (t : C.table) =
@@ -227,6 +331,75 @@ let present checking =
   checked checking "rp_present" (fun v -> any_of (R.call "is.na" [ v ])) "rp_missing"
 ;;
 
+let complete checking =
+  checked
+    checking
+    "rp_complete"
+    (fun v -> any_of (R.call "is.na" [ v ]))
+    "rp_missing_value"
+;;
+
+let reduction
+      ?(choose = if_else)
+      checking
+      ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
+      source
+  =
+  let x = if plan.require_present then complete checking source else source in
+  let present f = R.Call (f, [ R.Positional x; R.Named ("na.rm", R.Logical true) ]) in
+  let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) R.Na value in
+  let value =
+    match (r : Prelude.reduction) with
+    | Mean ->
+      R.qualified
+        "dplyr"
+        "na_if"
+        [ R.Positional (present (R.Name "mean")); R.Positional R.Not_a_number ]
+    | Median -> present (R.Namespaced ("stats", "median"))
+    | Var -> present (R.Namespaced ("stats", "var"))
+    | Sd -> present (R.Namespaced ("stats", "sd"))
+    | Sum when Host.integer input ->
+      unless_empty
+        (match checking with
+         | Wrapped -> R.call "rp_int_sum" [ x ]
+         | Unchecked | Gathered _ ->
+           gather
+             checking
+             (beyond_int
+                (R.Call
+                   ( R.Name "sum"
+                   , [ R.Positional (R.call "abs" [ x ])
+                     ; R.Named ("na.rm", R.Logical true)
+                     ] )))
+             "rp_overflow";
+           present (R.Name "sum"))
+    | Sum -> unless_empty (present (R.Name "sum"))
+    | Min -> unless_empty (present (R.Name "min"))
+    | Max -> unless_empty (present (R.Name "max"))
+    | Distinct ->
+      double
+        (R.qualified
+           "dplyr"
+           "n_distinct"
+           [ R.Positional x; R.Named ("na.rm", R.Logical drop_missing) ])
+    | First | Last ->
+      R.qualified
+        "dplyr"
+        (if r = First then "first" else "last")
+        [ R.Positional x; R.Named ("na_rm", R.Logical drop_missing) ]
+    | Count -> double (R.qualified "dplyr" "n" [])
+  in
+  if plan.missing_if_any then choose (R.call "anyNA" [ source ]) R.Na value else value
+;;
+
+let vector_reduction ~checked r policy x value =
+  reduction
+    ~choose:(fun c a b -> R.If (c, a, b))
+    (if checked then Wrapped else Unchecked)
+    (Dialect.reduction ~checked r (C.Decided policy) x)
+    value
+;;
+
 let finite checking =
   checked
     checking
@@ -274,7 +447,7 @@ module Make (Tables : TABLES) = struct
     | Convert x -> go x
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
-    | Binary (Approx, a, b) -> R.call "rp_approx" [ go a; go b ]
+    | Binary (Approx, a, b) -> approximately (go a) (go b)
     | Binary (((Add | Sub | Mul) as op), a, b) when Host.integer a && Host.integer b ->
       int_range checking (R.Binary (operator op, go a, go b))
     | Binary (op, a, b) ->
@@ -284,9 +457,10 @@ module Make (Tables : TABLES) = struct
     | Require x -> present checking (go x)
     | Count -> double (R.qualified "dplyr" "n" [])
     | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
-      vector_reduction names r policy x (go x)
+      vector_reduction ~checked:(Host.checked names) r policy x (go x)
     | Reduce (r, decision, x) ->
-      reduce checking names (Dialect.reduction ~checked:(Host.checked names) r decision x)
+      let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
+      reduction checking plan (expression checking names plan.input)
     | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
     | Lift (bound, body) -> go (Dialect.lifted bound body)
     | Member (x, { node = List items; _ }) ->
@@ -331,58 +505,6 @@ module Make (Tables : TABLES) = struct
         Unsupported_feature
         "This expression has no dplyr lowering"
 
-  and reduce
-        checking
-        names
-        ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
-    =
-    let source = expression checking names input in
-    let x = if plan.require_present then present checking source else source in
-    let present f = R.Call (f, [ R.Positional x; R.Named ("na.rm", R.Logical true) ]) in
-    let unless_empty value = if_else (R.call "all" [ R.call "is.na" [ x ] ]) R.Na value in
-    let value =
-      match (r : Prelude.reduction) with
-      | Mean ->
-        R.qualified
-          "dplyr"
-          "na_if"
-          [ R.Positional (present (R.Name "mean")); R.Positional R.Not_a_number ]
-      | Median -> present (R.Namespaced ("stats", "median"))
-      | Var -> present (R.Namespaced ("stats", "var"))
-      | Sd -> present (R.Namespaced ("stats", "sd"))
-      | Sum when Host.integer input ->
-        unless_empty
-          (match checking with
-           | Wrapped -> R.call "rp_int_sum" [ x ]
-           | Unchecked | Gathered _ ->
-             gather
-               checking
-               (beyond_int
-                  (R.Call
-                     ( R.Name "sum"
-                     , [ R.Positional (R.call "abs" [ x ])
-                       ; R.Named ("na.rm", R.Logical true)
-                       ] )))
-               "rp_overflow";
-             present (R.Name "sum"))
-      | Sum -> unless_empty (present (R.Name "sum"))
-      | Min -> unless_empty (present (R.Name "min"))
-      | Max -> unless_empty (present (R.Name "max"))
-      | Distinct ->
-        double
-          (R.qualified
-             "dplyr"
-             "n_distinct"
-             [ R.Positional x; R.Named ("na.rm", R.Logical drop_missing) ])
-      | First | Last ->
-        R.qualified
-          "dplyr"
-          (if r = First then "first" else "last")
-          [ R.Positional x; R.Named ("na_rm", R.Logical drop_missing) ]
-      | Count -> double (R.qualified "dplyr" "n" [])
-    in
-    if plan.missing_if_any then if_else (R.call "anyNA" [ source ]) R.Na value else value
-
   and text checking names pieces =
     let go = expression checking names in
     let shown =
@@ -397,8 +519,7 @@ module Make (Tables : TABLES) = struct
       | Shown (x, format) ->
         let v = go x in
         (match format, T.repr (T.scalar x.typ) with
-         | Some spec, _ ->
-           R.call "rp_format_number" [ v; R.String (Host.number_format x spec) ]
+         | Some spec, _ -> format_number v (Host.number_format x spec)
          | None, String -> v
          | None, Int -> integer_text v
          | None, Float -> R.call "rp_float" [ v ]
@@ -551,6 +672,16 @@ module Make (Tables : TABLES) = struct
       match checking, s.step with
       | Gathered _, Assert_key _ -> input
       | _, Pivot_wider { ids; names_from; values_from; levels } ->
+        let input =
+          match checking with
+          | Wrapped ->
+            R.pipe
+              input
+              (R.call
+                 "rp_pivot_keys"
+                 [ R.strings ids; R.String names_from; R.strings levels ])
+          | Unchecked | Gathered _ -> input
+        in
         located (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels)
       | _, Summarize { by; measures } ->
         let deferred = deferred_counts measures in
@@ -681,8 +812,16 @@ module Make (Tables : TABLES) = struct
   ;;
 end
 
-let columns (f : C.file) kind =
-  R.Call (R.Name "c", List.map (fun (n, t) -> R.Named (n, R.String (kind t))) f.columns)
+let arrow_type t =
+  R.qualified
+    "arrow"
+    (match T.scalar t with
+     | Int -> "int64"
+     | Float -> "float64"
+     | Bool -> "boolean"
+     | Date -> "date32"
+     | _ -> "utf8")
+    []
 ;;
 
 module Tibbles = struct
@@ -691,16 +830,67 @@ module Tibbles = struct
   let inline_helpers = false
 
   let read (f : C.file) =
-    R.call
-      "rp_read"
-      [ R.String f.path
-      ; R.String (Input.format_name f.format)
-      ; columns f Host.column_kind
-      ]
+    let path = R.Positional (R.String f.path) in
+    let scan =
+      match f.format with
+      | Parquet ->
+        R.qualified
+          "arrow"
+          "read_parquet"
+          [ path
+          ; R.Named
+              ("col_select", R.call "c" (List.map (fun (n, _) -> R.Name n) f.columns))
+          ; R.Named ("as_data_frame", R.Logical false)
+          ]
+      | Csv | Tsv ->
+        R.qualified
+          "arrow"
+          (if f.format = Tsv then "read_tsv_arrow" else "read_csv_arrow")
+          [ path
+          ; R.Named
+              ( "schema"
+              , R.qualified
+                  "arrow"
+                  "schema"
+                  (List.map (fun (n, t) -> R.Named (n, arrow_type t)) f.columns) )
+          ; R.Named ("skip", R.Number "1")
+          ; R.Named ("na", R.String "")
+          ; R.Named ("skip_empty_rows", R.Logical false)
+          ; R.Named ("as_data_frame", R.Logical false)
+          ]
+    in
+    let conversion (n, t) =
+      let column = R.Name n in
+      match T.scalar t with
+      | Int -> Some (R.Named (n, double column))
+      | Float -> Some (R.Named (n, if_else (R.call "is.nan" [ column ]) R.Na column))
+      | String when f.format = Parquet ->
+        Some (R.Named (n, R.call "as.character" [ column ]))
+      | _ -> None
+    in
+    let converted =
+      match List.filter_map conversion f.columns with
+      | [] -> scan
+      | conversions -> R.pipe scan (R.Call (R.Name "mutate", conversions))
+    in
+    R.pipe converted (R.call "collect" [])
   ;;
 
   let write table ~path ~ints =
-    R.pipe table (R.call "rp_write" [ R.String path; R.strings ints ])
+    let written =
+      match ints with
+      | [] -> table
+      | _ ->
+        R.pipe
+          (R.pipe table (R.qualified "arrow" "arrow_table" []))
+          (R.Call
+             ( R.Name "mutate"
+             , List.map
+                 (fun n ->
+                    R.Named (n, R.call "cast" [ R.Name n; R.qualified "arrow" "int64" [] ]))
+                 ints ))
+    in
+    R.pipe written (R.qualified "arrow" "write_parquet" [ R.Positional (R.String path) ])
   ;;
 
   let choose c a b = R.If (c, a, b)
@@ -732,10 +922,26 @@ module Tibbles = struct
 
   let pivot_wider input ~ids ~key ~value ~levels =
     R.pipe
-      input
-      (R.call
-         "rp_wider"
-         [ R.strings ids; R.String key; R.String value; R.strings levels ])
+      (R.pipe
+         input
+         (R.Call
+            ( R.Name "mutate"
+            , [ R.Named
+                  ( key
+                  , R.Call
+                      ( R.Name "factor"
+                      , [ R.Positional (R.Name key)
+                        ; R.Named ("levels", R.strings levels)
+                        ] ) )
+              ] )))
+      (R.qualified
+         "tidyr"
+         "pivot_wider"
+         [ R.Named ("id_cols", all_of ids)
+         ; R.Named ("names_from", all_of [ key ])
+         ; R.Named ("values_from", all_of [ value ])
+         ; R.Named ("names_expand", R.Logical true)
+         ])
   ;;
 end
 

@@ -17,6 +17,15 @@ rp_int_sum <- function(x) {
   sum(x, na.rm = TRUE)
 }
 
+rp_missing_value <- function() {
+  rp_fail("missing-under-error", "A reduction met a missing value and missing = error")
+}
+
+rp_complete <- function(x) {
+  if (anyNA(x)) rp_missing_value()
+  x
+}
+
 rp_finite <- function(x) {
   if (is.double(x) && any(is.nan(x) | is.infinite(x))) rp_not_finite()
   x

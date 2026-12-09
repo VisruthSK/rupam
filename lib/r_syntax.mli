@@ -5,6 +5,8 @@ type operator =
   | Divide
   | Power
   | Modulo
+  | Integer_divide
+  | Range
   | Less
   | Less_equal
   | Greater
@@ -35,6 +37,7 @@ type expr =
   | Not of expr
   | Negate of expr
   | Element of expr * expr
+  | Index of expr * expr
   | Dollar of expr * string
   | Function of string list * expr
   | If of expr * expr * expr
