@@ -154,6 +154,17 @@ let rec unlocated = function
   | e -> e
 ;;
 
+let regex_literal s =
+  String.concat
+    ""
+    (List.map
+       (fun c ->
+          if String.contains "\\^$.|?*+()[]{}" c
+          then "\\" ^ String.make 1 c
+          else String.make 1 c)
+       (List.of_seq (String.to_seq s)))
+;;
+
 let date_pattern format =
   let buffer = Buffer.create 32 in
   Buffer.add_char buffer '^';
@@ -165,8 +176,7 @@ let date_pattern format =
       Buffer.add_string buffer "[0-9]{2}";
       go rest
     | c :: rest ->
-      if String.contains "\\^$.|?*+()[]{}" c then Buffer.add_char buffer '\\';
-      Buffer.add_char buffer c;
+      Buffer.add_string buffer (regex_literal (String.make 1 c));
       go rest
     | [] -> Buffer.add_char buffer '$'
   in
@@ -229,10 +239,14 @@ let add_months a n =
     ]
 ;;
 
-let date_arithmetic ~add_months (op : Syntax.binary) ta tb a b =
+let add_days a n = R.Binary (Add, a, n)
+
+let date_arithmetic ~add_months ~add_days (op : Syntax.binary) ta tb a b =
   match op, T.repr (T.scalar ta), T.repr (T.scalar tb) with
   | Add, Date, Period -> Some (add_months a b)
   | Sub, Date, Period -> Some (add_months a (R.Negate b))
+  | Add, Date, Duration -> Some (add_days a b)
+  | Sub, Date, Duration -> Some (add_days a (R.Negate b))
   | Sub, Date, Date -> Some (R.Binary (Subtract, double a, double b))
   | _ -> None
 ;;
@@ -296,7 +310,9 @@ module type TABLES = sig
   val read : C.file -> R.expr
   val write : R.expr -> path:string -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
+  val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
+  val add_days : R.expr -> R.expr -> R.expr
   val summarise : R.expr -> by:string list -> R.argument list -> R.expr
 
   val join
@@ -307,6 +323,8 @@ module type TABLES = sig
     -> relationship:C.relationship option
     -> columns:string list
     -> R.expr
+
+  val builtin : Prelude.row -> R.expr list -> R.expr option
 
   val pivot_wider
     :  R.expr
@@ -452,6 +470,8 @@ module Make (Tables : TABLES) = struct
     | Constant (Text s) -> R.String s
     | Constant (Date d) -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
     | Absent -> missing e.typ
+    | If (c, a, b) when T.repr (T.scalar e.typ) = Date ->
+      Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (go a) (go b)
     | If (c, a, b) when C.shape c = Scalar -> Tables.choose (go c) (go a) (go b)
     | If (c, a, b) -> if_else (go c) (go a) (go b)
     | Guarded (selects, value) ->
@@ -473,7 +493,9 @@ module Make (Tables : TABLES) = struct
       Tables.choose selected (expression checking names value) R.Na
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
-    | Builtin (row, args) -> builtin row (List.map go args)
+    | Builtin (row, args) ->
+      let args = List.map go args in
+      Option.value (Tables.builtin row args) ~default:(builtin row args)
     | Convert x -> go x
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
@@ -482,7 +504,14 @@ module Make (Tables : TABLES) = struct
       int_range checking (R.Binary (operator op, go a, go b))
     | Binary (op, a, b) ->
       Option.value
-        (date_arithmetic ~add_months:Tables.add_months op a.typ b.typ (go a) (go b))
+        (date_arithmetic
+           ~add_months:Tables.add_months
+           ~add_days:Tables.add_days
+           op
+           a.typ
+           b.typ
+           (go a)
+           (go b))
         ~default:(R.Binary (operator op, go a, go b))
     | Require x -> present checking (go x)
     | Count -> double (R.qualified "dplyr" "n" [])
@@ -623,17 +652,20 @@ module Make (Tables : TABLES) = struct
       then input
       else R.pipe input (R.call "group_by" (List.map (fun n -> R.Name n) by))
     in
-    check (R.pipe grouped (summarise [ R.Named ("c", condition) ])) failure
+    let rec flag name = if List.mem name by then flag (name ^ "_") else name in
+    check (R.pipe grouped (summarise [ R.Named (flag "c", condition) ])) failure
   ;;
 
   let repeated input columns failure =
+    let rec counter name = if List.mem name columns then counter (name ^ "_") else name in
+    let rows = counter "n" in
     check
       (R.pipe
          (R.pipe
             input
-            (summarise (R.Named ("n", R.qualified "dplyr" "n" []) :: by_columns columns)))
+            (summarise (R.Named (rows, R.qualified "dplyr" "n" []) :: by_columns columns)))
          (summarise
-            [ R.Named ("c", any_of (R.Binary (Greater, R.Name "n", R.Number "1"))) ]))
+            [ R.Named ("c", any_of (R.Binary (Greater, R.Name rows, R.Number "1"))) ]))
       failure
   ;;
 
@@ -796,6 +828,39 @@ module Make (Tables : TABLES) = struct
             | _ -> [ unmatched left_table right_table; unmatched right_table left_table ])
           else []
         in
+        let limited =
+          match relationship with
+          | Some ((One_to_one | Many_to_one | One_to_many) as r) when Host.checked names
+            -> Some r
+          | Some _ | None -> None
+        in
+        let cardinality =
+          match limited with
+          | Some r when gathering ->
+            let repeated_matches rows other =
+              repeated
+                (R.qualified
+                   "dplyr"
+                   "semi_join"
+                   [ R.Positional rows
+                   ; R.Positional other
+                   ; R.Named ("by", R.String key)
+                   ; R.Named ("na_matches", R.String "never")
+                   ])
+                [ key ]
+                (R.call
+                   "rp_repeated_matches"
+                   [ R.String key; R.String (C.relationship_name r) ])
+            in
+            (match r with
+             | One_to_one ->
+               [ repeated_matches right_table left_table
+               ; repeated_matches left_table right_table
+               ]
+             | Many_to_one -> [ repeated_matches right_table left_table ]
+             | One_to_many | Many_to_many -> [ repeated_matches left_table right_table ])
+          | Some _ | None -> []
+        in
         let left_table =
           if covered && not gathering
           then
@@ -803,6 +868,14 @@ module Make (Tables : TABLES) = struct
               "rp_covered"
               [ left_table; right_table; R.String key; R.String (C.join_name kind) ]
           else left_table
+        in
+        let left_table =
+          match limited with
+          | Some r when not gathering ->
+            R.call
+              "rp_relationship"
+              [ left_table; right_table; R.String key; R.String (C.relationship_name r) ]
+          | Some _ | None -> left_table
         in
         let columns =
           C.names left
@@ -812,7 +885,7 @@ module Make (Tables : TABLES) = struct
           | _ -> List.filter (( <> ) key) (C.names right)
         in
         ( Tables.join left_table right_table ~key ~kind ~relationship ~columns
-        , left_checks @ right_checks @ coverage
+        , left_checks @ right_checks @ coverage @ cardinality
         , left_sources @ right_sources )
     in
     let output, checks =
@@ -924,7 +997,10 @@ module Tibbles = struct
   ;;
 
   let choose c a b = R.If (c, a, b)
+  let choose_dates ~scalar c a b = if scalar then choose c a b else if_else c a b
+  let builtin _ _ = None
   let add_months = add_months
+  let add_days = add_days
   let summarise input ~by measures = R.pipe input (summarise (measures @ by_columns by))
 
   let join left right ~key ~kind ~relationship ~columns:_ =
@@ -1049,16 +1125,36 @@ module Tidypolars = struct
 
   let choose = if_else
 
-  let join left right ~key ~kind ~relationship ~columns =
-    let mirrored : C.relationship -> C.relationship = function
-      | Many_to_one -> One_to_many
-      | One_to_many -> Many_to_one
-      | (One_to_one | Many_to_many) as r -> r
+  let choose_dates ~scalar:_ c a b =
+    R.qualified
+      "dplyr"
+      "case_when"
+      [ R.Positional (R.Binary (Tilde, c, a)); R.Named (".default", b) ]
+  ;;
+
+  let builtin (row : Prelude.row) args =
+    let detect x pattern =
+      R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional pattern ]
     in
-    let probe, build, (kind : C.join_kind), relationship =
+    match row, args with
+    | (Starts | Ends), [ x; p ] ->
+      (match row, unlocated p with
+       | Starts, R.String s -> Some (detect x (R.String ("^" ^ regex_literal s)))
+       | _, R.String s -> Some (detect x (R.String (regex_literal s ^ "$")))
+       | _ ->
+         Diagnostic.fail
+           Dialect_capability
+           "r-tidypolars matches a prefix or suffix only when it is a literal string")
+    | Pmin, [ a; b ] -> Some (if_else (R.Binary (Less_equal, a, b)) a b)
+    | Pmax, [ a; b ] -> Some (if_else (R.Binary (Greater_equal, a, b)) a b)
+    | _ -> None
+  ;;
+
+  let join left right ~key ~kind ~relationship:_ ~columns =
+    let probe, build, (kind : C.join_kind) =
       match (kind : C.join_kind) with
-      | Right -> right, left, Left, Option.map mirrored relationship
-      | _ -> left, right, kind, relationship
+      | Right -> right, left, Left
+      | _ -> left, right, kind
     in
     let frame e = R.qualified "polars" "as_polars_lf" [ R.Positional e ] in
     let joined =
@@ -1075,18 +1171,6 @@ module Tidypolars = struct
                   | Full -> "left_right"
                   | _ -> "left") )
          ]
-         @ (match relationship with
-            | None -> []
-            | Some r ->
-              [ R.Named
-                  ( "validate"
-                  , R.String
-                      (match r with
-                       | One_to_one -> "1:1"
-                       | Many_to_one -> "m:1"
-                       | One_to_many -> "1:m"
-                       | Many_to_many -> "m:m") )
-              ])
          @ [ R.Named ("nulls_equal", R.Logical false)
            ; R.Named ("coalesce", R.Logical true)
            ])
@@ -1110,6 +1194,8 @@ module Tidypolars = struct
            (summarise measures))
         (R.call "ungroup" [])
   ;;
+
+  let add_days x n = R.Binary (Add, x, lubridate "ddays" [ n ])
 
   let add_months x n =
     let total =

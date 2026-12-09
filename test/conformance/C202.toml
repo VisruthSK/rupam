@@ -1,0 +1,12 @@
+id = "C202"
+status = "active"
+case = '''`read_csv(..., schema = {id: Int, when: Date})` on a file with a header and no rows'''
+expected = '''accepted: with no values every column parses as declared; an empty `{id: Int, when: Date}` table'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/header_only.csv", schema = {id: Int, when: Date})
+'''
+
+[expect]
+value = '''id,when'''

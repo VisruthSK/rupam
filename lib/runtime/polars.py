@@ -3,7 +3,9 @@ import polars as pl
 
 def rp_result(frame, path):
     data = frame.collect()
-    data.write_ipc(path, compression="uncompressed", compat_level=pl.CompatLevel.oldest())
+    data.write_ipc(
+        path, compression="uncompressed", compat_level=pl.CompatLevel.oldest()
+    )
     return data.height
 
 
@@ -15,33 +17,94 @@ def rp_int_column(series):
 
 def rp_finite(series):
     if (series.is_infinite() | series.is_nan()).any():
-        raise RupamError("arithmetic-overflow", "arithmetic overflow: a result is not finite")
+        raise RupamError(
+            "arithmetic-overflow", "arithmetic overflow: a result is not finite"
+        )
     return series
 
 
 def rp_covered(left, right, key, kind):
-    sides = {"left": [(left, right)], "right": [(right, left)]}.get(kind, [(left, right), (right, left)])
+    sides = {"left": [(left, right)], "right": [(right, left)]}.get(
+        kind, [(left, right), (right, left)]
+    )
     for rows, other in sides:
-        if rows.join(other, on=key, how="anti", nulls_equal=False).select(pl.len()).collect().item():
-            raise RupamError("join-keys", f"{kind}_join with unmatched = error found rows with no match on {key}")
+        if (
+            rows.join(other, on=key, how="anti", nulls_equal=False)
+            .select(pl.len())
+            .collect()
+            .item()
+        ):
+            raise RupamError(
+                "join-keys",
+                f"{kind}_join with unmatched = error found rows with no match on {key}",
+            )
+    return left
+
+
+def rp_relationship(left, right, key, relationship):
+    def repeats(rows, other):
+        return (
+            rows.join(other.select(key).unique(), on=key, how="semi", nulls_equal=False)
+            .select(pl.col(key).is_duplicated().any())
+            .collect()
+            .item()
+        )
+
+    once_per_left = relationship in ("one_to_one", "many_to_one")
+    once_per_right = relationship in ("one_to_one", "one_to_many")
+    if (once_per_left and repeats(right, left)) or (
+        once_per_right and repeats(left, right)
+    ):
+        raise RupamError(
+            "join-relationship",
+            f"Rows match more than once on {key}, which relationship = {relationship} does not allow",
+        )
     return left
 
 
 def rp_assert_key(frame, columns):
-    if frame.select(pl.any_horizontal(pl.col(columns).is_null().any())).collect().item():
-        raise RupamError("not-a-key", f"{', '.join(columns)} is not a key: some rows are missing it")
+    if (
+        frame.select(pl.any_horizontal(pl.col(columns).is_null().any()))
+        .collect()
+        .item()
+    ):
+        raise RupamError(
+            "not-a-key", f"{', '.join(columns)} is not a key: some rows are missing it"
+        )
     if frame.select(pl.struct(columns).is_duplicated().any()).collect().item():
-        raise RupamError("not-a-key", f"{', '.join(columns)} is not a key: some rows repeat it")
+        raise RupamError(
+            "not-a-key", f"{', '.join(columns)} is not a key: some rows repeat it"
+        )
     return frame
 
 
 def rp_present(series):
     if series.null_count() > 0:
-        raise ValueError("filter condition is missing and missing = error")
+        raise RupamError(
+            "missing-under-error", "A condition is missing and missing = error"
+        )
     return series
 
 
-def rp_pivot_keys(data, key, labels):
-    if data.filter(pl.col(key).is_null() | ~pl.col(key).is_in(labels)).select(pl.len()).collect().item():
-        raise ValueError("Unexpected pivot key")
+def rp_complete(series):
+    if series.null_count() > 0:
+        raise RupamError(
+            "missing-under-error", "A reduction met a missing value and missing = error"
+        )
+    return series
+
+
+def rp_pivot_keys(data, ids, key, labels):
+    unexpected, repeated = (
+        data.select(
+            (pl.col(key).is_null() | ~pl.col(key).is_in(labels)).any(),
+            pl.struct([*ids, key]).is_duplicated().any(),
+        )
+        .collect()
+        .row(0)
+    )
+    if unexpected:
+        raise RupamError("pivot-shape", "A pivot key is not one of the levels")
+    if repeated:
+        raise RupamError("duplicate-pivot-cell", "Two rows produce the same pivot cell")
     return data

@@ -229,6 +229,10 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
 | `one_to_many` | unrestricted | at most one |
 | `many_to_many` | unrestricted | unrestricted |
 
+- A run whose matching rows break a declared relationship fails with
+  `join-relationship` before the join produces output. Unmatched rows,
+  including rows with missing keys, never break a relationship.
+
 - `unmatched = allow` is the default; `unmatched = error` requires match
   coverage of the left side for left joins, right side for right joins, and
   both sides for inner/full joins. It is unavailable for semi/anti joins.

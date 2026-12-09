@@ -235,6 +235,19 @@ checks.
 | C198 | `let a = s \|> mutate(y = x + x)` over `[MAX, 1, 1]`, then `a \|> select(g)` | the bound table's check still runs: `arithmetic-overflow` |
 | C199 | `let k = s \|> assert_key(id)` over ids `[1, 1, 2]`, then `k \|> select(v)` | the bound table's key check still runs: `not-a-key` |
 | C200 | `let j = o \|> left_join(c, ..., unmatched = error)` with an unmatched left row, then `j \|> select(customer_id)` | the bound join's coverage check still runs: `join-keys` |
+| C201 | `read_csv(..., schema = {id: Int, score: Int?})` where every `score` cell is empty | accepted; `score` holds only missing values |
+| C202 | `read_csv(..., schema = {id: Int, when: Date})` on a header with no rows | accepted; an empty table of the declared schema |
+| C203 | `mutate(customer_id = 1) \|> left_join(c, by = customer_id, ...)` against an `Int` key | accepted; the literal column is `Int` |
+| C204 | `filter(str_starts(name, ".") or str_ends(name, "."))` | the prefix and suffix are literal text, not patterns |
+| C205 | `mutate(due = if (flag) d"2009-11-13" else d"2027-01-23")` | `due : Date`, chosen row by row |
+| C206 | `mutate(g = mean(a), by = c, missing = keep)` grouped by a column named `c` | each group's mean; missing where the group has a missing `a` |
+| C207 | `mutate(lo = pmin(a, b), hi = pmax(a, b))` with `b : Int?` | element-wise: missing where `b` is missing |
+| C208 | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key | fails with `duplicate-pivot-cell` |
+| C209 | `pivot_wider(names_from = k, values_from = v, levels = [a])` where a key is not a level | fails with `pivot-shape` |
+| C210 | `filter(x > 0, missing = error)` with a missing `x` | fails with `missing-under-error` |
+| C211 | `summarize(s = sum(x), missing = error)` with a missing `x` | fails with `missing-under-error` |
+| C212 | `full_join(r, by = d, relationship = one_to_many)` where an unmatched left key repeats | accepted: the relationship constrains matching rows only |
+| C213 | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | fails with `join-relationship` before output |
 
 ## Additional implementation requirements
 

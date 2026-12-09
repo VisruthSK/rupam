@@ -86,7 +86,14 @@ let generated dialect items =
   String.concat "\n" (text :: "# source map" :: locations)
 ;;
 
-let code dialect path = print_endline (generated dialect (elaborate path))
+let code dialect checked path =
+  let items = elaborate path in
+  if checked
+  then
+    let module B = (val Backend.of_target dialect) in
+    print_endline (B.statements (Host.checking (B.names ())) items)
+  else print_endline (generated dialect items)
+;;
 
 let mcp () =
   let open Dev_mcp in
@@ -272,7 +279,8 @@ let eval source =
   let show (o : Rupam_fixture.Fixture.outcome) =
     match o.value, o.diagnostic with
     | Some v, _ -> v
-    | None, Some d -> "diagnostic " ^ d
+    | None, Some d ->
+      "diagnostic " ^ d ^ Option.fold ~none:"" ~some:(fun m -> ": " ^ m) o.message
     | None, None -> "nothing"
   in
   Printf.printf "reference\n%s\n" (show reference);
@@ -282,17 +290,21 @@ let eval source =
        Session.set_target session target ~origin:"eval";
        let actual = Rupam_fixture.Fixture.on_session session source in
        Session.close session;
-       if actual.value <> reference.value || actual.diagnostic <> reference.diagnostic
+       if
+         actual.value <> reference.value
+         || actual.diagnostic <> reference.diagnostic
+         || (actual.diagnostic <> None && actual.message <> reference.message)
        then Printf.printf "%s disagrees\n%s\n" (Target.name target) (show actual))
     Target.all
 ;;
 
 let activate id =
-  let path = Printf.sprintf "test/conformance/%s.toml" id in
+  Sys.chdir "test";
+  let path = Printf.sprintf "conformance/%s.toml" id in
   match
     List.find_opt
       (fun (f : Rupam_fixture.Fixture.t) -> f.id = id)
-      (Rupam_fixture.Fixture.all "test/conformance")
+      (Rupam_fixture.Fixture.all "conformance")
   with
   | None -> failwith ("No fixture " ^ id)
   | Some f ->
@@ -321,12 +333,9 @@ let activate id =
 ;;
 
 let fixture id path =
-  let outcome =
-    Rupam_fixture.Fixture.capture
-      ~directory:"test/conformance"
-      ~id
-      (In_channel.with_open_text path In_channel.input_all)
-  in
+  let source = In_channel.with_open_text path In_channel.input_all in
+  Sys.chdir "test";
+  let outcome = Rupam_fixture.Fixture.capture ~directory:"conformance" ~id source in
   let show name = Option.iter (Printf.printf "%s  %s\n" name) in
   Printf.printf "test/conformance/%s.toml\n" id;
   show "type" outcome.typ;
@@ -364,6 +373,7 @@ let show path keys =
       let t = Types.single t in
       Types.display (if c.nullable then Types.optional t else t)
     | Beyond_int_range -> "BIGINT"
+    | Empty -> "no values"
     | Unsupported raw -> raw
   in
   print_endline (String.concat ", " (List.map typed (Data_file.columns path)));
@@ -451,7 +461,16 @@ let () =
               Term.(const (fun name -> guarded (transform_ir name)) $ binding $ file)
           ; Cmd.v
               (Cmd.info "code" ~doc:"Generated code and source map.")
-              Term.(const (fun d -> guarded (code d)) $ dialect $ file)
+              Term.(
+                const (fun d c -> guarded (code d c))
+                $ dialect
+                $ Arg.(
+                    value
+                    & flag
+                    & info
+                        [ "checked" ]
+                        ~doc:"Print the session's lowering, with its checks, instead.")
+                $ file)
           ; Cmd.v
               (Cmd.info "mcp" ~doc:"Serve read-only compiler tools over stdio.")
               Term.(const (guarded mcp) $ const ())

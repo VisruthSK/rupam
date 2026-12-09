@@ -245,7 +245,8 @@ let explanation = function
      key types must agree."
   | Join_relationship ->
     "No key proves how many rows match on each side, so the join could multiply rows. \
-     State `relationship = one_to_one`, `many_to_one`, `one_to_many` or `many_to_many`."
+     State `relationship = one_to_one`, `many_to_one`, `one_to_many` or `many_to_many`. \
+     At run time, matching rows that break the stated relationship fail with this code."
   | Join_collision ->
     "Both tables have a non-key column with this name. Rename or drop one side before \
      joining."

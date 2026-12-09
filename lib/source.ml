@@ -20,6 +20,7 @@ let mem n = List.mem_assoc n names
 
 let supported span name : Input.physical -> T.t = function
   | Supported t -> T.single t
+  | Empty -> T.single String
   | Beyond_int_range ->
     fail
       span
@@ -66,6 +67,7 @@ let declared env span format (c : Input.column) annotation =
   let display b = T.display (T.single b) in
   (match c.typ, base with
    | Supported physical, _ when physical = base -> ()
+   | Empty, _ -> ()
    | _, String when text -> ()
    | (Supported Int | Beyond_int_range), Float when text -> ()
    | (Supported Int | Beyond_int_range), String -> ()

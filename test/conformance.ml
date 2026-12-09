@@ -4,24 +4,27 @@ module Target = Rupam.Target
 let usage problem =
   prerr_endline
     (problem
-     ^ "\nusage: conformance [--pending | --triage | --targets | --target NAME...]\n"
+     ^ "\n\
+        usage: conformance [--pending | --triage | --targets | --target NAME...] [ID...]\n"
      ^ "NAME is one of "
      ^ String.concat ", " (List.map fst Target.targets));
   exit 2
 ;;
 
-let chosen_targets =
-  let rec chosen = function
+let chosen_targets, chosen_ids =
+  let rec chosen (targets, ids) = function
     | "--target" :: name :: rest ->
       (match List.assoc_opt name Target.targets with
-       | Some target -> target :: chosen rest
+       | Some target -> chosen (target :: targets, ids) rest
        | None -> usage ("unknown target " ^ name))
     | [ "--target" ] -> usage "--target needs a target name"
-    | ("--pending" | "--triage" | "--targets") :: rest -> chosen rest
-    | argument :: _ -> usage ("unknown argument " ^ argument)
-    | [] -> []
+    | ("--pending" | "--triage" | "--targets") :: rest -> chosen (targets, ids) rest
+    | argument :: _ when String.starts_with ~prefix:"-" argument ->
+      usage ("unknown argument " ^ argument)
+    | id :: rest -> chosen (targets, id :: ids) rest
+    | [] -> List.rev targets, List.rev ids
   in
-  chosen (List.tl (Array.to_list Sys.argv))
+  chosen ([], []) (List.tl (Array.to_list Sys.argv))
 ;;
 
 let targets = if chosen_targets = [] then Target.all else chosen_targets
@@ -137,11 +140,24 @@ let declared fixtures =
 
 let () =
   let fixtures = Fixture.all "conformance" in
+  let selected =
+    match chosen_ids with
+    | [] -> fixtures
+    | ids ->
+      List.map
+        (fun id ->
+           match List.find_opt (fun (f : Fixture.t) -> f.id = id) fixtures with
+           | Some f -> f
+           | None -> usage ("no fixture " ^ id))
+        ids
+  in
   let failures =
     if Array.mem "--triage" Sys.argv
-    then triage fixtures
+    then triage selected
     else if Array.mem "--targets" Sys.argv || chosen_targets <> []
-    then on_targets fixtures
+    then on_targets selected
+    else if chosen_ids <> []
+    then reference selected
     else declared fixtures @ reference fixtures
   in
   List.iter prerr_endline failures;

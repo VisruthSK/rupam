@@ -32,6 +32,19 @@ let batches e f dtype' =
   P.meth e "map_batches" [ P.Positional f; P.Keyword ("return_dtype", pl dtype') ]
 ;;
 
+let extreme (keeps : P.operator) a b =
+  let branch condition value chain =
+    P.meth (P.meth chain "when" [ P.Positional condition ]) "then" [ P.Positional value ]
+  in
+  let first =
+    P.meth
+      (P.Call (pl "when", [ P.Positional (P.Binary (keeps, a, b)) ]))
+      "then"
+      [ P.Positional a ]
+  in
+  branch (P.Unary (Invert, P.Binary (keeps, a, b))) b first
+;;
+
 let elements e f =
   P.meth e "map_elements" [ P.Positional f; P.Keyword ("return_dtype", pl "String") ]
 ;;
@@ -115,8 +128,8 @@ let builtin (row : Prelude.row) args =
       [ P.Positional (P.Int "0"); P.Keyword ("mode", P.Str "half_to_even") ]
   | Round_digits, [ x; d ] ->
     P.meth x "round" [ P.Positional d; P.Keyword ("mode", P.Str "half_to_even") ]
-  | Pmin, [ a; b ] -> P.Call (pl "min_horizontal", positional [ a; b ])
-  | Pmax, [ a; b ] -> P.Call (pl "max_horizontal", positional [ a; b ])
+  | Pmin, [ a; b ] -> extreme Less_equal a b
+  | Pmax, [ a; b ] -> extreme Greater_equal a b
   | Present, [ x ] -> on x "is_not_null"
   | Absent, [ x ] -> on x "is_null"
   | Length, [ x ] -> cast (text x "len_chars" []) "Int64"
@@ -267,7 +280,7 @@ and reduce
   let source = expression ~checked ~scalar x in
   let a =
     if plan.require_present
-    then batches source (P.Name "rp_present") (dtype x.typ)
+    then batches source (P.Name "rp_complete") (dtype x.typ)
     else source
   in
   let drop a = if drop_missing then P.meth a "drop_nulls" [] else a in
@@ -373,7 +386,8 @@ let step ~checked ~scalar span : C.step -> P.link list =
      then
        [ at
            "pipe"
-           (positional [ P.Name "rp_pivot_keys"; P.Str names_from; P.names levels ])
+           (positional
+              [ P.Name "rp_pivot_keys"; P.names ids; P.Str names_from; P.names levels ])
        ]
      else [])
     @ [ at
@@ -428,13 +442,19 @@ let rec render ~checked ~scalar ~name (t : C.table) =
     match t.source with
     | Read f | Load { file = f; _ } -> file f
     | Bound id -> P.Name (name id)
-    | Join { left; right; key; kind; relationship; covered } ->
+    | Join { left; right; key; kind; covered; relationship } ->
       let l = render ~checked ~scalar ~name left
       and r = render ~checked ~scalar ~name right in
       let l =
         if covered
         then P.call "rp_covered" [ l; r; P.Str key; P.Str (C.join_name kind) ]
         else l
+      in
+      let l =
+        match relationship with
+        | Some ((One_to_one | Many_to_one | One_to_many) as rel) when checked ->
+          P.call "rp_relationship" [ l; r; P.Str key; P.Str (C.relationship_name rel) ]
+        | Some _ | None -> l
       in
       let fields =
         C.names left
@@ -443,15 +463,10 @@ let rec render ~checked ~scalar ~name (t : C.table) =
         | Semi | Anti -> []
         | _ -> List.filter (( <> ) key) (C.names right)
       in
-      let mirrored : C.relationship -> C.relationship = function
-        | Many_to_one -> One_to_many
-        | One_to_many -> Many_to_one
-        | (One_to_one | Many_to_many) as r -> r
-      in
-      let probe, build, kind, relationship =
+      let probe, build, kind =
         match kind with
-        | Right -> r, l, C.Left, Option.map mirrored relationship
-        | _ -> l, r, kind, relationship
+        | Right -> r, l, C.Left
+        | _ -> l, r, kind
       in
       P.Chain
         ( probe
@@ -467,18 +482,6 @@ let rec render ~checked ~scalar ~name (t : C.table) =
                         | Full -> "left_right"
                         | _ -> "left") )
                ]
-               @ (match relationship with
-                  | None -> []
-                  | Some r ->
-                    [ P.Keyword
-                        ( "validate"
-                        , P.Str
-                            (match r with
-                             | One_to_one -> "1:1"
-                             | Many_to_one -> "m:1"
-                             | One_to_many -> "1:m"
-                             | Many_to_many -> "m:m") )
-                    ])
                @ [ P.Keyword ("nulls_equal", P.Bool false)
                  ; P.Keyword ("coalesce", P.Bool true)
                  ])

@@ -1,25 +1,56 @@
 rp_dynamic <- function(v) {
   tag <- attr(v, "tag")
   if (!is.null(tag)) {
-    if (length(v) == 0) return(tag)
+    if (length(v) == 0) {
+      return(tag)
+    }
     shapes <- jsonlite::fromJSON(attr(v, "shapes"), simplifyVector = FALSE)
-    return(paste0(tag, "(", paste(mapply(rp_format, v, shapes), collapse = ", "), ")"))
+    return(paste0(
+      tag,
+      "(",
+      paste(mapply(rp_format, v, shapes), collapse = ", "),
+      ")"
+    ))
   }
-  if (is.null(v) || (is.atomic(v) && length(v) == 1 && is.na(v))) return("None")
-  if (is.atomic(v) && length(v) != 1) return(paste0("[", paste(vapply(as.list(v), rp_dynamic, ""), collapse = ", "), "]"))
-  if (is.logical(v)) return(if (v) "TRUE" else "FALSE")
-  if (is.double(v)) return(rp_float(v))
-  if (is.character(v)) return(encodeString(v, quote = '"'))
-  if (is.function(v)) return("<function>")
-  if (!is.null(names(v)))
-    return(paste0("{", paste(names(v), "=", vapply(v, rp_dynamic, ""), collapse = ", "), "}"))
-  if (is.list(v)) return(paste0("[", paste(vapply(v, rp_dynamic, ""), collapse = ", "), "]"))
+  if (is.null(v) || (is.atomic(v) && length(v) == 1 && is.na(v))) {
+    return("None")
+  }
+  if (is.atomic(v) && length(v) != 1) {
+    return(paste0(
+      "[",
+      paste(vapply(as.list(v), rp_dynamic, ""), collapse = ", "),
+      "]"
+    ))
+  }
+  if (is.logical(v)) {
+    return(if (v) "TRUE" else "FALSE")
+  }
+  if (is.double(v)) {
+    return(rp_float(v))
+  }
+  if (is.character(v)) {
+    return(encodeString(v, quote = '"'))
+  }
+  if (is.function(v)) {
+    return("<function>")
+  }
+  if (!is.null(names(v))) {
+    return(paste0(
+      "{",
+      paste(names(v), "=", vapply(v, rp_dynamic, ""), collapse = ", "),
+      "}"
+    ))
+  }
+  if (is.list(v)) {
+    return(paste0("[", paste(vapply(v, rp_dynamic, ""), collapse = ", "), "]"))
+  }
   paste(format(v), collapse = " ")
 }
 
 rp_format <- function(v, shape) {
   if (is.character(shape)) {
-    return(switch(shape,
+    return(switch(
+      shape,
       int = format(v, scientific = FALSE),
       float = rp_float(v),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
@@ -28,31 +59,67 @@ rp_format <- function(v, shape) {
       duration = paste0("days(", v, ")"),
       period = paste0("months(", v, ")"),
       `function` = "<function>",
-      rp_dynamic(v)))
+      rp_dynamic(v)
+    ))
   }
-  switch(shape[[1]],
-    list = paste0("[", paste(vapply(v, rp_format, "", shape[[2]]), collapse = ", "), "]"),
-    option = if (is.null(v) || (length(v) == 1 && is.na(v))) "None" else rp_format(v, shape[[2]]),
-    tuple = paste0("(", paste(mapply(rp_format, v, shape[-1]), collapse = ", "), ")"),
-    record = paste0("{", paste(vapply(shape[[2]], function(f)
-      paste0(f[[1]], " = ", rp_format(v[[f[[1]]]], f[[2]])), ""), collapse = ", "), "}"),
-    rp_dynamic(v))
+  switch(
+    shape[[1]],
+    list = paste0(
+      "[",
+      paste(vapply(v, rp_format, "", shape[[2]]), collapse = ", "),
+      "]"
+    ),
+    option = if (is.null(v) || (length(v) == 1 && is.na(v))) {
+      "None"
+    } else {
+      rp_format(v, shape[[2]])
+    },
+    tuple = paste0(
+      "(",
+      paste(mapply(rp_format, v, shape[-1]), collapse = ", "),
+      ")"
+    ),
+    record = paste0(
+      "{",
+      paste(
+        vapply(
+          shape[[2]],
+          function(f) {
+            paste0(f[[1]], " = ", rp_format(v[[f[[1]]]], f[[2]]))
+          },
+          ""
+        ),
+        collapse = ", "
+      ),
+      "}"
+    ),
+    rp_dynamic(v)
+  )
 }
 
-rp_show <- function(v, shape) rp_format(v, jsonlite::fromJSON(shape, simplifyVector = FALSE))
+rp_show <- function(v, shape) {
+  rp_format(v, jsonlite::fromJSON(shape, simplifyVector = FALSE))
+}
 
 rp_each <- function(f, ...) {
   vectors <- list(...)
   if (length(unique(lengths(vectors))) > 1L) {
-    rp_fail("length-mismatch", "Vectors of different lengths do not combine; no recycling")
+    rp_fail(
+      "length-mismatch",
+      "Vectors of different lengths do not combine; no recycling"
+    )
   }
   unname(do.call(Map, c(list(f), vectors)))
 }
 
 rp_element <- function(x, i) {
   n <- length(x)
-  if (is.null(i)) i <- n
-  if (i < 1 || i > n) stop("index ", i, " is outside 1..", n, call. = FALSE)
+  if (is.null(i)) {
+    i <- n
+  }
+  if (i < 1 || i > n) {
+    stop("index ", i, " is outside 1..", n, call. = FALSE)
+  }
   x[[as.integer(i)]]
 }
 
@@ -60,7 +127,8 @@ rp_slice <- function(x, a, b) {
   n <- length(x)
   a <- if (is.null(a)) 1L else as.integer(a)
   b <- if (is.null(b)) n else as.integer(b)
-  if (a < 1 || b > n) stop("slice ", a, "..=", b, " is outside 1..", n, call. = FALSE)
+  if (a < 1 || b > n) {
+    stop("slice ", a, "..=", b, " is outside 1..", n, call. = FALSE)
+  }
   if (a > b) x[0] else x[a:b]
 }
-

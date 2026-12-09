@@ -697,8 +697,9 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   in
   let lk = column span left key
   and rk = column span right key in
-  if T.present lk <> T.present rk && T.resolve (T.present lk) <> T.resolve (T.present rk)
-  then fail span Join_keys "The join keys have different types";
+  (try T.unify_base (T.scalar lk) (T.scalar rk) with
+   | T.Mismatch | Diagnostic.Error _ ->
+     fail span Join_keys "The join keys have different types");
   let relationship =
     match declared, kind with
     | Some r, _ -> Some r

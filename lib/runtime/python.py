@@ -28,7 +28,9 @@ def rp_int(x):
 
 def rp_real(x):
     if math.isinf(x) or math.isnan(x):
-        raise RupamError("arithmetic-overflow", "arithmetic overflow: a result is not finite")
+        raise RupamError(
+            "arithmetic-overflow", "arithmetic overflow: a result is not finite"
+        )
     return x
 
 
@@ -84,7 +86,11 @@ def rp_format(v, shape):
     if kind == "tuple":
         return "(" + ", ".join(rp_format(x, s) for x, s in zip(v, shape[1:])) + ")"
     if kind == "record":
-        return "{" + ", ".join(f"{name} = {rp_format(v[name], s)}" for name, s in shape[1]) + "}"
+        return (
+            "{"
+            + ", ".join(f"{name} = {rp_format(v[name], s)}" for name, s in shape[1])
+            + "}"
+        )
     return rp_dynamic(v)
 
 
@@ -92,10 +98,12 @@ def rp_show(value, shape):
     return rp_format(value, json.loads(shape))
 
 
-
 def rp_each(f, *vectors):
     if len({len(v) for v in vectors}) > 1:
-        raise RupamError("length-mismatch", "Vectors of different lengths do not combine; no recycling")
+        raise RupamError(
+            "length-mismatch",
+            "Vectors of different lengths do not combine; no recycling",
+        )
     return [f(*values) for values in zip(*vectors)]
 
 
@@ -127,12 +135,17 @@ def rp_slice(x, a, b):
     return x[a - 1 : b]
 
 
-
 def rp_vreduce(kind, policy, xs):
     present = [v for v in xs if v is not None]
     if policy == "error" and len(present) < len(xs):
-        raise RupamError("missing-under-error", "A reduction met a missing value and missing = error")
-    if policy == "keep" and kind not in ("n_distinct", "first", "last") and len(present) < len(xs):
+        raise RupamError(
+            "missing-under-error", "A reduction met a missing value and missing = error"
+        )
+    if (
+        policy == "keep"
+        and kind not in ("n_distinct", "first", "last")
+        and len(present) < len(xs)
+    ):
         return None
     kept = xs if policy == "keep" else present
     if kind in ("first", "last"):

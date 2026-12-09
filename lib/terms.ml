@@ -210,6 +210,7 @@ let rec annotation env params level : Syntax.annotation -> T.t = function
      | "Float", [] -> T.single Float
      | "String", [] -> T.single String
      | "Bool", [] -> T.single Bool
+     | "Date", [] -> T.single Date
      | "List", [ t ] -> T.vector t
      | "Option", [ t ] -> T.optional t
      | "Table", [ { base = Record row; _ } ] -> T.single (Table row)

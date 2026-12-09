@@ -1,0 +1,12 @@
+id = "C208"
+status = "active"
+case = '''`pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key'''
+expected = '''the run fails with `duplicate-pivot-cell`'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/repeated_cell.csv") |> pivot_wider(names_from = k, values_from = v, levels = [a, b])
+'''
+
+[expect]
+diagnostic = "duplicate-pivot-cell"

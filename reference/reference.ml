@@ -661,6 +661,37 @@ and join env (j : C.join) =
     Diagnostic.fail
       Join_keys
       ("A join with unmatched = error found rows with no match on " ^ j.key);
+  (match j.relationship with
+   | None | Some Many_to_many -> ()
+   | Some r ->
+     let matched =
+       List.filter_map
+         (function
+           | Some i, Some k -> Some (i, k)
+           | _ -> None)
+         pairs
+     in
+     let repeats side =
+       let seen = Hashtbl.create 16 in
+       List.exists
+         (fun pair ->
+            Hashtbl.mem seen (side pair)
+            ||
+            (Hashtbl.add seen (side pair) ();
+             false))
+         matched
+     in
+     let left_once = r = One_to_one || r = Many_to_one
+     and right_once = r = One_to_one || r = One_to_many in
+     if (left_once && repeats fst) || (right_once && repeats snd)
+     then
+       Diagnostic.fail
+         Join_relationship
+         ("Rows match more than once on "
+          ^ j.key
+          ^ ", which relationship = "
+          ^ C.relationship_name r
+          ^ " does not allow"));
   let pairs = Array.of_list (pairs @ unmatched_right) in
   let pick frame side n =
     Array.map

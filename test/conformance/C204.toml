@@ -1,0 +1,15 @@
+id = "C204"
+status = "active"
+case = '''`filter(str_starts(name, ".") or str_ends(name, "."))`'''
+expected = '''the prefix and suffix are literal text, not patterns: only `.hidden` and `end.` match'''
+
+[run]
+source = '''
+let s = read_csv("conformance/data/dotted.csv")
+let t = s |> filter(str_starts(name, ".") or str_ends(name, "."))
+'''
+
+[expect]
+value = '''name
+".hidden"
+"end."'''

@@ -354,7 +354,14 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.call "rp_int" [ R.Binary (operator op, go a, go b) ]
     | Binary (op, a, b) ->
       Option.value
-        (Dplyr.date_arithmetic ~add_months:Dplyr.add_months op a.typ b.typ (go a) (go b))
+        (Dplyr.date_arithmetic
+           ~add_months:Dplyr.add_months
+           ~add_days:Dplyr.add_days
+           op
+           a.typ
+           b.typ
+           (go a)
+           (go b))
         ~default:(R.Binary (operator op, go a, go b))
     | Convert x -> go x
     | Lift (bound, body)

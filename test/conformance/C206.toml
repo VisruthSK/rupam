@@ -1,0 +1,15 @@
+id = "C206"
+status = "active"
+case = '''`mutate(g = mean(a), by = c, missing = keep)` grouped by a column named `c`'''
+expected = '''the session's checks never collide with a grouping column: each group's mean, missing where the group has a missing `a`'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/keyed_c.csv", schema = {c: Date, a: Float?}) |> mutate(g = mean(a), by = c, missing = keep)
+'''
+
+[expect]
+value = '''c,a,g
+d"2020-01-01",1.5,None
+d"2020-01-01",None,None
+d"2020-01-02",2.5,2.5'''

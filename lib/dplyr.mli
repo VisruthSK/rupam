@@ -1,8 +1,10 @@
 val dates : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
 val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
 val date_arithmetic
   :  add_months:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
+  -> add_days:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> Syntax.binary
   -> Types.t
   -> Types.t
@@ -38,7 +40,16 @@ module type TABLES = sig
   val read : TransformIR.file -> R_syntax.expr
   val write : R_syntax.expr -> path:string -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+
+  val choose_dates
+    :  scalar:bool
+    -> R_syntax.expr
+    -> R_syntax.expr
+    -> R_syntax.expr
+    -> R_syntax.expr
+
   val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
   val summarise
     :  R_syntax.expr
@@ -54,6 +65,8 @@ module type TABLES = sig
     -> relationship:TransformIR.relationship option
     -> columns:string list
     -> R_syntax.expr
+
+  val builtin : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
 
   val pivot_wider
     :  R_syntax.expr

@@ -55,16 +55,24 @@ let columns path : Input.column list =
       ^ ")"
     else "0"
   in
+  let present (name, _) = "count(" ^ quote name ^ ")" in
   let _, counts =
     query
       ("SELECT "
-       ^ String.concat ", " (List.map missing described @ List.map outside described)
+       ^ String.concat
+           ", "
+           (List.map missing described
+            @ List.map outside described
+            @ List.map present described)
        ^ " FROM "
        ^ reader path)
   in
   let columns = List.length described in
-  let nonzero i = Option.value counts.(0).(i) ~default:"0" <> "0" in
+  let count i = Option.value counts.(0).(i) ~default:"0" in
+  let nonzero i = count i <> "0" in
+  let textual = format path <> Parquet in
   let typ i = function
+    | "VARCHAR" when textual && count ((2 * columns) + i) = "0" -> Empty
     | "BIGINT" when nonzero (columns + i) -> Beyond_int_range
     | "BIGINT" | "INTEGER" -> Supported Types.Int
     | "DOUBLE" -> Supported Types.Float
