@@ -206,7 +206,7 @@ let rec interval t (e : C.expr) =
        | Some i, Some j -> Interval.join i j
        | Some i, None | None, Some i -> i
        | None, None -> top)
-    | Call { helper; args; body = None } ->
+    | Call { helper; args; body = None; _ } ->
       (match t.helpers helper with
        | Some (parameters, body) when List.length parameters = List.length args ->
          let inner =
@@ -524,8 +524,8 @@ and assume t (e : C.expr) truth =
       bound
   | Let (id, value, body), _ ->
     transfer (assume t body truth) ~from:(Variable id) ~onto:value
-  | Apply ({ node = Variable f; _ }, args), _ | Call { helper = f; args; body = None }, _
-    ->
+  | Apply ({ node = Variable f; _ }, args), _
+  | Call { helper = f; args; body = None; _ }, _ ->
     (match
        Option.map
          (fun (parameters, body) -> prove t.helpers parameters body)

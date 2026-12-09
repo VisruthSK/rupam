@@ -106,6 +106,7 @@ and call =
   { helper : id
   ; args : expr list
   ; body : expr option
+  ; inline : expr option
   }
 
 and arm =
@@ -431,7 +432,13 @@ let map f e =
     | Match (x, arms) -> Match (f x, map_arms f arms)
     | Lambda (ids, body) -> Lambda (ids, f body)
     | Apply (g, xs) -> Apply (f g, List.map f xs)
-    | Call c -> Call { c with args = List.map f c.args; body = Option.map f c.body }
+    | Call c ->
+      Call
+        { c with
+          args = List.map f c.args
+        ; body = Option.map f c.body
+        ; inline = Option.map f c.inline
+        }
     | Construct (n, xs) -> Construct (n, List.map f xs)
     | Let (id, v, body) -> Let (id, f v, f body)
     | Tuple xs -> Tuple (List.map f xs)

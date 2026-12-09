@@ -164,6 +164,10 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Match (subject, arms) -> match_ names subject arms
     | Lambda (ids, body) -> R.Function (List.map (Host.name names) ids, go body)
     | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
+    | Call { helper; args; body = None; _ } ->
+      R.Call
+        ( go { e with node = Variable helper }
+        , List.map (fun a -> R.Positional (go a)) args )
     | Call _ -> invalid_arg "A helper call reached the R host before lowering"
     | Construct (tag, args) ->
       let shapes = `List (List.map (fun (a : C.expr) -> Host.descriptor a.typ) args) in

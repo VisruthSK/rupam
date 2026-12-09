@@ -785,7 +785,7 @@ and helper_call ctx span n (h : helper) values ~missing =
   if h.shared
   then (
     enter_helper ctx span copy h;
-    make span result (Call { helper = h.id; args = values; body = None }))
+    make span result (Call { helper = h.id; args = values; body = None; inline = None }))
   else instance ctx span n h copy values ~missing
 
 and expand ctx span n (template : template) args =
@@ -895,7 +895,10 @@ and instance ctx span name (h : helper) copy values ~missing =
       h.requirements
   in
   let body = discharge (Helper.body ctx.env h copy values) in
-  make span body.typ (Call { helper = h.id; args = values; body = Some body })
+  make
+    span
+    body.typ
+    (Call { helper = h.id; args = values; body = Some body; inline = None })
 
 and bound ctx op (x : C.expr) closed =
   let x = position ctx x in

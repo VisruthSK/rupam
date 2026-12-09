@@ -158,6 +158,7 @@ type checks =
 module type TABLES = sig
   val adapters : string
   val checks : checks
+  val inline_helpers : bool
   val read : C.file -> R.expr
   val write : R.expr -> path:string -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
@@ -293,6 +294,10 @@ module Make (Tables : TABLES) = struct
         | _ -> go f
       in
       R.Call (callee, List.map (fun a -> R.Positional (go a)) args)
+    | Call { inline = Some body; _ } when Tables.inline_helpers -> go body
+    | Call { helper; args; body = None; _ } ->
+      R.Call
+        (R.Name (Host.name names helper), List.map (fun a -> R.Positional (go a)) args)
     | Call _ -> invalid_arg "A helper call reached dplyr before lowering"
     | Foreign (m, f, _) ->
       Diagnostic.fail
@@ -686,6 +691,7 @@ let columns (f : C.file) kind =
 module Tibbles = struct
   let adapters = Adapters.dplyr
   let checks = Inline
+  let inline_helpers = false
 
   let read (f : C.file) =
     R.call
@@ -727,6 +733,7 @@ let polars_type t =
 module Tidypolars = struct
   let adapters = Adapters.dplyr ^ Adapters.tidypolars
   let checks = Collected
+  let inline_helpers = true
 
   let read (f : C.file) =
     let schema = List.map (fun (n, t) -> R.Named (n, polars_type t)) f.columns in

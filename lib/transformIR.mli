@@ -91,6 +91,7 @@ and call =
   { helper : id
   ; args : expr list
   ; body : expr option
+  ; inline : expr option
   }
 
 and arm =
