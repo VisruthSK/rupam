@@ -33,9 +33,15 @@ internal roles. A parser theorem for the surface annotation is still open.
 
 ### Principality of the helper checker
 
-The first target is the alpha.2 helper core before defaulting, with
-rank-1 lexical schemes, structural rows, shapes, presence, and latent
-requirements. For a fixed lexical environment `Γ`, inference should
+For 1.0, require principal qualified schemes before defaulting for the
+reusable helper core. The first proof covers rank-1 lexical schemes,
+structural rows, shapes, presence, numeric constraints, and latent missing
+policies. Across the language, require sound checking, coherent
+elaboration, and extraction that preserves typing, inferred facts, and
+observable behavior when it preserves scope and demand. Extend the
+principality guarantee as the constraint rules for each fragment are proved.
+
+For a fixed lexical environment `Γ`, inference should
 return a derivable scheme `∀α. Q ⇒ τ`. For every competing derivation
 `P | Γ ⊢ e : υ`, prove that a sort-preserving substitution `θ` fixes the
 free variables of `Γ`, satisfies `υ = θτ` modulo the specified type
@@ -113,13 +119,14 @@ solver counterexample as a regression in either case.
    surviving elaborations could yield different observations, use the
    specification's priority rule or ambiguity diagnostic.
 
-Extend that theorem to table stages after the grammar fixes how schema,
+Extend the theorem to staged helpers after the grammar fixes how schema,
 domain, and order witnesses enter each consuming context. For refinements,
-prove generalisation under the specified local givens and show that each
-inferred scheme preserves their scope. Snapshot facts require their own
-locality proof. A claim that covers all typable programs with local
-assumptions needs either a proof of principal schemes for those rules or
-a counterexample and an agreed restriction. [OutsideIn(X), §§4–5](https://simon.peytonjones.org/assets/pdfs/outsideinx.pdf)
+prove that extracting `age >= 18` into `adult(age)` preserves the facts that
+`filter` can infer in the specified abstract domain. Check generalisation
+under local givens and prove that snapshot facts stay within the scope of
+their evidence. Extension-defined constraints need their own preservation
+and entailment arguments before they enter the theorem. Any broader
+principality claim must account for local assumptions. [OutsideIn(X), §§4–5](https://simon.peytonjones.org/assets/pdfs/outsideinx.pdf)
 
 ## 2. Guarded evaluation and helper extraction
 
