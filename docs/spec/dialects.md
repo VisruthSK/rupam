@@ -8,10 +8,12 @@ A dialect is a host language and table library.
 | `r-dplyr` | R | dplyr, tidyr, arrow |
 | `python-polars` | Python | polars, pyarrow |
 
-`r-tidypolars` emits the same dplyr pipelines as `r-dplyr`. Its readers scan
-inputs lazily with polars, so an exported pipeline stays a polars lazy query
-until a result is written or shown. The session collects each input after
-the scan, so its checks run in R.
+`r-tidypolars` emits the same dplyr pipelines as `r-dplyr`, reading with
+polars lazy scans, writing with `sink_parquet` and widening with polars
+`pivot`, so an exported pipeline stays a polars lazy query until a result is
+written or shown. In the session each check is a polars aggregate over the
+stage it guards, collected in one `collect_all` with the result; the first
+failing check, in source order, raises its diagnostic.
 
 ## Compilation
 

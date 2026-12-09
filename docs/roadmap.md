@@ -98,6 +98,12 @@ Windows.
    continuing in alpha.3.
 8. **Reread and simplify** the whole workspace, breaking changes allowed, with
    every module behind an `.mli`.
+9. **tidypolars as R's default dialect**: `r-tidypolars` emits the dplyr
+   pipelines of `r-dplyr` over polars lazy scans, and the session gathers its
+   checks into the same polars query as the result. Left: native lowerings
+   for the vector and list helpers (`rp_seq`, `rp_each`, `rp_element`,
+   `rp_slice`, `rp_vreduce`, `rp_sort`, `rp_unique`, `rp_coalesce`, `rp_and`,
+   `rp_or`, `rp_variant`).
 
 ## 0.0.0-alpha.3: the full grammar, and the elevator demo
 
