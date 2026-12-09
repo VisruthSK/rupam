@@ -120,6 +120,82 @@ specializations. The qualified judgment below proves principality in a
 residual constraint language. A normalizer that solves the residual
 constraints and infers a compact scheme is still open.
 
+## Ordinary inference
+
+`solveTypeEquations_mostGeneral` factors every solution through the
+returned unifier. `solveTypeEquations_complete` bounds the required search
+fuel by the size of the pending equations interpreted under a witness
+solution. The bound depends on that witness.
+`solveTypeEquations_rejects_unsatisfiable` shows that completed
+rejections imply unsatisfiability. `OrdinarySource.infer_eventually_succeeds_iff` connects
+acceptance to existence of a checked ordinary typing.
+`OrdinarySource.infer_rejects_untypable` proves that a completed rejection
+excludes every checked typing allowed by the supplied lexical types.
+`OrdinaryCore.generalised_scheme_principal` proves that a checked type at
+the same inferred lexical context is an instance of the generalised type.
+The ordinary grammar comprises literals, lexical references, lambdas,
+and application.
+
+## Shape, presence and policy constraints
+
+`IndexConstraint.mem_solve` proves that finite shape, presence and policy
+constraints have exactly the solutions enumerated by the Lean solver.
+The predicates include partial shape joins, presence joins, shape-dependent
+presence and missing-policy requirements. `IndexConstraint.mem_instances`
+fixes the lexical assignment and projects away intermediate indices.
+`IndexConstraint.instances_congr` gives the same projected interfaces for
+any ordering of the same constraints.
+
+`IndexedTypeProblem.principal_family` connects this solver to ordinary
+unification. Each index assignment activates its own type equations.
+For every admissible assignment, enough fuel yields a principal unifier
+for its branch through which the assignment factors. Conversely, every
+such factorization is admissible. `IndexedTypeProblem.uniform_complete`
+gives a single sufficient fuel bound for all satisfiable branches of a
+problem. The proof establishes existence of the bound. Exhausting fuel
+leaves an explicit unfinished branch. These theorems start with supplied
+constraints and use ordinary types over cells and arrows. Source generation, structural row
+unification and correspondence with the OCaml solver remain open.
+[Lean index solver](../../formal/Rupam/IndexConstraints.lean)
+
+### Counterexamples in the compiler
+
+The first three cases were run in OCaml against `lib/types.ml` and
+`lib/solve.ml` from revision `6cd1384`. Lean also checks the stated
+constraint properties.
+
+- Create `unknown = Types.fresh 1` and `vector = Types.vector (Types.single Int)`.
+  Unifying them and then restricting `unknown.shape` to `Scalar` rejects.
+  Applying the same restriction first and then unifying accepts a scalar
+  with a nested `[Int]` base. `Types.unify` takes the direct vector
+  representation when the current shape domain allows it. Retaining both
+  guarded equations until later constraints resolve the shape preserves
+  the wrapped alternative. Lean checks the late scalar case.
+- Add two selections with the same free shape and free result presence.
+  The first chooses required for columns and optional otherwise. The
+  second chooses optional for columns and required otherwise. The current
+  propagator leaves both indices free. Lean proves that the conjunction
+  has no model. A propagation fixpoint alone therefore cannot witness
+  satisfiability.
+- Give a shape the domain `{Vector, Column}`. Add a selection with a
+  required result that chooses required for columns and optional otherwise.
+  The current default to `Vector` rejects. Explicitly choosing `Column`
+  succeeds. `IndexConstraint.selection_forces_column` shows that `Column`
+  is the only solution.
+- An optional result constrained to be the join of two free presences
+  admits both `(req, opt)` and `(opt, req)`, and has no least solution.
+  `IndexConstraint.optional_join_no_least` proves this independently of
+  the implementation. Keeping the constraint preserves both instances.
+
+These tests exercise solver operations directly. They refute the
+assumptions that unification followed by restriction is order-independent
+and propagation alone decides satisfiability on the constraint domain.
+A compiler principality theorem still needs a source-generation proof and
+a solver that preserves the representation alternatives and discharges or
+retains the residual constraints.
+[Types implementation](https://github.com/VisruthSK/rupam/blob/6cd1384ce38f03aca786a14bb3235f45fc375924/lib/types.ml#L312)
+· [Index propagation](https://github.com/VisruthSK/rupam/blob/6cd1384ce38f03aca786a14bb3235f45fc375924/lib/solve.ml#L116)
+
 ## Unified qualified inference
 
 `QualifiedSource` covers resolved references, materialized literals,
@@ -148,8 +224,14 @@ Its constraints retain existential witnesses for internal interfaces.
 valid certificate exactly when it is typable. Certificate replay terminates
 and rechecks each constraint. `Qualification.reduceFacts_preserves` proves
 that checking ground atoms and simplifying conjunctions preserves solutions.
-The generated residual scheme applies this simplification. Solving the
-remaining existential constraints is open.
+The generated residual scheme applies this simplification.
+`ResidualScheme.Instance.sound` proves that scheme instantiation preserves
+soundness, including agreement on the lexical valuation.
+`QualifiedSource.requalified_principal` proves that a rewrite preserving
+the interface and valid valuations preserves soundness and principality.
+`QualifiedSource.principal_same_instances` proves that any two principal
+representatives have the same instances. Solving the remaining existential
+constraints is open.
 
 `square_scheme` reduces the generated scheme for `square` to integer operand
 compatibility. `forwarder_scheme` reduces the scheme for curried `apply` to the

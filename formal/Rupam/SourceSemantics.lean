@@ -1,4 +1,5 @@
 import Rupam.ContextInference
+import Rupam.Substitution
 
 namespace Rupam
 
@@ -103,5 +104,31 @@ theorem ContextElaborates.run_preserves_source (derivation : ContextElaborates l
     (context : ConsumptionContext) (environment : ContextEnvironment Ty.denote context locals) :
     derivation.core.run context environment = derivation.runSource context environment := by
   simp only [ContextTerm.run, runSource, core_preserves_source]
+
+theorem ContextElaborates.sourceEval_related (derivation : ContextElaborates locals source t needs)
+    (left right : ConsumptionContext) (sameScope : left.scope = right.scope)
+    (leftEnv : ContextEnvironment Ty.denote left locals)
+    (rightEnv : ContextEnvironment Ty.denote right locals)
+    (related : ∀ {valueType} (binding : Local locals valueType),
+      valueType.Related Ty.denote left right sameScope (leftEnv binding) (rightEnv binding))
+    (leftSupply : Supplies left needs) (rightSupply : Supplies right needs)
+    (policies : Requirement.SamePolicies left right needs) :
+    t.Related Ty.denote left right sameScope
+      (derivation.sourceEval left leftEnv leftSupply) (derivation.sourceEval right rightEnv rightSupply) := by
+  rw [← derivation.core_preserves_source left leftEnv leftSupply,
+    ← derivation.core_preserves_source right rightEnv rightSupply]
+  exact derivation.core.eval_related left right sameScope leftEnv rightEnv related leftSupply rightSupply policies
+
+-- At the same consuming environment, a checked helper call agrees with
+-- capture-avoiding inlining when the argument needs no immediate supply.
+-- This also preserves the failed discharge when the body cannot be supplied.
+theorem ContextElaborates.inlining_preserves_source
+    (body : ContextElaborates (input :: locals) bodySource output latent)
+    (argument : ContextElaborates locals argumentSource input [])
+    (context : ConsumptionContext) (environment : ContextEnvironment Ty.denote context locals) :
+    (ContextElaborates.apply (.lambda body) argument).runSource context environment =
+      (body.core.substitute (Substitution.inline argument.core)).run context environment := by
+  rw [← ContextElaborates.run_preserves_source]
+  simp only [ContextTerm.run, ContextElaborates.core, ContextTerm.inlining, List.nil_append]
 
 end Rupam

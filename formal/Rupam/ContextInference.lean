@@ -168,6 +168,19 @@ theorem ContextElaborates.coherent (first : ContextElaborates locals source firs
     (⟨firstType, firstNeeds, first⟩ : ContextInferred locals source) = ⟨secondType, secondNeeds, second⟩ :=
   Except.ok.inj (first.infer_agrees.symm.trans second.infer_agrees)
 
+theorem ContextualSource.infer_rejects_iff (source : ContextualSource)
+    (locals : List (ContextType Ty)) :
+    (∃ reason, source.infer locals = .error reason) ↔
+      ¬ ∃ type needs, Nonempty (ContextElaborates locals source type needs) := by
+  constructor
+  · intro ⟨_, rejected⟩ ⟨_, _, ⟨checked⟩⟩
+    rw [checked.infer_agrees] at rejected
+    cases rejected
+  · intro untypable
+    cases result : source.infer locals with
+    | error reason => exact ⟨reason, rfl⟩
+    | ok accepted => exact False.elim (untypable ⟨_, _, ⟨accepted.derivation⟩⟩)
+
 theorem ContextInferred.requires_exactly (inferred : ContextInferred locals source)
     (context : ConsumptionContext) (environment : ContextEnvironment Ty.denote context locals) :
     (∃ result, inferred.derivation.core.run context environment = .ok result) ↔

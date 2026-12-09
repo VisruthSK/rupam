@@ -121,4 +121,25 @@ theorem ContextElaborates.linked_qualified_lifting {input output : Ty}
   simp only [derivation.link_uses_preserves_source arguments stage aligned first second ready]
   rfl
 
+-- A checked extracted call and its inlined Core body can share the same
+-- stage-relative reads. The readiness premise checks only the slots the
+-- extracted call uses.
+theorem ContextElaborates.link_uses_preserves_inlining
+    (body : ContextElaborates (input :: locals) bodySource output latent)
+    (argument : ContextElaborates locals argumentSource input [])
+    (arguments : StageInputs context locals) (stage : Stage)
+    (aligned : context.scope.shape = .column stage.domain)
+    (unused : StageEnvironment context locals)
+    (ready : arguments.ReadyFor stage (ContextElaborates.apply (.lambda body) argument).core.uses) :
+    let call := ContextElaborates.apply (.lambda body) argument
+    let used := call.core.uses
+    let usedInputs := arguments.forUses used unused
+    let checked := (arguments.forUses_ready_iff stage used unused).mpr ready
+    call.core.linkedRun usedInputs stage aligned =
+      .ok ((body.core.substitute (Substitution.inline argument.core)).run context
+        (usedInputs.direct stage aligned checked).lookup) := by
+  dsimp only
+  rw [(ContextElaborates.apply (.lambda body) argument).link_uses_preserves_source
+    arguments stage aligned unused unused ready, ContextElaborates.inlining_preserves_source]
+
 end Rupam

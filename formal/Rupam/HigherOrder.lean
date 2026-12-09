@@ -194,4 +194,187 @@ theorem ContextTerm.vector_reducer_reads_its_argument {atom : Type} {payload : a
         let result ← operation (Requirement.policyValue demand context policy) values.toList
         pure fun _ _ => result) := rfl
 
+theorem ContextTerm.run_error_iff (term : ContextTerm payload locals t needs)
+    (context : ConsumptionContext) (environment : ContextEnvironment payload context locals)
+    (missing : Requirement) :
+    term.run context environment = .error missing ↔
+      ∃ before after, needs = before ++ missing :: after ∧
+        Nonempty (Supplies context before) ∧ ¬ missing.Holds context := by
+  rw [← Supplies.discharge_error_iff]
+  unfold ContextTerm.run
+  cases Supplies.discharge context needs <;> simp [bind, Except.bind, pure, Except.pure]
+
+-- Related function values preserve the relation when called with related
+-- arguments and matching resolutions of their latent policies. Calculations
+-- agree as scoped computations, which includes failures at every active mask.
+def ContextType.Related (payload : atom → Type) (left right : ConsumptionContext)
+    (sameScope : left.scope = right.scope) :
+    (t : ContextType atom) → t.denote payload left → t.denote payload right → Prop
+  | .calculation result, l, r =>
+    cast (congrArg (fun scope => ScopedCalculation scope (payload result)) sameScope) l = r
+  | .vectorValue _ _, l, r => l = r
+  | .function latent input output, l, r =>
+    ∀ (leftSupply : Supplies left latent) (rightSupply : Supplies right latent),
+      Requirement.SamePolicies left right latent →
+      ∀ (a : input.denote payload left) (b : input.denote payload right),
+        input.Related payload left right sameScope a b →
+        output.Related payload left right sameScope (l leftSupply a) (r rightSupply b)
+
+theorem ContextTerm.eval_related (term : ContextTerm payload locals t needs)
+    (left right : ConsumptionContext) (sameScope : left.scope = right.scope)
+    (leftEnv : ContextEnvironment payload left locals)
+    (rightEnv : ContextEnvironment payload right locals)
+    (related : ∀ {valueType} (binding : Local locals valueType),
+      valueType.Related payload left right sameScope (leftEnv binding) (rightEnv binding))
+    (leftSupply : Supplies left needs) (rightSupply : Supplies right needs)
+    (policies : Requirement.SamePolicies left right needs) :
+    t.Related payload left right sameScope
+      (term.eval left leftEnv leftSupply) (term.eval right rightEnv rightSupply) := by
+  cases left with
+  | mk scope policy order =>
+    cases right with
+    | mk scope' policy' order' =>
+      dsimp only at sameScope
+      cases sameScope
+      induction term with
+      | «variable» binding => exact related binding
+      | scalar value => rfl
+      | vector values => rfl
+      | pointwise operation =>
+        intro _ _ _ a b same
+        change a = b at same
+        cases same
+        rfl
+      | reducer kind demand operation =>
+        intro l r agree a b same
+        change a = b at same
+        cases same
+        cases l with
+        | cons _ l =>
+          cases l with
+          | cons lp l =>
+            cases l
+            cases r with
+            | cons _ r =>
+              cases r with
+              | cons rp r =>
+                cases r
+                have chosen := Requirement.policyValue_eq_of_resolve_eq demand lp rp (agree demand (by simp))
+                change a.reduce (operation (Requirement.policyValue demand _ lp)) =
+                  a.reduce (operation (Requirement.policyValue demand _ rp))
+                rw [chosen]
+      | vectorReducer demand operation =>
+        intro l r agree a b same
+        change a = b at same
+        cases same
+        cases l with
+        | cons lp l =>
+          cases l
+          cases r with
+          | cons rp r =>
+            cases r
+            have chosen := Requirement.policyValue_eq_of_resolve_eq demand lp rp (agree demand (by simp))
+            change ScopedCalculation.broadcast (fun _ => operation (Requirement.policyValue demand _ lp) a.toList) =
+              ScopedCalculation.broadcast (fun _ => operation (Requirement.policyValue demand _ rp) a.toList)
+            rw [chosen]
+      | orderedReducer kind demand operation =>
+        intro l r agree a b same
+        change a = b at same
+        cases same
+        cases l with
+        | cons _ l =>
+          cases l with
+          | cons _ l =>
+            cases l with
+            | cons lp l =>
+              cases l
+              cases r with
+              | cons _ r =>
+                cases r with
+                | cons _ r =>
+                  cases r with
+                  | cons rp r =>
+                    cases r
+                    have chosen := Requirement.policyValue_eq_of_resolve_eq demand lp rp (agree demand (by simp))
+                    change a.reduce (operation (Requirement.policyValue demand _ lp)) =
+                      a.reduce (operation (Requirement.policyValue demand _ rp))
+                    rw [chosen]
+      | mapResult operation input ih =>
+        have same := ih leftEnv leftSupply rightEnv rightSupply policies related
+        simp only [ContextType.Related] at same
+        change input.eval _ leftEnv leftSupply = input.eval _ rightEnv rightSupply at same
+        simp only [ContextType.Related, ContextTerm.eval, cast_eq, same]
+      | @combine _ _ _ _ ln rn operation l r leftIH rightIH =>
+        have ⟨lp, rp⟩ := (Requirement.samePolicies_append _ _ ln rn).mp policies
+        have sameLeft := leftIH leftEnv (leftSupply.split ln).1 rightEnv (rightSupply.split ln).1 lp related
+        have sameRight := rightIH leftEnv (leftSupply.split ln).2 rightEnv (rightSupply.split ln).2 rp related
+        change l.eval _ leftEnv (leftSupply.split ln).1 = l.eval _ rightEnv (rightSupply.split ln).1 at sameLeft
+        change r.eval _ leftEnv (leftSupply.split ln).2 = r.eval _ rightEnv (rightSupply.split ln).2 at sameRight
+        simp [ContextType.Related, ContextTerm.eval, sameLeft, sameRight]
+      | @conditional _ _ cn _ yn nn test condition yes no conditionIH yesIH noIH =>
+        have ⟨cp, rest⟩ := (Requirement.samePolicies_append _ _ cn (yn ++ nn)).mp policies
+        have ⟨yp, np⟩ := (Requirement.samePolicies_append _ _ yn nn).mp rest
+        have sameCondition := conditionIH leftEnv (leftSupply.split cn).1 rightEnv
+          (rightSupply.split cn).1 cp related
+        have sameYes := yesIH leftEnv ((leftSupply.split cn).2.split yn).1 rightEnv
+          ((rightSupply.split cn).2.split yn).1 yp related
+        have sameNo := noIH leftEnv ((leftSupply.split cn).2.split yn).2 rightEnv
+          ((rightSupply.split cn).2.split yn).2 np related
+        change condition.eval _ leftEnv (leftSupply.split cn).1 =
+          condition.eval _ rightEnv (rightSupply.split cn).1 at sameCondition
+        change yes.eval _ leftEnv ((leftSupply.split cn).2.split yn).1 =
+          yes.eval _ rightEnv ((rightSupply.split cn).2.split yn).1 at sameYes
+        change no.eval _ leftEnv ((leftSupply.split cn).2.split yn).2 =
+          no.eval _ rightEnv ((rightSupply.split cn).2.split yn).2 at sameNo
+        simp [ContextType.Related, ContextTerm.eval, sameCondition, sameYes, sameNo]
+      | lambda body ih =>
+        intro l r agree a b same
+        apply ih (leftEnv.push a) l (rightEnv.push b) r agree
+        intro valueType binding
+        cases binding with
+        | first => exact same
+        | next binding => exact related binding
+      | @apply _ latent _ _ fnNeeds argNeeds fn arg fnIH argIH =>
+        have ⟨fp, rest⟩ := (Requirement.samePolicies_append _ _ fnNeeds (argNeeds ++ latent)).mp policies
+        have ⟨ap, callPolicies⟩ := (Requirement.samePolicies_append _ _ argNeeds latent).mp rest
+        have sameFunction := fnIH leftEnv (leftSupply.split fnNeeds).1 rightEnv
+          (rightSupply.split fnNeeds).1 fp related
+        have sameArgument := argIH leftEnv ((leftSupply.split fnNeeds).2.split argNeeds).1 rightEnv
+          ((rightSupply.split fnNeeds).2.split argNeeds).1 ap related
+        exact sameFunction ((leftSupply.split fnNeeds).2.split argNeeds).2
+          ((rightSupply.split fnNeeds).2.split argNeeds).2 callPolicies _ _ sameArgument
+
+theorem ContextTerm.run_related {payload : atom → Type} {locals : List (ContextType atom)}
+    {t : ContextType atom} {needs : List Requirement} (term : ContextTerm payload locals t needs)
+    (left right : ConsumptionContext) (sameScope : left.scope = right.scope)
+    (leftEnv : ContextEnvironment payload left locals)
+    (rightEnv : ContextEnvironment payload right locals)
+    (related : ∀ {valueType} (binding : Local locals valueType),
+      valueType.Related payload left right sameScope (leftEnv binding) (rightEnv binding))
+    (available : ∀ requirement ∈ needs, requirement.Holds left ↔ requirement.Holds right)
+    (policies : Requirement.SamePolicies left right needs) :
+    match term.run left leftEnv, term.run right rightEnv with
+    | .ok a, .ok b => t.Related payload left right sameScope a b
+    | .error a, .error b => a = b
+    | _, _ => False := by
+  unfold ContextTerm.run
+  cases checked : Supplies.discharge left needs with
+  | ok leftSupply =>
+    let supplied := Supplies.fromHolds right needs
+      (fun requirement member => (available requirement member).mp (leftSupply.holds_of_mem member))
+    obtain ⟨rightSupply, checkedRight⟩ := supplied.discharge_complete
+    rw [checkedRight]
+    exact term.eval_related left right sameScope leftEnv rightEnv related leftSupply rightSupply policies
+  | error missing =>
+    obtain ⟨before, after, splitNeeds, ⟨beforeSupply⟩, absent⟩ :=
+      (Supplies.discharge_error_iff left needs missing).mp checked
+    have checkedRight := (Supplies.discharge_error_iff right needs missing).mpr
+      ⟨before, after, splitNeeds,
+        ⟨Supplies.fromHolds right before fun requirement member =>
+          (available requirement (splitNeeds.symm ▸ List.mem_append_left _ member)).mp
+            (beforeSupply.holds_of_mem member)⟩,
+        fun valid => absent ((available missing (splitNeeds.symm ▸ List.mem_append_right _ List.mem_cons_self)).mpr valid)⟩
+    rw [checkedRight]
+    rfl
+
 end Rupam

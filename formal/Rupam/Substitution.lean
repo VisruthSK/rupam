@@ -135,4 +135,15 @@ theorem ContextTerm.inlining (body : ContextTerm payload (input :: locals) outpu
   funext _ binding
   cases binding <;> rfl
 
+theorem ContextTerm.eta_expansion
+    (fn : ContextTerm payload locals (.function latent input output) [])
+    (context : ConsumptionContext) (environment : ContextEnvironment payload context locals) :
+    (ContextTerm.lambda (.apply (fn.rename (fun binding => .next binding)) (.variable .first))).eval
+        context environment .nil = fn.eval context environment .nil := by
+  funext supplied argument
+  change (fn.rename (fun binding => .next binding)).eval context (environment.push argument) .nil
+      supplied argument = fn.eval context environment .nil supplied argument
+  rw [ContextTerm.eval_rename]
+  rfl
+
 end Rupam

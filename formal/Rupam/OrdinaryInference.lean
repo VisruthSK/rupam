@@ -197,4 +197,314 @@ def OrdinarySource.infer (source : OrdinarySource) (context : List Monotype) (fu
     generated.derivation.elaborate solved.assignment solved.sound,
     generated.derivation.elaborate_erases solved.assignment solved.sound⟩
 
+private abbrev TypeAssignment.AgreesBelow (first second : TypeAssignment) (next : Nat) :=
+  ∀ name, name < next → first name = second name
+
+private theorem substitute_agrees_below (type : Monotype) (next : Nat)
+    (bounded : ∀ name ∈ type.variables, name < next)
+    (agrees : TypeAssignment.AgreesBelow first second next) :
+    type.substitute first = type.substitute second := by
+  induction type with
+  | «variable» name => exact agrees name (bounded name (by simp [Monotype.variables]))
+  | cell type => rfl
+  | arrow left right leftIH rightIH =>
+    simp only [Monotype.substitute, leftIH (fun n m => bounded n (List.mem_append_left _ m)),
+      rightIH (fun n m => bounded n (List.mem_append_right _ m))]
+
+private def assignType (assignment : TypeAssignment) (slot : Nat) (type : Monotype) : TypeAssignment :=
+  fun name => if name = slot then type else assignment name
+
+private theorem assignType_agrees (assignment : TypeAssignment) (slot : Nat) (type : Monotype) :
+    (assignType assignment slot type).AgreesBelow assignment slot := by
+  intro name below
+  simp [assignType, Nat.ne_of_lt below]
+
+-- Each subtree chooses types only at its fresh names. Its result and
+-- equations keep their meaning when a later subtree adds more choices.
+private theorem OrdinaryCore.generate_complete (core : OrdinaryCore actual type)
+    (context : List Monotype) (next : Nat) (initial : TypeAssignment)
+    (lexical : context.map (Monotype.substitute initial) = actual)
+    (bounded : ∀ t ∈ context, ∀ name ∈ t.variables, name < next) :
+    ∃ (generated : Generated context core.erase) (witness : TypeAssignment),
+      core.erase.generate context next = .ok generated ∧ witness.AgreesBelow initial next ∧
+      ∀ (other : TypeAssignment), other.AgreesBelow witness generated.next →
+        generated.type.substitute other = type ∧
+        ∀ equation ∈ generated.equations, equation.Holds other := by
+  induction core generalizing context next initial with
+  | literal t value =>
+    exact ⟨⟨next, .cell t, [], .literal t value⟩, initial, rfl, fun _ _ => rfl,
+      fun _ _ => ⟨rfl, by simp⟩⟩
+  | @reference actual expected slot found =>
+    have mapped := congrArg (fun types : List Monotype => types[slot]?) lexical
+    rw [List.getElem?_map, found] at mapped
+    cases lookup : context[slot]? with
+    | none => simp [lookup] at mapped
+    | some t =>
+      have member := List.mem_of_getElem? lookup
+      have same : t.substitute initial = expected := by simpa [lookup] using mapped
+      refine ⟨⟨next, t, [], .reference slot lookup⟩, initial, ?_, fun _ _ => rfl, ?_⟩
+      · simp only [OrdinaryCore.erase, OrdinarySource.generate]
+        split
+        · rename_i inferred found
+          rw [lookup] at found
+          cases found
+          rfl
+        · rename_i found
+          rw [lookup] at found
+          contradiction
+      · intro other agrees
+        exact ⟨(substitute_agrees_below t next (bounded t member) agrees).trans same, by simp⟩
+  | @lambda input actual output body smaller =>
+    let updated := assignType initial next input
+    have agree := assignType_agrees initial next input
+    have bodyContext : (Monotype.variable next :: context).map (Monotype.substitute updated) =
+        input :: actual := by
+      simp only [List.map_cons]
+      congr 1
+      · simp [Monotype.substitute, updated, assignType]
+      · rw [← lexical]
+        exact List.map_congr_left (fun t member => substitute_agrees_below t next (bounded t member) agree)
+    have bodyBound : ∀ t ∈ Monotype.variable next :: context, ∀ name ∈ t.variables,
+        name < next + 1 := by
+      intro t member name inType
+      rcases List.mem_cons.mp member with rfl | member
+      · have same : name = next := by simpa [Monotype.variables] using inType
+        omega
+      · have below := bounded t member name inType
+        omega
+    obtain ⟨bodyGen, witness, generated, preserves, solves⟩ :=
+      smaller (Monotype.variable next :: context) (next + 1) updated bodyContext bodyBound
+    refine ⟨⟨bodyGen.next, .arrow (.variable next) bodyGen.type, bodyGen.equations,
+      .lambda bodyGen.derivation⟩, witness, ?_, ?_, ?_⟩
+    · simp [OrdinaryCore.erase, OrdinarySource.generate, generated, bind, Except.bind, pure, Except.pure]
+    · exact fun n below => (preserves n (by omega)).trans (agree n below)
+    · intro other agrees
+      obtain ⟨bodyType, valid⟩ := solves other agrees
+      have count := OrdinarySource.generate_fresh_count _ _ _ _ generated
+      have equalInput : other next = input :=
+        (agrees next (show next < bodyGen.next by omega)).trans ((preserves next (by omega)).trans (by simp [updated, assignType]))
+      exact ⟨by simp [Monotype.substitute, bodyType, equalInput], valid⟩
+  | @apply actual input output fn arg fnIH argIH =>
+    obtain ⟨fnGen, afterFn, fnGenerated, fnPreserves, fnSolves⟩ :=
+      fnIH context next initial lexical bounded
+    have fnCount := OrdinarySource.generate_fresh_count _ _ _ _ fnGenerated
+    have argContext : context.map (Monotype.substitute afterFn) = actual := by
+      rw [← lexical]
+      exact List.map_congr_left (fun t member => substitute_agrees_below t next (bounded t member) fnPreserves)
+    have argBound : ∀ t ∈ context, ∀ name ∈ t.variables, name < fnGen.next := by
+      intro t member name inType
+      have below := bounded t member name inType
+      omega
+    obtain ⟨argGen, afterArg, argGenerated, argPreserves, argSolves⟩ :=
+      argIH context fnGen.next afterFn argContext argBound
+    have argCount := OrdinarySource.generate_fresh_count _ _ _ _ argGenerated
+    let witness := assignType afterArg argGen.next output
+    have finalPreserves := assignType_agrees afterArg argGen.next output
+    refine ⟨⟨argGen.next + 1, .variable argGen.next,
+      ⟨fnGen.type, .arrow argGen.type (.variable argGen.next)⟩ :: (fnGen.equations ++ argGen.equations),
+      .apply fnGen.derivation argGen.derivation⟩, witness, ?_, ?_, ?_⟩
+    · simp [OrdinaryCore.erase, OrdinarySource.generate, fnGenerated, argGenerated, bind, Except.bind, pure, Except.pure]
+    · intro name below
+      exact (finalPreserves name (by omega)).trans ((argPreserves name (by omega)).trans (fnPreserves name below))
+    · intro other agrees
+      have fnAgrees : other.AgreesBelow afterFn fnGen.next := fun name below =>
+        (agrees name (show name < argGen.next + 1 by omega)).trans
+          ((finalPreserves name (by omega)).trans (argPreserves name below))
+      have argAgrees : other.AgreesBelow afterArg argGen.next := fun name below =>
+        (agrees name (show name < argGen.next + 1 by omega)).trans (finalPreserves name below)
+      obtain ⟨fnType, fnValid⟩ := fnSolves other fnAgrees
+      obtain ⟨argType, argValid⟩ := argSolves other argAgrees
+      have resultType : other argGen.next = output :=
+        (agrees argGen.next (Nat.lt_succ_self _)).trans (by simp [witness, assignType])
+      refine ⟨resultType, ?_⟩
+      intro equation member
+      rcases List.mem_cons.mp member with rfl | member
+      · change fnGen.type.substitute other = .arrow (argGen.type.substitute other) (other argGen.next)
+        rw [fnType, argType, resultType]
+      · rcases List.mem_append.mp member with member | member
+        · exact fnValid equation member
+        · exact argValid equation member
+
+-- A solution of the generated equations specializes both the inferred
+-- context and result type by the same substitution.
+private theorem OrdinarySource.infer_principal (source : OrdinarySource) (context : List Monotype)
+    (fuel : Nat) (generated : Generated context source)
+    (generation : source.generate context (firstUnusedTypeName (context.flatMap Monotype.variables)) =
+      .ok generated)
+    (inferred : OrdinaryInferred context source) (accepted : source.infer context fuel = .ok inferred)
+    (other : TypeAssignment) (valid : ∀ equation ∈ generated.equations, equation.Holds other) :
+    (inferred.type.substitute other = generated.type.substitute other) ∧
+      ((context.map (Monotype.substitute inferred.assignment)).map (Monotype.substitute other) =
+        context.map (Monotype.substitute other)) := by
+  unfold infer at accepted
+  dsimp only at accepted
+  rw [generation] at accepted
+  change (do
+    let solved ← (solveTypeEquations fuel generated.equations).mapError OrdinaryInferenceError.unification
+    pure (⟨solved.assignment, generated.type.substitute solved.assignment,
+      generated.derivation.elaborate solved.assignment solved.sound,
+      generated.derivation.elaborate_erases solved.assignment solved.sound⟩ :
+        OrdinaryInferred context source)) = .ok inferred at accepted
+  cases solved : solveTypeEquations fuel generated.equations with
+  | error problem =>
+    rw [solved] at accepted
+    cases accepted
+  | ok result =>
+    rw [solved] at accepted
+    cases accepted
+    have factors := solveTypeEquations_mostGeneral fuel generated.equations result solved other valid
+    have specializes (type : Monotype) :
+        (type.substitute result.assignment).substitute other = type.substitute other := by
+      rw [Monotype.substitute_comp]
+      simp only [factors]
+    exact ⟨specializes _, by simp only [List.map_map, Function.comp_def, specializes]⟩
+
+private theorem OrdinaryCore.constraint_witness (core : OrdinaryCore actual type)
+    (context : List Monotype) (initial : TypeAssignment)
+    (lexical : context.map (Monotype.substitute initial) = actual) :
+    ∃ (generated : Generated context core.erase) (witness : TypeAssignment),
+      core.erase.generate context (firstUnusedTypeName (context.flatMap Monotype.variables)) =
+        .ok generated ∧
+      context.map (Monotype.substitute witness) = actual ∧
+      generated.type.substitute witness = type ∧
+      ∀ equation ∈ generated.equations, equation.Holds witness := by
+  let next := firstUnusedTypeName (context.flatMap Monotype.variables)
+  have bounded (t : Monotype) (member : t ∈ context) (name : Nat) (inType : name ∈ t.variables) :
+      name < next :=
+    firstUnusedTypeName_above _ name (List.mem_flatMap.mpr ⟨t, member, inType⟩)
+  obtain ⟨generated, witness, generation, preserves, solves⟩ :=
+    core.generate_complete context next initial lexical bounded
+  obtain ⟨resultType, valid⟩ := solves witness (fun _ _ => rfl)
+  refine ⟨generated, witness, generation, ?_, resultType, valid⟩
+  rw [← lexical]
+  exact List.map_congr_left (fun t member => substitute_agrees_below t next (bounded t member) preserves)
+
+theorem OrdinaryCore.infer_complete (core : OrdinaryCore actual type)
+    (context : List Monotype) (initial : TypeAssignment)
+    (lexical : context.map (Monotype.substitute initial) = actual) :
+    ∃ bound, ∀ fuel ≥ bound, ∃ inferred, core.erase.infer context fuel = .ok inferred := by
+  obtain ⟨generated, witness, generation, _, _, valid⟩ := core.constraint_witness context initial lexical
+  obtain ⟨bound, complete⟩ := solveTypeEquations_complete generated.equations witness valid
+  refine ⟨bound, ?_⟩
+  intro fuel enough
+  obtain ⟨solved, accepted⟩ := complete fuel enough
+  unfold OrdinarySource.infer
+  dsimp only
+  rw [generation]
+  simp [accepted, bind, Except.bind, Except.mapError, pure, Except.pure]
+
+theorem OrdinarySource.infer_eventually_succeeds_iff (source : OrdinarySource) (context : List Monotype) :
+    (∃ bound, ∀ fuel ≥ bound, ∃ inferred, source.infer context fuel = .ok inferred) ↔
+    (∃ (assignment : TypeAssignment) (type : Monotype)
+      (core : OrdinaryCore (context.map (Monotype.substitute assignment)) type), core.erase = source) := by
+  constructor
+  · intro ⟨bound, accepts⟩
+    obtain ⟨inferred, _⟩ := accepts bound (Nat.le_refl _)
+    exact ⟨inferred.assignment, inferred.type, inferred.core, inferred.erases⟩
+  · intro ⟨assignment, _, core, erases⟩
+    rw [← erases]
+    exact core.infer_complete context assignment rfl
+
+theorem OrdinarySource.infer_rejects_untypable (source : OrdinarySource) (context : List Monotype)
+    (fuel : Nat) (problem : OrdinaryInferenceError)
+    (rejected : source.infer context fuel = .error problem)
+    (finished : problem ≠ .unification .stepLimit) :
+    ¬ ∃ (assignment : TypeAssignment) (type : Monotype)
+      (core : OrdinaryCore (context.map (Monotype.substitute assignment)) type), core.erase = source := by
+  intro ⟨assignment, _, core, erases⟩
+  subst source
+  obtain ⟨generated, witness, generation, _, _, valid⟩ := core.constraint_witness context assignment rfl
+  unfold OrdinarySource.infer at rejected
+  dsimp only at rejected
+  rw [generation] at rejected
+  simp only [bind, Except.bind] at rejected
+  cases solving : solveTypeEquations fuel generated.equations with
+  | ok solved =>
+    rw [solving] at rejected
+    cases rejected
+  | error reason =>
+    rw [solving] at rejected
+    cases rejected
+    exact solveTypeEquations_rejects_unsatisfiable fuel generated.equations reason solving
+      (fun limited => finished (congrArg OrdinaryInferenceError.unification limited)) ⟨witness, valid⟩
+
+-- A competing checked typing can specialize the principal context and
+-- result together, including when the supplied lexical types are open.
+theorem OrdinaryCore.inferred_typing_principal (core : OrdinaryCore actual type)
+    (context : List Monotype) (initial : TypeAssignment)
+    (lexical : context.map (Monotype.substitute initial) = actual)
+    (fuel : Nat) (inferred : OrdinaryInferred context core.erase)
+    (accepted : core.erase.infer context fuel = .ok inferred) :
+    ∃ witness : TypeAssignment, inferred.type.substitute witness = type ∧
+      ((context.map (Monotype.substitute inferred.assignment)).map (Monotype.substitute witness)) =
+        actual := by
+  obtain ⟨generated, witness, generation, fixed, resultType, valid⟩ :=
+    core.constraint_witness context initial lexical
+  obtain ⟨specializesType, specializesContext⟩ :=
+    core.erase.infer_principal context fuel generated generation inferred accepted witness valid
+  exact ⟨witness, specializesType.trans resultType, specializesContext.trans fixed⟩
+
+private theorem Monotype.fixes_of_substitute_eq (type : Monotype) (replace : TypeAssignment)
+    (same : type.substitute replace = type) : ∀ name ∈ type.variables, replace name = .variable name := by
+  induction type with
+  | «variable» n =>
+    intro name member
+    have equal : name = n := by simpa [Monotype.variables] using member
+    subst name
+    exact same
+  | cell t => simp [Monotype.variables]
+  | arrow left right leftIH rightIH =>
+    intro name member
+    rcases List.mem_append.mp member with member | member
+    · exact leftIH (Monotype.arrow.inj same).1 name member
+    · exact rightIH (Monotype.arrow.inj same).2 name member
+
+-- Generalizing relative to the inferred lexical context quantifies only
+-- variables that a competing typing at that same context may instantiate.
+theorem OrdinaryCore.generalised_scheme_principal (core : OrdinaryCore actual type)
+    (context : List Monotype) (fuel : Nat) (inferred : OrdinaryInferred context core.erase)
+    (accepted : core.erase.infer context fuel = .ok inferred)
+    (lexical : context.map (Monotype.substitute inferred.assignment) = actual) :
+    ∃ arguments : TypeAssignment,
+      (Scheme.generalise (actual.map Scheme.mono) inferred.type []).instantiate arguments = type := by
+  obtain ⟨witness, resultType, contextType⟩ :=
+    core.inferred_typing_principal context inferred.assignment lexical fuel inferred accepted
+  rw [lexical] at contextType
+  have fixed (name : Nat) (member : name ∈ (actual.map Scheme.mono).flatMap Scheme.freeVariables) :
+      witness name = .variable name := by
+    obtain ⟨scheme, inContext, free⟩ := List.mem_flatMap.mp member
+    obtain ⟨t, member, rfl⟩ := List.mem_map.mp inContext
+    have each (types : List Monotype) (same : types.map (Monotype.substitute witness) = types) :
+        ∀ t ∈ types, t.substitute witness = t := by
+      induction types with
+      | nil => simp
+      | cons head tail ih =>
+        obtain ⟨headFixed, tailFixed⟩ := List.cons.inj same
+        intro t member
+        rcases List.mem_cons.mp member with rfl | member
+        · exact headFixed
+        · exact ih tailFixed t member
+    exact t.fixes_of_substitute_eq witness (each actual contextType t member) name
+      (by simpa [Scheme.mono, Scheme.freeVariables] using free)
+  refine ⟨witness, Eq.trans ?_ resultType⟩
+  unfold Scheme.instantiate
+  generalize inferred.type = body
+  have agrees (t : Monotype) (supports : ∀ n ∈ t.variables, n ∈ body.variables) :
+      t.substitute ((Scheme.generalise (actual.map Scheme.mono) body []).replacement witness) =
+        t.substitute witness := by
+    induction t with
+    | «variable» n =>
+      change (Scheme.generalise (actual.map Scheme.mono) body []).replacement witness n = witness n
+      by_cases lexicalName : n ∈ (actual.map Scheme.mono).flatMap Scheme.freeVariables
+      · exact (Scheme.instantiate_preserves_lexical_name _ _ _ _ _ lexicalName).trans
+          (fixed n lexicalName).symm
+      · have quantified := (Scheme.quantifies_iff (actual.map Scheme.mono) body [] n).mpr
+          ⟨supports n (by simp [Monotype.variables]), lexicalName⟩
+        simp only [Scheme.replacement, ite_eq_left quantified]
+    | cell t => rfl
+    | arrow left right leftIH rightIH =>
+      simp only [Monotype.substitute, leftIH (fun n m => supports n (List.mem_append_left _ m)),
+        rightIH (fun n m => supports n (List.mem_append_right _ m))]
+  exact agrees body (fun _ member => member)
+
 end Rupam

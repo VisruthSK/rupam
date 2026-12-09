@@ -5,11 +5,11 @@
 | Type preservation | evaluation preserves types, shapes and domains | checked pointwise terms carry their result type and shape in Lean. General preservation remains a conjecture |
 | Domain safety | incompatible observations cannot combine implicitly | proved for column alignment, equal-length vector alignment, and the separation of vectors and columns |
 | Lifting | a lifted pointwise helper agrees with its scalar body at each aligned position and receives exact-type arguments whole | proved for checked calls and connected to inference for resolved, unannotated first-order helpers with integer arithmetic and Boolean guards. Grouped calls are modeled separately |
-| Principality | every sound scheme is an instance of the inferred scheme under the same lexical environment | proved for residual schemes in the shared qualified fragment with unary pointwise and contextual application and let-bound values. Normalization and the full source judgment remain open |
-| Context safety | requirements are discharged at consumption sites | proved for checked contextual terms with explicit scope and policy requirements. Source inference remains open |
+| Principality | every sound scheme is an instance of the inferred scheme under the same lexical environment | proved for generalised ordinary lambda typings and for residual schemes in the qualified fragment with unary pointwise and contextual application and let-bound values. A principal family is also proved for supplied finite index constraints with guarded ordinary type equations. Compiler correspondence remains open and the current solver has an order-dependent rejection |
+| Context safety | requirements are discharged at consumption sites | proved for checked contextual terms and the annotated contextual source fragment. The first missing requirement determines rejection. Related environments and matching policy decisions preserve observations at the same scope |
 | Source elaboration | accepted source has a checked elaboration and a coherent meaning | proved for the modeled scalar and column expressions and the ordinary lambda fragment |
 | Deferred argument linking | resolving deferred columns at each consuming stage preserves execution | proved for finite checked pipelines in the contextual source fragment |
-| Extraction equivalence | extracting an expression into a helper preserves meaning | proved for inlining arguments with no immediate requirements in checked contextual terms. General extraction remains open |
+| Extraction equivalence | extracting an expression into a helper preserves meaning | proved for checked contextual calls with arguments that have no immediate requirements, including selective stage linking and failed discharge. General extraction remains open |
 | Grouping stability | mutation cannot invalidate an established grouping witness | Lean retains the entry key reader and the same row-domain witness through column replacement. Whole-verb lowering remains open |
 | Guard safety | inactive computations cannot fail | proved for the modeled branch-selection rules, guarded reduction and grouped coalescing. General safety remains a conjecture |
 | Pattern matching | the first applicable arm sees its selected positions | proved for the modeled patterns, pointwise guards, and scoped arm bodies |
@@ -66,8 +66,16 @@ modeled pointwise source expressions. [Ordinary inference](../../formal/Rupam/Or
 checks generated type equations and returns a typed term that erases to the
 resolved source. Its [operational semantics](../../formal/Rupam/OrdinarySemantics.lean)
 proves that the typed term and resolved source produce the same observation.
-Generalising a solved definition and checking an instance preserve its
-ordinary lexical context and erased source.
+Every checked ordinary typing supplies a solution to the generated
+equations. The solver finds a most general unifier on success, succeeds
+with sufficient fuel whenever a solution exists, and a rejection other than
+fuel exhaustion implies unsatisfiability. This yields eventual acceptance
+exactly for the sources with a checked ordinary typing.
+`OrdinaryCore.inferred_typing_principal` specializes the inferred lexical
+context and result together. `OrdinaryCore.generalised_scheme_principal`
+gives scheme instantiation for alternative typings at the same inferred
+lexical context. The ordinary source grammar covers literals, lexical
+references, lambda abstraction and application.
 
 The contextual [source semantics](../../formal/Rupam/SourceSemantics.lean)
 interprets the source typing rules directly. [Selective linking](../../formal/Rupam/SelectiveLinking.lean)
@@ -123,9 +131,11 @@ Run `lake build` in `formal/` to check the proofs. From the repository root,
 `python formal/check.py` (Python 3.11+) runs the cases listed in
 `formal/check.py` against the same TOML expectations used by the OCaml
 reference runner.
-C124 passes in Lean and remains pending in the OCaml reference suite.
-The Lean cases translate the fixture inputs by hand. The check also compiles
-a Lean example for C111, which remains pending in the OCaml reference suite.
+The Lean cases translate the fixture inputs by hand. C100 and C101 exercise
+missing policies and higher-order forwarding. C101 is pending in this
+worktree's OCaml suite and active on `origin/main` revision `6cd1384`.
+C124 is active in both fixture sets. The check also compiles a Lean example
+for C111, which remains pending in the OCaml reference suite.
 
 The Lean workflow runs on changes under `formal/` or to the workflow file.
 The local and CI checks use the pinned toolchain, treat warnings as errors,

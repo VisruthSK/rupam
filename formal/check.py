@@ -26,7 +26,7 @@ def main() -> None:
             raise SystemExit(f"{case}: duplicate outcome field {field}")
         observed[field] = value
     if set(cases) != {
-        "C08", "C105", "C107", "C110", "C119", "C123", "C124", "C138", "C139", "C14", "C15",
+        "C08", "C100", "C101", "C105", "C107", "C110", "C119", "C123", "C124", "C138", "C139", "C14", "C15",
         "C152", "C16", "C165", "C17", "C18", "C32", "C36", "C37", "C38", "C52", "C53", "C54", "C55",
         "C56", "C57", "C67", "C70",
     }:

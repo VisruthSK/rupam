@@ -1,5 +1,7 @@
 import Rupam.Core
 import Rupam.Policy
+import Rupam.Implicit
+import Rupam.IndexConstraints
 import Rupam.Grouped
 import Rupam.Lifting
 import Rupam.Scope

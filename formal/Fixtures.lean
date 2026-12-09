@@ -306,6 +306,49 @@ example : ValuesAt.toList <$>
     (reverseOrder.shift .lead 1 (some 99) reverseValues).run (reverseScope.members.drop 1) =
       .ok [some 42] := rfl
 
+private def optionalFloatType : ContextType Unit := .calculation ()
+
+private def forwardedMean (demand : PolicyDemand) (policy : PolicyContext)
+    {domain : Domain} (group : Group domain) (cells : Vector (Option Float) domain.size) :
+    Outcome (Option Float) := do
+  let context : ConsumptionContext := { scope := .group group, policy }
+  let needs : List Requirement := [.collection .group, .missing demand]
+  let mean : ContextTerm (fun _ : Unit => Option Float) [optionalFloatType]
+      (.function needs optionalFloatType optionalFloatType) [] :=
+    .reducer .group demand fun selected values =>
+      match selected, values.any Option.isNone with
+      | .keep, true => .ok none
+      | .error, true => .error .missingValue
+      | _, _ => fixtureMean (values.filterMap id)
+  let call := ContextTerm.apply
+    (.apply (.forward needs optionalFloatType optionalFloatType) mean) (.variable .first)
+  let environment : ContextEnvironment (fun _ : Unit => Option Float) context [optionalFloatType]
+    | _, .first => .pointwise fun row => .ok (cells.get row)
+  match call.run context environment with
+  | .error _ => .error .missingValue
+  | .ok calculation =>
+    let result ← calculation.run (context.scope.members.take 1)
+    pure result.toList.head?.join
+
+private def c100 : Outcome String := do
+  let group : Group ⟨0, 3⟩ := ⟨[0, 1, 2], by decide⟩
+  let cells := #v[some 1.0, none, some 3.0]
+  let caller : PolicyContext := { verb := some .keep }
+  let fixed ← forwardedMean (PolicyDemand.capture none (some .skip)) caller group cells
+  let inherited ← forwardedMean (PolicyDemand.capture none none) caller group cells
+  if inherited.isSome then .error .missingValue
+  else pure (renderFloatColumn "m" [fixed])
+
+private def c101 : Outcome String := do
+  let cells := #v[none, some 5.0, some 2.0]
+  let groupA : Group ⟨0, 3⟩ := ⟨[0, 1], by decide⟩
+  let groupB : Group ⟨0, 3⟩ := ⟨[2], by decide⟩
+  let caller : PolicyContext := { verb := some .skip }
+  let a ← forwardedMean .unresolved caller groupA cells
+  let b ← forwardedMean .unresolved caller groupB cells
+  pure (String.intercalate "\n" ["g,m", "\"A\"," ++ renderOption renderFloat a,
+    "\"B\"," ++ renderOption renderFloat b])
+
 private def c110 : Outcome String := do
   let x : Vector RInt 3 := #v[integer intMax, integer 1, integer 1]
   let groupA : Group ⟨3, 3⟩ := ⟨[0, 1], by decide⟩
@@ -1021,7 +1064,7 @@ def main : IO Unit := do
   for (id, result) in [("C14", c14), ("C17", c17), ("C18", c18), ("C32", c32),
       ("C36", c36), ("C38", c38), ("C52", c52), ("C53", c53),
       ("C54", c54), ("C56", c56), ("C57", c57), ("C70", c70),
-      ("C105", c105), ("C107", c107), ("C110", c110), ("C119", c119),
+      ("C100", c100), ("C101", c101), ("C105", c105), ("C107", c107), ("C110", c110), ("C119", c119),
       ("C123", c123), ("C124", c124), ("C138", c138), ("C139", c139), ("C152", c152)] do
     match result with
     | .ok value => IO.println (Lean.Json.arr #[.str id, .str "value", .str value]).compress

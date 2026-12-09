@@ -119,6 +119,95 @@ structure ResidualScheme.Instance (general specific : ResidualScheme scope) wher
   entails : ∀ valuation, (specific.qualifies valuation).Holds →
     (general.qualifies (substitute.valuation valuation)).Holds
 
+theorem SchemeInterface.eval_substitute (interface : SchemeInterface source)
+    (replace : SchemeSubstitution source target) (valuation : SchemeValuation target) :
+    (interface.substitute replace).eval valuation = interface.eval (replace.valuation valuation) := by
+  simp only [SchemeInterface.substitute, SchemeInterface.eval, SchemeTerm.eval_substitute]
+
+theorem ResidualScheme.Instance.sound {general specific : ResidualScheme scope}
+    (instanceOf : general.Instance specific)
+    (sound : general.Sound source environment) : specific.Sound source environment := by
+  intro valuation qualifies
+  let generalValuation : SchemeValuation (general.quantified ++ scope) :=
+    SchemeSubstitution.valuation instanceOf.substitute valuation
+  have lexical : (generalValuation.lexical : SchemeValuation scope) =
+      (valuation.lexical : SchemeValuation scope) := by
+    funext sort slot
+    change (instanceOf.substitute (slot.weaken general.quantified)).eval valuation =
+      valuation (slot.weaken specific.quantified)
+    rw [instanceOf.fixesLexical]
+    rfl
+  have typed := sound generalValuation (instanceOf.entails valuation qualifies)
+  rw [lexical, ← SchemeInterface.eval_substitute, instanceOf.interface_eq] at typed
+  exact typed
+
+-- A change of residual constraints may replace the generated scheme when it
+-- preserves the interface and the valid valuations pointwise.
+def ResidualScheme.withQualification (scheme : ResidualScheme scope)
+    (qualifies : SchemeValuation (scheme.quantified ++ scope) → Qualification) :
+    ResidualScheme scope :=
+  { scheme with qualifies }
+
+private theorem SchemeTerm.substitute_identity (term : SchemeTerm scope sort) :
+    term.substitute (fun slot => .variable slot) = term := by
+  induction term <;> simp_all [SchemeTerm.substitute]
+
+private theorem SchemeInterface.substitute_identity (interface : SchemeInterface scope) :
+    interface.substitute (fun slot => .variable slot) = interface := by
+  cases interface
+  simp only [SchemeInterface.substitute, SchemeTerm.substitute_identity]
+
+private theorem SchemeTerm.substitute_comp (term : SchemeTerm source sort)
+    (first : SchemeSubstitution source middle) (second : SchemeSubstitution middle target) :
+    (term.substitute first).substitute second =
+      term.substitute (fun slot => (first slot).substitute second) := by
+  induction term <;> simp_all [SchemeTerm.substitute]
+
+private theorem SchemeInterface.substitute_comp (interface : SchemeInterface source)
+    (first : SchemeSubstitution source middle) (second : SchemeSubstitution middle target) :
+    (interface.substitute first).substitute second =
+      interface.substitute (fun slot => (first slot).substitute second) := by
+  simp only [SchemeInterface.substitute, SchemeTerm.substitute_comp]
+
+def ResidualScheme.Instance.trans {general middle specific : ResidualScheme scope}
+    (first : general.Instance middle) (second : middle.Instance specific) :
+    general.Instance specific := by
+  let compose : SchemeSubstitution (general.quantified ++ scope) (specific.quantified ++ scope) :=
+    fun slot => (first.substitute slot).substitute second.substitute
+  refine ⟨compose, ?_, ?_, ?_⟩
+  · intro sort slot
+    change (first.substitute (slot.weaken general.quantified)).substitute second.substitute = _
+    rw [first.fixesLexical]
+    exact second.fixesLexical slot
+  · rw [← SchemeInterface.substitute_comp, first.interface_eq, second.interface_eq]
+  · intro valuation valid
+    have agrees : (SchemeSubstitution.valuation compose valuation : SchemeValuation _) =
+        (SchemeSubstitution.valuation first.substitute
+          (SchemeSubstitution.valuation second.substitute valuation) : SchemeValuation _) := by
+      funext sort slot
+      exact (first.substitute slot).eval_substitute second.substitute valuation
+    rw [agrees]
+    exact first.entails _ (second.entails valuation valid)
+
+def ResidualScheme.Instance.qualification_congr (general : ResidualScheme scope)
+    (instanceOf : general.Instance specific)
+    (qualifies : SchemeValuation (general.quantified ++ scope) → Qualification)
+    (preserves : ∀ valuation, (qualifies valuation).Holds ↔ (general.qualifies valuation).Holds) :
+    (general.withQualification qualifies).Instance specific :=
+  ⟨instanceOf.substitute, instanceOf.fixesLexical, instanceOf.interface_eq,
+    fun valuation valid => (preserves _).mpr (instanceOf.entails valuation valid)⟩
+
+def ResidualScheme.Instance.of_qualification (scheme : ResidualScheme scope)
+    (qualifies : SchemeValuation (scheme.quantified ++ scope) → Qualification)
+    (entails : ∀ valuation, (qualifies valuation).Holds → (scheme.qualifies valuation).Holds) :
+    scheme.Instance (scheme.withQualification qualifies) := by
+  refine ⟨fun slot => .variable slot, fun _ => rfl, scheme.interface.substitute_identity, ?_⟩
+  intro valuation valid
+  exact entails valuation valid
+
+def ResidualScheme.Instance.refl (scheme : ResidualScheme scope) : scheme.Instance scheme :=
+  ⟨fun slot => .variable slot, fun _ => rfl, scheme.interface.substitute_identity, fun _ valid => valid⟩
+
 private def freeInterface : SchemeInterface (.type :: .requirements :: .flag :: scope) :=
   ⟨.variable .first, .variable (.next .first), .variable (.next (.next .first))⟩
 
@@ -150,5 +239,34 @@ theorem QualifiedSource.residual_principal (source : QualifiedSource)
   refine ⟨⟨specific.factor, fun _ => rfl, rfl, ?_⟩⟩
   intro valuation valid
   exact (Qualification.reduceFacts_preserves _).mpr (sound valuation valid).satisfies
+
+theorem QualifiedSource.requalified_principal (source : QualifiedSource)
+    (environment : SchemeValuation scope → List QualifiedBinding)
+    (qualifies : SchemeValuation ((source.residual environment).quantified ++ scope) → Qualification)
+    (preserves : ∀ valuation, (qualifies valuation).Holds ↔
+      ((source.residual environment).qualifies valuation).Holds) :
+    let rewritten := (source.residual environment).withQualification qualifies
+    rewritten.Sound source environment ∧
+      ∀ specific : ResidualScheme scope, specific.Sound source environment →
+        Nonempty (rewritten.Instance specific) := by
+  refine ⟨(ResidualScheme.Instance.of_qualification (source.residual environment) qualifies
+    (fun valuation => (preserves valuation).mp)).sound (source.residual_sound environment), ?_⟩
+  intro specific sound
+  obtain ⟨factors⟩ := source.residual_principal environment specific sound
+  exact ⟨ResidualScheme.Instance.qualification_congr (source.residual environment) factors qualifies preserves⟩
+
+-- Principal representatives in the residual language have the same
+-- instances, even when their quantifier lists and qualifications differ.
+theorem QualifiedSource.principal_same_instances (source : QualifiedSource)
+    (environment : SchemeValuation scope → List QualifiedBinding)
+    (candidate : ResidualScheme scope) (sound : candidate.Sound source environment)
+    (principal : ∀ specific : ResidualScheme scope, specific.Sound source environment →
+      Nonempty (candidate.Instance specific)) (specific : ResidualScheme scope) :
+    Nonempty (candidate.Instance specific) ↔
+      Nonempty ((source.residual environment).Instance specific) := by
+  obtain ⟨fromGenerated⟩ := source.residual_principal environment candidate sound
+  obtain ⟨toGenerated⟩ := principal (source.residual environment) (source.residual_sound environment)
+  exact ⟨fun ⟨instanceOf⟩ => ⟨fromGenerated.trans instanceOf⟩,
+    fun ⟨instanceOf⟩ => ⟨toGenerated.trans instanceOf⟩⟩
 
 end Rupam
