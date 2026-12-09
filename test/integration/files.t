@@ -27,6 +27,13 @@ as missing, in both dialects.
   id: Int, score: Float?
   9007199254740991 | None
   2 | 1.5
+  id: Int, site: String
+  2 | North
+  3 | South
+  9007199254740991 | North
+  id: Int, score: Float?
+  9007199254740991 | None
+  2 | 1.5
 
 An integer column holding a value outside the Int range is not read as Int.
 
