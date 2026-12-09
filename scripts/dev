@@ -97,7 +97,8 @@ scripts/dev test TARGET         one directory, cram file (test/cli/repl.t) or du
 scripts/dev conformance [ARGS] [ID...]
                                 conformance fixtures, all or the IDs given, showing why runnable pending ones
                                 fail; --targets or --target NAME... runs them on R and Python too
-scripts/dev property [MODE]     generated programs against the reference: reference (default) or targets;
+scripts/dev property [MODE]     generated programs and values against the reference: reference (default),
+                                or targets, which runs exactly what the pull request check runs;
                                 RUPAM_PROPERTY_SEED (default 0, or random) and RUPAM_PROPERTY_SCALE tune a run
 scripts/dev watch               rebuild and rerun tests on every change
 scripts/dev wsl COMMAND...      on Windows, run scripts/dev COMMAND in WSL as the unprivileged tester

@@ -4,10 +4,11 @@ module F = Rupam_fixture.Fixture
 module G = QCheck.Gen
 
 let ( let* ) = G.( >>= )
+let mode = if Array.length Sys.argv > 1 then Sys.argv.(1) else "reference"
 
 let scale =
   Option.value
-    ~default:1
+    ~default:(if mode = "targets" then 5 else 1)
     (Option.bind (Sys.getenv_opt "RUPAM_PROPERTY_SCALE") int_of_string_opt)
 ;;
 
@@ -257,6 +258,72 @@ let targets_agree (p : Program.program) =
       (Lazy.force sessions))
 ;;
 
+let values =
+  let closed =
+    let* scalar = G.oneof_list Program.[ Int; Float; Bool; Text; Date ] in
+    let* depth = G.int_range 0 4 in
+    G.return (Generate.expression [] scalar depth)
+  in
+  let* shape = G.int_range 0 2 in
+  let* expr = closed in
+  match shape with
+  | 0 -> G.map Program.expression expr
+  | 1 ->
+    G.map
+      (fun es -> "[" ^ String.concat ", " (List.map Program.expression es) ^ "]")
+      (G.list_size (G.int_range 1 4) expr)
+  | _ ->
+    let* other = closed in
+    G.map2
+      (fun a b -> Printf.sprintf "(%s, %s)" (Program.expression a) (Program.expression b))
+      expr
+      other
+;;
+
+let value_source body = "let x = " ^ body
+
+let values_agree body =
+  let source = value_source body in
+  let t = tally "generated values" in
+  t.programs <- t.programs + 1;
+  if not (checks source)
+  then (
+    t.rejected <- t.rejected + 1;
+    true)
+  else (
+    let expected = F.evaluate source in
+    if expected.diagnostic <> None then t.failed <- t.failed + 1;
+    List.for_all
+      (fun (name, session) ->
+         let actual = F.on_session session source in
+         agree Program.Unordered expected actual
+         || QCheck.Test.fail_reportf
+              "%s\nreference:\n%s\n%s:\n%s"
+              source
+              (show expected)
+              name
+              (show actual))
+      (Lazy.force sessions))
+;;
+
+let values_run body =
+  let source = value_source body in
+  let t = tally "generated values on the reference" in
+  t.programs <- t.programs + 1;
+  if not (checks source)
+  then (
+    t.rejected <- t.rejected + 1;
+    true)
+  else (
+    let outcome = F.evaluate source in
+    if outcome.diagnostic <> None then t.failed <- t.failed + 1;
+    match outcome.diagnostic, outcome.value with
+    | Some d, _ when d = Diagnostic.name Internal_error ->
+      QCheck.Test.fail_reportf "%s\nreference:\n%s" source (show outcome)
+    | None, None -> QCheck.Test.fail_reportf "%s\nproduced no value" source
+    | _ -> true)
+;;
+
 let reference_runs (p : Program.program) =
   let p = relocate p in
   let source = Program.source p in
@@ -328,7 +395,6 @@ let report_failure test =
 ;;
 
 let () =
-  let mode = if Array.length Sys.argv > 1 then Sys.argv.(1) else "reference" in
   let directory =
     Filename.concat
       (Filename.get_temp_dir_name ())
@@ -352,6 +418,11 @@ let () =
         ~name:"checked pipelines on the reference"
         program
         reference_runs
+    ; QCheck.Test.make
+        ~count:(200 * scale)
+        ~name:"generated values on the reference"
+        (QCheck.make ~print:value_source values)
+        values_run
     ; QCheck.Test.make ~count:(100 * scale) ~name:"format round trips" program round_trips
     ; QCheck.Test.make
         ~count:(100 * scale)
@@ -366,6 +437,11 @@ let () =
         ||
         (record "generated-pipelines" p;
          false))
+    ; QCheck.Test.make
+        ~count:(60 * scale)
+        ~name:"generated values"
+        (QCheck.make ~print:value_source values)
+        values_agree
     ]
   in
   let tests = if mode = "targets" then targets else reference in

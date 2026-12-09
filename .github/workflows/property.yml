@@ -32,7 +32,7 @@ jobs:
       DUNE_CACHE: enabled-except-user-rules
       DUNE_CACHE_ROOT: ${{ github.workspace }}/../dune-cache
       RUPAM_PROPERTY_SEED: ${{ inputs.seed || (github.event_name == 'pull_request' && '0') || 'random' }}
-      RUPAM_PROPERTY_SCALE: ${{ inputs.scale || (github.event_name == 'pull_request' && '5') || '25' }}
+      RUPAM_PROPERTY_SCALE: ${{ github.event_name != 'pull_request' && (inputs.scale || '25') || '' }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:

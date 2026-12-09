@@ -200,12 +200,14 @@ the dialect it occurred in.
 - **Differential tests** (`qcheck`). Generate well-typed TransformIR programs and
   matching tables, run the reference evaluator and each installed dialect, and
   compare by the conformance rules. Shrink a failure and write it as a
-  `pending` fixture. `scripts/dev property` runs them against the reference
-  evaluator and `scripts/dev property targets` against every dialect, with
-  seed 0 unless `RUPAM_PROPERTY_SEED` names another or `random`. A run fails
-  when any verb appears in too few checked programs. Pull requests run the
-  dialect properties on seed 0; a nightly run uses a random seed at a larger
-  scale.
+  `pending` fixture. Generated programs are table pipelines and closed
+  values alone, in lists and in tuples, so both the table and the value
+  lowerings are compared. `scripts/dev property` runs them against the
+  reference evaluator and `scripts/dev property targets` against every
+  dialect, with seed 0 unless `RUPAM_PROPERTY_SEED` names another or `random`.
+  A run fails when any verb appears in too few checked programs. Pull requests
+  run exactly `scripts/dev property targets`; a nightly run uses a random seed
+  at a larger scale.
 - **Round trips.** `fmt` is idempotent and preserves the syntax tree; printing
   a type and parsing it gives the same type.
 

@@ -150,14 +150,7 @@ let literal = function
   | Integer i -> negative (string_of_int i)
   | Real f -> negative (float_literal f)
   | Logical b -> if b then "TRUE" else "FALSE"
-  | Chars s ->
-    "\""
-    ^ (String.escaped s
-       |> String.split_on_char '{'
-       |> String.concat "{{"
-       |> String.split_on_char '}'
-       |> String.concat "}}")
-    ^ "\""
+  | Chars s -> Rupam.Syntax.literal_text (Text s)
   | Day d -> "d\"" ^ civil d ^ "\""
 ;;
 
