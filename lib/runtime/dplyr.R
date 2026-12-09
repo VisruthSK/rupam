@@ -1,13 +1,20 @@
 suppressPackageStartupMessages(library(dplyr))
 invisible(requireNamespace("arrow", quietly = TRUE))
 
+rp_unexpected_key <- function() stop("Unexpected pivot key", call. = FALSE)
+
+rp_duplicate_cell <- function() stop("Duplicate pivot cell", call. = FALSE)
+
 rp_wider <- function(data, ids, key, value, labels) {
-  data <- dplyr::collect(data)
-  if (!all(data[[key]] %in% labels)) stop("Unexpected pivot key")
-  if (anyDuplicated(data[c(ids, key)])) stop("Duplicate pivot cell")
+  if (!all(data[[key]] %in% labels)) rp_unexpected_key()
+  if (anyDuplicated(data[c(ids, key)])) rp_duplicate_cell()
   data[[key]] <- factor(data[[key]], levels = labels)
   tidyr::pivot_wider(data, id_cols = all_of(ids), names_from = all_of(key),
                      values_from = all_of(value), names_expand = TRUE)
+}
+
+rp_unmatched <- function(key, kind) {
+  rp_fail("join-keys", paste0(kind, "_join with unmatched = error found rows with no match on ", key))
 }
 
 rp_covered <- function(left, right, key, kind) {
@@ -15,18 +22,28 @@ rp_covered <- function(left, right, key, kind) {
                   list(list(left, right), list(right, left)))
   for (side in sides)
     if (nrow(dplyr::anti_join(side[[1]], side[[2]], by = key, na_matches = "never")) > 0)
-      rp_fail("join-keys", paste0(kind, "_join with unmatched = error found rows with no match on ", key))
+      rp_unmatched(key, kind)
   left
 }
 
+rp_key_missing <- function(columns) {
+  rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows are missing it"))
+}
+
+rp_key_repeated <- function(columns) {
+  rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows repeat it"))
+}
+
 rp_assert_key <- function(data, columns) {
-  if (anyNA(data[columns])) rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows are missing it"))
-  if (anyDuplicated(data[columns])) rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows repeat it"))
+  if (anyNA(data[columns])) rp_key_missing(columns)
+  if (anyDuplicated(data[columns])) rp_key_repeated(columns)
   data
 }
 
+rp_missing <- function() stop("filter condition is missing and missing = error", call. = FALSE)
+
 rp_present <- function(x) {
-  if (anyNA(x)) stop("filter condition is missing and missing = error", call. = FALSE)
+  if (anyNA(x)) rp_missing()
   x
 }
 

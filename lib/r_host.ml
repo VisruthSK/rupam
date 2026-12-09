@@ -110,241 +110,247 @@ let constant : C.constant -> R.expr = function
   | Date d -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
 ;;
 
-let rec value names (e : C.expr) = R.Located (e.span, node names e)
+module Make (Tables : Dplyr.TABLES) = struct
+  module D = Dplyr.Make (Tables)
 
-and node names (e : C.expr) : R.expr =
-  let go = value names in
-  let name id = R.Name (Host.name names id) in
-  match e.node with
-  | Constant c -> constant c
-  | Absent -> R.Null
-  | Variable { stamp = 0; name } ->
-    (match Prelude.find name, T.repr e.typ.base with
-     | Some (Row row), Arrow (params, _) ->
-       let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
-       R.Function (ps, builtin row (List.map (fun p -> R.Name p) ps))
-     | _ -> R.Name name)
-  | Variable id -> name id
-  | Builtin (row, args) -> builtin row (List.map go args)
-  | Unary (Not, x) -> R.Not (go x)
-  | Unary (Negate, x) -> R.Negate (go x)
-  | Binary (Approx, a, b) -> R.call "rp_approx" [ go a; go b ]
-  | Binary (((And | Or) as op), a, b) when T.is_optional a.typ || T.is_optional b.typ ->
-    R.call (if op = And then "rp_and" else "rp_or") [ go a; go b ]
-  | Binary (((Add | Sub | Mul) as op), a, b)
-    when Host.checked names && Host.integer a && Host.integer b ->
-    R.call "rp_int" [ R.Binary (operator op, go a, go b) ]
-  | Binary (op, a, b) ->
-    Option.value
-      (Dplyr.date_arithmetic op a.typ b.typ (go a) (go b))
-      ~default:(R.Binary (operator op, go a, go b))
-  | Convert x -> go x
-  | Lift (bound, body) ->
-    let tests = List.map (fun (id, _) -> is_null (name id)) bound in
-    let test =
-      List.fold_left
-        (fun a b -> R.Binary (R.Either_scalar, a, b))
-        (List.hd tests)
-        (List.tl tests)
-    in
-    R.Block
-      ( List.map (fun (id, x) -> Host.name names id, go x) bound
-      , R.If (test, R.Null, go body) )
-  | Each (bound, body) ->
-    R.call
-      "rp_each"
-      (R.Function (List.map (fun (id, _) -> Host.name names id) bound, go body)
-       :: List.map (fun (_, x) -> go x) bound)
-  | If (c, a, b) -> R.If (go c, go a, go b)
-  | Coalesce (a, b) -> R.call "rp_coalesce" [ go a; go b ]
-  | Require x | Guarded (_, x) -> go x
-  | Match (subject, arms) -> match_ names subject arms
-  | Lambda (ids, body) -> R.Function (List.map (Host.name names) ids, go body)
-  | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
-  | Call _ -> invalid_arg "A helper call reached the R host before lowering"
-  | Construct (tag, args) ->
-    let shapes = `List (List.map (fun (a : C.expr) -> Host.descriptor a.typ) args) in
-    R.call
-      "rp_variant"
-      (R.String tag :: R.String (Yojson.Basic.to_string shapes) :: List.map go args)
-  | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
-  | Tuple xs | List xs -> R.call "list" (List.map go xs)
-  | Sequence (a, b) -> R.call "rp_seq" [ go a; go b ]
-  | Element (x, i) -> R.call "rp_element" [ go x; Option.fold ~none:R.Null ~some:go i ]
-  | Slice (x, a, b) ->
-    R.call
-      "rp_slice"
-      [ go x; Option.fold ~none:R.Null ~some:go a; Option.fold ~none:R.Null ~some:go b ]
-  | Record fields ->
-    R.Call (R.Name "list", List.map (fun (n, x) -> R.Named (n, go x)) fields)
-  | Field (x, n) -> R.Element (go x, R.String n)
-  | Member (x, set) ->
-    R.call
-      "any"
-      [ R.call
-          "vapply"
-          [ go set
-          ; R.Function ([ "item" ], R.call "identical" [ R.Name "item"; go x ])
-          ; R.Logical true
-          ]
-      ]
-  | Text pieces ->
-    R.call
-      "paste0"
-      (List.map
-         (function
-           | C.Fixed s -> R.String s
-           | Shown (x, Some spec) ->
-             R.call "rp_format_number" [ go x; R.String (Host.number_format x spec) ]
-           | Shown (x, None) ->
-             (match T.repr (T.scalar x.typ) with
-              | String -> go x
-              | Int -> Dplyr.integer_text (go x)
-              | Float -> R.call "rp_float" [ go x ]
-              | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
-              | _ -> R.call "rp_dynamic" [ go x ]))
-         pieces)
-  | Table t -> Dplyr.table names t
-  | Foreign (m, f, _) ->
-    Diagnostic.fail
-      ~span:e.span
-      Dialect_capability
-      ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
-  | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
-    Dplyr.vector_reduction names r policy x (go x)
-  | Column _ | Reduce _ | Count ->
-    Diagnostic.fail ~span:e.span Column_required "A column expression needs a table verb"
+  let rec value names (e : C.expr) = R.Located (e.span, node names e)
 
-and match_ names subject arms =
-  let go = value names in
-  let rec pattern path : C.pattern -> R.expr list * (C.id * R.expr) list = function
-    | Wildcard -> [], []
-    | Bind id -> [], [ id, path ]
-    | Named (id, p) ->
-      let tests, bound = pattern path p in
-      tests, (id, path) :: bound
-    | Missing -> [ is_null path ], []
-    | Present p ->
-      let tests, bound = pattern path p in
-      R.Not (is_null path) :: tests, bound
-    | Equals c -> [ R.call "isTRUE" [ R.Binary (Equal, path, constant c) ] ], []
-    | Between (low, high) ->
-      ( Option.to_list
-          (Option.map
-             (fun (l, closed) ->
-                R.Binary ((if closed then Less_equal else Less), constant l, path))
-             low)
-        @ Option.to_list
+  and node names (e : C.expr) : R.expr =
+    let go = value names in
+    let name id = R.Name (Host.name names id) in
+    match e.node with
+    | Constant c -> constant c
+    | Absent -> R.Null
+    | Variable { stamp = 0; name } ->
+      (match Prelude.find name, T.repr e.typ.base with
+       | Some (Row row), Arrow (params, _) ->
+         let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
+         R.Function (ps, builtin row (List.map (fun p -> R.Name p) ps))
+       | _ -> R.Name name)
+    | Variable id -> name id
+    | Builtin (row, args) -> builtin row (List.map go args)
+    | Unary (Not, x) -> R.Not (go x)
+    | Unary (Negate, x) -> R.Negate (go x)
+    | Binary (Approx, a, b) -> R.call "rp_approx" [ go a; go b ]
+    | Binary (((And | Or) as op), a, b) when T.is_optional a.typ || T.is_optional b.typ ->
+      R.call (if op = And then "rp_and" else "rp_or") [ go a; go b ]
+    | Binary (((Add | Sub | Mul) as op), a, b)
+      when Host.checked names && Host.integer a && Host.integer b ->
+      R.call "rp_int" [ R.Binary (operator op, go a, go b) ]
+    | Binary (op, a, b) ->
+      Option.value
+        (Dplyr.date_arithmetic op a.typ b.typ (go a) (go b))
+        ~default:(R.Binary (operator op, go a, go b))
+    | Convert x -> go x
+    | Lift (bound, body) ->
+      let tests = List.map (fun (id, _) -> is_null (name id)) bound in
+      let test =
+        List.fold_left
+          (fun a b -> R.Binary (R.Either_scalar, a, b))
+          (List.hd tests)
+          (List.tl tests)
+      in
+      R.Block
+        ( List.map (fun (id, x) -> Host.name names id, go x) bound
+        , R.If (test, R.Null, go body) )
+    | Each (bound, body) ->
+      R.call
+        "rp_each"
+        (R.Function (List.map (fun (id, _) -> Host.name names id) bound, go body)
+         :: List.map (fun (_, x) -> go x) bound)
+    | If (c, a, b) -> R.If (go c, go a, go b)
+    | Coalesce (a, b) -> R.call "rp_coalesce" [ go a; go b ]
+    | Require x | Guarded (_, x) -> go x
+    | Match (subject, arms) -> match_ names subject arms
+    | Lambda (ids, body) -> R.Function (List.map (Host.name names) ids, go body)
+    | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
+    | Call _ -> invalid_arg "A helper call reached the R host before lowering"
+    | Construct (tag, args) ->
+      let shapes = `List (List.map (fun (a : C.expr) -> Host.descriptor a.typ) args) in
+      R.call
+        "rp_variant"
+        (R.String tag :: R.String (Yojson.Basic.to_string shapes) :: List.map go args)
+    | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
+    | Tuple xs | List xs -> R.call "list" (List.map go xs)
+    | Sequence (a, b) -> R.call "rp_seq" [ go a; go b ]
+    | Element (x, i) -> R.call "rp_element" [ go x; Option.fold ~none:R.Null ~some:go i ]
+    | Slice (x, a, b) ->
+      R.call
+        "rp_slice"
+        [ go x; Option.fold ~none:R.Null ~some:go a; Option.fold ~none:R.Null ~some:go b ]
+    | Record fields ->
+      R.Call (R.Name "list", List.map (fun (n, x) -> R.Named (n, go x)) fields)
+    | Field (x, n) -> R.Element (go x, R.String n)
+    | Member (x, set) ->
+      R.call
+        "any"
+        [ R.call
+            "vapply"
+            [ go set
+            ; R.Function ([ "item" ], R.call "identical" [ R.Name "item"; go x ])
+            ; R.Logical true
+            ]
+        ]
+    | Text pieces ->
+      R.call
+        "paste0"
+        (List.map
+           (function
+             | C.Fixed s -> R.String s
+             | Shown (x, Some spec) ->
+               R.call "rp_format_number" [ go x; R.String (Host.number_format x spec) ]
+             | Shown (x, None) ->
+               (match T.repr (T.scalar x.typ) with
+                | String -> go x
+                | Int -> Dplyr.integer_text (go x)
+                | Float -> R.call "rp_float" [ go x ]
+                | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
+                | _ -> R.call "rp_dynamic" [ go x ]))
+           pieces)
+    | Table t -> D.table names t
+    | Foreign (m, f, _) ->
+      Diagnostic.fail
+        ~span:e.span
+        Dialect_capability
+        ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
+    | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
+      Dplyr.vector_reduction names r policy x (go x)
+    | Column _ | Reduce _ | Count ->
+      Diagnostic.fail
+        ~span:e.span
+        Column_required
+        "A column expression needs a table verb"
+
+  and match_ names subject arms =
+    let go = value names in
+    let rec pattern path : C.pattern -> R.expr list * (C.id * R.expr) list = function
+      | Wildcard -> [], []
+      | Bind id -> [], [ id, path ]
+      | Named (id, p) ->
+        let tests, bound = pattern path p in
+        tests, (id, path) :: bound
+      | Missing -> [ is_null path ], []
+      | Present p ->
+        let tests, bound = pattern path p in
+        R.Not (is_null path) :: tests, bound
+      | Equals c -> [ R.call "isTRUE" [ R.Binary (Equal, path, constant c) ] ], []
+      | Between (low, high) ->
+        ( Option.to_list
             (Option.map
-               (fun (h, closed) ->
-                  R.Binary ((if closed then Less_equal else Less), path, constant h))
-               high)
-      , [] )
-    | Tag (tag, ps) ->
-      let tests, bound = elements path ps in
-      ( R.call "identical" [ R.call "attr" [ path; R.String "tag" ]; R.String tag ]
-        :: tests
-      , bound )
-    | Elements ps -> elements path ps
-    | Fields fields ->
-      [], List.map (fun (n, id) -> id, R.Element (path, R.String n)) fields
-    | Either alternatives ->
-      let each = List.map (pattern path) alternatives in
-      let bound = snd (List.hd each) in
-      (match List.map (fun (tests, _) -> conjunction tests) each with
-       | tests when List.mem None tests -> [], bound
-       | first :: rest ->
-         ( [ List.fold_left
-               (fun a b -> R.Binary (Either_scalar, a, Option.get b))
-               (Option.get first)
-               rest
-           ]
-         , bound )
-       | [] -> [], bound)
-  and elements path ps =
-    let tests, bound =
-      List.mapi
-        (fun i p -> pattern (R.Element (path, R.Number (string_of_int (i + 1)))) p)
-        ps
-      |> List.split
+               (fun (l, closed) ->
+                  R.Binary ((if closed then Less_equal else Less), constant l, path))
+               low)
+          @ Option.to_list
+              (Option.map
+                 (fun (h, closed) ->
+                    R.Binary ((if closed then Less_equal else Less), path, constant h))
+                 high)
+        , [] )
+      | Tag (tag, ps) ->
+        let tests, bound = elements path ps in
+        ( R.call "identical" [ R.call "attr" [ path; R.String "tag" ]; R.String tag ]
+          :: tests
+        , bound )
+      | Elements ps -> elements path ps
+      | Fields fields ->
+        [], List.map (fun (n, id) -> id, R.Element (path, R.String n)) fields
+      | Either alternatives ->
+        let each = List.map (pattern path) alternatives in
+        let bound = snd (List.hd each) in
+        (match List.map (fun (tests, _) -> conjunction tests) each with
+         | tests when List.mem None tests -> [], bound
+         | first :: rest ->
+           ( [ List.fold_left
+                 (fun a b -> R.Binary (Either_scalar, a, Option.get b))
+                 (Option.get first)
+                 rest
+             ]
+           , bound )
+         | [] -> [], bound)
+    and elements path ps =
+      let tests, bound =
+        List.mapi
+          (fun i p -> pattern (R.Element (path, R.Number (string_of_int (i + 1)))) p)
+          ps
+        |> List.split
+      in
+      List.concat tests, List.concat bound
     in
-    List.concat tests, List.concat bound
-  in
-  let subject_name = "subject" in
-  let branch (arm : C.arm) rest =
-    let tests, bound = pattern (R.Name subject_name) arm.pattern in
-    let bind body =
-      match bound with
-      | [] -> body
-      | _ -> R.Block (List.map (fun (id, path) -> Host.name names id, path) bound, body)
+    let subject_name = "subject" in
+    let branch (arm : C.arm) rest =
+      let tests, bound = pattern (R.Name subject_name) arm.pattern in
+      let bind body =
+        match bound with
+        | [] -> body
+        | _ -> R.Block (List.map (fun (id, path) -> Host.name names id, path) bound, body)
+      in
+      let tests = tests @ Option.to_list (Option.map (fun g -> bind (go g)) arm.guard) in
+      let body = bind (go arm.body) in
+      match conjunction tests with
+      | None -> body
+      | Some test -> R.If (test, body, rest)
     in
-    let tests = tests @ Option.to_list (Option.map (fun g -> bind (go g)) arm.guard) in
-    let body = bind (go arm.body) in
-    match conjunction tests with
-    | None -> body
-    | Some test -> R.If (test, body, rest)
-  in
-  R.Call
-    ( R.Function
-        ( [ subject_name ]
-        , List.fold_right branch arms (R.call "stop" [ R.String "Non-exhaustive match" ])
-        )
-    , [ R.Positional (go subject) ] )
-;;
-
-let show names (e : C.expr) =
-  match e.node with
-  | Table t -> R.call "print" [ R.call "as_tibble" [ Dplyr.table names t ] ]
-  | _ ->
     R.Call
-      ( R.Name "cat"
-      , [ R.Positional
-            (R.call
-               "rp_show"
-               [ checked names (value names e)
-               ; R.String (Yojson.Basic.to_string (Host.descriptor e.typ))
-               ])
-        ; R.Positional (R.String "\n")
-        ; R.Named ("sep", R.String "")
-        ] )
-;;
+      ( R.Function
+          ( [ subject_name ]
+          , List.fold_right
+              branch
+              arms
+              (R.call "stop" [ R.String "Non-exhaustive match" ]) )
+      , [ R.Positional (go subject) ] )
+  ;;
 
-let statement names : C.item -> R.statement option = function
-  | Define (id, e) ->
-    let v =
-      match e.node with
-      | Lambda _ | Table _ -> value names e
-      | _ -> checked names (value names e)
-    in
-    Some (R.Assign (Host.name names id, v))
-  | Variant _ -> None
-  | Show e -> Some (R.Expression (show names e))
-  | Write (e, path) ->
-    (match e.node with
-     | Table t ->
-       Some
-         (R.Expression
-            (R.pipe
-               (Dplyr.table names t)
-               (R.call "rp_write" [ R.String path; Dplyr.integer_columns t ])))
-     | _ -> None)
-;;
+  let show names (e : C.expr) =
+    match e.node with
+    | Table t -> R.call "print" [ R.call "as_tibble" [ D.table names t ] ]
+    | _ ->
+      R.Call
+        ( R.Name "cat"
+        , [ R.Positional
+              (R.call
+                 "rp_show"
+                 [ checked names (value names e)
+                 ; R.String (Yojson.Basic.to_string (Host.descriptor e.typ))
+                 ])
+          ; R.Positional (R.String "\n")
+          ; R.Named ("sep", R.String "")
+          ] )
+  ;;
 
-let statements names items = List.filter_map (statement names) items
+  let statement names : C.item -> R.statement option = function
+    | Define (id, e) ->
+      let v =
+        match e.node with
+        | Lambda _ | Table _ -> value names e
+        | _ -> checked names (value names e)
+      in
+      Some (R.Assign (Host.name names id, v))
+    | Variant _ -> None
+    | Show e -> Some (R.Expression (show names e))
+    | Write (e, path) ->
+      (match e.node with
+       | Table t -> Some (R.Expression (D.write names t ~path))
+       | _ -> None)
+  ;;
 
-let script ~tables items =
-  let body = statements (names ()) items in
-  let adapters = Adapters.r ^ if C.tabular items then tables else "" in
-  let code = fst (R.program body) in
-  R.program (R.Verbatim (Preamble.used adapters code) :: statements (names ()) items)
-;;
+  let statements names items = List.filter_map (statement names) items
 
-let result names (t : C.table) ~path =
-  R.Expression
-    (R.call
-       "cat"
-       [ R.call
-           "rp_result"
-           [ Dplyr.table names t; R.String path; Dplyr.integer_columns t ]
-       ])
-;;
+  let script items =
+    let body = statements (names ()) items in
+    let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
+    let code = fst (R.program body) in
+    R.program (R.Verbatim (Preamble.used adapters code) :: statements (names ()) items)
+  ;;
+
+  let result names (t : C.table) ~path =
+    R.Expression
+      (R.call
+         "cat"
+         [ R.call
+             "rp_result"
+             [ D.table names t; R.String path; R.strings (Dplyr.integer_columns t) ]
+         ])
+  ;;
+
+  let table = D.table
+end

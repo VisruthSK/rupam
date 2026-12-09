@@ -1,28 +1,31 @@
 suppressPackageStartupMessages(library(tidypolars))
 
-rp_read <- function(path, format, columns) {
-  types <- list(Int64 = polars::pl$Float64, Float64 = polars::pl$Float64, Bool = polars::pl$Boolean, String = polars::pl$String, Date = polars::pl$Date)
-  schema <- lapply(columns, function(kind) types[[kind]])
-  data <- if (format == "parquet") {
-    do.call(polars::pl$scan_parquet(path)$select(names(columns))$cast, schema)
-  } else {
-    polars::pl$scan_csv(path, schema = schema, has_header = FALSE, skip_rows = 1,
-                        separator = if (format == "tsv") "\t" else ",", null_values = "")
-  }
-  data$with_columns(polars::cs$float()$fill_nan(NA))
+rp_checks <- function(data, checks, sources) {
+  inherited <- unlist(lapply(sources, function(source) attr(source, "rp_checks")), recursive = FALSE)
+  attr(data, "rp_checks") <- c(inherited, checks)
+  data
 }
 
 rp_polars <- function(data, ints) {
   polars::as_polars_lf(data)$with_columns(polars::pl$col(as.character(ints))$cast(polars::pl$Int64))
 }
 
+rp_collect <- function(data, ints) {
+  checks <- attr(data, "rp_checks")
+  frames <- polars::pl$collect_all(c(list(rp_polars(data, ints)),
+                                     lapply(checks, function(check) polars::as_polars_lf(check[[1]]))))
+  for (i in seq_along(checks))
+    if (isTRUE(any(as.data.frame(frames[[i + 1]])$c))) checks[[i]][[2]]()
+  frames[[1]]
+}
+
 rp_result <- function(data, path, ints) {
-  data <- rp_polars(data, ints)$collect()
+  data <- rp_collect(data, ints)
   data$write_ipc(path, compression = "uncompressed", compat_level = "oldest")
   data$height
 }
 
 rp_write <- function(data, path, ints) {
-  rp_polars(data, ints)$sink_parquet(path)
+  rp_collect(data, ints)$write_parquet(path)
   invisible(data)
 }

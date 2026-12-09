@@ -20,5 +20,32 @@ val vector_reduction
   -> R_syntax.expr
   -> R_syntax.expr
 
-val integer_columns : TransformIR.table -> R_syntax.expr
-val table : Host.names -> TransformIR.table -> R_syntax.expr
+val integer_columns : TransformIR.table -> string list
+
+type checks =
+  | Inline
+  | Collected
+
+module type TABLES = sig
+  val adapters : string
+  val checks : checks
+  val read : TransformIR.file -> R_syntax.expr
+  val write : R_syntax.expr -> path:string -> ints:string list -> R_syntax.expr
+  val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+
+  val pivot_wider
+    :  R_syntax.expr
+    -> ids:string list
+    -> key:string
+    -> value:string
+    -> levels:string list
+    -> R_syntax.expr
+end
+
+module Make (_ : TABLES) : sig
+  val table : Host.names -> TransformIR.table -> R_syntax.expr
+  val write : Host.names -> TransformIR.table -> path:string -> R_syntax.expr
+end
+
+module Tibbles : TABLES
+module Tidypolars : TABLES
