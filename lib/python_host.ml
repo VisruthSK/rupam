@@ -62,7 +62,34 @@ let days n =
   P.Call (P.Attribute (P.Name "datetime", "timedelta"), [ P.Keyword ("days", n) ])
 ;;
 
-let builtin (row : Prelude.row) args =
+let rec unlocated = function
+  | P.Located (_, e) -> unlocated e
+  | e -> e
+;;
+
+let literal e =
+  match unlocated e with
+  | P.Int s -> int_of_string_opt s
+  | P.Unary (Negate, e) ->
+    (match unlocated e with
+     | P.Int s -> Option.map Int.neg (int_of_string_opt s)
+     | _ -> None)
+  | _ -> None
+;;
+
+let offset e k =
+  match literal e with
+  | Some n -> P.Int (string_of_int (n + k))
+  | None when k > 0 -> P.Binary (Add, e, P.Int (string_of_int k))
+  | None when k < 0 -> P.Binary (Subtract, e, P.Int (string_of_int (-k)))
+  | None -> e
+;;
+
+let range first last step =
+  P.call "list" [ P.call "range" ([ first; last ] @ Option.to_list step) ]
+;;
+
+let builtin ?(integers = false) (row : Prelude.row) args =
   match row, args with
   | Abs, [ a ] -> P.call "abs" [ a ]
   | Sign, [ a ] ->
@@ -118,7 +145,11 @@ let builtin (row : Prelude.row) args =
     P.Call
       ( P.Attribute (P.Name "functools", "reduce")
       , [ P.Positional f; P.Positional a; P.Positional init ] )
-  | Sequence, [ a; b; s ] -> P.call "rp_seq" [ a; b; s ]
+  | Sequence, [ a; b; s ] ->
+    (match integers, literal s with
+     | true, Some step when step > 0 -> range a (offset b 1) (Some s)
+     | true, Some step when step < 0 -> range a (offset b (-1)) (Some s)
+     | _ -> P.call "rp_seq" [ a; b; s ])
   | Year_of, [ a ] -> P.Attribute (a, "year")
   | Month_of, [ a ] -> P.Attribute (a, "month")
   | Day_of, [ a ] -> P.Attribute (a, "day")
@@ -186,7 +217,11 @@ and node names (e : C.expr) : P.expr =
        P.Lambda (ps, builtin row (List.map (fun p -> P.Name p) ps))
      | _ -> P.Name name)
   | Variable id -> name id
-  | Builtin (row, args) -> builtin row (List.map go args)
+  | Builtin (row, args) ->
+    builtin
+      ~integers:(List.for_all (fun (a : C.expr) -> T.repr (T.scalar a.typ) = Int) args)
+      row
+      (List.map go args)
   | Unary (Not, x) -> P.Unary (Not, go x)
   | Unary (Negate, x) -> P.Unary (Negate, go x)
   | Binary (Approx, a, b) ->
@@ -225,10 +260,11 @@ and node names (e : C.expr) : P.expr =
       , P.Null
       , go body )
   | Each (bound, body) ->
-    P.call
-      "rp_each"
-      (P.Lambda (List.map (fun (id, _) -> Host.name names id) bound, go body)
-       :: List.map (fun (_, x) -> go x) bound)
+    let f = P.Lambda (List.map (fun (id, _) -> Host.name names id) bound, go body) in
+    let vectors = List.map (fun (_, x) -> go x) bound in
+    if Host.checked names
+    then P.call "rp_each" (f :: vectors)
+    else P.call "list" [ P.call "map" (f :: vectors) ]
   | If (c, a, b) -> P.If (go c, go a, go b)
   | Coalesce (a, b) ->
     P.If (is_none (P.Walrus ("fallback_value", go a)), go b, P.Name "fallback_value")
@@ -245,12 +281,24 @@ and node names (e : C.expr) : P.expr =
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])
   | Tuple xs -> P.Tuple (List.map go xs)
   | List xs -> P.List (List.map go xs)
-  | Sequence (a, b) -> P.call "rp_seq" [ go a; go b ]
-  | Element (x, i) -> P.call "rp_element" [ go x; Option.fold ~none:P.Null ~some:go i ]
-  | Slice (x, a, b) ->
+  | Sequence (a, b) -> range (go a) (offset (go b) 1) None
+  | Element (x, i) when Host.checked names ->
+    P.call "rp_element" [ go x; Option.fold ~none:P.Null ~some:go i ]
+  | Element (x, i) ->
+    P.Subscript
+      (go x, Option.fold ~none:(P.Int "-1") ~some:(fun i -> offset (go i) (-1)) i)
+  | Slice (x, a, b) when Host.checked names ->
     P.call
       "rp_slice"
       [ go x; Option.fold ~none:P.Null ~some:go a; Option.fold ~none:P.Null ~some:go b ]
+  | Slice (x, a, b) ->
+    P.Slice
+      ( go x
+      , Option.bind a (fun a ->
+          match literal (go a) with
+          | Some 1 -> None
+          | _ -> Some (offset (go a) (-1)))
+      , Option.map go b )
   | Record fields -> P.Dict (List.map (fun (n, x) -> P.Str n, go x) fields)
   | Field (x, n) -> P.Subscript (go x, P.Str n)
   | Member (x, set) -> P.Binary (In, go x, go set)
