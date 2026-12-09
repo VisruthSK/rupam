@@ -468,11 +468,13 @@ let target_menu () =
     (fun c term ->
        type_ c term ":target ";
        press c term K.Tab;
-       see c "python-polars";
+       see c "r-tidypolars";
        check
          "no tables offered"
          (not (List.exists (contains ~affix:"  penguins") (lines term)));
        check "no kind label" (not (shows "target" term && shows "r-dplyr  target" term));
+       press c term K.Down;
+       see c ":target r-tidypolars";
        press c term K.Down;
        see c ":target r-dplyr";
        press c term K.Enter;
