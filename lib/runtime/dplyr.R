@@ -14,15 +14,14 @@ rp_covered <- function(left, right, key, kind) {
   sides <- switch(kind, left = list(list(left, right)), right = list(list(right, left)),
                   list(list(left, right), list(right, left)))
   for (side in sides)
-    if (nrow(dplyr::collect(dplyr::anti_join(side[[1]], side[[2]], by = key, na_matches = "never"))) > 0)
+    if (nrow(dplyr::anti_join(side[[1]], side[[2]], by = key, na_matches = "never")) > 0)
       rp_fail("join-keys", paste0(kind, "_join with unmatched = error found rows with no match on ", key))
   left
 }
 
 rp_assert_key <- function(data, columns) {
-  keys <- dplyr::collect(dplyr::select(data, dplyr::all_of(columns)))
-  if (anyNA(keys)) rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows are missing it"))
-  if (anyDuplicated(keys)) rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows repeat it"))
+  if (anyNA(data[columns])) rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows are missing it"))
+  if (anyDuplicated(data[columns])) rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows repeat it"))
   data
 }
 

@@ -9,7 +9,7 @@ as missing, in both dialects.
   > write_parquet(visits |> select(id, site), "ids.parquet")
   > write_parquet(scores, "scores_out.parquet")
   > RP
-  $ for target in python-polars r-dplyr; do
+  $ for target in python-polars r-dplyr r-tidypolars; do
   >   rupam lock --target $target files.rp > /dev/null && rupam run --target $target files.rp > /dev/null &&
   >   rupam-dev show ids.parquet id && rupam-dev show scores_out.parquet
   > done

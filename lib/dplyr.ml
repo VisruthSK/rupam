@@ -328,21 +328,25 @@ let step names : C.step -> R.expr = function
       [ R.strings ids; R.String names_from; R.String values_from; R.strings levels ]
 ;;
 
-let file (f : C.file) =
-  R.call
-    "rp_read"
-    [ R.String f.path
-    ; R.String (Input.format_name f.format)
-    ; R.Call
-        ( R.Name "c"
-        , List.map (fun (n, t) -> R.Named (n, R.String (Host.column_kind t))) f.columns )
-    ]
+let file names (f : C.file) =
+  let read =
+    R.call
+      "rp_read"
+      [ R.String f.path
+      ; R.String (Input.format_name f.format)
+      ; R.Call
+          ( R.Name "c"
+          , List.map (fun (n, t) -> R.Named (n, R.String (Host.column_kind t))) f.columns
+          )
+      ]
+  in
+  if Host.checked names then R.qualified "dplyr" "collect" [ R.Positional read ] else read
 ;;
 
 let rec render names (t : C.table) =
   let base =
     match t.source with
-    | Read f | Load { file = f; _ } -> file f
+    | Read f | Load { file = f; _ } -> file names f
     | Bound id -> R.Name (Host.name names id)
     | Join { left; right; key; kind; relationship; covered } ->
       let left_table = render names left
