@@ -165,6 +165,15 @@ module type TABLES = sig
   val add_months : R.expr -> R.expr -> R.expr
   val summarise : R.expr -> by:string list -> R.argument list -> R.expr
 
+  val join
+    :  R.expr
+    -> R.expr
+    -> key:string
+    -> kind:C.join_kind
+    -> relationship:C.relationship option
+    -> columns:string list
+    -> R.expr
+
   val pivot_wider
     :  R.expr
     -> ids:string list
@@ -634,26 +643,14 @@ module Make (Tables : TABLES) = struct
               [ left_table; right_table; R.String key; R.String (C.join_name kind) ]
           else left_table
         in
-        ( R.Call
-            ( R.Name (C.join_name kind ^ "_join")
-            , [ R.Positional left_table
-              ; R.Positional right_table
-              ; R.Named ("by", R.String key)
-              ; R.Named ("na_matches", R.String "never")
-              ]
-              @
-              match relationship with
-              | None -> []
-              | Some r ->
-                [ R.Named
-                    ( "relationship"
-                    , R.String
-                        (String.map
-                           (function
-                             | '_' -> '-'
-                             | c -> c)
-                           (C.relationship_name r)) )
-                ] )
+        let columns =
+          C.names left
+          @
+          match kind with
+          | Semi | Anti -> []
+          | _ -> List.filter (( <> ) key) (C.names right)
+        in
+        ( Tables.join left_table right_table ~key ~kind ~relationship ~columns
         , left_checks @ right_checks @ coverage
         , left_sources @ right_sources )
     in
@@ -709,6 +706,29 @@ module Tibbles = struct
   let choose c a b = R.If (c, a, b)
   let add_months = add_months
   let summarise input ~by measures = R.pipe input (summarise (measures @ by_columns by))
+
+  let join left right ~key ~kind ~relationship ~columns:_ =
+    R.Call
+      ( R.Name (C.join_name kind ^ "_join")
+      , [ R.Positional left
+        ; R.Positional right
+        ; R.Named ("by", R.String key)
+        ; R.Named ("na_matches", R.String "never")
+        ]
+        @
+        match relationship with
+        | None -> []
+        | Some r ->
+          [ R.Named
+              ( "relationship"
+              , R.String
+                  (String.map
+                     (function
+                       | '_' -> '-'
+                       | c -> c)
+                     (C.relationship_name r)) )
+          ] )
+  ;;
 
   let pivot_wider input ~ids ~key ~value ~levels =
     R.pipe
@@ -792,6 +812,51 @@ module Tidypolars = struct
   ;;
 
   let choose = if_else
+
+  let join left right ~key ~kind ~relationship ~columns =
+    let mirrored : C.relationship -> C.relationship = function
+      | Many_to_one -> One_to_many
+      | One_to_many -> Many_to_one
+      | (One_to_one | Many_to_many) as r -> r
+    in
+    let probe, build, (kind : C.join_kind), relationship =
+      match (kind : C.join_kind) with
+      | Right -> right, left, Left, Option.map mirrored relationship
+      | _ -> left, right, kind, relationship
+    in
+    let frame e = R.qualified "polars" "as_polars_lf" [ R.Positional e ] in
+    let joined =
+      meth
+        (frame probe)
+        "join"
+        ([ R.Positional (frame build)
+         ; R.Named ("on", R.String key)
+         ; R.Named ("how", R.String (C.join_name kind))
+         ; R.Named
+             ( "maintain_order"
+             , R.String
+                 (match kind with
+                  | Full -> "left_right"
+                  | _ -> "left") )
+         ]
+         @ (match relationship with
+            | None -> []
+            | Some r ->
+              [ R.Named
+                  ( "validate"
+                  , R.String
+                      (match r with
+                       | One_to_one -> "1:1"
+                       | Many_to_one -> "m:1"
+                       | One_to_many -> "1:m"
+                       | Many_to_many -> "m:m") )
+              ])
+         @ [ R.Named ("nulls_equal", R.Logical false)
+           ; R.Named ("coalesce", R.Logical true)
+           ])
+    in
+    meth joined "select" [ R.Positional (R.strings columns) ]
+  ;;
 
   let summarise input ~by measures =
     match by with

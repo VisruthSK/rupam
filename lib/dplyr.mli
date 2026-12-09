@@ -43,6 +43,15 @@ module type TABLES = sig
     -> R_syntax.argument list
     -> R_syntax.expr
 
+  val join
+    :  R_syntax.expr
+    -> R_syntax.expr
+    -> key:string
+    -> kind:TransformIR.join_kind
+    -> relationship:TransformIR.relationship option
+    -> columns:string list
+    -> R_syntax.expr
+
   val pivot_wider
     :  R_syntax.expr
     -> ids:string list
