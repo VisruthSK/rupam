@@ -47,22 +47,30 @@ let operator : Syntax.binary -> R.operator = function
   | Or -> Either
 ;;
 
-let posix a field = R.Dollar (R.call "as.POSIXlt" [ a ], field)
-let plus a n = R.Binary (Add, a, R.Number n)
-let monday_offset a = R.Binary (Modulo, plus (posix a "wday") "6L", R.Number "7L")
+let lubridate f args = R.qualified "lubridate" f (List.map (fun a -> R.Positional a) args)
+
+let weekday a =
+  R.qualified "lubridate" "wday" [ R.Positional a; R.Named ("week_start", R.Number "1") ]
+;;
 
 let dates (row : Prelude.row) args =
   match row, args with
-  | Year_of, [ a ] -> Some (double (plus (posix a "year") "1900L"))
-  | Month_of, [ a ] -> Some (double (plus (posix a "mon") "1L"))
-  | Day_of, [ a ] -> Some (double (posix a "mday"))
-  | Wday, [ a ] -> Some (double (plus (monday_offset a) "1L"))
-  | Yday, [ a ] -> Some (double (plus (posix a "yday") "1L"))
+  | Year_of, [ a ] -> Some (double (lubridate "year" [ a ]))
+  | Month_of, [ a ] -> Some (double (lubridate "month" [ a ]))
+  | Day_of, [ a ] -> Some (double (lubridate "day" [ a ]))
+  | Wday, [ a ] -> Some (double (weekday a))
+  | Yday, [ a ] -> Some (double (lubridate "yday" [ a ]))
   | Floor_year, [ a ] ->
-    Some (R.call "as.Date" [ R.call "format" [ a; R.String "%Y-01-01" ] ])
+    Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
-    Some (R.call "as.Date" [ R.call "format" [ a; R.String "%Y-%m-01" ] ])
-  | Floor_week, [ a ] -> Some (R.Binary (Subtract, a, monday_offset a))
+    Some
+      (lubridate
+         "make_date"
+         [ lubridate "year" [ a ]; lubridate "month" [ a ]; R.Number "1" ])
+  | Floor_week, [ a ] ->
+    Some
+      (R.Binary
+         (Subtract, a, lubridate "ddays" [ R.Binary (Subtract, weekday a, R.Number "1") ]))
   | (Days | Months), [ n ] -> Some (R.call "as.integer" [ n ])
   | Years, [ n ] -> Some (R.Binary (Multiply, R.call "as.integer" [ n ], R.Number "12L"))
   | Parse_date, [ s; f ] -> Some (R.call "rp_parse_date" [ s; f ])
@@ -796,9 +804,6 @@ module Tidypolars = struct
   ;;
 
   let add_months x n =
-    let lubridate f args =
-      R.qualified "lubridate" f (List.map (fun a -> R.Positional a) args)
-    in
     let total =
       R.Binary
         ( Add
