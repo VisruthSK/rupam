@@ -15,23 +15,44 @@ for stream in (sys.stdout, sys.stderr):
 
 
 class RupamError(Exception):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
+    def __init__(self, code, message=None):
+        if message is not None:
+            self.__class__ = rp_kind(code)
+        super().__init__(code if message is None else message)
+
+
+rp_kinds = {}
+
+
+def rp_kind(code):
+    return rp_kinds.setdefault(code, type(code, (RupamError,), {"code": code}))
 
 
 def rp_int(x):
     if abs(x) >= 2**53:
-        raise RupamError("arithmetic-overflow", "arithmetic overflow: Int out of range")
+        raise RupamError("arithmetic-overflow", "Arithmetic overflow: Int out of range")
     return x
 
 
 def rp_real(x):
     if math.isinf(x) or math.isnan(x):
         raise RupamError(
-            "arithmetic-overflow", "arithmetic overflow: a result is not finite"
+            "arithmetic-overflow", "Arithmetic overflow: a result is not finite"
         )
     return x
+
+
+def rp_escape(c):
+    escapes = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+    if c in escapes:
+        return escapes[c]
+    if ord(c) < 0x20 or ord(c) == 0x7F:
+        return f"\\x{ord(c):02x}"
+    return c
+
+
+def rp_quote(text):
+    return '"' + "".join(map(rp_escape, text)) + '"'
 
 
 def rp_dynamic(v):
@@ -42,7 +63,7 @@ def rp_dynamic(v):
     if isinstance(v, float):
         return repr(v)
     if isinstance(v, str):
-        return json.dumps(v, ensure_ascii=False)
+        return rp_quote(v)
     if v is None:
         return "None"
     if isinstance(v, tuple) and v and isinstance(v[0], str) and v[0][:1].isupper():
@@ -67,7 +88,7 @@ def rp_format(v, shape):
     if shape == "bool":
         return "TRUE" if v else "FALSE"
     if shape == "string":
-        return json.dumps(v, ensure_ascii=False)
+        return rp_quote(v)
     if shape == "date":
         return 'd"' + v.isoformat() + '"'
     if shape == "duration":

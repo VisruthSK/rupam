@@ -6,11 +6,11 @@ rp_fail <- function(code, message) {
 }
 
 rp_overflow <- function() {
-  rp_fail("arithmetic-overflow", "arithmetic overflow: Int out of range")
+  rp_fail("arithmetic-overflow", "Arithmetic overflow: Int out of range")
 }
 
 rp_not_finite <- function() {
-  rp_fail("arithmetic-overflow", "arithmetic overflow: a result is not finite")
+  rp_fail("arithmetic-overflow", "Arithmetic overflow: a result is not finite")
 }
 
 rp_int <- function(x) {

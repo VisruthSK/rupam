@@ -209,7 +209,7 @@ type item =
 let literal_text = function
   | Int s | Float s -> s
   | Text s ->
-    Printf.sprintf "%S" s
+    Display.quote s
     |> String.split_on_char '{'
     |> String.concat "{{"
     |> String.split_on_char '}'

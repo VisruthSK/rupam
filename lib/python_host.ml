@@ -165,6 +165,17 @@ let range first last step =
   P.call "list" [ P.call "range" ([ first; last ] @ Option.to_list step) ]
 ;;
 
+let white_space =
+  let b = Buffer.create 32 in
+  List.iter
+    (fun c -> Buffer.add_utf_8_uchar b (Uchar.of_int c))
+    (List.init 5 (fun i -> 0x09 + i)
+     @ [ 0x20; 0x85; 0xA0; 0x1680 ]
+     @ List.init 11 (fun i -> 0x2000 + i)
+     @ [ 0x2028; 0x2029; 0x202F; 0x205F; 0x3000 ]);
+  Buffer.contents b
+;;
+
 let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   match row, args with
   | Abs, [ a ] -> P.call "abs" [ a ]
@@ -194,7 +205,7 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Length, [ a ] -> P.call "len" [ a ]
   | Lower, [ a ] -> P.meth a "lower" []
   | Upper, [ a ] -> P.meth a "upper" []
-  | Trim, [ a ] -> P.meth a "strip" []
+  | Trim, [ a ] -> P.meth a "strip" [ P.Positional (P.Str white_space) ]
   | Starts, [ a; b ] -> P.meth a "startswith" [ P.Positional b ]
   | Ends, [ a; b ] -> P.meth a "endswith" [ P.Positional b ]
   | Detect, [ a; b ] ->

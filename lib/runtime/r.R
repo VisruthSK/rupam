@@ -1,3 +1,15 @@
+rp_quote <- function(text) {
+  text <- gsub("\\", "\\\\", text, fixed = TRUE)
+  text <- gsub("\"", "\\\"", text, fixed = TRUE)
+  text <- gsub("\n", "\\n", text, fixed = TRUE)
+  text <- gsub("\t", "\\t", text, fixed = TRUE)
+  text <- gsub("\r", "\\r", text, fixed = TRUE)
+  for (code in c(1:8, 11:12, 14:31, 127)) {
+    text <- gsub(intToUtf8(code), sprintf("\\x%02x", code), text, fixed = TRUE)
+  }
+  paste0("\"", text, "\"")
+}
+
 rp_dynamic <- function(v) {
   tag <- attr(v, "tag")
   if (!is.null(tag)) {
@@ -29,7 +41,7 @@ rp_dynamic <- function(v) {
     return(rp_float(v))
   }
   if (is.character(v)) {
-    return(encodeString(v, quote = '"'))
+    return(rp_quote(v))
   }
   if (is.function(v)) {
     return("<function>")
@@ -54,7 +66,7 @@ rp_format <- function(v, shape) {
       int = format(v, scientific = FALSE),
       float = rp_float(v),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
-      string = encodeString(v, quote = '"'),
+      string = rp_quote(v),
       date = paste0('d"', format(v), '"'),
       duration = paste0("days(", v, ")"),
       period = paste0("months(", v, ")"),

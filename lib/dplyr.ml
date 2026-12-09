@@ -275,9 +275,9 @@ let builtin (row : Prelude.row) args =
      | Length, [ x ] ->
        double
          (R.Call (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ]))
-     | Lower, [ x ] -> R.call "tolower" [ x ]
-     | Upper, [ x ] -> R.call "toupper" [ x ]
-     | Trim, [ x ] -> R.call "trimws" [ x ]
+     | Lower, [ x ] -> R.qualified "stringr" "str_to_lower" [ R.Positional x ]
+     | Upper, [ x ] -> R.qualified "stringr" "str_to_upper" [ R.Positional x ]
+     | Trim, [ x ] -> R.qualified "stringr" "str_trim" [ R.Positional x ]
      | Starts, [ x; p ] -> R.call "startsWith" [ x; p ]
      | Ends, [ x; p ] -> R.call "endsWith" [ x; p ]
      | Detect, [ x; p ] ->

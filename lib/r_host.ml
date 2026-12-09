@@ -263,9 +263,9 @@ let builtin (row : Prelude.row) ~types ~result args =
      | Length, [ a ] ->
        Dplyr.double
          (R.Call (R.Name "nchar", [ R.Positional a; R.Named ("type", R.String "chars") ]))
-     | Lower, [ a ] -> R.call "tolower" [ a ]
-     | Upper, [ a ] -> R.call "toupper" [ a ]
-     | Trim, [ a ] -> R.call "trimws" [ a ]
+     | Lower, [ a ] -> R.qualified "stringr" "str_to_lower" [ R.Positional a ]
+     | Upper, [ a ] -> R.qualified "stringr" "str_to_upper" [ R.Positional a ]
+     | Trim, [ a ] -> R.qualified "stringr" "str_trim" [ R.Positional a ]
      | Starts, [ a; b ] -> R.call "startsWith" [ a; b ]
      | Ends, [ a; b ] -> R.call "endsWith" [ a; b ]
      | Detect, [ a; b ] ->

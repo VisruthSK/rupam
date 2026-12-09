@@ -39,7 +39,7 @@ let rec display = function
   | Int n -> Integer.to_string n
   | Float f -> Display.float f
   | Bool b -> Display.bool b
-  | Text s -> Printf.sprintf "%S" s
+  | Text s -> Display.quote s
   | Missing -> "None"
   | Date d -> "d\"" ^ Calendar.to_iso d ^ "\""
   | Duration d -> Printf.sprintf "days(%d)" d
@@ -190,6 +190,65 @@ let sequence e first last step =
     List (go 0 []))
 ;;
 
+let uchars text =
+  let rec go i acc =
+    if i >= String.length text
+    then List.rev acc
+    else (
+      let d = String.get_utf_8_uchar text i in
+      go (i + Uchar.utf_decode_length d) (Uchar.utf_decode_uchar d :: acc))
+  in
+  go 0 []
+;;
+
+let of_uchars us =
+  let b = Buffer.create 16 in
+  List.iter (Buffer.add_utf_8_uchar b) us;
+  Buffer.contents b
+;;
+
+let map_case mapping text =
+  uchars text
+  |> List.concat_map (fun u ->
+    match mapping u with
+    | `Self -> [ u ]
+    | `Uchars us -> us)
+  |> of_uchars
+;;
+
+let final_sigma text =
+  let us = Array.of_list (uchars text) in
+  let sigma = Uchar.of_int 0x03A3 in
+  let cased_beyond step i =
+    let rec go i =
+      if i < 0 || i >= Array.length us
+      then false
+      else if Uucp.Case.is_case_ignorable us.(i)
+      then go (i + step)
+      else Uucp.Case.is_cased us.(i)
+    in
+    go (i + step)
+  in
+  Array.to_list us
+  |> List.mapi (fun i u ->
+    if Uchar.equal u sigma && cased_beyond (-1) i && not (cased_beyond 1 i)
+    then [ Uchar.of_int 0x03C2 ]
+    else (
+      match Uucp.Case.Map.to_lower u with
+      | `Self -> [ u ]
+      | `Uchars us -> us))
+  |> List.concat
+  |> of_uchars
+;;
+
+let trim_white text =
+  let rec drop = function
+    | u :: rest when Uucp.White.is_white_space u -> drop rest
+    | us -> us
+  in
+  uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
+;;
+
 let builtin e call (row : Prelude.row) args =
   match row, args with
   | Present, [ v ] -> Bool (v <> Missing)
@@ -230,9 +289,9 @@ let builtin e call (row : Prelude.row) args =
   | Pmin, [ a; b ] -> if compare_values a b <= 0 then a else b
   | Pmax, [ a; b ] -> if compare_values a b >= 0 then a else b
   | Length, [ v ] -> Int (Integer.of_int (Display.width (text v)))
-  | Lower, [ v ] -> Text (String.lowercase_ascii (text v))
-  | Upper, [ v ] -> Text (String.uppercase_ascii (text v))
-  | Trim, [ v ] -> Text (String.trim (text v))
+  | Lower, [ v ] -> Text (final_sigma (text v))
+  | Upper, [ v ] -> Text (map_case Uucp.Case.Map.to_upper (text v))
+  | Trim, [ v ] -> Text (trim_white (text v))
   | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
   | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
   | Detect, [ v; p ] -> Bool (Re.execp (Re.compile (Re.Perl.re (text p))) (text v))

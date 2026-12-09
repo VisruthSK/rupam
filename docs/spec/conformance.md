@@ -248,6 +248,8 @@ checks.
 | C211 | `summarize(s = sum(x), missing = error)` with a missing `x` | fails with `missing-under-error` |
 | C212 | `full_join(r, by = d, relationship = one_to_many)` where an unmatched left key repeats | accepted: the relationship constrains matching rows only |
 | C213 | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | fails with `join-relationship` before output |
+| C214 | a line that ends in a date literal, followed by another item | two items; the date literal ends the first |
+| C215 | `str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text | full Unicode case mapping with final sigma; only Unicode white space is trimmed |
 
 ## Additional implementation requirements
 

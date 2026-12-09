@@ -528,7 +528,11 @@ The rupam display format writes `Int` in decimal, `Float` as the shortest
 decimal that reads back to the same value, with `.0` on whole values and an
 exponent from `1e16` up or below `1e-4` (`2.0`, `0.30000000000000004`,
 `1e+300`), `Bool` as `TRUE` or `FALSE`, and `String` unchanged. REPL values
-and interpolation use it in every dialect.
+and interpolation use it in every dialect. Where a shown value contains text,
+as a REPL value or inside a list, tuple, record or table, the text is written
+as a literal that reads back to the same text: in double quotes, UTF-8
+unchanged, with `\\`, `\"`, `\n`, `\t` and `\r` escaped and other control
+characters as `\xHH`. `fmt` writes text literals the same way.
 | newtype | its base type | unwrapped value |
 | base type | newtype | wrapped value |
 

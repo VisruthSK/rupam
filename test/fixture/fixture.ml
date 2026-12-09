@@ -124,7 +124,7 @@ let cell = function
   | Bool b -> Display.bool b
   | Int i -> Int64.to_string i
   | Float f -> Display.float f
-  | Text s -> Printf.sprintf "%S" s
+  | Text s -> Display.quote s
   | Date d -> Printf.sprintf {|d"%s"|} (Calendar.to_iso d)
 ;;
 
@@ -137,6 +137,13 @@ let rows session name =
 ;;
 
 let on_session session source =
+  let last_value =
+    List.fold_left
+      (fun last -> function
+         | Session.Value (text, _) -> Some text
+         | _ -> last)
+      None
+  in
   match
     let items = Frontend.read source in
     let events = Session.submit session items in
@@ -144,14 +151,9 @@ let on_session session source =
     | { declaration = Let (name, _, _); _ } :: _ ->
       (match Session.table session name with
        | _ -> Some (csv (rows session name))
-       | exception Diagnostic.Error _ -> None)
-    | _ ->
-      List.fold_left
-        (fun last -> function
-           | Session.Value (text, _) -> Some text
-           | _ -> last)
-        None
-        events
+       | exception Diagnostic.Error _ ->
+         last_value (Session.submit session (Frontend.read name)))
+    | _ -> last_value events
   with
   | value -> { typ = None; value; diagnostic = None; message = None; refinements = None }
   | exception exn ->
