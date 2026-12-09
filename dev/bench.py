@@ -24,7 +24,10 @@ def dev(*args):
 
 
 def inputs():
-    return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).parent / "bench"
+    return (
+        Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).parent
+        / "bench"
+    )
 
 
 def prepare(size):
@@ -119,5 +122,7 @@ COMMANDS = {
 }
 
 if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
-    sys.exit("usage: bench.py prepare SIZE | evict-input SIZE csv|parquet | bind-first-rows")
+    sys.exit(
+        "usage: bench.py prepare SIZE | evict-input SIZE csv|parquet | bind-first-rows"
+    )
 COMMANDS[sys.argv[1]](*sys.argv[2:])

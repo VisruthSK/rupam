@@ -39,6 +39,32 @@ jobs:
         run: opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
       - run: opam exec -- dune build @fmt
 
+  style:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install air and jarl
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          for release in "air posit-dev/air 0.13.0" "jarl etiennebacher/jarl 0.7.1"; do
+            read -r tool repo version <<< "$release"
+            archive="$tool-x86_64-unknown-linux-gnu.tar.gz"
+            gh release download "$version" -R "$repo" -p "$archive" -p "$archive.sha256" -D "$RUNNER_TEMP"
+            (cd "$RUNNER_TEMP" && sha256sum -c "$archive.sha256")
+            tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" --strip-components=1
+          done
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: scripts/dev style-check
+
   verify-lockfile:
     runs-on: ubuntu-slim
     env:

@@ -7,3 +7,9 @@ dependencies = ["data-dict-yaml", "polars>=2.2,<3", "pyarrow>=20"]
 [tool.uv]
 package = false
 
+
+[dependency-groups]
+dev = ["ruff==0.17.4"]
+
+[tool.ruff.lint.per-file-ignores]
+"lib/runtime/*.py" = ["F401", "F821"]

@@ -5,7 +5,14 @@ from pathlib import Path
 
 import polars as pl
 
-CITIES = ["Lisbon", "São Paulo", "Washington, D.C.", 'Chicago "O\'Hare"', "Oslo", "Lima"]
+CITIES = [
+    "Lisbon",
+    "São Paulo",
+    "Washington, D.C.",
+    'Chicago "O\'Hare"',
+    "Oslo",
+    "Lima",
+]
 NOTE = (
     "Inspected at the depot after the evening shift; the driver reported a "
     "loose mirror, a sticking rear door and a ticket machine that printed "
@@ -30,7 +37,9 @@ def frame(rows):
             id=i,
             city=pl.lit(pl.Series(CITIES)).gather(i % len(CITIES)),
             day=pl.date(2020, 1, 1) + pl.duration(days=(i * 7919) % 3650),
-            fare=pl.when(i % 17 == 0).then(None).otherwise(((i * 104729) % 400000) / 100),
+            fare=pl.when(i % 17 == 0)
+            .then(None)
+            .otherwise(((i * 104729) % 400000) / 100),
             riders=pl.when(i % 11 == 0).then(None).otherwise((i * 31) % 1000),
             note=pl.when(i % 13 == 0)
             .then(None)
