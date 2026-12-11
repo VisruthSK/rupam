@@ -188,7 +188,19 @@ prune() {
     --dry-run) dry=true ;;
     *) echo "scripts/dev prune: unknown option $1; usage: scripts/dev prune [--dry-run]" >&2; exit 2 ;;
   esac
+  local known_heads finished
+  known_heads=$(git -C "$main" for-each-ref --format='%(refname:short)%09%(upstream)' refs/heads |
+    while IFS=$'\t' read -r name upstream; do
+      [ -n "$upstream" ] || continue
+      head=$(git -C "$main" rev-parse --quiet --verify "$upstream^{commit}") && printf '%s\t%s\n' "$name" "$head"
+    done || true)
   git -C "$main" fetch --quiet --all --prune
+  if command -v gh >/dev/null 2>&1 && finished=$(gh pr list --state all --limit 1000 --json headRefName,headRefOid,state \
+      --jq '.[] | select(.state != "OPEN") | "\(.headRefName)\t\(.headRefOid)"' 2>/dev/null); then
+    known_heads=$(printf '%s\n%s\n' "$known_heads" "$finished")
+  else
+    echo "scripts/dev prune: gh is unavailable, so a squash-merged branch that an earlier fetch already pruned is kept" >&2
+  fi
   local stale
   stale=$(git -C "$main" worktree prune --dry-run --verbose)
   if [ -n "$stale" ]; then
@@ -205,23 +217,37 @@ prune() {
       "branch refs/heads/"*) branch=${line#branch refs/heads/} ;;
       locked*) locked=true ;;
       "")
-        [ -n "$path" ] && [ -n "$branch" ] && prune_one "$path" "$branch" "$locked" "$here" "$dry"
+        [ -n "$path" ] && [ -n "$branch" ] && prune_one "$path" "$branch" "$locked" "$here" "$dry" "$known_heads"
         path="" ;;
     esac
   done < <(git -C "$main" worktree list --porcelain; echo)
 }
 
+pushed() {
+  local tip=$1 unpushed=$2 head
+  shift 2
+  [ "$unpushed" -eq 0 ] && return 0
+  for head in "$@"; do
+    [ -n "$head" ] || continue
+    [ "$tip" = "$head" ] && return 0
+    git -C "$main" merge-base --is-ancestor "$tip" "$head" 2>/dev/null && return 0
+  done
+  return 1
+}
+
 prune_one() {
-  local path=$1 branch=$2 locked=$3 here=$4 dry=$5
+  local path=$1 branch=$2 locked=$3 here=$4 dry=$5 known_heads=$6
   local shown=${path#"$main"/}
   [ "$path" = "$main" ] && return
   [ "$(git -C "$main" for-each-ref --format='%(upstream:track)' "refs/heads/$branch")" = "[gone]" ] || return 0
-  local keep="" unpushed
+  local keep="" unpushed tip
   unpushed=$(git -C "$main" rev-list --count "$branch" --not --remotes)
+  tip=$(git -C "$main" rev-parse "refs/heads/$branch")
   if [ "$path" = "$here" ]; then keep="this is the worktree running scripts/dev"
   elif $locked; then keep="locked"
   elif [ -n "$(git -C "$path" status --porcelain)" ]; then keep="uncommitted changes or untracked files"
-  elif [ "$unpushed" -gt 0 ]; then keep="$unpushed commits on no remote branch"
+  elif ! pushed "$tip" "$unpushed" $(printf '%s\n' "$known_heads" | awk -F'\t' -v b="$branch" '$1 == b { print $2 }'); then
+    keep="$unpushed commits on no remote branch and in no merged or closed pull request"
   fi
   if [ -n "$keep" ]; then
     printf '%-13s %s (%s: %s)\n' kept "$shown" "$branch" "$keep"
