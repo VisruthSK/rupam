@@ -93,7 +93,7 @@ let work ~target ~data ~scaled =
                      ; "show trips", submit "trips"
                      ; "show trips again", submit "trips"
                      ; ( "bind a filter"
-                       , submit "let long_trips = trips |> filter(trip_distance > 10.0)" )
+                       , submit "long_trips := trips |> filter(trip_distance > 10.0)" )
                      ; ("first page", fun () -> first_page (trips s))
                      ; "last page", last
                      ; "summarize every column", summaries

@@ -29,9 +29,7 @@ let rec int depth =
           sub
           sub
       ; G.map (fun xs -> call "length" [ xs ]) (ints (depth - 1))
-      ; G.map
-          (fun xs -> call "reduce" [ xs; "0"; "fn(a, v) => a + v" ])
-          (ints (depth - 1))
+      ; G.map (fun xs -> call "reduce" [ xs; "0"; "fn(a, v) a + v" ]) (ints (depth - 1))
       ; G.map (fun a -> call "coalesce" [ "None"; a ]) sub
       ; G.map2
           (fun f d -> call f [ d ])
@@ -129,8 +127,8 @@ and ints depth =
     G.oneof
       [ literal
       ; G.map2 (fun f xs -> call f [ xs ]) (pick [ "sort"; "rev"; "unique" ]) sub
-      ; G.map (fun xs -> call "map" [ xs; "fn(v) => v * 2" ]) sub
-      ; G.map (fun xs -> call "keep" [ xs; "fn(v) => v > 0" ]) sub
+      ; G.map (fun xs -> call "map" [ xs; "fn(v) v * 2" ]) sub
+      ; G.map (fun xs -> call "keep" [ xs; "fn(v) v > 0" ]) sub
       ; G.map3
           (fun a b s -> call "seq" [ a; b; s ])
           (int 0)
@@ -214,7 +212,7 @@ let helpers =
   let chain =
     List.mapi
       (fun i use ->
-         Printf.sprintf "let h%d(x) = %s\n" (i + 1) (use (Printf.sprintf "h%d" i)))
+         Printf.sprintf "h%d(x) := %s\n" (i + 1) (use (Printf.sprintf "h%d" i)))
       uses
   in
   let last = Printf.sprintf "h%d" (List.length uses) in
@@ -229,7 +227,7 @@ let helpers =
       ]
   in
   G.return
-    ( "let apply(f, v) = f(v)\nlet h0(x) = " ^ first ^ "\n" ^ String.concat "" chain
+    ( "apply(f, v) := f(v)\nh0(x) := " ^ first ^ "\n" ^ String.concat "" chain
     , {|read_csv("small.csv") |> |} ^ verb ^ " |> select(z)" )
 ;;
 
@@ -334,7 +332,7 @@ let host session ~definitions source ~table =
     then (
       incr counter;
       let name = Printf.sprintf "t%d" !counter in
-      ignore (Session.submit session (Frontend.read ("let " ^ name ^ " = " ^ source)));
+      ignore (Session.submit session (Frontend.read (name ^ " := " ^ source)));
       let result = Session.result session (Session.table session name) in
       let names = List.map fst (Session.table session name).schema in
       Rows
@@ -400,9 +398,7 @@ let equivalent expected actual =
 ;;
 
 let agree ?(definitions = "") ~table source =
-  let expected =
-    reference (definitions ^ if table then "let t = " ^ source else source)
-  in
+  let expected = reference (definitions ^ if table then "t := " ^ source else source) in
   let key =
     if definitions <> ""
     then "composed helpers"
@@ -448,11 +444,11 @@ let () =
         ~name:"extracted and inlined helpers"
         (QCheck.make
            ~print:(fun (b, _, extracted, inlined) ->
-             "let f(x) = " ^ render "x" b ^ "\n" ^ extracted ^ "\n" ^ inlined)
+             "f(x) := " ^ render "x" b ^ "\n" ^ extracted ^ "\n" ^ inlined)
            extraction)
         (fun (b, table, extracted, inlined) ->
-           let definitions = "let f(x) = " ^ render "x" b ^ "\n" in
-           let wrap source = if table then "let t = " ^ source else source in
+           let definitions = "f(x) := " ^ render "x" b ^ "\n" in
+           let wrap source = if table then "t := " ^ source else source in
            let outside = reference (definitions ^ wrap extracted)
            and inside = reference (wrap inlined) in
            (equivalent outside inside
@@ -467,7 +463,7 @@ let () =
         ~name:"helpers check in either operand order"
         (QCheck.make ~print:(render "x") (body 4))
         (fun b ->
-           let scheme b = signature ("let f(x) = " ^ render "x" b) in
+           let scheme b = signature ("f(x) := " ^ render "x" b) in
            scheme b = scheme (swapped b)
            || QCheck.Test.fail_reportf "%s\nversus\n%s" (scheme b) (scheme (swapped b)))
     ]

@@ -7,8 +7,8 @@ expected = '''zero columns, three rows, n() = 3'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> select() |> summarize(n = n())
+s := read_csv("conformance/data/sales.csv")
+t := s |> select() |> summarize(n = n())
 '''
 
 [expect]

@@ -1,9 +1,9 @@
 The session protocol checks, submits against an expected revision and rejects stale requests.
 
   $ cat > requests <<'JSON'
-  > {"jsonrpc":"2.0","id":1,"method":"check","params":{"source":"let y = 1.5 * 2"}}
-  > {"jsonrpc":"2.0","id":2,"method":"submit","params":{"revision":0,"source":"let f(x) = x + 1"}}
-  > {"jsonrpc":"2.0","id":3,"method":"submit","params":{"revision":0,"source":"let g = 1"}}
+  > {"jsonrpc":"2.0","id":1,"method":"check","params":{"source":"y := 1.5 * 2"}}
+  > {"jsonrpc":"2.0","id":2,"method":"submit","params":{"revision":0,"source":"f(x) := x + 1"}}
+  > {"jsonrpc":"2.0","id":3,"method":"submit","params":{"revision":0,"source":"g := 1"}}
   > {"jsonrpc":"2.0","id":4,"method":"check","params":{"source":"f(\"a\")"}}
   > {"jsonrpc":"2.0","id":5,"method":"bindings"}
   > {"jsonrpc":"2.0","id":6,"method":"nonsense"}

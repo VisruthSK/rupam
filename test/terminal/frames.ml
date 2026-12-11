@@ -27,7 +27,7 @@ let generate dir =
   if Sys.command (Printf.sprintf "cd %s && python3 make.py" (Filename.quote dir)) <> 0
   then failwith "could not generate data";
   Out_channel.with_open_text (Filename.concat dir "frames.rp") (fun oc ->
-    output_string oc "let big = read_parquet(\"big.parquet\")\n")
+    output_string oc "big := read_parquet(\"big.parquet\")\n")
 ;;
 
 let percentile xs p =

@@ -9,8 +9,8 @@ place fails before any data is read.
 ## Reading files
 
 ```text
-let visits = read_csv("visits.csv")
-let scores = read_parquet("scores.parquet")
+visits := read_csv("visits.csv")
+scores := read_parquet("scores.parquet")
 ```
 
 `read_csv`, `read_tsv` and `read_parquet` take a path relative to the
@@ -23,7 +23,7 @@ is an exact whole number between -9_007_199_254_740_991 and
 dialect and turns NaN into a missing value.
 
 ```text
-let accounts = read_csv("accounts.csv", schema = {id: String, balance: Float?})
+accounts := read_csv("accounts.csv", schema = {id: String, balance: Float?})
 ```
 
 `schema =` declares every column of the file and the order you want them in.
@@ -33,8 +33,8 @@ zeros and identifiers too large for `Int`.
 ## Contracts
 
 ```text
-use contract "data-dict.yaml" as shop
-let orders = load(shop.orders)
+import contract "data-dict.yaml" as shop
+orders := load(shop.orders)
 ```
 
 rupam asks the data-dict CLI for the resolved contract and reads the Parquet
@@ -106,7 +106,7 @@ A join has to know how many rows can match. When a key proves it, as when
 joining onto a summary by its grouping column, nothing more is needed:
 
 ```text
-let totals = orders |> summarize(total = sum(revenue), by = region)
+totals := orders |> summarize(total = sum(revenue), by = region)
 orders |> left_join(totals, by = region)
 ```
 
@@ -126,7 +126,7 @@ and to an ordinary binding otherwise. `$name` always means the column and
 `^name` always means the outer binding:
 
 ```text
-let revenue = 999.0
+revenue := 999.0
 orders |> mutate(ratio = $revenue / ^revenue)
 ```
 
@@ -136,15 +136,15 @@ You don't write separate scalar and column versions of a function. The checker
 works out how each call is used:
 
 ```text
-let square(x) = x * x
-let standardize(x) = (x - mean(x)) / sd(x)
+square(x) := x * x
+standardize(x) := (x - mean(x)) / sd(x)
 
 orders |> mutate(a = square(revenue), z = standardize(revenue))
 ```
 
 Code inside a verb is checked by the same type checker as the rest of the
 language, so anything you can write at the top level works on columns:
-`if`, `match`, `let ... in`, your own functions and the standard library
+`if`, `match`, blocks, your own functions and the standard library
 (`abs`, `sqrt`, `log`, `round`, `pmin`, `coalesce`, `some`, `str_to_lower`,
 `str_detect`, `mean`, `median`, `sd`, `min`, `max`, `n_distinct`, ...).
 

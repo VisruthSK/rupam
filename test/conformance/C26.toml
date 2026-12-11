@@ -5,9 +5,9 @@ expected = '''native code, no callback'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let size(v) = match v { 100.0=.. => "big", _ => "small" }
-let t = s |> mutate(k = size(revenue)) |> select(id, k)
+s := read_csv("conformance/data/sales.csv")
+size(v) := match v { 100.0=.. => "big", _ => "small" }
+t := s |> mutate(k = size(revenue)) |> select(id, k)
 '''
 
 [expect]

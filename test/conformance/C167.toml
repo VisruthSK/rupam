@@ -1,12 +1,12 @@
 id = "C167"
 status = "active"
-case = '''`let xs: [Int]? = None` and `let ys: [Int]? = [1, 2]`, then `xs`'''
+case = '''`xs: [Int]? := None` and `ys: [Int]? := [1, 2]`, then `xs`'''
 expected = '''both accepted; `xs : [Int]?`, a vector or None'''
 
 [run]
 source = '''
-let xs: [Int]? = None
-let ys: [Int]? = [1, 2]
+xs: [Int]? := None
+ys: [Int]? := [1, 2]
 xs
 '''
 

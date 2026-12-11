@@ -5,8 +5,8 @@ expected = '''`None : Float?`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> filter(region == "South") |> summarize(total = sum(cost), missing = skip)
+s := read_csv("conformance/data/sales.csv")
+t := s |> filter(region == "South") |> summarize(total = sum(cost), missing = skip)
 '''
 
 [expect]

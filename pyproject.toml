@@ -9,7 +9,7 @@ package = false
 
 
 [dependency-groups]
-dev = ["ruff==0.17.4"]
+dev = ["air-formatter==0.13.0", "jarl-linter==0.7.1", "ruff==0.17.4", "shellcheck-py==0.11.0.1"]
 
 [tool.ruff.lint.per-file-ignores]
 "lib/runtime/*.py" = ["F401", "F821"]

@@ -8,7 +8,7 @@ order properties, and refinements. Bindings generalise over unsolved type and
 shape variables and their constraints; each use instantiates them independently:
 
 ```text
-let station(note) = note.station      # ({station: a, ..r}) -> a
+station(note) := note.station      # ({station: a, ..r}) -> a
 ```
 
 ## Inference core
@@ -35,7 +35,7 @@ at each expression use. When a parameter's shape constraints have no
 solution, for example a range bound and a reduction of the same parameter,
 checking fails with `shape-conflict`, naming both uses. Split the parameter
 into two, or annotate it with a shape every use accepts.
-`let first_share(x) = x[1] / sum(x)` needs neither: both uses hold for a
+`first_share(x) := x[1] / sum(x)` needs neither: both uses hold for a
 vector, so it is `([Number]) -> Float?`.
 A scalar operand broadcasts in pointwise operations inside a verb, but a
 single value is never reinterpreted as a column: a reduction of an
@@ -80,7 +80,7 @@ For a key used as an expression, retain the name and resolve its value
 at the consuming stage. These annotations may appear only on parameters.
 The existing type-argument grammar covers their spelling. Ordinary annotations
 constrain value types and presence without fixing the shape, so
-`let f(x: Float) = x * 2.0` still lifts over vectors and columns. At a higher-order call, instantiate the function argument's scheme as for an
+`f(x: Float) := x * 2.0` still lifts over vectors and columns. At a higher-order call, instantiate the function argument's scheme as for an
 ordinary HM use, preserving its contextual constraints in the instantiated
 type. The receiving function must supply those requirements. This does not
 introduce first-class polymorphism or require rank-N types.
@@ -108,8 +108,8 @@ never written. Syntax-directed rules:
    that site.
 
 ```text
-let center(x) = x - mean(x)        # requires: group scope over x's domain
-let apply(f, x) = f(x)             # requires: whatever f requires
+center(x) := x - mean(x)        # requires: group scope over x's domain
+apply(f, x) := f(x)             # requires: whatever f requires
 data |> mutate(z = apply(center, value), by = group)
 ```
 
@@ -130,7 +130,7 @@ annotation syntax; on a parameter it is also the annotation above.
 Signatures are simplified before display: shape and presence variables that
 leave the choice to the caller are not shown, so `square` is
 `(Number) -> Number`. A parameter that must be a collection shows as
-`Column<T>`, the same as its annotation: `let total(x) = sum(x)` is
+`Column<T>`, the same as its annotation: `total(x) := sum(x)` is
 `total : (Column<Float>) -> Float?` and accepts a column, or a whole vector
 outside a table.
 
@@ -254,7 +254,7 @@ from observation order. Vectors have an intrinsic position order.
   instantiation preserve these properties; no user-visible lifting annotations
   are required. Hover shows the chosen lifting.
 - Every conditional construct elaborates to one guarded choice in the typed
-  core: `if`, `match`, `let ... else`, `coalesce`, `and` and `or`. A guarded
+  core: `if`, `match`, `:= ... else`, `coalesce`, `and` and `or`. A guarded
   choice selects an operand per element for lifted expressions, and once per
   group for scalar conditions. The rules below apply to all of them alike.
   - Only selected element-wise computations run, and only they may fail.
@@ -321,12 +321,12 @@ from observation order. Vectors have an intrinsic position order.
   or between nominal types. Join keys
   do not promote. Inference chooses the result type independently of values.
 - Numeric literals adapt exactly to their inferred context and default to
-  their lexical type only when unconstrained. `let inc(x) = x + 1` remains
+  their lexical type only when unconstrained. `inc(x) := x + 1` remains
   polymorphic over numeric inputs. A captured binding promotes like a
-  literal: with `let m = 3`, `let f(x) = x * m` is `(Number) -> Number`, so
+  literal: with `m := 3`, `f(x) := x * m` is `(Number) -> Number`, so
   `f(2.5)` is `7.5`, as `2.5 * m` is. Arithmetic never forces a parameter to
   the type of a captured value.
-- `Number` may annotate a parameter or result: `let f(x: Number) = x * 3`
+- `Number` may annotate a parameter or result: `f(x: Number) := x * 3`
   accepts `Int` and `Float` and returns the promoted type. It names the
   constraint in the table above, not a runtime type; values are always `Int`
   or `Float`. A decimal literal may round to its nearest
@@ -366,7 +366,7 @@ argument's facts or is rejected with `nonexhaustive-match` naming the
 uncovered interval. There is no new syntax.
 
 ```rupam
-let elevation(x) = match? x {
+elevation(x) := match? x {
   1=..<1000 => "Low",
   1000=..<1500 => "Medium",
   1500=..<2000 => "High",
@@ -479,7 +479,7 @@ Sources:
   propositions about its parameters: what holds when it returns `TRUE` and what
   holds when it returns `FALSE`, each a conjunction of presence, interval and
   nonzero facts, inferred from the body and instantiated at the arguments.
-  `let adult(age) = age >= 18` used in `filter(adult(age))` refines `age`
+  `adult(age) := age >= 18` used in `filter(adult(age))` refines `age`
   exactly as `filter(age >= 18)` does. `and`, `or` and `not` combine
   propositions: a disjunction keeps only what both alternatives establish.
   Facts about non-column arguments are not retained;
@@ -574,7 +574,7 @@ type Usd = new Float deriving (comparable)
 
 - A newtype is distinct from its base type and from other newtypes, with the
   same representation.
-- `PatientId(5)` constructs; `let PatientId(n) = id` deconstructs.
+- `PatientId(5)` constructs; `PatientId(n) := id` deconstructs.
 - A newtype is `equatable` if its base is. Ordering requires `deriving (comparable)` and a comparable base.
   Nominal values do not derive `number`; arithmetic and mathematical
   functions require explicit unwrapping. `deriving` supports only the
@@ -614,5 +614,5 @@ no effect is repeated by lifting or inlining.
 
 ## Bindings
 
-Values are immutable. `let` binds a name; a later `let` with the same name
+Values are immutable. `name := value` binds a name; a later binding of the same name
 shadows it.

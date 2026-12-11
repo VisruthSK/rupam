@@ -5,7 +5,7 @@ expected = '''accepted: with no values every column parses as declared; an empty
 
 [run]
 source = '''
-let t = read_csv("conformance/data/header_only.csv", schema = {id: Int, when: Date})
+t := read_csv("conformance/data/header_only.csv", schema = {id: Int, when: Date})
 '''
 
 [expect]

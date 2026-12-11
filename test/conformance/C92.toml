@@ -1,11 +1,11 @@
 id = "C92"
 status = "active"
-case = '''`map([1,2,3], fn(x) => x * 2)`; `reduce([1,2,3],0,fn(a,x) => a+x)`'''
+case = '''`map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)`'''
 expected = '''`[2,4,6]`; 6; ordinary host higher-order lowering permitted'''
 
 [run]
 source = '''
-(map([1, 2, 3], fn(x) => x * 2), reduce([1, 2, 3], 0, fn(a, x) => a + x))
+(map([1, 2, 3], fn(x) x * 2), reduce([1, 2, 3], 0, fn(a, x) a + x))
 '''
 
 [expect]

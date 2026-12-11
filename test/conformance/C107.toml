@@ -5,8 +5,8 @@ expected = '''group membership fixed at verb entry'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/grouped.csv")
-let t = s |> mutate(group = "Z", m = mean(value), by = group) |> select(value, group, m)
+s := read_csv("conformance/data/grouped.csv")
+t := s |> mutate(group = "Z", m = mean(value), by = group) |> select(value, group, m)
 '''
 
 [expect]

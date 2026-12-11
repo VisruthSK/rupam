@@ -74,7 +74,7 @@ let chain s =
     let previous = if k = 1 then "t" else Printf.sprintf "b%d" (k - 1) in
     let source = counts.(k mod Array.length counts) in
     Printf.sprintf
-      "let b%d = %s |> mutate(m%d = scale(%s) + %d) |> filter(m%d - n0 < %d)"
+      "b%d := %s |> mutate(m%d = scale(%s) + %d) |> filter(m%d - n0 < %d)"
       k
       previous
       k
@@ -91,7 +91,7 @@ let deep s =
     then Printf.sprintf "mutate(d%d = %s + 1)" ((k + 1) / 2) previous
     else Printf.sprintf "filter(d%d > %d)" (k / 2) (-k)
   in
-  "let deep = t |> " ^ String.concat " |> " (List.init s.depth (fun k -> stage (k + 1)))
+  "deep := t |> " ^ String.concat " |> " (List.init s.depth (fun k -> stage (k + 1)))
 ;;
 
 let wide s =
@@ -108,7 +108,7 @@ let wide s =
       (of_kind s Measure)
   in
   Printf.sprintf
-    "let wide = t |> mutate(%s) |> summarize(%s, by = s2, missing = skip)"
+    "wide := t |> mutate(%s) |> summarize(%s, by = s2, missing = skip)"
     (String.concat ", " (doubled @ filled))
     (String.concat ", " (totals @ means))
 ;;
@@ -116,7 +116,7 @@ let wide s =
 let source ~file s =
   String.concat
     "\n"
-    ([ "let scale(v) = v * 2 + 1"; Printf.sprintf "let t = read_csv(%S)" file ]
+    ([ "scale(v) := v * 2 + 1"; Printf.sprintf "t := read_csv(%S)" file ]
      @ chain s
      @ [ deep s; wide s ])
   ^ "\n"

@@ -122,7 +122,7 @@ let rec desugar parse x =
   | _ -> x
 ;;
 
-let rec items lexbuf =
+let rec items ?(comment = ignore) ?(surface = false) lexbuf =
   let expression position source =
     let buffer = Lexing.from_string source in
     Lexing.set_position buffer position;
@@ -158,9 +158,16 @@ let rec items lexbuf =
     | QUESTION -> true
     | _ -> false
   in
-  let read () =
+  let frontier = ref lexbuf.lex_curr_p in
+  let rec read () =
+    lexbuf.lex_curr_p <- !frontier;
     let t = Lexer.token lexbuf in
-    t, lexbuf.lex_start_p, lexbuf.lex_curr_p
+    frontier := lexbuf.lex_curr_p;
+    match t with
+    | COMMENT text ->
+      comment { Syntax.line = lexbuf.lex_start_p.pos_lnum; text };
+      read ()
+    | t -> t, lexbuf.lex_start_p, lexbuf.lex_curr_p
   in
   let pending = ref []
   and previous = ref END
@@ -177,9 +184,26 @@ let rec items lexbuf =
     | END, _, _ -> significant ()
     | token -> token
   in
+  let binding_ahead () =
+    let seen = ref [] in
+    let rec scan depth =
+      let ((t, _, _) as token) = pop () in
+      seen := token :: !seen;
+      match t with
+      | WALRUS when depth = 0 -> true
+      | EOF -> false
+      | (END | RP | RB | RC) when depth = 0 -> false
+      | LP | LB | LC -> scan (depth + 1)
+      | RP | RB | RC -> scan (depth - 1)
+      | _ -> scan depth
+    in
+    let found = scan 0 in
+    pending := List.rev_append !seen !pending;
+    found
+  in
   let rec next _ =
     let t, start, finish = pop () in
-    let deliver t =
+    let deliver ?(finish = finish) t =
       lexbuf.lex_start_p <- start;
       lexbuf.lex_curr_p <- finish;
       previous := t;
@@ -196,14 +220,26 @@ let rec items lexbuf =
       let ((following, _, _) as token) = significant () in
       pending := token :: !pending;
       (match following with
-       | PIPE | BAR | ELSE | IN | RP | RB | RC -> next lexbuf
+       | PIPE | BAR | ELSE | RP | RB | RC -> next lexbuf
        | _ -> deliver END)
     | EOF when complete !previous -> deliver END
     | LC ->
       let ((following, _, _) as token) = significant () in
       pending := token :: !pending;
-      brackets := (if following = LET then `Block else `Group) :: !brackets;
+      let block =
+        match following with
+        | LET -> true
+        | NAME _ | QUOTED _ -> binding_ahead ()
+        | _ -> false
+      in
+      brackets := (if block then `Block else `Group) :: !brackets;
       deliver LC
+    | (NAME _ | QUOTED _)
+      when (not inside_brackets)
+           && (!previous = END || !previous = LC)
+           && binding_ahead () ->
+      pending := (t, start, finish) :: !pending;
+      deliver ~finish:start BIND
     | LP | LB ->
       brackets := `Group :: !brackets;
       deliver t
@@ -215,27 +251,50 @@ let rec items lexbuf =
       deliver t
     | t -> deliver t
   in
-  List.map
-    (fun (i : Syntax.item) -> { i with declaration = declaration i.declaration })
-    (Parser.program next lexbuf)
+  let parsed = Parser.program next lexbuf in
+  if surface
+  then parsed
+  else
+    List.map
+      (fun (i : Syntax.item) -> { i with declaration = declaration i.declaration })
+      parsed
 ;;
 
-let parse buf =
+let parse_with ?comment ?surface buf =
   let span () = buf.Lexing.lex_start_p, buf.lex_curr_p in
-  match items buf with
+  match items ?comment ?surface buf with
   | declarations -> declarations
   | exception Parser.Error ->
-    if Lexing.lexeme buf = ""
+    let start = buf.lex_start_p.pos_cnum - buf.lex_abs_pos in
+    let lexeme =
+      Bytes.sub_string
+        buf.lex_buffer
+        start
+        (buf.lex_curr_p.pos_cnum - buf.lex_abs_pos - start)
+    in
+    if lexeme = ""
     then Diagnostic.fail ~span:(span ()) Incomplete_input "Unfinished expression"
-    else Diagnostic.fail ~span:(span ()) Syntax_error ("Unexpected " ^ Lexing.lexeme buf)
+    else Diagnostic.fail ~span:(span ()) Syntax_error ("Unexpected " ^ lexeme)
   | exception Diagnostic.Error ({ span = None; _ } as d) ->
     raise (Diagnostic.Error { d with span = Some (span ()) })
 ;;
+
+let parse buf = parse_with buf
 
 let read ?(file = "") source =
   let buf = Lexing.from_string source in
   Lexing.set_filename buf file;
   parse buf
+;;
+
+let read_surface ?(file = "") source =
+  let buf = Lexing.from_string source in
+  Lexing.set_filename buf file;
+  let comments = ref [] in
+  let items =
+    parse_with ~comment:(fun c -> comments := c :: !comments) ~surface:true buf
+  in
+  items, List.rev !comments
 ;;
 
 let valid_prefix source =
@@ -265,7 +324,7 @@ let table_draft source =
   match read source with
   | [ { Syntax.declaration = Evaluate expr; _ } ] -> None, expr
   | [ { Syntax.declaration = Let (name, None, expr); _ } ] -> Some name, expr
-  | _ -> Diagnostic.fail Not_a_table "Expected a table expression or a let binding"
+  | _ -> Diagnostic.fail Not_a_table "Expected a table expression or a binding"
 ;;
 
 let incomplete source =
@@ -273,20 +332,4 @@ let incomplete source =
   | _ -> false
   | exception Diagnostic.Error { code = Incomplete_input; _ } -> true
   | exception Diagnostic.Error _ -> false
-;;
-
-let has_comment source =
-  let n = String.length source in
-  let rec scan i quote =
-    if i >= n
-    then false
-    else (
-      match quote, source.[i] with
-      | None, '#' -> true
-      | None, (('"' | '`') as q) -> scan (i + 1) (Some q)
-      | Some '"', '\\' -> scan (i + 2) quote
-      | Some q, c when c = q -> scan (i + 1) None
-      | _ -> scan (i + 1) quote)
-  in
-  scan 0 None
 ;;

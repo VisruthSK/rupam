@@ -5,9 +5,9 @@ expected = '''the key takes the right key's type, so it is required and the filt
 
 [run]
 source = '''
-let o = read_csv("conformance/data/orders.csv")
-let c = read_csv("conformance/data/customers.csv")
-let t = o |> right_join(c, by = customer_id, relationship = many_to_one) |> filter(customer_id > 1) |> select(customer_id, order, name)
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+t := o |> right_join(c, by = customer_id, relationship = many_to_one) |> filter(customer_id > 1) |> select(customer_id, order, name)
 '''
 
 [expect]

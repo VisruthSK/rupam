@@ -5,8 +5,8 @@ expected = '''`b` uses the new `a`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> mutate(a = revenue + 1.0, b = a * 2.0) |> select(id, b)
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(a = revenue + 1.0, b = a * 2.0) |> select(id, b)
 '''
 
 [expect]

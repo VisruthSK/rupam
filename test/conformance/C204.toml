@@ -5,8 +5,8 @@ expected = '''the prefix and suffix are literal text, not patterns: only `.hidde
 
 [run]
 source = '''
-let s = read_csv("conformance/data/dotted.csv")
-let t = s |> filter(str_starts(name, ".") or str_ends(name, "."))
+s := read_csv("conformance/data/dotted.csv")
+t := s |> filter(str_starts(name, ".") or str_ends(name, "."))
 '''
 
 [expect]

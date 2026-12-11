@@ -9,7 +9,7 @@ let people =
 ;;
 
 let show source =
-  let program = Printf.sprintf "let people = read_csv(\"%s\")\n%s" people source in
+  let program = Printf.sprintf "people := read_csv(\"%s\")\n%s" people source in
   match
     let env, _ =
       Elaborate.program
@@ -27,16 +27,16 @@ let show source =
 
 let%expect_test "bounds from a filter flow through arithmetic" =
   show
-    {|let adults = people |> filter(age >= 18 and age <= 65, missing = skip) |> mutate(remaining = 100 - age)|};
+    {|adults := people |> filter(age >= 18 and age <= 65, missing = skip) |> mutate(remaining = 100 - age)|};
   [%expect
     {| adults : Table<{age: Int, income: Int?, score: Float, remaining: Int}> where age in 18=..=65, remaining in 35=..=82 |}]
 ;;
 
 let%expect_test "a helper predicate refines like its body" =
   show
-    {|let adult(age) = age >= 18
-let direct = people |> filter(age >= 18)
-let helped = people |> filter(adult(age))|};
+    {|adult(age) := age >= 18
+direct := people |> filter(age >= 18)
+helped := people |> filter(adult(age))|};
   [%expect
     {|
     adult : (Number) -> Bool
@@ -47,8 +47,8 @@ let helped = people |> filter(adult(age))|};
 
 let%expect_test "a presence helper refines the column" =
   show
-    {|let has(x) = some(x)
-let kept = people |> filter(has(income))|};
+    {|has(x) := some(x)
+kept := people |> filter(has(income))|};
   [%expect
     {|
     has : (a) -> Bool
@@ -58,9 +58,9 @@ let kept = people |> filter(has(income))|};
 
 let%expect_test "negation and disjunction" =
   show
-    {|let negated = people |> filter(not (age < 18))
-let either = people |> filter(age < 10 or age > 60)
-let wide = people |> filter(score > 0.0 or score < 0.0)|};
+    {|negated := people |> filter(not (age < 18))
+either := people |> filter(age < 10 or age > 60)
+wide := people |> filter(score > 0.0 or score < 0.0)|};
   [%expect
     {|
     negated : Table<{age: Int, income: Int?, score: Float}> where age in 18=..
@@ -70,38 +70,38 @@ let wide = people |> filter(score > 0.0 or score < 0.0)|};
 ;;
 
 let%expect_test "an unknown predicate under keep proves nothing" =
-  show {|let kept = people |> filter(income > 0, missing = keep)|};
+  show {|kept := people |> filter(income > 0, missing = keep)|};
   [%expect {| kept : Table<{age: Int, income: Int?, score: Float}> |}]
 ;;
 
 let%expect_test "an unknown predicate under skip refines the present values" =
-  show {|let kept = people |> filter(income > 0, missing = skip)|};
+  show {|kept := people |> filter(income > 0, missing = skip)|};
   [%expect {| kept : Table<{age: Int, income: Int, score: Float}> where income in 1=.. |}]
 ;;
 
 let%expect_test "replacing a column recomputes its bounds" =
   show
-    {|let replaced = people |> filter(age > 30) |> mutate(age = age - 100) |> select(age)|};
+    {|replaced := people |> filter(age > 30) |> mutate(age = age - 100) |> select(age)|};
   [%expect {| replaced : Table<{age: Int}> where age in -69=.. |}]
 ;;
 
 let%expect_test "rename and select carry bounds" =
   show
-    {|let moved = people |> filter(score > 0.0) |> rename(points = score) |> select(points)|};
+    {|moved := people |> filter(score > 0.0) |> rename(points = score) |> select(points)|};
   [%expect {| moved : Table<{points: Float}> where points in 0<.. |}]
 ;;
 
 let%expect_test "summaries keep only the grouping keys' bounds" =
   show
-    {|let grouped = people |> filter(age > 30) |> summarize(total = sum(score), by = age)|};
+    {|grouped := people |> filter(age > 30) |> summarize(total = sum(score), by = age)|};
   [%expect {| grouped : Table<{age: Int, total: Float}> where age in 31=.. |}]
 ;;
 
 let%expect_test "a refined parameter accepts a value inside its interval" =
   show
-    {|let p(x: Float in 0=..=1) = x
-let inside = p(0.5)
-let edge = p(1.0)|};
+    {|p(x: Float in 0=..=1) := x
+inside := p(0.5)
+edge := p(1.0)|};
   [%expect
     {|
     p : (Float) -> Float
@@ -112,36 +112,36 @@ let edge = p(1.0)|};
 
 let%expect_test "a refined parameter rejects a value outside its interval" =
   show
-    {|let p(x: Float in 0=..=1) = x
-let outside = p(1.5)|};
+    {|p(x: Float in 0=..=1) := x
+outside := p(1.5)|};
   [%expect {| refinement-required |}]
 ;;
 
 let%expect_test "sign refinements" =
   show
-    {|let q(x: Float > 0) = 1.0 / x
-let ok = q(2.0)|};
+    {|q(x: Float > 0) := 1.0 / x
+ok := q(2.0)|};
   [%expect
     {|
     q : (Float) -> Float
     ok : Float
     |}];
   show
-    {|let q(x: Float > 0) = 1.0 / x
-let zero = q(0.0)|};
+    {|q(x: Float > 0) := 1.0 / x
+zero := q(0.0)|};
   [%expect {| refinement-required |}];
   show
-    {|let q(x: Int != 0) = 10 / x
-let ok = q(3)
-let zero = q(0)|};
+    {|q(x: Int != 0) := 10 / x
+ok := q(3)
+zero := q(0)|};
   [%expect {| refinement-required |}]
 ;;
 
 let%expect_test "an alias carries its interval" =
   show
     {|type Probability = Float in 0=..=1
-let r(x: Probability) = x
-let ok = r(0.25)|};
+r(x: Probability) := x
+ok := r(0.25)|};
   [%expect
     {|
     r : (Float) -> Float
@@ -149,67 +149,67 @@ let ok = r(0.25)|};
     |}];
   show
     {|type Probability = Float in 0=..=1
-let r(x: Probability) = x
-let bad = r(2.0)|};
+r(x: Probability) := x
+bad := r(2.0)|};
   [%expect {| refinement-required |}]
 ;;
 
 let%expect_test "a filter establishes what a refined helper needs" =
   show
-    {|let positive(v: Int > 0) = v * 2
-let guarded = people |> filter(age > 0) |> mutate(doubled = positive(age))|};
+    {|positive(v: Int > 0) := v * 2
+guarded := people |> filter(age > 0) |> mutate(doubled = positive(age))|};
   [%expect
     {|
     positive : (Int) -> Int
     guarded : Table<{age: Int, income: Int?, score: Float, doubled: Int}> where age in 1=.., doubled in 2=.., doubled % 2 == 0
     |}];
   show
-    {|let positive(v: Int > 0) = v * 2
-let unguarded = people |> mutate(doubled = positive(age))|};
+    {|positive(v: Int > 0) := v * 2
+unguarded := people |> mutate(doubled = positive(age))|};
   [%expect {| refinement-required |}]
 ;;
 
 let%expect_test "a branch establishes what a refined helper needs" =
   show
-    {|let positive(v: Float > 0) = v * 2.0
-let safe(w) = if (w > 0.0) positive(w) else 0.0|};
+    {|positive(v: Float > 0) := v * 2.0
+safe(w) := if (w > 0.0) positive(w) else 0.0|};
   [%expect
     {|
     positive : (Float) -> Float
     safe : (Float) -> Float
     |}];
   show
-    {|let positive(v: Float > 0) = v * 2.0
-let guessed(w) = positive(w)|};
+    {|positive(v: Float > 0) := v * 2.0
+guessed(w) := positive(w)|};
   [%expect {| refinement-required |}]
 ;;
 
 let%expect_test "refined parameters compose" =
   show
-    {|let a(x: Float > 0) = x
-let b(y: Float > 0) = a(y)|};
+    {|a(x: Float > 0) := x
+b(y: Float > 0) := a(y)|};
   [%expect
     {|
     a : (Float) -> Float
     b : (Float) -> Float
     |}];
   show
-    {|let a(x: Float > 0) = x
-let c(z) = a(z)|};
+    {|a(x: Float > 0) := x
+c(z) := a(z)|};
   [%expect {| refinement-required |}]
 ;;
 
 let%expect_test "an ordering between columns bounds their difference" =
   show
-    {|let ordered = people |> filter(age < income, missing = skip) |> mutate(gap = income - age)|};
+    {|ordered := people |> filter(age < income, missing = skip) |> mutate(gap = income - age)|};
   [%expect
     {| ordered : Table<{age: Int, income: Int, score: Float, gap: Int}> where gap in 1=.., age - income in ..=-1 |}]
 ;;
 
 let%expect_test "offsets and transitivity" =
   show
-    {|let shifted = people |> filter(age + 5 < income, missing = skip)
-let chained = people |> filter(age < income, missing = skip) |> filter(income < 1000) |> mutate(room = 1000 - age)|};
+    {|shifted := people |> filter(age + 5 < income, missing = skip)
+chained := people |> filter(age < income, missing = skip) |> filter(income < 1000) |> mutate(room = 1000 - age)|};
   [%expect
     {|
     shifted : Table<{age: Int, income: Int, score: Float}> where age - income in ..=-6
@@ -219,15 +219,15 @@ let chained = people |> filter(age < income, missing = skip) |> filter(income < 
 
 let%expect_test "float orderings carry only exact relations" =
   show
-    {|let before = people |> filter(score < 3.0 and score > 0.0) |> mutate(twice = score + score)|};
+    {|before := people |> filter(score < 3.0 and score > 0.0) |> mutate(twice = score + score)|};
   [%expect
     {| before : Table<{age: Int, income: Int?, score: Float, twice: Float}> where score in 0<..<3, twice in 0<..=6 |}]
 ;;
 
 let%expect_test "relations follow renames and die with replaced columns" =
   show
-    {|let renamed = people |> filter(age < income, missing = skip) |> rename(a = age)
-let replaced = people |> filter(age < income, missing = skip) |> mutate(age = 0)|};
+    {|renamed := people |> filter(age < income, missing = skip) |> rename(a = age)
+replaced := people |> filter(age < income, missing = skip) |> mutate(age = 0)|};
   [%expect
     {|
     renamed : Table<{a: Int, income: Int, score: Float}> where a - income in ..=-1
@@ -236,7 +236,7 @@ let replaced = people |> filter(age < income, missing = skip) |> mutate(age = 0)
 ;;
 
 let%expect_test "a relation and an interval bound each other" =
-  show {|let bounded = people |> filter(age < income and income < 1000, missing = skip)|};
+  show {|bounded := people |> filter(age < income and income < 1000, missing = skip)|};
   [%expect
     {| bounded : Table<{age: Int, income: Int, score: Float}> where age in ..=998, income in ..=999, age - income in ..=-1 |}]
 ;;
@@ -254,10 +254,10 @@ let explain source =
 ;;
 
 let%expect_test "a divisor known to be zero is rejected" =
-  explain {|let bad = 3.0 / 0.0|};
-  explain {|let root = sqrt(-4.0)|};
-  explain {|let logged = log(0.0)|};
-  explain {|let power = (-8.0) ^ 0.5|};
+  explain {|bad := 3.0 / 0.0|};
+  explain {|root := sqrt(-4.0)|};
+  explain {|logged := log(0.0)|};
+  explain {|power := (-8.0) ^ 0.5|};
   [%expect
     {|
     This operation needs != 0, but its operand is 0=..=0 here, so it can never succeed
@@ -269,18 +269,18 @@ let%expect_test "a divisor known to be zero is rejected" =
 
 let%expect_test "known operands inside the domain are accepted" =
   explain
-    {|let fine = 3.0 / 2.0
-let root = sqrt(4.0)
-let power = 2.0 ^ -1.0
-let whole = (-2.0) ^ 3
-let branch(x) = if (x > 0.0) log(x) else None|};
+    {|fine := 3.0 / 2.0
+root := sqrt(4.0)
+power := 2.0 ^ -1.0
+whole := (-2.0) ^ 3
+branch(x) := if (x > 0.0) log(x) else None|};
   [%expect {| accepted |}]
 ;;
 
 let%expect_test "unproven operands over data are pending, proven ones are clean" =
   show
-    {|let rates = people |> mutate(per = score / age, logged = log(score))
-let positive = people |> filter(score > 0.0) |> mutate(logged = log(score))|};
+    {|rates := people |> mutate(per = score / age, logged = log(score))
+positive := people |> filter(score > 0.0) |> mutate(logged = log(score))|};
   [%expect
     {|
     rates : Table<{age: Int, income: Int?, score: Float, per: Float, logged: Float}>
@@ -290,18 +290,18 @@ let positive = people |> filter(score > 0.0) |> mutate(logged = log(score))|};
 
 let%expect_test "a helper's domain requirement moves to its calls" =
   explain
-    {|let inverse(x) = 1.0 / x
-let fine = inverse(2.0)|};
+    {|inverse(x) := 1.0 / x
+fine := inverse(2.0)|};
   explain
-    {|let inverse(x) = 1.0 / x
-let bad = inverse(0.0)|};
+    {|inverse(x) := 1.0 / x
+bad := inverse(0.0)|};
   explain
-    {|let inverse(x) = 1.0 / x
-let twice(y) = inverse(y - 1.0)
-let bad = twice(1.0)|};
+    {|inverse(x) := 1.0 / x
+twice(y) := inverse(y - 1.0)
+bad := twice(1.0)|};
   explain
-    {|let inverse(x: Float != 0) = 1.0 / x
-let fine = inverse(2.0)|};
+    {|inverse(x: Float != 0) := 1.0 / x
+fine := inverse(2.0)|};
   [%expect
     {|
     accepted
@@ -313,16 +313,16 @@ let fine = inverse(2.0)|};
 
 let%expect_test "a residue filter gives a residue class" =
   show
-    {|let odd = people |> filter(age % 2 == 1) |> mutate(half = 10 / age, next = age + 1, rest = age % 2)|};
+    {|odd := people |> filter(age % 2 == 1) |> mutate(half = 10 / age, next = age + 1, rest = age % 2)|};
   [%expect
     {| odd : Table<{age: Int, income: Int?, score: Float, half: Float, next: Int, rest: Int}> where age % 2 == 1, next % 2 == 0, rest in 1=..=1 |}]
 ;;
 
 let%expect_test "sums of columns are relations too" =
   show
-    {|let bounded = people |> filter(age + income <= 100 and income >= 30, missing = skip)
-let paired = people |> filter(age - income >= 0 and income + score >= 0.0, missing = skip)
-let mirrored = people |> filter(age >= -income, missing = skip) |> mutate(total = age + income)|};
+    {|bounded := people |> filter(age + income <= 100 and income >= 30, missing = skip)
+paired := people |> filter(age - income >= 0 and income + score >= 0.0, missing = skip)
+mirrored := people |> filter(age >= -income, missing = skip) |> mutate(total = age + income)|};
   [%expect
     {|
     bounded : Table<{age: Int, income: Int, score: Float}> where age in ..=70, income in 30=.., age + income in ..=100
@@ -333,22 +333,22 @@ let mirrored = people |> filter(age >= -income, missing = skip) |> mutate(total 
 
 let%expect_test "a requirement through a local binding moves to calls" =
   explain
-    {|let inverse(x) = {
-  let d = x - 1.0
+    {|inverse(x) := {
+  d := x - 1.0
   1.0 / d
 }
-let bad = inverse(1.0)|};
+bad := inverse(1.0)|};
   explain
-    {|let local = {
-  let d = 0.0
+    {|local := {
+  d := 0.0
   1.0 / d
 }|};
   explain
-    {|let guarded(x) = match x { _ if x > 0.0 => log(x), _ => 0.0 }
-let v = guarded(-1.0)|};
+    {|guarded(x) := match x { _ if x > 0.0 => log(x), _ => 0.0 }
+v := guarded(-1.0)|};
   explain
-    {|let unguarded(x) = match x { _ => log(x) }
-let v = unguarded(-1.0)|};
+    {|unguarded(x) := match x { _ => log(x) }
+v := unguarded(-1.0)|};
   [%expect
     {|
     This operation needs != 0, but its operand is 0=..=0 here, so it can never succeed
@@ -360,11 +360,11 @@ let v = unguarded(-1.0)|};
 
 let%expect_test "safe helpers return the value or None and carry their bound" =
   show
-    {|let guarded = people |> mutate(p = positive(age), n = nonnegative(score), z = nonzero(age), r = ratio(score, age))
-let logged = guarded |> mutate(l = log(p))|};
+    {|guarded := people |> mutate(p = positive(age), n = nonnegative(score), z = nonzero(age), r = ratio(score, age))
+logged := guarded |> mutate(l = log(p))|};
   explain
-    {|let fine(x) = ratio(1.0, x)
-let zero = fine(0.0)|};
+    {|fine(x) := ratio(1.0, x)
+zero := fine(0.0)|};
   [%expect
     {|
     guarded : Table<{age: Int, income: Int?, score: Float, p: Int?, n: Float?, z: Int?, r: Float?}> where p in 1=.., n in 0=.., z != 0
@@ -375,14 +375,14 @@ let zero = fine(0.0)|};
 
 let%expect_test "range arms, earlier arms and bound variables refine the arm" =
   explain
-    {|let f(x) = match x { ..<1.0 => 0.0, _ => log(x) }
-let v = f(-3.0)|};
+    {|f(x) := match x { ..<1.0 => 0.0, _ => log(x) }
+v := f(-3.0)|};
   explain
-    {|let f(x) = match x { 1.0=.. => log(x), _ => 0.0 }
-let v = f(-2.0)|};
+    {|f(x) := match x { 1.0=.. => log(x), _ => 0.0 }
+v := f(-2.0)|};
   explain
-    {|let f(x) = match x { n => log(n) }
-let v = f(-1.0)|};
+    {|f(x) := match x { n => log(n) }
+v := f(-1.0)|};
   [%expect
     {|
     accepted
@@ -393,8 +393,8 @@ let v = f(-1.0)|};
 
 let%expect_test "known bounds make a range match exhaustive" =
   show
-    {|let banded = people |> filter(age >= 0) |> mutate(band = match age { 0=..<18 => 1, 18=.. => 2 })|};
-  show {|let open = people |> mutate(band = match age { 0=..<18 => 1, 18=.. => 2 })|};
+    {|banded := people |> filter(age >= 0) |> mutate(band = match age { 0=..<18 => 1, 18=.. => 2 })|};
+  show {|open := people |> mutate(band = match age { 0=..<18 => 1, 18=.. => 2 })|};
   [%expect
     {|
     banded : Table<{age: Int, income: Int?, score: Float, band: Int}> where age in 0=..
@@ -404,9 +404,9 @@ let%expect_test "known bounds make a range match exhaustive" =
 
 let%expect_test "Int facts end at the Int range" =
   show
-    {|let banded = people |> mutate(band = match age { -9_007_199_254_740_991=..<0 => 1, 0=..=9_007_199_254_740_991 => 2 })|};
+    {|banded := people |> mutate(band = match age { -9_007_199_254_740_991=..<0 => 1, 0=..=9_007_199_254_740_991 => 2 })|};
   show
-    {|let top = people |> filter(age >= 9_007_199_254_740_990) |> mutate(next = age + 1, back = -age)|};
+    {|top := people |> filter(age >= 9_007_199_254_740_990) |> mutate(next = age + 1, back = -age)|};
   [%expect
     {|
     banded : Table<{age: Int, income: Int?, score: Float, band: Int}>
@@ -415,8 +415,8 @@ let%expect_test "Int facts end at the Int range" =
 ;;
 
 let%expect_test "n() is positive in a group and nonnegative over a whole table" =
-  show {|let grouped = people |> summarize(s = sqrt(-n()), by = age)|};
-  show {|let whole = people |> summarize(s = sqrt(-n()))|};
+  show {|grouped := people |> summarize(s = sqrt(-n()), by = age)|};
+  show {|whole := people |> summarize(s = sqrt(-n()))|};
   [%expect
     {|
     refinement-required

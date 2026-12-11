@@ -5,8 +5,8 @@ expected = '''type error'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> slice_head(n = 2)
+s := read_csv("conformance/data/sales.csv")
+t := s |> slice_head(n = 2)
 '''
 
 [expect]

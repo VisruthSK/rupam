@@ -106,9 +106,11 @@ scripts/dev wsl COMMAND...      on Windows, run scripts/dev COMMAND in WSL as th
 Expected output and formatting
 scripts/dev diff                show changed expect and cram output, to read before promoting
 scripts/dev promote             accept changed expect and cram output, with LF line endings
-scripts/dev fmt                 format and fix OCaml (dune), Python (ruff) and R (air, jarl)
+scripts/dev fmt                 format and fix OCaml (dune), Rupam (rupam fmt), Python (ruff) and R (air, jarl)
 scripts/dev fmt-check           fail if formatting or lints differ (the pre-commit hook)
-scripts/dev style-check         the Python and R part of fmt-check
+scripts/dev rupam-fmt-check     fail if a tracked .rp file is not in rupam fmt form
+scripts/dev style-check         the Python, R and shell part of fmt-check: ruff, air, jarl and shellcheck,
+                                pinned in pyproject.toml
 
 Investigating, with paths relative to the current directory
 scripts/dev eval 'SOURCE'       run SOURCE on the reference evaluator and every target; show disagreements
@@ -123,6 +125,9 @@ scripts/dev mcp                 serve compiler inspection tools over stdio
 Workspace
 scripts/dev build [--release]   build and install rupam into the build directory
 scripts/dev worktree NAME [BASE]  new branch NAME in .worktrees/NAME, with the ignored vendor files copied
+scripts/dev prune [--dry-run]   remove each local branch whose remote branch is gone, with its worktree, when the
+                                worktree has no local changes and the commits are on a remote or in a merged or
+                                closed pull request; say why any other is kept
 scripts/dev edit [--check]      apply raw old/new blocks from stdin (@@@ FILE path, <<<< old ==== new >>>>);
                                 with --check, print the diff instead of writing
 scripts/dev data                download the NYC taxi trips of January 2024 and the zone lookup, checked against
@@ -200,23 +205,140 @@ with_venv() {
   RUPAM_REVISION='' PATH="$venv_bin:$PATH" "$@"
 }
 
+rupam_fmt() {
+  local file formatted status=0
+  dune build bin/rupam_cli.exe
+  while IFS= read -r -d '' file; do
+    formatted=$("$build/default/bin/rupam_cli.exe" fmt "$file") || { status=1; continue; }
+    if [ "$formatted" != "$(cat "$file")" ]; then
+      if [ "${1-}" = check ]; then
+        echo "rupam fmt: $file is not formatted" >&2
+        status=1
+      else
+        printf '%s\n' "$formatted" > "$file"
+      fi
+    fi
+  done < <(git ls-files -z '*.rp')
+  return "$status"
+}
+
+prune() {
+  local dry=false
+  case "${1:-}" in
+    "") ;;
+    --dry-run) dry=true ;;
+    *) echo "scripts/dev prune: unknown option $1; usage: scripts/dev prune [--dry-run]" >&2; exit 2 ;;
+  esac
+  local known_heads finished
+  known_heads=$(git -C "$main" for-each-ref --format='%(refname:short)%09%(upstream)' refs/heads |
+    while IFS=$'\t' read -r name upstream; do
+      [ -n "$upstream" ] || continue
+      head=$(git -C "$main" rev-parse --quiet --verify "$upstream^{commit}") && printf '%s\t%s\n' "$name" "$head"
+    done || true)
+  git -C "$main" fetch --quiet --all --prune
+  if command -v gh >/dev/null 2>&1 && finished=$(gh pr list --state all --limit 1000 --json headRefName,headRefOid,state \
+      --jq '.[] | select(.state != "OPEN") | "\(.headRefName)\t\(.headRefOid)"' 2>/dev/null); then
+    known_heads=$(printf '%s\n%s\n' "$known_heads" "$finished")
+  else
+    echo "scripts/dev prune: gh is unavailable, so a squash-merged branch that an earlier fetch already pruned is kept" >&2
+  fi
+  local stale
+  stale=$(git -C "$main" worktree prune --dry-run --verbose)
+  if [ -n "$stale" ]; then
+    $dry || git -C "$main" worktree prune
+    printf '%s\n' "$stale" | while IFS= read -r note; do
+      printf '%-13s %s\n' "$($dry && echo 'would forget' || echo forgot)" "$note"
+    done
+  fi
+  local here path branch locked line
+  here=$(git rev-parse --path-format=absolute --show-toplevel)
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "worktree "*) path=${line#worktree }; branch=""; locked=false ;;
+      "branch refs/heads/"*) branch=${line#branch refs/heads/} ;;
+      locked*) locked=true ;;
+      "")
+        [ -n "$path" ] && [ -n "$branch" ] && prune_one "$path" "$branch" "$locked" "$here" "$dry" "$known_heads"
+        path="" ;;
+    esac
+  done < <(git -C "$main" worktree list --porcelain; echo)
+  local checked_out track
+  checked_out=$(git -C "$main" worktree list --porcelain | sed -n 's|^branch refs/heads/||p')
+  while IFS=$'\t' read -r branch track; do
+    [ "$track" = "[gone]" ] || continue
+    printf '%s\n' "$checked_out" | grep -qxF "$branch" && continue
+    prune_branch "$branch" "$dry" "$known_heads"
+  done < <(git -C "$main" for-each-ref --format='%(refname:short)%09%(upstream:track)' refs/heads)
+}
+
+unpushed_reason() {
+  local branch=$1 known_heads=$2 unpushed tip
+  unpushed=$(git -C "$main" rev-list --count "$branch" --not --remotes)
+  tip=$(git -C "$main" rev-parse "refs/heads/$branch")
+  pushed "$tip" "$unpushed" "$(printf '%s\n' "$known_heads" | awk -F'\t' -v b="$branch" '$1 == b { print $2 }')" ||
+    echo "$unpushed commits on no remote branch and in no merged or closed pull request"
+}
+
+prune_branch() {
+  local branch=$1 dry=$2 known_heads=$3 keep
+  keep=$(unpushed_reason "$branch" "$known_heads")
+  if [ -n "$keep" ]; then
+    printf '%-13s branch %s (%s)\n' kept "$branch" "$keep"
+  elif $dry; then
+    printf '%-13s branch %s\n' "would delete" "$branch"
+  elif git -C "$main" branch --quiet -D "$branch"; then
+    printf '%-13s branch %s\n' deleted "$branch"
+  else
+    printf '%-13s branch %s (git could not delete it; see above)\n' kept "$branch"
+  fi
+}
+
+pushed() {
+  local tip=$1 unpushed=$2 heads=$3 head
+  [ "$unpushed" -eq 0 ] && return 0
+  while IFS= read -r head; do
+    [ -n "$head" ] || continue
+    [ "$tip" = "$head" ] && return 0
+    git -C "$main" merge-base --is-ancestor "$tip" "$head" 2>/dev/null && return 0
+  done <<< "$heads"
+  return 1
+}
+
+prune_one() {
+  local path=$1 branch=$2 locked=$3 here=$4 dry=$5 known_heads=$6
+  local shown=${path#"$main"/}
+  [ "$path" = "$main" ] && return
+  [ "$(git -C "$main" for-each-ref --format='%(upstream:track)' "refs/heads/$branch")" = "[gone]" ] || return 0
+  local keep=""
+  if [ "$path" = "$here" ]; then keep="this is the worktree running scripts/dev"
+  elif $locked; then keep="locked"
+  elif [ -n "$(git -C "$path" status --porcelain)" ]; then keep="uncommitted changes or untracked files"
+  else keep=$(unpushed_reason "$branch" "$known_heads")
+  fi
+  if [ -n "$keep" ]; then
+    printf '%-13s %s (%s: %s)\n' kept "$shown" "$branch" "$keep"
+  elif $dry; then
+    printf '%-13s %s and branch %s\n' "would remove" "$shown" "$branch"
+  elif git -C "$main" worktree remove "$path" && git -C "$main" branch --quiet -D "$branch"; then
+    printf '%-13s %s and branch %s\n' removed "$shown" "$branch"
+  else
+    printf '%-13s %s (%s: git could not remove it; see above)\n' kept "$shown" "$branch"
+  fi
+}
+
 style() {
-  local tool
-  for tool in air jarl; do
-    command -v "$tool" >/dev/null ||
-      { echo "scripts/dev: $tool is not installed; see https://github.com/posit-dev/air and https://github.com/etiennebacher/jarl" >&2; exit 1; }
-  done
   sync_venv
   if [ "${1-}" = check ]; then
     git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" format --check
     git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" check
-    git ls-files -z '*.R' | xargs -0 air format --check
-    git ls-files -z '*.R' | xargs -0 jarl check
+    git ls-files -z '*.R' | xargs -0 "$venv_bin/air" format --check
+    git ls-files -z '*.R' | xargs -0 "$venv_bin/jarl" check
+    "$venv_bin/shellcheck" scripts/fetch-deps scripts/dev scripts/lock-deps
   else
     git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" format
     git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" check --fix
-    git ls-files -z '*.R' | xargs -0 air format
-    git ls-files -z '*.R' | xargs -0 jarl check --fix --allow-dirty
+    git ls-files -z '*.R' | xargs -0 "$venv_bin/air" format
+    git ls-files -z '*.R' | xargs -0 "$venv_bin/jarl" check --fix --allow-dirty
   fi
 }
 
@@ -328,7 +450,7 @@ pl.DataFrame({
     "flag": [i % 3 == 0 for i in range(n)],
 }).write_parquet(sys.argv[1])
 PY
-  printf 'let big = read_parquet("big.parquet")\n' > "$dir/frames.rp"
+  printf 'big := read_parquet("big.parquet")\n' > "$dir/frames.rp"
   dune build bin/rupam_cli.exe
   echo "Type :view big, then scroll; the overlay shows frame time and rate."
   (cd "$dir" && MATRIX_DEBUG=overlay with_venv "$build/default/bin/rupam_cli.exe" repl --target python-polars frames.rp)
@@ -353,9 +475,11 @@ case "${1:-}" in
   promote) promote ;;
   fmt)
     dune fmt || true
+    rupam_fmt
     style
     ;;
-  fmt-check) dune build @fmt && style check ;;
+  fmt-check) dune build @fmt && rupam_fmt check && style check ;;
+  rupam-fmt-check) rupam_fmt check ;;
   style-check) style check ;;
 
   eval) here dev/rupam_dev.exe "$@" ;;
@@ -374,6 +498,7 @@ case "${1:-}" in
 
   build) shift; build_install "$@" ;;
   worktree) shift; worktree "$@" ;;
+  prune) shift; prune "$@" ;;
   edit) shift; python3 dev/edit.py "$@" ;;
   data)
     shift

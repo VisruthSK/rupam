@@ -5,8 +5,8 @@ expected = '''exhaustive; selects per row'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/pairs.csv")
-let t = s |> mutate(c = match x, y { 0, _ => "A", _, 0 => "B", _, _ => "C" }) |> select(x, y, c)
+s := read_csv("conformance/data/pairs.csv")
+t := s |> mutate(c = match x, y { 0, _ => "A", _, 0 => "B", _, _ => "C" }) |> select(x, y, c)
 '''
 
 [expect]

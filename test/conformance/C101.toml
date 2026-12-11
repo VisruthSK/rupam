@@ -5,10 +5,10 @@ expected = '''deferred expression, group scope and policy requirements preserved
 
 [run]
 source = '''
-let s = read_csv("conformance/data/coalesce.csv")
-let mean_by(x) = mean(x)
-let forward(f, x) = f(x)
-let t = s |> summarize(m = forward(mean_by, x), by = g, missing = skip) |> arrange(g)
+s := read_csv("conformance/data/coalesce.csv")
+mean_by(x) := mean(x)
+forward(f, x) := f(x)
+t := s |> summarize(m = forward(mean_by, x), by = g, missing = skip) |> arrange(g)
 '''
 
 [expect]

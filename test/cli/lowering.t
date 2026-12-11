@@ -3,8 +3,8 @@ for the whole column, rather than once per group.
 
   $ cp ../../examples/penguins.csv .
   $ cat > counts.rp <<'RP'
-  > let penguins = read_csv("penguins.csv")
-  > let counts = penguins |> summarize(birds = n(), by = species)
+  > penguins := read_csv("penguins.csv")
+  > counts := penguins |> summarize(birds = n(), by = species)
   > RP
   $ rupam-dev code counts.rp | sed -n '/^counts <-/,/mutate/p'
   counts <- penguins |>
@@ -15,18 +15,18 @@ Vectors of scalars are atomic R vectors with a typed NA for None, so ranges,
 indexing, slices, sorting, deduplication and reductions are base R.
 
   $ cat > vectors.rp <<'RP'
-  > let xs = [3, 1, None, 2]
-  > let ys = 1=..=4
-  > let sorted = sort(xs)
-  > let kept = unique(xs)
-  > let second = ys[2]
-  > let rest = ys[2=..]
-  > let last = ys[end]
-  > let total = sum(xs, missing = skip)
-  > let doubled = map(ys, fn(v) => v * 2)
-  > let fallback = coalesce(xs[3], 0)
-  > let either = xs[3] > 0 or TRUE
-  > let steps = seq(10, 1, -3)
+  > xs := [3, 1, None, 2]
+  > ys := 1=..=4
+  > sorted := sort(xs)
+  > kept := unique(xs)
+  > second := ys[2]
+  > rest := ys[2=..]
+  > last := ys[end]
+  > total := sum(xs, missing = skip)
+  > doubled := map(ys, fn(v) v * 2)
+  > fallback := coalesce(xs[3], 0)
+  > either := xs[3] > 0 or TRUE
+  > steps := seq(10, 1, -3)
   > RP
   $ rupam-dev code vectors.rp | sed -n '/^xs <-/,/^steps <-/p'
   xs <- c(3, 1, NA_real_, 2)

@@ -5,8 +5,8 @@ expected = '''per-row clamped dates and day counts; missing stays `None`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/dates.csv")
-let t = s |> mutate(later = when + months(1), gap = when - d"2026-01-01") |> select(id, later, gap)
+s := read_csv("conformance/data/dates.csv")
+t := s |> mutate(later = when + months(1), gap = when - d"2026-01-01") |> select(id, later, gap)
 '''
 
 [expect]

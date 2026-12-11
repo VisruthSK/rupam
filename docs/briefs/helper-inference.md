@@ -44,7 +44,7 @@ call with the caller's context. Consequences:
   definition.
 
 Pull request 8 fixed two symptoms within this design: column-shaped block
-`let`s now stay columns, and the contextual definition is checked under a
+bindings now stay columns, and the contextual definition is checked under a
 provisional missing policy. `test/integration/helpers.t` (Pearson on
 penguins, both targets) must keep passing.
 
@@ -82,8 +82,8 @@ Implement the spec's rules directly, replacing the retry:
    shared definitions per backend; that choice must not affect inference.
    Lowering uses the instantiated, discharged requirements, never re-infers.
 
-Numeric promotion belongs to the same scheme: `let f(x) = x * m` with
-`let m = 3` is `(Number) -> Number` (C160), and `Number` is an annotation
+Numeric promotion belongs to the same scheme: `f(x) := x * m` with
+`m := 3` is `(Number) -> Number` (C160), and `Number` is an annotation
 (C161). Vectors lift through helpers and operators with a length check and no
 recycling (C165, C37).
 

@@ -11,7 +11,7 @@ the locked analysis.
 - Types and schemas print from the checker; values print from the worker.
 - Each table binding is a variable in the worker. A preview reads a bounded
   page of it.
-- Entering a later `let` shadows the old binding; existing closures retain
+- Entering a later binding of the same name shadows the old one; existing closures retain
   captured values. Editing an earlier source item invalidates dependent
   computations. Replay effects only as an explicit reload/reanalysis.
 - Inferred tables and discovered pivot schemas can be explored; strict export
@@ -89,7 +89,7 @@ missing policy only when one is unresolved), `u` undoes the last edit and `d`
 describes the column in a panel beside the grid, with missing counts in the missing-value colour. Each grid action rewrites the prompt's
 pipeline as typed Rupam syntax. `i` or Tab moves to the prompt and Esc moves
 back; `q` or Esc on the grid closes it and restores the REPL. Enter on a
-`let name = …` draft binds it; a bare pipeline first asks for a name. The
+`name := …` draft binds it; a bare pipeline first asks for a name. The
 binding joins the accepted source saved by `:save`. Keys are not shown by
 default: `?` on the grid or `:help` at the viewer prompt lists them. Ctrl+G
 opens the draft in `$VISUAL` or `$EDITOR` and formats it on return; a
@@ -139,9 +139,9 @@ A diagnostic has a stable code, a source span, related spans, and resolutions. A
 ```text
 rates.rp:8:28  zero-divisor
   `cases / population` is undefined where population is 0.
-  population: Float, sign unknown (data-dict.yaml has no assertion on it)
+  population: Float, sign unknown (data-dict.yaml has no assertion on it) |>
 
-  |> filter(population != 0)
+  filter(population != 0)
   rate = ratio(cases, population)
 ```
 

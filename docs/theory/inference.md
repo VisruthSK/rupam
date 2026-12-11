@@ -116,7 +116,7 @@ domains propagate to a fixpoint:
   known fixes `p` to that value. Otherwise it waits for its shape.
 
 An empty domain is a type error naming the two recorded uses whose domains
-do not meet, so `let f(n) = sum(1=..=n) + sum(n)` reports the range bound
+do not meet, so `f(n) := sum(1=..=n) + sum(n)` reports the range bound
 and the reduction. Generalisation quantifies over the free type, shape and
 presence variables of the body. It also quantifies over every variable
 connected to them by an unsolved join or selection, keeping those in the
@@ -162,9 +162,9 @@ same way.
 
 ## Extraction
 
-Let `e[x := a]` be inlining and `let f(x) = e in f(a)` extraction. If both
-are well-typed, the instance of `f`'s principal scheme at `a` is the type of
-`e[x := a]`, because the Var and App rules compose substitution with
+Let `e[a/x]` be inlining, and let extraction be a block that binds
+`f(x) := e` and returns `f(a)`. If both are well-typed, the instance of
+`f`'s principal scheme at `a` is the type of `e[a/x]`, because the Var and App rules compose substitution with
 instantiation. The policy decisions are the same in both forms: a
 requirement that was latent in `f` is decided at the call, in the same
 context where the inlined reduction is decided. The Lean model proves this

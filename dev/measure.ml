@@ -50,7 +50,7 @@ let schema path =
       ~inputs:Native.inputs
       (parse
          (Printf.sprintf
-            "let data = read_parquet(%S)"
+            "data := read_parquet(%S)"
             (Filename.remove_extension path ^ ".parquet")))
   in
   List.find_map

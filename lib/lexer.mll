@@ -2,7 +2,7 @@
 open Parser
 let keyword = function
   | "import" -> IMPORT | "match" -> MATCH | "type" -> TYPE | "in" -> IN | "let" -> LET | "fn" -> FN | "if" -> IF | "else" -> ELSE
-  | "use" -> USE | "set" -> SET | "end" -> LAST | "as" -> AS | "contract" -> CONTRACT
+  | "set" -> SET | "end" -> LAST | "as" -> AS | "contract" -> CONTRACT
   | "and" -> AND | "or" -> OR | "not" -> NOT
   | "TRUE" -> TRUE | "FALSE" -> FALSE | "None" -> NONE | s -> NAME s
 let digits s = String.concat "" (String.split_on_char '_' s)
@@ -13,7 +13,8 @@ let exponent = ['e' 'E'] ['+' '-']? number
 let start = ['a'-'z' 'A'-'Z' '_' '\128'-'\255']
 let id = start (start | digit)*
 rule token = parse
- | [' ' '\t']+ | '#' [^'\n' '\r']* { token lexbuf }
+ | [' ' '\t']+ { token lexbuf }
+ | '#' ([^'\n' '\r']* as text) { COMMENT text }
  | "\r\n" | '\n' | '\r' { Lexing.new_line lexbuf; END }
  | id as s { if Identifier.valid s then keyword s else Diagnostic.fail Syntax_error "Invalid Unicode identifier" }
  | '`' { quoted (Buffer.create 16) lexbuf }
@@ -32,7 +33,7 @@ rule token = parse
  | '>' { GT } | '<' { LT } | "=>" { ARROW } | "|>" { PIPE }
  | "??" { FALLBACK } | "match?" { MATCH_PRESENT }
  | '+' { PLUS } | '-' { MINUS } | '*' { TIMES } | '/' { DIV } | '%' { MOD }
- | ':' { COLON } | '$' { DOLLAR } | '^' { CARET } | '~' { TILDE }
+ | ":=" { WALRUS } | ':' { COLON } | '$' { DOLLAR } | '^' { CARET } | '~' { TILDE }
  | eof { EOF } | _ as c { Diagnostic.fail Syntax_error (Printf.sprintf "Unexpected character %C" c) }
 and quoted buffer = parse
  | "``" { Buffer.add_char buffer '`'; quoted buffer lexbuf }

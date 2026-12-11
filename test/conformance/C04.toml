@@ -5,8 +5,8 @@ expected = '''`s : Float`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> mutate(c = coalesce(cost, 0.0)) |> select(id, c)
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(c = coalesce(cost, 0.0)) |> select(id, c)
 '''
 
 [expect]

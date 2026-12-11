@@ -21,12 +21,12 @@ outside a documented range passes (C20, C21).
   >         range: [0, 100]
   >         constraints: [required]
   > YAML
-  $ printf 'use contract "data-dict.yaml" as c\nlet t = load(c.t)\n:bindings\n' | rupam repl --target python-polars
+  $ printf 'import contract "data-dict.yaml" as c\nt := load(c.t)\n:bindings\n' | rupam repl --target python-polars
   contract-failure
     data-dict.yaml does not match its data: t.score: A required column must not contain nulls; has 1 null value
   c : contract
   $ python -c "import polars as pl; pl.DataFrame({'id': [1, 2, 3], 'score': [5.0, 7.0, 101.0]}).write_parquet('t.parquet')"
-  $ printf 'use contract "data-dict.yaml" as c\nload(c.t)\n' | rupam repl --target python-polars
+  $ printf 'import contract "data-dict.yaml" as c\nload(c.t)\n' | rupam repl --target python-polars
   3 rows × 2 columns, unordered
         id    score
      <Int>  <Float>

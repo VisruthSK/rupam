@@ -187,3 +187,8 @@ val unary_symbol : unary -> string
 val binary_symbol : binary -> string
 val map : (expr -> expr) -> expr -> expr
 val iter : (expr -> unit) -> expr -> unit
+
+type comment =
+  { line : int
+  ; text : string
+  }

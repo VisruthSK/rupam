@@ -5,8 +5,8 @@ expected = '''column renamed in place, values unchanged'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> rename(income = revenue) |> select(region, income)
+s := read_csv("conformance/data/sales.csv")
+t := s |> rename(income = revenue) |> select(region, income)
 '''
 
 [expect]

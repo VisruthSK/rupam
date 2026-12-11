@@ -5,8 +5,8 @@ expected = '''missing-region group retained with mean 1; A mean 3'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/groups2.csv")
-let t = s |> summarize(m = mean(x), by = g, missing = skip, group_missing = keep)
+s := read_csv("conformance/data/groups2.csv")
+t := s |> summarize(m = mean(x), by = g, missing = skip, group_missing = keep)
 '''
 
 [expect]

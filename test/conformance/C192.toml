@@ -1,11 +1,11 @@
 id = "C192"
 status = "active"
-case = '''`let fine(x) = ratio(1.0, x)`; `fine(0.0)`'''
+case = '''`fine(x) := ratio(1.0, x)`; `fine(0.0)`'''
 expected = '''safe helpers have no domain requirement: `None`'''
 
 [run]
 source = '''
-let fine(x) = ratio(1.0, x)
+fine(x) := ratio(1.0, x)
 fine(0.0)
 '''
 

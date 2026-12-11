@@ -5,8 +5,8 @@ expected = '''the bound variable carries the subject's requirement to the call: 
 
 [run]
 source = '''
-let f(v) = match v { n => log(n) }
-let bad = f(-1.0)
+f(v) := match v { n => log(n) }
+bad := f(-1.0)
 '''
 
 [expect]
