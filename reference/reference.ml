@@ -678,6 +678,57 @@ and join env (j : C.join) =
     | Float f when f = 0. -> Float 0.
     | v -> v
   in
+  let counts keys =
+    let counts = Hashtbl.create (Array.length keys) in
+    Array.iter
+      (fun v ->
+         if v <> Missing
+         then (
+           let v = normal v in
+           Hashtbl.replace
+             counts
+             v
+             (1 + Option.value (Hashtbl.find_opt counts v) ~default:0)))
+      keys;
+    counts
+  in
+  let left_counts = counts lk
+  and right_counts = counts rk in
+  let matched other v = v <> Missing && Hashtbl.mem other (normal v) in
+  let uncovered keys other = Array.exists (fun v -> not (matched other v)) keys in
+  if
+    j.covered
+    &&
+    match j.kind with
+    | Left -> uncovered lk right_counts
+    | Right -> uncovered rk left_counts
+    | Inner | Full | Semi | Anti -> uncovered lk right_counts || uncovered rk left_counts
+  then
+    Diagnostic.fail
+      Join_keys
+      ("A join with unmatched = error found rows with no match on " ^ j.key);
+  (match j.relationship with
+   | None | Some Many_to_many -> ()
+   | Some r ->
+     let repeated counts other =
+       Hashtbl.fold
+         (fun v n found -> found || (n > 1 && Hashtbl.mem other v))
+         counts
+         false
+     in
+     let once_per_left = r = One_to_one || r = Many_to_one
+     and once_per_right = r = One_to_one || r = One_to_many in
+     if
+       (once_per_left && repeated right_counts left_counts)
+       || (once_per_right && repeated left_counts right_counts)
+     then
+       Diagnostic.fail
+         Join_relationship
+         ("Rows match more than once on "
+          ^ j.key
+          ^ ", which relationship = "
+          ^ C.relationship_name r
+          ^ " does not allow"));
   let index = Hashtbl.create right.rows in
   for k = right.rows - 1 downto 0 do
     if rk.(k) <> Missing then Hashtbl.add index (normal rk.(k)) k
@@ -700,57 +751,10 @@ and join env (j : C.join) =
     match j.kind with
     | Right | Full ->
       List.filter_map
-        (fun k ->
-           if List.exists (fun (_, r) -> r = Some k) pairs
-           then None
-           else Some (None, Some k))
+        (fun k -> if matched left_counts rk.(k) then None else Some (None, Some k))
         (List.init right.rows Fun.id)
-    | _ -> []
+    | Left | Inner | Semi | Anti -> []
   in
-  let left_unmatched = List.exists (fun (_, r) -> r = None) pairs in
-  let right_unmatched = unmatched_right <> [] in
-  if
-    j.covered
-    &&
-    match j.kind with
-    | Left -> left_unmatched
-    | Right -> right_unmatched
-    | _ -> left_unmatched || right_unmatched
-  then
-    Diagnostic.fail
-      Join_keys
-      ("A join with unmatched = error found rows with no match on " ^ j.key);
-  (match j.relationship with
-   | None | Some Many_to_many -> ()
-   | Some r ->
-     let matched =
-       List.filter_map
-         (function
-           | Some i, Some k -> Some (i, k)
-           | _ -> None)
-         pairs
-     in
-     let repeats side =
-       let seen = Hashtbl.create 16 in
-       List.exists
-         (fun pair ->
-            Hashtbl.mem seen (side pair)
-            ||
-            (Hashtbl.add seen (side pair) ();
-             false))
-         matched
-     in
-     let left_once = r = One_to_one || r = Many_to_one
-     and right_once = r = One_to_one || r = One_to_many in
-     if (left_once && repeats fst) || (right_once && repeats snd)
-     then
-       Diagnostic.fail
-         Join_relationship
-         ("Rows match more than once on "
-          ^ j.key
-          ^ ", which relationship = "
-          ^ C.relationship_name r
-          ^ " does not allow"));
   let pairs = Array.of_list (pairs @ unmatched_right) in
   let pick frame side n =
     Array.map

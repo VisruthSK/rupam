@@ -1,0 +1,12 @@
+id = "C216"
+status = "active"
+case = '''`inner_join` with `unmatched = error` where each side has a key the other lacks'''
+expected = '''join-keys: coverage is checked on the inputs, not on the matched rows'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/covered_left.csv") |> inner_join(read_csv("conformance/data/covered_right.csv"), by = k, relationship = one_to_one, unmatched = error)
+'''
+
+[expect]
+diagnostic = "join-keys"
