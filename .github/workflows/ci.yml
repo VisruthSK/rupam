@@ -46,7 +46,12 @@ jobs:
             echo 'compiler=false' >> "$GITHUB_OUTPUT"
           fi
       - if: steps.paths.outputs.compiler != 'false'
-        run: shellcheck scripts/fetch-deps scripts/dev scripts/lock-deps
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - if: steps.paths.outputs.compiler != 'false'
+        run: uv run --locked --only-group dev shellcheck scripts/fetch-deps scripts/dev scripts/lock-deps
       - if: steps.paths.outputs.compiler != 'false'
         run: python3 dev/declared.py .
 

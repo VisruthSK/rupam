@@ -7,3 +7,6 @@ dependencies = ["data-dict-yaml", "polars>=2.2,<3", "pyarrow>=20"]
 [tool.uv]
 package = false
 
+[dependency-groups]
+dev = ["shellcheck-py==0.11.0.1"]
+
