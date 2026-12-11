@@ -81,22 +81,26 @@ the benchmarks, each a command a person waits on:
 | `check-csv-cold` | `rupam check` reading a CSV evicted from the file cache |
 | `check-wide`, `check-long` | `rupam check` on a generated 1,024-column program and a 256-binding, 256-stage one |
 | `compile` | `rupam compile` of a generated 16-binding program |
+| `stage-check-width`, `stage-check-bindings` | `rupam-dev stage`: the checker alone, 20 times, on the 1,024-column and 256-binding programs with their schemas supplied in memory |
+| `stage-results` | `rupam-dev stage`: paging, a numeric summary and frequencies on the taxi trips Arrow file |
 | `first-result-TARGET` | a session binding a Parquet file and fetching its first page, per target |
 | `viewer-sort` | the viewer's sort as a draft, to its first sorted page |
 | `groups-TARGET` | the compiled script joining trips to their pickup zones and summarizing by zone, per target |
 
 `scripts/dev bench [BASE]` runs them against `BASE` (default `main`), then
-reports two measurements from each revision's development build. `rupam-dev
+reports two deterministic measurements from each revision's development
+build. `rupam-dev
 work` counts the work each step of a session does: items elaborated, inputs
 scanned and digested, worker requests, results materialized, reused and
 opened, column passes, and cells fetched and formatted. The counts come from
 `rupam_work`, a virtual library whose default implementation, linked into
 `rupam`, records nothing; `rupam-dev` links the counting one. `rupam-dev
 measure` runs each compiler and result stage under bechamel, on programs
-generated at growing width, binding count and pipeline depth, and reports
-time and minor words per run and how time grows with each size. CI runs all
-of this on each pull request against its base and posts it as one comment;
-nothing in it fails the build.
+generated at growing width, binding count and pipeline depth, and the report
+compares the minor words each allocates per run; time is compared only by
+`foil`. CI runs the benchmarks in two jobs, one for the R targets and one for
+the rest, on each pull request against its base, and posts everything as one
+comment; nothing in it fails the build.
 
 The inputs are real: `scripts/dev data` downloads the New York City yellow
 taxi trips of January 2024 (2,964,624 rows) and the taxi zone lookup from the

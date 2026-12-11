@@ -17,6 +17,15 @@ command = ["_build/install/default/bin/rupam", "check", "_build/bench/long.rp"]
 [benchmarks.compile]
 command = ["_build/install/default/bin/rupam", "compile", "--target", "r-tidypolars", "_build/bench/scaled.rp"]
 
+[benchmarks.stage-check-width]
+command = ["_build/install/default/bin/rupam-dev", "stage", "check-width"]
+
+[benchmarks.stage-check-bindings]
+command = ["_build/install/default/bin/rupam-dev", "stage", "check-bindings"]
+
+[benchmarks.stage-results]
+command = ["_build/install/default/bin/rupam-dev", "stage", "results", "--arrow", "_build/bench/trips.arrow"]
+
 [benchmarks.first-result-r-tidypolars]
 command = ["_build/install/default/bin/rupam-dev", "scenario", "first-result", "--target", "r-tidypolars", "_build/bench/trips.rp"]
 
@@ -30,13 +39,10 @@ command = ["_build/install/default/bin/rupam-dev", "scenario", "first-result", "
 command = ["_build/install/default/bin/rupam-dev", "scenario", "viewer-sort", "--target", "r-tidypolars", "_build/bench/trips.rp"]
 
 [benchmarks.groups-r-tidypolars]
-repetitions = 10
 command = ["_build/install/default/bin/rupam-dev", "scenario", "script", "--target", "r-tidypolars", "_build/bench/groups-r-tidypolars.R"]
 
 [benchmarks.groups-r-dplyr]
-repetitions = 10
 command = ["_build/install/default/bin/rupam-dev", "scenario", "script", "--target", "r-dplyr", "_build/bench/groups-r-dplyr.R"]
 
 [benchmarks.groups-python-polars]
-repetitions = 10
 command = ["_build/install/default/bin/rupam-dev", "scenario", "script", "--target", "python-polars", "_build/bench/groups-python-polars.py"]

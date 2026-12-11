@@ -471,6 +471,26 @@ let () =
                            for the result stages."))
           ; Cmd.v
               (Cmd.info
+                 "stage"
+                 ~doc:"Run one compiler or result stage repeatedly, for foil.")
+              Term.(
+                const (fun stage arrow ->
+                  guarded (fun () -> Measure.repeat stage ~arrow) ())
+                $ Arg.(
+                    required
+                    & pos 0 (some (enum Measure.stages)) None
+                    & info [] ~docv:"STAGE")
+                $ Arg.(
+                    value
+                    & opt (some file) None
+                    & info
+                        [ "arrow" ]
+                        ~docv:"FILE"
+                        ~doc:
+                          "An Arrow IPC file, beside a Parquet file of the same name, \
+                           for the results stage."))
+          ; Cmd.v
+              (Cmd.info
                  "work"
                  ~doc:"Count the work each step of a session does, as JSON.")
               Term.(

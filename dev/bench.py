@@ -72,6 +72,8 @@ def prepare():
         "trips-csv.rp",
         f'let trips = read_csv("{(data / "trips.csv").as_posix()}")\n',
     )
+    for kind in ("arrow", "parquet"):
+        linked(data / f"trips.{kind}", PROGRAMS / f"trips.{kind}")
     rupam("lock", "r-tidypolars", "scaled.rp")
     zones = (data / "zones.csv").as_posix()
     for target in TARGETS:
@@ -108,6 +110,14 @@ def prepare():
 def writable(remove, path, _):
     os.chmod(path, 0o755)
     remove(path)
+
+
+def linked(source, destination):
+    destination.unlink(missing_ok=True)
+    try:
+        os.link(source, destination)
+    except OSError:
+        shutil.copyfile(source, destination)
 
 
 def revision(sha):
@@ -174,48 +184,24 @@ def measured(binary, *args):
     return json.loads(done.stdout)
 
 
-def collect(revisions, rounds):
+def collect(revisions):
     arrow = (bench() / "taxi" / "trips.arrow").as_posix()
-    binaries = {
-        name: revision(sha) / f"rupam-dev{EXE}" for name, sha in revisions.items()
-    }
-    work, stages = {}, {name: [] for name in revisions}
-    for name, binary in binaries.items():
-        if binary.exists():
-            programs = binary.parent / "programs"
-            work[name] = measured(
-                binary, "work", str(programs / "trips.rp"), str(programs / "scaled.rp")
-            )
-    for _ in range(rounds):
-        for name, binary in binaries.items():
-            if binary.exists():
-                result = measured(binary, "measure", "--arrow", arrow)
-                if result:
-                    stages[name].append(result["stages"])
+    work, stages = {}, {}
+    for name, sha in revisions.items():
+        binary = revision(sha) / f"rupam-dev{EXE}"
+        if not binary.exists():
+            continue
+        programs = binary.parent / "programs"
+        work[name] = measured(
+            binary, "work", str(programs / "trips.rp"), str(programs / "scaled.rp")
+        )
+        result = measured(binary, "measure", "--quota", "0.5", "--arrow", arrow)
+        if result:
+            stages[name] = {
+                stage["name"]: (stage["nanoseconds"], stage["minor_words"])
+                for stage in result["stages"]
+            }
     return work, stages
-
-
-def median(values):
-    values = sorted(v for v in values if v is not None)
-    if not values:
-        return None
-    middle = len(values) // 2
-    if len(values) % 2:
-        return values[middle]
-    return (values[middle - 1] + values[middle]) / 2
-
-
-def summarize(rounds):
-    estimates = {}
-    for stages in rounds:
-        for stage in stages:
-            entry = estimates.setdefault(stage["name"], {"ns": [], "words": []})
-            entry["ns"].append(stage["nanoseconds"])
-            entry["words"].append(stage["minor_words"])
-    return {
-        name: (median(entry["ns"]), median(entry["words"]))
-        for name, entry in estimates.items()
-    }
 
 
 def duration(ns):
@@ -255,40 +241,31 @@ def growth(estimates):
         xs = [math.log(n) for n, _ in points]
         ys = [math.log(t) for _, t in points]
         mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-        slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum(
+        slopes[stem] = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum(
             (x - mx) ** 2 for x in xs
         )
-        slopes[stem] = slope
     return slopes
 
 
 def stage_table(stages):
-    base = summarize(stages.get("base", []))
-    head = summarize(stages.get("head", []))
+    base, head = stages.get("base", {}), stages.get("head", {})
     lines = [
-        "| stage | base time | head time | change | base minor words | head minor words | change |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "| stage | base minor words | head minor words | change | head time |",
+        "|---|---:|---:|---:|---:|",
     ]
     for name in head or base:
-        b_ns, b_w = base.get(name, (None, None))
-        h_ns, h_w = head.get(name, (None, None))
+        _, b_words = base.get(name, (None, None))
+        h_ns, h_words = head.get(name, (None, None))
         lines.append(
-            f"| {name} | {duration(b_ns)} | {duration(h_ns)} | {change(b_ns, h_ns)} "
-            f"| {words(b_w)} | {words(h_w)} | {change(b_w, h_w)} |"
+            f"| {name} | {words(b_words)} | {words(h_words)} "
+            f"| {change(b_words, h_words)} | {duration(h_ns)} |"
         )
-    slopes = {"base": growth(base), "head": growth(head)}
     lines += [
         "",
-        "Growth: the exponent k in time ∝ size^k, fitted over each indexed stage.",
-        "",
-        "| stage | base k | head k |",
-        "|---|---:|---:|",
+        "| stage | head growth k, time ∝ size^k |",
+        "|---|---:|",
+        *(f"| {stem} | {k:.2f} |" for stem, k in growth(head).items()),
     ]
-    for stem in slopes["head"] or slopes["base"]:
-        b, h = slopes["base"].get(stem), slopes["head"].get(stem)
-        lines.append(
-            f"| {stem} | {'–' if b is None else f'{b:.2f}'} | {'–' if h is None else f'{h:.2f}'} |"
-        )
     return lines
 
 
@@ -298,24 +275,34 @@ def work_table(work):
         return {step["step"]: step["counts"] for step in steps}
 
     base, head = counts("base"), counts("head")
-    lines = ["| step | work | base | head |", "|---|---|---:|---:|"]
+    header = ["| step | work | base | head |", "|---|---|---:|---:|"]
+    rows, changed = [], []
     for step in head or base:
-        events = head.get(step) or base.get(step) or {}
-        for event in events:
+        for event in head.get(step) or base.get(step) or {}:
             b = base.get(step, {}).get(event)
             h = head.get(step, {}).get(event)
             if not b and not h:
                 continue
-            marker = " **changed**" if b is not None and b != h else ""
-            lines.append(
-                f"| {step} | {event} | {'–' if b is None else b} | {'–' if h is None else h}{marker} |"
-            )
-    return lines
+            row = f"| {step} | {event} | {'–' if b is None else b} | {'–' if h is None else h} |"
+            rows.append(row)
+            if b is not None and b != h:
+                changed.append(row)
+    summary = [*header, *changed] if changed else ["No count changed."]
+    return [
+        *summary,
+        "",
+        "<details><summary>Every count</summary>",
+        "",
+        *header,
+        *rows,
+        "",
+        "</details>",
+    ]
 
 
-def report(base, head, rounds="3"):
+def report(base, head):
     sys.stdout.reconfigure(encoding="utf-8")
-    work, stages = collect({"base": base, "head": head}, int(rounds))
+    work, stages = collect({"base": base, "head": head})
     print(
         "\n".join(
             [
@@ -325,9 +312,11 @@ def report(base, head, rounds="3"):
                 "",
                 *work_table(work),
                 "",
-                f"#### Stages, median of {rounds} interleaved bechamel runs",
+                "#### Allocations per stage",
                 "",
-                "Time is an OLS estimate per run; minor words are allocated words per run.",
+                "Minor words allocated per run, from bechamel's OLS estimate; "
+                + "foil's stage-* benchmarks compare the time. Head time and growth "
+                + "are one unpaired run, for context.",
                 "",
                 *stage_table(stages),
             ]
@@ -338,5 +327,5 @@ def report(base, head, rounds="3"):
 COMMANDS = {"prepare": prepare, "evict": evict, "report": report}
 
 if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
-    sys.exit("usage: bench.py prepare | evict FILE | report BASE HEAD [ROUNDS]")
+    sys.exit("usage: bench.py prepare | evict FILE | report BASE HEAD")
 COMMANDS[sys.argv[1]](*sys.argv[2:])

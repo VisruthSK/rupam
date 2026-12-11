@@ -68,18 +68,42 @@ let results path =
   let column name = Option.get (Array.find_index (String.equal name) names) in
   let total = Arrow_result.rows arrow in
   let page offset () =
-    Page.plain ~digits:4 (Page.of_arrow arrow ~ordering:"" ~offset ~limit:40 fields)
+    ignore
+      (Page.plain ~digits:4 (Page.of_arrow arrow ~ordering:"" ~offset ~limit:40 fields))
   in
-  [ Test.make ~name:"page first" (Staged.stage (page 0))
-  ; Test.make ~name:"page last" (Staged.stage (page (max 0 (total - 40))))
-  ; Test.make
-      ~name:"summary total_amount"
-      (Staged.stage (fun () -> Arrow_result.summary arrow ~column:(column "total_amount")))
-  ; Test.make
-      ~name:"frequencies pickup_location"
-      (Staged.stage (fun () ->
-         Arrow_result.frequencies arrow ~column:(column "pickup_location")))
+  [ "page first", page 0
+  ; "page last", page (max 0 (total - 40))
+  ; ( "summary total_amount"
+    , fun () -> ignore (Arrow_result.summary arrow ~column:(column "total_amount")) )
+  ; ( "frequencies pickup_location"
+    , fun () -> ignore (Arrow_result.frequencies arrow ~column:(column "pickup_location"))
+    )
   ]
+;;
+
+type stage =
+  | Check_width
+  | Check_bindings
+  | Results
+
+let stages =
+  [ "check-width", Check_width; "check-bindings", Check_bindings; "results", Results ]
+;;
+
+let checked shape =
+  let items = parse (Scaled.source ~file:csv shape) in
+  let inputs = Scaled.inputs shape in
+  for _ = 1 to 20 do
+    ignore (elaborate ~inputs items)
+  done
+;;
+
+let repeat stage ~arrow =
+  match stage, arrow with
+  | Check_width, _ -> checked { Scaled.base with width = 1024 }
+  | Check_bindings, _ -> checked { Scaled.base with bindings = 256 }
+  | Results, Some path -> List.iter (fun (_, run) -> run ()) (results path)
+  | Results, None -> invalid_arg "the results stage needs --arrow FILE"
 ;;
 
 let estimate analysis instance raw =
@@ -89,7 +113,11 @@ let estimate analysis instance raw =
 ;;
 
 let run ~quota ~arrow =
-  let tests = compiler () @ Option.fold ~none:[] ~some:results arrow in
+  let measured (name, run) = Test.make ~name (Staged.stage run) in
+  let tests =
+    compiler ()
+    @ Option.fold ~none:[] ~some:(fun path -> List.map measured (results path)) arrow
+  in
   let instances = Toolkit.Instance.[ monotonic_clock; minor_allocated ] in
   let cfg = Benchmark.cfg ~limit:500 ~quota:(Time.second quota) () in
   let analysis = Analyze.ols ~r_square:true ~bootstrap:0 ~predictors:[| Measure.run |] in
