@@ -29,7 +29,7 @@ let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
 %token DOTDOT DOTDOTEQ DOTDOTLT TYPEARROW IMPORT TYPE MATCH BAR QUESTION AT
 %token SET FALLBACK MATCH_PRESENT LAST
 %token CLOSED_CLOSED CLOSED_OPEN OPEN_CLOSED OPEN_OPEN CLOSED_FROM OPEN_FROM
-%token BIND CONTRACT AS FN IF ELSE
+%token BIND LET CONTRACT AS FN IF ELSE
 %token <string> NAME QUOTED INT FLOAT STRING TAP DATE COMMENT
 %token TRUE FALSE NONE
 %token IN LB RB LC RC
@@ -55,6 +55,8 @@ let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
 %start program
 %type <Syntax.item list> program
 %%
+%inline binder: BIND {} | LET {};
+%inline gets: WALRUS {} | EQ {};
 between: CLOSED_CLOSED { true, true } | CLOSED_OPEN { true, false } | OPEN_CLOSED { false, true } | OPEN_OPEN { false, false };
 from: CLOSED_FROM { true } | OPEN_FROM { false };
 program: items EOF { List.rev $1 };
@@ -65,8 +67,8 @@ decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | TYPE ident type_params EQ variants { Type ($2,$3,List.rev $5) }
  | IMPORT CONTRACT STRING AS ident { Contract ($3,$5) }
  | SET ident EQ ident { Setting ($2,$4) }
- | BIND ident return_type WALRUS expr { Let ($2,None,result_annotation $3 $5) }
- | BIND ident LP params RP return_type WALRUS expr { Let ($2,Some (List.map (fun (name,annotation) -> { name; annotation }) $4),result_annotation $6 $8) }
+ | binder ident return_type gets expr { Let ($2,None,result_annotation $3 $5) }
+ | binder ident LP params RP return_type gets expr { Let ($2,Some (List.map (fun (name,annotation) -> { name; annotation }) $4),result_annotation $6 $8) }
  | expr { Evaluate $1 };
 type_params: /* empty */ { [] } | LT names GT { List.rev $2 };
 annotation: ident { Named ($1,[]) } | ident LT annotations GT { Named ($1,List.rev $3) }
@@ -121,8 +123,8 @@ values: expr { [$1] } | values COMMA expr { $3 :: $1 };
 fields: field { [$1] } | fields COMMA field { $3 :: $1 };
 field: ident EQ expr { $1,$3 } | ident { $1,at $startpos $endpos (Name (Bare,$1)) };
 rest: expr { $1 } | expr separator { $1 } | block { $1 };
-block: BIND ident WALRUS expr separator rest { at $startpos $endpos (Local ($2,$4,$6)) }
- | BIND ident LP params RP WALRUS expr separator rest
+block: binder ident gets expr separator rest { at $startpos $endpos (Local ($2,$4,$6)) }
+ | binder ident LP params RP gets expr separator rest
    { at $startpos $endpos (Local ($2,at $startpos($7) $endpos($7) (Lambda (List.map fst $4,parameters $4 $7)),$9)) };
 expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,List.rev $4)) }
  | MATCH_PRESENT expr LC arms COMMA RC { at $startpos $endpos (Match_present ($2,List.rev $4)) }

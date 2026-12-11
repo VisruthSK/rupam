@@ -57,7 +57,7 @@ def bytes_per_row():
 
 
 def program(path, reader, data):
-    path.write_text(f'let trips = {reader}("{data.as_posix()}")\n', encoding="utf-8")
+    path.write_text(f'trips := {reader}("{data.as_posix()}")\n', encoding="utf-8")
 
 
 def main(directory, size):

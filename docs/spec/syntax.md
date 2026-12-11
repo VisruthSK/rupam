@@ -8,11 +8,12 @@
 - Identifiers are Unicode XID with `_`. Types, constructors and type
   constants start uppercase; values and functions start lowercase. Backticks
   quote any other name: `` `gross revenue` ``. A backtick inside is doubled.
-- Keywords: `in fn if else match match? type new deriving set contract
+- Keywords: `let in fn if else match match? type new deriving set contract
   import as and or not TRUE FALSE None end todo`.
 - `todo` is a typed hole ([Agents](agent-interface.md#holes)).
 - `name := value` binds; `f(x) := body` defines a function and `fn(x) body`
-  is an anonymous function.
+  is an anonymous function. `let name = value` and `let f(x) = body` are
+  accepted spellings of the same bindings; `rupam fmt` rewrites them to `:=`.
 - A newline ends an item once the item is complete; there is no `;`. A line
   continues inside open brackets, after a trailing operator, `:=`, `=`, `=>`
   or `,`, and when the next line starts with `|>`, `|`, `else` or a closing
@@ -65,7 +66,8 @@ declaration   = "import" "contract" string "as" ident
               | "import" ( "r" | "python" ) string "{" foreign_sig { end foreign_sig } [ end ] "}"
               | "import" ident [ "as" ident ]
               | "type" Ident [ type_params ] "=" type_body
-              | binding ;
+              | binding
+              | "let" let_binding ;
 foreign_sig   = ident "(" [ field_type { "," field_type } ] ")" ":" type ;
 setting       = "missing" | "group_missing" ;
 type_body     = type
@@ -79,6 +81,9 @@ type_params   = "<" ident { "," ident } ">" ;
 binding       = ident [ type_params ] "(" [ param { "," param } ] ")"
                 [ ":" type ] ":=" expr
               | pattern [ ":" type ] ":=" expr ;
+let_binding   = ident [ type_params ] "(" [ param { "," param } ] ")"
+                [ ":" type ] ( "=" | ":=" ) expr
+              | pattern [ ":" type ] ( "=" | ":=" ) expr ;
 param         = pattern [ ":" type ] [ "=" expr ] ;
 
 expr          = "fn" "(" [ param { "," param } ] ")" expr
@@ -89,7 +94,7 @@ expr          = "fn" "(" [ param { "," param } ] ")" expr
               | pipeline ;
 arm           = pattern { "," pattern } [ "if" expr ] "=>" expr ;
 block         = "{" local end { local end } expr "}" ;
-local         = binding | pattern ":=" expr "else" expr ;
+local         = binding | "let" let_binding | pattern ":=" expr "else" expr ;
 
 pipeline      = formula { "|>" formula } ;
 formula       = [ disjunct ] "~" disjunct | disjunct ;

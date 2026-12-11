@@ -6,6 +6,7 @@ let keywords =
   ; "FALSE"
   ; "None"
   ; "in"
+  ; "let"
   ; "contract"
   ; "as"
   ; "fn"

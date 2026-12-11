@@ -63,11 +63,14 @@
     sixth = 6.0
   }
   $ rupam fmt tidy.fmt.rp | diff tidy.fmt.rp -
-  $ printf 'let x = 1\n' > old.rp
+  $ printf 'let x = 1\nlet f(a) = {\n  let y = a\n  y\n}\n' > old.rp
   $ rupam fmt old.rp
-  old.rp:1:5  syntax-error
-    Unexpected x
-  [123]
+  x := 1
+  
+  f(a) := {
+    y := a
+    y
+  }
   $ printf 'f := fn(x) => x\n' > arrow.rp
   $ rupam fmt arrow.rp
   arrow.rp:1:12  syntax-error
