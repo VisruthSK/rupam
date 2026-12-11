@@ -1,9 +1,9 @@
 # Inference with shape, presence and policy constraints
 
-Helper schemes in Rupam are principal for a core of types, shapes, presence
-and missing-policy implicits. This page gives the constraint domain, the
-syntax-directed rules and a proof sketch. The checker in `lib/types.ml` and
-`lib/elaborate.ml` implements these rules.
+The helper checker infers qualified schemes over types, shapes, presence,
+and missing-policy implicits. This page gives the constraint domain and
+the inference rules. The [specification map](specification-map.md#shape-presence-and-policy-constraints)
+records the proved fragment and the remaining compiler obligations.
 [Types, Contextual requirements](../spec/types.md#contextual-requirements)
 
 ## Constraint domain
@@ -123,55 +123,40 @@ connected to them by an unsolved join or selection, keeping those in the
 scheme. Instantiation copies them with fresh variables.
 
 Numeric literals keep their `Number` constraint in schemes and default to
-`Int` only at a top-level binding. At a top-level binding, free presence
-variables default to `req` and free shape variables to the least shape their
-domain allows. Both are the least solution, so defaulting never makes a
-scheme less general.
+`Int` only at a top-level binding. The implementation also defaults free
+presence indices to `req` and selects shapes from the remaining domains.
+These choices specialise a scheme. Constraint interactions can make a
+default fail even when another assignment succeeds.
 
 ## Principality
 
 Odersky, Sulzmann and Wehr (*Type inference with constrained types*, 1999)
-show that HM(X) has principal types whenever the constraint system X is
-regular and every satisfiable constraint has a most general solution. The
-domain above meets both conditions:
+give conditions under which a constraint domain supports principal
+inference. For Rupam, the Lean solver proves completeness of finite index
+enumeration and factors every solution of guarded ordinary type equations
+through a principal branch. This includes presence-dependent missing
+policies. The compiler currently propagates constraints locally and
+selects one representation when it unifies with a vector. Both choices
+need separate correctness arguments. The [solver counterexamples](specification-map.md#counterexamples-in-the-compiler)
+give cases where local propagation leaves a contradiction and where an
+early choice discards a valid representation.
 
-1. **Finite lattices.** Shapes and presences take values in finite sets, so
-   satisfiability of joins, selections and domains is decidable by
-   propagation. The propagation rules only narrow domains or identify
-   variables, so they reach a fixpoint. A satisfiable set's residue, the
-   joins with two or more free operands and the selections on a free shape
-   whose domain contains `Column`, is entailed by every solution of the
-   original set. This gives the most general solution.
-2. **Closed classes.** `Number` has two instances and `Coll` two shapes, and
-   neither class has user instances, so entailment is decidable.
-3. **Implicit parameters** preserve principal types (Lewis et al., §5): a
-   requirement is a constraint on a presence variable and is generalised and
-   instantiated with it.
-4. **Unification modulo `[τ] = τ@Vector`.** Unifying `Shaped(s, a)` with
-   `[b]` has the unifiers `s = Vector, a = b` and `s = Scalar, a = [b]`.
-   Both denote the same type when the domain of `s` contains `Vector`, so
-   the first is most general modulo this equation. When the domain excludes
-   `Vector`, only the second exists.
-
-Propagation is confluent: each rule depends only on the current set of
-constraints, not on the order in which they were added. The scheme of a
-helper is therefore independent of the order in which its body is checked.
-The unit tests check `sum(xs) + size(xs)` in both orders, and the property
-test `helpers check in either operand order` checks generated bodies the
-same way.
+The unit tests check `sum(xs) + length(xs)` in both orders. The property
+test `helpers check in either operand order` compares the displayed
+schemes or diagnostic codes of generated bodies.
 
 ## Extraction
 
 Let `e[x := a]` be inlining and `let f(x) = e in f(a)` extraction. If both
-are well-typed, the instance of `f`'s principal scheme at `a` is the type of
-`e[x := a]`, because the Var and App rules compose substitution with
-instantiation. The policy decisions are the same in both forms: a
+are well-typed, the extraction obligation requires the instance of
+`f`'s scheme at `a` to agree with the type of `e[x := a]`. In the
+modeled policy fragment the decisions are the same in both forms: a
 requirement that was latent in `f` is decided at the call, in the same
 context where the inlined reduction is decided. The Lean model proves this
 for the policy fragment ([Implicit.lean](../../formal/Rupam/Implicit.lean)).
-The emptiness implicit composes the same way: a helper's ε is joined with
-the caller's at the call, where the inlined body would be checked. The Lean
-model does not cover it yet.
+The checker passes the emptiness implicit through calls. Lean checks
+the reduction's presence equations for the supplied scope emptiness.
+Preservation of that implicit through source-level extraction remains open.
 `test/differential` checks the full checker by generating helpers and
 requiring the same verdict and the same values in both forms.
 
