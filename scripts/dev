@@ -224,14 +224,13 @@ prune() {
 }
 
 pushed() {
-  local tip=$1 unpushed=$2 head
-  shift 2
+  local tip=$1 unpushed=$2 heads=$3 head
   [ "$unpushed" -eq 0 ] && return 0
-  for head in "$@"; do
+  while IFS= read -r head; do
     [ -n "$head" ] || continue
     [ "$tip" = "$head" ] && return 0
     git -C "$main" merge-base --is-ancestor "$tip" "$head" 2>/dev/null && return 0
-  done
+  done <<< "$heads"
   return 1
 }
 
@@ -246,7 +245,7 @@ prune_one() {
   if [ "$path" = "$here" ]; then keep="this is the worktree running scripts/dev"
   elif $locked; then keep="locked"
   elif [ -n "$(git -C "$path" status --porcelain)" ]; then keep="uncommitted changes or untracked files"
-  elif ! pushed "$tip" "$unpushed" $(printf '%s\n' "$known_heads" | awk -F'\t' -v b="$branch" '$1 == b { print $2 }'); then
+  elif ! pushed "$tip" "$unpushed" "$(printf '%s\n' "$known_heads" | awk -F'\t' -v b="$branch" '$1 == b { print $2 }')"; then
     keep="$unpushed commits on no remote branch and in no merged or closed pull request"
   fi
   if [ -n "$keep" ]; then
