@@ -9,7 +9,7 @@ competing analytical state. Each session owns its workers.
 - Mutations carry an expected revision and commit atomically against it.
   Speculative inference, forks and failed or cancelled work never change
   accepted state. External effects already performed are not rolled back.
-- A new `let x` follows lexical shadowing; references resolved to the earlier
+- A new `x := ...` follows lexical shadowing; references resolved to the earlier
   `x` keep that identity. Editing an accepted item is a separate operation and
   invalidates its dependents.
 - Checking and evaluation are automatic. The session surfaces diagnostics,
@@ -71,11 +71,11 @@ chosen bindings and compute their backward slice: every binding, contract,
 Exploratory expressions, superseded bindings and unrelated helpers disappear.
 
 ```rupam
-let clean = penguins |> filter(body_mass > 0, missing = skip)
+clean := penguins |> filter(body_mass > 0, missing = skip)
 clean |> summarize(avg = mean(body_mass))
-let heavy = clean |> filter(body_mass > 4000)
+heavy := clean |> filter(body_mass > 4000)
 heavy |> summarize(count = n())
-let result = heavy |> summarize(avg = mean(body_mass), by = species)
+result := heavy |> summarize(avg = mean(body_mass), by = species)
 ```
 
 Saving `result` keeps `penguins`, `clean`, `heavy` and `result`. The export
@@ -98,12 +98,12 @@ A tap is an identity-preserving presentation effect usable at any stage of a
 top-level interactive pipeline:
 
 ```rupam
-let regional = sales
-  |> !view()
-  |> filter(some(revenue))
-  |> !hist(revenue)
-  |> summarize(average = mean(revenue), by = region)
-  |> !print()
+regional := sales |>
+  !view() |>
+  filter(some(revenue)) |>
+  !hist(revenue) |>
+  summarize(average = mean(revenue), by = region) |>
+  !print()
 ```
 
 | Tap | Shows |

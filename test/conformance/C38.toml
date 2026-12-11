@@ -5,8 +5,8 @@ expected = '''byte order'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/names.csv")
-let t = s |> arrange(name)
+s := read_csv("conformance/data/names.csv")
+t := s |> arrange(name)
 '''
 
 [expect]

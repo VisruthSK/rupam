@@ -8,13 +8,16 @@
 - Identifiers are Unicode XID with `_`. Types, constructors and type
   constants start uppercase; values and functions start lowercase. Backticks
   quote any other name: `` `gross revenue` ``. A backtick inside is doubled.
-- Keywords: `let in fn if else match match? type new deriving use set contract
+- Keywords: `let in fn if else match match? type new deriving set contract
   import as and or not TRUE FALSE None end todo`.
 - `todo` is a typed hole ([Agents](agent-interface.md#holes)).
+- `name := value` binds; `f(x) := body` defines a function and `fn(x) body`
+  is an anonymous function. `let name = value` and `let f(x) = body` are
+  accepted spellings of the same bindings; `rupam fmt` rewrites them to `:=`.
 - A newline ends an item once the item is complete; there is no `;`. A line
-  continues inside open brackets, after a trailing operator, `=`, `=>` or `,`,
-  and when the next line starts with `|>`, `|`, `else` or a closing bracket.
-  `a` followed by a line `+ b` is two items; write `a +` then `b`.
+  continues inside open brackets, after a trailing operator, `:=`, `=`, `=>`
+  or `,`, and when the next line starts with `|>`, `|`, `else` or a closing
+  bracket. `a` followed by a line `+ b` is two items; write `a +` then `b`.
 
 ## Literals
 
@@ -58,12 +61,13 @@ program       = { item , end } [ item ] ;
 item          = declaration | expr ;
 end           = newline ;
 
-declaration   = "use" "contract" string "as" ident
+declaration   = "import" "contract" string "as" ident
               | "set" setting "=" ident
               | "import" ( "r" | "python" ) string "{" foreign_sig { end foreign_sig } [ end ] "}"
               | "import" ident [ "as" ident ]
               | "type" Ident [ type_params ] "=" type_body
-              | "let" binding ;
+              | binding
+              | "let" let_binding ;
 foreign_sig   = ident "(" [ field_type { "," field_type } ] ")" ":" type ;
 setting       = "missing" | "group_missing" ;
 type_body     = type
@@ -75,11 +79,14 @@ field_type    = ident ":" type ;
 type_params   = "<" ident { "," ident } ">" ;
 
 binding       = ident [ type_params ] "(" [ param { "," param } ] ")"
-                [ ":" type ] "=" expr
-              | pattern [ ":" type ] "=" expr ;
+                [ ":" type ] ":=" expr
+              | pattern [ ":" type ] ":=" expr ;
+let_binding   = ident [ type_params ] "(" [ param { "," param } ] ")"
+                [ ":" type ] ( "=" | ":=" ) expr
+              | pattern [ ":" type ] ( "=" | ":=" ) expr ;
 param         = pattern [ ":" type ] [ "=" expr ] ;
 
-expr          = "fn" "(" [ param { "," param } ] ")" "=>" expr
+expr          = "fn" "(" [ param { "," param } ] ")" expr
               | "if" "(" expr ")" expr "else" expr
               | "match" expr { "," expr } "{" arm { "," arm } [ "," ] "}"
               | "match?" expr "{" arm { "," arm } [ "," ] "}"
@@ -87,7 +94,7 @@ expr          = "fn" "(" [ param { "," param } ] ")" "=>" expr
               | pipeline ;
 arm           = pattern { "," pattern } [ "if" expr ] "=>" expr ;
 block         = "{" local end { local end } expr "}" ;
-local         = "let" binding | "let" pattern "=" expr "else" expr ;
+local         = binding | "let" let_binding | pattern ":=" expr "else" expr ;
 
 pipeline      = formula { "|>" formula } ;
 formula       = [ disjunct ] "~" disjunct | disjunct ;
@@ -160,10 +167,10 @@ type_arg      = type | string ;
 - `import helpers` and formulas using `~` are reserved for deferred features;
   using them now is an unsupported-feature diagnostic. Foreign signatures
   are supported as described in [Dialects](dialects.md#foreign-imports).
-- Braces starting with `let` are a block; other braces are a record. `{x, y}`
-  means `{x = x, y = y}`.
+- Braces whose first item is a binding are a block; other braces are a
+  record. `{x, y}` means `{x = x, y = y}`.
 - A call with `_` arguments is a function of those holes, left to right:
-  `round(_, 2)` is `fn(x) => round(x, 2)`. Functions do not curry
+  `round(_, 2)` is `fn(x) round(x, 2)`. Functions do not curry
   implicitly; `_` is the only partial application.
 - `x |> f` applies `f` to `x`. In `x |> f(a)` the piped value is the first
   argument, and `x |> f(a, _)` fills the hole, so both are ordinary
@@ -229,13 +236,13 @@ recognises its token sequence; write `-(x^y)` or `(-x)^y`. `not x > 0` means
 ## Patterns
 
 ```text
-let group = match age {
+group := match age {
   ..<18 => Child,
   18=..<65 => Adult,
   65=.. => Senior,
 }
 
-let band = match bmi {
+band := match bmi {
   ..<18.5 => Under,
   18.5=..<25.0 => Healthy,
   25.0=..<30.0 => Over,
@@ -261,7 +268,7 @@ match reading {
   alternatives, `@` bindings, guards.
 - A binding or parameter without a fallback must have an irrefutable pattern
   for its inferred type.
-- In a block, `let pattern = e else fallback` makes the block `fallback` when the pattern does
+- In a block, `pattern := e else fallback` makes the block `fallback` when the pattern does
   not match.
 - `match? x { ... }` matches the present payload of one optional subject
   and is `None` when `x` is `None`; a branch that is itself optional does not
@@ -281,7 +288,7 @@ match reading {
 `set missing = skip` and `set group_missing = keep` are lexical declarations
 of analytical defaults, not bindings or mutable options. They apply to
 subsequent items in the file, are captured by definitions that follow them
-and are preserved by `:save`. `use` is reserved for contracts.
+and are preserved by `:save`.
 
 ## Formatting
 
@@ -291,3 +298,19 @@ imports and bindings by a blank line; declarations are never reordered.
 `rupam fmt` is canonical, idempotent and preserves comments and valid numeric
 separator groupings. It preserves backtick quoting wherever removing it would
 change argument classification (e.g. `` `missing` = none(x) `` in `mutate`).
+It formats the program as written, before desugaring: `round(_, 2)` stays a
+hole. Comment lines between items stay in place with their blank-line
+grouping. Inside an item, a comment attaches to the nearest argument,
+element, field, pipeline stage, `match` arm or block item: a comment on its
+own line stays on its own line above that element, a comment at the end of a
+line stays after the element and its `,` or `|>`, and a comment before a
+closing bracket stays before it. A construct holding a comment is always
+broken across lines. An item with a comment in any other position, such as
+inside a binary expression, is kept as written.
+
+Lines aim for 80 columns and indentation is two spaces. A pipeline that does
+not fit on one line puts each stage on its own line, ending every line but
+the last with `|>`. A call, list, tuple or record that does not fit puts one
+element per line. A `match` puts one arm per line, each ending with `,`. A
+block puts one item per line. A lambda whose body is a lambda parenthesizes
+the body: `fn(f) (fn(x) f(x))`.

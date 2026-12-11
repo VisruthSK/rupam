@@ -5,9 +5,9 @@ expected = '''every row of both tables; the key coalesced; a missing key never m
 
 [run]
 source = '''
-let o = read_csv("conformance/data/orders.csv")
-let c = read_csv("conformance/data/customers.csv")
-let t = o |> full_join(c, by = customer_id, relationship = many_to_one) |> select(order, customer_id, name)
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+t := o |> full_join(c, by = customer_id, relationship = many_to_one) |> select(order, customer_id, name)
 '''
 
 [expect]

@@ -3,14 +3,17 @@ open Rupam_native
 open Rupam_console
 open Cmdliner
 
-let with_program path action =
+let with_source path action =
   match
     Repl.diagnostic (fun () ->
-      action
-        (Frontend.read ~file:path (In_channel.with_open_text path In_channel.input_all)))
+      action (In_channel.with_open_text path In_channel.input_all))
   with
   | Ok () -> Cmd.Exit.ok
   | Error () -> Cmd.Exit.some_error
+;;
+
+let with_program path action =
+  with_source path (fun source -> action (Frontend.read ~file:path source))
 ;;
 
 let settings directory target strict =
@@ -127,7 +130,13 @@ let check strict path =
     with_program path (fun ds -> ignore (elaborate project path ds)))
 ;;
 
-let fmt path = with_program path (fun ds -> print_endline (Format.program ds))
+let fmt path =
+  with_source path (fun source ->
+    let items, comments = Frontend.read_surface ~file:path source in
+    set_binary_mode_out stdout true;
+    print_string (Format.file ~source ~comments items))
+;;
+
 let program = Arg.(required & pos 0 (some file) None & info [] ~docv:"FILE.rp")
 
 let target =

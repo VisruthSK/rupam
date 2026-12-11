@@ -1,11 +1,11 @@
 id = "C161"
 status = "active"
-case = '''`let f(x: Number) = x * 3`, then `f(2)` and `f(2.5)`'''
+case = '''`f(x: Number) := x * 3`, then `f(2)` and `f(2.5)`'''
 expected = '''accepted; `6 : Int` and `7.5 : Float`'''
 
 [run]
 source = '''
-let f(x: Number) = x * 3
+f(x: Number) := x * 3
 (f(2), f(2.5))
 '''
 

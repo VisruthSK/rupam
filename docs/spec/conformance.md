@@ -24,7 +24,7 @@ checks.
 
 | ID | Program | Expected |
 | --- | --- | --- |
-| C01 | `let square(x) = x * x; square(3)` | `9 : Int` |
+| C01 | `square(x) := x * x; square(3)` | `9 : Int` |
 | C02 | `mutate(s = square(revenue))` | element-wise; `s : Float` |
 | C03 | `mutate(s = square(cost))`, `cost : Float?` | `s : Float?` |
 | C04 | `mutate(s = coalesce(cost, 0.0))` | `s : Float` |
@@ -33,7 +33,7 @@ checks.
 | C07 | `filter(cost > 0.0)` | type error naming `cost`; accepted with `missing = skip` |
 | C08 | `select(region:cost)` | inclusive range in schema order |
 | C09 | `select(typo)` | unknown column, with suggestions |
-| C10 | `let revenue = 3.0` then `mutate(a = revenue)` on a table with `revenue` | ambiguity error; `$revenue` and `^revenue` accepted |
+| C10 | `revenue := 3.0` then `mutate(a = revenue)` on a table with `revenue` | ambiguity error; `$revenue` and `^revenue` accepted |
 | C11 | `standardize(revenue)` | whole-column; `Float?` |
 | C12 | columns of two unrelated tables combined | type error |
 | C13 | `summarize(s = sum(x), missing = skip)` on an all-missing group | `None : Float?` |
@@ -69,28 +69,28 @@ checks.
 
 | ID | Program or input | Expected |
 | --- | --- | --- |
-| C41 | `let inc(x) = x + 1; (inc(2), inc(2.5))` | `(3, 3.5) : (Int, Float)` |
+| C41 | `inc(x) := x + 1; (inc(2), inc(2.5))` | `(3, 3.5) : (Int, Float)` |
 | C42 | `100 * 0.75`; `[1, 2.5]`; `if (TRUE) 1 else 2.5` | `75.0`; `[1.0, 2.5]`; `1.0`, all float elements/results |
-| C43 | `let i = 9_007_199_254_740_991; i * 1.0` | `9007199254740991.0 : Float`; every Int promotes to Float exactly |
+| C43 | `i := 9_007_199_254_740_991; i * 1.0` | `9007199254740991.0 : Float`; every Int promotes to Float exactly |
 | C44 | maximum Int plus one; literal `9_007_199_254_740_992` | overflow; out-of-range literal error |
 | C45 | `1e308 * 1e308` | arithmetic-overflow; never infinity or `None` |
-| C46 | `let x = 1e-200 * 1e-200; 1.0 / x` | x is zero; divisor refinement not established, type error |
+| C46 | `x := 1e-200 * 1e-200; 1.0 / x` | x is zero; divisor refinement not established, type error |
 | C47 | `exp(-1000.0)` | `0.0`, no positive refinement |
 | C48 | `2 ^ (-3)`, `(-2) ^ 3.0`, `0 ^ 0`, `(-2) ^ 0.5`, `0 ^ (-1)` | `0.125`, `-8.0`, `1.0`, domain type error, domain type error |
 | C49 | `Int(round(1e100))` | conversion-range error, not wrap or None |
 | C50 | `1.0 ~= 1.000000001` in both operand orders; `0.0 == -0.0` | TRUE in both approximate comparisons; exact TRUE for zero |
-| C51 | `x != 0` and `let zero = 0.0; x != zero`, x is `1e-300` | both TRUE, nonzero refinement from exact comparison to known zero |
+| C51 | `x != 0` and `zero := 0.0; x != zero`, x is `1e-300` | both TRUE, nonzero refinement from exact comparison to known zero |
 | C52 | `FALSE and None`, `TRUE or None`, `TRUE and None`, `FALSE or None`, `not None` with Bool? operands | FALSE, TRUE, None, None, None |
 | C53 | `x == None`, `x != None`; `some(x)`, `none(x)` on `[1, None]` | comparisons rejected; predicates `[TRUE,FALSE]`, `[FALSE,TRUE]` |
 | C54 | filter optional x `[None, -1, 2]` by `x > 0`, `skip` vs `keep` | skip retains `[2]` and present positive type; keep retains `[None,2]` and optional positive type |
 | C55 | `if (some(x)) x + 1 else 0`, x is Int? | present Int; missing element becomes 0 |
-| C56 | `let empty: [Int] = []; sum(empty)`; `sum([None,None], missing = skip)` with Int? elements; `sum([0,0])` | None, None, 0; nonempty known-present sum is present |
+| C56 | `empty: [Int] := []; sum(empty)`; `sum([None,None], missing = skip)` with Int? elements; `sum([0,0])` | None, None, 0; nonempty known-present sum is present |
 | C57 | grouped mutate x `[2,9,4]`, key `[A,None,A]`, `m = mean(x), y = x + 1, missing = skip` | m `[3.0,None,3.0]`, y `[3,10,5]`; three rows |
 | C58 | `standardize([2.0,None,4.0], missing = skip)` | `[-0.70710678,None,0.70710678]` |
-| C59 | `let avg(x) = mean(x)` then `summarize(m = avg(x), missing = skip)` for `[1,None,3]` | `2.0`; helper inherits policy |
+| C59 | `avg(x) := mean(x)` then `summarize(m = avg(x), missing = skip)` for `[1,None,3]` | `2.0`; helper inherits policy |
 | C60 | `mean_active(data, x)` filters active then reduces x; call with `revenue - cost`, rows as `(active, revenue, cost)` = `(TRUE,100,60),(FALSE,200,20),(TRUE,300,250)` | `45.0`, not `90.0` or a length error |
 | C61 | helper replaces revenue with `revenue * 2` then averages substituted `revenue - cost`, initial `(100,60)` | `140.0`; removed referenced column gives a diagnostic |
-| C62 | `let center2(x) = x - mean(x); let f(x) = mean(center2(x))` with x `[2.0,4.0]`, summarized with `missing = skip` | scalar `0.0`; nested reduction stays in group scope |
+| C62 | `center2(x) := x - mean(x); f(x) := mean(center2(x))` with x `[2.0,4.0]`, summarized with `missing = skip` | scalar `0.0`; nested reduction stays in group scope |
 | C63 | mutate using an independently materialised vector of the same length, or two filtered table domains | reject positional attachment and cross-domain arithmetic |
 | C64 | guarded whole conversion of `[None,2.0]`; inactive elements of a well-typed guarded branch | `[0,2]` for `if (some(x)) Int(round(x)) else 0`; no failure from inactive elements |
 | C65 | required CustomerId joined to optional CustomerId with `missing = skip`; differing sign refinements | compatible keys; missing never matches; Int/Float key pair rejected |
@@ -115,20 +115,20 @@ checks.
 | C84 | two contract enums with equal labels; explicit shared enum annotation | independent domains initially incompatible; shared validated declaration permits combination |
 | C85 | restricted column renamed, copied, aggregated | derived restricted values omitted from viewer, diagnostics and output |
 | C86 | malformed numeric CSV field; quoted empty text; unquoted empty field; large exact integer | schema error; present empty string; None; exact integer |
-| C87 | `let x = 1; let f() = x; let x = 2; f()` in script and REPL | 1; failed subsequent binding leaves session unchanged |
+| C87 | `x := 1; f() := x; x := 2; f()` in script and REPL | 1; failed subsequent binding leaves session unchanged |
 | C88 | inferred CSV in strict REPL; strict standalone export | exploration succeeds; export needs explicit schema or explicit full-snapshot schema commitment |
 | C89 | change input data, contract, dependency or compiler fingerprint; edit program text without changing lock requirements | Rupam rejects the changed lock fingerprint; text-only edits keep the lock; the old manifest retains its original fingerprints |
 | C90 | input changes between verification and reading during Rupam analysis | use the pinned snapshot or report a consistency error before export |
 | C91 | `set_seed(0)` then random draws in strict mode | no warning; repeated same-target locked run reproduces draws; cross-target stream equality not required |
-| C92 | `map([1,2,3], fn(x) => x * 2)`; `reduce([1,2,3],0,fn(a,x) => a+x)` | `[2,4,6]`; 6; ordinary host higher-order lowering permitted |
+| C92 | `map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)` | `[2,4,6]`; 6; ordinary host higher-order lowering permitted |
 | C93 | `1_00_000`, `1.234_56`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern |
 | C94 | source with unsupported formula or module import | unsupported-feature or parse error, not silent acceptance |
 | C95 | nominal Usd used in `log` without explicit unwrapping | type error; explicit base conversion works with positive refinement |
 | C96 | a proved key, bounds, promotion or overflow obligation in deterministic locked analysis | no redundant assertion or lock verification in emitted analysis |
 | C98 | foreign declaration in strict mode; non-strict foreign return of incompatible representation | strict rejection; return-boundary error in non-strict mode |
 
-| C99 | `let zero = 0.0; x == zero` versus `x == 0.0`, including signed zero and tiny nonzero | identical exact results and refinements |
-| C100 | `set missing = skip; let avg(x) = mean(x)` called in a verb with `missing = keep`, x `[1,None,3]` | lexical skip yields 2.0; helper with no lexical policy inherits propagate and yields None |
+| C99 | `zero := 0.0; x == zero` versus `x == 0.0`, including signed zero and tiny nonzero | identical exact results and refinements |
+| C100 | `set missing = skip; avg(x) := mean(x)` called in a verb with `missing = keep`, x `[1,None,3]` | lexical skip yields 2.0; helper with no lexical policy inherits propagate and yields None |
 | C101 | pass contextual `mean_by` through a higher-order forwarding helper | deferred expression, group scope and policy requirements preserved; a parameter used both as a single value and reduced rejected with `shape-conflict` |
 | C102 | helper captures lexical `offset`; an earlier mutation adds column `offset` | captured reference remains lexical; explicit column reference sees added column; a genuinely ambiguous fresh name fails |
 | C103 | `` mutate(`missing` = none(x), `by` = region, by = region) `` | output columns named missing and by; grouping uses input region; duplicate decoded output names rejected; formatter preserves required quotes |
@@ -152,7 +152,7 @@ checks.
 | C121 | `mutate(group = id, previous = lag(value, order_by = month), by = group)` with unique `id` | `lag` is ordered within the entry groups; uniqueness of the new `group` does not discharge the ordering requirement |
 | C122 | `1.0 / sum([1e16, 1.0, -1e16])` under a lock that observed a nonzero sum | the divisor check remains in generated code |
 | C123 | `mutate(r = coalesce(x, mean(y)), by = g)` | `mean(y)` runs only in groups with a missing `x`, over all of that group's `y` |
-| C124 | `let center(x) = x - mean(x); let apply(f, x) = f(x)` then `mutate(z = apply(center, value), by = group)` | same result as `mutate(z = value - mean(value), by = group)` |
+| C124 | `center(x) := x - mean(x); apply(f, x) := f(x)` then `mutate(z = apply(center, value), by = group)` | same result as `mutate(z = value - mean(value), by = group)` |
 | C125 | `map([1.234, 5.678], round(_, 2))` | `[1.23, 5.68]` |
 | C126 | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error |
 | C127 | `match x, y { 0, _ => A, _, 0 => B, _, _ => C }` | exhaustive; selects per row |
@@ -181,7 +181,7 @@ checks.
 | C144 | `:target python-polars` after a `write` in an R session | no rewrite of the file; R-specific evidence discarded; values re-established only on demand |
 | C145 | pipeline with `!view()` and `!hist(revenue)` taps, then `:save` | taps run once in pipeline order, leave the value unchanged and are absent from saved source |
 | C146 | `0 < x <= 10` over `[0, 5, 10, 11]`; `1 < 2 > 0`; `1 == 1 == 1` | `[FALSE, TRUE, TRUE, FALSE]`; both others `syntax-error` |
-| C147 | `let p(x: Float in 0=..=1) = x`; `p(0.5)`, `p(1.5)`, `p(mean(probs))` where `probs` has contract bounds [0, 1] | 0.5; `refinement-required` naming (1, 1.5]; checks |
+| C147 | `p(x: Float in 0=..=1) := x`; `p(0.5)`, `p(1.5)`, `p(mean(probs))` where `probs` has contract bounds [0, 1] | 0.5; `refinement-required` naming (1, 1.5]; checks |
 | C148 | `Float in 0<..<1` written as a parameter and displayed by `:type` | displayed as written |
 | C149 | `as_enum(island)` over values Torgersen, Biscoe, Dream, `None` | enum levels Biscoe, Dream, Torgersen; `None` kept; provisional until `:lock` |
 | C150 | `as_enum(x)` over 51 distinct values | enum of 51 levels with the `many-levels` warning |
@@ -194,14 +194,14 @@ checks.
 | C157 | `summarize(count = sum(body_mass > 4000), proportion = mean(body_mass > 4000), missing = skip)` | `Int` count and `Float` proportion of `TRUE` |
 | C158 | `match x { ..=3500 => "small", 3500=.. => "large" }` | `overlapping-patterns` naming `3500` |
 | C159 | `match x { ..<3500 => "small", 3600=.. => "large" }` | `nonexhaustive-match` naming the uncovered interval `3500=..<3600` |
-| C160 | `let m = 3`, `let f(x) = x * m`, then `f(2.5)` | `f : (Number) -> Number`; `7.5 : Float` |
-| C161 | `let f(x: Number) = x * 3`, then `f(2)` and `f(2.5)` | accepted; `6 : Int` and `7.5 : Float` |
-| C162 | `let center(x) = x - mean(x)` shown by `:type` | signature shows the column-shaped parameter and result |
+| C160 | `m := 3`, `f(x) := x * m`, then `f(2.5)` | `f : (Number) -> Number`; `7.5 : Float` |
+| C161 | `f(x: Number) := x * 3`, then `f(2)` and `f(2.5)` | accepted; `6 : Int` and `7.5 : Float` |
+| C162 | `center(x) := x - mean(x)` shown by `:type` | signature shows the column-shaped parameter and result |
 | C163 | `t |> make_key(trip)` where `make_key` is undefined | `unknown-name` for `make_key`, not for `trip` |
 | C164 | session explores several bindings, then saves `result` | saved source and exports contain only `result` and its dependencies |
 | C165 | `square([1, 2, 3])`; `[1, 2] + [3, 4]` | `[1, 4, 9]`; `[4, 6]`: functions and operators lift over vectors |
 | C166 | `Some([1, 2, 3])`; `[1, None]` | `[Int]?`; `[Int?]`: a whole vector or None, and a vector whose items may be None |
-| C167 | `let xs: [Int]? = None`; `let ys: [Int]? = [1, 2]`; then `xs` | both accepted; `xs : [Int]?`, a vector or None |
+| C167 | `xs: [Int]? := None`; `ys: [Int]? := [1, 2]`; then `xs` | both accepted; `xs : [Int]?`, a vector or None |
 | C168 | `rename(income = revenue)` | column renamed in place, values unchanged |
 | C169 | `count(region)` | one row per region with its row count `n : Int` |
 | C170 | `pivot_longer(cols = [x, y], names_to = k, values_to = v)` | one row per cell: the column name in `k`, its value in `v` |
@@ -212,7 +212,7 @@ checks.
 | C175 | `semi_join` with a missing key | left rows with a match, left columns only |
 | C176 | `anti_join` with a missing key | left rows without a match, including the row whose key is missing |
 | C177 | `filter(x >= 1 and x <= 3) \|> mutate(r = 10 - x)` | bounds from the filter flow through arithmetic: `x in 1=..=3`, `r in 7=..=9` |
-| C178 | `let big(v) = v >= 2`; `filter(big(x))` | the helper's proposition refines `x` exactly as `filter(x >= 2)` does |
+| C178 | `big(v) := v >= 2`; `filter(big(x))` | the helper's proposition refines `x` exactly as `filter(x >= 2)` does |
 | C179 | `filter(x < y and y < 1000)` | relation and interval tighten each other: `x <= 998` |
 | C180 | `filter(x + y <= 5 and y >= 2)` | a sum bound with a column bound gives `x <= 3` |
 | C181 | `filter(x % 2 == 1) \|> mutate(q = 6 / x, next = x + 1, r = x % 2)` | odd `x` is nonzero, so the division needs no proof; `next` is even and `r` is 1 |
@@ -220,21 +220,21 @@ checks.
 | C183 | `sqrt(-4.0)` | `refinement-required`: the operand is known to be negative |
 | C184 | `log(0.0)` | `refinement-required`: the operand is known not to be positive |
 | C185 | `(-8.0) ^ 0.5` | `refinement-required`: a negative base with a fractional exponent |
-| C186 | `let inverse(x) = { let d = x - 1.0; 1.0 / d }`; `let twice(y) = inverse(y + 1.0)`; `twice(0.0)` | the requirement reaches through the local binding and the outer helper to the call: `refinement-required` |
-| C187 | `let inverse(x) = 1.0 / x`; `inverse(4.0)` | a call inside the domain is accepted: `0.25` |
-| C188 | `type Probability = Float in 0=..=1`; `let p(x: Probability) = x`; `p(1.5)` | `refinement-required` naming the alias's interval |
+| C186 | `inverse(x) := { d := x - 1.0; 1.0 / d }`; `twice(y) := inverse(y + 1.0)`; `twice(0.0)` | the requirement reaches through the local binding and the outer helper to the call: `refinement-required` |
+| C187 | `inverse(x) := 1.0 / x`; `inverse(4.0)` | a call inside the domain is accepted: `0.25` |
+| C188 | `type Probability = Float in 0=..=1`; `p(x: Probability) := x`; `p(1.5)` | `refinement-required` naming the alias's interval |
 | C189 | `match x { _ if x > 0.0 => log(x), _ => 0.0 }` called with `-1.0` | the guard protects its arm: `0.0` |
 | C190 | `mutate(q = 8.0 / x)` over data whose `x` is not proved nonzero | a pending obligation over the snapshot, not a type error; values computed |
 | C191 | `mutate(r = ratio(y, x), p = positive(x))` | `ratio` is `None` for a zero divisor and `positive` for a nonpositive value; `p in 1=..` |
-| C192 | `let fine(x) = ratio(1.0, x)`; `fine(0.0)` | safe helpers have no domain requirement: `None` |
+| C192 | `fine(x) := ratio(1.0, x)`; `fine(0.0)` | safe helpers have no domain requirement: `None` |
 | C193 | `summarize(s = sqrt(-n()), by = x)` | `n()` is at least 1 in a group, so the operand is negative: `refinement-required` |
 | C194 | `match v { ..<1.0 => 0.0, _ => log(v) }` called with `-3.0` | the arm after an unguarded half-line arm knows `v >= 1`, so `log` needs no proof: `0.0` |
 | C195 | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` |
 | C196 | `filter(x >= 0) \|> mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })` | the known bound makes the range match exhaustive |
 | C197 | `mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })` with no bound on `x` | negative values are uncovered: `nonexhaustive-match` |
-| C198 | `let a = s \|> mutate(y = x + x)` over `[MAX, 1, 1]`, then `a \|> select(g)` | the bound table's check still runs: `arithmetic-overflow` |
-| C199 | `let k = s \|> assert_key(id)` over ids `[1, 1, 2]`, then `k \|> select(v)` | the bound table's key check still runs: `not-a-key` |
-| C200 | `let j = o \|> left_join(c, ..., unmatched = error)` with an unmatched left row, then `j \|> select(customer_id)` | the bound join's coverage check still runs: `join-keys` |
+| C198 | `a := s \|> mutate(y = x + x)` over `[MAX, 1, 1]`, then `a \|> select(g)` | the bound table's check still runs: `arithmetic-overflow` |
+| C199 | `k := s \|> assert_key(id)` over ids `[1, 1, 2]`, then `k \|> select(v)` | the bound table's key check still runs: `not-a-key` |
+| C200 | `j := o \|> left_join(c, ..., unmatched = error)` with an unmatched left row, then `j \|> select(customer_id)` | the bound join's coverage check still runs: `join-keys` |
 | C201 | `read_csv(..., schema = {id: Int, score: Int?})` where every `score` cell is empty | accepted; `score` holds only missing values |
 | C202 | `read_csv(..., schema = {id: Int, when: Date})` on a header with no rows | accepted; an empty table of the declared schema |
 | C203 | `mutate(customer_id = 1) \|> left_join(c, by = customer_id, ...)` against an `Int` key | accepted; the literal column is `Int` |

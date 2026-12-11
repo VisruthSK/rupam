@@ -5,8 +5,8 @@ expected = '''one `None` row; `n_distinct` counts it once'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/groups.csv")
-let t = s |> distinct(g, missing = keep)
+s := read_csv("conformance/data/groups.csv")
+t := s |> distinct(g, missing = keep)
 '''
 
 [expect]

@@ -2,11 +2,11 @@ Joins use named keys, keep unmatched rows and reject colliding columns.
 
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .
   $ cat > join.rp <<'RP'
-  > use contract "data-dict.yaml" as shop
-  > let orders = load(shop.orders)
-  > let lefts = orders |> select(customer_id, cost)
-  > let rights = orders |> select(cost, region)
-  > let joined = lefts |> left_join(rights, by = cost, relationship = many_to_one) |> arrange(customer_id)
+  > import contract "data-dict.yaml" as shop
+  > orders := load(shop.orders)
+  > lefts := orders |> select(customer_id, cost)
+  > rights := orders |> select(cost, region)
+  > joined := lefts |> left_join(rights, by = cost, relationship = many_to_one) |> arrange(customer_id)
   > write_parquet(joined, "joined.parquet")
   > RP
   $ rupam compile --target python-polars join.rp > join.py && python join.py && rupam-dev show joined.parquet
@@ -23,6 +23,6 @@ Joins use named keys, keep unmatched rows and reject colliding columns.
   4 | 1.0 | South
   $ sed 's/select(cost, region)/select(cost, customer_id)/' join.rp > edited.rp && mv edited.rp join.rp
   $ rupam compile --target python-polars join.rp
-  join.rp:5:14  join-collision
+  join.rp:5:11  join-collision
     Both tables have a column named customer_id
   [123]

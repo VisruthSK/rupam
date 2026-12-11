@@ -1,11 +1,11 @@
 id = "C43"
 status = "active"
-case = '''`let i = 9_007_199_254_740_991; i * 1.0`'''
+case = '''`i := 9_007_199_254_740_991; i * 1.0`'''
 expected = '''`9007199254740991.0 : Float`; every Int promotes to Float exactly'''
 
 [run]
 source = '''
-let i = 9_007_199_254_740_991
+i := 9_007_199_254_740_991
 i * 1.0
 '''
 

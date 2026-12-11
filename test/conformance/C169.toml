@@ -5,8 +5,8 @@ expected = '''one row per region with its row count `n : Int`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> count(region)
+s := read_csv("conformance/data/sales.csv")
+t := s |> count(region)
 '''
 
 [expect]

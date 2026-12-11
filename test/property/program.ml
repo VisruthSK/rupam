@@ -334,7 +334,7 @@ let verb = function
 ;;
 
 let source p =
-  "let t = " ^ String.concat " |> " (read p.input :: List.map verb p.verbs) ^ "\n"
+  "t := " ^ String.concat " |> " (read p.input :: List.map verb p.verbs) ^ "\n"
 ;;
 
 let tables p =

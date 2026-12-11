@@ -5,9 +5,9 @@ expected = '''element-wise; `s : Float`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let square(x) = x * x
-let t = s |> mutate(sq = square(revenue)) |> select(id, sq)
+s := read_csv("conformance/data/sales.csv")
+square(x) := x * x
+t := s |> mutate(sq = square(revenue)) |> select(id, sq)
 '''
 
 [expect]

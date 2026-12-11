@@ -5,8 +5,8 @@ expected = '''`unknown-column` with a fix to `body_mass`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> select(revenu)
+s := read_csv("conformance/data/sales.csv")
+t := s |> select(revenu)
 '''
 
 [expect]

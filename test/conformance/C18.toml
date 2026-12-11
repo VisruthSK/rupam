@@ -5,8 +5,8 @@ expected = '''five largest, ties by `id`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> assert_key(id) |> arrange(desc(revenue), id) |> slice_head(n = 2) |> select(id)
+s := read_csv("conformance/data/sales.csv")
+t := s |> assert_key(id) |> arrange(desc(revenue), id) |> slice_head(n = 2) |> select(id)
 '''
 
 [expect]

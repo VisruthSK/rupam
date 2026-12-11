@@ -27,7 +27,7 @@ comparisons and function calls on a `T?` give a `T?` that is missing where the
 input is:
 
 ```text
-let cost: Float? = None
+cost: Float? := None
 cost * 2.0                 # None : Float?
 coalesce(cost, 0.0)        # 0.0 : Float
 ```
@@ -35,14 +35,14 @@ coalesce(cost, 0.0)        # 0.0 : Float
 ## Bindings and functions
 
 ```text
-let threshold = 2.0
-let square(x) = x * x
-let clamp(x, lo, hi) = if (x < lo) lo else if (x > hi) hi else x
-let twice = fn(f, x) => f(f(x))
-let rounded = round(_)          # a function of the hole
+threshold := 2.0
+square(x) := x * x
+clamp(x, lo, hi) := if (x < lo) lo else if (x > hi) hi else x
+twice := fn(f, x) f(f(x))
+rounded := round(_)          # a function of the hole
 
-let area = {
-  let r = 2.0
+area := {
+  r := 2.0
   3.14159 * square(r)
 }
 ```
@@ -61,8 +61,8 @@ so does a line followed by one starting with `|>`, `else` or a closing bracket.
 They are optional and checked when present.
 
 ```text
-let shift(δ: Float): Float = δ + 1.0
-let label(r: {name: String, ..rest}) = r.name
+shift(δ: Float): Float := δ + 1.0
+label(r: {name: String, ..rest}) := r.name
 ```
 
 Types are written `Int`, `Float`, `String`, `Bool`, `T?`, `List<T>`,
@@ -73,7 +73,7 @@ Types are written `Int`, `Float`, `String`, `Bool`, `T?`, `List<T>`,
 A function that reads `r.station` accepts any record with a `station` field:
 
 ```text
-let station(note) = note.station
+station(note) := note.station
 station({station = "Ridge", altitude = 1210})
 station({station = "Marsh", flooded = TRUE})
 ```
@@ -93,13 +93,13 @@ Constructors start with an uppercase letter and are called like functions:
 ## Pattern matching
 
 ```text
-let group(age) = match age {
+group(age) := match age {
   ..<18 => "child",
   18=..<65 => "adult",
   65=.. => "senior",
 }
 
-let assess(reading) = match reading {
+assess(reading) := match reading {
   Measured(value) if value < 0.0 => "below baseline",
   Measured(_) => "usable",
   Offline | Fault(_) => "unavailable",

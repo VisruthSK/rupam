@@ -6,8 +6,8 @@ rupam reads [data-dict](https://data-dict.tidyverse.org/) contracts, version
 keys to `data-dict.yaml`.
 
 ```text
-use contract "data-dict.yaml" as shop
-let orders = load(shop.orders)
+import contract "data-dict.yaml" as shop
+orders := load(shop.orders)
 ```
 
 ## Declarations
@@ -51,8 +51,8 @@ A rupam-side annotation may share or override inferred nominal domains:
 ```text
 type CustomerId = new Int
 type Status = | Active | Inactive
-let customers = load(shop.customers, types = {id: CustomerId, status: Status})
-let orders = load(shop.orders, types = {customer_id: CustomerId})
+customers := load(shop.customers, types = {id: CustomerId, status: Status})
+orders := load(shop.orders, types = {customer_id: CustomerId})
 ```
 
 `types =` is a partial record type literal mapping columns to declared nominal

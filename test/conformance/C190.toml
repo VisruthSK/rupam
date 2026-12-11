@@ -5,8 +5,8 @@ expected = '''a pending obligation over the snapshot, not a type error; the valu
 
 [run]
 source = '''
-let h = read_csv("conformance/data/halves.csv")
-let t = h |> mutate(q = 8.0 / x)
+h := read_csv("conformance/data/halves.csv")
+t := h |> mutate(q = 8.0 / x)
 '''
 
 [expect]

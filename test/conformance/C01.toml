@@ -1,11 +1,11 @@
 id = "C01"
 status = "active"
-case = '''`let square(x) = x * x; square(3)`'''
+case = '''`square(x) := x * x; square(3)`'''
 expected = '''`9 : Int`'''
 
 [run]
 source = '''
-let square(x) = x * x
+square(x) := x * x
 square(3)
 '''
 

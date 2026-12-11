@@ -5,8 +5,8 @@ expected = '''m `[3.0,None,3.0]`, y `[3,10,5]`; three rows'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/groups.csv")
-let t = s |> mutate(m = mean(x), y = x + 1, by = g, missing = skip) |> select(g, x, m, y)
+s := read_csv("conformance/data/groups.csv")
+t := s |> mutate(m = mean(x), y = x + 1, by = g, missing = skip) |> select(g, x, m, y)
 '''
 
 [expect]

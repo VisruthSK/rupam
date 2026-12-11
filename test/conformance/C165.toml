@@ -5,7 +5,7 @@ expected = '''`([1, 4, 9], [4, 6])`: functions and operators lift over vectors''
 
 [run]
 source = '''
-let square(x) = x * x
+square(x) := x * x
 (square([1, 2, 3]), [1, 2] + [3, 4])
 '''
 

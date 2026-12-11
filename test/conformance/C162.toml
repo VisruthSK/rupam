@@ -1,11 +1,11 @@
 id = "C162"
 status = "active"
-case = '''`let center(x) = x - mean(x)` shown by `:type`'''
+case = '''`center(x) := x - mean(x)` shown by `:type`'''
 expected = '''signature shows the column-shaped parameter and result'''
 
 [run]
 source = '''
-let center(x) = x - mean(x)
+center(x) := x - mean(x)
 '''
 
 [expect]

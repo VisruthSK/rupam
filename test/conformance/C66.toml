@@ -5,7 +5,7 @@ expected = '''cardinality error before output'''
 
 [run]
 source = '''
-let t = read_csv("conformance/data/repeated_match.csv") |> left_join(read_csv("conformance/data/single_match.csv"), by = d, relationship = one_to_one)
+t := read_csv("conformance/data/repeated_match.csv") |> left_join(read_csv("conformance/data/single_match.csv"), by = d, relationship = one_to_one)
 '''
 
 [expect]

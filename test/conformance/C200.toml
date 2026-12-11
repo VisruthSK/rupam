@@ -5,10 +5,10 @@ expected = '''join-keys: a coverage check in a bound table still runs when a lat
 
 [run]
 source = '''
-let o = read_csv("conformance/data/orders.csv")
-let c = read_csv("conformance/data/customers.csv")
-let j = o |> left_join(c, by = customer_id, relationship = many_to_one, unmatched = error)
-let t = j |> select(customer_id)
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+j := o |> left_join(c, by = customer_id, relationship = many_to_one, unmatched = error)
+t := j |> select(customer_id)
 '''
 
 [expect]

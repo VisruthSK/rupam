@@ -38,6 +38,7 @@ jobs:
       - if: steps.opam.outputs.cache-hit != 'true'
         run: opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
       - run: opam exec -- dune build @fmt
+      - run: opam exec -- scripts/dev rupam-fmt-check
 
   style:
     runs-on: ubuntu-latest

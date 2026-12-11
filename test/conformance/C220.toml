@@ -5,7 +5,7 @@ expected = '''missing-under-error: the filter's check runs even though the join'
 
 [run]
 source = '''
-let t = read_csv("conformance/data/missing_date.csv", schema = {d: Int?, c: Date?}) |> filter(d"1970-01-01" == c, missing = error) |> semi_join(read_csv("conformance/data/no_dates.csv", schema = {c: Date}), by = c)
+t := read_csv("conformance/data/missing_date.csv", schema = {d: Int?, c: Date?}) |> filter(d"1970-01-01" == c, missing = error) |> semi_join(read_csv("conformance/data/no_dates.csv", schema = {c: Date}), by = c)
 '''
 
 [expect]

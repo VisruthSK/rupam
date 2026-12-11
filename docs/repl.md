@@ -14,7 +14,7 @@ generated script computes.
 Type a definition or an expression. rupam prints the value with its type:
 
 ```text
-rupam ❯ let f(x) = x ^ 2
+rupam ❯ f(x) := x ^ 2
 f : (Int) -> Int
 rupam ❯ f(10)
 100 : Int

@@ -1,14 +1,14 @@
 id = "C62"
 status = "active"
-case = '''`let center2(x) = x - mean(x); let f(x) = mean(center2(x))` with x `[2.0,4.0]`'''
+case = '''`center2(x) := x - mean(x); f(x) := mean(center2(x))` with x `[2.0,4.0]`'''
 expected = '''scalar `0.0`; nested reduction stays in group scope'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/halves.csv")
-let center2(x) = x - mean(x)
-let f(x) = mean(center2(x))
-let t = s |> summarize(v = f(x))
+s := read_csv("conformance/data/halves.csv")
+center2(x) := x - mean(x)
+f(x) := mean(center2(x))
+t := s |> summarize(v = f(x))
 '''
 
 [expect]

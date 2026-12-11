@@ -5,9 +5,9 @@ expected = '''missing keys never match; right columns optional'''
 
 [run]
 source = '''
-let o = read_csv("conformance/data/orders.csv")
-let c = read_csv("conformance/data/customers.csv")
-let t = o |> left_join(c, by = customer_id, relationship = many_to_one) |> select(order, name)
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+t := o |> left_join(c, by = customer_id, relationship = many_to_one) |> select(order, name)
 '''
 
 [expect]

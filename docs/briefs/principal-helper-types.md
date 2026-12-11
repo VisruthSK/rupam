@@ -50,7 +50,7 @@ instead of being part of the type:
 Missing-policy requirements are stored next to the type, and whether one
 applies is decided at the call by inspecting the argument. Both work, but
 schemes are not principal: `x[1] / sum(x)` is rejected as ambiguous although
-a vector satisfies every use, and `let f(xs) = sum(xs) + size(xs)` checks or
+a vector satisfies every use, and `f(xs) := sum(xs) + size(xs)` checks or
 fails depending on which operand is elaborated first.
 
 ## Design
@@ -142,7 +142,7 @@ types*, 1999).
 - New expect tests show, for each, the scheme and that inline and extracted
   forms agree:
   - `x[1] / sum(x)` accepted as `([Float]) -> Float?` with no annotation;
-  - `let f(xs) = sum(xs) + size(xs)` accepted in either operand order;
+  - `f(xs) := sum(xs) + size(xs)` accepted in either operand order;
   - a genuine conflict (a range bound and a reduction on one parameter)
     rejected with both uses named;
   - `square` applied to a scalar, an optional scalar, a vector and an optional

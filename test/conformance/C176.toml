@@ -5,9 +5,9 @@ expected = '''left rows without a match, including the row whose key is missing'
 
 [run]
 source = '''
-let o = read_csv("conformance/data/orders.csv")
-let c = read_csv("conformance/data/customers.csv")
-let t = o |> anti_join(c, by = customer_id) |> select(order)
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+t := o |> anti_join(c, by = customer_id) |> select(order)
 '''
 
 [expect]

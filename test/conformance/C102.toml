@@ -5,10 +5,10 @@ expected = '''captured reference remains lexical; explicit column reference sees
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let offset = 10
-let add(v) = v + offset
-let t = s |> mutate(offset = 1) |> mutate(z = add(id)) |> select(id, z)
+s := read_csv("conformance/data/sales.csv")
+offset := 10
+add(v) := v + offset
+t := s |> mutate(offset = 1) |> mutate(z = add(id)) |> select(id, z)
 '''
 
 [expect]

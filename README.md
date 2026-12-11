@@ -7,16 +7,16 @@ script that runs without rupam installed. R scripts run their dplyr verbs on
 Polars through tidypolars by default, or on data frames.
 
 ```text
-use contract "data-dict.yaml" as shop
+import contract "data-dict.yaml" as shop
 
-let standardize(x) = (x - mean(x)) / sd(x)
+standardize(x) := (x - mean(x)) / sd(x)
 
-let regional =
-  load(shop.orders)
-  |> filter(revenue > 0.0)
-  |> mutate(margin = revenue - coalesce(cost, 0.0), z = standardize(margin))
-  |> summarize(transactions = n(), total = sum(margin), by = region)
-  |> arrange(desc(total), region)
+regional :=
+  load(shop.orders) |>
+  filter(revenue > 0.0) |>
+  mutate(margin = revenue - coalesce(cost, 0.0), z = standardize(margin)) |>
+  summarize(transactions = n(), total = sum(margin), by = region) |>
+  arrange(desc(total), region)
 
 write_parquet(regional, "regional.parquet")
 ```

@@ -5,8 +5,8 @@ expected = '''group-dependent result optional and excluded row None; row count u
 
 [run]
 source = '''
-let s = read_csv("conformance/data/groups.csv")
-let t = s |> mutate(m = mean(x), by = g, group_missing = skip) |> select(g, x, m)
+s := read_csv("conformance/data/groups.csv")
+t := s |> mutate(m = mean(x), by = g, group_missing = skip) |> select(g, x, m)
 '''
 
 [expect]

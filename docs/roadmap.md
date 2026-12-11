@@ -43,7 +43,7 @@ Windows.
    its origin.
 3. **Refinement-carrying predicates**: a helper that returns a Boolean carries
    the propositions its body establishes, as latent propositions do in Typed
-   Racket. So `let adult(age) = age >= 18` used in `filter(adult(age))` refines
+   Racket. So `adult(age) := age >= 18` used in `filter(adult(age))` refines
    `age` exactly as `filter(age >= 18)` does, and the same holds for presence
    tests, numeric bounds and relations between columns. Extracting a predicate
    never loses what the checker knew.

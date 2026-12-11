@@ -5,7 +5,7 @@ expected = '''present Int; missing element becomes 0'''
 
 [run]
 source = '''
-let x: Int? = None
+x: Int? := None
 if (some(x)) x + 1 else 0
 '''
 

@@ -5,7 +5,7 @@ expected = '''the session's checks never collide with a grouping column: each gr
 
 [run]
 source = '''
-let t = read_csv("conformance/data/keyed_c.csv", schema = {c: Date, a: Float?}) |> mutate(g = mean(a), by = c, missing = keep)
+t := read_csv("conformance/data/keyed_c.csv", schema = {c: Date, a: Float?}) |> mutate(g = mean(a), by = c, missing = keep)
 '''
 
 [expect]

@@ -299,3 +299,8 @@ let rec iter f x =
           child)
        x)
 ;;
+
+type comment =
+  { line : int
+  ; text : string
+  }

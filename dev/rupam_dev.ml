@@ -243,14 +243,14 @@ let bench examples =
          (percentile warm 0.95);
        report
          "read_csv penguins"
-         (time (fun () -> submit {|let p = read_csv("penguins.csv")|}));
+         (time (fun () -> submit {|p := read_csv("penguins.csv")|}));
        report "show table" (time (fun () -> submit "p"));
        let trips = Filename.concat examples "trips.parquet" in
        if Sys.file_exists trips
        then (
          report
            "read_parquet trips"
-           (time (fun () -> submit {|let trips = read_parquet("trips.parquet")|}));
+           (time (fun () -> submit {|trips := read_parquet("trips.parquet")|}));
          let opened = ref None in
          report
            "open trips"
