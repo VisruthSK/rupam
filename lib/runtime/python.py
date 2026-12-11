@@ -2,9 +2,11 @@ import calendar
 import datetime
 import functools
 import io
+import itertools
 import json
 import math
 import re
+import statistics
 import sys
 
 for stream in (sys.stdout, sys.stderr):
@@ -13,21 +15,44 @@ for stream in (sys.stdout, sys.stderr):
 
 
 class RupamError(Exception):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
+    def __init__(self, code, message=None):
+        if message is not None:
+            self.__class__ = rp_kind(code)
+        super().__init__(code if message is None else message)
+
+
+rp_kinds = {}
+
+
+def rp_kind(code):
+    return rp_kinds.setdefault(code, type(code, (RupamError,), {"code": code}))
 
 
 def rp_int(x):
-    if not -(2**63) < x < 2**63:
-        raise RupamError("arithmetic-overflow", "arithmetic overflow: Int out of range")
+    if abs(x) >= 2**53:
+        raise RupamError("arithmetic-overflow", "Arithmetic overflow: Int out of range")
     return x
 
 
 def rp_real(x):
     if math.isinf(x) or math.isnan(x):
-        raise RupamError("arithmetic-overflow", "arithmetic overflow: a result is not finite")
+        raise RupamError(
+            "arithmetic-overflow", "Arithmetic overflow: a result is not finite"
+        )
     return x
+
+
+def rp_escape(c):
+    escapes = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+    if c in escapes:
+        return escapes[c]
+    if ord(c) < 0x20 or ord(c) == 0x7F:
+        return f"\\x{ord(c):02x}"
+    return c
+
+
+def rp_quote(text):
+    return '"' + "".join(map(rp_escape, text)) + '"'
 
 
 def rp_dynamic(v):
@@ -38,7 +63,7 @@ def rp_dynamic(v):
     if isinstance(v, float):
         return repr(v)
     if isinstance(v, str):
-        return json.dumps(v, ensure_ascii=False)
+        return rp_quote(v)
     if v is None:
         return "None"
     if isinstance(v, tuple) and v and isinstance(v[0], str) and v[0][:1].isupper():
@@ -63,7 +88,7 @@ def rp_format(v, shape):
     if shape == "bool":
         return "TRUE" if v else "FALSE"
     if shape == "string":
-        return json.dumps(v, ensure_ascii=False)
+        return rp_quote(v)
     if shape == "date":
         return 'd"' + v.isoformat() + '"'
     if shape == "duration":
@@ -82,7 +107,11 @@ def rp_format(v, shape):
     if kind == "tuple":
         return "(" + ", ".join(rp_format(x, s) for x, s in zip(v, shape[1:])) + ")"
     if kind == "record":
-        return "{" + ", ".join(f"{name} = {rp_format(v[name], s)}" for name, s in shape[1]) + "}"
+        return (
+            "{"
+            + ", ".join(f"{name} = {rp_format(v[name], s)}" for name, s in shape[1])
+            + "}"
+        )
     return rp_dynamic(v)
 
 
@@ -90,16 +119,12 @@ def rp_show(value, shape):
     return rp_format(value, json.loads(shape))
 
 
-def rp_exact_float(i):
-    f = float(i)
-    if int(f) != i:
-        raise RupamError("inexact-float", f"{i} has no exact Float value")
-    return f
-
-
 def rp_each(f, *vectors):
     if len({len(v) for v in vectors}) > 1:
-        raise RupamError("length-mismatch", "Vectors of different lengths do not combine; no recycling")
+        raise RupamError(
+            "length-mismatch",
+            "Vectors of different lengths do not combine; no recycling",
+        )
     return [f(*values) for values in zip(*vectors)]
 
 
@@ -131,38 +156,17 @@ def rp_slice(x, a, b):
     return x[a - 1 : b]
 
 
-
-def rp_add_months(d, n):
-    total = d.year * 12 + d.month - 1 + n
-    year, month = divmod(total, 12)
-    month += 1
-    return datetime.date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
-
-
-def rp_parse_date(text, fmt):
-    try:
-        return datetime.datetime.strptime(text, fmt).date()
-    except ValueError:
-        return None
-
-
-def rp_and(a, b):
-    if a is False or b is False:
-        return False
-    return None if a is None or b is None else True
-
-
-def rp_or(a, b):
-    if a is True or b is True:
-        return True
-    return None if a is None or b is None else False
-
-
 def rp_vreduce(kind, policy, xs):
     present = [v for v in xs if v is not None]
     if policy == "error" and len(present) < len(xs):
-        raise RupamError("missing-under-error", "A reduction met a missing value and missing = error")
-    if policy == "keep" and kind not in ("n_distinct", "first", "last") and len(present) < len(xs):
+        raise RupamError(
+            "missing-under-error", "A reduction met a missing value and missing = error"
+        )
+    if (
+        policy == "keep"
+        and kind not in ("n_distinct", "first", "last")
+        and len(present) < len(xs)
+    ):
         return None
     kept = xs if policy == "keep" else present
     if kind in ("first", "last"):
@@ -171,9 +175,10 @@ def rp_vreduce(kind, policy, xs):
         return len(dict.fromkeys(kept))
     if not present or (kind in ("var", "sd") and len(present) < 2):
         return None
-    if kind == "sum":
-        total = sum(present)
-        return total
+    if kind == "int_sum":
+        rp_int(sum(map(abs, present)))
+    if kind in ("sum", "int_sum"):
+        return sum(present)
     if kind in ("min", "max"):
         return min(present) if kind == "min" else max(present)
     floats = [float(v) for v in present]

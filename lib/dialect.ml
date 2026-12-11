@@ -37,6 +37,10 @@ let rec table ~checked (t : C.table) =
           left = table ~checked j.left
         ; right = table ~checked j.right
         ; covered = j.covered && checked
+        ; relationship =
+            (match j.relationship with
+             | Some Many_to_many -> j.relationship
+             | relationship -> if checked then relationship else None)
         }
     | source -> source
   in

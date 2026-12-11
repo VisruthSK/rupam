@@ -37,17 +37,17 @@ at one-based position `1 + (n - 1) * p`. `iqr` is the type-7 upper quartile
 minus the lower quartile. `mad` is `1.4826 * median(abs(x - median(x)))`;
 `mad(x, constant = 1.0)` gives the unscaled MAD. Empty input is missing as
 specified in [Missing values](missing.md), including for `sum` and `prod`.
-Integer sums and counts use exact arithmetic and check the final result
-against the portable range; no order-dependent wraparound or intermediate
-range failure for a representable final integer sum. Use a wider/exact
-accumulator or a proved-safe native reduction. For example `[MAX, 1, -MAX]`
-sums to 1 in any order. Counts use the same final range requirement. For
-Float reductions use numerically stable host algorithms where available;
-if an intermediate overflow can be avoided by a semantics-preserving stable
-algorithm, prefer it. Nonfinite final results are errors. Native floating
-rounding and algorithm limitations remain documented; a backend may fail on
-intermediate overflow rather than silently return a wrong result, and fixtures
-must distinguish this limitation from integer exactness. `first` and `last` are positional; `n_distinct` is `n(distinct(x))` (see
+An `Int` sum is exact. It fails with `arithmetic-overflow` when the sum of
+the absolute values of its present operands leaves the Int range, so no
+partial sum in any order leaves the range and native summation over doubles
+or `Int64` is exact: `[MAX, 1, -MAX]` overflows in every order. Counts are
+`Int`. For Float reductions use numerically stable host algorithms where
+available; if an intermediate overflow can be avoided by a
+semantics-preserving stable algorithm, prefer it. Nonfinite final results are
+errors. Native floating rounding and algorithm limitations remain documented;
+development checks report a nonfinite intermediate result rather than accept a
+wrong one, and fixtures must distinguish this limitation from integer
+exactness. `first` and `last` are positional; `n_distinct` is `n(distinct(x))` (see
 [Missing values](missing.md#results)). Exact relational equivalence, not
 approximate numerical comparison, defines distinctness.
 
@@ -111,7 +111,7 @@ failures, not arithmetic overflow.
 `parse_int`, `parse_float`, `parse_bool`, `parse_date(s, format)`,
 `parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T?`:
 `None` where text does not parse or a value cannot be represented. Numeric
-parsers consume the whole string, respect the portable range and finite-float
+parsers consume the whole string, respect the Int range and finite-float
 rules, and use locale-independent decimal notation. Boolean text is `TRUE`
 or `FALSE`. Enum parsing matches the declared stored value exactly (parse numeric or
 Boolean stored values with the corresponding primitive parser first). Date

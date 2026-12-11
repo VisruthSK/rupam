@@ -1,17 +1,47 @@
 rp_fail <- function(code, message) {
-  stop(structure(class = c("rupam_error", "error", "condition"),
-                 list(message = message, call = NULL, code = code)))
+  stop(structure(
+    class = c("rupam_error", "error", "condition"),
+    list(message = message, call = NULL, code = code)
+  ))
 }
 
-rp_exact_float <- function(x) {
-  d <- suppressWarnings(as.double(x))
-  if (any(!is.na(x) & bit64::as.integer64(d) != x)) rp_fail("inexact-float", "an Int has no exact Float value")
-  d
+rp_overflow <- function() {
+  rp_fail("arithmetic-overflow", "Arithmetic overflow: Int out of range")
 }
 
-rp_checked <- function(x) {
-  withCallingHandlers(
-    if (is.double(x) && any(is.nan(x) | is.infinite(x))) rp_fail("arithmetic-overflow", "arithmetic overflow: a result is not finite") else x,
-    warning = function(w) if (grepl("integer64 overflow", conditionMessage(w))) rp_fail("arithmetic-overflow", "arithmetic overflow: Int out of range")
+rp_not_finite <- function() {
+  rp_fail("arithmetic-overflow", "Arithmetic overflow: a result is not finite")
+}
+
+rp_int <- function(x) {
+  if (any(abs(x) > 9007199254740991, na.rm = TRUE)) {
+    rp_overflow()
+  }
+  x
+}
+
+rp_int_sum <- function(x) {
+  rp_int(sum(abs(x), na.rm = TRUE))
+  sum(x, na.rm = TRUE)
+}
+
+rp_missing_value <- function() {
+  rp_fail(
+    "missing-under-error",
+    "A reduction met a missing value and missing = error"
   )
+}
+
+rp_complete <- function(x) {
+  if (anyNA(x)) {
+    rp_missing_value()
+  }
+  x
+}
+
+rp_finite <- function(x) {
+  if (is.double(x) && any(is.nan(x) | is.infinite(x))) {
+    rp_not_finite()
+  }
+  x
 }

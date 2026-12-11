@@ -17,8 +17,8 @@ streams. Foreign fixtures run only in their declared dialect.
 Test REPL/script agreement on the same lock, checking full data rather than
 only preview rows. Test that Rupam refuses stale locks and that failed
 relocking leaves previous proofs stale. Code-generation tests check that
-standalone scripts perform no lock or snapshot verification and that proved
-obligations emit no redundant runtime assertions.
+standalone scripts perform no lock or snapshot verification and contain no
+checks.
 
 ## Required cases
 
@@ -71,8 +71,8 @@ obligations emit no redundant runtime assertions.
 | --- | --- | --- |
 | C41 | `let inc(x) = x + 1; (inc(2), inc(2.5))` | `(3, 3.5) : (Int, Float)` |
 | C42 | `100 * 0.75`; `[1, 2.5]`; `if (TRUE) 1 else 2.5` | `75.0`; `[1.0, 2.5]`; `1.0`, all float elements/results |
-| C43 | `let i = 9_007_199_254_740_993; i * 1.0` | precision-loss error; `9_007_199_254_740_992` promotes exactly |
-| C44 | maximum portable Int plus one; literal `-9_223_372_036_854_775_808` | overflow; out-of-range literal error |
+| C43 | `let i = 9_007_199_254_740_991; i * 1.0` | `9007199254740991.0 : Float`; every Int promotes to Float exactly |
+| C44 | maximum Int plus one; literal `9_007_199_254_740_992` | overflow; out-of-range literal error |
 | C45 | `1e308 * 1e308` | arithmetic-overflow; never infinity or `None` |
 | C46 | `let x = 1e-200 * 1e-200; 1.0 / x` | x is zero; divisor refinement not established, type error |
 | C47 | `exp(-1000.0)` | `0.0`, no positive refinement |
@@ -139,10 +139,10 @@ obligations emit no redundant runtime assertions.
 | C108 | `slice_min(score, n = 2, ties = drop)` with scores `[1,1,2]` then with `[1,2,2]` | first succeeds with sorted tied output; second needs cutoff tie-breaker |
 | C109 | validate predicates `[TRUE,FALSE,None,None]`, `[None,None]`, empty under skip | counts 1/1/2 and fraction 0.5; all unknown and empty yield undefined fraction, thresholds not applied |
 | C110 | fully inactive conditional branch containing integer sum of `[MAX,1]` | no overflow; if any row selects branch, full-group sum runs and fails |
-| C111 | integer sum `[MAX,1,-MAX]` and permutations | exact 1, no intermediate overflow |
+| C111 | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range |
 | C112 | write/read required empty string and optional None to CSV | quoted empty string stays present; unquoted empty remains missing |
 | C113 | select no columns from a three-row table | zero columns, three rows, n() = 3 |
-| C114 | random-dependent key or nonzero assertion after successful preview | no snapshot proof; necessary runtime check remains |
+| C114 | random-dependent key or nonzero assertion after successful preview | no snapshot proof; the obligation is reported and blocks a strict export |
 | C115 | discover pivot levels B,A in full exploration without explicit levels | provisional A,B schema; explicit lock commits; changed levels require relock and downstream check |
 | C116 | source schema discovery accepted by explicit lock | no manual schema declaration needed; inferred schema remains provisional before acceptance |
 | C117 | R proves an obligation through floating reduction, Python not evaluated | R proof cannot discharge Python obligation |
@@ -232,6 +232,24 @@ obligations emit no redundant runtime assertions.
 | C195 | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` |
 | C196 | `filter(x >= 0) \|> mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })` | the known bound makes the range match exhaustive |
 | C197 | `mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })` with no bound on `x` | negative values are uncovered: `nonexhaustive-match` |
+| C198 | `let a = s \|> mutate(y = x + x)` over `[MAX, 1, 1]`, then `a \|> select(g)` | the bound table's check still runs: `arithmetic-overflow` |
+| C199 | `let k = s \|> assert_key(id)` over ids `[1, 1, 2]`, then `k \|> select(v)` | the bound table's key check still runs: `not-a-key` |
+| C200 | `let j = o \|> left_join(c, ..., unmatched = error)` with an unmatched left row, then `j \|> select(customer_id)` | the bound join's coverage check still runs: `join-keys` |
+| C201 | `read_csv(..., schema = {id: Int, score: Int?})` where every `score` cell is empty | accepted; `score` holds only missing values |
+| C202 | `read_csv(..., schema = {id: Int, when: Date})` on a header with no rows | accepted; an empty table of the declared schema |
+| C203 | `mutate(customer_id = 1) \|> left_join(c, by = customer_id, ...)` against an `Int` key | accepted; the literal column is `Int` |
+| C204 | `filter(str_starts(name, ".") or str_ends(name, "."))` | the prefix and suffix are literal text, not patterns |
+| C205 | `mutate(due = if (flag) d"2009-11-13" else d"2027-01-23")` | `due : Date`, chosen row by row |
+| C206 | `mutate(g = mean(a), by = c, missing = keep)` grouped by a column named `c` | each group's mean; missing where the group has a missing `a` |
+| C207 | `mutate(lo = pmin(a, b), hi = pmax(a, b))` with `b : Int?` | element-wise: missing where `b` is missing |
+| C208 | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key | fails with `duplicate-pivot-cell` |
+| C209 | `pivot_wider(names_from = k, values_from = v, levels = [a])` where a key is not a level | fails with `pivot-shape` |
+| C210 | `filter(x > 0, missing = error)` with a missing `x` | fails with `missing-under-error` |
+| C211 | `summarize(s = sum(x), missing = error)` with a missing `x` | fails with `missing-under-error` |
+| C212 | `full_join(r, by = d, relationship = one_to_many)` where an unmatched left key repeats | accepted: the relationship constrains matching rows only |
+| C213 | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | fails with `join-relationship` before output |
+| C214 | a line that ends in a date literal, followed by another item | two items; the date literal ends the first |
+| C215 | `str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text | full Unicode case mapping with final sigma; only Unicode white space is trimmed |
 
 ## Additional implementation requirements
 

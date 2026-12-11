@@ -119,10 +119,19 @@ let project dir args =
     { project with target = { value = Some chosen; origin = Session "--target" } }
 ;;
 
+let r_user_library =
+  let home key = Option.value (Sys.getenv_opt key) ~default:"" in
+  match Sys.getenv_opt "R_LIBS_USER" with
+  | Some library -> library
+  | None when Sys.win32 -> Filename.concat (home "LOCALAPPDATA") "R/win-library/%v"
+  | None -> Filename.concat (home "HOME") "R/%p-library/%v"
+;;
+
 let session ?(env = []) ~dir args f =
   let path = List.find_opt (fun a -> Filename.check_suffix a ".rp") args in
   let base =
-    [ "HOME", dir
+    [ "R_LIBS_USER", r_user_library
+    ; "HOME", dir
     ; "USERPROFILE", dir
     ; "LOCALAPPDATA", Filename.concat dir "state"
     ; "XDG_CONFIG_HOME", Filename.concat dir "config"
@@ -459,11 +468,13 @@ let target_menu () =
     (fun c term ->
        type_ c term ":target ";
        press c term K.Tab;
-       see c "python-polars";
+       see c "r-tidypolars";
        check
          "no tables offered"
          (not (List.exists (contains ~affix:"  penguins") (lines term)));
        check "no kind label" (not (shows "target" term && shows "r-dplyr  target" term));
+       press c term K.Down;
+       see c ":target r-tidypolars";
        press c term K.Down;
        see c ":target r-dplyr";
        press c term K.Enter;

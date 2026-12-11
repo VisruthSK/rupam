@@ -1,4 +1,12 @@
 id = "C111"
-status = "pending"
+status = "active"
 case = '''integer sum `[MAX,1,-MAX]` and permutations'''
-expected = '''exact 1, no intermediate overflow'''
+expected = '''arithmetic-overflow in every order: the sum of magnitudes leaves the Int range'''
+
+[run]
+source = '''
+sum([9_007_199_254_740_991, 1, -9_007_199_254_740_991])
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

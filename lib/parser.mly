@@ -116,7 +116,8 @@ param_list: param { [$1] } | param_list COMMA param { $3 :: $1 };
 names: ident { [$1] } | names COMMA ident { $3 :: $1 };
 args: /* empty */ { [] } | arguments { List.rev $1 } | arguments COMMA { List.rev $1 };
 arguments: arg { [$1] } | arguments COMMA arg { $3 :: $1 };
-arg: expr { None,$1 } | NAME EQ expr { Some (Plain $1),$3 } | QUOTED EQ expr { Some (Quoted $1),$3 };
+arg: expr { None,$1 } | NAME EQ expr { Some (Plain $1),$3 } | QUOTED EQ expr { Some (Quoted $1),$3 }
+ | NAME EQ LC typed_fields RC { Some (Plain $1),at $startpos($3) $endpos (Type_literal (Arow (List.rev $4,None))) };
 values: expr { [$1] } | values COMMA expr { $3 :: $1 };
 fields: field { [$1] } | fields COMMA field { $3 :: $1 };
 field: ident EQ expr { $1,$3 } | ident { $1,at $startpos $endpos (Name (Bare,$1)) };

@@ -96,8 +96,8 @@ missingness, order, effects, target-specific evidence) are unchanged.
   registered with duckdb-wasm as files, without copying whole datasets
   between JavaScript, OCaml and the worker to discover schemas.
 - Keep results in the worker or transfer columnar IPC once; paging addresses
-  completed results and never re-runs the query. Preserve Int64 exactly with
-  typed buffers or BigInt.
+  completed results and never re-runs the query. Every `Int` fits a
+  JavaScript number exactly, so decode `int64` buffers to numbers.
 - Generate strict R, Python and SQL exports without launching R or Python.
   Defer Pyodide (Polars), webR, MCP and data-dict execution in the browser.
 

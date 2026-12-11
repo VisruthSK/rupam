@@ -12,9 +12,8 @@ checked operations are errors, not silent fallback values.
 - Missing data is `None`; no value is NaN or infinity. Arithmetic overflow
   fails; IEEE subnormal numbers and underflow to zero are valid.
 - Numeric domain requirements are established by sound refinements or accepted
-  full-snapshot proofs, with necessary checks for unpinned effects. Only
-  selected guarded computations consume guarded operands. Integer arithmetic
-  is exact in the portable range.
+  full-snapshot proofs. Only selected guarded computations consume guarded
+  operands. `Int` arithmetic is exact in the Int range, ±(2^53 − 1).
 - `==` and `!=` use exact equality for equatable values, including Float;
   `~=` is symmetric approximate numerical comparison. Relational keys use
   exact equivalence. Binding a constant does not change equality semantics.
@@ -68,9 +67,10 @@ checked operations are errors, not silent fallback values.
 - All sources and relevant dependencies are locked; changed inputs require
   reanalysis, relocking and recompilation. Contract and schema obligations
   are checked before relying on their properties.
-- Proven obligations emit no redundant checks; necessary checks are never
-  disabled. Rupam verifies inputs before export. A standalone script assumes
-  the supplied inputs are the locked snapshot ([Runtime](runtime.md#adapters)).
-- A check removed on the strength of a numerical proof stays removed only if
-  the proof holds for every execution the locked environment permits,
-  including any accumulation order of floating-point reductions.
+- Compiled code contains no checks. Every obligation is discharged during
+  development; one Rupam cannot discharge blocks a strict export. Rupam
+  verifies inputs before export. A standalone script assumes the supplied
+  inputs are the locked snapshot ([Runtime](runtime.md#adapters)).
+- A numerical proof discharges an obligation only if it holds for every
+  execution the locked environment permits, including any accumulation order
+  of floating-point reductions.

@@ -3,7 +3,8 @@
 rupam is a small typed language for data analysis. You write a pipeline once,
 check it against a [data-dict](https://data-dict.tidyverse.org/) contract,
 explore it in a REPL, and compile it to a plain R (dplyr) or Python (Polars)
-script that runs without rupam installed.
+script that runs without rupam installed. R scripts run their dplyr verbs on
+Polars through tidypolars by default, or on data frames.
 
 ```text
 use contract "data-dict.yaml" as shop
@@ -37,7 +38,9 @@ CSV and TSV files.
 Previews and `rupam run` execute the generated script, so they need the target
 language installed, plus the data-dict CLI for contract validation. The
 `python-polars` dialect needs `polars` and `data-dict`. The `r-dplyr` dialect
-needs `dplyr`, `tidyr`, `bit64`, `jsonlite`, `arrow` and `tzdb`.
+needs `dplyr`, `tidyr`, `lubridate`, `jsonlite`, `arrow` and `tzdb`. The
+`r-tidypolars` dialect needs those and `polars` and `tidypolars`, which
+install from [R-multiverse](https://community.r-multiverse.org).
 
 ### From source
 
@@ -55,14 +58,16 @@ A project is a directory with a `rupam.toml`:
 
 ```toml
 [target]
-dialect = "r-dplyr"       # or "python-polars"
+dialect = "r-tidypolars"  # or "r-dplyr" or "python-polars"
 
 [check]
 strict = true             # the default; false allows target-specific code
 ```
 
-There is no default dialect. Commands that execute or compile take it from
-`--target` or from `rupam.toml`. Previews run the same script that
+Commands that execute or compile take the dialect from `--target` or from
+`rupam.toml`. A `rupam.toml` may name only the language instead:
+`language = "r"` means `r-tidypolars` and `language = "python"` means
+`python-polars`. Previews run the same script that
 `rupam compile` writes, so what you see in the REPL is what the script
 produces. In strict mode a program is portable, and every dialect must give
 the same result or refuse to compile.
@@ -83,8 +88,8 @@ rupam compile examples/shop.rp -o shop.R # script plus manifest and source map
 rupam fmt examples/shop.rp
 ```
 
-Each of these takes `--target r-dplyr` or `--target python-polars` when there
-is no `rupam.toml`. `compile -o` also writes a JSON manifest (dependencies,
+Each of these takes `--target r-tidypolars`, `--target r-dplyr` or
+`--target python-polars` when there is no `rupam.toml`. `compile -o` also writes a JSON manifest (dependencies,
 validation steps, fidelity notes) and a source map back to the `.rp` file.
 `rupam --help` lists every command.
 

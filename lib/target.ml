@@ -3,6 +3,7 @@ type language =
   | Python
 
 type dialect =
+  | Tidypolars
   | Dplyr
   | Polars
 
@@ -12,7 +13,7 @@ type t =
   }
 
 let language_of = function
-  | Dplyr -> R
+  | Tidypolars | Dplyr -> R
   | Polars -> Python
 ;;
 
@@ -20,9 +21,15 @@ let make language dialect =
   if language_of dialect = language then Some { language; dialect } else None
 ;;
 
+let r_tidypolars = { language = R; dialect = Tidypolars }
 let r_dplyr = { language = R; dialect = Dplyr }
 let python_polars = { language = Python; dialect = Polars }
-let all = [ r_dplyr; python_polars ]
+let all = [ r_tidypolars; r_dplyr; python_polars ]
+
+let default = function
+  | R -> r_tidypolars
+  | Python -> python_polars
+;;
 
 let language_name = function
   | R -> "r"
@@ -30,19 +37,15 @@ let language_name = function
 ;;
 
 let dialect_name = function
+  | Tidypolars -> "tidypolars"
   | Dplyr -> "dplyr"
   | Polars -> "polars"
 ;;
 
 let name t = language_name t.language ^ "-" ^ dialect_name t.dialect
 let languages = List.map (fun l -> language_name l, l) [ R; Python ]
-let dialects = List.map (fun d -> dialect_name d, d) [ Dplyr; Polars ]
+let dialects = List.map (fun d -> dialect_name d, d) [ Tidypolars; Dplyr; Polars ]
 let targets = List.map (fun t -> name t, t) all
-
-let dialects_of language =
-  List.filter_map (fun t -> if t.language = language then Some t.dialect else None) all
-;;
-
 let yojson_of_t t = `String (name t)
 
 let t_of_yojson = function

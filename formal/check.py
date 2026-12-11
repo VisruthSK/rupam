@@ -15,6 +15,7 @@ def main() -> None:
         cwd=formal,
         capture_output=True,
         text=True,
+        check=False,
     )
     if run.returncode:
         raise SystemExit(run.stdout + run.stderr)

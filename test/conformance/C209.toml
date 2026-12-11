@@ -1,0 +1,12 @@
+id = "C209"
+status = "active"
+case = '''`pivot_wider(names_from = k, values_from = v, levels = [a])` where a key is not a level'''
+expected = '''the run fails with `pivot-shape`'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/long.csv") |> pivot_wider(names_from = k, values_from = v, levels = [a])
+'''
+
+[expect]
+diagnostic = "pivot-shape"

@@ -1,0 +1,17 @@
+id = "C215"
+status = "active"
+case = '''`str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text'''
+expected = '''full Unicode case mapping, with final sigma, and trimming of Unicode white space only'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/unicode_text.csv", schema = {s: String}) |> mutate(u = str_to_upper(s), l = str_to_lower(s), t = str_trim(s))
+'''
+
+[expect]
+value = '''s,u,l,t
+" x "," X "," x ","x"
+"\x1cy\x1c","\x1cY\x1c","\x1cy\x1c","\x1cy\x1c"
+"AΣ","AΣ","aς","AΣ"
+"ΑΣ Β","ΑΣ Β","ας β","ΑΣ Β"
+"éßa","ÉSSA","éßa","éßa"'''

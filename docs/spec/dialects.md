@@ -4,8 +4,22 @@ A dialect is a host language and table library.
 
 | Dialect | Host | Libraries |
 | --- | --- | --- |
-| `r-dplyr` | R | dplyr, tidyr, bit64, arrow |
+| `r-tidypolars` | R | tidypolars, polars, dplyr, tidyr, arrow, lubridate |
+| `r-dplyr` | R | dplyr, tidyr, arrow, lubridate |
 | `python-polars` | Python | polars, pyarrow |
+
+`r-tidypolars` emits the same dplyr pipelines as `r-dplyr`, reading with
+polars lazy scans, writing with `sink_parquet` and widening with polars
+`pivot`, so an exported pipeline stays a polars lazy query until a result is
+written or shown. Grouped summaries keep groups in order of first appearance
+with `group_by(..., maintain_order = TRUE)`. A shared helper called inside a
+table verb is inlined there, since tidypolars translates only the calls it
+knows and cannot run an R function body. In the session each check is a
+polars aggregate over the stage it guards; the first failing check, in source
+order, raises its diagnostic. A shown result is collected in one `collect_all`
+with its checks. A write collects its checks first and then streams the result
+with `sink_parquet`, so a failed check writes nothing and a write never holds
+the table in memory.
 
 ## Compilation
 
@@ -69,8 +83,8 @@ The manifest is derived from the TransformIR, lock and capability table.
 ## Checks and adapters
 
 Checks run during development and never in exported code. The session lowers
-every expression with checks for overflow, exact Int-to-Float conversion,
-finite results, keys, join coverage and `missing = error`, so the REPL,
+every expression with checks for Int overflow, finite results, keys, join
+coverage and `missing = error`, so the REPL,
 viewer and preview report them as diagnostics against the real data. Compiled
 scripts and `:code` lower the same program without those checks: Rupam
 established the facts during development and at lock time. An obligation
@@ -81,8 +95,8 @@ differ in value; emit it only when used.
 
 | Adapter category | Required behavior |
 | --- | --- |
-| numeric representation | exact Int and finite floats, as established by Rupam |
-| reductions | undefined statistics and empty/all-missing sums return `None`; exact integer accumulation; explicit policies |
+| numeric representation | R stores `Int` and `Float` as doubles, Polars as `Int64` and `Float64`; Rupam's types keep them distinct, and `Int` columns cross Arrow and Parquet boundaries as `int64` |
+| reductions | undefined statistics and empty/all-missing sums return `None`; native `Int` sums, exact under the magnitude bound; explicit policies |
 | table semantics | exact join, ordering, pivot, grouping and schema rules where host defaults differ |
 | ingestion | exact parsing, optionality and normalisation of NaN; reject infinity |
 | display | rupam formatting; omit restricted values |

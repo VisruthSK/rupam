@@ -26,7 +26,6 @@ type code =
   | Missing_under_error
   | Empty_rows
   | Int_range
-  | Inexact_float
   | Arithmetic_overflow
   | Row_domain_mismatch
   | Length_mismatch

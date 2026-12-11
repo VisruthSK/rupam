@@ -402,6 +402,18 @@ let%expect_test "known bounds make a range match exhaustive" =
     |}]
 ;;
 
+let%expect_test "Int facts end at the Int range" =
+  show
+    {|let banded = people |> mutate(band = match age { -9_007_199_254_740_991=..<0 => 1, 0=..=9_007_199_254_740_991 => 2 })|};
+  show
+    {|let top = people |> filter(age >= 9_007_199_254_740_990) |> mutate(next = age + 1, back = -age)|};
+  [%expect
+    {|
+    banded : Table<{age: Int, income: Int?, score: Float, band: Int}>
+    top : Table<{age: Int, income: Int?, score: Float, next: Int, back: Int}> where age in 9007199254740990=.., next in 9007199254740991=..=9007199254740991, back in ..=-9007199254740990
+    |}]
+;;
+
 let%expect_test "n() is positive in a group and nonnegative over a whole table" =
   show {|let grouped = people |> summarize(s = sqrt(-n()), by = age)|};
   show {|let whole = people |> summarize(s = sqrt(-n()))|};

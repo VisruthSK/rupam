@@ -1,0 +1,12 @@
+id = "C219"
+status = "active"
+case = '''`pivot_wider` that produces a duplicate cell, followed by a join with `unmatched = error`'''
+expected = '''duplicate-pivot-cell: the pivot's check fails first, even though the join's coverage check reads the failed pivot'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/pivot_duplicate_cell.csv", schema = {c: Int, a: Bool, d: Int}) |> pivot_longer(cols = [c, d], names_to = k, values_to = v) |> pivot_wider(names_from = k, values_from = v, levels = ["c", "d"]) |> left_join(read_csv("conformance/data/covered_right.csv", schema = {k: Int, b: Int}), by = (c == k), relationship = many_to_many, unmatched = error)
+'''
+
+[expect]
+diagnostic = "duplicate-pivot-cell"

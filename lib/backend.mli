@@ -7,6 +7,7 @@ module type BACKEND = sig
   val table : Host.names -> TransformIR.table -> string
 end
 
+module R_tidypolars : BACKEND
 module R_dplyr : BACKEND
 module Python_polars : BACKEND
 

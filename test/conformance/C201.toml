@@ -1,0 +1,14 @@
+id = "C201"
+status = "active"
+case = '''`read_csv(..., schema = {id: Int, score: Int?})` where every `score` cell is empty'''
+expected = '''accepted: an empty cell parses as any declared type, so `score : Int?` holds only missing values'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/unfilled.csv", schema = {id: Int, score: Int?})
+'''
+
+[expect]
+value = '''id,score
+1,None
+2,None'''

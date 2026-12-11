@@ -14,7 +14,7 @@ not establish them.
   the C Data/Stream interfaces in process, IPC or memory-mapped files across
   processes. Buffer ownership and release are explicit. Batches are bounded
   and inputs may exceed memory.
-- Exact signed 64-bit integers, optionality, finite floats, zero-column
+- Exact Int values, optionality, finite floats, zero-column
   cardinality and order survive every boundary. Intermediate dplyr or Polars
   operations stay native.
 - Sharing Arrow buffers does not establish semantic conformance of a dialect.
@@ -52,7 +52,7 @@ freely, and every file and schema format stays at version 1.
 | dplyr | 1.1.0 | `.by` grouping in generated code |
 | tidyr | 1.0.0 | `pivot_wider` |
 | arrow (R) | current CRAN release | ingestion and Parquet; requires R ≥ 4.2 |
-| bit64 | 4.0 | exact `Int` |
+
 | tzdb | current CRAN release | arrow's time zone database; without it arrow prints a warning on Windows |
 | R | 4.2 | arrow's `Depends`; dplyr 1.1.0 alone needs 3.5 |
 | Polars | 2.2 | 2.x expression API; the locked development environment |

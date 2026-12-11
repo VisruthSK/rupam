@@ -97,7 +97,7 @@ as provenance only. Recheck downstream expressions against the committed schemas
 `rupam check` may inspect an unlocked program and report pending schema or
 value-dependent obligations without executing it; `run` and `compile`
 require a current lock, an established input schema in strict mode, and all
-necessary obligations discharged or supported by a necessary runtime check.
+obligations discharged, since compiled code contains no checks.
 A changed data file, contract, setting, dependency or compiler invalidates the
 relevant entry and cached proofs. `rupam lock FILE` reanalyses it and replaces
 only that entry on success. Failed relocking leaves the old lock marked stale.

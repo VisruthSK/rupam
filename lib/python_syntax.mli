@@ -39,6 +39,7 @@ type expr =
   | Dict of (expr * expr) list
   | Tuple of expr list
   | Subscript of expr * expr
+  | Slice of expr * expr option * expr option
   | Walrus of string * expr
   | Lambda of string list * expr
   | If of expr * expr * expr

@@ -222,6 +222,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     let c = constant span l in
     make (T.single (constant_base ctx.level c)) (Constant c)
   | Name (reference, n) -> name ctx span reference n
+  | Type_literal _ ->
+    fail span Wrong_arguments "A record type is written only as a reader's schema ="
   | Annotated (inner, a) ->
     let v = here inner in
     let t = annotation ctx.env [] ctx.level a in
@@ -783,7 +785,7 @@ and helper_call ctx span n (h : helper) values ~missing =
   if h.shared
   then (
     enter_helper ctx span copy h;
-    make span result (Call { helper = h.id; args = values; body = None }))
+    make span result (Call { helper = h.id; args = values; body = None; inline = None }))
   else instance ctx span n h copy values ~missing
 
 and expand ctx span n (template : template) args =
@@ -893,7 +895,10 @@ and instance ctx span name (h : helper) copy values ~missing =
       h.requirements
   in
   let body = discharge (Helper.body ctx.env h copy values) in
-  make span body.typ (Call { helper = h.id; args = values; body = Some body })
+  make
+    span
+    body.typ
+    (Call { helper = h.id; args = values; body = Some body; inline = None })
 
 and bound ctx op (x : C.expr) closed =
   let x = position ctx x in
@@ -901,7 +906,7 @@ and bound ctx op (x : C.expr) closed =
   then x
   else (
     let int = T.single Int in
-    make x.span int (Binary (op, x, make x.span int (Constant (Int 1L)))))
+    make x.span int (Binary (op, x, make x.span int (Constant (Int Integer.one)))))
 
 and position ctx (x : C.expr) =
   let p = single x in
@@ -958,9 +963,8 @@ and interpolate ctx span pieces =
 
 and pattern_interval ~integral (p : C.pattern) =
   let value = function
-    | C.Int i -> Some (Int64.to_float i)
+    | C.Int i | Number i -> Some (Integer.to_float i)
     | Float f -> Some f
-    | Number n -> Float.of_string_opt n
     | _ -> None
   in
   match p with

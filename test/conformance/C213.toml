@@ -1,0 +1,12 @@
+id = "C213"
+status = "active"
+case = '''`left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats'''
+expected = '''the run fails with `join-relationship` before output'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/repeated_match.csv") |> left_join(read_csv("conformance/data/doubled_right.csv"), by = d, relationship = many_to_one)
+'''
+
+[expect]
+diagnostic = "join-relationship"

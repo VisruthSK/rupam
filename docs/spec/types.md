@@ -194,7 +194,7 @@ site are errors. The compiler must not depend on backend-specific inference.
 | Type | Values |
 | --- | --- |
 | `Bool` | `TRUE`, `FALSE` |
-| `Int` | integers from `-9_223_372_036_854_775_807` through `9_223_372_036_854_775_807` |
+| `Int` | integers from `-9_007_199_254_740_991` through `9_007_199_254_740_991`, that is ±(2^53 − 1) |
 | `Float` | finite 64-bit floating-point numbers |
 | `String` | UTF-8 text |
 | `Date`, `Time`, `DateTime<Z>`, `Duration`, `Period` | [Dates and times](#dates-and-times) |
@@ -303,9 +303,11 @@ from observation order. Vectors have an intrinsic position order.
 
 ## Numbers
 
-- `Int` arithmetic is exact within the symmetric portable range in the value
-  type table (the excluded minimum signed value is reserved by R bit64).
-  Out-of-range results fail with `arithmetic-overflow`.
+- `Int` is the exact integers of the range in the value type table, every one
+  of which binary64 represents exactly. `Int` and `Float` stay distinct types
+  whatever a host stores them as. `Int` arithmetic is exact; a result outside
+  the range fails with `arithmetic-overflow` and never rounds, wraps or
+  becomes `None`. An integer literal outside the range is an `int-range` error.
 - `Float` uses IEEE 754 binary64, round-to-nearest ties-to-even. Nonfinite
   arithmetic results fail; subnormal results and underflow to signed zero are
   valid. The checker never infers a nonzero result when rounding may erase it.
@@ -313,9 +315,9 @@ from observation order. Vectors have an intrinsic position order.
   remains `Int`; a mix with `Float` promotes to `Float`. Promotion is
   implicit in arithmetic, numeric comparisons, numeric function arguments,
   compatible record/vector fields and common-type contexts (branches,
-  reshaping, row binding). An integer converted to float must be exactly
-  representable or fail with `precision-loss`. No implicit conversion from
-  floats to integers (except exactly adaptable literals), booleans to numbers,
+  reshaping, row binding). Every `Int` converts to `Float` exactly. No
+  implicit conversion from floats to integers (except exactly adaptable
+  literals), booleans to numbers,
   or between nominal types. Join keys
   do not promote. Inference chooses the result type independently of values.
 - Numeric literals adapt exactly to their inferred context and default to
@@ -442,7 +444,9 @@ Sources:
   gives `remaining` the interval `35=..=82`. `Int` intervals have closed
   integer bounds; `Float` bounds are closed unless an exact zero bound
   survives addition, so a sum of positive `Float` values is positive and a
-  product may underflow to zero. Bounds beyond 2^52 are dropped. `select` and
+  product may underflow to zero. `Int` intervals lie within the Int range: an
+  unbounded side ends at the range limit, a bound past a limit is that limit,
+  and an interval wholly outside the range is empty. `select` and
   `rename` carry intervals, `summarize` and the pivots keep those of the
   columns they keep unchanged, and joins keep none;
 - relations between columns, kept as octagon bounds: `x - y` or `x + y` lies
@@ -487,10 +491,9 @@ Sources:
   `if c then x else None` carries what `c` establishes about `x`.
 
 A missing domain proof is a pending obligation if it concerns a concrete,
-pure computation over a fully known snapshot; otherwise it is a type error
-unless a necessary dynamic check is explicitly supported for an effect-dependent
-operation. An operand whose known interval and residue class exclude every
-valid value is a `refinement-required` error where it is written. Inside a
+pure computation over a fully known snapshot; otherwise it is a type error.
+An operand whose known interval and residue class exclude every valid value
+is a `refinement-required` error where it is written. Inside a
 helper, an unproven requirement on an operand that mentions the helper's
 parameters becomes a latent requirement of the helper: each call substitutes
 its arguments and checks it again, so it becomes an error at a call that
@@ -505,8 +508,8 @@ immediately. Unknown generic inputs retain domain constraints until instantiated
 Snapshot evidence cannot generalise into a function promise or establish a
 refinement on unrelated rows, stages or inputs. The schema and diagnostics
 identify static, contractual and snapshot-specific evidence separately.
-Overflow and representability obligations follow the same proof lifecycle
-(see [Dialects](dialects.md)); safe helpers do not turn overflow into missing data.
+Overflow obligations follow the same proof lifecycle (see
+[Dialects](dialects.md)); safe helpers do not turn overflow into missing data.
 
 ### Conversions
 
@@ -516,18 +519,22 @@ rounding. Optional lifting preserves missing positions.
 
 | From | To | Result |
 | --- | --- | --- |
-| `Int` | `Float` | exact value or precision-loss error |
-| `Float` known to be whole | `Int` | same value, checked portable range |
+| `Int` | `Float` | exact value |
+| `Float` known to be whole | `Int` | same value, checked Int range |
 | `Bool` | `Int`, `Float` | `FALSE` is 0, `TRUE` is 1 |
 | any `showable` type | `String` | rupam display format |
+| newtype | its base type | unwrapped value |
+| base type | newtype | wrapped value |
 
 The rupam display format writes `Int` in decimal, `Float` as the shortest
 decimal that reads back to the same value, with `.0` on whole values and an
 exponent from `1e16` up or below `1e-4` (`2.0`, `0.30000000000000004`,
 `1e+300`), `Bool` as `TRUE` or `FALSE`, and `String` unchanged. REPL values
-and interpolation use it in every dialect.
-| newtype | its base type | unwrapped value |
-| base type | newtype | wrapped value |
+and interpolation use it in every dialect. Where a shown value contains text,
+as a REPL value or inside a list, tuple, record or table, the text is written
+as a literal that reads back to the same text: in double quotes, UTF-8
+unchanged, with `\\`, `\"`, `\n`, `\t` and `\r` escaped and other control
+characters as `\xHH`. `fmt` writes text literals the same way.
 
 `floor`, `ceiling`, `round` with nonpositive digits, and `trunc` establish
 whole Float results. `Int(round(x))` type-checks; `Int(x)` on an

@@ -5,6 +5,8 @@ type operator =
   | Divide
   | Power
   | Modulo
+  | Integer_divide
+  | Range
   | Less
   | Less_equal
   | Greater
@@ -35,6 +37,7 @@ type expr =
   | Not of expr
   | Negate of expr
   | Element of expr * expr
+  | Index of expr * expr
   | Dollar of expr * string
   | Function of string list * expr
   | If of expr * expr * expr
@@ -74,6 +77,8 @@ let symbol = function
   | Divide -> "/"
   | Power -> "^"
   | Modulo -> "%%"
+  | Integer_divide -> "%/%"
+  | Range -> ":"
   | Less -> "<"
   | Less_equal -> "<="
   | Greater -> ">"
@@ -91,8 +96,9 @@ let symbol = function
 
 let binding = function
   | Power -> 14
-  | In_set | Pipe -> 11
-  | Multiply | Divide | Modulo -> 10
+  | Range -> 12
+  | Modulo | Integer_divide | In_set | Pipe -> 11
+  | Multiply | Divide -> 10
   | Add | Subtract -> 9
   | Less | Less_equal | Greater | Greater_equal | Equal | Not_equal -> 8
   | Both | Both_scalar -> 6
@@ -215,7 +221,7 @@ let rec expr d indent level e =
        | _ -> p, p + 1
      in
      expr d indent left a;
-     Document.text d (" " ^ symbol op ^ " ");
+     Document.text d (if op = Range then ":" else " " ^ symbol op ^ " ");
      expr d indent right b
    | Not e ->
      Document.text d "!";
@@ -234,6 +240,11 @@ let rec expr d indent level e =
      Document.text d "[[";
      expr d indent 0 i;
      Document.text d "]]"
+   | Index (e, i) ->
+     expr d indent 16 e;
+     Document.text d "[";
+     expr d indent 0 i;
+     Document.text d "]"
    | Function (params, body) ->
      Document.text d ("function(" ^ String.concat ", " params ^ ") ");
      expr d indent 0 body

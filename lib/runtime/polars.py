@@ -1,71 +1,160 @@
 import polars as pl
-import pyarrow as pa
-import pyarrow.csv as pacsv
-import pyarrow.parquet as pq
-
-ARROW_TYPES = {"Int64": pa.int64(), "Float64": pa.float64(), "Bool": pa.bool_(), "String": pa.string(), "Date": pa.date32()}
 
 
-def rp_read(path, format, columns):
-    if format == "parquet":
-        table = pq.read_table(path, columns=list(columns))
-    else:
-        table = pacsv.read_csv(
-            path,
-            parse_options=pacsv.ParseOptions(ignore_empty_lines=False, delimiter="\t" if format == "tsv" else ","),
-            convert_options=pacsv.ConvertOptions(
-                column_types={name: ARROW_TYPES[kind] for name, kind in columns.items()},
-                null_values=[""],
-                strings_can_be_null=True,
-            ),
-        )
-    return pl.from_arrow(table).with_columns(pl.col(pl.Float64).fill_nan(None)).lazy()
+def rp_inherited(frame):
+    return getattr(frame, "_rp_checks", [])
+
+
+def rp_check_input(apply, witness):
+    def stage(frame, checks):
+        frame = frame.cache()
+        checks.append(witness(frame).select(pl.all().null_count()))
+        return apply(frame)
+
+    return stage
+
+
+def rp_check_output(apply, witness):
+    def stage(frame, checks):
+        frame = apply(frame).cache()
+        checks.append(witness(frame).select(pl.all().null_count()))
+        return frame
+
+    return stage
+
+
+def rp_unchecked(apply):
+    return lambda frame, checks: apply(frame)
+
+
+def rp_staged(frame, stages):
+    checks = list(rp_inherited(frame))
+    for stage in stages:
+        frame = stage(frame, checks)
+    frame._rp_checks = checks
+    return frame
+
+
+def rp_joined(left, right, join):
+    frame = join(left, right)
+    frame._rp_checks = rp_inherited(left) + rp_inherited(right)
+    return frame
+
+
+def rp_collect(frame):
+    checks = rp_inherited(frame)
+    try:
+        return pl.collect_all([frame, *checks])[0]
+    except Exception:
+        for check in checks:
+            check.collect()
+        raise
 
 
 def rp_result(frame, path):
-    data = frame.collect()
-    data.write_ipc(path, compression="uncompressed", compat_level=pl.CompatLevel.oldest())
+    data = rp_collect(frame)
+    data.write_ipc(
+        path, compression="uncompressed", compat_level=pl.CompatLevel.oldest()
+    )
     return data.height
+
+
+def rp_int_column(series):
+    if (series.abs() >= 2**53).any():
+        raise RupamError("arithmetic-overflow", "Arithmetic overflow: Int out of range")
+    return series.cast(pl.Int64)
 
 
 def rp_finite(series):
     if (series.is_infinite() | series.is_nan()).any():
-        raise RupamError("arithmetic-overflow", "arithmetic overflow: a result is not finite")
+        raise RupamError(
+            "arithmetic-overflow", "Arithmetic overflow: a result is not finite"
+        )
     return series
 
 
 def rp_covered(left, right, key, kind):
-    sides = {"left": [(left, right)], "right": [(right, left)]}.get(kind, [(left, right), (right, left)])
+    sides = {"left": [(left, right)], "right": [(right, left)]}.get(
+        kind, [(left, right), (right, left)]
+    )
     for rows, other in sides:
-        if rows.join(other, on=key, how="anti", nulls_equal=False).select(pl.len()).collect().item():
-            raise RupamError("join-keys", f"{kind}_join with unmatched = error found rows with no match on {key}")
+        if (
+            rows.join(other, on=key, how="anti", nulls_equal=False)
+            .select(pl.len())
+            .collect()
+            .item()
+        ):
+            raise RupamError(
+                "join-keys",
+                f"{kind}_join with unmatched = error found rows with no match on {key}",
+            )
+    return left
+
+
+def rp_relationship(left, right, key, relationship):
+    def repeats(rows, other):
+        return (
+            rows.join(other.select(key).unique(), on=key, how="semi", nulls_equal=False)
+            .select(pl.col(key).is_duplicated().any())
+            .collect()
+            .item()
+        )
+
+    once_per_left = relationship in ("one_to_one", "many_to_one")
+    once_per_right = relationship in ("one_to_one", "one_to_many")
+    if (once_per_left and repeats(right, left)) or (
+        once_per_right and repeats(left, right)
+    ):
+        raise RupamError(
+            "join-relationship",
+            f"Rows match more than once on {key}, which relationship = {relationship} does not allow",
+        )
     return left
 
 
 def rp_assert_key(frame, columns):
-    if frame.select(pl.any_horizontal(pl.col(columns).is_null().any())).collect().item():
-        raise RupamError("not-a-key", f"{', '.join(columns)} is not a key: some rows are missing it")
+    if (
+        frame.select(pl.any_horizontal(pl.col(columns).is_null().any()))
+        .collect()
+        .item()
+    ):
+        raise RupamError(
+            "not-a-key", f"{', '.join(columns)} is not a key: some rows are missing it"
+        )
     if frame.select(pl.struct(columns).is_duplicated().any()).collect().item():
-        raise RupamError("not-a-key", f"{', '.join(columns)} is not a key: some rows repeat it")
+        raise RupamError(
+            "not-a-key", f"{', '.join(columns)} is not a key: some rows repeat it"
+        )
     return frame
-
-
-def rp_show_float(series):
-    return pl.Series([None if v is None else repr(v) for v in series], dtype=pl.String)
-
-
-def rp_formatter(spec):
-    return lambda series: pl.Series([None if v is None else format(v, spec) for v in series], dtype=pl.String)
 
 
 def rp_present(series):
     if series.null_count() > 0:
-        raise ValueError("filter condition is missing and missing = error")
+        raise RupamError(
+            "missing-under-error", "A condition is missing and missing = error"
+        )
     return series
 
 
-def rp_wider(data, ids, key, value, labels):
-    frame = data.collect()
-    if frame.filter(pl.col(key).is_null() | ~pl.col(key).is_in(labels)).height:
-        raise ValueError("Unexpected pivot key")
-    return frame.lazy().pivot(key, labels, index=ids, values=value)
+def rp_complete(series):
+    if series.null_count() > 0:
+        raise RupamError(
+            "missing-under-error", "A reduction met a missing value and missing = error"
+        )
+    return series
+
+
+def rp_pivot_keys(data, ids, key, labels):
+    unexpected, repeated = (
+        data.select(
+            (pl.col(key).is_null() | ~pl.col(key).is_in(labels)).any(),
+            pl.struct([*ids, key]).is_duplicated().any(),
+        )
+        .collect()
+        .row(0)
+    )
+    if unexpected:
+        raise RupamError("pivot-shape", "A pivot key is not one of the levels")
+    if repeated:
+        raise RupamError("duplicate-pivot-cell", "Two rows produce the same pivot cell")
+    return data
