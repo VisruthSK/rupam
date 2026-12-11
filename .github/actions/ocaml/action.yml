@@ -19,12 +19,21 @@ runs:
           _opam
           ${{ runner.os == 'Windows' && 'C:\.opam\.cygwin\root' || '' }}
         key: switch-${{ runner.os }}-${{ runner.arch }}-${{ inputs.ocaml-compiler }}-${{ hashFiles('*.opam', '*.opam.locked') }}
+    - if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+      name: Skip setup-ocaml's darcs and mercurial, which Homebrew builds from source on Intel
+      shell: bash
+      run: |
+        shims="$RUNNER_TEMP/brew-shims"
+        mkdir -p "$shims"
+        cat > "$shims/brew" <<EOF
+        #!/bin/sh
+        [ "\$*" = "install darcs mercurial" ] && exit 0
+        exec "$(command -v brew)" "\$@"
+        EOF
+        chmod +x "$shims/brew"
+        echo "$shims" >> "$GITHUB_PATH"
     - if: steps.cache.outputs.cache-hit != 'true'
       uses: ocaml/setup-ocaml@v3.9.1
-      # setup-ocaml brew-installs darcs and mercurial unless it sees a self-hosted runner; Homebrew builds them from source on Intel macOS.
-      env:
-        ImageOS: ""
-        RUNNER_ENVIRONMENT: ${{ runner.os == 'macOS' && 'self-hosted' || 'github-hosted' }}
       with:
         ocaml-compiler: ${{ inputs.ocaml-compiler }}
         opam-pin: false
