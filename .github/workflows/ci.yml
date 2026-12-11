@@ -108,7 +108,7 @@ jobs:
         run: dune build @all
 
       - if: env.RUN_COMPILER == 'true'
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: ${{ runner.os != 'Windows' }}
           cache-dependency-glob: uv.lock
