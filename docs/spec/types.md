@@ -523,6 +523,8 @@ rounding. Optional lifting preserves missing positions.
 | `Float` known to be whole | `Int` | same value, checked Int range |
 | `Bool` | `Int`, `Float` | `FALSE` is 0, `TRUE` is 1 |
 | any `showable` type | `String` | rupam display format |
+| newtype | its base type | unwrapped value |
+| base type | newtype | wrapped value |
 
 The rupam display format writes `Int` in decimal, `Float` as the shortest
 decimal that reads back to the same value, with `.0` on whole values and an
@@ -533,8 +535,6 @@ as a REPL value or inside a list, tuple, record or table, the text is written
 as a literal that reads back to the same text: in double quotes, UTF-8
 unchanged, with `\\`, `\"`, `\n`, `\t` and `\r` escaped and other control
 characters as `\xHH`. `fmt` writes text literals the same way.
-| newtype | its base type | unwrapped value |
-| base type | newtype | wrapped value |
 
 `floor`, `ceiling`, `round` with nonpositive digits, and `trunc` establish
 whole Float results. `Int(round(x))` type-checks; `Int(x)` on an
