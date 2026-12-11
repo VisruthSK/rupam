@@ -207,73 +207,6 @@ let mcp () =
     stdout
 ;;
 
-let bench examples =
-  let time f =
-    let start = Unix.gettimeofday () in
-    ignore (f ());
-    (Unix.gettimeofday () -. start) *. 1000.
-  in
-  let percentile xs p =
-    let a = Array.of_list (List.sort compare xs) in
-    a.(min (Array.length a - 1) (int_of_float (p *. float_of_int (Array.length a))))
-  in
-  let startup =
-    List.init 10 (fun _ -> time (fun () -> Sys.command "rupam --version > /dev/null"))
-  in
-  Printf.printf "%-28s p50 %7.1f ms\n%!" "rupam --version" (percentile startup 0.5);
-  List.iter
-    (fun target ->
-       let name = Target.name target in
-       let session = Session.create ~project:Project.standalone ~directory:examples in
-       Session.set_target session target ~origin:"bench";
-       let submit source = Session.submit session (Frontend.read source) in
-       let report label ms = Printf.printf "%-28s %7.1f ms\n%!" (name ^ " " ^ label) ms in
-       report "first command, immediate" (time (fun () -> submit "1 + 1"));
-       Session.close session;
-       let session = Session.create ~project:Project.standalone ~directory:examples in
-       Session.set_target session target ~origin:"bench";
-       let submit source = Session.submit session (Frontend.read source) in
-       Unix.sleepf 1.0;
-       report "first command, after 1 s" (time (fun () -> submit "1 + 1"));
-       let warm = List.init 30 (fun _ -> time (fun () -> submit "1 + 1")) in
-       Printf.printf
-         "%-28s p50 %7.1f ms  p95 %7.1f ms\n%!"
-         (name ^ " round trip")
-         (percentile warm 0.5)
-         (percentile warm 0.95);
-       report
-         "read_csv penguins"
-         (time (fun () -> submit {|let p = read_csv("penguins.csv")|}));
-       report "show table" (time (fun () -> submit "p"));
-       let trips = Filename.concat examples "trips.parquet" in
-       if Sys.file_exists trips
-       then (
-         report
-           "read_parquet trips"
-           (time (fun () -> submit {|let trips = read_parquet("trips.parquet")|}));
-         let opened = ref None in
-         report
-           "open trips"
-           (time (fun () ->
-              opened := Some (Session.result session (Session.table session "trips"))));
-         let r = Option.get !opened in
-         report "first page" (time (fun () -> Session.page r ~offset:0 ~limit:40));
-         report "summary fare" (time (fun () -> Session.column_summary r "fare"));
-         report "summary city" (time (fun () -> Session.column_summary r "city"));
-         let draft = Session.open_draft session in
-         let sorted = ref None in
-         report
-           "sort fare (draft)"
-           (time (fun () ->
-              sorted := Some (Session.preview_draft draft "trips |> arrange(fare)")));
-         report
-           "sorted first page"
-           (time (fun () -> Session.page (Option.get !sorted) ~offset:0 ~limit:40));
-         Session.close_draft draft);
-       Session.close session)
-    Target.all
-;;
-
 let eval source =
   let reference = Rupam_fixture.Fixture.evaluate source in
   let show (o : Rupam_fixture.Fixture.outcome) =
@@ -423,6 +356,30 @@ let binding =
         ~doc:"Dump the latest emitted definition of this binding.")
 ;;
 
+let print_json json = print_endline (Yojson.Safe.pretty_to_string json)
+
+let programs directory =
+  let write name contents =
+    Out_channel.with_open_bin (Filename.concat directory name) (fun oc ->
+      output_string oc contents)
+  in
+  List.iter
+    (fun (name, shape) ->
+       write (name ^ ".csv") (Scaled.csv shape);
+       write (name ^ ".rp") (Scaled.source ~file:(name ^ ".csv") shape))
+    [ "scaled", Scaled.base
+    ; "wide", { Scaled.base with width = 1024 }
+    ; "long", { Scaled.base with bindings = 256; depth = 256 }
+    ]
+;;
+
+let target_option =
+  Arg.(
+    value
+    & opt (enum Target.targets) Target.r_tidypolars
+    & info [ "t"; "target" ] ~docv:"TARGET")
+;;
+
 let dialect =
   Arg.(
     value
@@ -485,11 +442,54 @@ let () =
                 $ Arg.(required & pos 0 (some string) None & info [] ~docv:"SOURCE"))
           ; Cmd.v
               (Cmd.info
-                 "bench"
-                 ~doc:"Time startup, worker start and round trips on every target.")
+                 "programs"
+                 ~doc:"Write the generated benchmark programs and their inputs to DIR.")
               Term.(
-                const (fun d -> guarded bench d)
-                $ Arg.(value & pos 0 dir "examples" & info [] ~docv:"EXAMPLES"))
+                const (fun d -> guarded programs d)
+                $ Arg.(required & pos 0 (some dir) None & info [] ~docv:"DIR"))
+          ; Cmd.v
+              (Cmd.info
+                 "measure"
+                 ~doc:
+                   "Time and count allocations of each compiler and result stage, as \
+                    JSON.")
+              Term.(
+                const (fun quota arrow ->
+                  guarded (fun () -> print_json (Measure.run ~quota ~arrow)) ())
+                $ Arg.(
+                    value
+                    & opt float 1.0
+                    & info [ "quota" ] ~docv:"SECONDS" ~doc:"Time spent on each stage.")
+                $ Arg.(
+                    value
+                    & opt (some file) None
+                    & info
+                        [ "arrow" ]
+                        ~docv:"FILE"
+                        ~doc:
+                          "An Arrow IPC file, beside a Parquet file of the same name, \
+                           for the result stages."))
+          ; Cmd.v
+              (Cmd.info
+                 "work"
+                 ~doc:"Count the work each step of a session does, as JSON.")
+              Term.(
+                const (fun target data scaled ->
+                  guarded (fun () -> print_json (Scenario.work ~target ~data ~scaled)) ())
+                $ target_option
+                $ Arg.(required & pos 0 (some file) None & info [] ~docv:"TAXI.rp")
+                $ Arg.(required & pos 1 (some file) None & info [] ~docv:"SCALED.rp"))
+          ; Cmd.v
+              (Cmd.info "scenario" ~doc:"Run one benchmark scenario on FILE.")
+              Term.(
+                const (fun scenario target path ->
+                  guarded (fun () -> Scenario.run scenario ~target path) ())
+                $ Arg.(
+                    required
+                    & pos 0 (some (enum Scenario.all)) None
+                    & info [] ~docv:"SCENARIO")
+                $ target_option
+                $ Arg.(required & pos 1 (some file) None & info [] ~docv:"FILE"))
           ; Cmd.v
               (Cmd.info
                  "activate"

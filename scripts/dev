@@ -125,7 +125,10 @@ scripts/dev build [--release]   build and install rupam into the build directory
 scripts/dev worktree NAME [BASE]  new branch NAME in .worktrees/NAME, with the ignored vendor files copied
 scripts/dev edit [--check]      apply raw old/new blocks from stdin (@@@ FILE path, <<<< old ==== new >>>>);
                                 with --check, print the diff instead of writing
-scripts/dev data SIZE           write the benchmark inputs bench/SIZE.csv and bench/SIZE.parquet (SIZE as 64M, 1G)
+scripts/dev data                download the NYC taxi trips of January 2024 and the zone lookup, checked against
+                                their SHA-256, and write them to bench/taxi/ as CSV, Parquet and Arrow
+scripts/dev bench [BASE]        compare HEAD with BASE (default main): foil's timings, then work counts and
+                                stage measurements from both builds
 scripts/dev frames [ROWS]       open the viewer on ROWS generated rows with the frame-timing overlay
 scripts/dev demo                generate examples/trips.parquet (2M rows) and record examples/demo.gif with VHS
 EOF
@@ -375,7 +378,15 @@ case "${1:-}" in
   data)
     shift
     sync_venv
-    "$venv_bin/python" dev/data.py "$bench" "$@"
+    "$venv_bin/python" dev/data.py "$bench"
+    ;;
+  bench)
+    shift
+    sync_venv
+    baseline=$(git rev-parse "${1:-main}")
+    candidate=$(git rev-parse HEAD)
+    UV_PROJECT_ENVIRONMENT=$venv uv run --frozen foil --baseline "$baseline" --candidate "$candidate"
+    "$venv_bin/python" dev/bench.py report "$baseline" "$candidate"
     ;;
   frames) shift; frames "$@" ;;
   demo)

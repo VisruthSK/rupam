@@ -87,6 +87,7 @@ repeat {
 let host_stderr = Unix.dup ~cloexec:true Unix.stderr
 
 let start (runtime : Runtime.t) (language : Target.language) =
+  Work.record Workers_started;
   let argv, program =
     match language with
     | Python -> Array.append runtime.command [| "-u"; "-c"; python |], None
@@ -169,6 +170,7 @@ let host_error message =
 let language w = w.language
 
 let request w script =
+  Work.record Worker_requests;
   w.revision <- w.revision + 1;
   try
     Yojson.Safe.to_channel

@@ -9,6 +9,7 @@ bug-reports: "https://github.com/VisruthSK/rupam/issues"
 depends: [
   "dune" {>= "3.17"}
   "rupam"
+  "bechamel"
   "odoc" {with-doc}
 ]
 build: [

@@ -74,16 +74,37 @@ results depend on the installed R and Python, which the cache cannot see.
 Every performance claim comes from [foil](https://github.com/VisruthSK/foil),
 which runs two revisions in randomised pairs, each in its own clean worktree,
 and reports the effect with a Bayesian bootstrap interval. `foil.toml` defines
-the benchmarks: `check-csv` and `check-parquet`, each cold (the input evicted
-from the file cache before every run) and warm; `many-groups-r`, the compiled
-R for a 20,000-group summary; and `bind-first-rows`, the REPL binding a
-Parquet file and printing its first page. Run `foil` from the main checkout;
-`foil --benchmark check-csv-cold` runs one. CI runs every benchmark on each
-pull request against its base and posts the report as a comment.
+the benchmarks, each a command a person waits on:
 
-`scripts/dev data SIZE` writes the inputs deterministically under `bench/`,
-so every machine measures the same bytes: a CSV file with quoted fields,
-missing values, dates and long strings, and the same rows as Parquet.
+| Benchmark | Measures |
+| --- | --- |
+| `check-csv-cold` | `rupam check` reading a CSV evicted from the file cache |
+| `check-wide`, `check-long` | `rupam check` on a generated 1,024-column program and a 256-binding, 256-stage one |
+| `compile` | `rupam compile` of a generated 16-binding program |
+| `first-result-TARGET` | a session binding a Parquet file and fetching its first page, per target |
+| `viewer-sort` | the viewer's sort as a draft, to its first sorted page |
+| `groups-TARGET` | the compiled script joining trips to their pickup zones and summarizing by zone, per target |
+
+`scripts/dev bench [BASE]` runs them against `BASE` (default `main`), then
+reports two measurements from each revision's development build. `rupam-dev
+work` counts the work each step of a session does: items elaborated, inputs
+scanned and digested, worker requests, results materialized, reused and
+opened, column passes, and cells fetched and formatted. The counts come from
+`rupam_work`, a virtual library whose default implementation, linked into
+`rupam`, records nothing; `rupam-dev` links the counting one. `rupam-dev
+measure` runs each compiler and result stage under bechamel, on programs
+generated at growing width, binding count and pipeline depth, and reports
+time and minor words per run and how time grows with each size. CI runs all
+of this on each pull request against its base and posts it as one comment;
+nothing in it fails the build.
+
+The inputs are real: `scripts/dev data` downloads the New York City yellow
+taxi trips of January 2024 (2,964,624 rows) and the taxi zone lookup from the
+city's Taxi and Limousine Commission, checks each against a pinned SHA-256,
+and writes them under `bench/taxi/` as CSV, Parquet and Arrow, so every
+machine measures the same bytes. Pickup times become dates and trip durations
+whole minutes; the data keeps its skewed zones, its correlated missing
+values and its out-of-range dates.
 
 A pull request that claims a speed-up includes the `foil` report for each
 machine it ran on, with its CPU, core count, drive and operating system,

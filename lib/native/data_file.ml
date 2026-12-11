@@ -12,6 +12,7 @@ let reader path =
 ;;
 
 let digest path =
+  Work.record Inputs_digested;
   In_channel.with_open_bin path (fun channel ->
     let buffer = Bytes.create 65536 in
     let rec feed context =
@@ -25,6 +26,7 @@ let digest path =
 let columns path : Input.column list =
   if not (Sys.file_exists path)
   then Diagnostic.fail Unreadable_input ("No such data file " ^ path);
+  Work.record Inputs_scanned;
   let names, rows = query ("DESCRIBE SELECT * FROM " ^ reader path) in
   let field name row =
     match Array.find_index (String.equal name) names with

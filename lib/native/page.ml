@@ -60,6 +60,7 @@ let of_arrow ?columns arrow ~ordering ~offset ~limit fields =
       ~offset
       ~limit
   in
+  Work.add Cells_fetched (Array.fold_left (fun n c -> n + Array.length c) 0 cells);
   { columns =
       List.mapi
         (fun i name ->
@@ -113,6 +114,7 @@ let lines ?(limit = 100) ~digits page =
           (c, size) :: visible, hidden))
   in
   let visible, hidden = fit true index page.columns in
+  Work.add Cells_formatted (shown * List.length visible);
   let row cells = (Note, String.make index ' ') :: cells in
   let separated parts = List.concat_map (fun p -> [ Plain, "  "; p ]) parts in
   let header =
