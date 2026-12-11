@@ -5,12 +5,32 @@ def rp_inherited(frame):
     return getattr(frame, "_rp_checks", [])
 
 
-def rp_staged(frame, checkpoints, rest):
+def rp_check_input(apply, witness):
+    def stage(frame, checks):
+        frame = frame.cache()
+        checks.append(witness(frame).select(pl.all().null_count()))
+        return apply(frame)
+
+    return stage
+
+
+def rp_check_output(apply, witness):
+    def stage(frame, checks):
+        frame = apply(frame).cache()
+        checks.append(witness(frame).select(pl.all().null_count()))
+        return frame
+
+    return stage
+
+
+def rp_unchecked(apply):
+    return lambda frame, checks: apply(frame)
+
+
+def rp_staged(frame, stages):
     checks = list(rp_inherited(frame))
-    for checkpoint in checkpoints:
-        frame = checkpoint(frame).cache()
-        checks.append(frame.select(pl.all().null_count()))
-    frame = rest(frame)
+    for stage in stages:
+        frame = stage(frame, checks)
     frame._rp_checks = checks
     return frame
 

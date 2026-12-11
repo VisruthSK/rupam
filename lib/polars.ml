@@ -437,23 +437,43 @@ let file (f : C.file) =
       ] )
 ;;
 
-let evaluates_rows : C.step -> bool = function
-  | Filter _ | Mutate _ | Summarize _ | Arrange _ -> true
+let chain base = function
+  | [] -> base
+  | links -> P.Chain (base, links)
+;;
+
+let frame_function body = P.Lambda ([ "rp_frame" ], body (P.Name "rp_frame"))
+
+let select_values values frame =
+  P.Chain (frame, [ P.link "select" [ P.Positional values ] ])
+;;
+
+let staged ~checked ~scalar (s : C.stage) =
+  let go = expression ~checked ~scalar in
+  let apply =
+    frame_function (fun frame -> chain frame (step ~checked ~scalar s.at s.step))
+  in
+  let checked_by helper witness =
+    P.call helper [ apply; frame_function (select_values witness) ]
+  in
+  match s.step with
+  | Filter x -> checked_by "rp_check_input" (go x)
+  | Mutate { name; _ } -> checked_by "rp_check_output" (P.Str name)
+  | Summarize { measures; _ } ->
+    checked_by "rp_check_output" (P.names (List.map fst measures))
+  | Arrange keys ->
+    checked_by
+      "rp_check_output"
+      (P.List
+         (List.mapi (fun i (x, _) -> alias (Printf.sprintf "rp_key%d" i) (go x)) keys))
   | Select _
   | Rename _
   | Take _
   | Distinct _
   | Assert_key _
   | Pivot_longer _
-  | Pivot_wider _ -> false
+  | Pivot_wider _ -> P.call "rp_unchecked" [ apply ]
 ;;
-
-let chain base = function
-  | [] -> base
-  | links -> P.Chain (base, links)
-;;
-
-let stage_function links = P.Lambda ([ "rp_frame" ], chain (P.Name "rp_frame") links)
 
 let rec render ~checked ~scalar ~name (t : C.table) =
   let base =
@@ -518,26 +538,14 @@ let rec render ~checked ~scalar ~name (t : C.table) =
           ]
       else joined l r
   in
-  let links (s : C.stage) = step ~checked ~scalar s.at s.step in
-  if not checked
-  then chain base (List.concat_map links t.stages)
-  else (
-    let checkpoints, rest =
-      List.fold_left
-        (fun (checkpoints, pending) (s : C.stage) ->
-           let pending = pending @ links s in
-           if evaluates_rows s.step
-           then checkpoints @ [ pending ], []
-           else checkpoints, pending)
-        ([], [])
-        t.stages
-    in
-    match checkpoints, rest with
-    | [], [] -> base
-    | _ ->
-      P.call
-        "rp_staged"
-        [ base; P.List (List.map stage_function checkpoints); stage_function rest ])
+  match checked, t.stages with
+  | false, stages ->
+    chain
+      base
+      (List.concat_map (fun (s : C.stage) -> step ~checked ~scalar s.at s.step) stages)
+  | true, [] -> base
+  | true, stages ->
+    P.call "rp_staged" [ base; P.List (List.map (staged ~checked ~scalar) stages) ]
 ;;
 
 let table ~checked ~scalar ~name t =
