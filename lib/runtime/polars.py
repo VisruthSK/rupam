@@ -1,13 +1,24 @@
 import polars as pl
 
 
-def rp_checks(frame, *parts):
-    frame._rp_checks = [check for part in parts for check in part]
+def rp_inherited(frame):
+    return getattr(frame, "_rp_checks", [])
+
+
+def rp_staged(frame, checkpoints, rest):
+    checks = list(rp_inherited(frame))
+    for checkpoint in checkpoints:
+        frame = checkpoint(frame).cache()
+        checks.append(frame.select(pl.all().null_count()))
+    frame = rest(frame)
+    frame._rp_checks = checks
     return frame
 
 
-def rp_inherited(frame):
-    return getattr(frame, "_rp_checks", [])
+def rp_joined(left, right, join):
+    frame = join(left, right)
+    frame._rp_checks = rp_inherited(left) + rp_inherited(right)
+    return frame
 
 
 def rp_collect(frame):

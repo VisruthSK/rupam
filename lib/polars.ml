@@ -448,47 +448,44 @@ let evaluates_rows : C.step -> bool = function
   | Pivot_wider _ -> false
 ;;
 
-let every_value frame =
-  P.Chain
-    ( frame
-    , [ P.link "select" [ P.Positional (P.meth (P.Call (pl "all", [])) "null_count" []) ]
-      ] )
+let chain base = function
+  | [] -> base
+  | links -> P.Chain (base, links)
 ;;
 
+let stage_function links = P.Lambda ([ "rp_frame" ], chain (P.Name "rp_frame") links)
+
 let rec render ~checked ~scalar ~name (t : C.table) =
-  let base, inherited =
+  let base =
     match t.source with
-    | Read f | Load { file = f; _ } -> file f, []
-    | Bound id ->
-      let frame = P.Name (name id) in
-      frame, if checked then [ P.call "rp_inherited" [ frame ] ] else []
+    | Read f | Load { file = f; _ } -> file f
+    | Bound id -> P.Name (name id)
     | Join { left; right; key; kind; covered; relationship } ->
-      let l, left_checks = render ~checked ~scalar ~name left
-      and r, right_checks = render ~checked ~scalar ~name right in
-      let l =
-        if covered
-        then P.call "rp_covered" [ l; r; P.Str key; P.Str (C.join_name kind) ]
-        else l
-      in
-      let l =
-        match relationship with
-        | Some ((One_to_one | Many_to_one | One_to_many) as rel) when checked ->
-          P.call "rp_relationship" [ l; r; P.Str key; P.Str (C.relationship_name rel) ]
-        | Some _ | None -> l
-      in
-      let fields =
-        C.names left
-        @
-        match kind with
-        | Semi | Anti -> []
-        | _ -> List.filter (( <> ) key) (C.names right)
-      in
-      let probe, build, kind =
-        match kind with
-        | Right -> r, l, C.Left
-        | _ -> l, r, kind
-      in
-      ( P.Chain
+      let joined l r =
+        let l =
+          if covered
+          then P.call "rp_covered" [ l; r; P.Str key; P.Str (C.join_name kind) ]
+          else l
+        in
+        let l =
+          match relationship with
+          | Some ((One_to_one | Many_to_one | One_to_many) as rel) when checked ->
+            P.call "rp_relationship" [ l; r; P.Str key; P.Str (C.relationship_name rel) ]
+          | Some _ | None -> l
+        in
+        let fields =
+          C.names left
+          @
+          match kind with
+          | Semi | Anti -> []
+          | _ -> List.filter (( <> ) key) (C.names right)
+        in
+        let probe, build, kind =
+          match kind with
+          | Right -> r, l, C.Left
+          | _ -> l, r, kind
+        in
+        P.Chain
           ( probe
           , [ P.link
                 "join"
@@ -507,31 +504,42 @@ let rec render ~checked ~scalar ~name (t : C.table) =
                    ])
             ; P.link "select" [ P.Positional (P.names fields) ]
             ] )
-      , left_checks @ right_checks )
+      in
+      let l = render ~checked ~scalar ~name left
+      and r = render ~checked ~scalar ~name right in
+      if checked
+      then
+        P.call
+          "rp_joined"
+          [ l
+          ; r
+          ; P.Lambda
+              ([ "rp_left"; "rp_right" ], joined (P.Name "rp_left") (P.Name "rp_right"))
+          ]
+      else joined l r
   in
-  let chain = function
-    | [] -> base
-    | links -> P.Chain (base, links)
-  in
-  let links, witnesses =
-    List.fold_left
-      (fun (links, witnesses) (s : C.stage) ->
-         let links = links @ step ~checked ~scalar s.at s.step in
-         ( links
-         , if checked && evaluates_rows s.step
-           then witnesses @ [ every_value (chain links) ]
-           else witnesses ))
-      ([], [])
-      t.stages
-  in
-  ( chain links
-  , match witnesses with
-    | [] -> inherited
-    | witnesses -> inherited @ [ P.List witnesses ] )
+  let links (s : C.stage) = step ~checked ~scalar s.at s.step in
+  if not checked
+  then chain base (List.concat_map links t.stages)
+  else (
+    let checkpoints, rest =
+      List.fold_left
+        (fun (checkpoints, pending) (s : C.stage) ->
+           let pending = pending @ links s in
+           if evaluates_rows s.step
+           then checkpoints @ [ pending ], []
+           else checkpoints, pending)
+        ([], [])
+        t.stages
+    in
+    match checkpoints, rest with
+    | [], [] -> base
+    | _ ->
+      P.call
+        "rp_staged"
+        [ base; P.List (List.map stage_function checkpoints); stage_function rest ])
 ;;
 
 let table ~checked ~scalar ~name t =
-  match render ~checked ~scalar ~name (Dialect.table ~checked t) with
-  | frame, [] -> frame
-  | frame, checks -> P.call "rp_checks" (frame :: checks)
+  render ~checked ~scalar ~name (Dialect.table ~checked t)
 ;;
