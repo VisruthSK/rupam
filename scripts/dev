@@ -193,6 +193,7 @@ worktree() {
 }
 
 with_venv() {
+  sync_venv
   RUPAM_REVISION='' PATH="$venv_bin:$PATH" "$@"
 }
 
