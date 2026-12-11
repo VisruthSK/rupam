@@ -21,6 +21,10 @@ runs:
         key: switch-${{ runner.os }}-${{ runner.arch }}-${{ inputs.ocaml-compiler }}-${{ hashFiles('*.opam', '*.opam.locked') }}
     - if: steps.cache.outputs.cache-hit != 'true'
       uses: ocaml/setup-ocaml@v3.9.1
+      # setup-ocaml brew-installs darcs and mercurial unless it sees a self-hosted runner; Homebrew builds them from source on Intel macOS.
+      env:
+        ImageOS: ""
+        RUNNER_ENVIRONMENT: ${{ runner.os == 'macOS' && 'self-hosted' || 'github-hosted' }}
       with:
         ocaml-compiler: ${{ inputs.ocaml-compiler }}
         opam-pin: false
