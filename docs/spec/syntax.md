@@ -295,7 +295,13 @@ separator groupings. It preserves backtick quoting wherever removing it would
 change argument classification (e.g. `` `missing` = none(x) `` in `mutate`).
 It formats the program as written, before desugaring: `round(_, 2)` stays a
 hole. Comment lines between items stay in place with their blank-line
-grouping; an item with a comment inside it is kept as written.
+grouping. Inside an item, a comment attaches to the nearest argument,
+element, field, pipeline stage, `match` arm or block item: a comment on its
+own line stays on its own line above that element, a comment at the end of a
+line stays after the element and its `,` or `|>`, and a comment before a
+closing bracket stays before it. A construct holding a comment is always
+broken across lines. An item with a comment in any other position, such as
+inside a binary expression, is kept as written.
 
 Lines aim for 80 columns and indentation is two spaces. A pipeline that does
 not fit on one line puts each stage on its own line, ending every line but

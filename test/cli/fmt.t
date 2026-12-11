@@ -6,11 +6,21 @@
   > # Helpers
   > scale(x) := x *   rate
   > rounded := round(_, 2)
-  > band(v) := match v { ..<0 => "low", 0=.. => "high" }
+  > band(v) := match v { ..<0 => "low", # negative
+  >   0=.. => "high" }
   > total := [1.0, 2.0]
-  >     |> sum()
+  >     # add up
+  >     |> sum() # one value
   >     |> scale()
-  > kept := [1.0,2.0] |> sum() # stays as written
+  > noted := [1.0,2.0] |> sum() # after the item
+  > picked := round(
+  >   total, # the value
+  >   2
+  >   # before the bracket
+  > )
+  > kept := 1 +
+  >   # inside a binary expression
+  >     2
   > summary := {first = 1.0, second = 2.0, third = 3.0, fourth = 4.0, fifth = 5.0, sixth = 6.0}
   > RP
   $ rupam fmt tidy.rp > tidy.fmt.rp
@@ -23,15 +33,26 @@
   rounded := round(_, 2)
   
   band(v) := match v {
-    ..<0 => "low",
+    ..<0 => "low", # negative
     0=.. => "high",
   }
   
   total := [1.0, 2.0] |>
-    sum() |>
+    # add up
+    sum() |> # one value
     scale()
   
-  kept := [1.0,2.0] |> sum() # stays as written
+  noted := [1.0, 2.0] |> sum() # after the item
+  
+  picked := round(
+    total, # the value
+    2
+    # before the bracket
+  )
+  
+  kept := 1 +
+    # inside a binary expression
+      2
   
   summary := {
     first = 1.0,

@@ -36,8 +36,7 @@ year := 2007
 # will error since there are two things "year" could mean: the column, or the variable
 # could change this later, but for now leaning towards explicit over inferring that
 
-penguins |>
-    filter($year > ^year) # $column; ^binding
+penguins |> filter($year > ^year) # $column; ^binding
 
 # look ma, no tidy eval!
 profile(data, x, g) := data |>
