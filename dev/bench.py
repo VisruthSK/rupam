@@ -287,7 +287,12 @@ def work_table(work):
             rows.append(row)
             if b is not None and b != h:
                 changed.append(row)
-    summary = [*header, *changed] if changed else ["No count changed."]
+    if not base:
+        summary = ["The base has no counts to compare."]
+    elif changed:
+        summary = [*header, *changed]
+    else:
+        summary = ["No count changed."]
     return [
         *summary,
         "",
