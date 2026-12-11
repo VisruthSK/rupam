@@ -27,12 +27,29 @@ rp_frames <- function(checks) {
   lapply(checks, function(check) polars::as_polars_lf(check[[1]]))
 }
 
+rp_raise_in_order <- function(checks) {
+  for (check in checks) {
+    rp_raise(list(check), list(polars::as_polars_lf(check[[1]])$collect()))
+  }
+}
+
+rp_check_all <- function(checks) {
+  flags <- tryCatch(
+    polars::pl$collect_all(rp_frames(checks)),
+    error = function(failure) {
+      rp_raise_in_order(checks)
+      stop(failure)
+    }
+  )
+  rp_raise(checks, flags)
+}
+
 rp_collect <- function(data, ints) {
   checks <- attr(data, "rp_checks")
   frames <- tryCatch(
     polars::pl$collect_all(c(list(rp_polars(data, ints)), rp_frames(checks))),
     error = function(failure) {
-      rp_raise(checks, polars::pl$collect_all(rp_frames(checks)))
+      rp_check_all(checks)
       stop(failure)
     }
   )
@@ -49,7 +66,7 @@ rp_result <- function(data, path, ints) {
 rp_write <- function(data, path, ints) {
   checks <- attr(data, "rp_checks")
   if (length(checks) > 0) {
-    rp_raise(checks, polars::pl$collect_all(rp_frames(checks)))
+    rp_check_all(checks)
   }
   rp_polars(data, ints)$sink_parquet(path)
   invisible(data)
