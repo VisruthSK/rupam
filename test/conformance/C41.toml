@@ -1,11 +1,11 @@
 id = "C41"
 status = "active"
-case = '''`let inc(x) = x + 1; (inc(2), inc(2.5))`'''
+case = '''`inc(x) := x + 1; (inc(2), inc(2.5))`'''
 expected = '''`(3, 3.5) : (Int, Float)`'''
 
 [run]
 source = '''
-let inc(x) = x + 1
+inc(x) := x + 1
 (inc(2), inc(2.5))
 '''
 

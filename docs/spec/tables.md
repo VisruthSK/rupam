@@ -102,7 +102,7 @@ argument is an output declaration or configuration.
   argument. It can be an arbitrary well-typed expression, not just a name:
 
 ```text
-let mean_by(data, value, key) = data |> summarize(average = mean(value), by = key)
+mean_by(data, value, key) := data |> summarize(average = mean(value), by = key)
 
 sales |> mean_by(revenue, region)
 sales |> mean_by(revenue - cost, region)
@@ -115,7 +115,7 @@ is expression substitution, not evaluation to a vector at the call site.
 For example:
 
 ```text
-let mean_active(data, value) =
+mean_active(data, value) :=
   data |> filter(active) |> summarize(average = mean(value))
 
 sales |> mean_active(revenue - cost)
@@ -306,10 +306,10 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
 ## Reading and writing
 
 ```text
-use contract "data-dict.yaml" as shop
-let orders = load(shop.orders)
-let visits = read_csv("visits.csv", schema = {id: PatientId, site: String, age: Int?})
-let raw = read_parquet("raw.parquet")
+import contract "data-dict.yaml" as shop
+orders := load(shop.orders)
+visits := read_csv("visits.csv", schema = {id: PatientId, site: String, age: Int?})
+raw := read_parquet("raw.parquet")
 write_parquet(summary, "summary.parquet")
 write_csv(summary, "summary.csv")
 ```

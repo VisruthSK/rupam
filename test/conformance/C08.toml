@@ -5,8 +5,8 @@ expected = '''inclusive range in schema order'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> select(revenue:id)
+s := read_csv("conformance/data/sales.csv")
+t := s |> select(revenue:id)
 '''
 
 [expect]

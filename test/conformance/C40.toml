@@ -5,7 +5,7 @@ expected = '''type error; accepted with checked range'''
 
 [run]
 source = '''
-let x = 2.5
+x := 2.5
 Int(x)
 '''
 

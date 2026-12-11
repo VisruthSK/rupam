@@ -5,7 +5,7 @@ expected = '''`[FALSE, TRUE, TRUE, FALSE]`; both others `syntax-error`'''
 
 [run]
 source = '''
-map([0, 5, 10, 11], fn(x) => 0 < x <= 10)
+map([0, 5, 10, 11], fn(x) 0 < x <= 10)
 '''
 
 [expect]

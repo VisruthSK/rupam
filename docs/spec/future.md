@@ -12,7 +12,7 @@ Each library adds core nodes, dialect lowerings and preview handlers.
 
 ## Package export
 
-`export let f(...) = ...` and `rupam package r|python` produce an R package
+`export f(...) := ...` and `rupam package r|python` produce an R package
 or Python module callable without rupam. Entry points check incoming columns.
 Documentation is generated from types.
 
@@ -29,9 +29,9 @@ A `Decimal` type for exact decimal arithmetic.
 Typed physical units in the style of F# units of measure and Unitful.jl:
 
 ```rupam
-let height = 1.75 m
-let weight = 72.0 kg
-let bmi = weight / height^2   // Float<kg/m²>
+height := 1.75 m
+weight := 72.0 kg
+bmi := weight / height^2   // Float<kg/m²>
 ```
 
 Compatible units convert (metres plus centimetres), incompatible dimensions

@@ -5,8 +5,8 @@ expected = '''one row, `n = 0`; with `by =`, zero rows'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> filter(revenue > 1000.0) |> summarize(n = n())
+s := read_csv("conformance/data/sales.csv")
+t := s |> filter(revenue > 1000.0) |> summarize(n = n())
 '''
 
 [expect]

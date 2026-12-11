@@ -5,7 +5,7 @@ expected = '''`refinement-required`: the operand is known to be negative'''
 
 [run]
 source = '''
-let bad = sqrt(-4.0)
+bad := sqrt(-4.0)
 '''
 
 [expect]

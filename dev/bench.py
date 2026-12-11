@@ -40,7 +40,7 @@ def prepare(size):
     groups = programs / "groups.rp"
     groups.write_text(
         f'let trips = read_parquet("{(inputs() / f"{size}.parquet").as_posix()}")\n'
-        "let counts = trips |> mutate(group = id % 20000) |> summarize(rows = n(), by = group)\n",
+        "counts := trips |> mutate(group = id % 20000) |> summarize(rows = n(), by = group)\n",
         encoding="utf-8",
     )
     rupam = str(ROOT / "_build" / "install" / "default" / "bin" / "rupam")

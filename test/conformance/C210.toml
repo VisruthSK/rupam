@@ -5,7 +5,7 @@ expected = '''the run fails with `missing-under-error`'''
 
 [run]
 source = '''
-let t = read_csv("conformance/data/optional.csv") |> filter(x > 0, missing = error)
+t := read_csv("conformance/data/optional.csv") |> filter(x > 0, missing = error)
 '''
 
 [expect]

@@ -172,7 +172,7 @@ let explanation = function
   | Unknown_constructor -> "No enum or variant declares this constructor."
   | Unknown_type -> "No type with this name and number of parameters is declared."
   | Unknown_module -> "Modules and foreign imports are not available for this name."
-  | Unknown_setting -> "`use` accepts `missing` and `group_missing`."
+  | Unknown_setting -> "`set` accepts `missing` and `group_missing`."
   | Unknown_option -> "The verb or function takes no option with this name."
   | Type_mismatch ->
     "The expression has a different type from the one its context requires. Convert \

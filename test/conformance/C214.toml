@@ -5,8 +5,8 @@ expected = '''two items; the date literal ends the first'''
 
 [run]
 source = '''
-let start = d"2024-06-04"
-let later = start + days(1)
+start := d"2024-06-04"
+later := start + days(1)
 '''
 
 [expect]

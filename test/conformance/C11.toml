@@ -5,8 +5,8 @@ expected = '''whole-column; `Float?`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/halves.csv")
-let t = s |> mutate(z = standardize(x)) |> select(x, z)
+s := read_csv("conformance/data/halves.csv")
+t := s |> mutate(z = standardize(x)) |> select(x, z)
 '''
 
 [expect]

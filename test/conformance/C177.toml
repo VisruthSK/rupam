@@ -5,8 +5,8 @@ expected = '''bounds from the filter flow through arithmetic: `x in 1=..=3`, `r 
 
 [run]
 source = '''
-let p = read_csv("conformance/data/pairs.csv")
-let t = p |> filter(x >= 1 and x <= 3) |> mutate(r = 10 - x)
+p := read_csv("conformance/data/pairs.csv")
+t := p |> filter(x >= 1 and x <= 3) |> mutate(r = 10 - x)
 '''
 
 [expect]

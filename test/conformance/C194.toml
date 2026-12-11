@@ -5,7 +5,7 @@ expected = '''the arm after an unguarded half-line arm knows `v >= 1`, so `log` 
 
 [run]
 source = '''
-let f(v) = match v { ..<1.0 => 0.0, _ => log(v) }
+f(v) := match v { ..<1.0 => 0.0, _ => log(v) }
 f(-3.0)
 '''
 

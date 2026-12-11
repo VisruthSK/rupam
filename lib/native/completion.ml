@@ -38,7 +38,7 @@ let choices = function
   | _ -> []
 ;;
 
-let keywords = [ "let"; "match"; "type"; "fn"; "if"; "else"; "use"; "contract" ]
+let keywords = [ "match"; "type"; "fn"; "if"; "else"; "import"; "contract" ]
 
 let identifier c =
   c = '_'

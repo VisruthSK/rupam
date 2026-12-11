@@ -113,7 +113,7 @@ theorem ContextTerm.apply_lambda (context : ConsumptionContext)
       body.eval context (environment.push (argument.eval context environment forArgument)) forCall :=
   rfl
 
--- The checked body of `fn(f) => fn(x) => f(x)`.
+-- The checked body of `fn(f) (fn(x) f(x))`.
 def ContextTerm.forward (latent : List Requirement) (input output : ContextType atom) :
     ContextTerm payload locals
       (.function [] (.function latent input output) (.function latent input output)) [] :=

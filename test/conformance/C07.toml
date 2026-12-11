@@ -5,8 +5,8 @@ expected = '''type error naming `cost`; accepted with `missing = skip`'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> filter(cost > 0.0)
+s := read_csv("conformance/data/sales.csv")
+t := s |> filter(cost > 0.0)
 '''
 
 [expect]

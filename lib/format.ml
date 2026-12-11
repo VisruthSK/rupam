@@ -165,7 +165,14 @@ and expr x =
   | List xs -> "[" ^ comma expr xs ^ "]"
   | Record fields ->
     "{" ^ comma (fun (n, x) -> Identifier.quote n ^ " = " ^ expr x) fields ^ "}"
-  | Local (n, x, y) -> "let " ^ n ^ " = " ^ expr x ^ " in " ^ expr y
+  | Local _ ->
+    let rec lines x =
+      match x.form with
+      | Local (n, value, rest) -> (Identifier.quote n ^ " := " ^ expr value) :: lines rest
+      | _ -> [ expr x ]
+    in
+    let body = String.concat "\n" (lines x) |> String.split_on_char '\n' in
+    "{\n" ^ String.concat "\n" (List.map (( ^ ) "  ") body) ^ "\n}"
   | Literal l -> literal_text l
   | Field (record, name) -> at 1 record ^ "." ^ Identifier.quote name
   | Call (callee, args) ->
@@ -181,7 +188,7 @@ and expr x =
     let inline = String.concat " |> " parts in
     if List.length parts <= 2 && String.length inline <= 72
     then inline
-    else "\n    " ^ String.concat "\n    |> " parts
+    else String.concat " |>\n  " parts
   | Formula (lhs, rhs) ->
     Option.fold ~none:"" ~some:(fun l -> at 11 l ^ " ") lhs ^ "~ " ^ at 11 rhs
   | Range (a, b) -> at 5 a ^ ":" ^ at 5 b
@@ -199,7 +206,13 @@ and expr x =
   | Unary (Not, { form = Member (a, b); _ }) -> at 7 a ^ " not in " ^ at 7 b
   | Unary (op, a) -> unary_symbol op ^ " " ^ at 9 a
   | If (c, y, n) -> "if (" ^ expr c ^ ") " ^ expr y ^ " else " ^ expr n
-  | Lambda (ps, body) -> "fn(" ^ String.concat ", " ps ^ ") => " ^ expr body
+  | Lambda (ps, body) ->
+    let body =
+      match body.form with
+      | Lambda _ -> "(" ^ expr body ^ ")"
+      | _ -> expr body
+    in
+    "fn(" ^ String.concat ", " ps ^ ") " ^ body
 ;;
 
 let expression = expr
@@ -228,9 +241,7 @@ let declaration = function
               then ""
               else "(" ^ comma (fun (n, t) -> n ^ ": " ^ annotation t) fs ^ ")")
            vs)
-  | Let (n, None, { form = Annotated (x, t); _ }) ->
-    "let " ^ n ^ ": " ^ annotation t ^ " = " ^ expr x
-  | Contract (path, name) -> Printf.sprintf "use contract %S as %s" path name
+  | Contract (path, name) -> Printf.sprintf "import contract %S as %s" path name
   | Setting (name, value) -> "set " ^ name ^ " = " ^ value
   | Let (name, ps, body) ->
     let parameter (p : parameter) =
@@ -239,20 +250,17 @@ let declaration = function
     let params =
       Option.fold ~none:"" ~some:(fun ps -> "(" ^ comma parameter ps ^ ")") ps
     in
-    let body = expr body in
-    "let "
-    ^ Identifier.quote name
-    ^ params
-    ^ if String.starts_with ~prefix:"\n" body then " =" ^ body else " = " ^ body
-  | Evaluate x ->
-    let text = expr x in
-    if String.starts_with ~prefix:"\n" text
-    then String.sub text 5 (String.length text - 5)
-    else text
+    let result, body =
+      match body.form with
+      | Annotated (x, t) -> ": " ^ annotation t, x
+      | _ -> "", body
+    in
+    Identifier.quote name ^ params ^ result ^ " := " ^ expr body
+  | Evaluate x -> expr x
 ;;
 
 let kind = function
-  | Import _ | Contract _ -> `Use
+  | Import _ | Contract _ -> `Import
   | Setting _ -> `Set
   | Alias _ | Type _ -> `Type
   | Let _ -> `Let

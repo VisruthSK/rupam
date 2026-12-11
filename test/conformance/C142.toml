@@ -5,7 +5,7 @@ expected = '''identical results'''
 
 [run]
 source = '''
-let x: Int? = None
+x: Int? := None
 (x not in [1, 2], not (x in [1, 2]), 1 not in [], not (1 in []))
 '''
 

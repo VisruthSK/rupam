@@ -1,13 +1,13 @@
 id = "C188"
 status = "active"
-case = '''`type Probability = Float in 0=..=1`; `let p(x: Probability) = x`; `p(1.5)`'''
+case = '''`type Probability = Float in 0=..=1`; `p(x: Probability) := x`; `p(1.5)`'''
 expected = '''`refinement-required` naming the alias's interval'''
 
 [run]
 source = '''
 type Probability = Float in 0=..=1
-let p(x: Probability) = x
-let bad = p(1.5)
+p(x: Probability) := x
+bad := p(1.5)
 '''
 
 [expect]

@@ -10,7 +10,7 @@ has private semantics.
 A session holds an ordered set of top-level items. Each item has a stable
 name, a source span, a revision, its dependencies and its effects.
 
-- An item is a `let` binding, a type, a contract, a `use` declaration or an
+- An item is a binding, a type, an import, a setting or an
   unnamed expression. An unnamed expression is addressed by its revision.
 - Defining or replacing an item checks it against its dependencies. Success
   installs a new revision and reports which dependants are now stale. Failure
@@ -147,10 +147,10 @@ and report a fix or decision naming the Rupam form:
 | `group_by(g) \|> summarize(...)` | `r-group-by` | `summarize(..., by = g)` |
 | `if_else(c, a, b)`, `ifelse` | `r-if-else` | `if (c) a else b` |
 | `case_when(...)` | `r-case-when` | `match` |
-| `function(x) ...`, `\(x) ...` | `r-function` | `fn(x) => ...` |
+| `function(x) ...`, `\(x) ...` | `r-function` | `fn(x) ...` |
 | `T`, `F` | `r-logical` | `TRUE`, `FALSE` |
 | `1:n` outside a selector | `r-range` | `1=..=n`; `n:1` is `1=..=n \|> rev()` |
-| `<-` | `r-assign` | `let` |
+| `<-` | `r-assign` | `:=` |
 | `nrow(t)`, `length(unique(x))` | `r-function-name` | `n()`, `n_distinct(x)` |
 
 These diagnostics never make R syntax valid Rupam. The table is part of the

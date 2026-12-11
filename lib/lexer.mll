@@ -1,8 +1,8 @@
 {
 open Parser
 let keyword = function
-  | "import" -> IMPORT | "match" -> MATCH | "type" -> TYPE | "in" -> IN | "let" -> LET | "fn" -> FN | "if" -> IF | "else" -> ELSE
-  | "use" -> USE | "set" -> SET | "end" -> LAST | "as" -> AS | "contract" -> CONTRACT
+  | "import" -> IMPORT | "match" -> MATCH | "type" -> TYPE | "in" -> IN | "fn" -> FN | "if" -> IF | "else" -> ELSE
+  | "set" -> SET | "end" -> LAST | "as" -> AS | "contract" -> CONTRACT
   | "and" -> AND | "or" -> OR | "not" -> NOT
   | "TRUE" -> TRUE | "FALSE" -> FALSE | "None" -> NONE | s -> NAME s
 let digits s = String.concat "" (String.split_on_char '_' s)
@@ -32,7 +32,7 @@ rule token = parse
  | '>' { GT } | '<' { LT } | "=>" { ARROW } | "|>" { PIPE }
  | "??" { FALLBACK } | "match?" { MATCH_PRESENT }
  | '+' { PLUS } | '-' { MINUS } | '*' { TIMES } | '/' { DIV } | '%' { MOD }
- | ':' { COLON } | '$' { DOLLAR } | '^' { CARET } | '~' { TILDE }
+ | ":=" { WALRUS } | ':' { COLON } | '$' { DOLLAR } | '^' { CARET } | '~' { TILDE }
  | eof { EOF } | _ as c { Diagnostic.fail Syntax_error (Printf.sprintf "Unexpected character %C" c) }
 and quoted buffer = parse
  | "``" { Buffer.add_char buffer '`'; quoted buffer lexbuf }

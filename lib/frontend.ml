@@ -177,9 +177,26 @@ let rec items lexbuf =
     | END, _, _ -> significant ()
     | token -> token
   in
+  let binding_ahead () =
+    let seen = ref [] in
+    let rec scan depth =
+      let ((t, _, _) as token) = pop () in
+      seen := token :: !seen;
+      match t with
+      | WALRUS when depth = 0 -> true
+      | EOF -> false
+      | (END | RP | RB | RC) when depth = 0 -> false
+      | LP | LB | LC -> scan (depth + 1)
+      | RP | RB | RC -> scan (depth - 1)
+      | _ -> scan depth
+    in
+    let found = scan 0 in
+    pending := List.rev_append !seen !pending;
+    found
+  in
   let rec next _ =
     let t, start, finish = pop () in
-    let deliver t =
+    let deliver ?(finish = finish) t =
       lexbuf.lex_start_p <- start;
       lexbuf.lex_curr_p <- finish;
       previous := t;
@@ -196,14 +213,25 @@ let rec items lexbuf =
       let ((following, _, _) as token) = significant () in
       pending := token :: !pending;
       (match following with
-       | PIPE | BAR | ELSE | IN | RP | RB | RC -> next lexbuf
+       | PIPE | BAR | ELSE | RP | RB | RC -> next lexbuf
        | _ -> deliver END)
     | EOF when complete !previous -> deliver END
     | LC ->
       let ((following, _, _) as token) = significant () in
       pending := token :: !pending;
-      brackets := (if following = LET then `Block else `Group) :: !brackets;
+      let block =
+        match following with
+        | NAME _ | QUOTED _ -> binding_ahead ()
+        | _ -> false
+      in
+      brackets := (if block then `Block else `Group) :: !brackets;
       deliver LC
+    | (NAME _ | QUOTED _)
+      when (not inside_brackets)
+           && (!previous = END || !previous = LC)
+           && binding_ahead () ->
+      pending := (t, start, finish) :: !pending;
+      deliver ~finish:start BIND
     | LP | LB ->
       brackets := `Group :: !brackets;
       deliver t
@@ -265,7 +293,7 @@ let table_draft source =
   match read source with
   | [ { Syntax.declaration = Evaluate expr; _ } ] -> None, expr
   | [ { Syntax.declaration = Let (name, None, expr); _ } ] -> Some name, expr
-  | _ -> Diagnostic.fail Not_a_table "Expected a table expression or a let binding"
+  | _ -> Diagnostic.fail Not_a_table "Expected a table expression or a binding"
 ;;
 
 let incomplete source =

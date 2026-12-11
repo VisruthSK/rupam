@@ -371,7 +371,7 @@ let values =
       other
 ;;
 
-let value_source body = "let x = " ^ body
+let value_source body = "x := " ^ body
 
 let values_agree body =
   let source = value_source body in
@@ -455,9 +455,7 @@ let helpers =
        Generate.expression [ { name = "x"; scalar = s; optional = false } ] s 3)
   in
   G.return
-    (List.mapi
-       (fun i e -> Printf.sprintf "let h%d(x) = %s" i (Program.expression e))
-       bodies)
+    (List.mapi (fun i e -> Printf.sprintf "h%d(x) := %s" i (Program.expression e)) bodies)
 ;;
 
 let checking_order definitions =

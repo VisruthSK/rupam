@@ -5,8 +5,8 @@ expected = '''`revenue` replaced in place'''
 
 [run]
 source = '''
-let s = read_csv("conformance/data/sales.csv")
-let t = s |> mutate(revenue = revenue + 1.0) |> select(id, region, revenue)
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(revenue = revenue + 1.0) |> select(id, region, revenue)
 '''
 
 [expect]

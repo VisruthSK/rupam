@@ -282,7 +282,7 @@ let grid_pipeline () =
   let saved =
     In_channel.with_open_text (Filename.concat dir "saved.rp") In_channel.input_all
   in
-  let viewer = List.nth (Astring.String.cuts ~sep:"let kept_orders" saved) 1 in
+  let viewer = List.nth (Astring.String.cuts ~sep:"kept_orders :=" saved) 1 in
   check "one arrange" (count "arrange(" viewer = 1);
   check "sort keys" (contains ~affix:"desc($region), desc($customer_id)" viewer);
   check "exact filter" (contains ~affix:"filter($cost == 1.0, missing = skip)" viewer);
@@ -327,7 +327,7 @@ let multiline_draft () =
            (fun l ->
               contains ~affix:"rows × 8 columns" l && not (contains ~affix:"344 rows" l))
            (lines term));
-       paste c term "\n    |> write_parquet(\"unapproved.parquet\")";
+       paste c term " |>\n    write_parquet(\"unapproved.parquet\")";
        see c "not-a-table";
        check "no write" (not (Sys.file_exists (Filename.concat dir "unapproved.parquet")));
        press c term K.Escape;
@@ -345,7 +345,7 @@ let exact_cell () =
   Out_channel.with_open_text (Filename.concat dir "exact.csv") (fun oc ->
     output_string oc "measurement\n0.30000000000000004\n0.3\n");
   session ~dir [ "--target"; "python-polars" ] (fun c term ->
-    submit c term "let exact = read_csv(\"exact.csv\")";
+    submit c term "exact := read_csv(\"exact.csv\")";
     submit c term ":view exact";
     until c (highlighted "0.300");
     type_ c term "d";

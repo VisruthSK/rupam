@@ -325,7 +325,7 @@ pl.DataFrame({
     "flag": [i % 3 == 0 for i in range(n)],
 }).write_parquet(sys.argv[1])
 PY
-  printf 'let big = read_parquet("big.parquet")\n' > "$dir/frames.rp"
+  printf 'big := read_parquet("big.parquet")\n' > "$dir/frames.rp"
   dune build bin/rupam_cli.exe
   echo "Type :view big, then scroll; the overlay shows frame time and rate."
   (cd "$dir" && MATRIX_DEBUG=overlay with_venv "$build/default/bin/rupam_cli.exe" repl --target python-polars frames.rp)

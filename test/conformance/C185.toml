@@ -5,7 +5,7 @@ expected = '''`refinement-required`: a negative base with a fractional exponent'
 
 [run]
 source = '''
-let bad = (-8.0) ^ 0.5
+bad := (-8.0) ^ 0.5
 '''
 
 [expect]

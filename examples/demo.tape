@@ -17,7 +17,7 @@ Enter
 Sleep 3s
 Show
 
-Type 'let penguins = read_csv("penguins.csv")'
+Type 'penguins := read_csv("penguins.csv")'
 Enter
 Sleep 3s
 
@@ -29,13 +29,13 @@ Type "penguins |> summarize(mass = mean(body_mass), by = species, missing = skip
 Enter
 Sleep 3s
 
-Type "let year = 2008"
+Type "year := 2008"
 Enter
 Type "penguins |> filter(year > 2007)"
 Enter
 Sleep 3.5s
 
-Type "let profile(data, x, g) = data |> summarize(n = n(), average = mean(x), spread = sd(x), by = g, missing = skip)"
+Type "profile(data, x, g) := data |> summarize(n = n(), average = mean(x), spread = sd(x), by = g, missing = skip)"
 Enter
 Sleep 1s
 Type "penguins |> profile(bill_len / bill_dep, island)"
@@ -63,7 +63,7 @@ Type ":target python-polars"
 Enter
 Sleep 2.5s
 
-Type 'let trips = read_parquet("trips.parquet")'
+Type 'trips := read_parquet("trips.parquet")'
 Enter
 Sleep 3s
 
