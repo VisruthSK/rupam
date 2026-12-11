@@ -294,6 +294,7 @@ let declaration env (d : Syntax.declaration) =
 ;;
 
 let item env (i : Syntax.item) =
+  Work.record Items_elaborated;
   Diagnostic.locate i.span (fun () -> declaration env i.declaration)
 ;;
 

@@ -1,0 +1,7 @@
+(library
+ (name rupam_work)
+ (wrapped false)
+ (virtual_modules work)
+ (default_implementation rupam_work_off)
+ (preprocess
+  (pps ppx_enumerate)))

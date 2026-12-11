@@ -2,28 +2,47 @@ repetitions = 20
 block-size = 4
 output-dir = "bench/results"
 timeout = 600
-worktree-startup = ["uv", "run", "--frozen", "python", "dev/bench.py", "prepare", "64M"]
+worktree-startup = ["uv", "run", "--frozen", "python", "dev/bench.py", "prepare"]
 
 [benchmarks.check-csv-cold]
-startup-each-run = ["uv", "run", "--frozen", "python", "dev/bench.py", "evict-input", "64M", "csv"]
-command = ["_build/install/default/bin/rupam", "check", "_build/bench/csv.rp"]
+startup-each-run = ["uv", "run", "--frozen", "python", "dev/bench.py", "evict", "trips.csv"]
+command = ["_build/install/default/bin/rupam", "check", "_build/bench/trips-csv.rp"]
 
-[benchmarks.check-csv-warm]
-startup = ["_build/install/default/bin/rupam", "check", "_build/bench/csv.rp"]
-command = ["_build/install/default/bin/rupam", "check", "_build/bench/csv.rp"]
+[benchmarks.check-wide]
+command = ["_build/install/default/bin/rupam", "check", "_build/bench/wide.rp"]
 
-[benchmarks.check-parquet-cold]
-startup-each-run = ["uv", "run", "--frozen", "python", "dev/bench.py", "evict-input", "64M", "parquet"]
-command = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp"]
+[benchmarks.check-long]
+command = ["_build/install/default/bin/rupam", "check", "_build/bench/long.rp"]
 
-[benchmarks.check-parquet-warm]
-startup = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp"]
-command = ["_build/install/default/bin/rupam", "check", "_build/bench/parquet.rp"]
+[benchmarks.compile]
+command = ["_build/install/default/bin/rupam", "compile", "--target", "r-tidypolars", "_build/bench/scaled.rp"]
 
-[benchmarks.many-groups-r]
-repetitions = 10
-command = ["Rscript", "_build/bench/groups.R"]
+[benchmarks.stage-check-width]
+command = ["_build/install/default/bin/rupam-dev", "stage", "check-width"]
 
-[benchmarks.bind-first-rows]
-startup = ["uv", "run", "--frozen", "python", "dev/bench.py", "bind-first-rows"]
-command = ["uv", "run", "--frozen", "--no-sync", "python", "dev/bench.py", "bind-first-rows"]
+[benchmarks.stage-check-bindings]
+command = ["_build/install/default/bin/rupam-dev", "stage", "check-bindings"]
+
+[benchmarks.stage-results]
+command = ["_build/install/default/bin/rupam-dev", "stage", "results", "--arrow", "_build/bench/trips.arrow"]
+
+[benchmarks.first-result-r-tidypolars]
+command = ["_build/install/default/bin/rupam-dev", "scenario", "first-result", "--target", "r-tidypolars", "_build/bench/trips.rp"]
+
+[benchmarks.first-result-r-dplyr]
+command = ["_build/install/default/bin/rupam-dev", "scenario", "first-result", "--target", "r-dplyr", "_build/bench/trips.rp"]
+
+[benchmarks.first-result-python-polars]
+command = ["_build/install/default/bin/rupam-dev", "scenario", "first-result", "--target", "python-polars", "_build/bench/trips.rp"]
+
+[benchmarks.viewer-sort]
+command = ["_build/install/default/bin/rupam-dev", "scenario", "viewer-sort", "--target", "r-tidypolars", "_build/bench/trips.rp"]
+
+[benchmarks.groups-r-tidypolars]
+command = ["_build/install/default/bin/rupam-dev", "scenario", "script", "--target", "r-tidypolars", "_build/bench/groups-r-tidypolars.R"]
+
+[benchmarks.groups-r-dplyr]
+command = ["_build/install/default/bin/rupam-dev", "scenario", "script", "--target", "r-dplyr", "_build/bench/groups-r-dplyr.R"]
+
+[benchmarks.groups-python-polars]
+command = ["_build/install/default/bin/rupam-dev", "scenario", "script", "--target", "python-polars", "_build/bench/groups-python-polars.py"]

@@ -161,6 +161,7 @@ let validate h contracts =
        let current = fingerprint contract in
        if Hashtbl.find_opt h.validated contract.path <> Some current
        then (
+         Work.record Contracts_validated;
          Data_dict.validate contract.path;
          Hashtbl.replace h.validated contract.path current))
     contracts
@@ -252,6 +253,7 @@ let ordering t (table : TransformIR.table) =
 ;;
 
 let materialize h ~ordering (table : TransformIR.table) =
+  Work.record Results_materialized;
   validate h (TransformIR.loaded_by table);
   let file = Filename.temp_file "rupam" ".arrow" in
   match
@@ -273,7 +275,9 @@ let result t (table : TransformIR.table) =
     |> Digest.to_hex
   in
   match List.assoc_opt key t.results with
-  | Some r -> r
+  | Some r ->
+    Work.record Results_reused;
+    r
   | None ->
     let r = materialize h ~ordering:(ordering t table) table in
     List.iteri (fun i (_, old) -> if i >= result_limit - 1 then discard old) t.results;

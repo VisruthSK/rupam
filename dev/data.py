@@ -1,80 +1,107 @@
-import io
-import re
+import hashlib
 import sys
+import urllib.request
 from pathlib import Path
 
 import polars as pl
 
-CITIES = [
-    "Lisbon",
-    "São Paulo",
-    "Washington, D.C.",
-    'Chicago "O\'Hare"',
-    "Oslo",
-    "Lima",
-]
-NOTE = (
-    "Inspected at the depot after the evening shift; the driver reported a "
-    "loose mirror, a sticking rear door and a ticket machine that printed "
-    "faint receipts, all logged for the morning crew to check and sign off."
-)
-UNITS = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
+SOURCES = {
+    "yellow_tripdata_2024-01.parquet": (
+        "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet",
+        "c4d59da7bbc8abaeeeb1727947ee93d9891a71acb42854bd80db1571b2030510",
+    ),
+    "taxi_zone_lookup.csv": (
+        "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv",
+        "1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed",
+    ),
+}
 
 
-def parse_size(text):
-    match = re.fullmatch(r"(\d+)([KMG])", text)
-    if not match:
-        sys.exit(f"size {text!r}: expected a number and K, M or G, as 64M or 1G")
-    return int(match[1]) * UNITS[match[2]]
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for block in iter(lambda: file.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
-def frame(rows):
-    i = pl.col("i")
-    return (
-        pl.LazyFrame()
-        .select(pl.int_range(0, rows, dtype=pl.Int64).alias("i"))
-        .select(
-            id=i,
-            city=pl.lit(pl.Series(CITIES)).gather(i % len(CITIES)),
-            day=pl.date(2020, 1, 1) + pl.duration(days=(i * 7919) % 3650),
-            fare=pl.when(i % 17 == 0)
-            .then(None)
-            .otherwise(((i * 104729) % 400000) / 100),
-            riders=pl.when(i % 11 == 0).then(None).otherwise((i * 31) % 1000),
-            note=pl.when(i % 13 == 0)
-            .then(None)
-            .otherwise(pl.lit(NOTE).str.slice(0, (i * 37) % (len(NOTE) - 20) + 20)),
-            express=i % 3 == 0,
-        )
+def download(directory, name):
+    url, expected = SOURCES[name]
+    path = directory / name
+    if path.exists() and sha256(path) == expected:
+        return path
+    partial = path.with_suffix(path.suffix + ".partial")
+    with urllib.request.urlopen(url) as response, partial.open("wb") as file:
+        while block := response.read(1 << 20):
+            file.write(block)
+    actual = sha256(partial)
+    if actual != expected:
+        partial.unlink()
+        sys.exit(f"{url}: expected SHA-256 {expected}, got {actual}")
+    partial.replace(path)
+    return path
+
+
+def trips(source):
+    pickup = pl.col("tpep_pickup_datetime")
+    dropoff = pl.col("tpep_dropoff_datetime")
+    return pl.scan_parquet(source).select(
+        vendor_id=pl.col("VendorID").cast(pl.Int64),
+        pickup_date=pickup.dt.date(),
+        dropoff_date=dropoff.dt.date(),
+        minutes=(dropoff - pickup).dt.total_minutes(),
+        passenger_count="passenger_count",
+        trip_distance="trip_distance",
+        rate_code=pl.col("RatecodeID"),
+        store_and_forward=pl.col("store_and_fwd_flag"),
+        pickup_location=pl.col("PULocationID").cast(pl.Int64),
+        dropoff_location=pl.col("DOLocationID").cast(pl.Int64),
+        payment_type="payment_type",
+        fare_amount="fare_amount",
+        extra="extra",
+        mta_tax="mta_tax",
+        tip_amount="tip_amount",
+        tolls_amount="tolls_amount",
+        improvement_surcharge="improvement_surcharge",
+        total_amount="total_amount",
+        congestion_surcharge="congestion_surcharge",
+        airport_fee=pl.col("Airport_fee"),
     )
 
 
-def bytes_per_row():
-    sample = 100_000
-    buffer = io.BytesIO()
-    frame(sample).collect().write_csv(buffer)
-    return buffer.tell() / sample
+def zones(source):
+    return pl.scan_csv(source).select(
+        location_id=pl.col("LocationID").cast(pl.Int64),
+        borough="Borough",
+        zone="Zone",
+        service_zone="service_zone",
+    )
 
 
-def program(path, reader, data):
-    path.write_text(f'trips := {reader}("{data.as_posix()}")\n', encoding="utf-8")
-
-
-def main(directory, size):
+def main(directory):
     directory = Path(directory).resolve()
-    directory.mkdir(parents=True, exist_ok=True)
-    csv = directory / f"{size}.csv"
-    parquet = directory / f"{size}.parquet"
-    program(directory / f"{size}-csv.rp", "read_csv", csv)
-    program(directory / f"{size}-parquet.rp", "read_parquet", parquet)
-    if csv.exists() and parquet.exists():
-        print(f"{csv} and {parquet} exist")
+    downloads = directory / "downloads"
+    taxi = directory / "taxi"
+    downloads.mkdir(parents=True, exist_ok=True)
+    taxi.mkdir(parents=True, exist_ok=True)
+    yellow = download(downloads, "yellow_tripdata_2024-01.parquet")
+    lookup = download(downloads, "taxi_zone_lookup.csv")
+    outputs = [taxi / f"trips.{kind}" for kind in ("parquet", "csv", "arrow")]
+    outputs.append(taxi / "zones.csv")
+    if all(path.exists() for path in outputs):
+        print(f"{taxi}: trips and zones exist")
         return
-    rows = max(1, int(parse_size(size) / bytes_per_row()))
-    frame(rows).sink_csv(csv)
-    frame(rows).sink_parquet(parquet)
-    for path in (csv, parquet):
-        print(f"{path}: {rows} rows, {path.stat().st_size} bytes")
+    frame = trips(yellow).collect()
+    frame.write_parquet(taxi / "trips.parquet")
+    frame.write_csv(taxi / "trips.csv")
+    frame.write_ipc(
+        taxi / "trips.arrow",
+        compression="uncompressed",
+        compat_level=pl.CompatLevel.oldest(),
+    )
+    zones(lookup).collect().write_csv(taxi / "zones.csv")
+    for path in outputs:
+        print(f"{path}: {path.stat().st_size} bytes")
 
 
 main(*sys.argv[1:])
