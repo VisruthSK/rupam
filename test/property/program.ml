@@ -83,6 +83,18 @@ type relationship =
   | Many_to_one
   | Many_to_many
 
+type coverage =
+  | Unchecked
+  | Covered
+
+type joining =
+  { kind : join
+  ; right : table
+  ; key : string
+  ; relationship : relationship
+  ; coverage : coverage
+  }
+
 type verb =
   | Filter of expr * policy option
   | Mutate of (string * expr) list * string list * policy option
@@ -92,7 +104,7 @@ type verb =
   | Distinct of string list * policy option
   | Count of string list * policy option
   | Summarize of (string * expr) list * string list * policy option
-  | Join of join * table * string * relationship
+  | Join of joining
   | Assert_key of string list
   | Head of int
   | Pivot_longer of string list * string * string
@@ -239,7 +251,7 @@ let relationship_name = function
 
 let verb_name v =
   match v with
-  | Join (kind, _, _, _) -> join_name kind
+  | Join { kind; _ } -> join_name kind
   | Filter _ -> "filter"
   | Mutate (_, [], _) -> "mutate"
   | Mutate _ -> "grouped mutate"
@@ -293,14 +305,18 @@ let verb = function
   | Count (keys, policy) -> "count" ^ arguments (keys @ options policy)
   | Summarize (bindings, by, policy) ->
     "summarize" ^ arguments (List.map binding bindings @ options ~by policy)
-  | Join (kind, right, key, relationship) ->
+  | Join { kind; right; key; relationship; coverage } ->
     join_name kind
     ^ arguments
         ([ read right; "by = " ^ key ]
+         @ (match kind with
+            | Semi | Anti -> []
+            | Inner | Left | Right | Full ->
+              [ "relationship = " ^ relationship_name relationship ])
          @
-         if kind = Semi || kind = Anti
-         then []
-         else [ "relationship = " ^ relationship_name relationship ])
+         match coverage with
+         | Unchecked -> []
+         | Covered -> [ "unmatched = error" ])
   | Assert_key keys -> "assert_key" ^ arguments keys
   | Head n -> Printf.sprintf "slice_head(n = %d)" n
   | Pivot_longer (columns, names_to, values_to) ->
@@ -325,7 +341,7 @@ let tables p =
   p.input
   :: List.filter_map
        (function
-         | Join (_, t, _, _) -> Some t
+         | Join { right; _ } -> Some right
          | _ -> None)
        p.verbs
 ;;
@@ -359,9 +375,8 @@ let ordering p =
        match order, v with
        | _, Arrange keys -> Sorted (List.map fst keys)
        | Unordered, _ -> Unordered
-       | ( Sorted _
-         , (Filter _ | Join (Semi, _, _, _) | Join (Anti, _, _, _) | Assert_key _ | Head _)
-         ) -> order
+       | Sorted _, (Filter _ | Join { kind = Semi | Anti; _ } | Assert_key _ | Head _) ->
+         order
        | Sorted keys, Mutate (bindings, _, _) ->
          if mentions keys (List.map fst bindings) then Unordered else order
        | Sorted keys, Select columns ->
@@ -454,10 +469,14 @@ let shrink_verb = function
     Seq.map (fun b -> Mutate (b, by, policy)) (shrink_bindings bindings)
   | Summarize (bindings, by, policy) ->
     Seq.map (fun b -> Summarize (b, by, policy)) (shrink_bindings bindings)
-  | Join (kind, right, key, relationship) ->
-    Seq.map
-      (fun rows -> Join (kind, { right with rows }, key, relationship))
-      (removals right.rows)
+  | Join j ->
+    Seq.append
+      (match j.coverage with
+       | Covered -> Seq.return (Join { j with coverage = Unchecked })
+       | Unchecked -> Seq.empty)
+      (Seq.map
+         (fun rows -> Join { j with right = { j.right with rows } })
+         (removals j.right.rows))
   | Select _
   | Rename _
   | Arrange _

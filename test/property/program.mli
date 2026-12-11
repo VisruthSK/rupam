@@ -83,6 +83,18 @@ type relationship =
   | Many_to_one
   | Many_to_many
 
+type coverage =
+  | Unchecked
+  | Covered
+
+type joining =
+  { kind : join
+  ; right : table
+  ; key : string
+  ; relationship : relationship
+  ; coverage : coverage
+  }
+
 type verb =
   | Filter of expr * policy option
   | Mutate of (string * expr) list * string list * policy option
@@ -92,7 +104,7 @@ type verb =
   | Distinct of string list * policy option
   | Count of string list * policy option
   | Summarize of (string * expr) list * string list * policy option
-  | Join of join * table * string * relationship
+  | Join of joining
   | Assert_key of string list
   | Head of int
   | Pivot_longer of string list * string * string

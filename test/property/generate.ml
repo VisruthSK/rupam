@@ -473,6 +473,12 @@ let step state =
                 ; 1, G.return Many_to_many
                 ]
           in
+          let* coverage =
+            match kind with
+            | Semi | Anti -> G.return Unchecked
+            | Inner | Left | Right | Full ->
+              G.oneof_weighted [ 3, G.return Unchecked; 1, G.return Covered ]
+          in
           let file, state = fresh state "right" in
           let right = { file = file ^ ".csv"; columns = right_columns; rows } in
           let optional c = { c with optional = true } in
@@ -496,8 +502,8 @@ let step state =
               @ List.map optional others
           in
           G.return
-            (Join (kind, right, key.name, relationship), { state with columns = joined })
-        )
+            ( Join { kind; right; key = key.name; relationship; coverage }
+            , { state with columns = joined } ) )
       ]
   in
   let single =

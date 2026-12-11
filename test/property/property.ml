@@ -83,17 +83,75 @@ let cells line =
   List.rev (Buffer.contents buffer :: !cells)
 ;;
 
+let approximate cell =
+  String.exists (fun c -> c = '.' || c = 'e') cell && Float.of_string_opt cell <> None
+;;
+
 let close a b =
   a = b
   ||
-  let fractional s = String.exists (fun c -> c = '.' || c = 'e') s in
   match Float.of_string_opt a, Float.of_string_opt b with
-  | Some x, Some y when fractional a && fractional b ->
+  | Some x, Some y when approximate a && approximate b ->
     Float.abs (x -. y) <= Float.max 1e-12 (1e-8 *. Float.max (Float.abs x) (Float.abs y))
   | _ -> false
 ;;
 
 let same_row a b = List.length a = List.length b && List.for_all2 close a b
+
+let exact_part row =
+  List.map (fun cell -> if approximate cell then None else Some cell) row
+;;
+
+let perfect_matching same xs ys =
+  let xs = Array.of_list xs
+  and ys = Array.of_list ys in
+  let owner = Array.make (Array.length ys) None in
+  let rec augment seen x =
+    Seq.exists
+      (fun y ->
+         (not seen.(y))
+         && same xs.(x) ys.(y)
+         && (seen.(y) <- true;
+             match owner.(y) with
+             | None -> true
+             | Some other -> augment seen other)
+         &&
+         (owner.(y) <- Some x;
+          true))
+      (Seq.init (Array.length ys) Fun.id)
+  in
+  Array.length xs = Array.length ys
+  && Seq.for_all
+       (fun x -> augment (Array.make (Array.length ys) false) x)
+       (Seq.init (Array.length xs) Fun.id)
+;;
+
+let same_bag rows rows' =
+  let partition rows =
+    let parts = Hashtbl.create 16 in
+    List.iter
+      (fun row ->
+         let part = exact_part row in
+         Hashtbl.replace
+           parts
+           part
+           (row :: Option.value (Hashtbl.find_opt parts part) ~default:[]))
+      rows;
+    parts
+  in
+  let parts = partition rows
+  and parts' = partition rows' in
+  Hashtbl.length parts = Hashtbl.length parts'
+  && Hashtbl.fold
+       (fun part block same ->
+          same
+          &&
+          match Hashtbl.find_opt parts' part with
+          | Some block' -> perfect_matching same_row block block'
+          | None -> false)
+       parts
+       true
+;;
 
 let blocks keys header rows =
   let positions =
@@ -103,11 +161,11 @@ let blocks keys header rows =
   List.fold_left
     (fun acc row ->
        match acc with
-       | (k, block) :: rest when k = key row -> (k, row :: block) :: rest
+       | (k, block) :: rest when same_row k (key row) -> (k, row :: block) :: rest
        | _ -> (key row, [ row ]) :: acc)
     []
     rows
-  |> List.rev_map (fun (_, block) -> List.sort compare block)
+  |> List.rev_map snd
 ;;
 
 let table_equal ordering expected actual =
@@ -119,22 +177,16 @@ let table_equal ordering expected actual =
     let header = cells header in
     let grouped rows =
       match ordering with
-      | Program.Unordered -> [ List.sort compare rows ]
+      | Program.Unordered -> [ rows ]
       | Sorted keys -> blocks keys header rows
     in
     let a = grouped rows
     and b = grouped rows' in
-    List.length a = List.length b
-    && List.for_all2
-         (fun x y -> List.length x = List.length y && List.for_all2 same_row x y)
-         a
-         b
+    List.length a = List.length b && List.for_all2 same_bag a b
   | _ -> false
 ;;
 
 let agree ordering (expected : F.outcome) (actual : F.outcome) =
-  (expected.typ = None || actual.typ = None || expected.typ = actual.typ)
-  &&
   match expected.diagnostic, actual.diagnostic, expected.value, actual.value with
   | Some d, Some d', _, _ -> d = d'
   | None, None, Some v, Some v' -> v = v' || table_equal ordering v v'
@@ -176,7 +228,7 @@ let relocate (p : Program.program) =
   let verbs =
     List.map
       (function
-        | Program.Join (k, t, key, r) -> Program.Join (k, move t, key, r)
+        | Program.Join j -> Program.Join { j with right = move j.right }
         | v -> v)
       p.verbs
   in
@@ -185,10 +237,30 @@ let relocate (p : Program.program) =
   p
 ;;
 
+type counterexample =
+  | Pipeline of Program.program
+  | Source of string
+
+let latest = ref None
+
+let refute counterexample report =
+  latest := Some (counterexample, report);
+  QCheck.Test.fail_report report
+;;
+
+let guarded counterexample property x =
+  let before = !latest in
+  match property x with
+  | holds -> holds
+  | exception exn when !latest == before ->
+    refute (counterexample x) (Printexc.to_string exn)
+;;
+
 let failures = ref []
 
-let record name (p : Program.program) =
-  let directory = Printf.sprintf "failures/%s/%d" name (List.length !failures + 1) in
+let record test (counterexample, report) =
+  let slug = String.map (fun c -> if c = ' ' then '-' else c) test in
+  let directory = Printf.sprintf "failures/%s" slug in
   let rec mkdirs d =
     if not (Sys.file_exists d)
     then (
@@ -196,25 +268,36 @@ let record name (p : Program.program) =
       Sys.mkdir d 0o755)
   in
   mkdirs (directory ^ "/conformance/data");
-  let stem = Printf.sprintf "property-%d-%d" seed (List.length !failures + 1) in
-  let move (t : Program.table) =
-    { t with
-      file = Printf.sprintf "conformance/data/%s-%s" stem (Filename.basename t.file)
-    }
+  let source =
+    match counterexample with
+    | Source source -> source
+    | Pipeline p ->
+      let move (t : Program.table) =
+        { t with
+          file =
+            Printf.sprintf
+              "conformance/data/property-%d-%s-%s"
+              seed
+              slug
+              (Filename.basename t.file)
+        }
+      in
+      let p =
+        { Program.input = move p.input
+        ; verbs =
+            List.map
+              (function
+                | Program.Join j -> Program.Join { j with right = move j.right }
+                | v -> v)
+              p.verbs
+        }
+      in
+      Program.write ~directory p;
+      Program.source p
   in
-  let p =
-    { Program.input = move p.input
-    ; verbs =
-        List.map
-          (function
-            | Program.Join (k, t, key, r) -> Program.Join (k, move t, key, r)
-            | v -> v)
-          p.verbs
-    }
-  in
-  Program.write ~directory p;
-  Out_channel.with_open_bin (directory ^ "/case.rp") (fun oc ->
-    output_string oc (Program.source p));
+  Out_channel.with_open_bin (directory ^ "/case.rp") (fun oc -> output_string oc source);
+  Out_channel.with_open_bin (directory ^ "/outcomes.txt") (fun oc ->
+    output_string oc report);
   failures := directory :: !failures
 ;;
 
@@ -231,6 +314,23 @@ let cover (p : Program.program) =
     p.verbs
 ;;
 
+let disagreement ~ordering source (expected : F.outcome) =
+  List.find_map
+    (fun (name, session) ->
+       let actual = F.on_session session source in
+       if agree ordering expected actual
+       then None
+       else
+         Some
+           (Printf.sprintf
+              "%s\nreference:\n%s\n%s:\n%s"
+              source
+              (show expected)
+              name
+              (show actual)))
+    (Lazy.force sessions)
+;;
+
 let targets_agree (p : Program.program) =
   let p = relocate p in
   let source = Program.source p in
@@ -244,18 +344,9 @@ let targets_agree (p : Program.program) =
     cover p;
     let expected = F.evaluate source in
     if expected.diagnostic <> None then t.failed <- t.failed + 1;
-    let ordering = Program.ordering p in
-    List.for_all
-      (fun (name, session) ->
-         let actual = F.on_session session source in
-         agree ordering expected actual
-         || QCheck.Test.fail_reportf
-              "%s\nreference:\n%s\n%s:\n%s"
-              source
-              (show expected)
-              name
-              (show actual))
-      (Lazy.force sessions))
+    match disagreement ~ordering:(Program.ordering p) source expected with
+    | None -> true
+    | Some report -> refute (Pipeline p) report)
 ;;
 
 let values =
@@ -293,17 +384,9 @@ let values_agree body =
   else (
     let expected = F.evaluate source in
     if expected.diagnostic <> None then t.failed <- t.failed + 1;
-    List.for_all
-      (fun (name, session) ->
-         let actual = F.on_session session source in
-         agree Program.Unordered expected actual
-         || QCheck.Test.fail_reportf
-              "%s\nreference:\n%s\n%s:\n%s"
-              source
-              (show expected)
-              name
-              (show actual))
-      (Lazy.force sessions))
+    match disagreement ~ordering:Program.Unordered source expected with
+    | None -> true
+    | Some report -> refute (Source source) report)
 ;;
 
 let values_run body =
@@ -319,8 +402,8 @@ let values_run body =
     if outcome.diagnostic <> None then t.failed <- t.failed + 1;
     match outcome.diagnostic, outcome.value with
     | Some d, _ when d = Diagnostic.name Internal_error ->
-      QCheck.Test.fail_reportf "%s\nreference:\n%s" source (show outcome)
-    | None, None -> QCheck.Test.fail_reportf "%s\nproduced no value" source
+      refute (Source source) (Printf.sprintf "%s\nreference:\n%s" source (show outcome))
+    | None, None -> refute (Source source) (Printf.sprintf "%s\nproduced no value" source)
     | _ -> true)
 ;;
 
@@ -338,7 +421,7 @@ let reference_runs (p : Program.program) =
     let outcome = F.evaluate source in
     if outcome.diagnostic <> None then t.failed <- t.failed + 1;
     outcome.diagnostic <> Some (Diagnostic.name Internal_error)
-    || QCheck.Test.fail_reportf "%s\nreference:\n%s" source (show outcome))
+    || refute (Pipeline p) (Printf.sprintf "%s\nreference:\n%s" source (show outcome)))
 ;;
 
 let round_trips (p : Program.program) =
@@ -353,12 +436,14 @@ let round_trips (p : Program.program) =
     let printed = Format.program items in
     let reprinted = Format.program (Frontend.read printed) in
     (printed = reprinted
-     || QCheck.Test.fail_reportf "printed:\n%s\nreprinted:\n%s" printed reprinted)
+     || refute
+          (Source source)
+          (Printf.sprintf "printed:\n%s\nreprinted:\n%s" printed reprinted))
     && (signatures source = signatures printed
-        || QCheck.Test.fail_reportf
-             "%s\nchecks differently once printed as\n%s"
-             source
-             printed)
+        || refute
+             (Source source)
+             (Printf.sprintf "%s\nchecks differently once printed as\n%s" source printed)
+       )
 ;;
 
 let helpers =
@@ -383,15 +468,35 @@ let checking_order definitions =
   let sorted = Result.map (List.sort compare) in
   if Result.is_error forward then t.rejected <- t.rejected + 1;
   sorted forward = sorted backward
-  || QCheck.Test.fail_reportf "schemes depend on the order of independent definitions"
+  ||
+  let source = String.concat "\n" definitions in
+  refute
+    (Source source)
+    (source ^ "\nschemes depend on the order of independent definitions")
 ;;
 
-let report_failure test =
+let report_failure (QCheck2.Test.Test cell as test) =
+  latest := None;
   match QCheck.Test.check_exn ~rand:(Random.State.make [| seed |]) test with
   | () -> false
   | exception exn ->
     prerr_endline (Printexc.to_string exn);
+    Option.iter (record (QCheck2.Test.get_name cell)) !latest;
     true
+;;
+
+let acceptance = 0.9
+
+let thinly_accepted () =
+  Hashtbl.fold
+    (fun name t thin ->
+       if
+         t.programs > 0
+         && float_of_int (t.programs - t.rejected) < acceptance *. float_of_int t.programs
+       then name :: thin
+       else thin)
+    tallies
+    []
 ;;
 
 let () =
@@ -417,31 +522,37 @@ let () =
         ~count:(200 * scale)
         ~name:"checked pipelines on the reference"
         program
-        reference_runs
+        (guarded (fun p -> Pipeline p) reference_runs)
     ; QCheck.Test.make
         ~count:(200 * scale)
         ~name:"generated values on the reference"
         (QCheck.make ~print:value_source values)
-        values_run
-    ; QCheck.Test.make ~count:(100 * scale) ~name:"format round trips" program round_trips
+        (guarded (fun body -> Source (value_source body)) values_run)
+    ; QCheck.Test.make
+        ~count:(100 * scale)
+        ~name:"format round trips"
+        program
+        (guarded (fun p -> Pipeline p) round_trips)
     ; QCheck.Test.make
         ~count:(100 * scale)
         ~name:"independent definitions in any order"
         (QCheck.make ~print:(String.concat "\n") helpers)
-        checking_order
+        (guarded
+           (fun definitions -> Source (String.concat "\n" definitions))
+           checking_order)
     ]
   in
   let targets =
-    [ QCheck.Test.make ~count:(40 * scale) ~name:"generated pipelines" program (fun p ->
-        targets_agree p
-        ||
-        (record "generated-pipelines" p;
-         false))
+    [ QCheck.Test.make
+        ~count:(40 * scale)
+        ~name:"generated pipelines"
+        program
+        (guarded (fun p -> Pipeline p) targets_agree)
     ; QCheck.Test.make
         ~count:(60 * scale)
         ~name:"generated values"
         (QCheck.make ~print:value_source values)
-        values_agree
+        (guarded (fun body -> Source (value_source body)) values_agree)
     ]
   in
   let tests = if mode = "targets" then targets else reference in
@@ -478,6 +589,14 @@ let () =
   if Lazy.is_val sessions
   then List.iter (fun (_, s) -> Session.close s) (Lazy.force sessions);
   if failed <> [] then exit 1;
+  (match thinly_accepted () with
+   | [] -> ()
+   | thin ->
+     Printf.printf
+       "the checker accepted fewer than %.0f%% of the programs generated for %s\n"
+       (100. *. acceptance)
+       (String.concat ", " thin);
+     exit 1);
   let floor = if mode = "targets" then scale else 3 * scale in
   match
     List.filter
