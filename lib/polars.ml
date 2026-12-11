@@ -437,14 +437,34 @@ let file (f : C.file) =
       ] )
 ;;
 
+let evaluates_rows : C.step -> bool = function
+  | Filter _ | Mutate _ | Summarize _ | Arrange _ -> true
+  | Select _
+  | Rename _
+  | Take _
+  | Distinct _
+  | Assert_key _
+  | Pivot_longer _
+  | Pivot_wider _ -> false
+;;
+
+let every_value frame =
+  P.Chain
+    ( frame
+    , [ P.link "select" [ P.Positional (P.meth (P.Call (pl "all", [])) "null_count" []) ]
+      ] )
+;;
+
 let rec render ~checked ~scalar ~name (t : C.table) =
-  let base =
+  let base, inherited =
     match t.source with
-    | Read f | Load { file = f; _ } -> file f
-    | Bound id -> P.Name (name id)
+    | Read f | Load { file = f; _ } -> file f, []
+    | Bound id ->
+      let frame = P.Name (name id) in
+      frame, if checked then [ P.call "rp_inherited" [ frame ] ] else []
     | Join { left; right; key; kind; covered; relationship } ->
-      let l = render ~checked ~scalar ~name left
-      and r = render ~checked ~scalar ~name right in
+      let l, left_checks = render ~checked ~scalar ~name left
+      and r, right_checks = render ~checked ~scalar ~name right in
       let l =
         if covered
         then P.call "rp_covered" [ l; r; P.Str key; P.Str (C.join_name kind) ]
@@ -468,33 +488,50 @@ let rec render ~checked ~scalar ~name (t : C.table) =
         | Right -> r, l, C.Left
         | _ -> l, r, kind
       in
-      P.Chain
-        ( probe
-        , [ P.link
-              "join"
-              ([ P.Positional build
-               ; P.Keyword ("on", P.Str key)
-               ; P.Keyword ("how", P.Str (C.join_name kind))
-               ; P.Keyword
-                   ( "maintain_order"
-                   , P.Str
-                       (match kind with
-                        | Full -> "left_right"
-                        | _ -> "left") )
-               ]
-               @ [ P.Keyword ("nulls_equal", P.Bool false)
-                 ; P.Keyword ("coalesce", P.Bool true)
-                 ])
-          ; P.link "select" [ P.Positional (P.names fields) ]
-          ] )
+      ( P.Chain
+          ( probe
+          , [ P.link
+                "join"
+                ([ P.Positional build
+                 ; P.Keyword ("on", P.Str key)
+                 ; P.Keyword ("how", P.Str (C.join_name kind))
+                 ; P.Keyword
+                     ( "maintain_order"
+                     , P.Str
+                         (match kind with
+                          | Full -> "left_right"
+                          | _ -> "left") )
+                 ]
+                 @ [ P.Keyword ("nulls_equal", P.Bool false)
+                   ; P.Keyword ("coalesce", P.Bool true)
+                   ])
+            ; P.link "select" [ P.Positional (P.names fields) ]
+            ] )
+      , left_checks @ right_checks )
   in
-  match
-    List.concat_map (fun (s : C.stage) -> step ~checked ~scalar s.at s.step) t.stages
-  with
-  | [] -> base
-  | links -> P.Chain (base, links)
+  let chain = function
+    | [] -> base
+    | links -> P.Chain (base, links)
+  in
+  let links, witnesses =
+    List.fold_left
+      (fun (links, witnesses) (s : C.stage) ->
+         let links = links @ step ~checked ~scalar s.at s.step in
+         ( links
+         , if checked && evaluates_rows s.step
+           then witnesses @ [ every_value (chain links) ]
+           else witnesses ))
+      ([], [])
+      t.stages
+  in
+  ( chain links
+  , match witnesses with
+    | [] -> inherited
+    | witnesses -> inherited @ [ P.List witnesses ] )
 ;;
 
 let table ~checked ~scalar ~name t =
-  render ~checked ~scalar ~name (Dialect.table ~checked t)
+  match render ~checked ~scalar ~name (Dialect.table ~checked t) with
+  | frame, [] -> frame
+  | frame, checks -> P.call "rp_checks" (frame :: checks)
 ;;

@@ -547,6 +547,7 @@ and match_ names subject arms =
 
 let collected names (t : C.table) =
   match table names t with
+  | frame when Host.checked names -> P.call "rp_collect" [ frame ]
   | P.Chain (base, links) -> P.Chain (base, links @ [ P.link "collect" [] ])
   | e -> P.Chain (e, [ P.link "collect" [] ])
 ;;
@@ -568,11 +569,10 @@ let statement names : C.item -> P.statement option = function
   | Write ({ node = Table t; _ }, path) ->
     Some
       (P.Expression
-         (match collected names t with
-          | P.Chain (base, links) ->
-            P.Chain
-              (base, links @ [ P.link "write_parquet" [ P.Positional (P.Str path) ] ])
-          | e -> e))
+         (let write = P.link "write_parquet" [ P.Positional (P.Str path) ] in
+          match collected names t with
+          | P.Chain (base, links) -> P.Chain (base, links @ [ write ])
+          | e -> P.Chain (e, [ write ])))
   | Write _ -> None
 ;;
 

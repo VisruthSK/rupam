@@ -1,8 +1,27 @@
 import polars as pl
 
 
+def rp_checks(frame, *parts):
+    frame._rp_checks = [check for part in parts for check in part]
+    return frame
+
+
+def rp_inherited(frame):
+    return getattr(frame, "_rp_checks", [])
+
+
+def rp_collect(frame):
+    checks = rp_inherited(frame)
+    try:
+        return pl.collect_all([frame, *checks])[0]
+    except Exception:
+        for check in checks:
+            check.collect()
+        raise
+
+
 def rp_result(frame, path):
-    data = frame.collect()
+    data = rp_collect(frame)
     data.write_ipc(
         path, compression="uncompressed", compat_level=pl.CompatLevel.oldest()
     )
