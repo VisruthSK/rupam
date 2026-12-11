@@ -724,7 +724,11 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
       (fun (n, typ) ->
          ( n
          , if n = key
-           then lift (T.is_optional rk && optional_left) typ
+           then (
+             match kind with
+             | Right -> rk
+             | Full -> lift (T.is_optional rk) typ
+             | Left | Inner | Semi | Anti -> typ)
            else lift optional_left typ ))
       left.schema
     @ List.filter_map

@@ -1,0 +1,15 @@
+id = "C218"
+status = "active"
+case = '''`right_join` of an optional left key with a required right key, then `filter` on the key'''
+expected = '''the key takes the right key's type, so it is required and the filter needs no missing policy'''
+
+[run]
+source = '''
+let o = read_csv("conformance/data/orders.csv")
+let c = read_csv("conformance/data/customers.csv")
+let t = o |> right_join(c, by = customer_id, relationship = many_to_one) |> filter(customer_id > 1) |> select(customer_id, order, name)
+'''
+
+[expect]
+value = '''customer_id,order,name
+2,None,"Bo"'''
