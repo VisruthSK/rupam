@@ -293,6 +293,13 @@ imports and bindings by a blank line; declarations are never reordered.
 `rupam fmt` is canonical, idempotent and preserves comments and valid numeric
 separator groupings. It preserves backtick quoting wherever removing it would
 change argument classification (e.g. `` `missing` = none(x) `` in `mutate`).
-A pipeline that does not fit on one line puts each stage on its own line,
-ending every line but the last with `|>`. A lambda whose body is a lambda
-parenthesizes the body: `fn(f) (fn(x) f(x))`.
+It formats the program as written, before desugaring: `round(_, 2)` stays a
+hole. Comment lines between items stay in place with their blank-line
+grouping; an item with a comment inside it is kept as written.
+
+Lines aim for 80 columns and indentation is two spaces. A pipeline that does
+not fit on one line puts each stage on its own line, ending every line but
+the last with `|>`. A call, list, tuple or record that does not fit puts one
+element per line. A `match` puts one arm per line, each ending with `,`. A
+block puts one item per line. A lambda whose body is a lambda parenthesizes
+the body: `fn(f) (fn(x) f(x))`.

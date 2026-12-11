@@ -77,6 +77,19 @@ let level x =
   | Match _ | Match_present _ | Local _ | If _ | Lambda _ -> 14
 ;;
 
+let indent text = String.concat "\n  " (String.split_on_char '\n' text)
+
+let fits offset text =
+  offset + String.length text <= 80 && not (String.contains text '\n')
+;;
+
+let group offset opening closing items =
+  let inline = opening ^ String.concat ", " items ^ closing in
+  if fits offset inline
+  then inline
+  else opening ^ "\n  " ^ String.concat ",\n  " (List.map indent items) ^ "\n" ^ closing
+;;
+
 let rec stages x =
   match x.form with
   | Pipe (a, b) -> stages a @ [ b ]
@@ -87,7 +100,24 @@ let rec at limit x =
   let text = expr x in
   if level x > limit then "(" ^ text ^ ")" else text
 
-and expr x =
+and arms keyword subject bs =
+  let arm a =
+    pattern a.pattern
+    ^ Option.fold ~none:"" ~some:(fun g -> " if " ^ expr g) a.guard
+    ^ " => "
+    ^ expr a.body
+  in
+  keyword
+  ^ " "
+  ^ at 13 subject
+  ^ " {\n  "
+  ^ String.concat ",\n  " (List.map (fun a -> indent (arm a)) bs)
+  ^ ",\n}"
+
+and expr x = placed 4 x
+
+and placed offset x =
+  let group = group offset in
   match x.form with
   | Name (scope, name) ->
     (match scope with
@@ -95,18 +125,7 @@ and expr x =
      | Column -> "$"
      | Lexical -> "^")
     ^ Identifier.quote name
-  | Match (x, bs) ->
-    "match "
-    ^ at 13 x
-    ^ " {"
-    ^ comma
-        (fun a ->
-           pattern a.pattern
-           ^ Option.fold ~none:"" ~some:(fun g -> " if " ^ expr g) a.guard
-           ^ " => "
-           ^ expr a.body)
-        bs
-    ^ "}"
+  | Match (x, bs) -> arms "match" x bs
   | Member (a, b) -> at 7 a ^ " in " ^ at 7 b
   | Fallback (a, b) -> at 6 a ^ " ?? " ^ at 7 b
   | Sequence r ->
@@ -130,18 +149,7 @@ and expr x =
            Option.fold ~none:"" ~some:(fun l -> label_text l ^ " = ") label ^ expr x)
         args
     ^ ")"
-  | Match_present (x, bs) ->
-    "match? "
-    ^ at 13 x
-    ^ " {"
-    ^ comma
-        (fun a ->
-           pattern a.pattern
-           ^ Option.fold ~none:"" ~some:(fun g -> " if " ^ expr g) a.guard
-           ^ " => "
-           ^ expr a.body)
-        bs
-    ^ "}"
+  | Match_present (x, bs) -> arms "match?" x bs
   | Interpolate pieces ->
     "\""
     ^ String.concat
@@ -161,34 +169,33 @@ and expr x =
     ^ "\""
   | Annotated (x, _) -> expr x
   | Type_literal t -> annotation t
-  | Tuple xs -> "(" ^ comma expr xs ^ ")"
-  | List xs -> "[" ^ comma expr xs ^ "]"
+  | Tuple xs -> group "(" ")" (List.map expr xs)
+  | List xs -> group "[" "]" (List.map expr xs)
   | Record fields ->
-    "{" ^ comma (fun (n, x) -> Identifier.quote n ^ " = " ^ expr x) fields ^ "}"
+    group "{" "}" (List.map (fun (n, x) -> Identifier.quote n ^ " = " ^ expr x) fields)
   | Local _ ->
     let rec lines x =
       match x.form with
       | Local (n, value, rest) -> (Identifier.quote n ^ " := " ^ expr value) :: lines rest
       | _ -> [ expr x ]
     in
-    let body = String.concat "\n" (lines x) |> String.split_on_char '\n' in
-    "{\n" ^ String.concat "\n" (List.map (( ^ ) "  ") body) ^ "\n}"
+    "{\n  " ^ indent (String.concat "\n" (lines x)) ^ "\n}"
   | Literal l -> literal_text l
   | Field (record, name) -> at 1 record ^ "." ^ Identifier.quote name
   | Call (callee, args) ->
-    at 1 callee
-    ^ "("
-    ^ comma
-        (fun (label, x) ->
-           Option.fold ~none:"" ~some:(fun l -> label_text l ^ " = ") label ^ expr x)
-        args
-    ^ ")"
+    group
+      (at 1 callee ^ "(")
+      ")"
+      (List.map
+         (fun (label, x) ->
+            Option.fold ~none:"" ~some:(fun l -> label_text l ^ " = ") label ^ expr x)
+         args)
   | Pipe _ ->
     let parts = List.map (at 12) (stages x) in
     let inline = String.concat " |> " parts in
-    if List.length parts <= 2 && String.length inline <= 72
+    if List.length parts <= 2 && fits offset inline
     then inline
-    else String.concat " |>\n  " parts
+    else String.concat " |>\n  " (List.map indent parts)
   | Formula (lhs, rhs) ->
     Option.fold ~none:"" ~some:(fun l -> at 11 l ^ " ") lhs ^ "~ " ^ at 11 rhs
   | Range (a, b) -> at 5 a ^ ":" ^ at 5 b
@@ -255,8 +262,9 @@ let declaration = function
       | Annotated (x, t) -> ": " ^ annotation t, x
       | _ -> "", body
     in
-    Identifier.quote name ^ params ^ result ^ " := " ^ expr body
-  | Evaluate x -> expr x
+    let head = Identifier.quote name ^ params ^ result ^ " := " in
+    head ^ placed (String.length head) body
+  | Evaluate x -> placed 0 x
 ;;
 
 let kind = function
@@ -267,19 +275,73 @@ let kind = function
   | Evaluate _ -> `Evaluate
 ;;
 
-let program (items : item list) =
-  let ds = List.map (fun (i : item) -> i.declaration) items in
-  let rec go previous = function
-    | [] -> []
-    | d :: rest ->
-      let text = declaration d in
-      let multiline = String.contains text '\n' in
-      let separate =
-        match previous with
-        | None -> ""
-        | Some (k, wide) -> if k = kind d && not (wide || multiline) then "\n" else "\n\n"
-      in
-      (separate ^ text) :: go (Some (kind d, multiline)) rest
+type entry =
+  { text : string
+  ; kind : [ `Import | `Set | `Type | `Let | `Evaluate ] option
+  ; first : int
+  ; last : int
+  }
+
+let join entries =
+  let separator a b =
+    match a.kind, b.kind with
+    | Some k, Some k' ->
+      if k = k' && not (String.contains a.text '\n' || String.contains b.text '\n')
+      then "\n"
+      else "\n\n"
+    | _ -> if b.first - a.last > 1 then "\n\n" else "\n"
   in
-  String.concat "" (go None ds)
+  match entries with
+  | [] -> ""
+  | first :: rest ->
+    let _, text =
+      List.fold_left
+        (fun (previous, text) e -> e, text ^ separator previous e ^ e.text)
+        (first, first.text)
+        rest
+    in
+    text
+;;
+
+let program (items : item list) =
+  join
+    (List.map
+       (fun (i : item) ->
+          { text = declaration i.declaration
+          ; kind = Some (kind i.declaration)
+          ; first = 0
+          ; last = 0
+          })
+       items)
+;;
+
+let file ~source ~(comments : comment list) (items : item list) =
+  let rec unpadded line =
+    match String.get line (String.length line - 1) with
+    | ' ' | '\t' | '\r' -> unpadded (String.sub line 0 (String.length line - 1))
+    | _ | (exception Invalid_argument _) -> line
+  in
+  let lines = Array.of_list (List.map unpadded (String.split_on_char '\n' source)) in
+  let verbatim first last =
+    String.concat "\n" (Array.to_list (Array.sub lines (first - 1) (last - first + 1)))
+  in
+  let note (c : comment) =
+    { text = "#" ^ c.text; kind = None; first = c.line; last = c.line }
+  in
+  let rec weave comments = function
+    | [] -> List.map note comments
+    | (i : item) :: rest ->
+      let first = (fst i.span).pos_lnum
+      and last = (snd i.span).pos_lnum in
+      let before, comments =
+        List.partition (fun (c : comment) -> c.line < first) comments
+      in
+      let inside, comments =
+        List.partition (fun (c : comment) -> c.line <= last) comments
+      in
+      let text = if inside = [] then declaration i.declaration else verbatim first last in
+      List.map note before
+      @ ({ text; kind = Some (kind i.declaration); first; last } :: weave comments rest)
+  in
+  join (weave comments items) ^ "\n"
 ;;

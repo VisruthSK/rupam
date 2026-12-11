@@ -1,0 +1,54 @@
+  $ cat > tidy.rp <<'RP'
+  > # Inputs
+  > rate:   Float := 0.5
+  > 
+  > 
+  > # Helpers
+  > scale(x) := x *   rate
+  > rounded := round(_, 2)
+  > band(v) := match v { ..<0 => "low", 0=.. => "high" }
+  > total := [1.0, 2.0]
+  >     |> sum()
+  >     |> scale()
+  > kept := [1.0,2.0] |> sum() # stays as written
+  > summary := {first = 1.0, second = 2.0, third = 3.0, fourth = 4.0, fifth = 5.0, sixth = 6.0}
+  > RP
+  $ rupam fmt tidy.rp > tidy.fmt.rp
+  $ cat tidy.fmt.rp
+  # Inputs
+  rate: Float := 0.5
+  
+  # Helpers
+  scale(x) := x * rate
+  rounded := round(_, 2)
+  
+  band(v) := match v {
+    ..<0 => "low",
+    0=.. => "high",
+  }
+  
+  total := [1.0, 2.0] |>
+    sum() |>
+    scale()
+  
+  kept := [1.0,2.0] |> sum() # stays as written
+  
+  summary := {
+    first = 1.0,
+    second = 2.0,
+    third = 3.0,
+    fourth = 4.0,
+    fifth = 5.0,
+    sixth = 6.0
+  }
+  $ rupam fmt tidy.fmt.rp | diff tidy.fmt.rp -
+  $ printf 'let x = 1\n' > old.rp
+  $ rupam fmt old.rp
+  old.rp:1:5  syntax-error
+    Unexpected x
+  [123]
+  $ printf 'f := fn(x) => x\n' > arrow.rp
+  $ rupam fmt arrow.rp
+  arrow.rp:1:12  syntax-error
+    Unexpected =>
+  [123]

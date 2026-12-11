@@ -1,7 +1,6 @@
 # Data: datasets::penguins, exported from R 4.6.2 (344 observations).
 penguins := read_csv("penguins.csv")
 species_info := read_csv("species.csv")
-
 standardize(x) := (x - mean(x)) / sd(x)
 
 size_class(mass) := match mass {
@@ -14,26 +13,30 @@ size_class(mass) := match mass {
 measured := penguins |>
   filter(some(body_mass) and some(bill_len) and some(bill_dep)) |>
   mutate(
-       mass_kg = body_mass / 1000.0,
-       bill_ratio = bill_len / bill_dep,
-       size = size_class(body_mass),
-       sex_label = sex ?? "unrecorded",
-       mass_z = standardize(body_mass),
-       by = species
-     )
+    mass_kg = body_mass / 1000.0,
+    bill_ratio = bill_len / bill_dep,
+    size = size_class(body_mass),
+    sex_label = sex ?? "unrecorded",
+    mass_z = standardize(body_mass),
+    by = species
+  )
 
 # Species profiles
 profiles := measured |>
   summarize(
-       n = n(),
-       mean_mass = mean(mass_kg),
-       sd_mass = sd(mass_kg),
-       median_bill = median(bill_len),
-       islands = n_distinct(island),
-       by = species
-     ) |>
-  left_join(species_info, by = species,
-               relationship = many_to_one, unmatched = error) |>
+    n = n(),
+    mean_mass = mean(mass_kg),
+    sd_mass = sd(mass_kg),
+    median_bill = median(bill_len),
+    islands = n_distinct(island),
+    by = species
+  ) |>
+  left_join(
+    species_info,
+    by = species,
+    relationship = many_to_one,
+    unmatched = error
+  ) |>
   arrange(desc(mean_mass), species)
 
 # Population composition
@@ -51,8 +54,11 @@ unusual := measured |>
 # Tidy measurements for visualization
 bill_measurements := measured |>
   select(species, island, bill_len, bill_dep) |>
-  pivot_longer(cols = [bill_len, bill_dep],
-                  names_to = measure, values_to = mm) |>
+  pivot_longer(
+    cols = [bill_len, bill_dep],
+    names_to = measure,
+    values_to = mm
+  ) |>
   arrange(species, island, measure, mm)
 
 print(profiles)

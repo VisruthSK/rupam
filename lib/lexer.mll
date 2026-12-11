@@ -13,7 +13,8 @@ let exponent = ['e' 'E'] ['+' '-']? number
 let start = ['a'-'z' 'A'-'Z' '_' '\128'-'\255']
 let id = start (start | digit)*
 rule token = parse
- | [' ' '\t']+ | '#' [^'\n' '\r']* { token lexbuf }
+ | [' ' '\t']+ { token lexbuf }
+ | '#' ([^'\n' '\r']* as text) { COMMENT text }
  | "\r\n" | '\n' | '\r' { Lexing.new_line lexbuf; END }
  | id as s { if Identifier.valid s then keyword s else Diagnostic.fail Syntax_error "Invalid Unicode identifier" }
  | '`' { quoted (Buffer.create 16) lexbuf }

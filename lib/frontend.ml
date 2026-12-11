@@ -122,7 +122,7 @@ let rec desugar parse x =
   | _ -> x
 ;;
 
-let rec items lexbuf =
+let rec items ?(comment = ignore) ?(surface = false) lexbuf =
   let expression position source =
     let buffer = Lexing.from_string source in
     Lexing.set_position buffer position;
@@ -158,9 +158,16 @@ let rec items lexbuf =
     | QUESTION -> true
     | _ -> false
   in
-  let read () =
+  let frontier = ref lexbuf.lex_curr_p in
+  let rec read () =
+    lexbuf.lex_curr_p <- !frontier;
     let t = Lexer.token lexbuf in
-    t, lexbuf.lex_start_p, lexbuf.lex_curr_p
+    frontier := lexbuf.lex_curr_p;
+    match t with
+    | COMMENT text ->
+      comment { Syntax.line = lexbuf.lex_start_p.pos_lnum; text };
+      read ()
+    | t -> t, lexbuf.lex_start_p, lexbuf.lex_curr_p
   in
   let pending = ref []
   and previous = ref END
@@ -243,27 +250,50 @@ let rec items lexbuf =
       deliver t
     | t -> deliver t
   in
-  List.map
-    (fun (i : Syntax.item) -> { i with declaration = declaration i.declaration })
-    (Parser.program next lexbuf)
+  let parsed = Parser.program next lexbuf in
+  if surface
+  then parsed
+  else
+    List.map
+      (fun (i : Syntax.item) -> { i with declaration = declaration i.declaration })
+      parsed
 ;;
 
-let parse buf =
+let parse_with ?comment ?surface buf =
   let span () = buf.Lexing.lex_start_p, buf.lex_curr_p in
-  match items buf with
+  match items ?comment ?surface buf with
   | declarations -> declarations
   | exception Parser.Error ->
-    if Lexing.lexeme buf = ""
+    let start = buf.lex_start_p.pos_cnum - buf.lex_abs_pos in
+    let lexeme =
+      Bytes.sub_string
+        buf.lex_buffer
+        start
+        (buf.lex_curr_p.pos_cnum - buf.lex_abs_pos - start)
+    in
+    if lexeme = ""
     then Diagnostic.fail ~span:(span ()) Incomplete_input "Unfinished expression"
-    else Diagnostic.fail ~span:(span ()) Syntax_error ("Unexpected " ^ Lexing.lexeme buf)
+    else Diagnostic.fail ~span:(span ()) Syntax_error ("Unexpected " ^ lexeme)
   | exception Diagnostic.Error ({ span = None; _ } as d) ->
     raise (Diagnostic.Error { d with span = Some (span ()) })
 ;;
+
+let parse buf = parse_with buf
 
 let read ?(file = "") source =
   let buf = Lexing.from_string source in
   Lexing.set_filename buf file;
   parse buf
+;;
+
+let read_surface ?(file = "") source =
+  let buf = Lexing.from_string source in
+  Lexing.set_filename buf file;
+  let comments = ref [] in
+  let items =
+    parse_with ~comment:(fun c -> comments := c :: !comments) ~surface:true buf
+  in
+  items, List.rev !comments
 ;;
 
 let valid_prefix source =
@@ -301,20 +331,4 @@ let incomplete source =
   | _ -> false
   | exception Diagnostic.Error { code = Incomplete_input; _ } -> true
   | exception Diagnostic.Error _ -> false
-;;
-
-let has_comment source =
-  let n = String.length source in
-  let rec scan i quote =
-    if i >= n
-    then false
-    else (
-      match quote, source.[i] with
-      | None, '#' -> true
-      | None, (('"' | '`') as q) -> scan (i + 1) (Some q)
-      | Some '"', '\\' -> scan (i + 2) quote
-      | Some q, c when c = q -> scan (i + 1) None
-      | _ -> scan (i + 1) quote)
-  in
-  scan 0 None
 ;;

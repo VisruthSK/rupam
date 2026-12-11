@@ -106,7 +106,7 @@ scripts/dev wsl COMMAND...      on Windows, run scripts/dev COMMAND in WSL as th
 Expected output and formatting
 scripts/dev diff                show changed expect and cram output, to read before promoting
 scripts/dev promote             accept changed expect and cram output, with LF line endings
-scripts/dev fmt                 format and fix OCaml (dune), Python (ruff) and R (air, jarl)
+scripts/dev fmt                 format and fix OCaml (dune), Rupam (rupam fmt), Python (ruff) and R (air, jarl)
 scripts/dev fmt-check           fail if formatting or lints differ (the pre-commit hook)
 scripts/dev style-check         the Python and R part of fmt-check
 
@@ -195,6 +195,23 @@ worktree() {
 with_venv() {
   sync_venv
   RUPAM_REVISION='' PATH="$venv_bin:$PATH" "$@"
+}
+
+rupam_fmt() {
+  local file formatted status=0
+  dune build bin/rupam_cli.exe
+  while IFS= read -r -d '' file; do
+    formatted=$("$build/default/bin/rupam_cli.exe" fmt "$file") || { status=1; continue; }
+    if [ "$formatted" != "$(cat "$file")" ]; then
+      if [ "${1-}" = check ]; then
+        echo "rupam fmt: $file is not formatted" >&2
+        status=1
+      else
+        printf '%s\n' "$formatted" > "$file"
+      fi
+    fi
+  done < <(git ls-files -z '*.rp')
+  return "$status"
 }
 
 style() {
@@ -350,9 +367,10 @@ case "${1:-}" in
   promote) promote ;;
   fmt)
     dune fmt || true
+    rupam_fmt
     style
     ;;
-  fmt-check) dune build @fmt && style check ;;
+  fmt-check) dune build @fmt && rupam_fmt check && style check ;;
   style-check) style check ;;
 
   eval) here dev/rupam_dev.exe "$@" ;;

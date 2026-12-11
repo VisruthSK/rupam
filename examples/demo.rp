@@ -21,12 +21,7 @@ penguins := read_csv("penguins.csv")
 # 1:30  missing-policy-required
 #  mean reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing keep makes the result missing, missing = error stops the run
 
-penguins |>
-    summarize(
-        mass = mean(body_mass),
-        by = species,
-        missing = skip
-    )
+penguins |> summarize(mass = mean(body_mass), by = species, missing = skip)
 # 3 rows × 2 columns, unordered
 #    species        mass
 #    <String>   <Float?>
@@ -45,19 +40,17 @@ penguins |>
     filter($year > ^year) # $column; ^binding
 
 # look ma, no tidy eval!
-profile(data, x, g) :=
-    data |>
-        summarize(
-            n = n(),
-            average = mean(x),
-            spread = sd(x),
-            by = g,
-            missing = skip
-        )
+profile(data, x, g) := data |>
+  summarize(
+    n = n(),
+    average = mean(x),
+    spread = sd(x),
+    by = g,
+    missing = skip
+  )
 
 # this just works!!!
-penguins |>
-    profile(bill_len / bill_dep, island)
+penguins |> profile(bill_len / bill_dep, island)
 # 3 rows × 4 columns, unordered
 #    island         n   average    spread
 #    <String>   <Int>  <Float?>  <Float?>
@@ -66,12 +59,11 @@ penguins |>
 # 3  Dream        124      2.41      0.30
 
 trips := read_parquet("trips.parquet")
-trips |>
-    profile(fare, city)
+
+trips |> profile(fare, city)
 #    city           n   average    spread
 #    <String>   <Int>  <Float?>  <Float?>
 # 1  Lisbon    500000     19.98     11.55
 # 2  Osaka     500000     19.99     11.55
 # 3  Lima      500000     20.00     11.55
 # 4  Oslo      500000     20.01     11.55
-
