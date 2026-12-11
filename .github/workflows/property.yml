@@ -57,7 +57,7 @@ jobs:
           key: dune-${{ runner.os }}-${{ runner.arch }}-5.5.2-${{ github.sha }}
           restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-5.5.2-
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
