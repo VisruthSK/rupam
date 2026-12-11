@@ -19,8 +19,8 @@ DuckDB, so column names, types and optionality are known before anything
 runs: a column is `T?` only if the file has missing values in it. An `Int`
 is an exact whole number between -9_007_199_254_740_991 and
 9_007_199_254_740_991; a column holding a larger one is refused with
-`int-range`. The generated script reads those integers exactly in both
-dialects and turns NaN into a missing value.
+`int-range`. The generated script reads those integers exactly in every
+dialect and turns NaN into a missing value.
 
 ```text
 let accounts = read_csv("accounts.csv", schema = {id: String, balance: Float?})
@@ -191,7 +191,10 @@ rows and is never missing.
 
 ## Generated code
 
-The `r-dplyr` dialect emits dplyr; `python-polars` emits a Polars lazy query. Both reproduce the semantics above, not their library's defaults: R's
+The `r-tidypolars` dialect emits dplyr verbs that tidypolars runs as a Polars
+lazy query; `r-dplyr` emits the same verbs over data frames; `python-polars`
+emits a Polars lazy query. Each reproduces the semantics above, not its
+library's defaults: R's
 `sum` of nothing is 0 and Polars evaluates both arms of `when/then`, so the
 generated code guards those cases. If a construct has no faithful native
 form, compilation fails and names the construct.
@@ -200,4 +203,4 @@ Every check, from `Int` overflow to keys and join coverage, runs in rupam
 while you develop, against the real data. Generated scripts contain none of
 them and need only their target libraries to run.
 
-Julia is the planned third target.
+Julia is a planned target.
