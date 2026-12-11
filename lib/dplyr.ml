@@ -2,19 +2,29 @@ module C = TransformIR
 module T = Types
 module R = R_syntax
 
-let integer64 e = R.qualified "bit64" "as.integer64" [ R.Positional e ]
+let double e = R.call "as.numeric" [ e ]
+let integer i = R.Number (Integer.to_string i)
+
+let integer_text e =
+  R.Call
+    ( R.Name "format"
+    , [ R.Positional e
+      ; R.Named ("scientific", R.Logical false)
+      ; R.Named ("trim", R.Logical true)
+      ] )
+;;
 
 let if_else c a b =
   R.qualified "dplyr" "if_else" [ R.Positional c; R.Positional a; R.Positional b ]
 ;;
 
 let all_of names = R.call "all_of" [ R.strings names ]
+let missing_text = R.call "as.character" [ R.Na ]
 
 let missing typ =
   match T.repr (T.scalar typ) with
-  | Int -> R.Namespaced ("bit64", "NA_integer64_")
-  | Float -> R.Na_real
-  | String -> R.Na_character
+  | Int | Float -> R.Na_real
+  | String -> missing_text
   | Date -> R.call "as.Date" [ R.Na ]
   | _ -> R.Na
 ;;
@@ -32,39 +42,212 @@ let operator : Syntax.binary -> R.operator = function
   | Greater_equal -> Greater_equal
   | Equal -> Equal
   | Not_equal -> Not_equal
-  | Approx -> invalid_arg "~= lowers to rp_approx"
+  | Approx -> invalid_arg "~= lowers through approximately"
   | And -> Both
   | Or -> Either
 ;;
 
-let posix a field = R.Dollar (R.call "as.POSIXlt" [ a ], field)
-let plus a n = R.Binary (Add, a, R.Number n)
-let monday_offset a = R.Binary (Modulo, plus (posix a "wday") "6L", R.Number "7L")
+let approximately a b =
+  R.Binary
+    ( Less_equal
+    , R.call "abs" [ R.Binary (Subtract, a, b) ]
+    , R.Binary
+        ( Multiply
+        , R.call "sqrt" [ R.Dollar (R.Name ".Machine", "double.eps") ]
+        , R.call "pmax" [ R.call "abs" [ a ]; R.call "abs" [ b ] ] ) )
+;;
+
+let lubridate f args = R.qualified "lubridate" f (List.map (fun a -> R.Positional a) args)
+
+let weekday a =
+  R.qualified "lubridate" "wday" [ R.Positional a; R.Named ("week_start", R.Number "1") ]
+;;
+
+let format_spec =
+  Re.compile
+    (Re.Perl.re {|^(?:(.)?([<>^=]))?([-+ ])?(0)?([0-9]+)?(,)?(?:\.([0-9]+))?([dfeg%])$|})
+;;
+
+let format_number v spec =
+  let fallback () = R.call "rp_format_number" [ v; R.String spec ] in
+  match Re.exec_opt format_spec spec with
+  | None -> fallback ()
+  | Some g ->
+    let part i = Re.Group.get_opt g i in
+    let fill = part 1
+    and align = part 2
+    and sign = part 3
+    and zero = Option.is_some (part 4)
+    and width = part 5
+    and grouping = Option.is_some (part 6)
+    and precision = Option.value (part 7) ~default:"6"
+    and kind = Option.get (part 8) in
+    let left = align = Some "<" in
+    let plain_fill = fill = None || fill = Some " " in
+    let supported =
+      plain_fill
+      && (align = None || align = Some ">" || left)
+      && (not (zero && (left || align <> None || grouping)))
+      && (not (grouping && (kind = "e" || kind = "g")))
+      && not (kind = "%" && width <> None)
+    in
+    let padded =
+      (not zero) && align <> Some "=" && not (grouping && (kind = "e" || kind = "g"))
+    in
+    if (not supported) && not padded
+    then fallback ()
+    else (
+      let pad_to, width = if supported then None, width else width, None in
+      let flag =
+        String.concat
+          ""
+          ((if left then [ "-" ] else [])
+           @ (if zero then [ "0" ] else [])
+           @ Option.to_list (Option.map (fun s -> if s = "-" then "" else s) sign))
+      in
+      let digits =
+        match kind with
+        | "d" -> []
+        | "g" ->
+          [ R.Named ("digits", R.Number (string_of_int (max 1 (int_of_string precision))))
+          ]
+        | _ -> [ R.Named ("digits", R.Number precision) ]
+      in
+      let formatted value format =
+        R.Call
+          ( R.Name "formatC"
+          , [ R.Positional value; R.Named ("format", R.String format) ]
+            @ digits
+            @ Option.to_list (Option.map (fun w -> R.Named ("width", R.Number w)) width)
+            @ (if flag = "" then [] else [ R.Named ("flag", R.String flag) ])
+            @ if grouping then [ R.Named ("big.mark", R.String ",") ] else [] )
+      in
+      let body =
+        match kind with
+        | "%" ->
+          R.call
+            "paste0"
+            [ formatted (R.Binary (Multiply, v, R.Number "100")) "f"; R.String "%" ]
+        | kind -> formatted v kind
+      in
+      match pad_to with
+      | None -> body
+      | Some w ->
+        R.qualified
+          "stringr"
+          "str_pad"
+          [ R.Positional body
+          ; R.Positional (R.Number w)
+          ; R.Named
+              ( "side"
+              , R.String
+                  (match align with
+                   | Some "<" -> "right"
+                   | Some "^" -> "both"
+                   | _ -> "left") )
+          ; R.Named ("pad", R.String (Option.value fill ~default:" "))
+          ])
+;;
+
+let rec unlocated = function
+  | R.Located (_, e) -> unlocated e
+  | e -> e
+;;
+
+let regex_literal s =
+  String.concat
+    ""
+    (List.map
+       (fun c ->
+          if String.contains "\\^$.|?*+()[]{}" c
+          then "\\" ^ String.make 1 c
+          else String.make 1 c)
+       (List.of_seq (String.to_seq s)))
+;;
+
+let date_pattern format =
+  let buffer = Buffer.create 32 in
+  Buffer.add_char buffer '^';
+  let rec go = function
+    | '%' :: 'Y' :: rest ->
+      Buffer.add_string buffer "[0-9]{4}";
+      go rest
+    | '%' :: ('m' | 'd') :: rest ->
+      Buffer.add_string buffer "[0-9]{2}";
+      go rest
+    | c :: rest ->
+      Buffer.add_string buffer (regex_literal (String.make 1 c));
+      go rest
+    | [] -> Buffer.add_char buffer '$'
+  in
+  go (List.of_seq (String.to_seq format));
+  Buffer.contents buffer
+;;
+
+let parse_date s f =
+  match unlocated f with
+  | R.String format ->
+    R.Call
+      ( R.Name "as.Date"
+      , [ R.Positional
+            (if_else
+               (R.call "grepl" [ R.String (date_pattern format); s ])
+               s
+               missing_text)
+        ; R.Named ("format", f)
+        ] )
+  | _ ->
+    let parsed = R.Call (R.Name "as.Date", [ R.Positional s; R.Named ("format", f) ]) in
+    R.Call
+      ( R.Name "as.Date"
+      , [ R.Positional
+            (if_else (R.Binary (Equal, R.call "format" [ parsed; f ], s)) s missing_text)
+        ; R.Named ("format", f)
+        ] )
+;;
 
 let dates (row : Prelude.row) args =
   match row, args with
-  | Year_of, [ a ] -> Some (integer64 (plus (posix a "year") "1900L"))
-  | Month_of, [ a ] -> Some (integer64 (plus (posix a "mon") "1L"))
-  | Day_of, [ a ] -> Some (integer64 (posix a "mday"))
-  | Wday, [ a ] -> Some (integer64 (plus (monday_offset a) "1L"))
-  | Yday, [ a ] -> Some (integer64 (plus (posix a "yday") "1L"))
+  | Year_of, [ a ] -> Some (double (lubridate "year" [ a ]))
+  | Month_of, [ a ] -> Some (double (lubridate "month" [ a ]))
+  | Day_of, [ a ] -> Some (double (lubridate "day" [ a ]))
+  | Wday, [ a ] -> Some (double (weekday a))
+  | Yday, [ a ] -> Some (double (lubridate "yday" [ a ]))
   | Floor_year, [ a ] ->
-    Some (R.call "as.Date" [ R.call "format" [ a; R.String "%Y-01-01" ] ])
+    Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
-    Some (R.call "as.Date" [ R.call "format" [ a; R.String "%Y-%m-01" ] ])
-  | Floor_week, [ a ] -> Some (R.Binary (Subtract, a, monday_offset a))
+    Some
+      (lubridate
+         "make_date"
+         [ lubridate "year" [ a ]; lubridate "month" [ a ]; R.Number "1" ])
+  | Floor_week, [ a ] ->
+    Some
+      (R.Binary
+         (Subtract, a, lubridate "ddays" [ R.Binary (Subtract, weekday a, R.Number "1") ]))
   | (Days | Months), [ n ] -> Some (R.call "as.integer" [ n ])
   | Years, [ n ] -> Some (R.Binary (Multiply, R.call "as.integer" [ n ], R.Number "12L"))
-  | Parse_date, [ s; f ] -> Some (R.call "rp_parse_date" [ s; f ])
+  | Parse_date, [ s; f ] -> Some (parse_date s f)
   | _ -> None
 ;;
 
-let date_arithmetic (op : Syntax.binary) ta tb a b =
+let add_months a n =
+  R.qualified
+    "lubridate"
+    "add_with_rollback"
+    [ R.Positional a
+    ; R.Positional (R.qualified "lubridate" "period" [ R.Named ("month", n) ])
+    ]
+;;
+
+let add_days a n = R.Binary (Add, a, n)
+
+let date_arithmetic ~add_months ~add_days (op : Syntax.binary) ta tb a b =
   match op, T.repr (T.scalar ta), T.repr (T.scalar tb) with
-  | Add, Date, Period -> Some (R.call "rp_add_months" [ a; b ])
-  | Sub, Date, Period -> Some (R.call "rp_add_months" [ a; R.Negate b ])
-  | Sub, Date, Date ->
-    Some (integer64 (R.call "as.numeric" [ R.Binary (Subtract, a, b) ]))
+  | Add, Date, Period -> Some (add_months a b)
+  | Sub, Date, Period -> Some (add_months a (R.Negate b))
+  | Add, Date, Duration -> Some (add_days a b)
+  | Sub, Date, Duration -> Some (add_days a (R.Negate b))
+  | Sub, Date, Date -> Some (R.Binary (Subtract, double a, double b))
   | _ -> None
 ;;
 
@@ -74,7 +257,7 @@ let builtin (row : Prelude.row) args =
   | None ->
     (match row, args with
      | Abs, [ x ] -> R.call "abs" [ x ]
-     | Sign, [ x ] -> integer64 (R.call "sign" [ x ])
+     | Sign, [ x ] -> R.call "sign" [ x ]
      | Sqrt, [ x ] -> R.call "sqrt" [ x ]
      | Exp, [ x ] -> R.call "exp" [ x ]
      | Log, [ x ] -> R.call "log" [ x ]
@@ -90,11 +273,11 @@ let builtin (row : Prelude.row) args =
      | Present, [ x ] -> R.Not (R.call "is.na" [ x ])
      | Absent, [ x ] -> R.call "is.na" [ x ]
      | Length, [ x ] ->
-       integer64
+       double
          (R.Call (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ]))
-     | Lower, [ x ] -> R.call "tolower" [ x ]
-     | Upper, [ x ] -> R.call "toupper" [ x ]
-     | Trim, [ x ] -> R.call "trimws" [ x ]
+     | Lower, [ x ] -> R.qualified "stringr" "str_to_lower" [ R.Positional x ]
+     | Upper, [ x ] -> R.qualified "stringr" "str_to_upper" [ R.Positional x ]
+     | Trim, [ x ] -> R.qualified "stringr" "str_trim" [ R.Positional x ]
      | Starts, [ x; p ] -> R.call "startsWith" [ x; p ]
      | Ends, [ x; p ] -> R.call "endsWith" [ x; p ]
      | Detect, [ x; p ] ->
@@ -107,90 +290,112 @@ let builtin (row : Prelude.row) args =
      | _ -> invalid_arg "Wrong arguments to a builtin")
 ;;
 
-let rec expression names (e : C.expr) : R.expr =
-  let go = expression names in
-  match e.node with
-  | Column n -> R.Name n
-  | Variable { stamp = 0; name } -> R.Name name
-  | Variable id -> R.Dollar (R.Name ".env", Host.name names id)
-  | Constant (Int i) -> integer64 (R.String (Int64.to_string i))
-  | Constant (Float f) -> R.Number (R.number f)
-  | Constant (Number s) -> R.Number s
-  | Constant (Bool b) -> R.Logical b
-  | Constant (Text s) -> R.String s
-  | Constant (Date d) -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
-  | Absent -> missing e.typ
-  | If (c, a, b) when C.shape c = Scalar -> R.If (go c, go a, go b)
-  | If (c, a, b) -> if_else (go c) (go a) (go b)
-  | Guarded (selects, value) ->
-    R.If
-      ( R.Call
-          (R.Name "any", [ R.Positional (go selects); R.Named ("na.rm", R.Logical true) ])
-      , go value
-      , R.Na )
-  | Coalesce (a, b) ->
-    R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
-  | Builtin (row, args) -> builtin row (List.map go args)
-  | Convert x when Host.checked names -> R.call "rp_exact_float" [ go x ]
-  | Convert x -> R.call "as.double" [ go x ]
-  | Unary (Not, x) -> R.Not (go x)
-  | Unary (Negate, x) -> R.Negate (go x)
-  | Binary (Approx, a, b) -> R.call "rp_approx" [ go a; go b ]
-  | Binary (op, a, b) ->
-    Option.value
-      (date_arithmetic op a.typ b.typ (go a) (go b))
-      ~default:(R.Binary (operator op, go a, go b))
-  | Require x when Host.checked names -> R.call "rp_present" [ go x ]
-  | Require x -> go x
-  | Count -> integer64 (R.qualified "dplyr" "n" [])
-  | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
-    R.call
-      "rp_vreduce"
-      [ R.String (Prelude.name (Reduction r))
-      ; R.String (Host.policy_name names policy)
-      ; go x
-      ]
-  | Reduce (r, decision, x) ->
-    reduce names (Dialect.reduction ~checked:(Host.checked names) r decision x)
-  | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
-  | Lift (bound, body) -> go (Dialect.lifted bound body)
-  | Member (x, { node = List items; _ }) ->
-    let x = go x in
-    if_else
-      (R.call "is.na" [ x ])
-      R.Na
-      (R.Binary (In_set, x, R.call "c" (List.map go items)))
-  | Text pieces -> text names pieces
-  | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
-  | Call _ -> invalid_arg "A helper call reached dplyr before lowering"
-  | Foreign (m, f, _) ->
-    Diagnostic.fail
-      ~span:e.span
-      Dialect_capability
-      ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
-  | Member _
-  | Each _
-  | Sequence _
-  | Element _
-  | Slice _
-  | Match _
-  | Lambda _
-  | Construct _
-  | Tuple _
-  | List _
-  | Record _
-  | Field _
-  | Table _ ->
-    Diagnostic.fail
-      ~span:e.span
-      Unsupported_feature
-      "This expression has no dplyr lowering"
+let integer_columns (t : C.table) =
+  List.filter_map (fun (n, typ) -> if T.scalar typ = Int then Some n else None) t.schema
+;;
 
-and reduce names ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction) =
-  let source = expression names input in
-  let x = if plan.require_present then R.call "rp_present" [ source ] else source in
+let any_of x = R.Call (R.Name "any", [ R.Positional x; R.Named ("na.rm", R.Logical true) ])
+let beyond_int v = R.Binary (Greater, v, R.Number (Integer.to_string Integer.max))
+let by_columns by = if by = [] then [] else [ R.Named (".by", all_of by) ]
+let summarise arguments = R.Call (R.Name "summarise", arguments)
+
+type checks =
+  | Inline
+  | Collected
+
+module type TABLES = sig
+  val adapters : string
+  val checks : checks
+  val inline_helpers : bool
+  val read : C.file -> R.expr
+  val write : R.expr -> path:string -> ints:string list -> R.expr
+  val choose : R.expr -> R.expr -> R.expr -> R.expr
+  val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
+  val add_months : R.expr -> R.expr -> R.expr
+  val add_days : R.expr -> R.expr -> R.expr
+  val summarise : R.expr -> by:string list -> R.argument list -> R.expr
+
+  val join
+    :  R.expr
+    -> R.expr
+    -> key:string
+    -> kind:C.join_kind
+    -> relationship:C.relationship option
+    -> columns:string list
+    -> R.expr
+
+  val builtin : Prelude.row -> R.expr list -> R.expr option
+
+  val pivot_wider
+    :  R.expr
+    -> ids:string list
+    -> key:string
+    -> value:string
+    -> levels:string list
+    -> R.expr
+end
+
+type site =
+  { condition : R.expr
+  ; failure : R.expr
+  }
+
+type checking =
+  | Unchecked
+  | Wrapped
+  | Gathered of
+      { sites : site list ref
+      ; guard : R.expr option
+      }
+
+let gather checking condition failure =
+  match checking with
+  | Gathered { sites; guard } ->
+    let condition =
+      Option.fold ~none:condition ~some:(fun g -> R.Binary (Both, g, condition)) guard
+    in
+    sites := { condition; failure = R.call failure [] } :: !sites
+  | Unchecked | Wrapped -> ()
+;;
+
+let checked checking helper condition failure v =
+  match checking with
+  | Unchecked -> v
+  | Wrapped -> R.call helper [ v ]
+  | Gathered _ ->
+    gather checking (condition v) failure;
+    v
+;;
+
+let int_range checking =
+  checked
+    checking
+    "rp_int"
+    (fun v -> any_of (beyond_int (R.call "abs" [ v ])))
+    "rp_overflow"
+;;
+
+let present checking =
+  checked checking "rp_present" (fun v -> any_of (R.call "is.na" [ v ])) "rp_missing"
+;;
+
+let complete checking =
+  checked
+    checking
+    "rp_complete"
+    (fun v -> any_of (R.call "is.na" [ v ]))
+    "rp_missing_value"
+;;
+
+let reduction
+      ?(choose = if_else)
+      checking
+      ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
+      source
+  =
+  let x = if plan.require_present then complete checking source else source in
   let present f = R.Call (f, [ R.Positional x; R.Named ("na.rm", R.Logical true) ]) in
-  let unless_empty value = if_else (R.call "all" [ R.call "is.na" [ x ] ]) R.Na value in
+  let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) R.Na value in
   let value =
     match (r : Prelude.reduction) with
     | Mean ->
@@ -201,11 +406,26 @@ and reduce names ({ reduction = r; input; drop_missing; _ } as plan : Dialect.re
     | Median -> present (R.Namespaced ("stats", "median"))
     | Var -> present (R.Namespaced ("stats", "var"))
     | Sd -> present (R.Namespaced ("stats", "sd"))
+    | Sum when Host.integer input ->
+      unless_empty
+        (match checking with
+         | Wrapped -> R.call "rp_int_sum" [ x ]
+         | Unchecked | Gathered _ ->
+           gather
+             checking
+             (beyond_int
+                (R.Call
+                   ( R.Name "sum"
+                   , [ R.Positional (R.call "abs" [ x ])
+                     ; R.Named ("na.rm", R.Logical true)
+                     ] )))
+             "rp_overflow";
+           present (R.Name "sum"))
     | Sum -> unless_empty (present (R.Name "sum"))
     | Min -> unless_empty (present (R.Name "min"))
     | Max -> unless_empty (present (R.Name "max"))
     | Distinct ->
-      integer64
+      double
         (R.qualified
            "dplyr"
            "n_distinct"
@@ -215,169 +435,803 @@ and reduce names ({ reduction = r; input; drop_missing; _ } as plan : Dialect.re
         "dplyr"
         (if r = First then "first" else "last")
         [ R.Positional x; R.Named ("na_rm", R.Logical drop_missing) ]
-    | Count -> integer64 (R.qualified "dplyr" "n" [])
+    | Count -> double (R.qualified "dplyr" "n" [])
   in
-  if plan.missing_if_any then if_else (R.call "anyNA" [ source ]) R.Na value else value
-
-and text names pieces =
-  let shown =
-    List.filter_map
-      (function
-        | C.Shown (x, _) when T.is_optional x.typ -> Some (expression names x)
-        | _ -> None)
-      pieces
-  in
-  let part = function
-    | C.Fixed s -> R.String s
-    | Shown (x, format) ->
-      let v = expression names x in
-      (match format, T.repr (T.scalar x.typ) with
-       | Some spec, _ -> R.call "rp_format_number" [ v; R.String spec ]
-       | None, String -> v
-       | None, Int -> R.call "as.character" [ v ]
-       | None, Float -> R.call "rp_float" [ v ]
-       | None, Bool -> if_else v (R.String "TRUE") (R.String "FALSE")
-       | None, _ -> R.call "as.character" [ v ])
-  in
-  let joined = R.call "paste0" (List.map part pieces) in
-  match shown with
-  | [] -> joined
-  | first :: rest ->
-    if_else
-      (List.fold_left
-         (fun a b -> R.Binary (Either, a, R.call "is.na" [ b ]))
-         (R.call "is.na" [ first ])
-         rest)
-      R.Na_character
-      joined
+  if plan.missing_if_any then choose (R.call "anyNA" [ source ]) R.Na value else value
 ;;
 
-let checked names e =
-  let v = expression names e in
-  if Host.checked names && Host.risky e then R.call "rp_checked" [ v ] else v
+let vector_reduction ~checked r policy x value =
+  reduction
+    ~choose:(fun c a b -> R.If (c, a, b))
+    (if checked then Wrapped else Unchecked)
+    (Dialect.reduction ~checked r (C.Decided policy) x)
+    value
 ;;
 
-let deferred_counts measures =
-  List.filter_map
-    (fun (name, (x : C.expr)) ->
-       match x.node with
-       | Count | Reduce (Count, Decided (Skip | Fail), _) -> Some name
-       | _ -> None)
-    measures
+let finite checking =
+  checked
+    checking
+    "rp_finite"
+    (fun v ->
+       any_of (R.Binary (Either, R.call "is.infinite" [ v ], R.call "is.nan" [ v ])))
+    "rp_not_finite"
 ;;
 
-let step names : C.step -> R.expr = function
-  | Filter x -> R.call "filter" [ expression names x ]
-  | Mutate { name; value; by } ->
-    R.Call
-      ( R.Name "mutate"
-      , R.Named (name, checked names value)
-        :: (if by = [] then [] else [ R.Named (".by", all_of by) ]) )
-  | Select columns -> R.call "select" [ all_of columns ]
-  | Rename changes ->
-    R.Call
-      (R.Name "rename", List.map (fun (fresh, old) -> R.Named (fresh, R.Name old)) changes)
-  | Summarize { by; measures } ->
-    let deferred = deferred_counts measures in
-    let measure (n, x) =
-      R.Named
-        (n, if List.mem n deferred then R.qualified "dplyr" "n" [] else checked names x)
-    in
-    R.Call
-      ( R.Name "summarise"
-      , List.map measure measures @ if by = [] then [] else [ R.Named (".by", all_of by) ]
-      )
-  | Arrange keys ->
-    R.call
-      "arrange"
-      (List.map
-         (fun (x, d) ->
-            let x = expression names x in
-            if d = C.Descending then R.call "desc" [ x ] else x)
-         keys)
-  | Take n -> R.Call (R.Name "slice_head", [ R.Named ("n", R.Number (string_of_int n)) ])
-  | Distinct _ -> R.call "distinct" []
-  | Assert_key columns -> R.call "rp_assert_key" [ R.strings columns ]
-  | Pivot_longer { columns; names_to; values_to; _ } ->
-    R.qualified
-      "tidyr"
-      "pivot_longer"
-      [ R.Positional (all_of columns)
-      ; R.Named ("names_to", R.String names_to)
-      ; R.Named ("values_to", R.String values_to)
-      ]
-  | Pivot_wider { ids; names_from; values_from; levels } ->
-    R.call
-      "rp_wider"
-      [ R.strings ids; R.String names_from; R.String values_from; R.strings levels ]
-;;
-
-let file (f : C.file) =
-  R.call
-    "rp_read"
-    [ R.String f.path
-    ; R.String (Input.format_name f.format)
-    ; R.Call
-        ( R.Name "c"
-        , List.map (fun (n, t) -> R.Named (n, R.String (Host.column_kind t))) f.columns )
-    ]
-;;
-
-let rec render names (t : C.table) =
-  let base =
-    match t.source with
-    | Read f | Load { file = f; _ } -> file f
-    | Bound id -> R.Name (Host.name names id)
-    | Join { left; right; key; kind; relationship; covered } ->
-      let left_table = render names left
-      and right_table = render names right in
-      let left_table =
-        if covered
-        then
-          R.call
-            "rp_covered"
-            [ left_table; right_table; R.String key; R.String (C.join_name kind) ]
-        else left_table
+module Make (Tables : TABLES) = struct
+  let rec expression checking names (e : C.expr) : R.expr =
+    let go = expression checking names in
+    match e.node with
+    | Column n -> R.Name n
+    | Variable { stamp = 0; name } -> R.Name name
+    | Variable id -> R.Dollar (R.Name ".env", Host.name names id)
+    | Constant (Int i | Number i) -> integer i
+    | Constant (Float f) -> R.Number (R.number f)
+    | Constant (Bool b) -> R.Logical b
+    | Constant (Text s) -> R.String s
+    | Constant (Date d) -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
+    | Absent -> missing e.typ
+    | If (c, a, b) when T.repr (T.scalar e.typ) = Date ->
+      Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (go a) (go b)
+    | If (c, a, b) when C.shape c = Scalar -> Tables.choose (go c) (go a) (go b)
+    | If (c, a, b) -> if_else (go c) (go a) (go b)
+    | Guarded (selects, value) ->
+      let selected = any_of (go selects) in
+      let checking =
+        match checking with
+        | Gathered { sites; guard } ->
+          Gathered
+            { sites
+            ; guard =
+                Some
+                  (Option.fold
+                     ~none:selected
+                     ~some:(fun g -> R.Binary (Both, g, selected))
+                     guard)
+            }
+        | Unchecked | Wrapped -> checking
       in
+      Tables.choose selected (expression checking names value) R.Na
+    | Coalesce (a, b) ->
+      R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
+    | Builtin (row, args) ->
+      let args = List.map go args in
+      Option.value (Tables.builtin row args) ~default:(builtin row args)
+    | Convert x -> go x
+    | Unary (Not, x) -> R.Not (go x)
+    | Unary (Negate, x) -> R.Negate (go x)
+    | Binary (Approx, a, b) -> approximately (go a) (go b)
+    | Binary (((Add | Sub | Mul) as op), a, b) when Host.integer a && Host.integer b ->
+      int_range checking (R.Binary (operator op, go a, go b))
+    | Binary (op, a, b) ->
+      Option.value
+        (date_arithmetic
+           ~add_months:Tables.add_months
+           ~add_days:Tables.add_days
+           op
+           a.typ
+           b.typ
+           (go a)
+           (go b))
+        ~default:(R.Binary (operator op, go a, go b))
+    | Require x -> present checking (go x)
+    | Count -> double (R.qualified "dplyr" "n" [])
+    | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
+      vector_reduction ~checked:(Host.checked names) r policy x (go x)
+    | Reduce (r, decision, x) ->
+      let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
+      reduction checking plan (expression checking names plan.input)
+    | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
+    | Lift (bound, body) -> go (Dialect.lifted bound body)
+    | Member (x, { node = List items; _ }) ->
+      let x = go x in
+      if_else
+        (R.call "is.na" [ x ])
+        R.Na
+        (R.Binary (In_set, x, R.call "c" (List.map go items)))
+    | Text pieces -> text checking names pieces
+    | Apply (f, args) ->
+      let callee =
+        match f.node with
+        | Variable id -> R.Name (Host.name names id)
+        | _ -> go f
+      in
+      R.Call (callee, List.map (fun a -> R.Positional (go a)) args)
+    | Call { inline = Some body; _ } when Tables.inline_helpers -> go body
+    | Call { helper; args; body = None; _ } ->
       R.Call
-        ( R.Name (C.join_name kind ^ "_join")
-        , [ R.Positional left_table
-          ; R.Positional right_table
-          ; R.Named ("by", R.String key)
-          ; R.Named ("na_matches", R.String "never")
-          ]
-          @
-          match relationship with
-          | None -> []
-          | Some r ->
-            [ R.Named
-                ( "relationship"
-                , R.String
-                    (String.map
-                       (function
-                         | '_' -> '-'
-                         | c -> c)
-                       (C.relationship_name r)) )
-            ] )
-  in
-  List.fold_left
-    (fun input (s : C.stage) ->
-       match s.step with
-       | Summarize { measures; _ } as kind ->
-         let summarised = R.pipe input (R.Located (s.at, step names kind)) in
-         (match deferred_counts measures with
-          | [] -> summarised
-          | counts ->
+        (R.Name (Host.name names helper), List.map (fun a -> R.Positional (go a)) args)
+    | Call _ -> invalid_arg "A helper call reached dplyr before lowering"
+    | Foreign (m, f, _) ->
+      Diagnostic.fail
+        ~span:e.span
+        Dialect_capability
+        ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
+    | Member _
+    | Each _
+    | Sequence _
+    | Element _
+    | Slice _
+    | Match _
+    | Lambda _
+    | Construct _
+    | Tuple _
+    | List _
+    | Record _
+    | Field _
+    | Table _ ->
+      Diagnostic.fail
+        ~span:e.span
+        Unsupported_feature
+        "This expression has no dplyr lowering"
+
+  and text checking names pieces =
+    let go = expression checking names in
+    let shown =
+      List.filter_map
+        (function
+          | C.Shown (x, _) when T.is_optional x.typ -> Some (go x)
+          | _ -> None)
+        pieces
+    in
+    let part = function
+      | C.Fixed s -> R.String s
+      | Shown (x, format) ->
+        let v = go x in
+        (match format, T.repr (T.scalar x.typ) with
+         | Some spec, _ -> format_number v (Host.number_format x spec)
+         | None, String -> v
+         | None, Int -> integer_text v
+         | None, Float -> R.call "rp_float" [ v ]
+         | None, Bool -> if_else v (R.String "TRUE") (R.String "FALSE")
+         | None, _ -> R.call "as.character" [ v ])
+    in
+    let joined = R.call "paste0" (List.map part pieces) in
+    match shown with
+    | [] -> joined
+    | first :: rest ->
+      if_else
+        (List.fold_left
+           (fun a b -> R.Binary (Either, a, R.call "is.na" [ b ]))
+           (R.call "is.na" [ first ])
+           rest)
+        missing_text
+        joined
+  ;;
+
+  let value checking names e =
+    let v = expression checking names e in
+    if Host.risky e then finite checking v else v
+  ;;
+
+  let deferred_counts measures =
+    List.filter_map
+      (fun (name, (x : C.expr)) ->
+         match x.node with
+         | Count | Reduce (Count, Decided (Skip | Fail), _) -> Some name
+         | _ -> None)
+      measures
+  ;;
+
+  let step checking names : C.step -> R.expr = function
+    | Filter x -> R.call "filter" [ expression checking names x ]
+    | Mutate { name; value = v; by } ->
+      R.Call (R.Name "mutate", R.Named (name, value checking names v) :: by_columns by)
+    | Select columns -> R.call "select" [ all_of columns ]
+    | Rename changes ->
+      R.Call
+        ( R.Name "rename"
+        , List.map (fun (fresh, old) -> R.Named (fresh, R.Name old)) changes )
+    | Summarize _ -> invalid_arg "A summary lowers through Tables.summarise"
+    | Arrange keys ->
+      R.call
+        "arrange"
+        (List.map
+           (fun (x, d) ->
+              let x = expression checking names x in
+              if d = C.Descending then R.call "desc" [ x ] else x)
+           keys)
+    | Take n -> R.Call (R.Name "slice_head", [ R.Named ("n", R.Number (string_of_int n)) ])
+    | Distinct _ -> R.call "distinct" []
+    | Assert_key columns -> R.call "rp_assert_key" [ R.strings columns ]
+    | Pivot_longer { columns; names_to; values_to; _ } ->
+      R.qualified
+        "tidyr"
+        "pivot_longer"
+        [ R.Positional (all_of columns)
+        ; R.Named ("names_to", R.String names_to)
+        ; R.Named ("values_to", R.String values_to)
+        ]
+    | Pivot_wider _ -> invalid_arg "A pivot lowers through Tables.pivot_wider"
+  ;;
+
+  let check frame failure = R.call "list" [ frame; R.Function ([], failure) ]
+
+  let flagged input ?(by = []) condition failure =
+    let grouped =
+      if by = []
+      then input
+      else R.pipe input (R.call "group_by" (List.map (fun n -> R.Name n) by))
+    in
+    let rec flag name = if List.mem name by then flag (name ^ "_") else name in
+    check (R.pipe grouped (summarise [ R.Named (flag "c", condition) ])) failure
+  ;;
+
+  let repeated input columns failure =
+    let rec counter name = if List.mem name columns then counter (name ^ "_") else name in
+    let rows = counter "n" in
+    check
+      (R.pipe
+         (R.pipe
+            input
+            (summarise (R.Named (rows, R.qualified "dplyr" "n" []) :: by_columns columns)))
+         (summarise
+            [ R.Named ("c", any_of (R.Binary (Greater, R.Name rows, R.Number "1"))) ]))
+      failure
+  ;;
+
+  let grouping : C.step -> string list = function
+    | Mutate { by; _ } | Summarize { by; _ } -> by
+    | Filter _
+    | Select _
+    | Rename _
+    | Arrange _
+    | Take _
+    | Distinct _
+    | Assert_key _
+    | Pivot_longer _
+    | Pivot_wider _ -> []
+  ;;
+
+  let table_checks input : C.step -> R.expr list = function
+    | Assert_key columns ->
+      let keys = R.strings columns in
+      [ flagged
+          input
+          (List.fold_left
+             (fun a c -> R.Binary (Either, a, R.call "is.na" [ R.Name c ]))
+             (R.call "is.na" [ R.Name (List.hd columns) ])
+             (List.tl columns)
+           |> any_of)
+          (R.call "rp_key_missing" [ keys ])
+      ; repeated input columns (R.call "rp_key_repeated" [ keys ])
+      ]
+    | Pivot_wider { ids; names_from; levels; _ } ->
+      let key = R.Name names_from in
+      [ flagged
+          input
+          (any_of
+             (R.Binary
+                ( Either
+                , R.call "is.na" [ key ]
+                , R.Not (R.Binary (In_set, key, R.strings levels)) )))
+          (R.call "rp_unexpected_key" [])
+      ; repeated input (ids @ [ names_from ]) (R.call "rp_duplicate_cell" [])
+      ]
+    | Filter _
+    | Mutate _
+    | Select _
+    | Rename _
+    | Summarize _
+    | Arrange _
+    | Take _
+    | Distinct _
+    | Pivot_longer _ -> []
+  ;;
+
+  let stage names input (s : C.stage) =
+    let checking, gathered =
+      if not (Host.checked names)
+      then Unchecked, []
+      else (
+        match Tables.checks with
+        | Inline -> Wrapped, []
+        | Collected ->
+          let sites = ref [] in
+          Gathered { sites; guard = None }, [ sites ])
+    in
+    let located e = R.Located (s.at, e) in
+    let output =
+      match checking, s.step with
+      | Gathered _, Assert_key _ -> input
+      | _, Pivot_wider { ids; names_from; values_from; levels } ->
+        let input =
+          match checking with
+          | Wrapped ->
             R.pipe
-              summarised
-              (R.Located
-                 ( s.at
-                 , R.Call
-                     ( R.Name "mutate"
-                     , List.map (fun n -> R.Named (n, integer64 (R.Name n))) counts ) )))
-       | kind -> R.pipe input (R.Located (s.at, step names kind)))
-    base
-    t.stages
+              input
+              (R.call
+                 "rp_pivot_keys"
+                 [ R.strings ids; R.String names_from; R.strings levels ])
+          | Unchecked | Gathered _ -> input
+        in
+        located (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels)
+      | _, Summarize { by; measures } ->
+        let deferred = deferred_counts measures in
+        let measure (n, x) =
+          R.Named
+            ( n
+            , if List.mem n deferred
+              then R.qualified "dplyr" "n" []
+              else value checking names x )
+        in
+        let summarised =
+          located (Tables.summarise input ~by (List.map measure measures))
+        in
+        (match deferred_counts measures with
+         | [] -> summarised
+         | counts ->
+           R.pipe
+             summarised
+             (located
+                (R.Call
+                   ( R.Name "mutate"
+                   , List.map (fun n -> R.Named (n, double (R.Name n))) counts ))))
+      | _, kind -> R.pipe input (located (step checking names kind))
+    in
+    let sites =
+      List.concat_map
+        (fun sites ->
+           List.rev_map
+             (fun { condition; failure } ->
+                flagged input ~by:(grouping s.step) condition failure)
+             !sites)
+        gathered
+    in
+    let tables =
+      match checking with
+      | Gathered _ -> table_checks input s.step
+      | Unchecked | Wrapped -> []
+    in
+    output, sites @ tables
+  ;;
+
+  let rec render names (t : C.table) =
+    let gathering =
+      Host.checked names
+      &&
+      match Tables.checks with
+      | Collected -> true
+      | Inline -> false
+    in
+    let base, checks, sources =
+      match t.source with
+      | Read f | Load { file = f; _ } -> Tables.read f, [], []
+      | Bound id ->
+        let name = R.Name (Host.name names id) in
+        name, [], if gathering then [ name ] else []
+      | Join { left; right; key; kind; relationship; covered } ->
+        let left_table, left_checks, left_sources = render names left
+        and right_table, right_checks, right_sources = render names right in
+        let unmatched rows other =
+          check
+            (R.pipe
+               (R.qualified
+                  "dplyr"
+                  "anti_join"
+                  [ R.Positional rows
+                  ; R.Positional other
+                  ; R.Named ("by", R.String key)
+                  ; R.Named ("na_matches", R.String "never")
+                  ])
+               (summarise
+                  [ R.Named
+                      ("c", R.Binary (Greater, R.qualified "dplyr" "n" [], R.Number "0"))
+                  ]))
+            (R.call "rp_unmatched" [ R.String key; R.String (C.join_name kind) ])
+        in
+        let coverage =
+          if covered && gathering
+          then (
+            match kind with
+            | Left -> [ unmatched left_table right_table ]
+            | Right -> [ unmatched right_table left_table ]
+            | _ -> [ unmatched left_table right_table; unmatched right_table left_table ])
+          else []
+        in
+        let limited =
+          match relationship with
+          | Some ((One_to_one | Many_to_one | One_to_many) as r) when Host.checked names
+            -> Some r
+          | Some _ | None -> None
+        in
+        let cardinality =
+          match limited with
+          | Some r when gathering ->
+            let repeated_matches rows other =
+              repeated
+                (R.qualified
+                   "dplyr"
+                   "semi_join"
+                   [ R.Positional rows
+                   ; R.Positional other
+                   ; R.Named ("by", R.String key)
+                   ; R.Named ("na_matches", R.String "never")
+                   ])
+                [ key ]
+                (R.call
+                   "rp_repeated_matches"
+                   [ R.String key; R.String (C.relationship_name r) ])
+            in
+            (match r with
+             | One_to_one ->
+               [ repeated_matches right_table left_table
+               ; repeated_matches left_table right_table
+               ]
+             | Many_to_one -> [ repeated_matches right_table left_table ]
+             | One_to_many | Many_to_many -> [ repeated_matches left_table right_table ])
+          | Some _ | None -> []
+        in
+        let left_table =
+          if covered && not gathering
+          then
+            R.call
+              "rp_covered"
+              [ left_table; right_table; R.String key; R.String (C.join_name kind) ]
+          else left_table
+        in
+        let left_table =
+          match limited with
+          | Some r when not gathering ->
+            R.call
+              "rp_relationship"
+              [ left_table; right_table; R.String key; R.String (C.relationship_name r) ]
+          | Some _ | None -> left_table
+        in
+        let columns =
+          C.names left
+          @
+          match kind with
+          | Semi | Anti -> []
+          | _ -> List.filter (( <> ) key) (C.names right)
+        in
+        ( Tables.join left_table right_table ~key ~kind ~relationship ~columns
+        , left_checks @ right_checks @ coverage @ cardinality
+        , left_sources @ right_sources )
+    in
+    let output, checks =
+      List.fold_left
+        (fun (input, checks) s ->
+           let output, found = stage names input s in
+           output, checks @ found)
+        (base, checks)
+        t.stages
+    in
+    output, checks, sources
+  ;;
+
+  let table names t =
+    match render names (Dialect.table ~checked:(Host.checked names) t) with
+    | output, [], [] -> output
+    | output, checks, sources ->
+      R.call "rp_checks" [ output; R.call "list" checks; R.call "list" sources ]
+  ;;
+
+  let write names t ~path =
+    let ints = integer_columns t in
+    match Tables.checks with
+    | Collected when Host.checked names ->
+      R.call "rp_write" [ table names t; R.String path; R.strings ints ]
+    | Collected | Inline -> Tables.write (table names t) ~path ~ints
+  ;;
+end
+
+let arrow_type t =
+  R.qualified
+    "arrow"
+    (match T.scalar t with
+     | Int -> "int64"
+     | Float -> "float64"
+     | Bool -> "boolean"
+     | Date -> "date32"
+     | _ -> "utf8")
+    []
 ;;
 
-let table names t = render names (Dialect.table ~checked:(Host.checked names) t)
+module Tibbles = struct
+  let adapters = Adapters.dplyr
+  let checks = Inline
+  let inline_helpers = false
+
+  let read (f : C.file) =
+    let path = R.Positional (R.String f.path) in
+    let scan =
+      match f.format with
+      | Parquet ->
+        R.qualified
+          "arrow"
+          "read_parquet"
+          [ path
+          ; R.Named
+              ("col_select", R.call "c" (List.map (fun (n, _) -> R.Name n) f.columns))
+          ; R.Named ("as_data_frame", R.Logical false)
+          ]
+      | Csv | Tsv ->
+        R.qualified
+          "arrow"
+          (if f.format = Tsv then "read_tsv_arrow" else "read_csv_arrow")
+          [ path
+          ; R.Named
+              ( "schema"
+              , R.qualified
+                  "arrow"
+                  "schema"
+                  (List.map (fun (n, t) -> R.Named (n, arrow_type t)) f.columns) )
+          ; R.Named ("skip", R.Number "1")
+          ; R.Named ("na", R.String "")
+          ; R.Named ("skip_empty_rows", R.Logical false)
+          ; R.Named ("as_data_frame", R.Logical false)
+          ]
+    in
+    let conversion (n, t) =
+      let column = R.Name n in
+      match T.scalar t with
+      | Int -> Some (R.Named (n, double column))
+      | Float -> Some (R.Named (n, if_else (R.call "is.nan" [ column ]) R.Na column))
+      | String when f.format = Parquet ->
+        Some (R.Named (n, R.call "as.character" [ column ]))
+      | _ -> None
+    in
+    let converted =
+      match List.filter_map conversion f.columns with
+      | [] -> scan
+      | conversions -> R.pipe scan (R.Call (R.Name "mutate", conversions))
+    in
+    R.pipe converted (R.call "collect" [])
+  ;;
+
+  let write table ~path ~ints =
+    let written =
+      match ints with
+      | [] -> table
+      | _ ->
+        R.pipe
+          (R.pipe table (R.qualified "arrow" "arrow_table" []))
+          (R.Call
+             ( R.Name "mutate"
+             , List.map
+                 (fun n ->
+                    R.Named (n, R.call "cast" [ R.Name n; R.qualified "arrow" "int64" [] ]))
+                 ints ))
+    in
+    R.pipe written (R.qualified "arrow" "write_parquet" [ R.Positional (R.String path) ])
+  ;;
+
+  let choose c a b = R.If (c, a, b)
+  let choose_dates ~scalar c a b = if scalar then choose c a b else if_else c a b
+  let builtin _ _ = None
+  let add_months = add_months
+  let add_days = add_days
+  let summarise input ~by measures = R.pipe input (summarise (measures @ by_columns by))
+
+  let join left right ~key ~kind ~relationship ~columns:_ =
+    R.Call
+      ( R.Name (C.join_name kind ^ "_join")
+      , [ R.Positional left
+        ; R.Positional right
+        ; R.Named ("by", R.String key)
+        ; R.Named ("na_matches", R.String "never")
+        ]
+        @
+        match relationship with
+        | None -> []
+        | Some r ->
+          [ R.Named
+              ( "relationship"
+              , R.String
+                  (String.map
+                     (function
+                       | '_' -> '-'
+                       | c -> c)
+                     (C.relationship_name r)) )
+          ] )
+  ;;
+
+  let pivot_wider input ~ids ~key ~value ~levels =
+    R.pipe
+      (R.pipe
+         input
+         (R.Call
+            ( R.Name "mutate"
+            , [ R.Named
+                  ( key
+                  , R.Call
+                      ( R.Name "factor"
+                      , [ R.Positional (R.Name key)
+                        ; R.Named ("levels", R.strings levels)
+                        ] ) )
+              ] )))
+      (R.qualified
+         "tidyr"
+         "pivot_wider"
+         [ R.Named ("id_cols", all_of ids)
+         ; R.Named ("names_from", all_of [ key ])
+         ; R.Named ("values_from", all_of [ value ])
+         ; R.Named ("names_expand", R.Logical true)
+         ])
+  ;;
+end
+
+let pl name = R.Dollar (R.Namespaced ("polars", "pl"), name)
+let meth e name arguments = R.Call (R.Dollar (e, name), arguments)
+
+let polars_type t =
+  match T.scalar t with
+  | Int | Float -> pl "Float64"
+  | Bool -> pl "Boolean"
+  | Date -> pl "Date"
+  | _ -> pl "String"
+;;
+
+module Tidypolars = struct
+  let adapters = Adapters.dplyr ^ Adapters.tidypolars
+  let checks = Collected
+  let inline_helpers = true
+
+  let read (f : C.file) =
+    let schema = List.map (fun (n, t) -> R.Named (n, polars_type t)) f.columns in
+    let scan =
+      match f.format with
+      | Parquet ->
+        meth
+          (meth
+             (R.Call (pl "scan_parquet", [ R.Positional (R.String f.path) ]))
+             "select"
+             [ R.Positional (R.strings (List.map fst f.columns)) ])
+          "cast"
+          schema
+      | Csv | Tsv ->
+        R.Call
+          ( pl "scan_csv"
+          , [ R.Positional (R.String f.path)
+            ; R.Named ("schema", R.Call (R.Name "list", schema))
+            ; R.Named ("has_header", R.Logical false)
+            ; R.Named ("skip_rows", R.Number "1L")
+            ]
+            @ (if f.format = Tsv then [ R.Named ("separator", R.String "\t") ] else [])
+            @ [ R.Named ("null_values", R.String "") ] )
+    in
+    if List.exists (fun (_, t) -> List.mem (T.scalar t) [ T.Int; Float ]) f.columns
+    then
+      meth
+        scan
+        "with_columns"
+        [ R.Positional
+            (meth
+               (R.Call (R.Dollar (R.Namespaced ("polars", "cs"), "float"), []))
+               "fill_nan"
+               [ R.Positional R.Na ])
+        ]
+    else scan
+  ;;
+
+  let write table ~path ~ints =
+    let frame = R.qualified "polars" "as_polars_lf" [ R.Positional table ] in
+    let frame =
+      match ints with
+      | [] -> frame
+      | _ ->
+        meth
+          frame
+          "with_columns"
+          [ R.Positional
+              (meth
+                 (R.Call (pl "col", [ R.Positional (R.strings ints) ]))
+                 "cast"
+                 [ R.Positional (pl "Int64") ])
+          ]
+    in
+    meth frame "sink_parquet" [ R.Positional (R.String path) ]
+  ;;
+
+  let choose = if_else
+
+  let choose_dates ~scalar:_ c a b =
+    R.qualified
+      "dplyr"
+      "case_when"
+      [ R.Positional (R.Binary (Tilde, c, a)); R.Named (".default", b) ]
+  ;;
+
+  let builtin (row : Prelude.row) args =
+    let detect x pattern =
+      R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional pattern ]
+    in
+    match row, args with
+    | (Starts | Ends), [ x; p ] ->
+      (match row, unlocated p with
+       | Starts, R.String s -> Some (detect x (R.String ("^" ^ regex_literal s)))
+       | _, R.String s -> Some (detect x (R.String (regex_literal s ^ "$")))
+       | _ ->
+         Diagnostic.fail
+           Dialect_capability
+           "r-tidypolars matches a prefix or suffix only when it is a literal string")
+    | Pmin, [ a; b ] -> Some (if_else (R.Binary (Less_equal, a, b)) a b)
+    | Pmax, [ a; b ] -> Some (if_else (R.Binary (Greater_equal, a, b)) a b)
+    | _ -> None
+  ;;
+
+  let join left right ~key ~kind ~relationship:_ ~columns =
+    let probe, build, (kind : C.join_kind) =
+      match (kind : C.join_kind) with
+      | Right -> right, left, Left
+      | _ -> left, right, kind
+    in
+    let frame e = R.qualified "polars" "as_polars_lf" [ R.Positional e ] in
+    let joined =
+      meth
+        (frame probe)
+        "join"
+        ([ R.Positional (frame build)
+         ; R.Named ("on", R.String key)
+         ; R.Named ("how", R.String (C.join_name kind))
+         ; R.Named
+             ( "maintain_order"
+             , R.String
+                 (match kind with
+                  | Full -> "left_right"
+                  | _ -> "left") )
+         ]
+         @ [ R.Named ("nulls_equal", R.Logical false)
+           ; R.Named ("coalesce", R.Logical true)
+           ])
+    in
+    meth joined "select" [ R.Positional (R.strings columns) ]
+  ;;
+
+  let summarise input ~by measures =
+    match by with
+    | [] -> R.pipe input (summarise measures)
+    | _ ->
+      R.pipe
+        (R.pipe
+           (R.pipe
+              input
+              (R.Call
+                 ( R.Name "group_by"
+                 , [ R.Positional (all_of by)
+                   ; R.Named ("maintain_order", R.Logical true)
+                   ] )))
+           (summarise measures))
+        (R.call "ungroup" [])
+  ;;
+
+  let add_days x n = R.Binary (Add, x, lubridate "ddays" [ n ])
+
+  let add_months x n =
+    let total =
+      R.Binary
+        ( Add
+        , R.Binary
+            ( Subtract
+            , R.Binary
+                ( Add
+                , R.Binary (Multiply, lubridate "year" [ x ], R.Number "12")
+                , lubridate "month" [ x ] )
+            , R.Number "1" )
+        , n )
+    in
+    let months_left = R.Binary (Modulo, total, R.Number "12") in
+    let year =
+      R.Binary (Divide, R.Binary (Subtract, total, months_left), R.Number "12")
+    in
+    let month = R.Binary (Add, months_left, R.Number "1") in
+    let limit =
+      lubridate "days_in_month" [ lubridate "make_date" [ year; month; R.Number "1" ] ]
+    in
+    let day = lubridate "day" [ x ] in
+    lubridate
+      "make_date"
+      [ year; month; if_else (R.Binary (Greater, day, limit)) limit day ]
+  ;;
+
+  let pivot_wider input ~ids ~key ~value ~levels =
+    meth
+      (R.qualified "polars" "as_polars_lf" [ R.Positional input ])
+      "pivot"
+      [ R.Named ("on", R.String key)
+      ; R.Named ("on_columns", R.strings levels)
+      ; R.Named ("index", R.strings ids)
+      ; R.Named ("values", R.String value)
+      ]
+  ;;
+end

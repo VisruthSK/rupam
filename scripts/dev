@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+caller=$PWD
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
@@ -86,37 +87,51 @@ dune() {
 
 usage() {
   cat <<'EOF'
+Checks
 scripts/dev check               every suite natively: build, formatting, unit, cram, conformance, integration;
                                 prints a summary and the tail of a failing suite, full logs under the build dir
 scripts/dev all                 on Windows, check natively and then in WSL, with one summary; elsewhere, check
-scripts/dev wsl COMMAND...      on Windows, run scripts/dev COMMAND in WSL as the unprivileged tester
 scripts/dev unit                build, formatting, unit, cram and reference conformance only
-scripts/dev integration         run the R and Python integration tests
-scripts/dev test TARGET [ARGS]  one directory, cram file (test/cli/repl.t), dune alias (@fmt),
-                                or conformance [--target NAME]... [--pending]
+scripts/dev integration         the R and Python integration tests
+scripts/dev test TARGET         one directory, cram file (test/cli/repl.t) or dune alias (@fmt)
+scripts/dev conformance [ARGS] [ID...]
+                                conformance fixtures, all or the IDs given, showing why runnable pending ones
+                                fail; --targets or --target NAME... runs them on R and Python too
+scripts/dev property [MODE]     generated programs and values against the reference: reference (default),
+                                or targets, which runs exactly what the pull request check runs;
+                                RUPAM_PROPERTY_SEED (default 0, or random) and RUPAM_PROPERTY_SCALE tune a run
+scripts/dev watch               rebuild and rerun tests on every change
+scripts/dev wsl COMMAND...      on Windows, run scripts/dev COMMAND in WSL as the unprivileged tester
+
+Expected output and formatting
+scripts/dev diff                show changed expect and cram output, to read before promoting
+scripts/dev promote             accept changed expect and cram output, with LF line endings
+scripts/dev fmt                 format and fix OCaml (dune), Python (ruff) and R (air, jarl)
+scripts/dev fmt-check           fail if formatting or lints differ (the pre-commit hook)
+scripts/dev style-check         the Python, R and shell part of fmt-check: ruff, air, jarl and shellcheck,
+                                pinned in pyproject.toml
+
+Investigating, with paths relative to the current directory
+scripts/dev eval 'SOURCE'       run SOURCE on the reference evaluator and every target; show disagreements
+scripts/dev stages STAGE FILE   print tokens, syntax, typed, transform-ir or code; code takes --target NAME,
+                                and --checked for the session's checked lowering
+scripts/dev rupam [ARGS]        the rupam CLI with the development venv, as in scripts/dev rupam repl FILE
+scripts/dev triage              group pending conformance fixtures by why they fail
+scripts/dev fixture ID FILE     record FILE as a pending conformance fixture with its observed outcome
+scripts/dev activate ID         mark fixture ID active once it passes on every target
+scripts/dev mcp                 serve compiler inspection tools over stdio
+
+Workspace
 scripts/dev build [--release]   build and install rupam into the build directory
 scripts/dev worktree NAME [BASE]  new branch NAME in .worktrees/NAME, with the ignored vendor files copied
 scripts/dev prune [--dry-run]   remove each worktree, and its branch, whose remote branch is gone, when it has
-                                no local changes and every commit is on a remote; say why any other is kept
-scripts/dev data SIZE           write the benchmark inputs bench/SIZE.csv and bench/SIZE.parquet (SIZE as 64M, 1G)
-
-scripts/dev eval 'SOURCE'       run SOURCE on the reference evaluator and every target; show disagreements
-scripts/dev triage              group pending conformance fixtures by why they fail
-scripts/dev activate ID         mark fixture ID active once it passes on every target
-scripts/dev frames [ROWS]       open the viewer on ROWS generated rows with the frame-timing overlay
-scripts/dev repl [ARGS]         run rupam with the development venv, so R/Python targets find their packages
-scripts/dev demo                generate examples/trips.parquet (2M rows) and record examples/demo.gif with VHS
+                                no local changes and its commits are on a remote or in a merged or closed pull
+                                request; say why any other is kept
 scripts/dev edit [--check]      apply raw old/new blocks from stdin (@@@ FILE path, <<<< old ==== new >>>>);
                                 with --check, print the diff instead of writing
-scripts/dev watch               rebuild and rerun tests on every change
-scripts/dev promote             accept changed expect and cram output
-scripts/dev fmt                 format the code
-scripts/dev fmt-check           fail if formatting differs or shellcheck warns (the pre-commit hook)
-scripts/dev conformance [ARGS]  run conformance fixtures, showing why runnable pending ones fail;
-                                --targets or --target NAME... runs them on R and Python too
-scripts/dev stages STAGE FILE   print tokens, syntax, typed, transform-ir or code
-scripts/dev fixture ID FILE     record FILE as a pending conformance fixture with its observed outcome
-scripts/dev mcp                 serve compiler inspection tools over stdio
+scripts/dev data SIZE           write the benchmark inputs bench/SIZE.csv and bench/SIZE.parquet (SIZE as 64M, 1G)
+scripts/dev frames [ROWS]       open the viewer on ROWS generated rows with the frame-timing overlay
+scripts/dev demo                generate examples/trips.parquet (2M rows) and record examples/demo.gif with VHS
 EOF
 }
 
@@ -179,6 +194,11 @@ worktree() {
   git -C "$main" worktree add -b "$name" "$path" "${2:-HEAD}"
   copy_vendor "$path"
   echo "$path"
+}
+
+with_venv() {
+  sync_venv
+  RUPAM_REVISION='' PATH="$venv_bin:$PATH" "$@"
 }
 
 prune() {
@@ -259,17 +279,24 @@ prune_one() {
   fi
 }
 
-with_venv() {
-  RUPAM_REVISION='' PATH="$venv_bin:$PATH" "$@"
+style() {
+  sync_venv
+  if [ "${1-}" = check ]; then
+    git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" format --check
+    git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" check
+    git ls-files -z '*.R' | xargs -0 "$venv_bin/air" format --check
+    git ls-files -z '*.R' | xargs -0 "$venv_bin/jarl" check
+    "$venv_bin/shellcheck" scripts/fetch-deps scripts/dev scripts/lock-deps
+  else
+    git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" format
+    git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" check --fix
+    git ls-files -z '*.R' | xargs -0 "$venv_bin/air" format
+    git ls-files -z '*.R' | xargs -0 "$venv_bin/jarl" check --fix --allow-dirty
+  fi
 }
 
 sync_venv() {
   UV_PROJECT_ENVIRONMENT=$venv uv sync --frozen --quiet
-}
-
-shell_check() {
-  sync_venv
-  "$venv_bin/shellcheck" scripts/fetch-deps scripts/dev scripts/lock-deps
 }
 
 unit() {
@@ -319,9 +346,7 @@ conformance() {
 
 test_target() {
   local target=${1%/}
-  shift
   case "$target" in
-    conformance) conformance "$@" ;;
     @*) with_venv dune build "$target" ;;
     *.t) with_venv dune build "@$(dirname "$target")/$(basename "$target" .t)" ;;
     *)
@@ -347,9 +372,26 @@ dev() {
   with_venv "$build/default/dev/rupam_dev.exe" "$@"
 }
 
+here() {
+  local exe=$1
+  shift
+  dune build "$exe"
+  (cd "$caller" && with_venv "$build/default/$exe" "$@")
+}
+
+promote() {
+  local promoted file
+  promoted=$(dune promote 2>&1 | tee /dev/stderr | sed -n 's/^Promoting .* to \(.*\)\.$/\1/p')
+  [ "$platform" = windows ] || return 0
+  while IFS= read -r file; do
+    [ -z "$file" ] || sed -i 's/\r$//' "$file"
+  done <<<"$promoted"
+}
+
 frames() {
   local rows=${1:-1000000} dir="$build/frames"
   mkdir -p "$dir"
+  sync_venv
   "$venv_bin/python" - "$dir/big.parquet" "$rows" <<'PY'
 import sys
 import polars as pl
@@ -370,30 +412,53 @@ PY
 case "${1:-}" in
   check) check ;;
   all) all ;;
-  wsl) shift; wsl_run "$@" ;;
-  worktree) shift; worktree "$@" ;;
-  prune) shift; prune "$@" ;;
   unit) unit ;;
   integration) integration ;;
   test) shift; test_target "$@" ;;
+  conformance) shift; conformance --pending "$@" ;;
+  property)
+    shift
+    dune build test/property/property.exe
+    with_venv "$build/default/test/property/property.exe" "${@:-reference}"
+    ;;
+  watch) dune build --watch @default @runtest ;;
+  wsl) shift; wsl_run "$@" ;;
+
+  diff) dune promotion diff ;;
+  promote) promote ;;
+  fmt)
+    dune fmt || true
+    style
+    ;;
+  fmt-check) dune build @fmt && style check ;;
+  style-check) style check ;;
+
+  eval) here dev/rupam_dev.exe "$@" ;;
+  stages) shift; here dev/rupam_dev.exe "$@" ;;
+  rupam) shift; here bin/rupam_cli.exe "$@" ;;
+  triage) conformance --triage ;;
+  fixture)
+    [ $# = 3 ] || { usage; exit 2; }
+    dev fixture "$2" "$(cd "$caller" && realpath "$3")"
+    ;;
+  activate) shift; dev activate "$@" ;;
+  mcp)
+    dune build dev/rupam_dev.exe
+    exec "$build/default/dev/rupam_dev.exe" mcp
+    ;;
+
   build) shift; build_install "$@" ;;
+  worktree) shift; worktree "$@" ;;
+  prune) shift; prune "$@" ;;
+  edit) shift; python3 dev/edit.py "$@" ;;
   data)
     shift
     sync_venv
     "$venv_bin/python" dev/data.py "$bench" "$@"
     ;;
-
-  eval) shift; dev eval "$@" ;;
-  activate) shift; dev activate "$@" ;;
-  triage) conformance --triage ;;
   frames) shift; frames "$@" ;;
-  repl)
-    shift
-    dune build bin/rupam_cli.exe
-    with_venv "$build/default/bin/rupam_cli.exe" repl "$@"
-    ;;
-  edit) shift; python3 dev/edit.py "$@" ;;
   demo)
+    sync_venv
     "$venv_bin/python" - "$root/examples/trips.parquet" <<'PY'
 import sys
 import polars as pl
@@ -418,27 +483,6 @@ PY
       rm -f demo.raw.gif
       du -h demo.mp4 demo.gif
     )
-    ;;
-  fmt-check) dune build @fmt && shell_check ;;
-  watch) dune build --watch @default @runtest ;;
-  promote) dune promote ;;
-  fmt) dune fmt || true ;;
-  conformance)
-    shift
-    conformance --pending "$@"
-    ;;
-  stages)
-    shift
-    dune build dev/rupam_dev.exe
-    "$build/default/dev/rupam_dev.exe" "$@"
-    ;;
-  fixture)
-    dune build dev/rupam_dev.exe
-    "$build/default/dev/rupam_dev.exe" "$@"
-    ;;
-  mcp)
-    dune build dev/rupam_dev.exe
-    exec "$build/default/dev/rupam_dev.exe" mcp
     ;;
   *) usage; exit 2 ;;
 esac

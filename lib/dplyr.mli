@@ -1,11 +1,86 @@
 val dates : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
 val date_arithmetic
-  :  Syntax.binary
+  :  add_months:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
+  -> add_days:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
+  -> Syntax.binary
   -> Types.t
   -> Types.t
   -> R_syntax.expr
   -> R_syntax.expr
   -> R_syntax.expr option
 
-val table : Host.names -> TransformIR.table -> R_syntax.expr
+val double : R_syntax.expr -> R_syntax.expr
+val integer : Integer.t -> R_syntax.expr
+val integer_text : R_syntax.expr -> R_syntax.expr
+val missing : Types.t -> R_syntax.expr
+val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+val format_number : R_syntax.expr -> string -> R_syntax.expr
+
+val vector_reduction
+  :  checked:bool
+  -> Prelude.reduction
+  -> TransformIR.policy
+  -> TransformIR.expr
+  -> R_syntax.expr
+  -> R_syntax.expr
+
+val integer_columns : TransformIR.table -> string list
+
+type checks =
+  | Inline
+  | Collected
+
+module type TABLES = sig
+  val adapters : string
+  val checks : checks
+  val inline_helpers : bool
+  val read : TransformIR.file -> R_syntax.expr
+  val write : R_syntax.expr -> path:string -> ints:string list -> R_syntax.expr
+  val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+
+  val choose_dates
+    :  scalar:bool
+    -> R_syntax.expr
+    -> R_syntax.expr
+    -> R_syntax.expr
+    -> R_syntax.expr
+
+  val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+
+  val summarise
+    :  R_syntax.expr
+    -> by:string list
+    -> R_syntax.argument list
+    -> R_syntax.expr
+
+  val join
+    :  R_syntax.expr
+    -> R_syntax.expr
+    -> key:string
+    -> kind:TransformIR.join_kind
+    -> relationship:TransformIR.relationship option
+    -> columns:string list
+    -> R_syntax.expr
+
+  val builtin : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+
+  val pivot_wider
+    :  R_syntax.expr
+    -> ids:string list
+    -> key:string
+    -> value:string
+    -> levels:string list
+    -> R_syntax.expr
+end
+
+module Make (_ : TABLES) : sig
+  val table : Host.names -> TransformIR.table -> R_syntax.expr
+  val write : Host.names -> TransformIR.table -> path:string -> R_syntax.expr
+end
+
+module Tibbles : TABLES
+module Tidypolars : TABLES

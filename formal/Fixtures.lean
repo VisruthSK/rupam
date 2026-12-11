@@ -35,21 +35,31 @@ private def fixtureMean (values : List Float) : Outcome (Option Float) :=
   if values.isEmpty then .ok none
   else .ok (some (values.sum / values.length.toFloat))
 
-private def renderFloatColumn (header : String) (cells : List (Option Float)) : String :=
-  let render (value : Float) :=
-    let text := toString value
-    if text.endsWith ".000000" then (text.dropEnd 5).toString else text
-  String.intercalate "\n" (header :: cells.map (renderOption render))
+private def renderFloat (value : Float) : String :=
+  let text := toString value
+  if text.endsWith ".000000" then (text.dropEnd 5).toString else text
+
+private def renderBool (value : Bool) : String := if value then "TRUE" else "FALSE"
+
+private def quote (text : String) : String := "\"" ++ text ++ "\""
+
+private def renderTable (header : List String) (rows : List (List String)) : String :=
+  String.intercalate "\n" ((header :: rows).map (String.intercalate ","))
 
 private def c119 : Outcome String := do
   let group : Group ⟨0, 2⟩ := ⟨[0, 1], by decide⟩
   let scope := EvaluationScope.group group
+  let g := ["A", "A"]
   let x : Vector Float 2 := #v[2.0, 4.0]
-  let flags : ScopedCalculation scope Bool := .pointwise (fun row => .ok (row.val == 0))
+  let flag : Vector Bool 2 := #v[true, false]
+  let flags : ScopedCalculation scope Bool := .pointwise (fun row => .ok (flag.get row))
   let values : ScopedCalculation scope Float := .pointwise (fun row => .ok (x.get row))
   let zero : ScopedCalculation scope (Option Float) := .broadcast (fun _ => .ok (some 0.0))
   let result ← (flags.ifThenElse (values.reduce fixtureMean) zero).run scope.members
-  pure (renderFloatColumn "r" result.toList)
+  let rows := ((g.zip x.toList).zip (flag.toList.zip result.toList)).map
+    fun ((label, value), (bit, r)) =>
+      [quote label, renderFloat value, renderBool bit, renderOption renderFloat r]
+  pure (renderTable ["g", "x", "flag", "r"] rows)
 
 private def c123 : Outcome String := do
   let x : Vector (Option Float) 3 := #v[none, some 5.0, some 2.0]
@@ -65,7 +75,12 @@ private def c123 : Outcome String := do
     pure cells.toList
   let a ← evaluate groupA
   let b ← evaluate groupB
-  pure (renderFloatColumn "r" (a ++ b))
+  let g := ["A", "A", "B"]
+  let rows := ((g.zip x.toList).zip (y.toList.zip (a ++ b))).map
+    fun ((label, left), (value, r)) =>
+      [quote label, renderOption renderFloat left, renderFloat value,
+        renderOption renderFloat r]
+  pure (renderTable ["g", "x", "y", "r"] rows)
 
 private def floatType : ContextType Unit := .calculation ()
 private def centerNeeds := [Requirement.collection .group, .missing (.fixed .skip)]
@@ -93,7 +108,10 @@ private def c124 : Outcome String := do
     | .ok calculation => ValuesAt.toList <$> calculation.run context.scope.members
   let a ← evaluate groupA
   let b ← evaluate groupB
-  pure (renderFloatColumn "z" ((a ++ b).map some))
+  let group := ["A", "A", "B"]
+  let rows := ((group.zip cells.toList).zip (a ++ b)).map
+    fun ((label, value), z) => [quote label, renderFloat value, renderFloat z]
+  pure (renderTable ["group", "value", "z"] rows)
 
 -- C110 exercises both paths with the same overflowing group.
 private def group : Group ⟨0, 2⟩ := ⟨[0, 1], by decide⟩
@@ -106,9 +124,9 @@ example : guardedReduction group (fun _ => false) groupSum = .ok [] := rfl
 example : guardedReduction group (fun row => row.val = 0) groupSum =
     .error .arithmeticOverflow := rfl
 
--- C111 checks the final exact sum, even when a prefix exceeds the Int range.
+-- C111: the magnitudes sum past the Int range, so the sum overflows in any order.
 example : sumInt .skip [some (integer intMax), some (integer 1), some (integer (-intMax))] =
-    .ok (some (integer 1)) := rfl
+    .error .arithmeticOverflow := rfl
 
 example : sumInt .keep [some (integer 2), none] = .ok none := rfl
 example : sumInt .error [some (integer 2), none] = .error .missingValue := rfl

@@ -1,6 +1,6 @@
 (library
  (name rupam_native)
- (libraries rupam unix yojson toml astring digestif duckdb_static nanoarrow)
+ (libraries rupam unix yojson toml digestif duckdb_static nanoarrow)
  (flags
   (:standard -open Rupam))
  (preprocess

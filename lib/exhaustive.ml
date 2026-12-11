@@ -39,13 +39,20 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
   let covers t rows =
     let integral = T.scalar t = Int in
     let known = if t == subject then within else None in
+    let limit = Integer.to_float Integer.max in
+    let bound side value =
+      match Option.bind known side with
+      | Some b -> Some b
+      | None when integral -> Some { Interval.value; closed = true }
+      | None -> None
+    in
     let start =
-      match Option.bind known Interval.low with
+      match bound Interval.low (-.limit) with
       | Some { value; closed } -> value, not closed
       | None -> neg_infinity, false
     in
     let finished reach closed =
-      match Option.bind known Interval.high with
+      match bound Interval.high limit with
       | Some { value; closed = high_closed } ->
         let value, high_closed =
           if integral && high_closed then value +. 1., false else value, high_closed

@@ -39,6 +39,7 @@ type expr =
   | Dict of (expr * expr) list
   | Tuple of expr list
   | Subscript of expr * expr
+  | Slice of expr * expr option * expr option
   | Walrus of string * expr
   | Lambda of string list * expr
   | If of expr * expr * expr
@@ -188,6 +189,13 @@ let rec expr d indent level e =
      expr d indent 15 e;
      Document.text d "[";
      expr d indent 0 index;
+     Document.text d "]"
+   | Slice (e, first, last) ->
+     expr d indent 15 e;
+     Document.text d "[";
+     Option.iter (expr d indent 0) first;
+     Document.text d ":";
+     Option.iter (expr d indent 0) last;
      Document.text d "]"
    | Walrus (name, e) ->
      Document.text d ("(" ^ name ^ " := ");

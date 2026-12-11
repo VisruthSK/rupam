@@ -1,0 +1,14 @@
+id = "C199"
+status = "active"
+case = '''`let k = s |> assert_key(id)` over ids `[1, 1, 2]`, then `k |> select(v)`'''
+expected = '''not-a-key: a key check in a bound table still runs when a later table reads it'''
+
+[run]
+source = '''
+let s = read_csv("conformance/data/dups.csv")
+let k = s |> assert_key(id)
+let t = k |> select(v)
+'''
+
+[expect]
+diagnostic = "not-a-key"

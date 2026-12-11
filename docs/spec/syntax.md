@@ -105,7 +105,8 @@ negation      = [ "-" ] power ;
 power         = postfix [ "^" negation ] ;
 postfix       = primary { "(" [ args ] ")" | "." ident | "[" index "]" } ;
 args          = arg { "," arg } [ "," ] ;
-arg           = arg_name "=" expr | expr | "_" ;
+arg           = arg_name "=" expr | arg_name "=" record_type | expr | "_" ;
+record_type   = "{" field_type { "," field_type } "}" ;
 arg_name      = bare_ident | quoted_ident ;
 (* Preserve quoting in named arguments until contextual argument
    classification; see Tables. *)

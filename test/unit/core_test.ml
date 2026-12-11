@@ -81,13 +81,21 @@ let%expect_test "closures capture values, not names" =
 ;;
 
 let%expect_test "guarded branches and overflow" =
-  run "if (FALSE) 9223372036854775807 + 1 else 3";
-  run "9223372036854775807 + 1";
+  run "if (FALSE) 9_007_199_254_740_991 + 1 else 3";
+  run "9_007_199_254_740_991 + 1";
+  run "-9_007_199_254_740_991 - 1";
+  run "3_000_000_000 * 3_000_000_000";
+  run "9_007_199_254_740_992";
+  run "9_007_199_254_740_991 * 1.0";
   run "1e308 * 1e308";
   [%expect
     {|
     3 : Int
     arithmetic-overflow
+    arithmetic-overflow
+    arithmetic-overflow
+    int-range
+    9007199254740991.0 : Float
     arithmetic-overflow
     |}]
 ;;

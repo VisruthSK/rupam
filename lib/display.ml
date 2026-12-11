@@ -46,4 +46,22 @@ let width text =
   count 0 0
 ;;
 
+let quote text =
+  let b = Buffer.create (String.length text + 2) in
+  Buffer.add_char b '"';
+  String.iter
+    (function
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '"' -> Buffer.add_string b "\\\""
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\t' -> Buffer.add_string b "\\t"
+      | '\r' -> Buffer.add_string b "\\r"
+      | c when Char.code c < 0x20 || Char.code c = 0x7f ->
+        Buffer.add_string b (Printf.sprintf "\\x%02x" (Char.code c))
+      | c -> Buffer.add_char b c)
+    text;
+  Buffer.add_char b '"';
+  Buffer.contents b
+;;
+
 let count n noun = Printf.sprintf "%d %s%s" n noun (if n = 1 then "" else "s")

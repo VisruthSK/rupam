@@ -108,7 +108,7 @@ inductive Failure where
 
 abbrev Outcome := Except Failure
 
-def intMax : Int := 9223372036854775807
+def intMax : Int := 9007199254740991
 def Portable (n : Int) : Prop := -intMax ≤ n ∧ n ≤ intMax
 instance (n : Int) : Decidable (Portable n) := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -272,7 +272,9 @@ def sumInt (policy : MissingPolicy) (cells : List (Option RInt)) :
   | .error, true => .error .missingValue
   | _, _ =>
     if present.isEmpty then pure none
-    else some <$> checkedInt (present.map Subtype.val).sum
+    else if Portable (present.map fun value => (value.val.natAbs : Int)).sum then
+      some <$> checkedInt (present.map Subtype.val).sum
+    else .error .arithmeticOverflow
 
 private theorem sum_eq_of_perm {xs ys : List Int} (perm : xs.Perm ys) :
     xs.sum = ys.sum := by
@@ -297,8 +299,10 @@ theorem sumInt_perm (policy : MissingPolicy) (perm : cells.Perm other) :
   have samePresentCount := presentPerm.length_eq
   have sameEmptiness := presentPerm.isEmpty_eq
   have sameTotal := sum_eq_of_perm (presentPerm.map Subtype.val)
-  -- These facts determine the missing-policy decision and the final range check.
-  simp only [sumInt, sameCellCount, samePresentCount, sameEmptiness, sameTotal]
+  have sameMagnitude :=
+    sum_eq_of_perm (presentPerm.map fun value : RInt => (value.val.natAbs : Int))
+  -- These facts determine the missing-policy decision and both range checks.
+  simp only [sumInt, sameCellCount, samePresentCount, sameEmptiness, sameTotal, sameMagnitude]
 
 structure Group (d : Domain) where
   rows : List (Row d)

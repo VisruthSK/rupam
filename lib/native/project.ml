@@ -116,10 +116,7 @@ let read path origin previous =
     let invalid message = Diagnostic.fail Invalid_config (path ^ ": " ^ message) in
     match language.value, dialect.value with
     | None, None -> previous.target
-    | Some l, None ->
-      (match Target.dialects_of l with
-       | [ d ] -> { value = Target.make l d; origin }
-       | _ -> invalid "target.language needs a target.dialect")
+    | Some l, None -> { value = Some (Target.default l); origin }
     | None, Some d -> { value = Target.make (Target.language_of d) d; origin }
     | Some l, Some d ->
       (match Target.make l d with
@@ -179,6 +176,6 @@ let require_target project =
   | None ->
     Diagnostic.fail
       Missing_target
-      "No target. Pass --target r-dplyr or python-polars, or set [target] language and \
-       dialect in rupam.toml"
+      "No target. Pass --target r-tidypolars, r-dplyr or python-polars, or set [target] \
+       language and dialect in rupam.toml"
 ;;

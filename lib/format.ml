@@ -61,7 +61,7 @@ let level x =
   match x.form with
   | Name _ | Literal _ | Call _ | Field _ | Tuple _ | List _ | Record _ | Interpolate _ ->
     1
-  | Annotated _ -> 1
+  | Annotated _ | Type_literal _ -> 1
   | Binary (op, _, _) -> binary_level op
   | Unary (Negate, _) -> 3
   | Range _ -> 6
@@ -160,6 +160,7 @@ and expr x =
            pieces)
     ^ "\""
   | Annotated (x, _) -> expr x
+  | Type_literal t -> annotation t
   | Tuple xs -> "(" ^ comma expr xs ^ ")"
   | List xs -> "[" ^ comma expr xs ^ "]"
   | Record fields ->

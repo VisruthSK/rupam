@@ -1,0 +1,12 @@
+id = "C211"
+status = "active"
+case = '''`summarize(s = sum(x), missing = error)` with a missing `x`'''
+expected = '''the run fails with `missing-under-error`'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/optional.csv") |> summarize(s = sum(x), missing = error)
+'''
+
+[expect]
+diagnostic = "missing-under-error"

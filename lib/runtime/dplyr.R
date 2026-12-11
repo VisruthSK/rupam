@@ -1,60 +1,141 @@
 suppressPackageStartupMessages(library(dplyr))
 invisible(requireNamespace("arrow", quietly = TRUE))
 
-rp_wider <- function(data, ids, key, value, labels) {
-  if (!all(data[[key]] %in% labels)) stop("Unexpected pivot key")
-  if (anyDuplicated(data[c(ids, key)])) stop("Duplicate pivot cell")
-  data[[key]] <- factor(data[[key]], levels = labels)
-  tidyr::pivot_wider(data, id_cols = all_of(ids), names_from = all_of(key),
-                     values_from = all_of(value), names_expand = TRUE)
+rp_unexpected_key <- function() {
+  rp_fail("pivot-shape", "A pivot key is not one of the levels")
 }
 
-rp_covered <- function(left, right, key, kind) {
-  sides <- switch(kind, left = list(list(left, right)), right = list(list(right, left)),
-                  list(list(left, right), list(right, left)))
-  for (side in sides)
-    if (nrow(dplyr::anti_join(side[[1]], side[[2]], by = key, na_matches = "never")) > 0)
-      rp_fail("join-keys", paste0(kind, "_join with unmatched = error found rows with no match on ", key))
+rp_duplicate_cell <- function() {
+  rp_fail("duplicate-pivot-cell", "Two rows produce the same pivot cell")
+}
+
+rp_pivot_keys <- function(data, ids, key, labels) {
+  if (!all(data[[key]] %in% labels)) {
+    rp_unexpected_key()
+  }
+  if (anyDuplicated(data[c(ids, key)])) {
+    rp_duplicate_cell()
+  }
+  data
+}
+
+rp_unmatched <- function(key, kind) {
+  rp_fail(
+    "join-keys",
+    paste0(
+      kind,
+      "_join with unmatched = error found rows with no match on ",
+      key
+    )
+  )
+}
+
+rp_repeated_matches <- function(key, relationship) {
+  rp_fail(
+    "join-relationship",
+    paste0(
+      "Rows match more than once on ",
+      key,
+      ", which relationship = ",
+      relationship,
+      " does not allow"
+    )
+  )
+}
+
+rp_relationship <- function(left, right, key, relationship) {
+  repeats <- function(keys, other) {
+    anyDuplicated(keys[!is.na(keys) & keys %in% other]) > 0
+  }
+  once_per_left <- relationship %in% c("one_to_one", "many_to_one")
+  once_per_right <- relationship %in% c("one_to_one", "one_to_many")
+  if (
+    (once_per_left && repeats(right[[key]], left[[key]])) ||
+      (once_per_right && repeats(left[[key]], right[[key]]))
+  ) {
+    rp_repeated_matches(key, relationship)
+  }
   left
 }
 
+rp_covered <- function(left, right, key, kind) {
+  sides <- switch(
+    kind,
+    left = list(list(left, right)),
+    right = list(list(right, left)),
+    list(list(left, right), list(right, left))
+  )
+  for (side in sides) {
+    if (
+      nrow(dplyr::anti_join(
+        side[[1]],
+        side[[2]],
+        by = key,
+        na_matches = "never"
+      )) >
+        0
+    ) {
+      rp_unmatched(key, kind)
+    }
+  }
+  left
+}
+
+rp_key_missing <- function(columns) {
+  rp_fail(
+    "not-a-key",
+    paste0(
+      paste(columns, collapse = ", "),
+      " is not a key: some rows are missing it"
+    )
+  )
+}
+
+rp_key_repeated <- function(columns) {
+  rp_fail(
+    "not-a-key",
+    paste0(
+      paste(columns, collapse = ", "),
+      " is not a key: some rows repeat it"
+    )
+  )
+}
+
 rp_assert_key <- function(data, columns) {
-  if (anyNA(data[columns])) rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows are missing it"))
-  if (anyDuplicated(data[columns])) rp_fail("not-a-key", paste0(paste(columns, collapse = ", "), " is not a key: some rows repeat it"))
+  if (anyNA(data[columns])) {
+    rp_key_missing(columns)
+  }
+  if (anyDuplicated(data[columns])) {
+    rp_key_repeated(columns)
+  }
   data
+}
+
+rp_missing <- function() {
+  rp_fail("missing-under-error", "A condition is missing and missing = error")
 }
 
 rp_present <- function(x) {
-  if (anyNA(x)) stop("filter condition is missing and missing = error", call. = FALSE)
+  if (anyNA(x)) {
+    rp_missing()
+  }
   x
 }
 
-options(arrow.int64_downcast = FALSE)
-
-rp_read <- function(path, format, columns) {
-  types <- list(Int64 = arrow::int64(), Float64 = arrow::float64(), Bool = arrow::boolean(), String = arrow::utf8(), Date = arrow::date32())
-  data <- if (format == "parquet") {
-    arrow::read_parquet(path, col_select = dplyr::all_of(names(columns)), as_data_frame = FALSE)
-  } else {
-    fields <- Map(function(name, kind) arrow::field(name, types[[kind]]), names(columns), columns)
-    arrow::read_delim_arrow(path, schema = arrow::schema(unname(fields)), skip = 1, na = "",
-                            parse_options = arrow::CsvParseOptions$create(delimiter = if (format == "tsv") "\t" else ",", ignore_empty_lines = FALSE),
-                            as_data_frame = FALSE)
+rp_arrow <- function(data, ints) {
+  table <- arrow::arrow_table(data)
+  for (name in ints) {
+    table[[name]] <- table[[name]]$cast(arrow::int64())
   }
-  data <- dplyr::as_tibble(as.data.frame(data))
-  data[] <- lapply(data, function(x) {
-    if (is.double(x) && !bit64::is.integer64(x)) x[is.nan(x)] <- NA
-    x
-  })
-  data
+  table
 }
 
-rp_result <- function(data, path) {
-  arrow::write_ipc_file(data, path, chunk_size = 65536L, compression = "uncompressed")
+rp_result <- function(data, path, ints) {
+  arrow::write_ipc_file(
+    rp_arrow(data, ints),
+    path,
+    chunk_size = 65536L,
+    compression = "uncompressed"
+  )
   nrow(data)
-}
-
-rp_write <- function(data, path) {
-  arrow::write_parquet(data, path)
-  invisible(data)
 }

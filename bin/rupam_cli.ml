@@ -138,8 +138,8 @@ let target =
         [ "t"; "target" ]
         ~docv:"TARGET"
         ~doc:
-          "Target language and dialect: $(b,r-dplyr) or $(b,python-polars). Overrides \
-           [target] in rupam.toml.")
+          "Target language and dialect: $(b,r-tidypolars), $(b,r-dplyr) or \
+           $(b,python-polars). Overrides [target] in rupam.toml.")
 ;;
 
 let strict =
@@ -164,6 +164,7 @@ let choose (project : Project.t) =
   | None ->
     let label (target : Target.t) =
       match target.dialect with
+      | Tidypolars -> "R (tidypolars)"
       | Dplyr -> "R (dplyr)"
       | Polars -> "Python (Polars)"
     in

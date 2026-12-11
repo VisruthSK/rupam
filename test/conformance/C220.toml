@@ -1,0 +1,12 @@
+id = "C220"
+status = "active"
+case = '''`filter(..., missing = error)` on a missing condition, followed by `semi_join` with an empty table'''
+expected = '''missing-under-error: the filter's check runs even though the join's result is empty'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/missing_date.csv", schema = {d: Int?, c: Date?}) |> filter(d"1970-01-01" == c, missing = error) |> semi_join(read_csv("conformance/data/no_dates.csv", schema = {c: Date}), by = c)
+'''
+
+[expect]
+diagnostic = "missing-under-error"

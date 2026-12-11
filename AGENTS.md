@@ -42,6 +42,15 @@ Talk to the author before any real design work: new or changed semantics, langua
 - Prove whatever is small enough to prove when it lands; design new
   grammars with their proofs in mind.
 
+## Pull requests
+
+- Every description starts with a short, plain summary of what the pull
+  request does and why, with no filler.
+- A section on the changes that matter follows. Its first subsection covers
+  changes to the specification and to semantics: programs newly accepted or
+  rejected, and changed results, diagnostics or generated code.
+  Implementation details go in a separate, later section.
+
 ## Website
 
 - The author writes every word of prose on the website and in the user documentation. Agents build the site, its components and the reference generator, and never write or edit that prose.

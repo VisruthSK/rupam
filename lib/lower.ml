@@ -12,11 +12,11 @@ let seal (e : C.expr) : C.expr =
   let typ = T.resolve e.typ in
   let node : C.node =
     match e.node with
-    | Constant (Number s) ->
+    | Constant (Number i) ->
       (match T.repr (T.scalar typ) with
-       | Int -> Constant (Int (Int64.of_string s))
-       | Float -> Constant (Float (exact_float e.span s))
-       | _ -> Constant (Number s))
+       | Int -> Constant (Int i)
+       | Float -> Constant (Float (Integer.to_float i))
+       | _ -> Constant (Number i))
     | Convert x ->
       (match T.repr (T.scalar x.typ), T.repr (T.scalar typ) with
        | Int, Int | Float, Float -> x.node
@@ -166,7 +166,7 @@ let rec expr env (e : C.expr) : C.expr =
       decide e.span subject arms e.typ)
     else seal { e with node = Match (subject, C.map_arms go arms) }
   | Call { body = Some body; _ } -> go body
-  | Call { helper; args; body = None } ->
+  | Call { helper; args; body = None; _ } ->
     let args = List.map go args in
     (match Scope.helper env helper with
      | Some h ->
@@ -278,13 +278,15 @@ and lift env (e : C.expr) operands (build : C.expr list -> C.node) =
   else seal { e with node = build (values operands) }
 
 and call_shared env (e : C.expr) (h : helper) f args =
-  if List.exists (fun x -> C.shape x = Columnar) args
-  then (
+  let instance args =
     let copy, params = Helper.closed h in
     List.iter2 (fun p (a : C.expr) -> T.unify p a.typ) params args;
     let body = Helper.body env h copy args in
     C.iter (fun x -> T.default x.typ) body;
-    seal { (expr env body) with typ = e.typ })
+    seal { (expr env body) with typ = e.typ }
+  in
+  if List.exists (fun x -> C.shape x = Columnar) args
+  then instance args
   else
     lift
       env
@@ -293,7 +295,11 @@ and call_shared env (e : C.expr) (h : helper) f args =
          (fun (vectors, strict) value -> { value; vectors; strict })
          (Helper.lifts h)
          args)
-      (fun values -> C.Apply (f, values))
+      (fun values ->
+         match f.C.node with
+         | Variable helper ->
+           C.Call { helper; args = values; body = None; inline = Some (instance values) }
+         | _ -> C.Apply (f, values))
 
 and pattern_values (subject : C.expr) (p : C.pattern) =
   match p with

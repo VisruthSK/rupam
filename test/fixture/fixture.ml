@@ -124,7 +124,7 @@ let cell = function
   | Bool b -> Display.bool b
   | Int i -> Int64.to_string i
   | Float f -> Display.float f
-  | Text s -> Printf.sprintf "%S" s
+  | Text s -> Display.quote s
   | Date d -> Printf.sprintf {|d"%s"|} (Calendar.to_iso d)
 ;;
 
@@ -136,24 +136,74 @@ let rows session name =
       List.map (fun n -> cell (snd (Session.cell result ~row n))) names) )
 ;;
 
+let fits typ (value : Arrow_result.value) =
+  match value, Types.repr (Types.scalar typ) with
+  | Missing, _ -> Types.is_optional typ
+  | Bool _, Bool
+  | Int _, Int
+  | Float _, Float
+  | Text _, (String | Variant _)
+  | Date _, Date -> true
+  | (Unsupported | Bool _ | Int _ | Float _ | Text _ | Date _), _ -> false
+;;
+
+let misfit session name =
+  let table = Session.table session name in
+  let result = Session.result session table in
+  List.find_map
+    (fun (column, _) ->
+       Seq.find_map
+         (fun row ->
+            let typ, value = Session.cell result ~row column in
+            if fits typ value
+            then None
+            else
+              Some
+                (Printf.sprintf
+                   "%s in row %d of %s holds %s, which is not %s"
+                   column
+                   (row + 1)
+                   name
+                   (cell value)
+                   (Types.display typ)))
+         (Seq.init (Session.total result) Fun.id))
+    table.schema
+;;
+
+let advertised session name =
+  List.find_map
+    (function
+      | TransformIR.Define (id, e) when id.name = name -> Some (Types.display e.typ)
+      | Define _ | Variant _ | Show _ | Write _ -> None)
+    (List.rev (Session.items session))
+;;
+
 let on_session session source =
+  let last_value events =
+    List.fold_left
+      (fun last -> function
+         | Session.Value (text, typ) -> Some (Types.display typ), Some text
+         | _ -> last)
+      (None, None)
+      events
+  in
   match
     let items = Frontend.read source in
     let events = Session.submit session items in
     match List.rev items with
+    | { declaration = Let (name, Some _, _); _ } :: _ ->
+      ( (match Scope.lookup (Session.env session) name with
+         | Some (Helper h) -> Some (Scope.signature h)
+         | binding -> Option.bind binding Scope.describe)
+      , None )
     | { declaration = Let (name, _, _); _ } :: _ ->
       (match Session.table session name with
-       | _ -> Some (csv (rows session name))
-       | exception Diagnostic.Error _ -> None)
-    | _ ->
-      List.fold_left
-        (fun last -> function
-           | Session.Value (text, _) -> Some text
-           | _ -> last)
-        None
-        events
+       | _ -> advertised session name, Some (csv (rows session name))
+       | exception Diagnostic.Error _ ->
+         last_value (Session.submit session (Frontend.read name)))
+    | _ -> last_value events
   with
-  | value -> { typ = None; value; diagnostic = None; message = None; refinements = None }
+  | typ, value -> { typ; value; diagnostic = None; message = None; refinements = None }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
@@ -235,7 +285,6 @@ let check ?session fixture =
       | None -> evaluate source
       | Some session -> on_session session source
     in
-    let expect = if session = None then expect else { expect with typ = None } in
     let unordered = expect.value <> None && unordered source in
     let compare ?(equal = String.equal) what expected actual =
       match expected with
@@ -272,6 +321,15 @@ let check ?session fixture =
          ; (match expect.refinements with
             | Some facts when session = None ->
               compare "refinements" (Some facts) (refinements source)
+            | _ -> None)
+         ; (match session, outcome.value with
+            | Some session, Some _ ->
+              (match List.rev (Frontend.read source) with
+               | { declaration = Let (name, _, _); _ } :: _ ->
+                 (match misfit session name with
+                  | misfit -> misfit
+                  | exception Diagnostic.Error _ -> None)
+               | _ -> None)
             | _ -> None)
          ]
      with

@@ -3,6 +3,7 @@ type language =
   | Python
 
 type dialect =
+  | Tidypolars
   | Dplyr
   | Polars
 
@@ -12,6 +13,7 @@ type t = private
   }
 
 val all : t list
+val r_tidypolars : t
 val r_dplyr : t
 val python_polars : t
 val make : language -> dialect -> t option
@@ -21,7 +23,7 @@ val name : t -> string
 val languages : (string * language) list
 val dialects : (string * dialect) list
 val targets : (string * t) list
-val dialects_of : language -> dialect list
+val default : language -> t
 val language_of : dialect -> language
 val yojson_of_t : t -> Yojson.Safe.t
 val t_of_yojson : Yojson.Safe.t -> t

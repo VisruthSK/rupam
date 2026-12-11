@@ -1,0 +1,12 @@
+id = "C221"
+status = "active"
+case = '''`mutate` that overflows `Int` in a row a later `filter` drops'''
+expected = '''arithmetic-overflow: a check covers every row of its stage, whatever later stages keep'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/overflow_filtered.csv", schema = {a: Int, b: Int, c: Int}) |> mutate(x = a * b) |> filter(c > 0)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

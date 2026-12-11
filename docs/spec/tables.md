@@ -229,6 +229,10 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
 | `one_to_many` | unrestricted | at most one |
 | `many_to_many` | unrestricted | unrestricted |
 
+- A run whose matching rows break a declared relationship fails with
+  `join-relationship` before the join produces output. Unmatched rows,
+  including rows with missing keys, never break a relationship.
+
 - `unmatched = allow` is the default; `unmatched = error` requires match
   coverage of the left side for left joins, right side for right joins, and
   both sides for inner/full joins. It is unavailable for semi/anti joins.
@@ -310,9 +314,19 @@ write_parquet(summary, "summary.parquet")
 write_csv(summary, "summary.csv")
 ```
 
-- `load` reads a contracted table ([Contracts](contracts.md)). `schema =`
-  checks exactly the named columns against the given schema; schema order
-  determines output order. Extra, duplicate or absent columns are errors.
+- `load` reads a contracted table ([Contracts](contracts.md)).
+- `schema =` on `read_csv`, `read_tsv` or `read_parquet` takes a closed record
+  type naming every column of the file exactly once; extra, duplicate or
+  absent columns are errors, and schema order determines output order. Each
+  column type is `Int`, `Float`, `Bool`, `String` or `Date`, or an alias or
+  nominal type over one, optionally `?`, with no refinement. CSV and TSV
+  columns are parsed as declared: `String` reads the exact text, `Float`
+  accepts integers, and any other type must parse every value. A Parquet
+  column must have the declared type, except that an integer column may be
+  declared `String` and is read as its decimal digits. A column with missing
+  values must be declared `T?`. An integer column holding a value outside the
+  `Int` range is an `int-range` error unless it is declared `String` (or, in
+  CSV and TSV, `Float`).
 - Without `schema =` the schema is inferred and the table is marked inferred.
   Inference examines the full locked source, not only a sample. Inferred
   tables may be explored; strict export/run and external writes require an
@@ -327,9 +341,11 @@ write_csv(summary, "summary.csv")
   identifier text as strings; ambiguous types default to String. Explicit
   schemas parse exactly, including nominal wrappers, and reject malformed
   values rather than making them missing. Read raw text to clean with parsers.
-- Read integers exactly (no intermediate floating-point parsing). Reading
-  converts NaN to `None` and rejects infinity; requiredness and refinements
-  are checked after normalisation. Unrepresentable values fail.
+- Read integers exactly (no intermediate floating-point parsing). An integer
+  column holding a value outside the Int range is not inferred as `Int`, and
+  reading it as `Int` fails. Reading converts NaN to `None` and rejects
+  infinity; requiredness and refinements are checked after normalisation.
+  Unrepresentable values fail.
 - CSV writing emits `None` as an unquoted empty field and present empty String
   as `""`; quote and double embedded quotes as needed to preserve content.
   Numeric output uses a round-trip representation for the stored finite value;

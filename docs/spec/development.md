@@ -38,7 +38,8 @@ its MinGW compiler.
 conformance and R and Python integration tests natively, printing one line
 per suite and the tail of a failing suite's log; full logs are kept under the
 build directory. `scripts/dev unit` and `scripts/dev integration` run either
-half. `scripts/dev promote` accepts changed expect and cram output. Each
+half. `scripts/dev diff` shows changed expect and cram output and
+`scripts/dev promote` accepts it, with LF line endings on every platform. Each
 command exits nonzero on any failure.
 
 On Windows, `scripts/dev wsl COMMAND` runs `scripts/dev COMMAND` in WSL
@@ -47,10 +48,13 @@ build directory outside `/mnt/c`. `scripts/dev all` runs `check` natively and
 then in WSL and prints one summary; on Linux and macOS it is `check`.
 
 `scripts/dev test TARGET` runs part of a suite: a test directory
-(`test/cli`), one cram file (`test/integration/lock.t`), a dune alias
-(`@fmt`), or `conformance` with `--target r-dplyr` or `--target
-python-polars` to run the active fixtures on those targets only.
-`scripts/dev watch` rebuilds and reruns affected tests on change.
+(`test/cli`), one cram file (`test/integration/lock.t`) or a dune alias
+(`@fmt`). `scripts/dev watch` rebuilds and reruns affected tests on change.
+
+`scripts/dev eval 'SOURCE'` runs a program on the reference evaluator and
+every target and prints where a target disagrees, with the diagnostic code
+and message. Commands that take a source path resolve it against the current
+directory.
 
 Before a suite starts, `scripts/dev` compares available memory with the
 number of cores and lowers dune's parallelism when memory is short, so a
@@ -135,6 +139,9 @@ dump to the innermost node at a position. `rupam compile FILE --emit
 transform-ir` prints the same TransformIR dump from the installed compiler
 without lowering or running anything.
 
+`scripts/dev stages code --target NAME --checked FILE.rp` prints the lowering a
+session runs, with its checks, instead of the exported code.
+
 `scripts/dev stages transform-ir --binding view_result FILE.rp` isolates
 the latest emitted definition of a viewer result for reproduction.
 
@@ -164,7 +171,9 @@ tests and `rupam-dev` use it; it is never a target and is not linked into
 `rupam`.
 
 `scripts/dev conformance [ID...]` runs the fixtures
-in `test/conformance/`. A fixture contains source, public inputs, targets and
+in `test/conformance/`, all or the ones named, on the reference evaluator;
+with `--targets`, or `--target NAME` for some, it runs them on the dialects.
+A fixture contains source, public inputs, targets and
 the expected logical type, value or diagnostic code, and a status:
 
 | Status | Outcome |
@@ -191,7 +200,14 @@ the dialect it occurred in.
 - **Differential tests** (`qcheck`). Generate well-typed TransformIR programs and
   matching tables, run the reference evaluator and each installed dialect, and
   compare by the conformance rules. Shrink a failure and write it as a
-  `pending` fixture.
+  `pending` fixture. Generated programs are table pipelines and closed
+  values alone, in lists and in tuples, so both the table and the value
+  lowerings are compared. `scripts/dev property` runs them against the
+  reference evaluator and `scripts/dev property targets` against every
+  dialect, with seed 0 unless `RUPAM_PROPERTY_SEED` names another or `random`.
+  A run fails when any verb appears in too few checked programs. Pull requests
+  run exactly `scripts/dev property targets`; a nightly run uses a random seed
+  at a larger scale.
 - **Round trips.** `fmt` is idempotent and preserves the syntax tree; printing
   a type and parsing it gives the same type.
 

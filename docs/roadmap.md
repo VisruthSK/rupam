@@ -70,16 +70,16 @@ Windows.
    Still open: contract bounds as intervals (C147, waits for contract
    validation in alpha.3 item 4); discharging pending domain obligations
    from ingestion evidence and the lock (C27, with the evidence work); a
-   runtime check that names the violated domain, which needs guarded
-   evaluation (alpha.3 item 7) so that it never fails on rows a guard
-   excludes; and the formal semantics of the refinement rules, part of the
+   development check in the session that names the violated domain, which
+   needs guarded evaluation (alpha.3 item 7) so that it never fails on rows
+   a guard excludes; and the formal semantics of the refinement rules, part of the
    Refinements row of full formal verification (Before 1.0.0).
 4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
    groups ran for minutes in R. Time it on `main`, profile the per-group
    wrappers, and lower grouped reductions to vectorised dplyr. Counts are
    done ([pull request 21](https://github.com/VisruthSK/rupam/pull/21));
-   reductions over `Int` wait on C helpers in a Rupam R package
-   ([issue 23](https://github.com/VisruthSK/rupam/issues/23)).
+   `Int` is a 53-bit integer stored as an R double, so reductions over it
+   are native dplyr calls.
 5. **Property-based testing** ([brief](briefs/property-testing.md)) with
    QCheck: type-directed generators, targets against the reference,
    extraction and round trips, failures shrunk to pending fixtures.
@@ -98,6 +98,16 @@ Windows.
    continuing in alpha.3.
 8. **Reread and simplify** the whole workspace, breaking changes allowed, with
    every module behind an `.mli`.
+9. **tidypolars as R's default dialect**: `r-tidypolars` emits the dplyr
+   pipelines of `r-dplyr` over polars lazy scans, and the session gathers its
+   checks into the same polars query as the result. Vectors of scalars are
+   atomic R vectors with typed `NA` for `None`, so sequences, indexing,
+   slices, `sort`, `unique`, `coalesce`, Boolean operators, vector
+   reductions, variants, `~=`, `parse_date`, number formats, and r-dplyr's
+   reads, writes and pivots all lower to native R. python-polars reads,
+   pivots, dates, Kleene logic, sequences and vector reductions lower to
+   native Polars and Python. `rp_` helpers remain only for session checks and
+   for printing values in Rupam's own text form.
 
 ## 0.0.0-alpha.3: the full grammar, and the elevator demo
 

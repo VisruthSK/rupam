@@ -57,12 +57,126 @@ let math2 name a b =
 
 let as_float e = P.call "float" [ e ]
 let is_none e = P.Binary (Is, e, P.Null)
+let pl name = P.Attribute (P.Name "pl", name)
+let polars_value e = P.meth (P.Call (pl "select", [ P.Positional e ])) "item" []
+
+let add_months date months =
+  polars_value
+    (P.meth
+       (P.Attribute (P.Call (pl "lit", [ P.Positional date ]), "dt"))
+       "offset_by"
+       [ P.Positional (P.Binary (Add, P.call "str" [ months ], P.Str "mo")) ])
+;;
+
+let vector_reduction (plan : Dialect.reduction) input =
+  let reduce xs =
+    let values = P.Name "reduced_values" in
+    let kept =
+      if plan.drop_missing
+      then
+        P.call
+          "list"
+          [ P.call
+              "filter"
+              [ P.Lambda ([ "v" ], P.Binary (Is_not, P.Name "v", P.Null)); xs ]
+          ]
+      else xs
+    in
+    let bound = P.Walrus ("reduced_values", kept) in
+    let nonempty result = P.If (bound, result, P.Null) in
+    let several result =
+      P.If (P.Binary (Greater, P.call "len" [ bound ], P.Int "1"), result, P.Null)
+    in
+    let statistics f =
+      as_float (P.Call (P.Attribute (P.Name "statistics", f), [ P.Positional values ]))
+    in
+    let extreme f =
+      P.Call (P.Name f, [ P.Positional kept; P.Keyword ("default", P.Null) ])
+    in
+    match plan.reduction with
+    | Sum -> nonempty (P.call "sum" [ values ])
+    | Mean -> nonempty (statistics "fmean")
+    | Median -> nonempty (statistics "median")
+    | Var -> several (statistics "variance")
+    | Sd -> several (statistics "stdev")
+    | Min -> extreme "min"
+    | Max -> extreme "max"
+    | Distinct ->
+      P.call
+        "len"
+        [ P.Call (P.Attribute (P.Name "dict", "fromkeys"), [ P.Positional kept ]) ]
+    | First -> nonempty (P.Subscript (values, P.Int "0"))
+    | Last -> nonempty (P.Subscript (values, P.Int "-1"))
+    | Count -> P.call "len" [ kept ]
+  in
+  if plan.missing_if_any
+  then
+    P.If
+      ( P.Binary (In, P.Null, P.Walrus ("reduced_input", input))
+      , P.Null
+      , reduce (P.Name "reduced_input") )
+  else reduce input
+;;
 
 let days n =
   P.Call (P.Attribute (P.Name "datetime", "timedelta"), [ P.Keyword ("days", n) ])
 ;;
 
-let builtin (row : Prelude.row) args =
+let rec unlocated = function
+  | P.Located (_, e) -> unlocated e
+  | e -> e
+;;
+
+let literal e =
+  match unlocated e with
+  | P.Int s -> int_of_string_opt s
+  | P.Unary (Negate, e) ->
+    (match unlocated e with
+     | P.Int s -> Option.map Int.neg (int_of_string_opt s)
+     | _ -> None)
+  | _ -> None
+;;
+
+let sign e =
+  let of_text s =
+    match float_of_string_opt s with
+    | Some f when f > 0. -> 1
+    | Some f when f < 0. -> -1
+    | _ -> 0
+  in
+  match unlocated e with
+  | P.Int s | P.Float s -> of_text s
+  | P.Unary (Negate, e) ->
+    (match unlocated e with
+     | P.Int s | P.Float s -> -of_text s
+     | _ -> 0)
+  | _ -> 0
+;;
+
+let offset e k =
+  match literal e with
+  | Some n -> P.Int (string_of_int (n + k))
+  | None when k > 0 -> P.Binary (Add, e, P.Int (string_of_int k))
+  | None when k < 0 -> P.Binary (Subtract, e, P.Int (string_of_int (-k)))
+  | None -> e
+;;
+
+let range first last step =
+  P.call "list" [ P.call "range" ([ first; last ] @ Option.to_list step) ]
+;;
+
+let white_space =
+  let b = Buffer.create 32 in
+  List.iter
+    (fun c -> Buffer.add_utf_8_uchar b (Uchar.of_int c))
+    (List.init 5 (fun i -> 0x09 + i)
+     @ [ 0x20; 0x85; 0xA0; 0x1680 ]
+     @ List.init 11 (fun i -> 0x2000 + i)
+     @ [ 0x2028; 0x2029; 0x202F; 0x205F; 0x3000 ]);
+  Buffer.contents b
+;;
+
+let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   match row, args with
   | Abs, [ a ] -> P.call "abs" [ a ]
   | Sign, [ a ] ->
@@ -91,7 +205,7 @@ let builtin (row : Prelude.row) args =
   | Length, [ a ] -> P.call "len" [ a ]
   | Lower, [ a ] -> P.meth a "lower" []
   | Upper, [ a ] -> P.meth a "upper" []
-  | Trim, [ a ] -> P.meth a "strip" []
+  | Trim, [ a ] -> P.meth a "strip" [ P.Positional (P.Str white_space) ]
   | Starts, [ a; b ] -> P.meth a "startswith" [ P.Positional b ]
   | Ends, [ a; b ] -> P.meth a "endswith" [ P.Positional b ]
   | Detect, [ a; b ] ->
@@ -118,7 +232,38 @@ let builtin (row : Prelude.row) args =
     P.Call
       ( P.Attribute (P.Name "functools", "reduce")
       , [ P.Positional f; P.Positional a; P.Positional init ] )
-  | Sequence, [ a; b; s ] -> P.call "rp_seq" [ a; b; s ]
+  | Sequence, [ a; b; s ] ->
+    (match integers, literal s with
+     | true, Some step when step > 0 -> range a (offset b 1) (Some s)
+     | true, Some step when step < 0 -> range a (offset b (-1)) (Some s)
+     | _, _ when sign s <> 0 || not checked ->
+       let continues =
+         P.Lambda
+           ( [ "v" ]
+           , match sign s with
+             | 0 ->
+               P.If
+                 ( P.Binary (Greater, s, P.Int "0")
+                 , P.Binary (Less_equal, P.Name "v", b)
+                 , P.Binary (Greater_equal, P.Name "v", b) )
+             | k -> P.Binary ((if k > 0 then Less_equal else Greater_equal), P.Name "v", b)
+           )
+       in
+       P.call
+         "list"
+         [ P.Call
+             ( P.Attribute (P.Name "itertools", "takewhile")
+             , [ P.Positional continues
+               ; P.Positional
+                   (P.call
+                      "map"
+                      [ P.Lambda
+                          ([ "i" ], P.Binary (Add, a, P.Binary (Multiply, P.Name "i", s)))
+                      ; P.Call (P.Attribute (P.Name "itertools", "count"), [])
+                      ])
+               ] )
+         ]
+     | _ -> P.call "rp_seq" [ a; b; s ])
   | Year_of, [ a ] -> P.Attribute (a, "year")
   | Month_of, [ a ] -> P.Attribute (a, "month")
   | Day_of, [ a ] -> P.Attribute (a, "day")
@@ -131,7 +276,11 @@ let builtin (row : Prelude.row) args =
   | Days, [ n ] -> days n
   | Months, [ n ] -> n
   | Years, [ n ] -> P.Binary (Multiply, n, P.Int "12")
-  | Parse_date, [ s; f ] -> P.call "rp_parse_date" [ s; f ]
+  | Parse_date, [ s; f ] ->
+    polars_value
+      (Polars.parse_date
+         (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
+         f)
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -154,9 +303,8 @@ let operator : Syntax.binary -> P.operator = function
 ;;
 
 let constant : C.constant -> P.expr = function
-  | Int i -> P.Int (Int64.to_string i)
+  | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
-  | Number s -> P.Int s
   | Text s -> P.Str s
   | Bool b -> P.Bool b
   | Date d ->
@@ -184,13 +332,17 @@ and node names (e : C.expr) : P.expr =
     (match Prelude.find name, T.repr e.typ.base with
      | Some (Row row), Arrow (params, _) ->
        let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
-       P.Lambda (ps, builtin row (List.map (fun p -> P.Name p) ps))
+       P.Lambda
+         (ps, builtin ~checked:(Host.checked names) row (List.map (fun p -> P.Name p) ps))
      | _ -> P.Name name)
   | Variable id -> name id
-  | Builtin (row, args) -> builtin row (List.map go args)
+  | Builtin (row, args) ->
+    builtin
+      ~checked:(Host.checked names)
+      ~integers:(List.for_all (fun (a : C.expr) -> T.repr (T.scalar a.typ) = Int) args)
+      row
+      (List.map go args)
   | Unary (Not, x) -> P.Unary (Not, go x)
-  | Unary (Negate, x) when integer && Host.checked names ->
-    P.call "rp_int" [ P.Unary (Negate, go x) ]
   | Unary (Negate, x) -> P.Unary (Negate, go x)
   | Binary (Approx, a, b) ->
     P.Call
@@ -201,12 +353,18 @@ and node names (e : C.expr) : P.expr =
         ; P.Keyword ("abs_tol", P.Float "0.0")
         ] )
   | Binary (((And | Or) as op), a, b) when T.is_optional a.typ || T.is_optional b.typ ->
-    P.call (if op = And then "rp_and" else "rp_or") [ go a; go b ]
+    P.Call
+      ( P.Name (if op = And then "min" else "max")
+      , [ P.Positional (go a)
+        ; P.Positional (go b)
+        ; P.Keyword
+            ("key", P.Attribute (P.Tuple [ P.Bool false; P.Null; P.Bool true ], "index"))
+        ] )
   | Binary (((Add | Sub) as op), a, b)
     when List.mem (T.repr (T.scalar a.typ)) [ T.Date; T.Duration; T.Period ] ->
     (match op, T.repr (T.scalar a.typ), T.repr (T.scalar b.typ) with
-     | Add, Date, Period -> P.call "rp_add_months" [ go a; go b ]
-     | Sub, Date, Period -> P.call "rp_add_months" [ go a; P.Unary (Negate, go b) ]
+     | Add, Date, Period -> add_months (go a) (go b)
+     | Sub, Date, Period -> add_months (go a) (P.Unary (Negate, go b))
      | Sub, Date, Date -> P.Attribute (P.Binary (Subtract, go a, go b), "days")
      | _ -> P.Binary (operator op, go a, go b))
   | Binary (((Add | Sub | Mul) as op), a, b) ->
@@ -218,7 +376,6 @@ and node names (e : C.expr) : P.expr =
     else P.call "rp_real" [ v ]
   | Binary (Power, a, b) -> as_float (P.Binary (Power, go a, go b))
   | Binary (op, a, b) -> P.Binary (operator op, go a, go b)
-  | Convert x when Host.checked names -> P.call "rp_exact_float" [ go x ]
   | Convert x -> as_float (go x)
   | Lift (bound, body) ->
     let tests =
@@ -229,10 +386,11 @@ and node names (e : C.expr) : P.expr =
       , P.Null
       , go body )
   | Each (bound, body) ->
-    P.call
-      "rp_each"
-      (P.Lambda (List.map (fun (id, _) -> Host.name names id) bound, go body)
-       :: List.map (fun (_, x) -> go x) bound)
+    let f = P.Lambda (List.map (fun (id, _) -> Host.name names id) bound, go body) in
+    let vectors = List.map (fun (_, x) -> go x) bound in
+    if Host.checked names
+    then P.call "rp_each" (f :: vectors)
+    else P.call "list" [ P.call "map" (f :: vectors) ]
   | If (c, a, b) -> P.If (go c, go a, go b)
   | Coalesce (a, b) ->
     P.If (is_none (P.Walrus ("fallback_value", go a)), go b, P.Name "fallback_value")
@@ -240,18 +398,33 @@ and node names (e : C.expr) : P.expr =
   | Match (subject, arms) -> match_ names subject arms
   | Lambda (ids, body) -> P.Lambda (List.map (Host.name names) ids, go body)
   | Apply (f, args) -> P.Call (go f, List.map (fun a -> P.Positional (go a)) args)
+  | Call { helper; args; body = None; _ } ->
+    P.Call
+      (go { e with node = Variable helper }, List.map (fun a -> P.Positional (go a)) args)
   | Call _ -> invalid_arg "A helper call reached the Python host before lowering"
   | Construct (tag, args) -> P.Tuple (P.Str tag :: List.map go args)
   | Let (id, v, body) ->
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])
   | Tuple xs -> P.Tuple (List.map go xs)
   | List xs -> P.List (List.map go xs)
-  | Sequence (a, b) -> P.call "rp_seq" [ go a; go b ]
-  | Element (x, i) -> P.call "rp_element" [ go x; Option.fold ~none:P.Null ~some:go i ]
-  | Slice (x, a, b) ->
+  | Sequence (a, b) -> range (go a) (offset (go b) 1) None
+  | Element (x, i) when Host.checked names ->
+    P.call "rp_element" [ go x; Option.fold ~none:P.Null ~some:go i ]
+  | Element (x, i) ->
+    P.Subscript
+      (go x, Option.fold ~none:(P.Int "-1") ~some:(fun i -> offset (go i) (-1)) i)
+  | Slice (x, a, b) when Host.checked names ->
     P.call
       "rp_slice"
       [ go x; Option.fold ~none:P.Null ~some:go a; Option.fold ~none:P.Null ~some:go b ]
+  | Slice (x, a, b) ->
+    P.Slice
+      ( go x
+      , Option.bind a (fun a ->
+          match literal (go a) with
+          | Some 1 -> None
+          | _ -> Some (offset (go a) (-1)))
+      , Option.map go b )
   | Record fields -> P.Dict (List.map (fun (n, x) -> P.Str n, go x) fields)
   | Field (x, n) -> P.Subscript (go x, P.Str n)
   | Member (x, set) -> P.Binary (In, go x, go set)
@@ -276,10 +449,15 @@ and node names (e : C.expr) : P.expr =
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
+  | Reduce (r, decision, x) when C.shape x = Scalar && not (Host.checked names) ->
+    vector_reduction (Dialect.reduction ~checked:false r decision x) (go x)
   | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
     P.call
       "rp_vreduce"
-      [ P.Str (Prelude.name (Reduction r)); P.Str (Host.policy_name names policy); go x ]
+      [ P.Str (Host.reduction_kind names r x)
+      ; P.Str (Host.policy_name names policy)
+      ; go x
+      ]
   | Column _ | Reduce _ | Count ->
     Diagnostic.fail ~span:e.span Column_required "A column expression needs a table verb"
 
@@ -369,6 +547,7 @@ and match_ names subject arms =
 
 let collected names (t : C.table) =
   match table names t with
+  | frame when Host.checked names -> P.call "rp_collect" [ frame ]
   | P.Chain (base, links) -> P.Chain (base, links @ [ P.link "collect" [] ])
   | e -> P.Chain (e, [ P.link "collect" [] ])
 ;;
@@ -390,11 +569,10 @@ let statement names : C.item -> P.statement option = function
   | Write ({ node = Table t; _ }, path) ->
     Some
       (P.Expression
-         (match collected names t with
-          | P.Chain (base, links) ->
-            P.Chain
-              (base, links @ [ P.link "write_parquet" [ P.Positional (P.Str path) ] ])
-          | e -> e))
+         (let write = P.link "write_parquet" [ P.Positional (P.Str path) ] in
+          match collected names t with
+          | P.Chain (base, links) -> P.Chain (base, links @ [ write ])
+          | e -> P.Chain (e, [ write ])))
   | Write _ -> None
 ;;
 
@@ -402,7 +580,7 @@ let statements names items = List.filter_map (statement names) items
 
 let script items =
   let body = statements (names ()) items in
-  let adapters = Adapters.python ^ if C.tabular items then Adapters.polars else "" in
+  let adapters = Adapters.python ^ Adapters.polars in
   let code = fst (P.program body) in
   P.program (P.Verbatim (Preamble.used adapters code) :: statements (names ()) items)
 ;;

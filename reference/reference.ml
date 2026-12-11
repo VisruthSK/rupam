@@ -4,7 +4,7 @@ module C = TransformIR
 module T = Types
 
 type value =
-  | Int of int64
+  | Int of Integer.t
   | Float of float
   | Bool of bool
   | Text of string
@@ -36,10 +36,10 @@ type rows =
 let fail (e : C.expr) code message = Diagnostic.fail ~span:e.span code message
 
 let rec display = function
-  | Int n -> Int64.to_string n
+  | Int n -> Integer.to_string n
   | Float f -> Display.float f
   | Bool b -> Display.bool b
-  | Text s -> Printf.sprintf "%S" s
+  | Text s -> Display.quote s
   | Missing -> "None"
   | Date d -> "d\"" ^ Calendar.to_iso d ^ "\""
   | Duration d -> Printf.sprintf "days(%d)" d
@@ -69,7 +69,7 @@ let integer = function
 ;;
 
 let number = function
-  | Int i -> Int64.to_float i
+  | Int i -> Integer.to_float i
   | Float f -> f
   | _ -> invalid_arg "Expected a number"
 ;;
@@ -90,13 +90,14 @@ let checked e f =
     fail e Arithmetic_overflow "Arithmetic overflow: a result is not finite"
   | v -> v
   | exception Integer.Overflow ->
-    fail e Arithmetic_overflow "Arithmetic overflow: Int64 out of range"
+    fail e Arithmetic_overflow "Arithmetic overflow: Int out of range"
 ;;
 
 let compare_values a b =
   match a, b with
-  | Int a, Float b -> compare (Int64.to_float a) b
-  | Float a, Int b -> compare a (Int64.to_float b)
+  | Int a, Int b -> Integer.compare a b
+  | Int a, Float b -> Float.compare (Integer.to_float a) b
+  | Float a, Int b -> Float.compare a (Integer.to_float b)
   | a, b -> compare a b
 ;;
 
@@ -124,7 +125,7 @@ let binary e (op : Syntax.binary) a b =
   | Sub, Date d, Duration n -> Date (d - n)
   | Add, Date d, Period m -> Date (Calendar.add_months d m)
   | Sub, Date d, Period m -> Date (Calendar.add_months d (-m))
-  | Sub, Date a, Date b -> Int (Int64.of_int (a - b))
+  | Sub, Date a, Date b -> Int (Integer.of_int (a - b))
   | Add, Duration a, Duration b -> Duration (a + b)
   | Sub, Duration a, Duration b -> Duration (a - b)
   | Add, Period a, Period b -> Period (a + b)
@@ -132,9 +133,7 @@ let binary e (op : Syntax.binary) a b =
   | Add, Int a, Int b -> checked e (fun () -> Int (Integer.add a b))
   | Sub, Int a, Int b -> checked e (fun () -> Int (Integer.sub a b))
   | Mul, Int a, Int b -> checked e (fun () -> Int (Integer.mul a b))
-  | Mod, Int a, Int b ->
-    let r = Int64.rem a b in
-    Int (if r <> 0L && r < 0L <> (b < 0L) then Int64.add r b else r)
+  | Mod, Int a, Int b -> Int (Integer.modulo a b)
   | Add, a, b -> checked e (fun () -> Float (number a +. number b))
   | Sub, a, b -> checked e (fun () -> Float (number a -. number b))
   | Mul, a, b -> checked e (fun () -> Float (number a *. number b))
@@ -182,17 +181,79 @@ let sequence e first last step =
     let rec go i acc =
       let v = first +. (float_of_int i *. step) in
       if (step > 0. && v <= last) || (step < 0. && v >= last)
-      then go (i + 1) ((if ints then Int (Int64.of_float v) else Float v) :: acc)
+      then
+        go
+          (i + 1)
+          ((if ints then Int (Integer.of_int (Float.to_int v)) else Float v) :: acc)
       else List.rev acc
     in
     List (go 0 []))
+;;
+
+let uchars text =
+  let rec go i acc =
+    if i >= String.length text
+    then List.rev acc
+    else (
+      let d = String.get_utf_8_uchar text i in
+      go (i + Uchar.utf_decode_length d) (Uchar.utf_decode_uchar d :: acc))
+  in
+  go 0 []
+;;
+
+let of_uchars us =
+  let b = Buffer.create 16 in
+  List.iter (Buffer.add_utf_8_uchar b) us;
+  Buffer.contents b
+;;
+
+let map_case mapping text =
+  uchars text
+  |> List.concat_map (fun u ->
+    match mapping u with
+    | `Self -> [ u ]
+    | `Uchars us -> us)
+  |> of_uchars
+;;
+
+let final_sigma text =
+  let us = Array.of_list (uchars text) in
+  let sigma = Uchar.of_int 0x03A3 in
+  let cased_beyond step i =
+    let rec go i =
+      if i < 0 || i >= Array.length us
+      then false
+      else if Uucp.Case.is_case_ignorable us.(i)
+      then go (i + step)
+      else Uucp.Case.is_cased us.(i)
+    in
+    go (i + step)
+  in
+  Array.to_list us
+  |> List.mapi (fun i u ->
+    if Uchar.equal u sigma && cased_beyond (-1) i && not (cased_beyond 1 i)
+    then [ Uchar.of_int 0x03C2 ]
+    else (
+      match Uucp.Case.Map.to_lower u with
+      | `Self -> [ u ]
+      | `Uchars us -> us))
+  |> List.concat
+  |> of_uchars
+;;
+
+let trim_white text =
+  let rec drop = function
+    | u :: rest when Uucp.White.is_white_space u -> drop rest
+    | us -> us
+  in
+  uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
 ;;
 
 let builtin e call (row : Prelude.row) args =
   match row, args with
   | Present, [ v ] -> Bool (v <> Missing)
   | Absent, [ v ] -> Bool (v = Missing)
-  | Size, [ List xs ] -> Int (Int64.of_int (List.length xs))
+  | Size, [ List xs ] -> Int (Integer.of_int (List.length xs))
   | Reverse, [ List xs ] -> List (List.rev xs)
   | Sorted, [ List xs ] -> List (List.stable_sort missing_last xs)
   | Deduplicate, [ List xs ] ->
@@ -208,10 +269,11 @@ let builtin e call (row : Prelude.row) args =
   | Retain, [ List xs; f ] -> List (List.filter (fun x -> call f [ x ] = Bool true) xs)
   | Fold, [ List xs; init; f ] -> List.fold_left (fun acc x -> call f [ acc; x ]) init xs
   | _, args when List.mem Missing args -> Missing
-  | Abs, [ Int i ] -> checked e (fun () -> Int (if i < 0L then Integer.sub 0L i else i))
+  | Abs, [ Int i ] -> Int (Integer.abs i)
   | Abs, [ v ] -> Float (Float.abs (number v))
   | Sign, [ v ] ->
-    Int (Int64.of_float (Float.copy_sign (if number v = 0. then 0. else 1.) (number v)))
+    let x = number v in
+    Int (Integer.of_int (if x > 0. then 1 else if x < 0. then -1 else 0))
   | Sqrt, [ v ] -> checked e (fun () -> Float (sqrt (number v)))
   | Exp, [ v ] -> checked e (fun () -> Float (exp (number v)))
   | Log, [ v ] -> checked e (fun () -> Float (log (number v)))
@@ -226,25 +288,25 @@ let builtin e call (row : Prelude.row) args =
     Float (round_even (number v *. scale) /. scale)
   | Pmin, [ a; b ] -> if compare_values a b <= 0 then a else b
   | Pmax, [ a; b ] -> if compare_values a b >= 0 then a else b
-  | Length, [ v ] -> Int (Int64.of_int (Display.width (text v)))
-  | Lower, [ v ] -> Text (String.lowercase_ascii (text v))
-  | Upper, [ v ] -> Text (String.uppercase_ascii (text v))
-  | Trim, [ v ] -> Text (String.trim (text v))
+  | Length, [ v ] -> Int (Integer.of_int (Display.width (text v)))
+  | Lower, [ v ] -> Text (final_sigma (text v))
+  | Upper, [ v ] -> Text (map_case Uucp.Case.Map.to_upper (text v))
+  | Trim, [ v ] -> Text (trim_white (text v))
   | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
   | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
   | Detect, [ v; p ] -> Bool (Re.execp (Re.compile (Re.Perl.re (text p))) (text v))
   | Sequence, [ first; last; step ] -> sequence e first last step
   | Year_of, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
-    Int (Int64.of_int y)
+    Int (Integer.of_int y)
   | Month_of, [ Date d ] ->
     let _, m, _ = Calendar.ymd d in
-    Int (Int64.of_int m)
+    Int (Integer.of_int m)
   | Day_of, [ Date d ] ->
     let _, _, day = Calendar.ymd d in
-    Int (Int64.of_int day)
-  | Wday, [ Date d ] -> Int (Int64.of_int (Calendar.weekday d))
-  | Yday, [ Date d ] -> Int (Int64.of_int (Calendar.year_day d))
+    Int (Integer.of_int day)
+  | Wday, [ Date d ] -> Int (Integer.of_int (Calendar.weekday d))
+  | Yday, [ Date d ] -> Int (Integer.of_int (Calendar.year_day d))
   | Floor_year, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
     Date (Option.get (Calendar.of_ymd (y, 1, 1)))
@@ -252,9 +314,9 @@ let builtin e call (row : Prelude.row) args =
     let y, m, _ = Calendar.ymd d in
     Date (Option.get (Calendar.of_ymd (y, m, 1)))
   | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
-  | Days, [ n ] -> Duration (Int64.to_int (integer n))
-  | Months, [ n ] -> Period (Int64.to_int (integer n))
-  | Years, [ n ] -> Period (12 * Int64.to_int (integer n))
+  | Days, [ n ] -> Duration (Integer.to_int (integer n))
+  | Months, [ n ] -> Period (Integer.to_int (integer n))
+  | Years, [ n ] -> Period (12 * Integer.to_int (integer n))
   | Parse_date, [ s; f ] ->
     Option.fold
       ~none:Missing
@@ -282,7 +344,7 @@ let aggregate e (reduction : Prelude.reduction) policy values =
       /. float_of_int (n - 1)
     in
     match reduction, xs with
-    | Count, _ -> Int (Int64.of_int (Array.length values))
+    | Count, _ -> Int (Integer.of_int (Array.length values))
     | (First | Last), _ ->
       let kept = if policy = C.Keep then Array.to_list values else xs in
       (match if reduction = First then kept else List.rev kept with
@@ -290,19 +352,10 @@ let aggregate e (reduction : Prelude.reduction) policy values =
        | [] -> Missing)
     | Distinct, _ ->
       let kept = if policy = C.Keep then Array.to_list values else xs in
-      Int (Int64.of_int (List.length (List.sort_uniq compare kept)))
+      Int (Integer.of_int (List.length (List.sort_uniq compare kept)))
     | _, [] -> Missing
     | (Var | Sd), [ _ ] -> Missing
-    | Sum, Int _ :: _ ->
-      checked e (fun () ->
-        Int
-          (List.fold_left
-             (fun acc v ->
-                match v with
-                | Int i -> Integer.add acc i
-                | _ -> acc)
-             0L
-             xs))
+    | Sum, Int _ :: _ -> checked e (fun () -> Int (Integer.sum (List.map integer xs)))
     | Sum, _ -> checked e (fun () -> Float (List.fold_left ( +. ) 0. (floats xs)))
     | Mean, _ -> Float (mean ())
     | Median, _ ->
@@ -356,7 +409,7 @@ and all env ps vs =
 and constant : C.constant -> value = function
   | Int i -> Int i
   | Float f -> Float f
-  | Number s -> Int (Int64.of_string s)
+  | Number i -> Int i
   | Text s -> Text s
   | Bool b -> Bool b
   | Date d -> Date d
@@ -367,7 +420,7 @@ let rec eval env ?rows (e : C.expr) =
   match e.node with
   | Constant c ->
     (match c, T.repr (T.scalar e.typ) with
-     | Number s, Float -> Float (float_of_string s)
+     | Number i, Float -> Float (Integer.to_float i)
      | c, _ -> constant c)
   | Absent -> Missing
   | Variable { stamp = 0; name } -> Primitive name
@@ -381,7 +434,7 @@ let rec eval env ?rows (e : C.expr) =
      | None -> invalid_arg "A column outside a table")
   | Count ->
     (match rows with
-     | Some { group; _ } -> Int (Int64.of_int (Array.length group))
+     | Some { group; _ } -> Int (Integer.of_int (Array.length group))
      | None -> invalid_arg "n() outside a table")
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
@@ -401,7 +454,7 @@ let rec eval env ?rows (e : C.expr) =
     (match op, here x with
      | _, Missing -> Missing
      | Not, Bool b -> Bool (not b)
-     | Negate, Int i -> checked e (fun () -> Int (Integer.sub 0L i))
+     | Negate, Int i -> Int (Integer.neg i)
      | Negate, Float f -> Float (-.f)
      | _ -> invalid_arg "Wrong operand")
   | Binary (((And | Or) as op), a, b) ->
@@ -412,11 +465,7 @@ let rec eval env ?rows (e : C.expr) =
   | Binary (op, a, b) -> binary e op (here a) (here b)
   | Convert x ->
     (match here x with
-     | Int i ->
-       let f = Int64.to_float i in
-       if Int64.of_float f <> i
-       then fail e Inexact_float "An integer is not exactly representable as Float64"
-       else Float f
+     | Int i -> Float (Integer.to_float i)
      | v -> v)
   | Lift (bound, body) ->
     let values = List.map (fun (id, x) -> id.C.stamp, here x) bound in
@@ -477,6 +526,8 @@ let rec eval env ?rows (e : C.expr) =
      | None -> fail e Nonexhaustive_match "No match arm applies")
   | Lambda (ids, body) -> Closure (ids, body, env)
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
+  | Call { helper; args; body = None; _ } ->
+    apply e (here { e with node = Variable helper }) (List.map here args)
   | Call _ -> invalid_arg "A helper call reached the reference evaluator before lowering"
   | Construct (n, xs) -> Variant (n, List.map here xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body
@@ -485,16 +536,17 @@ let rec eval env ?rows (e : C.expr) =
   | Sequence (a, b) ->
     (match here a, here b with
      | Int a, Int b ->
+       let a = Integer.to_int a in
        List
          (List.init
-            (max 0 (Int64.to_int (Int64.sub b a) + 1))
-            (fun k -> Int (Int64.add a (Int64.of_int k))))
+            (max 0 (Integer.to_int b - a + 1))
+            (fun k -> Int (Integer.of_int (a + k))))
      | _ -> invalid_arg "Expected integers")
   | Element (x, i) ->
     (match here x with
      | List items ->
        let n = List.length items in
-       let i = Option.fold ~none:n ~some:(fun i -> Int64.to_int (integer (here i))) i in
+       let i = Option.fold ~none:n ~some:(fun i -> Integer.to_int (integer (here i))) i in
        if i < 1 || i > n
        then fail e Wrong_arguments (Printf.sprintf "index %d is outside 1..%d" i n)
        else List.nth items (i - 1)
@@ -503,8 +555,8 @@ let rec eval env ?rows (e : C.expr) =
     (match here x with
      | List items ->
        let n = List.length items in
-       let a = Option.fold ~none:1 ~some:(fun i -> Int64.to_int (integer (here i))) a in
-       let b = Option.fold ~none:n ~some:(fun i -> Int64.to_int (integer (here i))) b in
+       let a = Option.fold ~none:1 ~some:(fun i -> Integer.to_int (integer (here i))) a in
+       let b = Option.fold ~none:n ~some:(fun i -> Integer.to_int (integer (here i))) b in
        if a < 1 || b > n
        then fail e Wrong_arguments (Printf.sprintf "slice %d..=%d is outside 1..%d" a b n)
        else List (List.filteri (fun k _ -> k + 1 >= a && k + 1 <= b) items)
@@ -574,14 +626,32 @@ and read (file : C.file) =
     | Parquet -> "read_parquet"
     | Csv | Tsv -> "read_csv"
   in
+  let texts =
+    List.filter_map
+      (fun (n, typ) ->
+         match T.repr (T.scalar typ), file.format with
+         | String, (Csv | Tsv) -> Some (Data_file.literal n ^ ": 'VARCHAR'")
+         | _ -> None)
+      file.columns
+  in
+  let options =
+    if texts = [] then "" else ", types = {" ^ String.concat ", " texts ^ "}"
+  in
   let names, rows =
-    Data_file.query ("SELECT * FROM " ^ reader ^ "(" ^ Data_file.literal file.path ^ ")")
+    Data_file.query
+      ("SELECT * FROM " ^ reader ^ "(" ^ Data_file.literal file.path ^ options ^ ")")
   in
   let parse typ = function
     | None -> Missing
     | Some s ->
       (match T.repr (T.scalar typ) with
-       | Int -> Int (Int64.of_string s)
+       | Int ->
+         (match Integer.of_string s with
+          | Some i -> Int i
+          | None ->
+            Diagnostic.fail
+              Int_range
+              (s ^ " in " ^ file.path ^ " is outside the Int range"))
        | Float ->
          let f = float_of_string s in
          if Float.is_nan f then Missing else Float f
@@ -608,6 +678,57 @@ and join env (j : C.join) =
     | Float f when f = 0. -> Float 0.
     | v -> v
   in
+  let counts keys =
+    let counts = Hashtbl.create (Array.length keys) in
+    Array.iter
+      (fun v ->
+         if v <> Missing
+         then (
+           let v = normal v in
+           Hashtbl.replace
+             counts
+             v
+             (1 + Option.value (Hashtbl.find_opt counts v) ~default:0)))
+      keys;
+    counts
+  in
+  let left_counts = counts lk
+  and right_counts = counts rk in
+  let matched other v = v <> Missing && Hashtbl.mem other (normal v) in
+  let uncovered keys other = Array.exists (fun v -> not (matched other v)) keys in
+  if
+    j.covered
+    &&
+    match j.kind with
+    | Left -> uncovered lk right_counts
+    | Right -> uncovered rk left_counts
+    | Inner | Full | Semi | Anti -> uncovered lk right_counts || uncovered rk left_counts
+  then
+    Diagnostic.fail
+      Join_keys
+      ("A join with unmatched = error found rows with no match on " ^ j.key);
+  (match j.relationship with
+   | None | Some Many_to_many -> ()
+   | Some r ->
+     let repeated counts other =
+       Hashtbl.fold
+         (fun v n found -> found || (n > 1 && Hashtbl.mem other v))
+         counts
+         false
+     in
+     let once_per_left = r = One_to_one || r = Many_to_one
+     and once_per_right = r = One_to_one || r = One_to_many in
+     if
+       (once_per_left && repeated right_counts left_counts)
+       || (once_per_right && repeated left_counts right_counts)
+     then
+       Diagnostic.fail
+         Join_relationship
+         ("Rows match more than once on "
+          ^ j.key
+          ^ ", which relationship = "
+          ^ C.relationship_name r
+          ^ " does not allow"));
   let index = Hashtbl.create right.rows in
   for k = right.rows - 1 downto 0 do
     if rk.(k) <> Missing then Hashtbl.add index (normal rk.(k)) k
@@ -630,26 +751,10 @@ and join env (j : C.join) =
     match j.kind with
     | Right | Full ->
       List.filter_map
-        (fun k ->
-           if List.exists (fun (_, r) -> r = Some k) pairs
-           then None
-           else Some (None, Some k))
+        (fun k -> if matched left_counts rk.(k) then None else Some (None, Some k))
         (List.init right.rows Fun.id)
-    | _ -> []
+    | Left | Inner | Semi | Anti -> []
   in
-  let left_unmatched = List.exists (fun (_, r) -> r = None) pairs in
-  let right_unmatched = unmatched_right <> [] in
-  if
-    j.covered
-    &&
-    match j.kind with
-    | Left -> left_unmatched
-    | Right -> right_unmatched
-    | _ -> left_unmatched || right_unmatched
-  then
-    Diagnostic.fail
-      Join_keys
-      ("A join with unmatched = error found rows with no match on " ^ j.key);
   let pairs = Array.of_list (pairs @ unmatched_right) in
   let pick frame side n =
     Array.map

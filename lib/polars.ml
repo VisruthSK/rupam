@@ -8,11 +8,6 @@ let positional xs = List.map (fun x -> P.Positional x) xs
 let cast x dtype = P.meth x "cast" [ P.Positional (pl dtype) ]
 let alias n e = P.meth e "alias" [ P.Positional (P.Str n) ]
 let wide e = cast e "Int128"
-
-let narrow e =
-  P.meth e "cast" [ P.Positional (pl "Int64"); P.Keyword ("strict", P.Bool true) ]
-;;
-
 let length = cast (P.Call (pl "len", [])) "Int64"
 
 let choose condition yes no =
@@ -35,6 +30,63 @@ let dtype t =
 
 let batches e f dtype' =
   P.meth e "map_batches" [ P.Positional f; P.Keyword ("return_dtype", pl dtype') ]
+;;
+
+let extreme (keeps : P.operator) a b =
+  let branch condition value chain =
+    P.meth (P.meth chain "when" [ P.Positional condition ]) "then" [ P.Positional value ]
+  in
+  let first =
+    P.meth
+      (P.Call (pl "when", [ P.Positional (P.Binary (keeps, a, b)) ]))
+      "then"
+      [ P.Positional a ]
+  in
+  branch (P.Unary (Invert, P.Binary (keeps, a, b))) b first
+;;
+
+let elements e f =
+  P.meth e "map_elements" [ P.Positional f; P.Keyword ("return_dtype", pl "String") ]
+;;
+
+let parse_date text format =
+  let parsed =
+    P.meth
+      (P.Attribute (text, "str"))
+      "to_date"
+      [ P.Keyword ("format", format); P.Keyword ("strict", P.Bool false) ]
+  in
+  P.meth
+    (P.Call
+       ( pl "when"
+       , [ P.Positional
+             (P.Binary
+                ( Equal
+                , P.meth (P.Attribute (parsed, "dt")) "to_string" [ P.Positional format ]
+                , text ))
+         ] ))
+    "then"
+    [ P.Positional parsed ]
+;;
+
+let narrow ~aggregated e =
+  P.meth
+    e
+    "map_batches"
+    [ P.Positional (P.Name "rp_int_column")
+    ; P.Keyword ("return_dtype", pl "Int64")
+    ; P.Keyword ("returns_scalar", P.Bool aggregated)
+    ]
+;;
+
+let int_max = P.Int (Integer.to_string Integer.max)
+
+let overflow =
+  P.Call
+    ( pl "lit"
+    , [ P.Positional (P.Binary (Add, int_max, P.Int "1"))
+      ; P.Keyword ("dtype", pl "Int128")
+      ] )
 ;;
 
 let dt x name = cast (P.meth (P.Attribute (x, "dt")) name []) "Int64"
@@ -76,8 +128,8 @@ let builtin (row : Prelude.row) args =
       [ P.Positional (P.Int "0"); P.Keyword ("mode", P.Str "half_to_even") ]
   | Round_digits, [ x; d ] ->
     P.meth x "round" [ P.Positional d; P.Keyword ("mode", P.Str "half_to_even") ]
-  | Pmin, [ a; b ] -> P.Call (pl "min_horizontal", positional [ a; b ])
-  | Pmax, [ a; b ] -> P.Call (pl "max_horizontal", positional [ a; b ])
+  | Pmin, [ a; b ] -> extreme Less_equal a b
+  | Pmax, [ a; b ] -> extreme Greater_equal a b
   | Present, [ x ] -> on x "is_not_null"
   | Absent, [ x ] -> on x "is_null"
   | Length, [ x ] -> cast (text x "len_chars" []) "Int64"
@@ -118,7 +170,7 @@ let columnar =
 
 let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
   let go = expression ~deferred ~checked ~scalar in
-  let narrow x = if deferred then x else narrow x in
+  let narrow x = if deferred then x else narrow ~aggregated:(C.shape e = Scalar) x in
   let integer = T.repr (T.scalar e.typ) = Int in
   if not (columnar e)
   then
@@ -134,16 +186,12 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
       else choose any (go value) P.Null
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
     | Builtin (Parse_date, [ s; { node = Constant (Text f); _ } ]) ->
-      P.meth
-        (P.Attribute (go s, "str"))
-        "to_date"
-        [ P.Keyword ("format", P.Str f); P.Keyword ("strict", P.Bool false) ]
+      parse_date (go s) (P.Str f)
     | Builtin (row, args) -> builtin row (List.map go args)
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x -> cast (go x) "Float64"
     | Count -> length
     | Unary (Not, x) -> P.Unary (Invert, go x)
-    | Unary (Negate, x) when integer && checked -> narrow (P.Unary (Negate, wide (go x)))
     | Unary (Negate, x) -> P.Unary (Negate, go x)
     | Binary (Approx, a, b) ->
       let magnitude x = P.meth x "abs" [] in
@@ -188,10 +236,11 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         | Shown (x, format) ->
           let v = go x in
           (match format, T.repr (T.scalar x.typ) with
-           | Some spec, _ -> batches v (P.call "rp_formatter" [ P.Str spec ]) "String"
+           | Some spec, _ ->
+             elements v (P.Lambda ([ "v" ], P.call "format" [ P.Name "v"; P.Str spec ]))
            | None, String -> v
            | None, Int -> cast v "String"
-           | None, Float -> batches v (P.Name "rp_show_float") "String"
+           | None, Float -> elements v (P.Name "repr")
            | None, Bool ->
              P.meth
                v
@@ -231,7 +280,7 @@ and reduce
   let source = expression ~checked ~scalar x in
   let a =
     if plan.require_present
-    then batches source (P.Name "rp_present") (dtype x.typ)
+    then batches source (P.Name "rp_complete") (dtype x.typ)
     else source
   in
   let drop a = if drop_missing then P.meth a "drop_nulls" [] else a in
@@ -240,13 +289,16 @@ and reduce
     match (r : Prelude.reduction) with
     | Sum ->
       let total =
-        if T.repr (T.scalar x.typ) = Int
-        then
-          if checked && deferred
-          then P.meth (wide a) "sum" []
-          else if checked
-          then narrow (P.meth (wide a) "sum" [])
-          else P.meth a "sum" []
+        if checked && T.repr (T.scalar x.typ) = Int
+        then (
+          let magnitude = P.meth (P.meth (wide a) "abs" []) "sum" [] in
+          let exact =
+            choose
+              (P.Binary (Less_equal, magnitude, int_max))
+              (P.meth (wide a) "sum" [])
+              overflow
+          in
+          if deferred then exact else narrow ~aggregated:true exact)
         else P.meth a "sum" []
       in
       choose (P.Binary (Greater, P.meth a "count" [], P.Int "0")) total P.Null
@@ -330,25 +382,97 @@ let step ~checked ~scalar span : C.step -> P.link list =
         ]
     ]
   | Pivot_wider { ids; names_from; values_from; levels } ->
-    [ at
-        "pipe"
-        (positional
-           [ P.Name "rp_wider"
-           ; P.names ids
-           ; P.Str names_from
-           ; P.Str values_from
-           ; P.names levels
-           ])
-    ]
+    (if checked
+     then
+       [ at
+           "pipe"
+           (positional
+              [ P.Name "rp_pivot_keys"; P.names ids; P.Str names_from; P.names levels ])
+       ]
+     else [])
+    @ [ at
+          "pivot"
+          [ P.Positional (P.Str names_from)
+          ; P.Keyword ("on_columns", P.names levels)
+          ; P.Keyword ("index", P.names ids)
+          ; P.Keyword ("values", P.Str values_from)
+          ]
+      ]
 ;;
 
 let file (f : C.file) =
-  P.call
-    "rp_read"
-    [ P.Str f.path
-    ; P.Str (Input.format_name f.format)
-    ; P.Dict (List.map (fun (n, t) -> P.Str n, P.Str (Host.column_kind t)) f.columns)
-    ]
+  let scan =
+    match f.format with
+    | Parquet ->
+      P.Chain
+        ( P.Call (pl "scan_parquet", [ P.Positional (P.Str f.path) ])
+        , [ P.link "select" [ P.Positional (P.names (List.map fst f.columns)) ]
+          ; P.link
+              "cast"
+              [ P.Positional
+                  (P.Dict (List.map (fun (n, t) -> P.Str n, pl (dtype t)) f.columns))
+              ]
+          ] )
+    | format ->
+      P.Call
+        ( pl "scan_csv"
+        , [ P.Positional (P.Str f.path) ]
+          @ (if format = Input.Tsv then [ P.Keyword ("separator", P.Str "\t") ] else [])
+          @ [ P.Keyword
+                ( "schema_overrides"
+                , P.Dict (List.map (fun (n, t) -> P.Str n, pl (dtype t)) f.columns) )
+            ; P.Keyword ("null_values", P.Str "")
+            ] )
+  in
+  P.Chain
+    ( scan
+    , [ P.link
+          "with_columns"
+          [ P.Positional
+              (P.meth
+                 (P.Call (pl "col", [ P.Positional (pl "Float64") ]))
+                 "fill_nan"
+                 [ P.Positional P.Null ])
+          ]
+      ] )
+;;
+
+let chain base = function
+  | [] -> base
+  | links -> P.Chain (base, links)
+;;
+
+let frame_function body = P.Lambda ([ "rp_frame" ], body (P.Name "rp_frame"))
+
+let select_values values frame =
+  P.Chain (frame, [ P.link "select" [ P.Positional values ] ])
+;;
+
+let staged ~checked ~scalar (s : C.stage) =
+  let go = expression ~checked ~scalar in
+  let apply =
+    frame_function (fun frame -> chain frame (step ~checked ~scalar s.at s.step))
+  in
+  let checked_by helper witness =
+    P.call helper [ apply; frame_function (select_values witness) ]
+  in
+  match s.step with
+  | Filter x -> checked_by "rp_check_input" (go x)
+  | Mutate { name; _ } -> checked_by "rp_check_output" (P.Str name)
+  | Summarize { measures; _ } ->
+    checked_by "rp_check_output" (P.names (List.map fst measures))
+  | Arrange keys ->
+    checked_by
+      "rp_check_output"
+      (P.List
+         (List.mapi (fun i (x, _) -> alias (Printf.sprintf "rp_key%d" i) (go x)) keys))
+  | Select _
+  | Rename _
+  | Take _
+  | Distinct _
+  | Assert_key _
+  | Pivot_longer _
+  | Pivot_wider _ -> P.call "rp_unchecked" [ apply ]
 ;;
 
 let rec render ~checked ~scalar ~name (t : C.table) =
@@ -356,68 +480,72 @@ let rec render ~checked ~scalar ~name (t : C.table) =
     match t.source with
     | Read f | Load { file = f; _ } -> file f
     | Bound id -> P.Name (name id)
-    | Join { left; right; key; kind; relationship; covered } ->
+    | Join { left; right; key; kind; covered; relationship } ->
+      let joined l r =
+        let l =
+          if covered
+          then P.call "rp_covered" [ l; r; P.Str key; P.Str (C.join_name kind) ]
+          else l
+        in
+        let l =
+          match relationship with
+          | Some ((One_to_one | Many_to_one | One_to_many) as rel) when checked ->
+            P.call "rp_relationship" [ l; r; P.Str key; P.Str (C.relationship_name rel) ]
+          | Some _ | None -> l
+        in
+        let fields =
+          C.names left
+          @
+          match kind with
+          | Semi | Anti -> []
+          | _ -> List.filter (( <> ) key) (C.names right)
+        in
+        let probe, build, kind =
+          match kind with
+          | Right -> r, l, C.Left
+          | _ -> l, r, kind
+        in
+        P.Chain
+          ( probe
+          , [ P.link
+                "join"
+                ([ P.Positional build
+                 ; P.Keyword ("on", P.Str key)
+                 ; P.Keyword ("how", P.Str (C.join_name kind))
+                 ; P.Keyword
+                     ( "maintain_order"
+                     , P.Str
+                         (match kind with
+                          | Full -> "left_right"
+                          | _ -> "left") )
+                 ]
+                 @ [ P.Keyword ("nulls_equal", P.Bool false)
+                   ; P.Keyword ("coalesce", P.Bool true)
+                   ])
+            ; P.link "select" [ P.Positional (P.names fields) ]
+            ] )
+      in
       let l = render ~checked ~scalar ~name left
       and r = render ~checked ~scalar ~name right in
-      let l =
-        if covered
-        then P.call "rp_covered" [ l; r; P.Str key; P.Str (C.join_name kind) ]
-        else l
-      in
-      let fields =
-        C.names left
-        @
-        match kind with
-        | Semi | Anti -> []
-        | _ -> List.filter (( <> ) key) (C.names right)
-      in
-      let mirrored : C.relationship -> C.relationship = function
-        | Many_to_one -> One_to_many
-        | One_to_many -> Many_to_one
-        | (One_to_one | Many_to_many) as r -> r
-      in
-      let probe, build, kind, relationship =
-        match kind with
-        | Right -> r, l, C.Left, Option.map mirrored relationship
-        | _ -> l, r, kind, relationship
-      in
-      P.Chain
-        ( probe
-        , [ P.link
-              "join"
-              ([ P.Positional build
-               ; P.Keyword ("on", P.Str key)
-               ; P.Keyword ("how", P.Str (C.join_name kind))
-               ; P.Keyword
-                   ( "maintain_order"
-                   , P.Str
-                       (match kind with
-                        | Full -> "left_right"
-                        | _ -> "left") )
-               ]
-               @ (match relationship with
-                  | None -> []
-                  | Some r ->
-                    [ P.Keyword
-                        ( "validate"
-                        , P.Str
-                            (match r with
-                             | One_to_one -> "1:1"
-                             | Many_to_one -> "m:1"
-                             | One_to_many -> "1:m"
-                             | Many_to_many -> "m:m") )
-                    ])
-               @ [ P.Keyword ("nulls_equal", P.Bool false)
-                 ; P.Keyword ("coalesce", P.Bool true)
-                 ])
-          ; P.link "select" [ P.Positional (P.names fields) ]
-          ] )
+      if checked
+      then
+        P.call
+          "rp_joined"
+          [ l
+          ; r
+          ; P.Lambda
+              ([ "rp_left"; "rp_right" ], joined (P.Name "rp_left") (P.Name "rp_right"))
+          ]
+      else joined l r
   in
-  match
-    List.concat_map (fun (s : C.stage) -> step ~checked ~scalar s.at s.step) t.stages
-  with
-  | [] -> base
-  | links -> P.Chain (base, links)
+  match checked, t.stages with
+  | false, stages ->
+    chain
+      base
+      (List.concat_map (fun (s : C.stage) -> step ~checked ~scalar s.at s.step) stages)
+  | true, [] -> base
+  | true, stages ->
+    P.call "rp_staged" [ base; P.List (List.map (staged ~checked ~scalar) stages) ]
 ;;
 
 let table ~checked ~scalar ~name t =

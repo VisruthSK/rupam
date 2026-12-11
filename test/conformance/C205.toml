@@ -1,0 +1,15 @@
+id = "C205"
+status = "active"
+case = '''`mutate(due = if (flag) d"2009-11-13" else d"2027-01-23")`'''
+expected = '''a conditional between Date values: `due : Date`, chosen row by row'''
+
+[run]
+source = '''
+let s = read_csv("conformance/data/flags.csv")
+let t = s |> mutate(due = if (flag) d"2009-11-13" else d"2027-01-23") |> select(flag, due)
+'''
+
+[expect]
+value = '''flag,due
+TRUE,d"2009-11-13"
+FALSE,d"2027-01-23"'''

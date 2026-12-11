@@ -26,7 +26,6 @@ type code =
   | Missing_under_error
   | Empty_rows
   | Int_range
-  | Inexact_float
   | Arithmetic_overflow
   | Row_domain_mismatch
   | Length_mismatch
@@ -115,7 +114,6 @@ let name = function
   | Missing_under_error -> "missing-under-error"
   | Empty_rows -> "empty-rows"
   | Int_range -> "int-range"
-  | Inexact_float -> "inexact-float"
   | Arithmetic_overflow -> "arithmetic-overflow"
   | Row_domain_mismatch -> "row-domain-mismatch"
   | Length_mismatch -> "length-mismatch"
@@ -204,10 +202,10 @@ let explanation = function
      without `by =` may see none, so its reductions can be missing even over a column \
      with no missing values, and they cannot be used where a present value is needed. \
      Group with `by =`, or give the reduction a fallback with `coalesce`."
-  | Int_range -> "The integer is outside the portable Int range."
-  | Inexact_float ->
-    "The integer cannot be represented exactly as Float64, so it is not promoted \
-     implicitly."
+  | Int_range ->
+    "An integer literal or an integer column value is outside the Int range, "
+    ^ Integer.range
+    ^ "."
   | Arithmetic_overflow ->
     "The result is outside the range of its type. Rupam fails instead of wrapping or \
      producing infinity."
@@ -247,7 +245,8 @@ let explanation = function
      key types must agree."
   | Join_relationship ->
     "No key proves how many rows match on each side, so the join could multiply rows. \
-     State `relationship = one_to_one`, `many_to_one`, `one_to_many` or `many_to_many`."
+     State `relationship = one_to_one`, `many_to_one`, `one_to_many` or `many_to_many`. \
+     At run time, matching rows that break the stated relationship fail with this code."
   | Join_collision ->
     "Both tables have a non-key column with this name. Rename or drop one side before \
      joining."

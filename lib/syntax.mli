@@ -137,6 +137,7 @@ and form =
   | Match of expr * arm list
   | Member of expr * expr
   | Annotated of expr * annotation
+  | Type_literal of annotation
   | Name of reference * string
   | Tuple of expr list
   | List of expr list

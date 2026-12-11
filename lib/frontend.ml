@@ -143,8 +143,19 @@ let rec items lexbuf =
     | d -> d
   in
   let complete = function
-    | NAME _ | INT _ | FLOAT _ | STRING _ | TRUE | FALSE | NONE | RB | RC | RP | QUESTION
-      -> true
+    | NAME _
+    | QUOTED _
+    | INT _
+    | FLOAT _
+    | STRING _
+    | DATE _
+    | TRUE
+    | FALSE
+    | NONE
+    | RB
+    | RC
+    | RP
+    | QUESTION -> true
     | _ -> false
   in
   let read () =

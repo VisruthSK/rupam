@@ -1,4 +1,12 @@
 id = "C66"
-status = "pending"
+status = "active"
 case = '''`relationship = one_to_one` with duplicate matching keys'''
 expected = '''cardinality error before output'''
+
+[run]
+source = '''
+let t = read_csv("conformance/data/repeated_match.csv") |> left_join(read_csv("conformance/data/single_match.csv"), by = d, relationship = one_to_one)
+'''
+
+[expect]
+diagnostic = "join-relationship"

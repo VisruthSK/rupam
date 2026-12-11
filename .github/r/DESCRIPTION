@@ -1,10 +1,13 @@
 Package: rupamtests
 Title: R Packages the Rupam Test Suites Run Against
 Version: 0.0.0
+Additional_repositories: https://community.r-multiverse.org
 Imports:
     arrow,
-    bit64,
     dplyr,
     jsonlite,
+    lubridate,
+    polars,
     tidyr,
+    tidypolars,
     tzdb

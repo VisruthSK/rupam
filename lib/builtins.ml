@@ -210,8 +210,11 @@ and reduction ctx span n r missing (v : C.expr) =
   let v =
     match r, T.repr pv.base with
     | (Sum | Mean), Bool ->
-      let constant i = make span (T.single Int) (Constant (Int (Int64.of_int i))) in
-      make span { pv with base = T.Int } (If (v, constant 1, constant 0))
+      let constant i = make span (T.single Int) (Constant (Int i)) in
+      make
+        span
+        { pv with base = T.Int }
+        (If (v, constant Integer.one, constant Integer.zero))
     | _ -> v
   in
   let value = (T.parts v.typ).base in

@@ -4,9 +4,10 @@ module C = TransformIR
 open Scope
 
 let readers =
-  [ "read_csv", ((Csv : Input.format), "(String) -> Table; reads a CSV file")
-  ; "read_tsv", (Tsv, "(String) -> Table; reads a TSV file")
-  ; "read_parquet", (Parquet, "(String) -> Table; reads a Parquet file")
+  [ ( "read_csv"
+    , ((Csv : Input.format), "(String, schema = {..}) -> Table; reads a CSV file") )
+  ; "read_tsv", (Tsv, "(String, schema = {..}) -> Table; reads a TSV file")
+  ; "read_parquet", (Parquet, "(String, schema = {..}) -> Table; reads a Parquet file")
   ]
 ;;
 
@@ -19,11 +20,99 @@ let mem n = List.mem_assoc n names
 
 let supported span name : Input.physical -> T.t = function
   | Supported t -> T.single t
+  | Empty -> T.single String
+  | Beyond_int_range ->
+    fail
+      span
+      Int_range
+      (Printf.sprintf
+         "Column %s holds whole numbers outside the Int range %s; read it as text with \
+          schema = {%s: String}"
+         name
+         Integer.range
+         name)
   | Unsupported other ->
     fail
       span
       Unsupported_column_type
       (Printf.sprintf "Column %s has unsupported type %s" name other)
+;;
+
+let column_bases = T.[ Int; Float; Bool; String; Date ]
+
+let declared env span format (c : Input.column) annotation =
+  let text =
+    match (format : Input.format) with
+    | Csv | Tsv -> true
+    | Parquet -> false
+  in
+  let resolve f = Diagnostic.locate span (fun () -> f env [] 0 annotation) in
+  if Option.is_some (resolve Terms.requirement)
+  then fail span Wrong_arguments ("Schema column " ^ c.name ^ " cannot be refined");
+  let t = resolve Terms.annotation in
+  let optional, inner =
+    match T.option_value t with
+    | Some inner -> true, inner
+    | None -> false, t
+  in
+  let base = T.repr inner.base in
+  if not (List.mem base column_bases && T.shape_now inner.shape = Some Scalar)
+  then
+    fail
+      span
+      Wrong_arguments
+      ("Schema column "
+       ^ c.name
+       ^ " must be Int, Float, Bool, String or Date, optionally with ?");
+  let display b = T.display (T.single b) in
+  (match c.typ, base with
+   | Supported physical, _ when physical = base -> ()
+   | Empty, _ -> ()
+   | _, String when text -> ()
+   | (Supported Int | Beyond_int_range), Float when text -> ()
+   | (Supported Int | Beyond_int_range), String -> ()
+   | Supported physical, _ ->
+     fail
+       span
+       Type_mismatch
+       (Printf.sprintf
+          "Column %s is %s in the file, not %s"
+          c.name
+          (display physical)
+          (display base))
+   | physical, _ -> ignore (supported span c.name physical : T.t));
+  if c.nullable && not optional
+  then
+    fail
+      span
+      Type_mismatch
+      (Printf.sprintf
+         "Column %s has missing values; declare it %s: %s?"
+         c.name
+         c.name
+         (display base));
+  if optional then T.optional (T.single base) else T.single base
+;;
+
+let schema_columns env span format file fields =
+  let names = List.map fst fields in
+  List.iter
+    (fun n ->
+       if List.length (List.filter (String.equal n) names) > 1
+       then fail span Duplicate_name ("The schema declares column " ^ n ^ " twice");
+       if not (List.exists (fun (c : Input.column) -> c.name = n) file)
+       then fail span Unknown_column ("The file has no column " ^ n))
+    names;
+  List.map
+    (fun (c : Input.column) ->
+       match List.assoc_opt c.name fields with
+       | Some annotation -> c.name, declared env span format c annotation
+       | None ->
+         fail
+           span
+           Wrong_arguments
+           ("The file has column " ^ c.name ^ ", which the schema does not declare"))
+    file
 ;;
 
 let table_of ?(keys = []) ?(restricted = []) source schema : C.table =
@@ -39,7 +128,7 @@ let table_of ?(keys = []) ?(restricted = []) source schema : C.table =
   }
 ;;
 
-let read env span reader path =
+let read env span reader path schema =
   let path =
     if Filename.is_relative path then Filename.concat env.directory path else path
   in
@@ -47,14 +136,28 @@ let read env span reader path =
   let format = Input.format path in
   if format <> expected
   then fail span Unreadable_input (reader ^ " cannot read " ^ Filename.basename path);
+  let file = Diagnostic.locate span (fun () -> env.inputs.columns path) in
   let columns =
-    List.map
-      (fun (c : Input.column) ->
-         let t = supported span c.name c.typ in
-         c.name, if c.nullable then T.optional t else t)
-      (Diagnostic.locate span (fun () -> env.inputs.columns path))
+    match schema with
+    | Some fields -> schema_columns env span format file fields
+    | None ->
+      List.map
+        (fun (c : Input.column) ->
+           let t = supported span c.name c.typ in
+           c.name, if c.nullable then T.optional t else t)
+        file
   in
-  table_of (Read { path; digest = env.inputs.digest path; format; columns }) columns
+  let t =
+    table_of (Read { path; digest = env.inputs.digest path; format; columns }) columns
+  in
+  match schema with
+  | Some fields when List.map fst fields <> List.map fst columns ->
+    let names = List.map fst fields in
+    { t with
+      schema = List.map (fun n -> n, List.assoc n columns) names
+    ; stages = [ { C.step = Select names; at = span } ]
+    }
+  | _ -> t
 ;;
 
 let load env span contract_name n =
@@ -113,8 +216,22 @@ let load env span contract_name n =
 
 let table env span name (args : (label option * Syntax.expr) list) =
   match name, args with
-  | reader, [ (None, { form = Literal (Text path); _ }) ]
-    when List.mem_assoc reader readers -> read env span reader path
+  | reader, (None, { form = Literal (Text path); _ }) :: options
+    when List.mem_assoc reader readers ->
+    let schema =
+      match options with
+      | [] -> None
+      | [ (Some (Plain "schema"), { form = Type_literal (Arow (fields, None)); _ }) ] ->
+        Some fields
+      | [ (Some (Plain "schema"), value) ] ->
+        fail
+          value.span
+          Wrong_arguments
+          "schema = takes a record type such as {id: String, visits: Int?}"
+      | _ ->
+        fail span Wrong_arguments "A reader takes a file path and an optional schema ="
+    in
+    read env span reader path schema
   | "load", [ (None, { form = Field ({ form = Name (Bare, d); _ }, n); _ }) ] ->
     load env span d n
   | _ -> fail span Wrong_arguments "A reader takes one file path"
