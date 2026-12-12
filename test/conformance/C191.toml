@@ -1,12 +1,12 @@
 id = "C191"
 status = "active"
-case = '''`mutate(r = ratio(y, x), p = positive(x))`'''
-expected = '''`ratio` is `None` for a zero divisor and `positive` for a nonpositive value; `p in 1=..`'''
+case = '''`mutate(r := ratio(y, x), p := positive(x))`'''
+expected = '''`ratio` is `None` for a zero divisor and `positive` for a nonpositive value; `p in 1..`'''
 
 [run]
 source = '''
 p := read_csv("conformance/data/pairs.csv")
-t := p |> mutate(r = ratio(y, x), p = positive(x))
+t := p |> mutate(r := ratio(y, x), p := positive(x))
 '''
 
 [expect]
@@ -14,4 +14,4 @@ value = '''x,y,r,p
 0,5,None,None
 3,0,0.0,3
 2,2,1.0,2'''
-refinements = "p in 1=.."
+refinements = "p in 1.."

@@ -1,12 +1,12 @@
 id = "C103"
 status = "active"
-case = '''`` mutate(`missing` = none(x), `by` = region, by = region) ``'''
+case = '''`` mutate(`missing` := none(x), `by` := region, by = region) ``'''
 expected = '''output columns named missing and by; grouping uses input region; duplicate decoded output names rejected; formatter preserves required quotes'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/sales.csv")
-t := s |> mutate(`missing` = none(cost), `by` = region, by = region) |> select(id, `missing`, `by`)
+t := s |> mutate(`missing` := none(cost), `by` := region, by = region) |> select(id, `missing`, `by`)
 '''
 
 [expect]

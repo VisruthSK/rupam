@@ -1,12 +1,12 @@
 id = "C198"
 status = "active"
-case = '''`a := s |> mutate(y = x + x)` over `[MAX, 1, 1]`, then `a |> select(g)`'''
+case = '''`a := s |> mutate(y := x + x)` over `[MAX, 1, 1]`, then `a |> select(g)`'''
 expected = '''arithmetic-overflow: a check in a bound table still runs when a later table reads it'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/overflow.csv")
-a := s |> mutate(y = x + x)
+a := s |> mutate(y := x + x)
 t := a |> select(g)
 '''
 

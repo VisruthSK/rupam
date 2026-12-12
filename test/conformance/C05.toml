@@ -1,12 +1,12 @@
 id = "C05"
 status = "active"
-case = '''`mutate(a = revenue + 1.0, b = a * 2.0)`'''
+case = '''`mutate(a := revenue + 1.0, b := a * 2.0)`'''
 expected = '''`b` uses the new `a`'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/sales.csv")
-t := s |> mutate(a = revenue + 1.0, b = a * 2.0) |> select(id, b)
+t := s |> mutate(a := revenue + 1.0, b := a * 2.0) |> select(id, b)
 '''
 
 [expect]

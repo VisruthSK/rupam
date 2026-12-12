@@ -281,13 +281,17 @@ let rec requirement env params level (a : Syntax.annotation) =
         Interval.nonzero ~integral
       | Within { low; high } ->
         let side make = function
-          | Some ({ value; closed } : Syntax.bound) ->
+          | Some ({ value; edge = { closed; _ } } : Syntax.bound) ->
             make ~integral ~closed (bound value)
           | None -> Interval.top ~integral
         in
         Interval.meet
           (side (fun ~integral ~closed v -> Interval.above ~integral ~closed v) low)
           (side (fun ~integral ~closed v -> Interval.below ~integral ~closed v) high)
+      | Compared (Above, value) -> Interval.above ~integral ~closed:false (bound value)
+      | Compared (At_least, value) -> Interval.above ~integral ~closed:true (bound value)
+      | Compared (Below, value) -> Interval.below ~integral ~closed:false (bound value)
+      | Compared (At_most, value) -> Interval.below ~integral ~closed:true (bound value)
     in
     Some
       (match requirement env params level inner with

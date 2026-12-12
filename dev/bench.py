@@ -86,8 +86,8 @@ def prepare():
             "busiest := trips\n"
             "  |> left_join(zones, by = (pickup_location == location_id), "
             "relationship = many_to_one)\n"
-            "  |> summarize(rides = n(), revenue = sum(total_amount), "
-            "tips = sum(tip_amount), by = zone, missing = skip)\n"
+            "  |> summarize(rides := n(), revenue := sum(total_amount), "
+            "tips := sum(tip_amount), by = zone, missing = skip)\n"
             f'write_parquet(busiest, "{totals}")\n',
         )
         rupam("lock", target, f"{name}.rp")

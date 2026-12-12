@@ -36,7 +36,7 @@ let check env level span view pattern =
            | _ -> ())
         bounds;
       let bound =
-        Option.map (fun (b : Syntax.bound) -> constant span b.value, b.closed)
+        Option.map (fun (b : Syntax.bound) -> constant span b.value, b.edge.closed)
       in
       C.Between (bound low, bound high), []
     | Precord names ->

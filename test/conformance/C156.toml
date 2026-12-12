@@ -1,12 +1,12 @@
 id = "C156"
 status = "active"
-case = '''date column with a missing value: `mutate(later = when + months(1), gap = when - d"2026-01-01")`'''
+case = '''date column with a missing value: `mutate(later := when + months(1), gap := when - d"2026-01-01")`'''
 expected = '''per-row clamped dates and day counts; missing stays `None`'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/dates.csv")
-t := s |> mutate(later = when + months(1), gap = when - d"2026-01-01") |> select(id, later, gap)
+t := s |> mutate(later := when + months(1), gap := when - d"2026-01-01") |> select(id, later, gap)
 '''
 
 [expect]

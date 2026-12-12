@@ -1,11 +1,11 @@
 id = "C207"
 status = "active"
-case = '''`mutate(lo = pmin(a, b), hi = pmax(a, b))` with `b : Int?`'''
+case = '''`mutate(lo := pmin(a, b), hi := pmax(a, b))` with `b : Int?`'''
 expected = '''element-wise and lifted over presence: missing where `b` is missing, with no missing policy'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/bounds.csv", schema = {a: Int, b: Int?}) |> mutate(lo = pmin(a, b), hi = pmax(a, b))
+t := read_csv("conformance/data/bounds.csv", schema = {a: Int, b: Int?}) |> mutate(lo := pmin(a, b), hi := pmax(a, b))
 '''
 
 [expect]

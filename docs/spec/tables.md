@@ -17,18 +17,18 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 
 | Verb | Result |
 | --- | --- |
-| `mutate(name = e, ...)` | adds or replaces columns in order; each binding sees earlier ones |
+| `mutate(name := e, ...)` | adds or replaces columns in order; each binding sees earlier ones |
 | `filter(p, q, ...)` | rows selected by every predicate (`p and q and ...`) and the missing policy |
-| `select(a, b, new = old)` | selected columns, in order, renamed as given |
-| `rename(new = old)` | table with columns renamed in place |
+| `select(a, b, new := old)` | selected columns, in order, renamed as given |
+| `rename(new := old)` | table with columns renamed in place |
 | `arrange(a, desc(b))` | rows sorted lexicographically; establishes order |
 | `slice_head(n = 5)` | first rows, requiring total order |
 | `slice_min(x, n = 5)`, `slice_max(x, n = 5)` | extreme rows with explicit tie semantics |
-| `summarize(name = e, ..., by = keys)` | one row per nonempty group: keys, then summaries; one row when ungrouped |
-| `count(a, b)` | `summarize(n = n(), by = [a, b])` |
+| `summarize(name := e, ..., by = keys)` | one row per nonempty group: keys, then summaries; one row when ungrouped |
+| `count(a, b)` | `summarize(n := n(), by = [a, b])` |
 | `distinct(a, b)` | only the selected key columns, one row per distinct combination; optional keys take `missing =` as grouping keys do |
 | `left_join`, `inner_join`, `right_join`, `full_join`, `semi_join`, `anti_join` | joins |
-| `pivot_longer(cols = [a, b], names_to = k, values_to = v)` | columns to key/value rows |
+| `pivot_longer(cols = [a, b], names_to := k, values_to := v)` | columns to key/value rows |
 | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` | key/value rows to columns |
 | `bind_rows(t, ...)` | concatenate tables by column name |
 | `expand(a, b)` | all combinations of supplied or observed domains |
@@ -71,21 +71,21 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 
 ## Column names
 
-Bare named arguments matching a verb's configuration parameters configure
-that verb. Backtick-quoted named arguments always declare output columns in
-verbs that accept named outputs (`mutate`, `summarize`, `select`, `rename`):
+Named arguments with `=` configure a verb; named arguments with `:=` declare
+output columns in verbs that accept named outputs (`mutate`, `summarize`,
+`select`, `rename`, `distinct`):
 
 ```text
-data |> mutate(`missing` = none(x), `by` = region, by = region)
+data |> mutate(missing := none(x), by := region, by = region)
 ```
 
-Quoting distinguishes the output namespace from configuration, even when the
-quoted name is an otherwise valid identifier. The parser retains this
-distinction until argument classification. Quoted output names follow the
-same sequential evaluation, name collision and schema rules as other output
-names; `select` and `rename` require a source column on the right. A quoted
-and an unquoted output with the same decoded name are duplicates. A quoted
-output may coexist with a bare configuration of the same name. Configuration
+The operator distinguishes the output namespace from configuration, so an
+output may take the name of a configuration parameter without quoting.
+Backticks only escape names that are not identifiers. Output names follow the
+same sequential evaluation, name collision and schema rules whether or not
+they are quoted; `select` and `rename` require a source column on the right. A
+quoted and an unquoted output with the same decoded name are duplicates. An
+output may coexist with a configuration of the same name. Configuration
 uses bare `by`, `missing`, `group_missing` and `order_by`, never dotted
 variants. Ordinary input references use `$name` when disambiguation is needed.
 Outside named-output positions, quoting only escapes an identifier and does
@@ -102,7 +102,7 @@ argument is an output declaration or configuration.
   argument. It can be an arbitrary well-typed expression, not just a name:
 
 ```text
-mean_by(data, value, key) := data |> summarize(average = mean(value), by = key)
+mean_by(data, value, key) := data |> summarize(average := mean(value), by = key)
 
 sales |> mean_by(revenue, region)
 sales |> mean_by(revenue - cost, region)
@@ -116,7 +116,7 @@ For example:
 
 ```text
 mean_active(data, value) :=
-  data |> filter(active) |> summarize(average = mean(value))
+  data |> filter(active) |> summarize(average := mean(value))
 
 sales |> mean_active(revenue - cost)
 ```
@@ -285,7 +285,7 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
   are inferred per column; absent columns become optional. Incompatible
   nominal types are errors. It does not establish order.
 - `expand(a, b)` returns the Cartesian product of distinct values of those
-  columns, or specified domains (`year = 2020=..=2026`). Known enums supply all
+  columns, or specified domains (`year = 2020..2026`). Known enums supply all
   declared values. `nesting(a, b)` supplies only observed combinations as one domain
   in a product. The result has only domain columns and grouping uniqueness.
 - `complete(a, b, fill = {cases = 0}, explicit = new_only)` retains all input

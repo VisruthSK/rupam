@@ -13,4 +13,4 @@ t := p |> filter(x + y <= 5 and y >= 2)
 value = '''x,y
 0,5
 2,2'''
-refinements = "x in ..=3, y in 2=.., x + y in ..=5"
+refinements = "x in ..3, y in 2.., x + y in ..5"

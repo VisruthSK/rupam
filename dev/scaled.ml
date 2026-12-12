@@ -74,7 +74,7 @@ let chain s =
     let previous = if k = 1 then "t" else Printf.sprintf "b%d" (k - 1) in
     let source = counts.(k mod Array.length counts) in
     Printf.sprintf
-      "b%d := %s |> mutate(m%d = scale(%s) + %d) |> filter(m%d - n0 < %d)"
+      "b%d := %s |> mutate(m%d := scale(%s) + %d) |> filter(m%d - n0 < %d)"
       k
       previous
       k
@@ -88,23 +88,25 @@ let deep s =
   let stage k =
     let previous = if k = 1 then "n0" else Printf.sprintf "d%d" ((k - 1) / 2) in
     if k mod 2 = 1
-    then Printf.sprintf "mutate(d%d = %s + 1)" ((k + 1) / 2) previous
+    then Printf.sprintf "mutate(d%d := %s + 1)" ((k + 1) / 2) previous
     else Printf.sprintf "filter(d%d > %d)" (k / 2) (-k)
   in
   "deep := t |> " ^ String.concat " |> " (List.init s.depth (fun k -> stage (k + 1)))
 ;;
 
 let wide s =
-  let doubled = List.map (fun c -> Printf.sprintf "w_%s = %s * 2" c c) (counts s) in
+  let doubled = List.map (fun c -> Printf.sprintf "w_%s := %s * 2" c c) (counts s) in
   let filled =
     List.map
-      (fun i -> Printf.sprintf "f_%s = coalesce(%s, 0.0)" (column i) (column i))
+      (fun i -> Printf.sprintf "f_%s := coalesce(%s, 0.0)" (column i) (column i))
       (of_kind s Measure)
   in
-  let totals = List.map (fun c -> Printf.sprintf "total_%s = sum(w_%s)" c c) (counts s) in
+  let totals =
+    List.map (fun c -> Printf.sprintf "total_%s := sum(w_%s)" c c) (counts s)
+  in
   let means =
     List.map
-      (fun i -> Printf.sprintf "mean_%s = mean(%s)" (column i) (column i))
+      (fun i -> Printf.sprintf "mean_%s := mean(%s)" (column i) (column i))
       (of_kind s Measure)
   in
   Printf.sprintf

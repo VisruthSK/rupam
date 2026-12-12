@@ -1,0 +1,14 @@
+id = "C246"
+status = "active"
+case = '''a helper `revenue(x) := x` and a column `revenue` referenced bare in `mutate`'''
+expected = '''`ambiguous-name`: any binding of the name, not only a value, makes the bare name ambiguous'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+revenue(x) := x
+t := s |> mutate(r := revenue)
+'''
+
+[expect]
+diagnostic = "ambiguous-name"

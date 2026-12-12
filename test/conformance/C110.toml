@@ -6,7 +6,7 @@ expected = '''no overflow; if any row selects branch, full-group sum runs and fa
 [run]
 source = '''
 s := read_csv("conformance/data/overflow.csv")
-t := s |> mutate(r = if (x < 0) sum(x) else 0, by = g) |> select(g, x, r)
+t := s |> mutate(r := if (x < 0) sum(x) else 0, by = g) |> select(g, x, r)
 '''
 
 [expect]

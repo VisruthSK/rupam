@@ -15,4 +15,4 @@ bad := twice(0.0)
 
 [expect]
 diagnostic = "refinement-required"
-message = "needs != 0, but its operand is 0=..=0"
+message = "needs != 0, but its operand is 0..0"

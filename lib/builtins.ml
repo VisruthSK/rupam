@@ -96,7 +96,9 @@ let standardize ~in_table span n args =
   let name n = node (Name (Bare, n)) in
   let binary op a b = node (Binary (op, a, b)) in
   let policy, x =
-    match List.partition (fun (label, _) -> label = Some (Plain "missing")) args with
+    match
+      List.partition (fun (label, _) -> label = Some (Configures (Plain "missing"))) args
+    with
     | policy, [ (None, x) ] -> policy, x
     | _ -> fail span Wrong_arguments (n ^ " takes one column or vector and missing =")
   in

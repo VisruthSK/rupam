@@ -8,7 +8,7 @@ source = '''
 s := read_csv("conformance/data/ints.csv")
 set missing = skip
 avg(x) := mean(x)
-t := s |> summarize(m = avg(x), missing = keep)
+t := s |> summarize(m := avg(x), missing = keep)
 '''
 
 [expect]

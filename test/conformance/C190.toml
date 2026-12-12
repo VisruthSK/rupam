@@ -1,12 +1,12 @@
 id = "C190"
 status = "active"
-case = '''`mutate(h = 8.0 / x)` over data whose `x` is not proved nonzero'''
+case = '''`mutate(h := 8.0 / x)` over data whose `x` is not proved nonzero'''
 expected = '''a pending obligation over the snapshot, not a type error; the values are computed'''
 
 [run]
 source = '''
 h := read_csv("conformance/data/halves.csv")
-t := h |> mutate(q = 8.0 / x)
+t := h |> mutate(q := 8.0 / x)
 '''
 
 [expect]

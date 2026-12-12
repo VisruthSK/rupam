@@ -1,12 +1,12 @@
 id = "C123"
 status = "active"
-case = '''`mutate(r = coalesce(x, mean(y)), by = g)`'''
+case = '''`mutate(r := coalesce(x, mean(y)), by = g)`'''
 expected = '''`mean(y)` runs only in groups with a missing `x`, over all of that group's `y`'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/coalesce.csv")
-t := s |> mutate(r = coalesce(x, mean(y)), by = g) |> select(g, x, y, r)
+t := s |> mutate(r := coalesce(x, mean(y)), by = g) |> select(g, x, y, r)
 '''
 
 [expect]

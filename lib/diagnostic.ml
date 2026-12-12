@@ -285,8 +285,8 @@ let explanation = function
     "Rupam itself failed. This is a bug in Rupam, not in the analysis; the session is \
      unchanged. Please report the input that caused it."
   | R_range ->
-    "`a:b` selects columns from `a` to `b`. For a vector of integers write `a..=b`; to \
-     count down, `a..=b |> rev()`."
+    "`a:b` selects columns from `a` to `b`. For a vector of integers write `a..b`; to \
+     count down, `a..b |> rev()`."
 ;;
 
 let position (p : Lexing.position) =

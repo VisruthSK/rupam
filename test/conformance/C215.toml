@@ -5,7 +5,7 @@ expected = '''full Unicode case mapping, with final sigma, and trimming of Unico
 
 [run]
 source = '''
-t := read_csv("conformance/data/unicode_text.csv", schema = {s: String}) |> mutate(u = str_to_upper(s), l = str_to_lower(s), t = str_trim(s))
+t := read_csv("conformance/data/unicode_text.csv", schema = {s: String}) |> mutate(u := str_to_upper(s), l := str_to_lower(s), t := str_trim(s))
 '''
 
 [expect]

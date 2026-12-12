@@ -242,16 +242,16 @@ let rec schema_fields env span : Syntax.annotation -> (string * Syntax.annotatio
        one"
 ;;
 
-let table env span name (args : (label option * Syntax.expr) list) =
+let table env span name (args : (argument option * Syntax.expr) list) =
   match name, args with
   | reader, (None, { form = Literal (Text path); _ }) :: options
     when List.mem_assoc reader readers ->
     let schema =
       match options with
       | [] -> None
-      | [ (Some (Plain "schema"), ({ form = Type_literal t; _ } as value)) ] ->
-        Some (schema_fields env value.span t)
-      | [ (Some (Plain "schema"), value) ] ->
+      | [ (Some (Configures (Plain "schema")), ({ form = Type_literal t; _ } as value)) ]
+        -> Some (schema_fields env value.span t)
+      | [ (Some (Configures (Plain "schema")), value) ] ->
         fail
           value.span
           Wrong_arguments

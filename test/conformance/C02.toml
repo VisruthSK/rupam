@@ -1,13 +1,13 @@
 id = "C02"
 status = "active"
-case = '''`mutate(s = square(revenue))`'''
+case = '''`mutate(s := square(revenue))`'''
 expected = '''element-wise; `s : Float`'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/sales.csv")
 square(x) := x * x
-t := s |> mutate(sq = square(revenue)) |> select(id, sq)
+t := s |> mutate(sq := square(revenue)) |> select(id, sq)
 '''
 
 [expect]

@@ -1,12 +1,12 @@
 id = "C14"
 status = "active"
-case = '''`summarize(n = n())` on an empty table'''
+case = '''`summarize(n := n())` on an empty table'''
 expected = '''one row, `n = 0`; with `by =`, zero rows'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/sales.csv")
-t := s |> filter(revenue > 1000.0) |> summarize(n = n())
+t := s |> filter(revenue > 1000.0) |> summarize(n := n())
 '''
 
 [expect]

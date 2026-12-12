@@ -14,8 +14,8 @@ standardize(x) := (x - mean(x)) / sd(x)
 regional :=
   load(shop.orders) |>
   filter(revenue > 0.0) |>
-  mutate(margin = revenue - coalesce(cost, 0.0), z = standardize(margin)) |>
-  summarize(transactions = n(), total = sum(margin), by = region) |>
+  mutate(margin := revenue - coalesce(cost, 0.0), z := standardize(margin)) |>
+  summarize(transactions := n(), total := sum(margin), by = region) |>
   arrange(desc(total), region)
 
 write_parquet(regional, "regional.parquet")

@@ -116,7 +116,7 @@ domains propagate to a fixpoint:
   known fixes `p` to that value. Otherwise it waits for its shape.
 
 An empty domain is a type error naming the two recorded uses whose domains
-do not meet, so `f(n) := sum(1=..=n) + sum(n)` reports the range bound
+do not meet, so `f(n) := sum(1..n) + sum(n)` reports the range bound
 and the reduction. Generalisation quantifies over the free type, shape and
 presence variables of the body. It also quantifies over every variable
 connected to them by an unsolved join or selection, keeping those in the

@@ -1,12 +1,12 @@
 id = "C04"
 status = "active"
-case = '''`mutate(s = coalesce(cost, 0.0))`'''
+case = '''`mutate(s := coalesce(cost, 0.0))`'''
 expected = '''`s : Float`'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/sales.csv")
-t := s |> mutate(c = coalesce(cost, 0.0)) |> select(id, c)
+t := s |> mutate(c := coalesce(cost, 0.0)) |> select(id, c)
 '''
 
 [expect]

@@ -1,12 +1,12 @@
 id = "C203"
 status = "active"
-case = '''`mutate(customer_id = 1)` then `left_join` on `customer_id` against an `Int` key'''
+case = '''`mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key'''
 expected = '''accepted: the literal column is `Int`, the same type as the key'''
 
 [run]
 source = '''
 c := read_csv("conformance/data/customers.csv")
-t := c |> select(name) |> mutate(customer_id = 1) |> left_join(c |> rename(who = name), by = customer_id, relationship = many_to_one)
+t := c |> select(name) |> mutate(customer_id := 1) |> left_join(c |> rename(who := name), by = customer_id, relationship = many_to_one)
 '''
 
 [expect]

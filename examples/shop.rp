@@ -6,9 +6,9 @@ standardize(x) := (x - mean(x)) / sd(x)
 clean(orders) := orders |>
   filter(revenue > 0.0) |>
   mutate(
-    margin = add_margin(revenue, cost),
-    z = standardize(margin),
-    unusual = abs(z) > 2.0
+    margin := add_margin(revenue, cost),
+    z := standardize(margin),
+    unusual := abs(z) > 2.0
   ) |>
   select(customer_id, region, margin, z, unusual)
 
@@ -16,7 +16,7 @@ orders := load(shop.orders)
 cleaned := clean(orders)
 
 regional := cleaned |>
-  summarize(transactions = n(), total_margin = sum(margin), by = region) |>
+  summarize(transactions := n(), total_margin := sum(margin), by = region) |>
   arrange(desc(total_margin), region)
 
 write_parquet(regional, "regional.parquet")

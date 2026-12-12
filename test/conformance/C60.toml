@@ -6,7 +6,7 @@ expected = '''`45.0`, not `90.0` or a length error'''
 [run]
 source = '''
 s := read_csv("conformance/data/active.csv")
-mean_active(data, x) := data |> filter(active) |> summarize(m = mean(x))
+mean_active(data, x) := data |> filter(active) |> summarize(m := mean(x))
 t := mean_active(s, revenue - cost)
 '''
 

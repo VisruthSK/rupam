@@ -311,8 +311,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     match_ ctx span subject (present_arms span subject arms)
   | Fallback (a, b) -> Builtins.fallback ctx.level span (here a) (here b)
   | Sequence r ->
-    let a = bound ctx Add (here r.first) r.first_closed in
-    let b = bound ctx Sub (here r.last) r.last_closed in
+    let a = bound ctx Add (here r.first) r.first_edge.closed in
+    let b = bound ctx Sub (here r.last) r.last_edge.closed in
     make (T.vector (T.single Int)) (Sequence (a, b))
   | Index (subject, selection) -> index ctx span (here subject) selection
   | Last -> fail span Wrong_arguments "end refers to the last position inside x[...]"
@@ -322,7 +322,7 @@ and node ctx (x : Syntax.expr) : C.expr =
       Unsupported_feature
       "Inspections like !view() belong to interactive pipelines at the prompt, not to \
        functions or scripts"
-  | Range _ -> fail span R_range "`a:b` selects columns. For integers write `a=..=b`"
+  | Range _ -> fail span R_range "`a:b` selects columns. For integers write `a..b`"
   | Formula _ ->
     fail
       span
@@ -391,13 +391,13 @@ and index ctx span (subject : C.expr) selection =
     let first =
       match r.first.form with
       | Last -> None
-      | _ -> Some (low r.first r.first_closed)
+      | _ -> Some (low r.first r.first_edge.closed)
     in
-    make subject.typ (Slice (subject, first, high r.last r.last_closed))
+    make subject.typ (Slice (subject, first, high r.last r.last_edge.closed))
   | Element { form = Last; _ } -> make element (Element (subject, None))
   | Element i -> make element (Element (subject, Some (position ctx (here i))))
-  | From (i, closed) -> make subject.typ (Slice (subject, Some (low i closed), None))
-  | Upto (i, inclusive) -> make subject.typ (Slice (subject, None, high i inclusive))
+  | From (i, edge) -> make subject.typ (Slice (subject, Some (low i edge.closed), None))
+  | Upto (i, edge) -> make subject.typ (Slice (subject, None, high i edge.closed))
 
 and list ctx span (xs : C.expr list) =
   match xs with
@@ -453,8 +453,8 @@ and name ctx span reference n =
   | Column, Some row -> as_column (column ctx.level span row n)
   | Column, None -> fail span Unknown_column ("No table is in scope for $" ^ n)
   | Bare, Some _ when List.mem_assoc n known ->
-    (match lookup ctx.env n with
-     | Some (Value _ | Inline _) ->
+    (match lexical () with
+     | Some _ ->
        fail
          span
          Ambiguous_name
@@ -464,7 +464,7 @@ and name ctx span reference n =
             n
             n
             n)
-     | _ -> as_column (List.assoc n known))
+     | None -> as_column (List.assoc n known))
   | (Bare | Lexical), _ ->
     (match lexical (), ctx.columns with
      | Some v, _ -> v
@@ -561,8 +561,8 @@ and require ctx span (v : C.expr) required =
       span
       Refinement_required
       (Printf.sprintf
-         "This value needs to lie in %s, but it is only known to lie in %s. Filter \
-          or           branch on the condition first"
+         "This value needs to lie in %s, but it is only known to lie in %s. Filter or \
+          branch on the condition first"
          (Interval.notation required)
          (Interval.notation actual))
 
@@ -693,16 +693,24 @@ and discharge ctx span obligation =
 
 and arguments ctx span callee args =
   let missing =
-    match List.assoc_opt (Some (Plain "missing")) args with
+    match List.assoc_opt (Some (Configures (Plain "missing"))) args with
     | Some p -> Some (policy p)
     | None -> ctx.missing
   in
   ( missing
   , List.filter_map
       (function
-        | Some (Plain "missing"), _ -> None
+        | Some (Configures (Plain "missing")), _ -> None
         | None, a -> Some a
-        | Some label, _ ->
+        | Some (Defines label), _ ->
+          fail
+            span
+            Wrong_arguments
+            (Printf.sprintf
+               "Only table verbs declare columns with :=; pass %s with %s = ..."
+               (label_name label)
+               (label_name label))
+        | Some (Configures label), _ ->
           fail
             span
             Unknown_option
@@ -1149,7 +1157,7 @@ and builtins ctx : Builtins.context =
 
 and stage_context ctx : Verbs.context =
   { expression =
-      (fun ?missing ?ordered ~rows (table : C.table) x ->
+      (fun ?missing ?ordered ?(earlier = []) ~rows (table : C.table) x ->
         let empty =
           T.known_presence
             (match (rows : Verbs.rows) with
@@ -1157,10 +1165,17 @@ and stage_context ctx : Verbs.context =
              | Possibly_empty -> true)
         in
         let before = Requirement.mark ctx.ledger in
+        let env =
+          List.fold_left
+            (fun env (name, value) -> bind env name (Inline value))
+            ctx.env
+            (List.rev earlier)
+        in
         let e =
           expr
             { ctx with
-              columns = Some (C.row table)
+              env
+            ; columns = Some (C.row table)
             ; facts =
                 Fact.with_rows
                   ~nonempty:(rows = Nonempty)

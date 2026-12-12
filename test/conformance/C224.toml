@@ -6,7 +6,7 @@ expected = '''accepted: a parameter added to a `Duration` is `Date` or `Duration
 [run]
 source = '''
 extracted(m2) := (m2 + days((-315)))
-t := read_csv("conformance/data/C224-input.csv", schema = {a: Float, d: Date?, b: Int?, c: String?}) |> mutate(m2 = d"1970-01-01") |> mutate(d = extracted(m2))
+t := read_csv("conformance/data/C224-input.csv", schema = {a: Float, d: Date?, b: Int?, c: String?}) |> mutate(m2 := d"1970-01-01") |> mutate(d := extracted(m2))
 '''
 
 [expect]

@@ -69,14 +69,14 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
         let low, low_closed =
           match low with
           | None -> neg_infinity, true
-          | Some b when integral && not b.closed -> number b.value +. 1., true
-          | Some b -> number b.value, b.closed
+          | Some b when integral && not b.edge.closed -> number b.value +. 1., true
+          | Some b -> number b.value, b.edge.closed
         in
         let high, closed =
           match high with
           | None -> infinity, false
-          | Some b when integral && b.closed -> number b.value +. 1., false
-          | Some b -> number b.value, b.closed
+          | Some b when integral && b.edge.closed -> number b.value +. 1., false
+          | Some b -> number b.value, b.edge.closed
         in
         Some (low, low_closed, high, closed)
       | Pliteral ((Syntax.Int _ | Float _) as l) ->

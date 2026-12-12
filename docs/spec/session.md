@@ -74,10 +74,10 @@ Exploratory expressions, superseded bindings and unrelated helpers disappear.
 
 ```rupam
 clean := penguins |> filter(body_mass > 0, missing = skip)
-clean |> summarize(avg = mean(body_mass))
+clean |> summarize(avg := mean(body_mass))
 heavy := clean |> filter(body_mass > 4000)
-heavy |> summarize(count = n())
-result := heavy |> summarize(avg = mean(body_mass), by = species)
+heavy |> summarize(count := n())
+result := heavy |> summarize(avg := mean(body_mass), by = species)
 ```
 
 Saving `result` keeps `penguins`, `clean`, `heavy` and `result`. The export
@@ -104,7 +104,7 @@ regional := sales |>
   !view() |>
   filter(some(revenue)) |>
   !hist(revenue) |>
-  summarize(average = mean(revenue), by = region) |>
+  summarize(average := mean(revenue), by = region) |>
   !print()
 ```
 

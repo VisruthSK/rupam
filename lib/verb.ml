@@ -65,6 +65,26 @@ let label : type a. a option_ -> string = function
 
 let labels d = List.map (fun (Option o) -> label o) d.options
 
+let declares d (label : Syntax.label) =
+  match label with
+  | Plain ("names_to" | "values_to") -> true
+  | Plain _ | Quoted _ -> d.labels = Column_names
+;;
+
+let configures d (label : Syntax.label) =
+  match label with
+  | Plain ("names_to" | "values_to") -> false
+  | Plain name -> List.mem name (labels d)
+  | Quoted _ -> false
+;;
+
+let canonical d (argument : Syntax.argument) : Syntax.argument =
+  match argument with
+  | Defines label when not (declares d label) -> Configures label
+  | Configures label when (not (configures d label)) && declares d label -> Defines label
+  | Defines _ | Configures _ -> argument
+;;
+
 let declare ?(cases = []) ?(labels = Options_only) name usage options =
   { name; usage; options; labels; cases }
 ;;
@@ -117,15 +137,15 @@ let declaration = function
       ~cases:[ "C02"; "C03"; "C04"; "C05"; "C06"; "C10" ]
       ~labels:Column_names
       "mutate"
-      "name = value, ..., by = key"
+      "name := value, ..., by = key"
       grouped
-  | Rename -> declare ~cases:[ "C168" ] ~labels:Column_names "rename" "new = old" []
+  | Rename -> declare ~cases:[ "C168" ] ~labels:Column_names "rename" "new := old" []
   | Summarize ->
     declare
       ~cases:[ "C13"; "C14"; "C59"; "C104" ]
       ~labels:Column_names
       "summarize"
-      "name = reduction, ..., by = key"
+      "name := reduction, ..., by = key"
       grouped
   | Arrange -> declare ~cases:[ "C18"; "C38" ] "arrange" "key, desc(key)" []
   | Slice_head ->
@@ -143,7 +163,7 @@ let declaration = function
     declare
       ~cases:[ "C170" ]
       "pivot_longer"
-      "cols = (a, b), names_to = k, values_to = v"
+      "cols = (a, b), names_to := k, values_to := v"
       [ Option Cols; Option Names_to; Option Values_to ]
   | Pivot_wider ->
     declare

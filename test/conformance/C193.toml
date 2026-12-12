@@ -1,14 +1,14 @@
 id = "C193"
 status = "active"
-case = '''`summarize(s = sqrt(-n()), by = x)`'''
+case = '''`summarize(s := sqrt(-n()), by = x)`'''
 expected = '''`n()` is at least 1 in a group, so the operand is negative: `refinement-required`'''
 
 [run]
 source = '''
 p := read_csv("conformance/data/pairs.csv")
-t := p |> summarize(s = sqrt(-n()), by = x)
+t := p |> summarize(s := sqrt(-n()), by = x)
 '''
 
 [expect]
 diagnostic = "refinement-required"
-message = "needs 0=.., but its operand is ..=-1"
+message = "needs 0.., but its operand is ..-1"

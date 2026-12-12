@@ -12,4 +12,4 @@ t := p |> filter(x < y and y < 1000)
 [expect]
 value = '''x,y
 0,5'''
-refinements = "x in ..=998, y in ..=999, x - y in ..=-1"
+refinements = "x in ..998, y in ..999, x - y in ..-1"
