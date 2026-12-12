@@ -3,11 +3,13 @@
 ```sh
 rupam repl                     # uses the dialect from rupam.toml
 rupam repl shop.rp             # loads a program first
-rupam repl --target r-dplyr    # overrides rupam.toml
+rupam repl --target python-polars  # overrides rupam.toml
 ```
 
 The REPL needs a dialect, from `[target] dialect` or `[target] language` in
-`rupam.toml` or from `--target`. Everything you type is checked by rupam, compiled to that dialect,
+`rupam.toml` or from `--target`. It runs on `r-tidypolars` and
+`python-polars`; `r-dplyr` is a compile target, and choosing it here fails
+with `dialect-capability`. Everything you type is checked by rupam, compiled to that dialect,
 and run in a persistent R or Python session, so what you see is what the
 generated script computes.
 

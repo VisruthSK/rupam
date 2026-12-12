@@ -89,7 +89,9 @@ rupam fmt examples/shop.rp
 ```
 
 Each of these takes `--target r-tidypolars`, `--target r-dplyr` or
-`--target python-polars` when there is no `rupam.toml`. `compile -o` also writes a JSON manifest (dependencies,
+`--target python-polars` when there is no `rupam.toml`. `r-dplyr` is a
+compile target: `compile`, `run`, `lock` and `fmt` accept it, and the REPL
+runs on `r-tidypolars` and `python-polars` only. `compile -o` also writes a JSON manifest (dependencies,
 validation steps, fidelity notes) and a source map back to the `.rp` file.
 `rupam --help` lists every command.
 
