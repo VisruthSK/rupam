@@ -94,7 +94,8 @@ expr          = "fn" "(" [ param { "," param } ] ")" expr
               | pipeline ;
 arm           = pattern { "," pattern } [ "if" expr ] "=>" expr ;
 block         = "{" local end { local end } expr "}" ;
-local         = binding | "let" let_binding | pattern ":=" expr "else" expr ;
+local         = binding | "let" let_binding | pattern ":=" expr "else" expr
+              | "set" setting "=" ident ;
 
 pipeline      = formula { "|>" formula } ;
 formula       = [ disjunct ] "~" disjunct | disjunct ;
@@ -112,7 +113,9 @@ negation      = [ "-" ] power ;
 power         = postfix [ "^" negation ] ;
 postfix       = primary { "(" [ args ] ")" | "." ident | "[" index "]" } ;
 args          = arg { "," arg } [ "," ] ;
-arg           = arg_name "=" expr | arg_name "=" record_type | expr | "_" ;
+arg           = type_arg_name "=" type
+              | arg_name "=" expr | arg_name "=" record_type | expr | "_" ;
+type_arg_name = "schema" ;
 record_type   = "{" field_type { "," field_type } "}" ;
 arg_name      = bare_ident | quoted_ident ;
 (* Preserve quoting in named arguments until contextual argument
@@ -157,7 +160,12 @@ type_arg      = type | string ;
 - `T?` and `Option<T>` denote the same type; `rupam fmt` writes `T?`.
   Nested options flatten. `Float? > 0` refines present values.
 - In contextual type arguments (`schema =`, `types =`, `parse_enum(enum = ...)`),
-  parse a type literal rather than a value expression. `Table` constructs
+  parse a type rather than a value expression. A type alias, generic or not,
+  is accepted wherever the type it names is: `type Visit = {id: Int, age: Int?}`
+  makes `schema = Visit` mean `schema = {id: Int, age: Int?}`, and
+  `Table<Visit>` mean `Table<{id: Int, age: Int?}>`. `type_arg_name` lists the
+  argument names parsed this way; it is declared once, and `schema` is the
+  only one implemented. `Table` constructs
   from a vector of records. Constructor and type names resolve in the type
   and constructor namespace; ambiguous constructors require a type context.
   Backtick names can denote constructors in constructor contexts. A nullary
@@ -167,8 +175,14 @@ type_arg      = type | string ;
 - `import helpers` and formulas using `~` are reserved for deferred features;
   using them now is an unsupported-feature diagnostic. Foreign signatures
   are supported as described in [Dialects](dialects.md#foreign-imports).
-- Braces whose first item is a binding are a block; other braces are a
-  record. `{x, y}` means `{x = x, y = y}`.
+- Braces whose first item is a binding or a `set` are a block; other braces
+  are a record. A `set` in a block applies to the items after it and to the
+  block's result, and expires at the closing brace. When a block is the whole
+  value of a binding, each of its bindings is a definition visible only to
+  the rest of the block, evaluated once, and its result is the binding's
+  value: so `f := { k := 0; fn(v) sum(v, missing = skip) + k }` defines `f`
+  as a helper, generalised like `f(v) := ...`, and a local function in such a
+  block is a helper too. `{x, y}` means `{x = x, y = y}`.
 - A call with `_` arguments is a function of those holes, left to right:
   `round(_, 2)` is `fn(x) round(x, 2)`. Functions do not curry
   implicitly; `_` is the only partial application.

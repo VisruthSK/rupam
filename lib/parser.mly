@@ -30,7 +30,7 @@ let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
 %token SET FALLBACK MATCH_PRESENT LAST
 %token CLOSED_CLOSED CLOSED_OPEN OPEN_CLOSED OPEN_OPEN CLOSED_FROM OPEN_FROM
 %token BIND LET CONTRACT AS FN IF ELSE
-%token <string> NAME QUOTED INT FLOAT STRING TAP DATE COMMENT
+%token <string> NAME QUOTED INT FLOAT STRING TAP DATE COMMENT TYPE_ARG
 %token TRUE FALSE NONE
 %token IN LB RB LC RC
 %token WALRUS LP RP COMMA EQ DOT PIPE DOLLAR CARET ARROW END EOF
@@ -118,12 +118,14 @@ names: ident { [$1] } | names COMMA ident { $3 :: $1 };
 args: /* empty */ { [] } | arguments { List.rev $1 } | arguments COMMA { List.rev $1 };
 arguments: arg { [$1] } | arguments COMMA arg { $3 :: $1 };
 arg: expr { None,$1 } | NAME EQ expr { Some (Plain $1),$3 } | QUOTED EQ expr { Some (Quoted $1),$3 }
- | NAME EQ LC typed_fields RC { Some (Plain $1),at $startpos($3) $endpos (Type_literal (Arow (List.rev $4,None))) };
+ | NAME EQ LC typed_fields RC { Some (Plain $1),at $startpos($3) $endpos (Type_literal (Arow (List.rev $4,None))) }
+ | TYPE_ARG EQ annotation { Some (Plain $1),at $startpos($3) $endpos (Type_literal $3) };
 values: expr { [$1] } | values COMMA expr { $3 :: $1 };
 fields: field { [$1] } | fields COMMA field { $3 :: $1 };
 field: ident EQ expr { $1,$3 } | ident { $1,at $startpos $endpos (Name (Bare,$1)) };
 rest: expr { $1 } | expr separator { $1 } | block { $1 };
 block: binder ident gets expr separator rest { at $startpos $endpos (Local ($2,$4,$6)) }
+ | SET ident EQ ident separator rest { at $startpos $endpos (Set ($2,$4,$6)) }
  | binder ident LP params RP gets expr separator rest
    { at $startpos $endpos (Local ($2,at $startpos($7) $endpos($7) (Lambda (List.map fst $4,parameters $4 $7)),$9)) };
 expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,List.rev $4)) }

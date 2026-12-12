@@ -1,0 +1,13 @@
+id = "C231"
+status = "active"
+case = '''`type Id = Int` used as `read_csv(..., schema = Id)`'''
+expected = '''rejected: a schema is a record type, `wrong-arguments`'''
+
+[run]
+source = '''
+type Id = Int
+t := read_csv("conformance/data/customers.csv", schema = Id)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"
