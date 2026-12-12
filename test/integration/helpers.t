@@ -16,7 +16,7 @@ values in R and Python.
   > pooled := clean |> summarize(r = pearson(bill_len, bill_dep), missing = skip)
   > grouped := clean |> summarize(r = pearson(bill_len, bill_dep), by = species, missing = skip)
   > RP
-  $ for target in python-polars r-dplyr; do printf ':preview pooled\n:preview grouped\n:quit\n' | rupam repl --target $target corr.rp; done
+  $ for target in python-polars r-tidypolars; do printf ':preview pooled\n:preview grouped\n:quit\n' | rupam repl --target $target corr.rp; done
   1 row × 1 column, ordered
             r
      <Float?>
@@ -49,6 +49,6 @@ A helper emitted as a function and applied to a vector with missing items
 gives None for those items on every target.
 
   $ printf 'inc(x) := x + 1.0\nys := inc([1.0, None, 3.0])\n' > lift.rp
-  $ for target in python-polars r-dplyr; do printf 'ys\n:quit\n' | rupam repl --target $target lift.rp; done
+  $ for target in python-polars r-tidypolars; do printf 'ys\n:quit\n' | rupam repl --target $target lift.rp; done
   [2.0, None, 4.0] : [Float?]
   [2.0, None, 4.0] : [Float?]

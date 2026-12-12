@@ -32,7 +32,7 @@ let capabilities () =
     [ "protocol", `Int Version.protocol
     ; "version", `String Version.version
     ; "methods", `List (List.map (fun (name, _) -> `String name) P.methods)
-    ; "targets", `List (List.map (fun (name, _) -> `String name) Target.targets)
+    ; "targets", `List (List.map (fun t -> `String (Target.name t)) Target.sessions)
     ; ( "diagnostics"
       , `List (List.map (fun c -> `String (Diagnostic.name c)) Diagnostic.all) )
     ]

@@ -12,7 +12,7 @@ Set TypingSpeed 30ms
 Set Framerate 30
 
 Hide
-Type "rupam repl --target r-dplyr"
+Type "rupam repl --target r-tidypolars"
 Enter
 Sleep 3s
 Show

@@ -1,15 +1,20 @@
 # The REPL
 
 ```sh
-rupam repl                     # uses the dialect from rupam.toml
-rupam repl shop.rp             # loads a program first
-rupam repl --target r-dplyr    # overrides rupam.toml
+rupam repl                         # uses the dialect from rupam.toml
+rupam repl shop.rp                 # loads a program first
+rupam repl --target python-polars  # overrides rupam.toml
 ```
 
 The REPL needs a dialect, from `[target] dialect` or `[target] language` in
-`rupam.toml` or from `--target`. Everything you type is checked by rupam, compiled to that dialect,
-and run in a persistent R or Python session, so what you see is what the
-generated script computes.
+`rupam.toml` or from `--target`, and it must be `r-tidypolars` or
+`python-polars`. dplyr over data frames is too slow to run as you type, so
+choosing `r-dplyr` fails with `dialect-capability`. Write dplyr code with
+`rupam compile --target r-dplyr` instead.
+
+Everything you type is checked by rupam, compiled to that dialect, and run
+in a persistent R or Python session, so what you see is what the generated
+script computes.
 
 Type a definition or an expression. rupam prints the value with its type:
 

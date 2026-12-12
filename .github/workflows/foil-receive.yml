@@ -24,7 +24,7 @@ jobs:
           - group: core
             benchmarks: check-csv-cold check-wide check-long compile stage-check-width stage-check-bindings stage-results first-result-python-polars groups-python-polars
           - group: r
-            benchmarks: first-result-r-tidypolars first-result-r-dplyr viewer-sort groups-r-tidypolars groups-r-dplyr
+            benchmarks: first-result-r-tidypolars viewer-sort groups-r-tidypolars groups-r-dplyr
     permissions:
       contents: read
     env:

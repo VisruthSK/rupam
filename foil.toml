@@ -29,8 +29,6 @@ command = ["_build/install/default/bin/rupam-dev", "stage", "results", "--arrow"
 [benchmarks.first-result-r-tidypolars]
 command = ["_build/install/default/bin/rupam-dev", "scenario", "first-result", "--target", "r-tidypolars", "_build/bench/trips.rp"]
 
-[benchmarks.first-result-r-dplyr]
-command = ["_build/install/default/bin/rupam-dev", "scenario", "first-result", "--target", "r-dplyr", "_build/bench/trips.rp"]
 
 [benchmarks.first-result-python-polars]
 command = ["_build/install/default/bin/rupam-dev", "scenario", "first-result", "--target", "python-polars", "_build/bench/trips.rp"]
