@@ -104,10 +104,6 @@ jobs:
           restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-
       - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
         run: |
-          ld.lld --version
-          echo "FLEXLINKFLAGS=-link -fuse-ld=lld" >> "$GITHUB_ENV"
-      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
-        run: |
           echo "RUPAM_LLD=$(cygpath -m "$(command -v ld.lld)")" >> "$GITHUB_ENV"
           cygpath -w "$PWD/scripts/lld" >> "$GITHUB_PATH"
           echo "FLEXLINKFLAGS=-link -fuse-ld=lld" >> "$GITHUB_ENV"
