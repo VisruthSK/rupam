@@ -36,7 +36,7 @@ indexing, slices, sorting, deduplication and reductions are base R.
   second <- ys[[2]]
   rest <- ys[-1]
   last <- ys[[length(ys)]]
-  total <- if (all(is.na(xs))) NA else sum(xs, na.rm = TRUE)
+  total <- if (all(is.na(xs))) NA_real_ else sum(xs, na.rm = TRUE)
   doubled <- vapply(ys, function(v) v * 2, double(1))
   fallback <- if (is.na(xs[[3]])) 0 else xs[[3]]
   either <- xs[[3]] > 0 || TRUE

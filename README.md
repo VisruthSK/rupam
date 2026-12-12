@@ -35,8 +35,10 @@ on x86-64 and ARM, and for Windows on x86-64. The binary is self-contained:
 it embeds [DuckDB](https://duckdb.org) 2.0, which rupam uses to read Parquet,
 CSV and TSV files.
 
-Previews and `rupam run` execute the generated script, so they need the target
-language installed, plus the data-dict CLI for contract validation. The
+The REPL, previews and `rupam run` execute the generated code, so they need
+the target language installed, plus the data-dict CLI for contract
+validation. The REPL runs on `r-tidypolars` or `python-polars`. Use `r-dplyr`
+to export plain dplyr code: `compile`, `run` and `lock` accept it. The
 `python-polars` dialect needs `polars` and `data-dict`. The `r-dplyr` dialect
 needs `dplyr`, `tidyr`, `lubridate`, `jsonlite`, `arrow` and `tzdb`. The
 `r-tidypolars` dialect needs those and `polars` and `tidypolars`, which
@@ -88,8 +90,9 @@ rupam compile examples/shop.rp -o shop.R # script plus manifest and source map
 rupam fmt examples/shop.rp
 ```
 
-Each of these takes `--target r-tidypolars`, `--target r-dplyr` or
-`--target python-polars` when there is no `rupam.toml`. `compile -o` also writes a JSON manifest (dependencies,
+Without a `rupam.toml`, each of these takes `--target r-tidypolars` or
+`--target python-polars`, and every command except `repl` also takes
+`--target r-dplyr`. `compile -o` also writes a JSON manifest (dependencies,
 validation steps, fidelity notes) and a source map back to the `.rp` file.
 `rupam --help` lists every command.
 

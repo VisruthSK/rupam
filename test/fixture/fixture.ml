@@ -274,7 +274,84 @@ let same ~unordered expected actual =
   if unordered then rows_as_bag expected = rows_as_bag actual else expected = actual
 ;;
 
-let check ?session fixture =
+let script_result = "rupam-script-result.parquet"
+
+let parquet_cell typ = function
+  | None -> "None"
+  | Some text ->
+    (match Types.repr (Types.scalar typ) with
+     | Bool -> Display.bool (text = "true")
+     | Float -> Display.float (float_of_string text)
+     | String | Variant _ -> Display.quote text
+     | Date -> Printf.sprintf {|d"%s"|} text
+     | Int | Duration | Period | Tuple _ | Record _ | Table _ | Arrow _ | Nested _ | Var _
+       -> text)
+;;
+
+let elaborated source =
+  snd
+    (Elaborate.program
+       (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+       (Frontend.parse (Lexing.from_string source)))
+;;
+
+let on_script (target : Target.t) source =
+  match
+    let completed, schema, typ =
+      match List.rev (elaborated source) with
+      | TransformIR.Define (id, ({ node = Table t; _ } as e)) :: _ ->
+        ( Printf.sprintf "%s\nwrite_parquet(%s, %S)\n" source id.name script_result
+        , Some t.schema
+        , Some (Types.display e.typ) )
+      | Define (id, e) :: _ ->
+        source ^ "\n" ^ id.name ^ "\n", None, Some (Types.display e.typ)
+      | (Show e | Write (e, _)) :: _ -> source, None, Some (Types.display e.typ)
+      | Variant _ :: _ | [] -> source, None, None
+    in
+    let module B = (val Backend.of_target target) in
+    let printed =
+      Runtime.output
+        (Runtime.resolve Project.standalone target.language)
+        target.language
+        (fst (B.script (elaborated completed)))
+    in
+    match schema with
+    | Some schema ->
+      let names, rows =
+        Data_file.query
+          ("SELECT * FROM read_parquet(" ^ Data_file.literal script_result ^ ")")
+      in
+      Sys.remove script_result;
+      let names = Array.to_list names in
+      let types = List.map (fun n -> List.assoc n schema) names in
+      ( typ
+      , Some
+          (csv
+             ( names
+             , Array.to_list
+                 (Array.map
+                    (fun row -> List.map2 parquet_cell types (Array.to_list row))
+                    rows) )) )
+    | None ->
+      ( typ
+      , List.find_opt
+          (fun line -> line <> "")
+          (List.rev_map String.trim (String.split_on_char '\n' printed)) )
+  with
+  | typ, value -> { typ; value; diagnostic = None; message = None; refinements = None }
+  | exception exn ->
+    let d = Diagnostic.of_exn exn in
+    { typ = None
+    ; value = None
+    ; diagnostic = Some (Diagnostic.name d.code)
+    ; message = Some d.message
+    ; refinements = None
+    }
+;;
+
+let rec check ?session fixture = judge ?session ~run:evaluate fixture
+
+and judge ?session ~run fixture =
   match fixture.source, fixture.expect with
   | None, _
   | Some _, { typ = None; value = None; diagnostic = None; refinements = None; _ } ->
@@ -282,7 +359,7 @@ let check ?session fixture =
   | Some source, expect ->
     let outcome =
       match session with
-      | None -> evaluate source
+      | None -> run source
       | Some session -> on_session session source
     in
     let unordered = expect.value <> None && unordered source in
@@ -338,11 +415,20 @@ let check ?session fixture =
 ;;
 
 let on_target target fixture =
-  let session = Session.create ~project:Project.standalone ~directory:"." in
-  Session.set_target session target ~origin:"fixture";
-  Fun.protect
-    ~finally:(fun () -> Session.close session)
-    (fun () -> check ~session fixture)
+  if Target.runs_sessions target
+  then (
+    let session = Session.create ~project:Project.standalone ~directory:"." in
+    Session.set_target session target ~origin:"fixture";
+    Fun.protect
+      ~finally:(fun () -> Session.close session)
+      (fun () -> check ~session fixture))
+  else (
+    match fixture.expect with
+    | { value = Some _; diagnostic = None; _ } ->
+      judge
+        ~run:(on_script target)
+        { fixture with expect = { fixture.expect with refinements = None } }
+    | _ -> Unspecified)
 ;;
 
 let quote text =

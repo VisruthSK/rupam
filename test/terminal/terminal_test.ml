@@ -304,7 +304,7 @@ let grid_pipeline () =
        check
          (target ^ ": " ^ out)
          (code = 0 && contains ~affix:"South" out && contains ~affix:"1 row" out))
-    [ "python-polars"; "r-dplyr" ]
+    [ "python-polars"; "r-tidypolars" ]
 ;;
 
 let multiline_draft () =
@@ -472,15 +472,16 @@ let target_menu () =
        check
          "no tables offered"
          (not (List.exists (contains ~affix:"  penguins") (lines term)));
-       check "no kind label" (not (shows "target" term && shows "r-dplyr  target" term));
+       check
+         "no kind label"
+         (not (shows "target" term && shows "r-tidypolars  target" term));
+       check "no compile-only target" (not (shows "r-dplyr" term));
        press c term K.Down;
        see c ":target r-tidypolars";
-       press c term K.Down;
-       see c ":target r-dplyr";
        press c term K.Enter;
-       check "accepting does not run" (not (shows "r-dplyr · :help" term));
+       check "accepting does not run" (not (shows "r-tidypolars · :help" term));
        press c term K.Enter;
-       see c "r-dplyr · :help")
+       see c "r-tidypolars · :help")
 ;;
 
 let tests =

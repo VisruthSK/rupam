@@ -106,8 +106,22 @@ let stop t =
   t.host <- None
 ;;
 
+let session_target target =
+  if not (Target.runs_sessions target)
+  then
+    Diagnostic.fail
+      Dialect_capability
+      (Printf.sprintf
+         "%s is a compile target: sessions run on %s. rupam compile --target %s still \
+          writes its code"
+         (Target.name target)
+         (String.concat " or " (List.map Target.name Target.sessions))
+         (Target.name target));
+  target
+;;
+
 let host ?(started = fun _ -> ()) t =
-  let target = Project.require_target t.project in
+  let target = session_target (Project.require_target t.project) in
   match t.host with
   | Some h when h.target.language = target.language ->
     started h.worker;
@@ -614,6 +628,7 @@ let warm t =
 ;;
 
 let set_target t target ~origin =
+  ignore (session_target target);
   t.project
   <- { t.project with target = { value = Some target; origin = Project.Session origin } };
   warm t

@@ -30,11 +30,13 @@ dialect = "dplyr"
 
 | Language | Dialects |
 | --- | --- |
-| `r` | `tidypolars` (default), `dplyr` |
+| `r` | `tidypolars` (default), `dplyr` (compile only) |
 | `python` | `polars` (default) |
 
-`--target r-dplyr` and `:target python-polars` choose a pair atomically.
-Every session runs against a target. `rupam repl` takes it from `--target`,
+`--target r-tidypolars` and `:target python-polars` choose a pair atomically.
+Every session runs against a target, and sessions run on `r-tidypolars` and
+`python-polars` only: `r-dplyr` is a compile target ([Dialects](dialects.md)),
+and choosing it for a session fails with `dialect-capability`. `rupam repl` takes it from `--target`,
 then the project, then the user's `rupam.toml`. Without a configured target,
 the terminal REPL opens a numbered picker. Use the Up and Down arrows or
 a number key to move, Enter to select, or Esc to cancel. A non-interactive

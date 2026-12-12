@@ -15,6 +15,7 @@ strict = true
 
 - `target.language` and `target.dialect` form one valid pair
   ([Session](session.md#language-and-dialect)); `--target r-dplyr` sets both.
+  `r-dplyr` compiles and locks but does not run sessions.
   There is no default; a command that runs or compiles without a target fails. An empty REPL can inspect settings and accept `:target` before execution.
 - `check.strict`: defaults to `true`.
 

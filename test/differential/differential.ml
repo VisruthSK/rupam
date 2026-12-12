@@ -370,7 +370,7 @@ let sessions =
        let session = Session.create ~project:Project.standalone ~directory:"." in
        Session.set_target session target ~origin:"differential";
        name, session)
-    [ "r-tidypolars"; "r-dplyr"; "python-polars" ]
+    (List.map Target.name Target.sessions)
 ;;
 
 let ran = Hashtbl.create 2

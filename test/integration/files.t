@@ -9,17 +9,10 @@ as missing, in both dialects.
   > write_parquet(visits |> select(id, site), "ids.parquet")
   > write_parquet(scores, "scores_out.parquet")
   > RP
-  $ for target in python-polars r-dplyr r-tidypolars; do
+  $ for target in python-polars r-tidypolars; do
   >   rupam lock --target $target files.rp > /dev/null && rupam run --target $target files.rp > /dev/null &&
   >   rupam-dev show ids.parquet id && rupam-dev show scores_out.parquet
   > done
-  id: Int, site: String
-  2 | North
-  3 | South
-  9007199254740991 | North
-  id: Int, score: Float?
-  9007199254740991 | None
-  2 | 1.5
   id: Int, site: String
   2 | North
   3 | South
@@ -55,7 +48,7 @@ leading zeros, in the order the schema gives.
   > write_parquet(ids, "ids_out.parquet")
   > write_parquet(keys, "keys_out.parquet")
   > RP
-  $ for target in python-polars r-dplyr; do
+  $ for target in python-polars r-tidypolars; do
   >   rupam lock --target $target ids.rp > /dev/null && rupam run --target $target ids.rp > /dev/null &&
   >   rupam-dev show ids_out.parquet && rupam-dev show keys_out.parquet
   > done

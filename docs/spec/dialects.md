@@ -8,6 +8,15 @@ A dialect is a host language and table library.
 | `r-dplyr` | R | dplyr, tidyr, arrow, lubridate |
 | `python-polars` | Python | polars, pyarrow |
 
+`r-dplyr` is a compile target. Sessions, the REPL and the viewer run on
+`r-tidypolars` and `python-polars` only, and choosing `r-dplyr` for one fails
+with `dialect-capability`. `rupam compile --target r-dplyr` writes its code,
+and `rupam lock --target r-dplyr` runs the compiled definitions once in R, so
+`r-dplyr` code never carries session checks. The conformance runner verifies
+`r-dplyr` by running each compiled case and comparing its value with the
+reference evaluator; cases whose expected outcome is a diagnostic do not apply,
+since exported code runs no checks.
+
 `r-tidypolars` emits the same dplyr pipelines as `r-dplyr`, reading with
 polars lazy scans, writing with `sink_parquet` and widening with polars
 `pivot`, so an exported pipeline stays a polars lazy query until a result is

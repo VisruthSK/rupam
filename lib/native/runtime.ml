@@ -38,7 +38,7 @@ let suffix : Target.language -> string = function
   | R -> ".R"
 ;;
 
-let run runtime language script =
+let with_script runtime language script f =
   let file, channel = Filename.open_temp_file "rupam-" (suffix language) in
   Fun.protect
     ~finally:(fun () -> Sys.remove file)
@@ -47,8 +47,22 @@ let run runtime language script =
          ~finally:(fun () -> close_out_noerr channel)
          (fun () -> output_string channel (runtime.prelude ^ script));
        let argv = Array.append runtime.command [| file |] in
-       let pid = Unix.create_process argv.(0) argv Unix.stdin Unix.stdout Unix.stderr in
-       match snd (Unix.waitpid [] pid) with
+       match f argv with
        | Unix.WEXITED 0 -> ()
        | _ -> Diagnostic.fail Host_failure (argv.(0) ^ " exited with an error"))
+;;
+
+let run runtime language script =
+  with_script runtime language script (fun argv ->
+    let pid = Unix.create_process argv.(0) argv Unix.stdin Unix.stdout Unix.stderr in
+    snd (Unix.waitpid [] pid))
+;;
+
+let output runtime language script =
+  let printed = ref "" in
+  with_script runtime language script (fun argv ->
+    let channel = Unix.open_process_args_in argv.(0) argv in
+    printed := In_channel.input_all channel;
+    Unix.close_process_in channel);
+  !printed
 ;;

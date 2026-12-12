@@ -299,17 +299,13 @@ let beyond_int v = R.Binary (Greater, v, R.Number (Integer.to_string Integer.max
 let by_columns by = if by = [] then [] else [ R.Named (".by", all_of by) ]
 let summarise arguments = R.Call (R.Name "summarise", arguments)
 
-type checks =
-  | Inline
-  | Collected
-
 module type TABLES = sig
   val adapters : string
-  val checks : checks
   val inline_helpers : bool
   val read : C.file -> R.expr
   val write : R.expr -> path:string -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
+  val distinct : R.expr -> drop_missing:bool -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
   val add_days : R.expr -> R.expr -> R.expr
@@ -387,22 +383,48 @@ let complete checking =
     "rp_missing_value"
 ;;
 
+let missing_like (e : C.expr) =
+  match Types.repr (Types.scalar e.typ) with
+  | Int | Float -> R.Na_real
+  | String -> R.Na_character
+  | Date -> R.call "as.Date" [ R.Na ]
+  | Bool
+  | Duration
+  | Period
+  | Tuple _
+  | Record _
+  | Table _
+  | Variant _
+  | Arrow _
+  | Nested _
+  | Var _ -> R.Na
+;;
+
+let n_distinct x ~drop_missing =
+  R.qualified
+    "dplyr"
+    "n_distinct"
+    [ R.Positional x; R.Named ("na.rm", R.Logical drop_missing) ]
+;;
+
 let reduction
       ?(choose = if_else)
+      ?(distinct = n_distinct)
       checking
       ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
       source
   =
   let x = if plan.require_present then complete checking source else source in
   let present f = R.Call (f, [ R.Positional x; R.Named ("na.rm", R.Logical true) ]) in
-  let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) R.Na value in
-  let value =
+  let missing =
     match (r : Prelude.reduction) with
-    | Mean ->
-      R.qualified
-        "dplyr"
-        "na_if"
-        [ R.Positional (present (R.Name "mean")); R.Positional R.Not_a_number ]
+    | Mean | Median | Var | Sd | Distinct | Count -> R.Na_real
+    | Sum | Min | Max | First | Last -> missing_like input
+  in
+  let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) missing value in
+  let value =
+    match r with
+    | Mean -> unless_empty (present (R.Name "mean"))
     | Median -> present (R.Namespaced ("stats", "median"))
     | Var -> present (R.Namespaced ("stats", "var"))
     | Sd -> present (R.Namespaced ("stats", "sd"))
@@ -424,12 +446,7 @@ let reduction
     | Sum -> unless_empty (present (R.Name "sum"))
     | Min -> unless_empty (present (R.Name "min"))
     | Max -> unless_empty (present (R.Name "max"))
-    | Distinct ->
-      double
-        (R.qualified
-           "dplyr"
-           "n_distinct"
-           [ R.Positional x; R.Named ("na.rm", R.Logical drop_missing) ])
+    | Distinct -> double (distinct x ~drop_missing)
     | First | Last ->
       R.qualified
         "dplyr"
@@ -437,7 +454,7 @@ let reduction
         [ R.Positional x; R.Named ("na_rm", R.Logical drop_missing) ]
     | Count -> double (R.qualified "dplyr" "n" [])
   in
-  if plan.missing_if_any then choose (R.call "anyNA" [ source ]) R.Na value else value
+  if plan.missing_if_any then choose (R.call "anyNA" [ source ]) missing value else value
 ;;
 
 let vector_reduction ~checked r policy x value =
@@ -519,7 +536,12 @@ module Make (Tables : TABLES) = struct
       vector_reduction ~checked:(Host.checked names) r policy x (go x)
     | Reduce (r, decision, x) ->
       let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
-      reduction checking plan (expression checking names plan.input)
+      reduction
+        ~choose:Tables.choose
+        ~distinct:Tables.distinct
+        checking
+        plan
+        (expression checking names plan.input)
     | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
     | Lift (bound, body) -> go (Dialect.lifted bound body)
     | Member (x, { node = List items; _ }) ->
@@ -632,7 +654,7 @@ module Make (Tables : TABLES) = struct
            keys)
     | Take n -> R.Call (R.Name "slice_head", [ R.Named ("n", R.Number (string_of_int n)) ])
     | Distinct _ -> R.call "distinct" []
-    | Assert_key columns -> R.call "rp_assert_key" [ R.strings columns ]
+    | Assert_key _ -> invalid_arg "assert_key is checked by the session and never piped"
     | Pivot_longer { columns; names_to; values_to; _ } ->
       R.qualified
         "tidyr"
@@ -723,27 +745,14 @@ module Make (Tables : TABLES) = struct
       if not (Host.checked names)
       then Unchecked, []
       else (
-        match Tables.checks with
-        | Inline -> Wrapped, []
-        | Collected ->
-          let sites = ref [] in
-          Gathered { sites; guard = None }, [ sites ])
+        let sites = ref [] in
+        Gathered { sites; guard = None }, [ sites ])
     in
     let located e = R.Located (s.at, e) in
     let output =
       match checking, s.step with
-      | Gathered _, Assert_key _ -> input
+      | _, Assert_key _ -> input
       | _, Pivot_wider { ids; names_from; values_from; levels } ->
-        let input =
-          match checking with
-          | Wrapped ->
-            R.pipe
-              input
-              (R.call
-                 "rp_pivot_keys"
-                 [ R.strings ids; R.String names_from; R.strings levels ])
-          | Unchecked | Gathered _ -> input
-        in
         located (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels)
       | _, Summarize { by; measures } ->
         let deferred = deferred_counts measures in
@@ -786,13 +795,7 @@ module Make (Tables : TABLES) = struct
   ;;
 
   let rec render names (t : C.table) =
-    let gathering =
-      Host.checked names
-      &&
-      match Tables.checks with
-      | Collected -> true
-      | Inline -> false
-    in
+    let gathering = Host.checked names in
     let base, checks, sources =
       match t.source with
       | Read f | Load { file = f; _ } -> Tables.read f, [], []
@@ -861,22 +864,6 @@ module Make (Tables : TABLES) = struct
              | One_to_many | Many_to_many -> [ repeated_matches left_table right_table ])
           | Some _ | None -> []
         in
-        let left_table =
-          if covered && not gathering
-          then
-            R.call
-              "rp_covered"
-              [ left_table; right_table; R.String key; R.String (C.join_name kind) ]
-          else left_table
-        in
-        let left_table =
-          match limited with
-          | Some r when not gathering ->
-            R.call
-              "rp_relationship"
-              [ left_table; right_table; R.String key; R.String (C.relationship_name r) ]
-          | Some _ | None -> left_table
-        in
         let columns =
           C.names left
           @
@@ -908,10 +895,9 @@ module Make (Tables : TABLES) = struct
 
   let write names t ~path =
     let ints = integer_columns t in
-    match Tables.checks with
-    | Collected when Host.checked names ->
-      R.call "rp_write" [ table names t; R.String path; R.strings ints ]
-    | Collected | Inline -> Tables.write (table names t) ~path ~ints
+    if Host.checked names
+    then R.call "rp_write" [ table names t; R.String path; R.strings ints ]
+    else Tables.write (table names t) ~path ~ints
   ;;
 end
 
@@ -929,7 +915,6 @@ let arrow_type t =
 
 module Tibbles = struct
   let adapters = Adapters.dplyr
-  let checks = Inline
   let inline_helpers = false
 
   let read (f : C.file) =
@@ -997,6 +982,12 @@ module Tibbles = struct
   ;;
 
   let choose c a b = R.If (c, a, b)
+
+  let distinct x ~drop_missing =
+    let values = if drop_missing then R.Index (x, R.Not (R.call "is.na" [ x ])) else x in
+    R.call "length" [ R.call "unique" [ values ] ]
+  ;;
+
   let choose_dates ~scalar c a b = if scalar then choose c a b else if_else c a b
   let builtin _ _ = None
   let add_months = add_months
@@ -1064,7 +1055,6 @@ let polars_type t =
 
 module Tidypolars = struct
   let adapters = Adapters.dplyr ^ Adapters.tidypolars
-  let checks = Collected
   let inline_helpers = true
 
   let read (f : C.file) =
@@ -1124,6 +1114,7 @@ module Tidypolars = struct
   ;;
 
   let choose = if_else
+  let distinct = n_distinct
 
   let choose_dates ~scalar:_ c a b =
     R.qualified

@@ -26,6 +26,14 @@ let r_dplyr = { language = R; dialect = Dplyr }
 let python_polars = { language = Python; dialect = Polars }
 let all = [ r_tidypolars; r_dplyr; python_polars ]
 
+let runs_sessions t =
+  match t.dialect with
+  | Tidypolars | Polars -> true
+  | Dplyr -> false
+;;
+
+let sessions = List.filter runs_sessions all
+
 let default = function
   | R -> r_tidypolars
   | Python -> python_polars

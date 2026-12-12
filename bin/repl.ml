@@ -357,7 +357,8 @@ let command_candidates line =
       (fun (usage, text) ->
          Completion.suggestion (List.hd (String.split_on_char ' ' usage)) text)
       help
-  | [ ":target" ], true | [ ":target"; _ ], false -> named Target.targets
+  | [ ":target" ], true | [ ":target"; _ ], false ->
+    named (List.map (fun t -> Target.name t, t) Target.sessions)
   | [ ":language" ], true | [ ":language"; _ ], false -> named Target.languages
   | [ ":dialect" ], true | [ ":dialect"; _ ], false -> named Target.dialects
   | [ ":code" ], true | [ ":code"; _ ], false -> named Target.targets

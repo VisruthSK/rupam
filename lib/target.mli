@@ -13,6 +13,8 @@ type t = private
   }
 
 val all : t list
+val runs_sessions : t -> bool
+val sessions : t list
 val r_tidypolars : t
 val r_dplyr : t
 val python_polars : t
