@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+windows() {
+  case $1 in
+    /*) cygpath -m "$1" ;;
+    -L/*) printf -- '-L%s\n' "$(cygpath -m "${1#-L}")" ;;
+    *=/*) printf '%s=%s\n' "${1%%=/*}" "$(cygpath -m "/${1#*=/}")" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+response=
+trap 'rm -f "$response"' EXIT
+plugin=
+for arg; do
+  shift
+  if [ -n "$plugin" ]; then
+    plugin=
+    continue
+  fi
+  case $arg in
+    -plugin) plugin=1 ;;
+    -plugin-opt=*) ;;
+    @*)
+      response=$(mktemp)
+      xargs -n1 printf '%s\n' < "${arg#@}" | while IFS= read -r token; do
+        printf '"%s"\n' "$(windows "$token")"
+      done > "$response"
+      set -- "$@" "@$(cygpath -m "$response")"
+      ;;
+    *) set -- "$@" "$(windows "$arg")" ;;
+  esac
+done
+"$RUPAM_LLD" "$@"
