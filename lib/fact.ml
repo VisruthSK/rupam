@@ -223,15 +223,28 @@ let rec interval t (e : C.expr) =
   in
   Interval.for_values ~integral (Interval.meet known computed)
 
-and strict (e : C.expr) =
+and strict t (e : C.expr) =
   match (C.inlined e).node with
   | Column _ | Variable _ -> Option.to_list (subject_of e)
   | Binary ((And | Or), _, _) -> []
-  | Binary (_, a, b) -> strict a @ strict b
-  | Unary (_, a) | Convert a -> strict a
+  | Binary (_, a, b) -> strict t a @ strict t b
+  | Unary (_, a) | Convert a -> strict t a
   | Builtin ((Present | Absent), _) -> []
-  | Builtin (_, args) -> List.concat_map strict args
-  | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict v) bound @ strict body
+  | Builtin (_, args) -> List.concat_map (strict t) args
+  | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict t v) bound @ strict t body
+  | Apply ({ node = Variable f; _ }, args) | Call { helper = f; args; body = None; _ } ->
+    (match t.helpers f with
+     | Some (parameters, body) when List.length parameters = List.length args ->
+       let required = strict t body in
+       List.concat
+         (List.map2
+            (fun parameter argument ->
+               if List.exists (same (Variable parameter)) required
+               then strict t argument
+               else [])
+            parameters
+            args)
+     | _ -> [])
   | _ -> []
 
 and mark_present t subjects =
@@ -479,7 +492,7 @@ and residue_class t (op : Syntax.binary) (l : C.expr) (r : C.expr) =
   | _ -> t
 
 and compare_facts t op (l : C.expr) (r : C.expr) =
-  let t = mark_present t (strict l @ strict r) in
+  let t = mark_present t (strict t l @ strict t r) in
   let t = residue_class (residue_class t op l r) (mirrored op) r l in
   let t = relate t l op r in
   let il = interval t l
@@ -520,7 +533,7 @@ and assume t (e : C.expr) truth =
       (fun t (id, value) -> transfer t ~from:(Variable id) ~onto:value)
       (mark_present
          (assume t body truth)
-         (List.concat_map (fun (_, v) -> strict v) bound))
+         (List.concat_map (fun (_, v) -> strict t v) bound))
       bound
   | Let (id, value, body), _ ->
     transfer (assume t body truth) ~from:(Variable id) ~onto:value
@@ -553,7 +566,7 @@ and assume t (e : C.expr) truth =
        ; present = List.filter (fun s -> not (is_parameter s)) transferred.present
        }
      | _ -> t)
-  | _ -> if truth then mark_present t (strict e) else t
+  | _ -> if truth then mark_present t (strict t e) else t
 
 and prove helpers parameters body =
   let base = { empty with helpers } in

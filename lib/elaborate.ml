@@ -117,12 +117,21 @@ let helper env name (params : Syntax.parameter list) body =
          | _ -> false)
       body
   in
+  let shifts_generically =
+    List.exists
+      (fun v ->
+         match !v with
+         | T.Unbound { kind = Date_or_duration | Date_or_period; _ } -> true
+         | Unbound _ | Link _ -> false)
+      scheme.quantified
+  in
   let shared =
     (not
        (List.exists (fun (r : Requirement.t) -> r.kind = Requirement.Policy) requirements))
     && (not (List.exists mentions_arrow types))
     && scalar_compatible arrow
     && (not converts_generically)
+    && (not shifts_generically)
     && Infer.contextual ctx = []
   in
   let helper =
