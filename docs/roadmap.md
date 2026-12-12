@@ -107,7 +107,7 @@ Windows.
    conformance cases (C168–C176 added so every verb has one). Left:
    conformance cases written once, with the spec's table generated from the
    fixtures (brief step 4), in its own pull request.
-7. **Reread and simplify** the whole workspace, in PULL_REQUEST and the
+7. **Reread and simplify** the whole workspace, in [pull request 44](https://github.com/VisruthSK/rupam/pull/44) and the
    pull requests stacked on it: every library module, the lexer and the unit tests behind an
    `.mli` (executables have dune's implicit empty one), dead entry points
    removed, values used only inside their module hidden, and name-keyed
