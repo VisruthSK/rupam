@@ -38,6 +38,10 @@ case "$(uname -s)" in
     venv_bin=$venv/Scripts
     DUNE_CACHE_ROOT=${DUNE_CACHE_ROOT:-$(cygpath -w "$LOCALAPPDATA")\\dune\\cache}
     export DUNE_CACHE_ROOT
+    if [ -z "${RUPAM_LLD-}" ] && lld=$(command -v ld.lld); then
+      RUPAM_LLD=$(cygpath -m "$lld")
+      export RUPAM_LLD PATH="$root/scripts/lld:$PATH" FLEXLINKFLAGS='-link -fuse-ld=lld'
+    fi
     if [ -z "${FLEXLINKFLAGS-}" ] && command -v ld.lld > /dev/null; then
       export FLEXLINKFLAGS='-link -fuse-ld=lld'
     fi
