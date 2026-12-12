@@ -28,3 +28,10 @@ Switching target never replays writes, and :save writes the accepted analysis.
   small |> write_parquet("out.parquet")
   $ rupam --version | cut -d+ -f1
   0.0.0-dev
+
+The session protocol reports a page's ordering as its sort keys, or null when unordered.
+
+  $ printf 'import contract "data-dict.yaml" as shop\nsorted := load(shop.orders) |> select(region) |> arrange(desc(region))\nloose := load(shop.orders) |> select(region)\n' > c.rp
+  $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"preview","params":{"source":"sorted","offset":0,"limit":1}}' '{"jsonrpc":"2.0","id":2,"method":"preview","params":{"source":"loose","offset":0,"limit":1}}' | rupam session --target python-polars c.rp
+  {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":[{"column":"region","direction":"desc"}],"columns":[{"name":"region","type":"String","cells":["South"]}]}}}
+  {"jsonrpc":"2.0","id":2,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":null,"columns":[{"name":"region","type":"String","cells":["North"]}]}}}

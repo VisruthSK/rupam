@@ -4,11 +4,15 @@ type column =
   ; cells : string option array
   }
 
+type ordering =
+  | Unordered
+  | Ordered of (string * TransformIR.direction) list
+
 type t =
   { columns : column list
   ; offset : int
   ; total : int
-  ; ordering : string
+  ; ordering : ordering
   ; width : int
   }
 
@@ -28,12 +32,26 @@ let format_cell ~digits typ =
   | _ -> Fun.id
 ;;
 
+let ordering_text = function
+  | Unordered -> "unordered"
+  | Ordered [] -> "ordered"
+  | Ordered keys ->
+    let key (name, direction) =
+      Identifier.quote name
+      ^
+      match (direction : TransformIR.direction) with
+      | Ascending -> " asc"
+      | Descending -> " desc"
+    in
+    "ordered by (" ^ String.concat ", " (List.map key keys) ^ ")"
+;;
+
 let summary page =
   Printf.sprintf
     "%s × %s, %s"
     (Display.count page.total "row")
     (Display.count page.width "column")
-    page.ordering
+    (ordering_text page.ordering)
 ;;
 
 let cell t = function

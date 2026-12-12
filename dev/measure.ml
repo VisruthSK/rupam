@@ -69,7 +69,9 @@ let results path =
   let total = Arrow_result.rows arrow in
   let page offset () =
     ignore
-      (Page.plain ~digits:4 (Page.of_arrow arrow ~ordering:"" ~offset ~limit:40 fields))
+      (Page.plain
+         ~digits:4
+         (Page.of_arrow arrow ~ordering:Page.Unordered ~offset ~limit:40 fields))
   in
   [ "page first", page 0
   ; "page last", page (max 0 (total - 40))

@@ -218,6 +218,10 @@ own declaration table.
   runtime failure), `cancelled` or `superseded`.
 - Long operations report progress and accept `cancel`.
 - Program output, diagnostics and protocol messages are separate fields.
+- A page's `ordering` is `null` when the result is unordered, and otherwise
+  its visible sort keys in order, each `{column, direction}` with direction
+  `asc` or `desc`. An empty list means the result is ordered only by
+  restricted columns.
 - Request and reply types are defined once in OCaml; their JSON Schema is
   generated from those definitions and served by `capabilities`.
 

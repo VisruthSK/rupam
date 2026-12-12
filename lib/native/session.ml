@@ -21,7 +21,7 @@ type result =
   { table : TransformIR.table
   ; file : string
   ; arrow : Arrow_result.t
-  ; ordering : string
+  ; ordering : Page.ordering
   }
 
 type t =
@@ -242,28 +242,14 @@ let ordering t (table : TransformIR.table) =
        | Read _ | Load _ | Join _ -> [])
   in
   match table.order with
-  | None -> "unordered"
+  | None -> Page.Unordered
   | Some names ->
     let order = directions table in
-    let keys =
-      List.map2
-        (fun name direction ->
-           if List.mem name table.restricted
-           then None
-           else
-             Some
-               (Identifier.quote name
-                ^
-                match direction with
-                | Ascending -> " asc"
-                | Descending -> " desc"))
-        (List.filteri (fun i _ -> i < List.length order) names)
-        (List.filteri (fun i _ -> i < List.length names) order)
-      |> List.filter_map Fun.id
-    in
-    (match keys with
-     | [] -> "ordered"
-     | _ -> "ordered by (" ^ String.concat ", " keys ^ ")")
+    Page.Ordered
+      (List.combine
+         (List.filteri (fun i _ -> i < List.length order) names)
+         (List.filteri (fun i _ -> i < List.length names) order)
+       |> List.filter (fun (name, _) -> not (List.mem name table.restricted)))
 ;;
 
 let materialize h ~ordering (table : TransformIR.table) =
@@ -524,7 +510,10 @@ let verify t items =
     (function
       | TransformIR.Define (id, { node = Table table; _ }) ->
         let r =
-          materialize h ~ordering:"" { table with source = Bound id; stages = [] }
+          materialize
+            h
+            ~ordering:Page.Unordered
+            { table with source = Bound id; stages = [] }
         in
         Arrow_result.close r.arrow;
         remove r.file
