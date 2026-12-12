@@ -414,22 +414,32 @@ and judge ?session ~run fixture =
      | problems -> Failed problems)
 ;;
 
-let on_target target fixture =
+let on_compiled target fixture =
+  match fixture.expect with
+  | { value = Some _; diagnostic = None; _ } ->
+    judge
+      ~run:(on_script target)
+      { fixture with expect = { fixture.expect with refinements = None } }
+  | _ -> Unspecified
+;;
+
+let on_targets target fixtures =
   if Target.runs_sessions target
   then (
     let session = Session.create ~project:Project.standalone ~directory:"." in
     Session.set_target session target ~origin:"fixture";
     Fun.protect
       ~finally:(fun () -> Session.close session)
-      (fun () -> check ~session fixture))
-  else (
-    match fixture.expect with
-    | { value = Some _; diagnostic = None; _ } ->
-      judge
-        ~run:(on_script target)
-        { fixture with expect = { fixture.expect with refinements = None } }
-    | _ -> Unspecified)
+      (fun () ->
+         List.map
+           (fun fixture ->
+              Session.Dev.reset session;
+              fixture, check ~session fixture)
+           fixtures))
+  else List.map (fun fixture -> fixture, on_compiled target fixture) fixtures
 ;;
+
+let on_target target fixture = snd (List.hd (on_targets target [ fixture ]))
 
 let quote text =
   let escape = function
