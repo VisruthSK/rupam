@@ -34,6 +34,7 @@ typedef struct {
   int64_t batches;
   struct ArrowIpcFileBlock *blocks;
   int64_t *starts;
+  uint8_t *validated;
   int64_t rows;
   int open;
 } result;
@@ -57,6 +58,7 @@ static void release(result *r) {
   if (r->schema.release) r->schema.release(&r->schema);
   free(r->blocks);
   free(r->starts);
+  free(r->validated);
   unmap(r);
 }
 
@@ -113,7 +115,7 @@ static struct ArrowBufferView view(const uint8_t *data, int64_t size) {
   return v;
 }
 
-static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *error) {
+static struct ArrowArrayView *decode(result *r, int64_t i, struct ArrowError *error) {
   struct ArrowIpcFileBlock *b = &r->blocks[i];
   struct ArrowBufferView header = view(r->data + b->offset, b->metadata_length);
   struct ArrowBufferView body =
@@ -122,6 +124,16 @@ static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *err
   if (ArrowIpcDecoderDecodeHeader(&r->decoder, header, error) != NANOARROW_OK) return NULL;
   if (ArrowIpcDecoderDecodeArrayView(&r->decoder, body, -1, &out, error) != NANOARROW_OK)
     return NULL;
+  return out;
+}
+
+static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *error) {
+  struct ArrowArrayView *out = decode(r, i, error);
+  if (out && !r->validated[i]) {
+    if (ArrowArrayViewValidate(out, NANOARROW_VALIDATION_LEVEL_FULL, error) != NANOARROW_OK)
+      return NULL;
+    r->validated[i] = 1;
+  }
   return out;
 }
 
@@ -137,10 +149,7 @@ static struct ArrowArrayView *verified_batch(result *r, int64_t i, struct ArrowE
   if (ArrowIpcDecoderVerifyHeader(&r->decoder, view(r->data + b->offset, b->metadata_length),
                                   error) != NANOARROW_OK)
     return NULL;
-  struct ArrowArrayView *v = batch(r, i, error);
-  if (v && ArrowArrayViewValidate(v, NANOARROW_VALIDATION_LEVEL_FULL, error) != NANOARROW_OK)
-    return NULL;
-  return v;
+  return decode(r, i, error);
 }
 
 CAMLprim value rupam_arrow_open(value path) {
@@ -169,6 +178,7 @@ CAMLprim value rupam_arrow_open(value path) {
   r->batches = footer->record_batch_blocks.size_bytes / sizeof(struct ArrowIpcFileBlock);
   r->blocks = malloc(sizeof(struct ArrowIpcFileBlock) * (r->batches + 1));
   r->starts = malloc(sizeof(int64_t) * (r->batches + 1));
+  r->validated = calloc(r->batches + 1, 1);
   memcpy(r->blocks, footer->record_batch_blocks.data, footer->record_batch_blocks.size_bytes);
   r->rows = 0;
   for (int64_t i = 0; i < r->batches; i++) {
