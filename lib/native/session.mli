@@ -14,6 +14,7 @@ type event =
   | Bars of string * Arrow_result.frequencies
   | Inspection_failed of Diagnostic.t
 
+val session_target : Target.t -> Target.t
 val create : project:Project.t -> directory:string -> t
 val load : t -> string -> unit
 val close : t -> unit

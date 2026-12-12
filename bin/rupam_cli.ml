@@ -76,10 +76,25 @@ let lock target strict path =
   @@ fun project ->
   with_program path (fun ds ->
     let items = elaborate project path ds in
-    let session = Session.create ~project ~directory:(Filename.dirname path) in
-    Fun.protect
-      ~finally:(fun () -> Session.close session)
-      (fun () -> Session.verify session items);
+    let target = Project.require_target project in
+    if Target.runs_sessions target
+    then (
+      let session = Session.create ~project ~directory:(Filename.dirname path) in
+      Fun.protect
+        ~finally:(fun () -> Session.close session)
+        (fun () -> Session.verify session items))
+    else
+      Runtime.run
+        (Runtime.resolve project target.language)
+        target.language
+        (fst
+           (generate
+              project
+              (List.filter
+                 (function
+                   | TransformIR.Define _ -> true
+                   | Show _ | Write _ | Variant _ -> false)
+                 items)));
     let entry = Lock.establish ~project ~source:path items in
     Lock.print_schemas entry;
     Printf.printf
@@ -179,16 +194,16 @@ let choose (project : Project.t) =
     in
     let chosen =
       match
-        Console.pick ~title:"Select an execution target" (List.map label Target.all)
+        Console.pick ~title:"Select an execution target" (List.map label Target.sessions)
       with
-      | Some i -> List.nth Target.all i
+      | Some i -> List.nth Target.sessions i
       | None -> Diagnostic.fail Missing_target "No target chosen"
     in
     { project with target = { value = Some chosen; origin = Session "selection" } }
 ;;
 
 let ready (project : Project.t) =
-  let target = Project.require_target project in
+  let target = Session.session_target (Project.require_target project) in
   if not (Runtime.available (Runtime.resolve project target.language) target.language)
   then
     Diagnostic.fail

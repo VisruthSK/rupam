@@ -97,22 +97,35 @@ let on_targets fixtures =
            targets)
       fixtures
   in
-  let failures =
-    List.filter_map
-      (fun (target, (f : Fixture.t)) ->
-         match Fixture.on_target target f with
-         | Failed problems ->
-           Some
-             (Printf.sprintf
-                "%s on %s: %s"
-                f.id
-                (Target.name target)
-                (String.concat "; " problems))
-         | Passed | Unspecified -> None)
-      runs
+  let results =
+    List.map (fun (target, f) -> target, f, Fixture.on_target target f) runs
   in
-  Printf.printf "conformance on targets: %d fixture runs\n" (List.length runs);
-  failures
+  let count wanted =
+    List.length
+      (List.filter
+         (fun (_, _, result) ->
+            match wanted, result with
+            | `Passed, Fixture.Passed | `Unspecified, Unspecified -> true
+            | _ -> false)
+         results)
+  in
+  Printf.printf
+    "conformance on targets: %d fixture runs, %d passed, %d not applicable\n"
+    (List.length runs)
+    (count `Passed)
+    (count `Unspecified);
+  List.filter_map
+    (fun (target, (f : Fixture.t), result) ->
+       match result with
+       | Fixture.Failed problems ->
+         Some
+           (Printf.sprintf
+              "%s on %s: %s"
+              f.id
+              (Target.name target)
+              (String.concat "; " problems))
+       | Passed | Unspecified -> None)
+    results
 ;;
 
 let declared fixtures =
