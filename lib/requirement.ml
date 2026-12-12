@@ -139,7 +139,7 @@ let raised_since ledger mark kind =
 ;;
 
 let policy_message ?helper reduction =
-  let name = Prelude.name (Reduction reduction) in
+  let name = Prelude.reduction_name reduction in
   (match helper with
    | Some h -> h ^ " reduces a column that can be missing, through " ^ name ^ ". "
    | None -> name ^ " reads a column that can be missing. ")
@@ -154,14 +154,14 @@ let decide r =
     Diagnostic.fail
       ~span:site
       ~related:
-        [ r.origin, Prelude.name (Reduction r.reduction) ^ " reduces the column here" ]
+        [ r.origin, Prelude.reduction_name r.reduction ^ " reduces the column here" ]
       Missing_policy_required
       (policy_message ~helper r.reduction)
   | None when T.shape_now r.reduced.shape = Some Vector ->
     Diagnostic.fail
       ~span:r.origin
       Missing_policy_required
-      (Prelude.name (Reduction r.reduction)
+      (Prelude.reduction_name r.reduction
        ^ " reads a vector that can hold None. Say what to do with them: missing = skip, \
           keep or error")
   | None ->

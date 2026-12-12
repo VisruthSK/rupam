@@ -66,5 +66,5 @@ type builtin =
 val missing_is_value : reduction -> bool
 val positional : reduction -> bool
 val all : (string * builtin) list
-val name : builtin -> string
+val reduction_name : reduction -> string
 val find : string -> builtin option

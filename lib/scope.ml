@@ -125,7 +125,7 @@ let clauses (h : helper) uses =
 ;;
 
 let needs (h : helper) =
-  let name r = Prelude.name (Reduction r) in
+  let name r = Prelude.reduction_name r in
   let listed = String.concat ", " in
   let of_kind kind =
     List.filter (fun (r : Requirement.t) -> r.kind = kind) h.requirements

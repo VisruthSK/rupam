@@ -183,7 +183,7 @@ and resolve_base b =
   | Record row -> Record (resolve_row row)
   | Table row -> Table (resolve_row row)
   | Arrow (args, result) -> Arrow (List.map resolve args, resolve result)
-  | b -> b
+  | (Int | Float | Bool | String | Date | Duration | Period | Var _) as b -> b
 
 and resolve_row row =
   let rec flatten fields = function
@@ -494,7 +494,7 @@ let instantiation level { quantified; indices; _ } =
       | Record row -> Record (copy_row row)
       | Table row -> Table (copy_row row)
       | Arrow (args, result) -> Arrow (List.map copy args, copy result)
-      | b -> b
+      | (Int | Float | Bool | String | Date | Duration | Period) as b -> b
     and copy_row { fields; rest } =
       { fields = List.map (fun (n, t) -> n, copy t) fields
       ; rest = Option.map copy_base rest
