@@ -247,7 +247,10 @@ this directly. `scripts/dev fixture ID FILE` runs a source file and writes a
 `pending` conformance fixture with its source and, under `[observed]`, the
 logical type, value or diagnostic it produced. The correct outcome goes under
 `[expect]` by hand, so a captured failure never counts as a pass. Restricted
-values are never written.
+values are never written. Given a failure directory from `scripts/dev property`
+instead of a file, it also copies the failure's data into
+`test/conformance/data`, so a shrunk counterexample becomes a pending fixture
+in one step.
 
 ## Tracing
 

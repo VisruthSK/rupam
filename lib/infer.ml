@@ -597,6 +597,17 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
       to_float a, to_float b, if op = Approx then T.Bool else T.Float
     | (Add | Sub), Date, (Duration | Period) -> a, b, T.Date
     | Sub, Date, Date -> a, b, T.Int
+    | (Add | Sub), Var { contents = Unbound _ }, ((Duration | Period) as step) ->
+      let kind : T.kind =
+        match step with
+        | Duration -> Date_or_duration
+        | _ -> Date_or_period
+      in
+      expect_base span (T.fresh_base ~kind level) pa.base;
+      a, b, pa.base
+    | Sub, Var { contents = Unbound _ }, Date ->
+      expect_base span T.Date pa.base;
+      a, b, T.Int
     | (Add | Sub), _, Date | (Add | Sub), Date, _ ->
       fail
         span
@@ -771,11 +782,18 @@ and apply_syntax ctx span f args =
 and helper_call ctx span n (h : helper) values ~missing =
   let copy = T.instantiation ctx.level h.scheme in
   let params, result = Helper.signature h copy in
+  let arguments =
+    List.mapi (fun i argument -> i, argument) (List.combine h.parameters params)
+  in
+  let integer i = T.repr (List.nth values i : C.expr).typ.base = Int in
+  let promoted, others = List.partition (fun (i, _) -> integer i) arguments in
   let values =
-    List.map2
-      (fun (p, param) v -> pass ctx param v ~on_scalar:(column_required n p h))
-      (List.combine h.parameters params)
-      values
+    List.map
+      (fun (i, (p, param)) ->
+         i, pass ctx param (List.nth values i) ~on_scalar:(column_required n p h))
+      (others @ promoted)
+    |> List.sort (fun (i, _) (j, _) -> Int.compare i j)
+    |> List.map snd
   in
   List.iter
     (fun ((required_id : C.id), required) ->

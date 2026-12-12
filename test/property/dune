@@ -4,5 +4,6 @@
 
 (rule
  (alias runtest)
+ (deps data/result.arrow)
  (action
   (run %{exe:property.exe} reference)))

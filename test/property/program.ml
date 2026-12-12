@@ -404,6 +404,137 @@ let write ~directory p =
     (tables p)
 ;;
 
+let children e =
+  match e.form with
+  | Column _ | Literal _ -> []
+  | Binary (_, a, b) | Coalesce (a, b) -> [ a; b ]
+  | Not a | Negate a | Shift (a, _) -> [ a ]
+  | If (c, a, b) -> [ c; a; b ]
+  | Call (_, args) -> args
+  | Reduce (_, x) -> Option.to_list x
+;;
+
+let rebuild e parts =
+  let form =
+    match e.form, parts with
+    | Binary (op, _, _), [ a; b ] -> Binary (op, a, b)
+    | Coalesce _, [ a; b ] -> Coalesce (a, b)
+    | Not _, [ a ] -> Not a
+    | Negate _, [ a ] -> Negate a
+    | Shift (_, n), [ a ] -> Shift (a, n)
+    | If _, [ c; a; b ] -> If (c, a, b)
+    | Call (f, _), args -> Call (f, args)
+    | Reduce (r, Some _), [ x ] -> Reduce (r, Some x)
+    | form, _ -> form
+  in
+  { e with form }
+;;
+
+let rec subexpressions e = e :: List.concat_map subexpressions (children e)
+
+let columns e =
+  List.fold_left
+    (fun names sub ->
+       match sub.form with
+       | Column n when not (List.mem n names) -> names @ [ n ]
+       | _ -> names)
+    []
+    (subexpressions e)
+;;
+
+let replace_nth n replacement e =
+  let position = ref (-1) in
+  let rec go e =
+    incr position;
+    if !position = n
+    then replacement
+    else (
+      let parts = List.map go (children e) in
+      rebuild e parts)
+  in
+  go e
+;;
+
+let helper_name = "extracted"
+
+let expression_sites = function
+  | Filter (p, _) -> [ p ]
+  | Mutate (bindings, _, _) | Summarize (bindings, _, _) -> List.map snd bindings
+  | Select _
+  | Rename _
+  | Arrange _
+  | Distinct _
+  | Count _
+  | Join _
+  | Assert_key _
+  | Head _
+  | Pivot_longer _
+  | Pivot_wider _ -> []
+;;
+
+let with_sites verb sites =
+  match verb, sites with
+  | Filter (_, policy), [ p ] -> Filter (p, policy)
+  | Mutate (bindings, by, policy), es ->
+    Mutate (List.map2 (fun (n, _) e -> n, e) bindings es, by, policy)
+  | Summarize (bindings, by, policy), es ->
+    Summarize (List.map2 (fun (n, _) e -> n, e) bindings es, by, policy)
+  | verb, _ -> verb
+;;
+
+let extractions p =
+  List.concat
+    (List.mapi
+       (fun v verb ->
+          let sites = expression_sites verb in
+          List.concat
+            (List.mapi
+               (fun s site ->
+                  List.concat
+                    (List.mapi
+                       (fun k sub ->
+                          match sub.form, columns sub with
+                          | Column _, _ | _, [] -> []
+                          | _, parameters ->
+                            let call =
+                              { sub with
+                                form =
+                                  Call
+                                    ( helper_name
+                                    , List.map
+                                        (fun n ->
+                                           { form = Column n
+                                           ; result = sub.result
+                                           ; nullable = sub.nullable
+                                           })
+                                        parameters )
+                              }
+                            in
+                            let sites =
+                              List.mapi
+                                (fun i e -> if i = s then replace_nth k call e else e)
+                                sites
+                            in
+                            let definition =
+                              Printf.sprintf
+                                "%s(%s) := %s"
+                                helper_name
+                                (String.concat ", " parameters)
+                                (expression sub)
+                            in
+                            [ ( definition
+                              , { p with
+                                  verbs =
+                                    List.mapi
+                                      (fun i w -> if i = v then with_sites w sites else w)
+                                      p.verbs
+                                } )
+                            ])
+                       (subexpressions site)))
+               sites))
+       p.verbs)
+;;
+
 let rec without i = function
   | [] -> []
   | x :: rest -> if i = 0 then rest else x :: without (i - 1) rest

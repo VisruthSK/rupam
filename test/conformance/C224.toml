@@ -1,0 +1,14 @@
+id = "C224"
+status = "active"
+case = '''`extracted(m2) := m2 + days(-315)` called with a `Date`'''
+expected = '''accepted: a parameter added to a `Duration` is `Date` or `Duration`, settled at each call, so the call is typed as the inlined `m2 + days(-315)`'''
+
+[run]
+source = '''
+extracted(m2) := (m2 + days((-315)))
+t := read_csv("conformance/data/C224-input.csv", schema = {a: Float, d: Date?, b: Int?, c: String?}) |> mutate(m2 = d"1970-01-01") |> mutate(d = extracted(m2))
+'''
+
+[expect]
+type = "Table<{a: Float, d: Date, b: Int?, c: String?, m2: Date}>"
+value = "a,d,b,c,m2"
