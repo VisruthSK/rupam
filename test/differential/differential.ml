@@ -410,6 +410,7 @@ let agree ?(definitions = "") ~table source =
   Hashtbl.replace ran key (total + 1, if expected = Failed then failed + 1 else failed);
   List.for_all
     (fun (name, session) ->
+       Session.Dev.reset session;
        let actual = host session ~definitions source ~table in
        equivalent expected actual
        || QCheck.Test.fail_reportf
