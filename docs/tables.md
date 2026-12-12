@@ -86,7 +86,7 @@ input changes, `compile` and `run` stop and ask you to run `rupam lock` again.
 
 A new column is declared with `:=`, the same operator as any other binding,
 and settings such as `by`, `missing` and `cols` take `=`. Mixing them up is an
-error, and `rupam fmt` fixes it for you.
+error that names the right operator.
 
 `mutate(..., by = region)` evaluates aggregates per group but keeps every row,
 which is how you compute a value relative to its group:
@@ -125,9 +125,9 @@ that include a key. Ties have no hidden tie-breaker.
 
 ## Names inside verbs
 
-Inside a verb's arguments, a bare name refers to a column if the table has one,
-and to an ordinary binding otherwise. `$name` always means the column and
-`^name` always means the outer binding:
+Inside a verb's arguments, a bare name refers to a column or to an ordinary
+binding. If it could be either, it is an `ambiguous-name` error. `$name`
+always means the column and `^name` always means the outer binding:
 
 ```text
 revenue := 999.0

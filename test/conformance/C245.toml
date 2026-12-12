@@ -1,0 +1,17 @@
+id = "C245"
+status = "active"
+case = '''`mutate(by := region, missing := revenue * 2.0, top := max(revenue), by = region)`'''
+expected = '''`:=` declares columns named `by` and `missing` without quoting while `by = region` still groups'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(by := region, missing := revenue * 2.0, top := max(revenue), by = region) |> select(id, by, missing, top) |> arrange(id)
+'''
+
+[expect]
+value = '''id,by,missing,top
+1,"North",200.0,300.0
+2,"South",400.0,200.0
+3,"North",600.0,300.0
+4,"East",100.0,50.0'''

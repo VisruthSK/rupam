@@ -65,11 +65,24 @@ let label : type a. a option_ -> string = function
 
 let labels d = List.map (fun (Option o) -> label o) d.options
 
-let defines d (label : Syntax.label) =
+let declares d (label : Syntax.label) =
   match label with
   | Plain ("names_to" | "values_to") -> true
-  | Plain name when List.mem name (labels d) -> false
   | Plain _ | Quoted _ -> d.labels = Column_names
+;;
+
+let configures d (label : Syntax.label) =
+  match label with
+  | Plain ("names_to" | "values_to") -> false
+  | Plain name -> List.mem name (labels d)
+  | Quoted _ -> false
+;;
+
+let canonical d (argument : Syntax.argument) : Syntax.argument =
+  match argument with
+  | Defines label when not (declares d label) -> Configures label
+  | Configures label when (not (configures d label)) && declares d label -> Defines label
+  | Defines _ | Configures _ -> argument
 ;;
 
 let declare ?(cases = []) ?(labels = Options_only) name usage options =

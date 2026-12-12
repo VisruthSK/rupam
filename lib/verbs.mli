@@ -6,6 +6,7 @@ type context =
   { expression :
       ?missing:TransformIR.policy
       -> ?ordered:bool
+      -> ?earlier:(string * TransformIR.expr) list
       -> rows:rows
       -> TransformIR.table
       -> Syntax.expr

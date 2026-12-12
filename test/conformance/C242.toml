@@ -1,0 +1,23 @@
+id = "C242"
+status = "active"
+case = '''`summarize(total := sum(revenue), count := n(), average := total / count, spread := max(revenue) - average, by = region)`'''
+expected = '''later summaries see earlier ones as group values: North 400.0, 2, 200.0, 100.0'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> summarize(
+  total := sum(revenue),
+  count := n(),
+  average := total / count,
+  spread := max(revenue) - average,
+  by = region,
+  missing = skip,
+) |> arrange(region)
+'''
+
+[expect]
+value = '''region,total,count,average,spread
+"East",50.0,1,50.0,0.0
+"North",400.0,2,200.0,100.0
+"South",200.0,1,200.0,0.0'''

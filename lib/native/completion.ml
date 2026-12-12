@@ -266,7 +266,10 @@ let complete session line =
           @ List.map
               (fun o ->
                  suggestion
-                   ~kind:(if Verb.defines d (Plain o) then Declaration else Option)
+                   ~kind:
+                     (match Verb.canonical d (Configures (Plain o)) with
+                      | Defines _ -> Declaration
+                      | Configures _ -> Option)
                    o
                    "option")
               (Verb.labels d)

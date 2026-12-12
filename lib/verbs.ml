@@ -8,7 +8,13 @@ type rows =
 
 type context =
   { expression :
-      ?missing:C.policy -> ?ordered:bool -> rows:rows -> C.table -> Syntax.expr -> C.expr
+      ?missing:C.policy
+      -> ?ordered:bool
+      -> ?earlier:(string * C.expr) list
+      -> rows:rows
+      -> C.table
+      -> Syntax.expr
+      -> C.expr
   ; facts : C.table -> Fact.t
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
@@ -103,37 +109,34 @@ let given span (d : Verb.declaration) (arguments : arguments) =
     (function
       | Some argument, _ ->
         let name = label_name (argument_label argument) in
-        (match argument, Verb.defines d (argument_label argument) with
-         | Configures _, true ->
+        (match argument, Verb.canonical d argument with
+         | Configures _, Defines _ ->
            fail
              span
              Wrong_arguments
              (Printf.sprintf
-                "%s declares a column, so write %s := ...; `=` passes configuration. \
-                 rupam fmt rewrites it"
+                "%s declares a column, so write %s := ...; `=` passes configuration"
                 name
                 name)
-         | Defines _, false ->
+         | Defines _, Configures _ ->
            fail
              span
              Wrong_arguments
              (Printf.sprintf
-                "%s configures %s, so write %s = ...; `:=` declares a column. rupam fmt \
-                 rewrites it"
+                "%s configures %s, so write %s = ...; `:=` declares a column"
                 name
                 d.name
                 name)
-         | (Configures _ | Defines _), _ -> ())
+         | Configures _, Configures _ | Defines _, Defines _ -> ())
       | None, _ -> ())
     arguments;
   let options, rest =
     List.partition
       (function
-        | Some argument, _ ->
-          (match argument_label argument with
-           | Plain l -> List.mem l declared
-           | Quoted _ -> false)
-        | None, _ -> false)
+        | Some (Configures (Plain l)), _ -> List.mem l declared
+        | Some (Defines (Plain (("names_to" | "values_to") as l))), _ ->
+          List.mem l declared
+        | Some (Configures (Quoted _) | Defines _), _ | None, _ -> false)
       arguments
   in
   let options =
@@ -377,18 +380,22 @@ let apply_group_policy span policy (t : C.table) keys =
 let summary context span (t : C.table) ~missing ~group_missing keys measures =
   let policy = group_policy context span t ~missing ~group_missing keys in
   let t = apply_group_policy span policy t keys in
+  let rows = if keys = [] then Possibly_empty else Nonempty in
   let measures =
-    List.map
-      (function
-        | Some label, (x : Syntax.expr) ->
-          let rows = if keys = [] then Possibly_empty else Nonempty in
-          let value = context.expression ?missing ~ordered:(t.order <> None) ~rows t x in
-          (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
-           | T.Shapes _ | T.Mismatch ->
-             fail x.span Scalar_required "A summary needs one value per group");
-          label_name (argument_label label), value
-        | None, x -> fail x.span Wrong_arguments "summarize needs named summaries")
-      measures
+    List.rev
+      (List.fold_left
+         (fun earlier -> function
+            | Some label, (x : Syntax.expr) ->
+              let value =
+                context.expression ?missing ~ordered:(t.order <> None) ~earlier ~rows t x
+              in
+              (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
+               | T.Shapes _ | T.Mismatch ->
+                 fail x.span Scalar_required "A summary needs one value per group");
+              (label_name (argument_label label), value) :: earlier
+            | None, x -> fail x.span Wrong_arguments "summarize needs named summaries")
+         []
+         measures)
   in
   let schema =
     List.map (fun k -> k, typ t k) keys
@@ -401,7 +408,17 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
     then List.map fst schema
     else List.filter_map (fun (n, v) -> if private_ t v then Some n else None) measures
   in
-  let t = add span (Summarize { by = keys; measures }) t in
+  let names = List.map fst measures in
+  let shadowing = List.filter (fun n -> List.mem_assoc n t.schema) names in
+  let rec fresh n =
+    if List.mem_assoc n t.schema || List.mem n names then fresh (n ^ "_") else n
+  in
+  let hidden = List.map (fun n -> n, fresh n) shadowing in
+  let computed =
+    List.map (fun (n, v) -> Option.value (List.assoc_opt n hidden) ~default:n, v) measures
+  in
+  let t = add span (Summarize { by = keys; measures = computed }) t in
+  let t = if hidden = [] then t else add span (Rename hidden) t in
   { t with
     schema
   ; keys = [ keys ]
@@ -617,7 +634,7 @@ let rename span (t : C.table) arguments =
           let old = column_name x in
           ignore (column x.span t old);
           label_name (argument_label fresh), old
-        | None, x -> fail x.span Wrong_arguments "rename takes new = old")
+        | None, x -> fail x.span Wrong_arguments "rename takes new := old")
       arguments
   in
   let result = rename_columns changes (add span (Rename changes) t) in

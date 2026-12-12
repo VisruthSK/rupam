@@ -453,8 +453,8 @@ and name ctx span reference n =
   | Column, Some row -> as_column (column ctx.level span row n)
   | Column, None -> fail span Unknown_column ("No table is in scope for $" ^ n)
   | Bare, Some _ when List.mem_assoc n known ->
-    (match lookup ctx.env n with
-     | Some (Value _ | Inline _) ->
+    (match lexical () with
+     | Some _ ->
        fail
          span
          Ambiguous_name
@@ -464,7 +464,7 @@ and name ctx span reference n =
             n
             n
             n)
-     | _ -> as_column (List.assoc n known))
+     | None -> as_column (List.assoc n known))
   | (Bare | Lexical), _ ->
     (match lexical (), ctx.columns with
      | Some v, _ -> v
@@ -1157,7 +1157,7 @@ and builtins ctx : Builtins.context =
 
 and stage_context ctx : Verbs.context =
   { expression =
-      (fun ?missing ?ordered ~rows (table : C.table) x ->
+      (fun ?missing ?ordered ?(earlier = []) ~rows (table : C.table) x ->
         let empty =
           T.known_presence
             (match (rows : Verbs.rows) with
@@ -1165,10 +1165,17 @@ and stage_context ctx : Verbs.context =
              | Possibly_empty -> true)
         in
         let before = Requirement.mark ctx.ledger in
+        let env =
+          List.fold_left
+            (fun env (name, value) -> bind env name (Inline value))
+            ctx.env
+            (List.rev earlier)
+        in
         let e =
           expr
             { ctx with
-              columns = Some (C.row table)
+              env
+            ; columns = Some (C.row table)
             ; facts =
                 Fact.with_rows
                   ~nonempty:(rows = Nonempty)

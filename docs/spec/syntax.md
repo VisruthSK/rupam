@@ -26,14 +26,16 @@
   `rupam fmt` drops the trailing comma on a single line and writes one after
   each line of a broken list.
 - `:=` declares a name: a binding, a function, or a column of a table verb.
-  `=` passes configuration. In `mutate`, `summarize`, `select`, `rename` and
-  `distinct` a labelled argument declares a column, as in
-  `mutate(z := x + 1, by = g)` and `rename(new := old)`, and so do
-  `names_to` and `values_to` in `pivot_longer`; every other labelled argument
-  is configuration, such as `by = g`, `missing = skip` or `cols = (a, b)`.
-  Record fields use `=`. Writing `=` where a column is declared, or `:=`
-  where configuration is passed, is a `wrong-arguments` error, and
-  `rupam fmt` rewrites the operator.
+  `=` passes configuration. The operator alone decides: in `mutate`,
+  `summarize`, `select`, `rename` and `distinct` a `:=` argument declares a
+  column whatever its name, so `mutate(by := region, by = region)` declares a
+  column `by` and groups by `region`. `names_to` and `values_to` in
+  `pivot_longer` take `:=`. A `=` argument must name one of the verb's
+  configuration parameters, such as `by = g`, `missing = skip` or
+  `cols = (a, b)`. Record fields use `=`. Writing `=` where a column is
+  declared, or `:=` where configuration is passed, is a `wrong-arguments`
+  error that names the right operator. `rupam fmt` keeps the operator as
+  written.
 
 ## Literals
 

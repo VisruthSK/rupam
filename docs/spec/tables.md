@@ -71,21 +71,21 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 
 ## Column names
 
-Bare named arguments matching a verb's configuration parameters configure
-that verb. Backtick-quoted named arguments always declare output columns in
-verbs that accept named outputs (`mutate`, `summarize`, `select`, `rename`):
+Named arguments with `=` configure a verb; named arguments with `:=` declare
+output columns in verbs that accept named outputs (`mutate`, `summarize`,
+`select`, `rename`, `distinct`):
 
 ```text
-data |> mutate(`missing` := none(x), `by` := region, by = region)
+data |> mutate(missing := none(x), by := region, by = region)
 ```
 
-Quoting distinguishes the output namespace from configuration, even when the
-quoted name is an otherwise valid identifier. The parser retains this
-distinction until argument classification. Quoted output names follow the
-same sequential evaluation, name collision and schema rules as other output
-names; `select` and `rename` require a source column on the right. A quoted
-and an unquoted output with the same decoded name are duplicates. A quoted
-output may coexist with a bare configuration of the same name. Configuration
+The operator distinguishes the output namespace from configuration, so an
+output may take the name of a configuration parameter without quoting.
+Backticks only escape names that are not identifiers. Output names follow the
+same sequential evaluation, name collision and schema rules whether or not
+they are quoted; `select` and `rename` require a source column on the right. A
+quoted and an unquoted output with the same decoded name are duplicates. An
+output may coexist with a configuration of the same name. Configuration
 uses bare `by`, `missing`, `group_missing` and `order_by`, never dotted
 variants. Ordinary input references use `$name` when disambiguation is needed.
 Outside named-output positions, quoting only escapes an identifier and does

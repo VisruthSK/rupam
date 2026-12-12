@@ -266,6 +266,11 @@ checks.
 | C239 | `a := 1; b := a + 1; b` on one line | `2`: `;` ends an item |
 | C240 | trailing commas in parameters, arguments, tuples, lists, records and patterns | `(3, [1, 2], 3)` |
 | C241 | `f(x: Float?) := x ?? 0.0` called with `1.0`, `Some(2.0)` and `None` | `(1.0, 2.0, 0.0)`: a present argument meets an optional parameter |
+| C242 | `summarize(total := sum(revenue), count := n(), average := total / count, spread := max(revenue) - average, by = region)` | later summaries see earlier ones as group values: North 400.0, 2, 200.0, 100.0 |
+| C243 | `summarize(revenue := mean(revenue), s := sum(revenue))` with an input column `revenue` | `ambiguous-name` |
+| C244 | `summarize(revenue := mean(revenue), twice := ^revenue * 2.0, raw := sum($revenue))` | `^` is the earlier summary, `$` the input column: 162.5, 325.0, 650.0 |
+| C245 | `mutate(by := region, missing := revenue * 2.0, top := max(revenue), by = region)` | columns `by` and `missing` declared without quoting; `by = region` still groups |
+| C246 | helper `revenue(x) := x` and a column `revenue` used bare in `mutate` | `ambiguous-name`: any binding of the name makes it ambiguous |
 
 ## Additional implementation requirements
 

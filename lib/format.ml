@@ -7,23 +7,6 @@ let label_text = function
   | Quoted name -> Identifier.backtick name
 ;;
 
-let declared (callee : expr) args =
-  match callee.form with
-  | Name (Bare, name) ->
-    (match Verb.find name with
-     | None -> args
-     | Some verb ->
-       let d = Verb.declaration verb in
-       List.map
-         (function
-           | Some a, x ->
-             let label = argument_label a in
-             Some (if Verb.defines d label then Defines label else Configures label), x
-           | None, x -> None, x)
-         args)
-  | _ -> args
-;;
-
 let edge_text = function
   | { closed = false; _ } -> "<"
   | { marked = true; _ } -> "="
@@ -285,8 +268,7 @@ let printer pool =
       "{\n  " ^ indent (String.concat "\n" (lines "" notes dangling texts)) ^ "\n}"
     | Literal l -> literal_text l
     | Field (record, name) -> at 1 record ^ "." ^ Identifier.quote name
-    | Call (callee, args) ->
-      listed (at 1 callee ^ "(") ")" (List.map argument (declared callee args))
+    | Call (callee, args) -> listed (at 1 callee ^ "(") ")" (List.map argument args)
     | Pipe _ ->
       let parts = stages x in
       let notes, _ = attach ~closing:`Never x parts in
