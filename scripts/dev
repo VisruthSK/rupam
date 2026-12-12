@@ -38,6 +38,9 @@ case "$(uname -s)" in
     venv_bin=$venv/Scripts
     DUNE_CACHE_ROOT=${DUNE_CACHE_ROOT:-$(cygpath -w "$LOCALAPPDATA")\\dune\\cache}
     export DUNE_CACHE_ROOT
+    if [ -z "${FLEXLINKFLAGS-}" ] && command -v ld.lld > /dev/null; then
+      export FLEXLINKFLAGS='-link -fuse-ld=lld'
+    fi
     ;;
   *)
     platform=unix
@@ -217,20 +220,8 @@ with_venv() {
 }
 
 rupam_fmt() {
-  local file formatted status=0
-  dune build bin/rupam_cli.exe
-  while IFS= read -r -d '' file; do
-    formatted=$("$build/default/bin/rupam_cli.exe" fmt "$file") || { status=1; continue; }
-    if [ "$formatted" != "$(cat "$file")" ]; then
-      if [ "${1-}" = check ]; then
-        echo "rupam fmt: $file is not formatted" >&2
-        status=1
-      else
-        printf '%s\n' "$formatted" > "$file"
-      fi
-    fi
-  done < <(git ls-files -z '*.rp')
-  return "$status"
+  dune build dev/fmt/rupam_fmt.exe
+  git ls-files -z '*.rp' | xargs -0 "$build/default/dev/fmt/rupam_fmt.exe" ${1:+--check}
 }
 
 prune() {
