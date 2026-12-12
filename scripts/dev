@@ -36,6 +36,8 @@ case "$(uname -s)" in
     build=${RUPAM_BUILD_DIR:-$root/_build}
     venv=${RUPAM_VENV:-$root/.venv}
     venv_bin=$venv/Scripts
+    DUNE_CACHE_ROOT=${DUNE_CACHE_ROOT:-$(cygpath -w "$LOCALAPPDATA")\\dune\\cache}
+    export DUNE_CACHE_ROOT
     ;;
   *)
     platform=unix
@@ -154,29 +156,37 @@ suite() {
   fi
 }
 
-available_gib() {
-  if [ -r /proc/meminfo ]; then
-    awk '/^MemAvailable:/ { a = $2 } /^MemFree:/ { f = $2 } END { print int((a ? a : f) / 1048576) }' /proc/meminfo
+available_mib() {
+  local counted
+  if [ "$platform" = windows ]; then
+    counted=$(typeperf -sc 1 '\Memory\Available MBytes' 2>/dev/null | awk -F'"' 'NR == 3 { print int($4) }')
+  fi
+  if [ -n "${counted:-}" ]; then
+    echo "$counted"
+  elif [ -r /proc/meminfo ]; then
+    awk '/^MemAvailable:/ { a = $2 } /^MemFree:/ { f = $2 } END { print int((a ? a : f) / 1024) }' /proc/meminfo
   else
     local page pages
     page=$(sysctl -n hw.pagesize)
     pages=$(vm_stat | awk '/^Pages (free|inactive|speculative)/ { gsub(/\./, "", $NF); n += $NF } END { printf "%d\n", n }')
-    echo $((pages * page / 1073741824))
+    echo $((pages * page / 1048576))
   fi
 }
 
 choose_jobs() {
-  local cores gib
+  local per_job=$1
+  local cores mib
   if [ -r /proc/meminfo ] || [ "$platform" = windows ]; then
     cores=$(getconf _NPROCESSORS_ONLN)
   else
     cores=$(sysctl -n hw.logicalcpu)
   fi
-  gib=$(available_gib)
-  jobs=$((gib < cores ? gib : cores))
+  mib=$(available_mib)
+  jobs=$((mib / per_job))
+  jobs=$((jobs < cores ? jobs : cores))
   jobs=$((jobs < 1 ? 1 : jobs))
   if [ "$jobs" -lt "$cores" ]; then
-    echo "memory: ${gib} GiB available, so at most $jobs of $cores jobs at once"
+    echo "memory: $((mib / 1024)) GiB available, so at most $jobs of $cores jobs at once"
   fi
 }
 
@@ -350,12 +360,12 @@ sync_venv() {
 unit() {
   sync_venv
   suite dependencies "$venv_bin/python" dev/declared.py "$root"
-  choose_jobs
+  choose_jobs 512
   with_venv suite unit dune build -j "$jobs" @default @runtest @fmt
 }
 
 integration() {
-  choose_jobs
+  choose_jobs 1024
   with_venv suite integration dune build -j "$jobs" @integration
 }
 
