@@ -80,3 +80,23 @@ Every reserved word stays quoted where it names a field.
   $ rupam fmt reserved.rp
   x := {`end` = 1, `set` = 2, `import` = 3}
   y := x.`end`
+
+Quoted names stay quoted in types, patterns, variants and parameters.
+
+  $ cat > quoted.rp <<'RP'
+  > type Cost = {`total cost`: Float, `end`: Int}
+  > type Shape = | `Big box`(`side length`: Float) | Point
+  > area(`side length`: Float) := `side length` * `side length`
+  > pick(x) := match x { {`end`} => `end` }
+  > RP
+  $ rupam fmt quoted.rp > formatted.rp
+  $ cat formatted.rp
+  type Cost = {`total cost`: Float, `end`: Int}
+  type Shape = | `Big box`(`side length`: Float) | Point
+  
+  area(`side length`: Float) := `side length` * `side length`
+  
+  pick(x) := match x {
+    {`end`} => `end`,
+  }
+  $ rupam fmt formatted.rp | diff formatted.rp -

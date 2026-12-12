@@ -9,6 +9,7 @@ Each brief is a self-contained task for one pull request or one stack. The
 - [A smaller checker](smaller-checker.md) ([pull request 12](https://github.com/VisruthSK/rupam/pull/12))
 - [Property-based testing](property-testing.md)
 - [One definition per rule](language-core.md)
+- [Reread and speed: what is left](reread-remaining.md)
 
 ## 0.0.0-alpha.3: the full grammar
 

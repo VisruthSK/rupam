@@ -1,0 +1,17 @@
+id = "C247"
+status = "active"
+case = '''`select(ends_with("st"))`'''
+expected = '''the columns whose names end with `st`, in schema order'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> select(ends_with("st"))
+'''
+
+[expect]
+value = '''cost
+60.0
+None
+250.0
+-5.0'''

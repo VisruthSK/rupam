@@ -271,6 +271,9 @@ checks.
 | C244 | `summarize(revenue := mean(revenue), twice := ^revenue * 2.0, raw := sum($revenue))` | `^` is the earlier summary, `$` the input column: 162.5, 325.0, 650.0 |
 | C245 | `mutate(by := region, missing := revenue * 2.0, top := max(revenue), by = region)` | columns `by` and `missing` declared without quoting; `by = region` still groups |
 | C246 | helper `revenue(x) := x` and a column `revenue` used bare in `mutate` | `ambiguous-name`: any binding of the name makes it ambiguous |
+| C247 | `select(ends_with("st"))` | the columns whose names end with `st`, in schema order |
+| C248 | `select(contains("e"))` | the columns whose names contain `e`, in schema order |
+| C249 | `select(matches(r"^c[a-z]+$"))` | the columns whose names match the regular expression, in schema order |
 
 ## Additional implementation requirements
 

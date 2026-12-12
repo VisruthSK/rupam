@@ -250,8 +250,22 @@ let select span (t : C.table) (arguments : arguments) =
     | ( None
       , { form =
             Call
+              ( { form = Name (Bare, "ends_with"); _ }
+              , [ (None, { form = Literal (Text suffix); _ }) ] )
+        ; _
+        } ) -> List.filter (String.ends_with ~suffix) fields
+    | ( None
+      , { form =
+            Call
+              ( { form = Name (Bare, "contains"); _ }
+              , [ (None, { form = Literal (Text part); _ }) ] )
+        ; _
+        } ) -> List.filter (fun n -> Astring.String.is_infix ~affix:part n) fields
+    | ( None
+      , { form =
+            Call
               ( { form = Name (Bare, "where"); _ }
-              , [ (None, { form = Name (Bare, ("is_numeric" | "is_number")); _ }) ] )
+              , [ (None, { form = Name (Bare, "is_number"); _ }) ] )
         ; _
         } ) -> List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields
     | None, { form = Range (a, b); _ } -> range (resolve a) (resolve b)
