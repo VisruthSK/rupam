@@ -20,6 +20,13 @@ val constant : Diagnostic.span -> Syntax.literal -> TransformIR.constant
 val constant_base : int -> TransformIR.constant -> Types.base
 val policy_of : ?span:Diagnostic.span -> TransformIR.policy option -> TransformIR.policy
 val policy : Syntax.expr -> TransformIR.policy
+
+type setting =
+  | Missing of TransformIR.policy
+  | Group_missing of TransformIR.policy
+
+val setting : ?span:Diagnostic.span -> string -> string -> setting
+val with_setting : Scope.env -> setting -> Scope.env
 val to_float : TransformIR.expr -> TransformIR.expr
 
 val common

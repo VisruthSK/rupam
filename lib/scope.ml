@@ -49,6 +49,7 @@ and env =
   ; inputs : inputs
   ; types : (string * T.scheme) list
   ; refined : (string * Interval.t) list
+  ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : (TransformIR.id * Interval.t) list
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
@@ -78,6 +79,7 @@ let empty ?(inputs = offline) ~directory ~strict () =
   ; inputs
   ; types = []
   ; refined = []
+  ; aliases = []
   ; known = []
   ; variants = []
   ; missing = None

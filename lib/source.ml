@@ -214,6 +214,34 @@ let load env span contract_name n =
     columns
 ;;
 
+let rec substitute bindings : Syntax.annotation -> Syntax.annotation = function
+  | Named (n, []) when List.mem_assoc n bindings -> List.assoc n bindings
+  | Named (n, args) -> Named (n, List.map (substitute bindings) args)
+  | Arow (fields, rest) ->
+    Arow (List.map (fun (n, a) -> n, substitute bindings a) fields, rest)
+  | Atuple ts -> Atuple (List.map (substitute bindings) ts)
+  | Alist t -> Alist (substitute bindings t)
+  | Aarrow (a, b) -> Aarrow (substitute bindings a, substitute bindings b)
+  | Optional a -> Optional (substitute bindings a)
+  | Refined (a, r) -> Refined (substitute bindings a, r)
+;;
+
+let rec schema_fields env span : Syntax.annotation -> (string * Syntax.annotation) list
+  = function
+  | Arow (fields, None) -> fields
+  | Named (n, args) when List.mem_assoc n env.aliases ->
+    let params, body = List.assoc n env.aliases in
+    if List.length params <> List.length args
+    then fail span Unknown_type ("Wrong number of type arguments to " ^ n);
+    schema_fields env span (substitute (List.combine params args) body)
+  | _ ->
+    fail
+      span
+      Wrong_arguments
+      "schema = takes a record type such as {id: String, visits: Int?}, or the name of \
+       one"
+;;
+
 let table env span name (args : (argument option * Syntax.expr) list) =
   match name, args with
   | reader, (None, { form = Literal (Text path); _ }) :: options
@@ -221,9 +249,8 @@ let table env span name (args : (argument option * Syntax.expr) list) =
     let schema =
       match options with
       | [] -> None
-      | [ ( Some (Configures (Plain "schema"))
-          , { form = Type_literal (Arow (fields, None)); _ } )
-        ] -> Some fields
+      | [ (Some (Configures (Plain "schema")), ({ form = Type_literal t; _ } as value)) ]
+        -> Some (schema_fields env value.span t)
       | [ (Some (Configures (Plain "schema")), value) ] ->
         fail
           value.span

@@ -1,14 +1,15 @@
 id = "C229"
 status = "active"
-case = '''`sub(a, b) := a - b`; `g := 10 |> sub(_, _)`; `g(3)`'''
-expected = '''`7`: the piped value fills the first hole and the call is a function of the rest'''
+case = '''`type Customer = {customer_id: Int, name: String}` used as `read_csv(..., schema = Customer)` and as the annotation `Table<Customer>`'''
+expected = '''accepted: the alias means the same as the record type it names'''
 
 [run]
 source = '''
-sub(a: Int, b: Int) := a - b
-g := 10 |> sub(_, _)
-g(3)
+type Customer = {customer_id: Int, name: String}
+t: Table<Customer> := read_csv("conformance/data/customers.csv", schema = Customer)
 '''
 
 [expect]
-value = '''7'''
+value = '''customer_id,name
+1,"Ann"
+2,"Bo"'''

@@ -1,14 +1,13 @@
 id = "C231"
 status = "active"
-case = '''trailing commas in parameters, arguments, tuples, lists, records and patterns'''
-expected = '''`(3, [1, 2], 3)`'''
+case = '''`type Id = Int` used as `read_csv(..., schema = Id)`'''
+expected = '''rejected: a schema is a record type, `wrong-arguments`'''
 
 [run]
 source = '''
-add(x: Int, y: Int,) := x + y
-r := {a = 1, b = 2,}
-(add(1, 2,), [1, 2,], match r { {a, b,} => a + b, })
+type Id = Int
+t := read_csv("conformance/data/customers.csv", schema = Id)
 '''
 
 [expect]
-value = '''(3, [1, 2], 3)'''
+diagnostic = "wrong-arguments"

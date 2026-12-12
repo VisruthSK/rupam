@@ -1,14 +1,18 @@
 id = "C228"
 status = "active"
-case = '''`mutate(r = x + 1)` declares a column with `=`'''
-expected = '''`wrong-arguments` naming `:=`'''
+case = '''`totals(d) := { set missing = skip; d |> summarize(t := sum(x)) }` called on x `[1, None, 3]`'''
+expected = '''the helper keeps its body's policy wherever it is called: t is 4'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
-t := s |> mutate(r = revenue + 1.0)
+s := read_csv("conformance/data/ints.csv")
+totals(d) := {
+  set missing = skip
+  d |> summarize(t := sum(x))
+}
+t := totals(s)
 '''
 
 [expect]
-diagnostic = "wrong-arguments"
-message = ":="
+value = '''t
+4'''

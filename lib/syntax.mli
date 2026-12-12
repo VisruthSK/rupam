@@ -115,6 +115,7 @@ and comparison =
 type variant = string * (string * annotation) list [@@deriving sexp_of]
 
 val american : string -> string
+val type_arguments : string list
 
 type expr =
   { form : form
@@ -161,6 +162,7 @@ and form =
   | List of expr list
   | Record of (string * expr) list
   | Local of string * expr * expr
+  | Set of string * string * expr
   | Literal of literal
   | Field of expr * string
   | Call of expr * (argument option * expr) list

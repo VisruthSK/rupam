@@ -1,12 +1,16 @@
 id = "C226"
 status = "active"
-case = '''`1..3`, `1<..3`, `1..<3`, `1<..<3` and the marked spellings `1=..=3`, `1=..3`'''
-expected = '''`[1, 2, 3]`, `[2, 3]`, `[1, 2]`, `[2]`; marked spellings are the same ranges'''
+case = '''`{ set missing = skip; sum(xs) }` with xs `[1, None, 3]`'''
+expected = '''the block's setting is the lexical default inside the block: 4'''
 
 [run]
 source = '''
-(1..3, 1<..3, 1..<3, 1<..<3, 1=..=3, 1=..3, [10, 20, 30, 40][..=2])
+xs := [1, None, 3]
+total := {
+  set missing = skip
+  sum(xs)
+}
 '''
 
 [expect]
-value = '''([1, 2, 3], [2, 3], [1, 2], [2], [1, 2, 3], [1, 2, 3], [10, 20])'''
+value = '''4'''

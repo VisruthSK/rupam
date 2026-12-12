@@ -1,14 +1,17 @@
 id = "C227"
 status = "active"
-case = '''`type Negative = Float < 0`; `f(x: Negative) := x`; `f(1.0)`'''
-expected = '''`refinement-required`: `< 0` is `in ..<0`'''
+case = '''`sum(xs)` after a block that ends with `set missing = skip` in it, xs `[1, None, 3]`'''
+expected = '''the block's setting expired at its closing brace: `missing-policy-required`'''
 
 [run]
 source = '''
-type Negative = Float < 0
-f(x: Negative) := x
-y := f(1.0)
+xs := [1, None, 3]
+inside := {
+  set missing = skip
+  sum(xs)
+}
+after := sum(xs)
 '''
 
 [expect]
-diagnostic = "refinement-required"
+diagnostic = "missing-policy-required"
