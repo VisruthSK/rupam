@@ -55,3 +55,7 @@ val undo : t -> bool
 val redo : t -> bool
 val save : t -> string -> unit
 val lock : t -> Lock.entry
+
+module Dev : sig
+  val reset : t -> unit
+end
