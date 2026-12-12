@@ -73,3 +73,10 @@
   arrow.rp:1:12  syntax-error
     Unexpected =>
   [123]
+
+Every reserved word stays quoted where it names a field.
+
+  $ printf 'x := {`end` = 1, `set` = 2, `import` = 3}\ny := x.`end`\n' > reserved.rp
+  $ rupam fmt reserved.rp
+  x := {`end` = 1, `set` = 2, `import` = 3}
+  y := x.`end`
