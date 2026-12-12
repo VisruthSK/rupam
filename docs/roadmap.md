@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 145 of 219 cases are active on `main`.
+boundary (see Before 1.0.0). Today 161 of 234 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -104,15 +104,15 @@ Windows.
    declared once in `Verb` with typed options, and builtins in `Prelude`,
    with a test that the spec lists each one; the decisions dplyr
    and Polars share made once in `Dialect`; each verb declaration lists its
-   conformance cases (C168–C176 added so every verb has one). Left: the
-   reread.
-7. **Theory: a contextual modal calculus** for helpers' latent requirements
-   (group scope, missing policies, order), stated in `docs/theory/` and the
-   Lean model alongside pull requests [9](https://github.com/VisruthSK/rupam/pull/9) and [12](https://github.com/VisruthSK/rupam/pull/12),
-   continuing in alpha.3.
-8. **Reread and simplify** the whole workspace, breaking changes allowed, with
-   every module behind an `.mli`.
-9. **tidypolars as R's default dialect**, done in pull requests
+   conformance cases (C168–C176 added so every verb has one). Left:
+   conformance cases written once, with the spec's table generated from the
+   fixtures (brief step 4), in its own pull request.
+7. **Reread and simplify** the whole workspace, in PULL_REQUEST and the
+   pull requests stacked on it: every library module, the lexer and the unit tests behind an
+   `.mli` (executables have dune's implicit empty one), dead entry points
+   removed, values used only inside their module hidden, and name-keyed
+   dispatch replaced by variants.
+8. **tidypolars as R's default dialect**, done in pull requests
    [29](https://github.com/VisruthSK/rupam/pull/29) and
    [31](https://github.com/VisruthSK/rupam/pull/31): `r-tidypolars` emits the dplyr
    pipelines of `r-dplyr` over polars lazy scans, and the session gathers its
@@ -193,6 +193,13 @@ Windows.
     in Rupam on a small verified set of Core primitives, native code derived
     from semantics through verified rewrites, and a total Core. It decides
     whether the alpha.4 interface declares primitives only.
+12. **Theory: a contextual modal calculus** for helpers' latent requirements
+    (group scope, missing policies, order), stated in `docs/theory/` and the
+    Lean model, begun alongside pull requests
+    [9](https://github.com/VisruthSK/rupam/pull/9) and
+    [12](https://github.com/VisruthSK/rupam/pull/12). Missing policies are
+    proved, including through nested helpers; group scope, order and general
+    extraction equivalence remain ([metatheory](theory/metatheory.md)).
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 

@@ -112,16 +112,11 @@ let vector t items =
   | (Generic | Listed), items -> R.call "list" items
 ;;
 
-let rec unlocated = function
-  | R.Located (_, e) -> unlocated e
-  | e -> e
-;;
-
 let literal e =
-  match unlocated e with
+  match R.unlocated e with
   | R.Number s -> Float.of_string_opt s
   | R.Negate x ->
-    (match unlocated x with
+    (match R.unlocated x with
      | R.Number s -> Option.map Float.neg (Float.of_string_opt s)
      | _ -> None)
   | _ -> None

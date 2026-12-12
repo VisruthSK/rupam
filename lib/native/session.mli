@@ -31,7 +31,6 @@ val submit : t -> Syntax.item list -> event list
 val verify : t -> TransformIR.item list -> unit
 val check : t -> Syntax.item -> TransformIR.item list
 val table : t -> string -> TransformIR.table
-val table_of : t -> Syntax.expr -> TransformIR.table
 val open_draft : t -> draft
 val preview_draft : draft -> string -> result
 val cancel_draft : draft -> unit
@@ -39,9 +38,7 @@ val reset_cancelled_draft : draft -> unit
 val close_draft : draft -> unit
 val release_draft : result -> unit
 val result : t -> TransformIR.table -> result
-val ordering_of : result -> string
 val page : ?columns:string list -> result -> offset:int -> limit:int -> Page.t
-val histogram : result -> string -> Arrow_result.summary
 val column_summary : result -> string -> Arrow_result.profile
 val cell : result -> row:int -> string -> Types.t * Arrow_result.value
 val total : result -> int
@@ -56,7 +53,5 @@ type code =
 val code : t -> ?mode:code -> Target.t option -> string -> string
 val undo : t -> bool
 val redo : t -> bool
-val source : t -> string
 val save : t -> string -> unit
-val unsaved : t -> bool
 val lock : t -> Lock.entry

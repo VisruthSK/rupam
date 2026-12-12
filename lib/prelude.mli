@@ -63,10 +63,8 @@ type builtin =
   | Reduction of reduction
   | Coalesce
 
-val reductions : (string * reduction) list
 val missing_is_value : reduction -> bool
 val positional : reduction -> bool
-val scalar : (string * builtin) list
 val all : (string * builtin) list
 val name : builtin -> string
 val find : string -> builtin option

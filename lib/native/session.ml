@@ -311,8 +311,6 @@ let column_index r name =
   find 0
 ;;
 
-let ordering_of r = r.ordering
-
 let page ?columns r ~offset ~limit =
   Page.of_arrow ?columns r.arrow ~ordering:r.ordering ~offset ~limit r.table.schema
 ;;
@@ -536,12 +534,6 @@ let verify t items =
 
 let check t (i : Syntax.item) = snd (Elaborate.item t.current.env i)
 
-let table_of t (e : Syntax.expr) =
-  match check t { declaration = Evaluate e; span = e.span } with
-  | [ Show { node = Table table; _ } ] -> table
-  | _ -> Diagnostic.fail ~span:e.span Not_a_table "Expected a table expression"
-;;
-
 let table t source =
   match Frontend.read source with
   | [ ({ declaration = Evaluate _; _ } as i) ] ->
@@ -668,5 +660,3 @@ let lock t =
     Lock.establish ~project:t.project ~source (items t)
   | _ -> Diagnostic.fail Unsaved_analysis "Save the analysis with :save before locking it"
 ;;
-
-let unsaved t = t.saved <> Some t.current.number

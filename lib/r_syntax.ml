@@ -70,6 +70,11 @@ let number f =
 
 let pipe a b = Binary (Pipe, a, b)
 
+let rec unlocated = function
+  | Located (_, e) -> unlocated e
+  | e -> e
+;;
+
 let symbol = function
   | Add -> "+"
   | Subtract -> "-"

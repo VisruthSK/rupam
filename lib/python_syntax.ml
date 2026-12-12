@@ -113,6 +113,11 @@ let rec precedence = function
 
 let link ?span name arguments = { span; name; arguments }
 
+let rec unlocated = function
+  | Located (_, e) -> unlocated e
+  | e -> e
+;;
+
 let float f =
   let shortest =
     List.find
