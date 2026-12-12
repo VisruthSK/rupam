@@ -1,6 +1,8 @@
 type kind =
   | Any
   | Number
+  | Date_or_duration
+  | Date_or_period
 
 type shape =
   | Scalar

@@ -118,7 +118,8 @@ scripts/dev stages STAGE FILE   print tokens, syntax, typed, transform-ir or cod
                                 and --checked for the session's checked lowering
 scripts/dev rupam [ARGS]        the rupam CLI with the development venv, as in scripts/dev rupam repl FILE
 scripts/dev triage              group pending conformance fixtures by why they fail
-scripts/dev fixture ID FILE     record FILE as a pending conformance fixture with its observed outcome
+scripts/dev fixture ID PATH     record PATH, a source file or a failure directory from scripts/dev property,
+                                as a pending conformance fixture with its observed outcome and data
 scripts/dev activate ID         mark fixture ID active once it passes on every target
 scripts/dev mcp                 serve compiler inspection tools over stdio
 
@@ -465,7 +466,7 @@ case "${1:-}" in
   conformance) shift; conformance --pending "$@" ;;
   property)
     shift
-    dune build test/property/property.exe
+    dune build test/property/property.exe test/property/data/result.arrow
     with_venv "$build/default/test/property/property.exe" "${@:-reference}"
     ;;
   watch) dune build --watch @default @runtest ;;

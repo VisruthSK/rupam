@@ -43,13 +43,33 @@ let directory (project : Project.t) source =
   Option.value project.root ~default:(Filename.dirname source)
 ;;
 
-let relative root path =
-  let strip prefix path =
-    if String.starts_with ~prefix path
-    then String.sub path (String.length prefix) (String.length path - String.length prefix)
-    else path
+let segments path =
+  let absolute =
+    if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path else path
   in
-  strip "./" (strip (Filename.concat root "") path)
+  List.fold_left
+    (fun kept segment ->
+       match segment, kept with
+       | ("" | "."), _ -> kept
+       | "..", _ :: rest -> rest
+       | segment, _ -> segment :: kept)
+    []
+    (String.split_on_char
+       '/'
+       (String.map (fun c -> if c = '\\' then '/' else c) absolute))
+  |> List.rev
+;;
+
+let relative root path =
+  let rec within root path =
+    match root, path with
+    | [], rest -> Some rest
+    | r :: root, p :: path when r = p -> within root path
+    | _ -> None
+  in
+  match within (segments root) (segments path) with
+  | Some rest -> String.concat "/" rest
+  | None -> path
 ;;
 
 let load root =

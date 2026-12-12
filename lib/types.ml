@@ -3,6 +3,8 @@ module S = Solve
 type kind =
   | Any
   | Number
+  | Date_or_duration
+  | Date_or_period
 
 type shape = S.shape =
   | Scalar
@@ -99,7 +101,7 @@ let single base = { base; shape = known_shape Scalar; presence = known_presence 
 
 let fresh ?(kind = Any) level =
   match kind with
-  | Number -> single (fresh_base ~kind level)
+  | Number | Date_or_duration | Date_or_period -> single (fresh_base ~kind level)
   | Any ->
     { base = fresh_base level
     ; shape = fresh_shape level
@@ -237,6 +239,10 @@ let printer () =
         match kind, same with
         | Number, 0 -> "Number"
         | Number, n -> "Number" ^ string_of_int (n + 1)
+        | Date_or_duration, 0 -> "DateOrDuration"
+        | Date_or_duration, n -> "DateOrDuration" ^ string_of_int (n + 1)
+        | Date_or_period, 0 -> "DateOrPeriod"
+        | Date_or_period, n -> "DateOrPeriod" ^ string_of_int (n + 1)
         | Any, n when n < 26 -> String.make 1 (Char.chr (Char.code 'a' + n))
         | Any, n -> "t" ^ string_of_int n
       in
@@ -350,14 +356,30 @@ and unify_base ?at a b =
   | Var x, Var y when x == y -> ()
   | Var ({ contents = Unbound { level; kind } } as v), t
   | t, Var ({ contents = Unbound { level; kind } } as v) ->
+    let link () =
+      occurs_and_adjust v level t;
+      v := Link t
+    in
     (match kind, t with
+     | Number, Var { contents = Unbound { kind = Date_or_duration | Date_or_period; _ } }
+     | ( (Date_or_duration | Date_or_period)
+       , Var { contents = Unbound { kind = Number; _ } } ) -> raise Mismatch
      | Number, Var ({ contents = Unbound u } as w) ->
        w := Unbound { u with kind = Number };
        v := Link t
      | Number, t when not (numeric t) -> raise Mismatch
-     | _ ->
-       occurs_and_adjust v level t;
-       v := Link t)
+     | (Date_or_duration | Date_or_period), Var ({ contents = Unbound u } as w) ->
+       (match u.kind with
+        | Any ->
+          w := Unbound { u with kind };
+          link ()
+        | k when k = kind -> link ()
+        | Number | Date_or_duration | Date_or_period ->
+          link ();
+          unify_base ?at t Date)
+     | Date_or_duration, (Date | Duration) | Date_or_period, (Date | Period) -> link ()
+     | (Date_or_duration | Date_or_period), _ -> raise Mismatch
+     | _ -> link ())
   | Int, Int
   | Float, Float
   | Bool, Bool

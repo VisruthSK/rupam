@@ -40,6 +40,16 @@ typedef struct {
 
 #define Result_val(v) (*((result **)Data_custom_val(v)))
 
+static void unmap(result *r) {
+#ifdef _WIN32
+  if (r->data) UnmapViewOfFile(r->data);
+  if (r->mapping) CloseHandle(r->mapping);
+  if (r->file && r->file != INVALID_HANDLE_VALUE) CloseHandle(r->file);
+#else
+  if (r->data && r->data != MAP_FAILED) munmap(r->data, r->size);
+#endif
+}
+
 static void release(result *r) {
   if (!r->open) return;
   r->open = 0;
@@ -47,13 +57,7 @@ static void release(result *r) {
   if (r->schema.release) r->schema.release(&r->schema);
   free(r->blocks);
   free(r->starts);
-#ifdef _WIN32
-  UnmapViewOfFile(r->data);
-  CloseHandle(r->mapping);
-  CloseHandle(r->file);
-#else
-  munmap(r->data, r->size);
-#endif
+  unmap(r);
 }
 
 static void finalize(value v) {
@@ -121,12 +125,31 @@ static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *err
   return out;
 }
 
+static int within(const result *r, const struct ArrowIpcFileBlock *b) {
+  return b->offset >= 0 && b->metadata_length >= 0 && b->body_length >= 0 &&
+         b->offset <= r->size && b->metadata_length <= r->size - b->offset &&
+         b->body_length <= r->size - b->offset - b->metadata_length;
+}
+
+static struct ArrowArrayView *verified_batch(result *r, int64_t i, struct ArrowError *error) {
+  struct ArrowIpcFileBlock *b = &r->blocks[i];
+  if (!within(r, b)) return NULL;
+  if (ArrowIpcDecoderVerifyHeader(&r->decoder, view(r->data + b->offset, b->metadata_length),
+                                  error) != NANOARROW_OK)
+    return NULL;
+  struct ArrowArrayView *v = batch(r, i, error);
+  if (v && ArrowArrayViewValidate(v, NANOARROW_VALIDATION_LEVEL_FULL, error) != NANOARROW_OK)
+    return NULL;
+  return v;
+}
+
 CAMLprim value rupam_arrow_open(value path) {
   CAMLparam1(path);
   CAMLlocal1(handle);
   struct ArrowError error;
   result *r = calloc(1, sizeof(result));
   if (!r || !map(r, String_val(path))) {
+    if (r) unmap(r);
     free(r);
     caml_failwith("Cannot map the result file");
   }
@@ -150,7 +173,7 @@ CAMLprim value rupam_arrow_open(value path) {
   r->rows = 0;
   for (int64_t i = 0; i < r->batches; i++) {
     r->starts[i] = r->rows;
-    struct ArrowArrayView *v = batch(r, i, &error);
+    struct ArrowArrayView *v = verified_batch(r, i, &error);
     if (!v) fail(r, "The result file has an unreadable batch");
     r->rows += v->length;
   }

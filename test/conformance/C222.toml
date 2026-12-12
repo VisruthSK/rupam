@@ -1,0 +1,14 @@
+id = "C222"
+status = "active"
+case = '''`filter(0.0 != extracted(a), missing = error)` where `extracted(a) := a * 0.0` and `a: Int?`'''
+expected = '''`a` is present after the filter, as when the call is inlined: a helper's result is missing only where a parameter its body requires is missing'''
+
+[run]
+source = '''
+extracted(a) := (a * 0.0)
+t := read_csv("conformance/data/C222-input.csv", schema = {a: Int?, b: Float, c: Int?}) |> filter((0.0 != extracted(a)), missing = error)
+'''
+
+[expect]
+type = "Table<{a: Int, b: Float, c: Int?}>"
+value = "a,b,c"
