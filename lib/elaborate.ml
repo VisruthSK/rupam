@@ -240,7 +240,7 @@ let variant env name params constructors =
     ] )
 ;;
 
-let declaration env (d : Syntax.declaration) =
+let rec declaration env (d : Syntax.declaration) =
   match d with
   | Let (name, Some params, body) -> function_ env name params body
   | Let (name, None, { form = Lambda (params, body); _ }) ->
@@ -249,6 +249,14 @@ let declaration env (d : Syntax.declaration) =
       name
       (List.map (fun name -> { Syntax.name; annotation = None }) params)
       body
+  | Let (name, None, ({ form = Local _ | Set _; _ } as block)) ->
+    let inner, items = block_items env name block in
+    let binding =
+      match lookup inner name with
+      | Some binding -> binding
+      | None -> Diagnostic.fail Unknown_name ("Unknown name: " ^ name)
+    in
+    { (bind env name binding) with known = inner.known }, items
   | Let (name, None, x) ->
     let ctx = Infer.context env in
     let e = finish env ctx (Infer.expr ctx x) in
@@ -293,6 +301,16 @@ let declaration env (d : Syntax.declaration) =
     in
     bind env n (Contract (env.inputs.contract path)), []
   | Setting (name, value) -> with_setting env (setting name value), []
+
+and block_items env name (x : Syntax.expr) =
+  match x.form with
+  | Local (local, value, rest) ->
+    let env, items = declaration env (Let (local, None, value)) in
+    let env, more = block_items env name rest in
+    env, items @ more
+  | Set (setting_name, value, rest) ->
+    block_items (with_setting env (setting ~span:x.span setting_name value)) name rest
+  | _ -> declaration env (Let (name, None, x))
 ;;
 
 let item env (i : Syntax.item) =

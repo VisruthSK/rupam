@@ -257,6 +257,8 @@ checks.
 | C230 | `type Keyed<K> = {customer_id: K, ...}` as `schema = Keyed<String>` | accepted; `customer_id` is read as `String` |
 | C231 | `type Id = Int` as `schema = Id` | rejected: a schema is a record type, `wrong-arguments` |
 | C232 | `summarize(m = { set missing = skip; mean(x) }, missing = error)` | the innermost lexical policy wins: skip, so 2.0 |
+| C233 | `names(c: Table<{...}>) := c \|> select(name)` called on a read | the annotated parameter is the same table as an unannotated one, on every target |
+| C234 | `total := { k := 0; fn(v) sum(v, missing = skip) + k }` on `[1, None, 3]` and `[1, 2]` | the binding is a helper over the block's bindings, which run once: 7 |
 
 ## Additional implementation requirements
 

@@ -352,7 +352,12 @@ and local ctx span n v_syntax body =
   | Some _ -> inline (expr ctx v_syntax)
   | None ->
     let v = expr { ctx with level = ctx.level + 1 } v_syntax in
-    if C.shape v = Columnar
+    let is_table =
+      match v.node with
+      | Table _ -> true
+      | _ -> false
+    in
+    if C.shape v = Columnar || is_table
     then inline v
     else (
       let id = fresh_id ctx.env n in

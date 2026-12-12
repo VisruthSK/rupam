@@ -177,7 +177,12 @@ type_arg      = type | string ;
   are supported as described in [Dialects](dialects.md#foreign-imports).
 - Braces whose first item is a binding or a `set` are a block; other braces
   are a record. A `set` in a block applies to the items after it and to the
-  block's result, and expires at the closing brace. `{x, y}` means `{x = x, y = y}`.
+  block's result, and expires at the closing brace. When a block is the whole
+  value of a binding, each of its bindings is a definition visible only to
+  the rest of the block, evaluated once, and its result is the binding's
+  value: so `f := { k := 0; fn(v) sum(v, missing = skip) + k }` defines `f`
+  as a helper, generalised like `f(v) := ...`, and a local function in such a
+  block is a helper too. `{x, y}` means `{x = x, y = y}`.
 - A call with `_` arguments is a function of those holes, left to right:
   `round(_, 2)` is `fn(x) round(x, 2)`. Functions do not curry
   implicitly; `_` is the only partial application.
