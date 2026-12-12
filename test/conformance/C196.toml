@@ -1,12 +1,12 @@
 id = "C196"
 status = "active"
-case = '''`filter(x >= 0) |> mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })`'''
+case = '''`filter(x >= 0) |> mutate(b := match x { 0..<2 => 1, 2.. => 2 })`'''
 expected = '''the known bound makes the range match exhaustive'''
 
 [run]
 source = '''
 p := read_csv("conformance/data/pairs.csv")
-t := p |> filter(x >= 0) |> mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })
+t := p |> filter(x >= 0) |> mutate(b := match x { 0..<2 => 1, 2.. => 2 })
 '''
 
 [expect]
@@ -14,4 +14,4 @@ value = '''x,y,b
 0,5,1
 3,0,2
 2,2,2'''
-refinements = "x in 0=.."
+refinements = "x in 0.."

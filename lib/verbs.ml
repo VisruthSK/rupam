@@ -15,7 +15,7 @@ type context =
   ; group_missing : C.policy option
   }
 
-type arguments = (Syntax.label option * Syntax.expr) list
+type arguments = (Syntax.argument option * Syntax.expr) list
 
 let fail = Scope.fail
 let make = Terms.make
@@ -99,18 +99,51 @@ type given =
 
 let given span (d : Verb.declaration) (arguments : arguments) =
   let declared = Verb.labels d in
+  List.iter
+    (function
+      | Some argument, _ ->
+        let name = label_name (argument_label argument) in
+        (match argument, Verb.defines d (argument_label argument) with
+         | Configures _, true ->
+           fail
+             span
+             Wrong_arguments
+             (Printf.sprintf
+                "%s declares a column, so write %s := ...; `=` passes configuration. \
+                 rupam fmt rewrites it"
+                name
+                name)
+         | Defines _, false ->
+           fail
+             span
+             Wrong_arguments
+             (Printf.sprintf
+                "%s configures %s, so write %s = ...; `:=` declares a column. rupam fmt \
+                 rewrites it"
+                name
+                d.name
+                name)
+         | (Configures _ | Defines _), _ -> ())
+      | None, _ -> ())
+    arguments;
   let options, rest =
     List.partition
       (function
-        | Some (Plain l), _ -> List.mem l declared
-        | _ -> false)
+        | Some argument, _ ->
+          (match argument_label argument with
+           | Plain l -> List.mem l declared
+           | Quoted _ -> false)
+        | None, _ -> false)
       arguments
   in
   let options =
     List.filter_map
       (function
-        | Some (Plain l), x -> Some (l, x)
-        | _ -> None)
+        | Some argument, x ->
+          (match argument_label argument with
+           | Plain l -> Some (l, x)
+           | Quoted _ -> None)
+        | None, _ -> None)
       options
   in
   List.iter
@@ -120,7 +153,10 @@ let given span (d : Verb.declaration) (arguments : arguments) =
     declared;
   (match d.labels, List.find_map fst rest with
    | Options_only, Some l ->
-     fail span Unknown_option (d.name ^ " takes no option named " ^ label_name l)
+     fail
+       span
+       Unknown_option
+       (d.name ^ " takes no option named " ^ label_name (argument_label l))
    | _ -> ());
   { verb = d.name; options; rest }
 ;;
@@ -240,7 +276,7 @@ let select span (t : C.table) (arguments : arguments) =
   let changes =
     List.filter_map
       (function
-        | Some fresh, x -> Some (label_name fresh, resolve x)
+        | Some fresh, x -> Some (label_name (argument_label fresh), resolve x)
         | None, _ -> None)
       included
   in
@@ -350,7 +386,7 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
           (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
            | T.Shapes _ | T.Mismatch ->
              fail x.span Scalar_required "A summary needs one value per group");
-          label_name label, value
+          label_name (argument_label label), value
         | None, x -> fail x.span Wrong_arguments "summarize needs named summaries")
       measures
   in
@@ -398,7 +434,7 @@ let mutate context span (t : C.table) g =
     (List.fold_left
        (fun seen -> function
           | Some label, (x : Syntax.expr) ->
-            let name = label_name label in
+            let name = label_name (argument_label label) in
             if List.mem name seen
             then fail x.span Duplicate_name ("mutate repeats the column " ^ name);
             name :: seen
@@ -415,7 +451,7 @@ let mutate context span (t : C.table) g =
   let reassigned =
     List.exists
       (function
-        | Some label, _ -> List.mem (label_name label) keys
+        | Some label, _ -> List.mem (label_name (argument_label label)) keys
         | None, _ -> false)
       g.rest
   in
@@ -438,7 +474,7 @@ let mutate context span (t : C.table) g =
          | None, (x : Syntax.expr) ->
            fail x.span Wrong_arguments "mutate needs named columns"
          | Some label, x ->
-           let name = label_name label in
+           let name = label_name (argument_label label) in
            let value =
              context.expression ?missing ~ordered:(t.order <> None) ~rows:Nonempty t x
            in
@@ -580,7 +616,7 @@ let rename span (t : C.table) arguments =
         | Some fresh, (x : Syntax.expr) ->
           let old = column_name x in
           ignore (column x.span t old);
-          label_name fresh, old
+          label_name (argument_label fresh), old
         | None, x -> fail x.span Wrong_arguments "rename takes new = old")
       arguments
   in
@@ -693,7 +729,7 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
       rename
         span
         right
-        [ Some (Plain key), { Syntax.form = Name (Bare, right_key); span } ]
+        [ Some (Defines (Plain key)), { Syntax.form = Name (Bare, right_key); span } ]
   in
   let lk = column span left key
   and rk = column span right key in
@@ -789,7 +825,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
       ~missing
       ~group_missing
       (existing span t (List.map column_name (positional g)))
-      [ Some (Plain "n"), at (Call (at (Name (Bare, "n")), [])) ]
+      [ Some (Defines (Plain "n")), at (Call (at (Name (Bare, "n")), [])) ]
   | Arrange -> arrange context span t g
   | Slice_head ->
     let n =

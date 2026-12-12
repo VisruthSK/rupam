@@ -1,13 +1,13 @@
 id = "C232"
 status = "active"
-case = '''`summarize(m = { set missing = skip; mean(x) }, missing = error)` with x `[1, None, 3]`'''
+case = '''`summarize(m := { set missing = skip; mean(x) }, missing = error)` with x `[1, None, 3]`'''
 expected = '''the innermost lexical policy wins: the block's skip, not the verb's error, so m is 2.0'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/ints.csv")
 t := s |> summarize(
-  m = {
+  m := {
     set missing = skip
     mean(x)
   },

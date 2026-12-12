@@ -69,26 +69,30 @@ input changes, `compile` and `run` stop and ask you to run `rupam lock` again.
 | Verb | What it does |
 | --- | --- |
 | `filter(pred, missing = skip)` | keeps rows where `pred` is `TRUE`; `missing` says what happens where `pred` is missing |
-| `select(a, b, new = old)` | keeps, orders and renames columns; also `a:c`, `-a`, `starts_with("x_")`, `where(is_numeric)` |
-| `mutate(x = e, y = e2)` | adds or replaces columns in order; `y` can use the new `x` |
-| `rename(new = old)` | renames columns |
-| `summarize(n = n(), s = sum(x), by = k)` | one row per group with the keys and the summaries |
+| `select(a, b, new := old)` | keeps, orders and renames columns; also `a:c`, `-a`, `starts_with("x_")`, `where(is_numeric)` |
+| `mutate(x := e, y := e2)` | adds or replaces columns in order; `y` can use the new `x` |
+| `rename(new := old)` | renames columns |
+| `summarize(n := n(), s := sum(x), by = k)` | one row per group with the keys and the summaries |
 | `arrange(k, desc(v))` | an explicitly ordered view |
 | `slice_head(n = 5)` | the first rows of a table arranged by columns that include a key |
-| `count(a, b)` | `summarize(n = n(), by = [a, b])` |
+| `count(a, b)` | `summarize(n := n(), by = [a, b])` |
 | `distinct(a, b)` | one row per distinct combination; `a, b` becomes a key |
 | `assert_key(a, b)` | checks against the locked data that `a, b` identifies each row, and makes it a key |
 | `left_join(other, by = k)` | also `inner_join`, `right_join`, `full_join`, `semi_join` and `anti_join`; `by = (a == b)` for differing names |
-| `pivot_longer(cols = [a, b], names_to = k, values_to = v)` | columns into key/value rows |
+| `pivot_longer(cols = [a, b], names_to := k, values_to := v)` | columns into key/value rows |
 | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` | the reverse; the output columns must be listed |
 | `print(t)` | shows the table; in a script, prints it |
 | `write_parquet(t, "out.parquet")` | writes the result |
+
+A new column is declared with `:=`, the same operator as any other binding,
+and settings such as `by`, `missing` and `cols` take `=`. Mixing them up is an
+error, and `rupam fmt` fixes it for you.
 
 `mutate(..., by = region)` evaluates aggregates per group but keeps every row,
 which is how you compute a value relative to its group:
 
 ```text
-orders |> mutate(relative = revenue / mean(revenue), by = region)
+orders |> mutate(relative := revenue / mean(revenue), by = region)
 ```
 
 `pivot_wider` needs `levels` because a column named after a runtime value
@@ -106,7 +110,7 @@ A join has to know how many rows can match. When a key proves it, as when
 joining onto a summary by its grouping column, nothing more is needed:
 
 ```text
-totals := orders |> summarize(total = sum(revenue), by = region)
+totals := orders |> summarize(total := sum(revenue), by = region)
 orders |> left_join(totals, by = region)
 ```
 
@@ -127,7 +131,7 @@ and to an ordinary binding otherwise. `$name` always means the column and
 
 ```text
 revenue := 999.0
-orders |> mutate(ratio = $revenue / ^revenue)
+orders |> mutate(ratio := $revenue / ^revenue)
 ```
 
 ## Functions over columns
@@ -139,7 +143,7 @@ works out how each call is used:
 square(x) := x * x
 standardize(x) := (x - mean(x)) / sd(x)
 
-orders |> mutate(a = square(revenue), z = standardize(revenue))
+orders |> mutate(a := square(revenue), z := standardize(revenue))
 ```
 
 Code inside a verb is checked by the same type checker as the rest of the
@@ -167,8 +171,8 @@ Wherever a missing value would change the answer, you choose what happens:
 
 ```text
 orders |> filter(cost > 0.0, missing = skip)
-orders |> summarize(average = mean(cost), by = region, missing = skip)
-orders |> summarize(average = mean(cost, missing = keep), by = region)
+orders |> summarize(average := mean(cost), by = region, missing = skip)
+orders |> summarize(average := mean(cost, missing = keep), by = region)
 ```
 
 `skip` leaves missing values out, `keep` makes the result missing, and

@@ -1,12 +1,12 @@
 id = "C13"
 status = "active"
-case = '''`summarize(s = sum(x), missing = skip)` on an all-missing group'''
+case = '''`summarize(s := sum(x), missing = skip)` on an all-missing group'''
 expected = '''`None : Float?`'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/sales.csv")
-t := s |> filter(region == "South") |> summarize(total = sum(cost), missing = skip)
+t := s |> filter(region == "South") |> summarize(total := sum(cost), missing = skip)
 '''
 
 [expect]

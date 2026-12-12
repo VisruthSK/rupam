@@ -21,7 +21,7 @@ penguins := read_csv("penguins.csv")
 # 1:30  missing-policy-required
 #  mean reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing keep makes the result missing, missing = error stops the run
 
-penguins |> summarize(mass = mean(body_mass), by = species, missing = skip)
+penguins |> summarize(mass := mean(body_mass), by = species, missing = skip)
 # 3 rows × 2 columns, unordered
 #    species        mass
 #    <String>   <Float?>
@@ -41,9 +41,9 @@ penguins |> filter($year > ^year) # $column; ^binding
 # look ma, no tidy eval!
 profile(data, x, g) := data |>
   summarize(
-    n = n(),
-    average = mean(x),
-    spread = sd(x),
+    n := n(),
+    average := mean(x),
+    spread := sd(x),
     by = g,
     missing = skip
   )

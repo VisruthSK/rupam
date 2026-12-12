@@ -1,12 +1,12 @@
 id = "C143"
 status = "active"
-case = '''`match? score { 90=.. => "A", ..<90 => "B" }` over `[95, None, 10]`'''
+case = '''`match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]`'''
 expected = '''`["A", None, "B"]`, type `String?`'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/scores.csv")
-t := s |> mutate(g = match? score { 90=.. => "A", ..<90 => "B" }) |> select(score, g)
+t := s |> mutate(g := match? score { 90.. => "A", ..<90 => "B" }) |> select(score, g)
 '''
 
 [expect]

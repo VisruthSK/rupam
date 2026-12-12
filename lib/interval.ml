@@ -515,12 +515,12 @@ let range_text t =
     let lower =
       match low with
       | None -> ""
-      | Some { value; closed } -> number value ^ if closed then "=" else "<"
+      | Some { value; closed } -> number value ^ if closed then "" else "<"
     in
     let upper =
       match high with
       | None -> ""
-      | Some { value; closed } -> (if closed then "=" else "<") ^ number value
+      | Some { value; closed } -> (if closed then "" else "<") ^ number value
     in
     Some (lower ^ ".." ^ upper)
 ;;

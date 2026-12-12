@@ -14,4 +14,4 @@ t := p |> filter(big(x))
 value = '''x,y
 3,0
 2,2'''
-refinements = "x in 2=.."
+refinements = "x in 2.."

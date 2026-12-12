@@ -10,4 +10,4 @@ bad := (-8.0) ^ 0.5
 
 [expect]
 diagnostic = "refinement-required"
-message = "base -8=..=-8, exponent 0.5=..=0.5"
+message = "base -8..-8, exponent 0.5..0.5"

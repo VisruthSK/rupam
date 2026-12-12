@@ -8,16 +8,32 @@
 - Identifiers are Unicode XID with `_`. Types, constructors and type
   constants start uppercase; values and functions start lowercase. Backticks
   quote any other name: `` `gross revenue` ``. A backtick inside is doubled.
-- Keywords: `let in fn if else match match? type new deriving set contract
+- Keywords: `in fn if else match match? type new deriving set contract
   import as and or not TRUE FALSE None end todo`.
 - `todo` is a typed hole ([Agents](agent-interface.md#holes)).
 - `name := value` binds; `f(x) := body` defines a function and `fn(x) body`
-  is an anonymous function. `let name = value` and `let f(x) = body` are
-  accepted spellings of the same bindings; `rupam fmt` rewrites them to `:=`.
-- A newline ends an item once the item is complete; there is no `;`. A line
+  is an anonymous function. `let` is not a keyword, and a program that uses
+  it is a syntax error.
+- A newline ends an item once the item is complete. A line
   continues inside open brackets, after a trailing operator, `:=`, `=`, `=>`
   or `,`, and when the next line starts with `|>`, `|`, `else` or a closing
   bracket. `a` followed by a line `+ b` is two items; write `a +` then `b`.
+- `;` also ends an item, so `a := 1; b := 2` is two items. A `;` ends the
+  item even where a newline would continue it, and is a syntax error inside
+  parentheses or square brackets. `rupam fmt` removes every `;`.
+- Every comma-separated list may end with a comma: arguments, parameters,
+  lists, tuples, records, match arms, patterns, type arguments and fields.
+  `rupam fmt` drops the trailing comma on a single line and writes one after
+  each line of a broken list.
+- `:=` declares a name: a binding, a function, or a column of a table verb.
+  `=` passes configuration. In `mutate`, `summarize`, `select`, `rename` and
+  `distinct` a labelled argument declares a column, as in
+  `mutate(z := x + 1, by = g)` and `rename(new := old)`, and so do
+  `names_to` and `values_to` in `pivot_longer`; every other labelled argument
+  is configuration, such as `by = g`, `missing = skip` or `cols = (a, b)`.
+  Record fields use `=`. Writing `=` where a column is declared, or `:=`
+  where configuration is passed, is a `wrong-arguments` error, and
+  `rupam fmt` rewrites the operator.
 
 ## Literals
 
@@ -59,34 +75,32 @@
 ```ebnf
 program       = { item , end } [ item ] ;
 item          = declaration | expr ;
-end           = newline ;
+end           = newline | ";" ;
 
 declaration   = "import" "contract" string "as" ident
               | "set" setting "=" ident
               | "import" ( "r" | "python" ) string "{" foreign_sig { end foreign_sig } [ end ] "}"
               | "import" ident [ "as" ident ]
               | "type" Ident [ type_params ] "=" type_body
-              | binding
-              | "let" let_binding ;
+              | binding ;
 foreign_sig   = ident "(" [ field_type { "," field_type } ] ")" ":" type ;
 setting       = "missing" | "group_missing" ;
 type_body     = type
               | "new" type [ "deriving" "(" ident { "," ident } ")" ]
               | "|" variant { "|" variant } ;
-variant       = Ident [ "(" field_type { "," field_type } ")" | "=" stored_value ] ;
+variant       = Ident [ "(" field_type { "," field_type } [ "," ] ")" | "=" stored_value ] ;
 stored_value  = string | signed_number | "TRUE" | "FALSE" ;
 field_type    = ident ":" type ;
-type_params   = "<" ident { "," ident } ">" ;
+type_params   = "<" ident { "," ident } [ "," ] ">" ;
+params        = [ param { "," param } [ "," ] ] ;
 
-binding       = ident [ type_params ] "(" [ param { "," param } ] ")"
+binding       = ident [ type_params ] "(" params ")"
                 [ ":" type ] ":=" expr
               | pattern [ ":" type ] ":=" expr ;
-let_binding   = ident [ type_params ] "(" [ param { "," param } ] ")"
-                [ ":" type ] ( "=" | ":=" ) expr
-              | pattern [ ":" type ] ( "=" | ":=" ) expr ;
+
 param         = pattern [ ":" type ] [ "=" expr ] ;
 
-expr          = "fn" "(" [ param { "," param } ] ")" expr
+expr          = "fn" "(" params ")" expr
               | "if" "(" expr ")" expr "else" expr
               | "match" expr { "," expr } "{" arm { "," arm } [ "," ] "}"
               | "match?" expr "{" arm { "," arm } [ "," ] "}"
@@ -94,7 +108,7 @@ expr          = "fn" "(" [ param { "," param } ] ")" expr
               | pipeline ;
 arm           = pattern { "," pattern } [ "if" expr ] "=>" expr ;
 block         = "{" local end { local end } expr "}" ;
-local         = binding | "let" let_binding | pattern ":=" expr "else" expr
+local         = binding | pattern ":=" expr "else" expr
               | "set" setting "=" ident ;
 
 pipeline      = formula { "|>" formula } ;
@@ -106,7 +120,9 @@ comparison    = fallback { compare_op fallback } ;
 compare_op    = "==" | "!=" | "~=" | "≈" | "<" | "<=" | ">" | ">=" | "in" | "not" "in" ;
 fallback      = range [ "??" fallback ] ;
 range         = sum [ ( between | ":" ) sum ] ;
-between       = ( "=" | "<" ) ".." ( "=" | "<" ) ;
+between       = [ "=" | "<" ] ".." [ "=" | "<" ] ;
+upto          = ".." [ "=" | "<" ] ;
+from          = [ "=" | "<" ] ".." ;
 sum           = product { ( "+" | "-" ) product } ;
 product       = negation { ( "*" | "/" | "%" ) negation } ;
 negation      = [ "-" ] power ;
@@ -114,16 +130,17 @@ power         = postfix [ "^" negation ] ;
 postfix       = primary { "(" [ args ] ")" | "." ident | "[" index "]" } ;
 args          = arg { "," arg } [ "," ] ;
 arg           = type_arg_name "=" type
-              | arg_name "=" expr | arg_name "=" record_type | expr | "_" ;
+              | arg_name ( "=" | ":=" ) expr | arg_name "=" record_type | expr | "_" ;
 type_arg_name = "schema" ;
-record_type   = "{" field_type { "," field_type } "}" ;
+record_type   = "{" field_type { "," field_type } [ "," ] "}" ;
 arg_name      = bare_ident | quoted_ident ;
 (* Preserve quoting in named arguments until contextual argument
    classification; see Tables. *)
-index         = expr | "end" | ( "..=" | "..<" ) expr | expr ( "=.." | "<.." ) ;
+index         = expr | "end" | upto expr | expr from ;
 
 primary       = ident | Ident | "$" ident | "^" ident | literal
               | "(" expr ")"
+              | "(" expr "," expr { "," expr } [ "," ] ")"
               | "[" [ expr { "," expr } [ "," ] ] "]"
               | "{" [ field { "," field } [ "," ] ] "}" ;
 field         = ident [ "=" expr ] ;
@@ -131,24 +148,26 @@ field         = ident [ "=" expr ] ;
 pattern       = alternative { "|" alternative } ;
 alternative   = "_" | ident [ "@" alternative ] | literal | signed_number
               | signed_number between signed_number
-              | ( "..=" | "..<" ) signed_number | signed_number ( "=.." | "<.." )
-              | Ident [ "(" pattern { "," pattern } ")" ]
+              | upto signed_number | signed_number from
+              | Ident [ "(" pattern { "," pattern } [ "," ] ")" ]
+              | "(" pattern "," pattern { "," pattern } [ "," ] ")"
               | "[" [ pattern { "," pattern } [ "," ".." [ ident ] ]
                       | ".." [ ident ] ] "]"
-              | "{" field_pattern { "," field_pattern } [ "," ".." ] "}" ;
+              | "{" field_pattern { "," field_pattern } [ "," [ ".." ] ] "}" ;
 field_pattern = ident [ "=" pattern ] ;
 signed_number = [ "-" ] numeric_literal ;
 
 type          = refined_type [ "->" type ] ;
-refined_type  = optional_type [ ( ">" | ">=" | "!=" ) "0" | "in" interval ] ;
+refined_type  = optional_type [ ( ">" | ">=" | "<" | "<=" ) signed_number
+                              | "!=" "0" | "in" interval ] ;
 interval      = signed_number between signed_number
-              | signed_number ( "=.." | "<.." )
-              | ( "..=" | "..<" ) signed_number ;
+              | signed_number from
+              | upto signed_number ;
 optional_type = atom_type [ "?" ] ;
-atom_type     = Ident [ "<" type_arg { "," type_arg } ">" ] | ident
+atom_type     = Ident [ "<" type_arg { "," type_arg } [ "," ] ">" ] | ident
               | "[" type "]"
-              | "{" [ field_type { "," field_type } [ "," ".." ident ] | ".." ident ] "}"
-              | "(" type { "," type } ")" ;
+              | "{" [ field_type { "," field_type } [ "," [ ".." ident ] ] | ".." ident ] "}"
+              | "(" type { "," type } [ "," ] ")" ;
 type_arg      = type | string ;
 
 (* literal, numeric_literal, string, ident, Ident and newline are lexical
@@ -188,7 +207,9 @@ type_arg      = type | string ;
   implicitly; `_` is the only partial application.
 - `x |> f` applies `f` to `x`. In `x |> f(a)` the piped value is the first
   argument, and `x |> f(a, _)` fills the hole, so both are ordinary
-  application. The piped expression is evaluated once.
+  application. With several holes the piped value fills the first and the
+  call stays a function of the rest, left to right: `x |> f(_, _)` is
+  `fn(y) f(x, y)`. The piped expression is evaluated once.
 - Positional arguments precede named arguments in ordinary calls; names resolve
   to parameters exactly. Verbs with output declarations may interleave named
   outputs (including backtick-quoted output names) and `across(...)` in their
@@ -212,7 +233,7 @@ Tightest first:
 3. unary `-`
 4. `*` `/` `%`
 5. `+` `-`
-6. ranges (`=..=`, `=..<`, `<..=`, `<..<`), and `:` in column selectors
+6. ranges (`..`, `..<`, `<..`, `<..<`), and `:` in column selectors
 7. `??`, right-associative
 8. comparisons, `~=`, `in` and `not in` (ordering comparisons chain; others are non-associative)
 9. `not`
@@ -233,18 +254,32 @@ recognises its token sequence; write `-(x^y)` or `(-x)^y`. `not x > 0` means
 
 ## Ranges and indexing
 
-- Interval notation is symmetric: each side of `..` says whether its bound
-  is included (`=`) or excluded (`<`). `a=..=b` is [a, b], `a=..<b` is
-  [a, b), `a<..=b` is (a, b] and `a<..<b` is (a, b). Open forms are `a=..`,
-  `a<..`, `..=b` and `..<b`. There is no bare `a..b`. As an expression, a
-  range is the Int vector it denotes. Ranges never count down: `5=..=1` is empty, and
-  `1=..=5 |> rev()` is `[5, 4, 3, 2, 1]`. `1=..=n-1` is `1=..=(n-1)`.
-- Open ranges (`a=..`, `a<..`, `..=b`, `..<b`) appear only in patterns, indexing and refinements.
+A bound is included unless a `<` next to the dots excludes it:
+
+| Range | Interval |
+| --- | --- |
+| `a..b` | $[a, b]$ |
+| `a..<b` | $[a, b)$ |
+| `a<..b` | $(a, b]$ |
+| `a<..<b` | $(a, b)$ |
+| `a..` | $[a, \infty)$ |
+| `a<..` | $(a, \infty)$ |
+| `..b` | $(-\infty, b]$ |
+| `..<b` | $(-\infty, b)$ |
+
+- An `=` next to the dots marks an included bound explicitly: `a=..=b`,
+  `a=..<b`, `a<..=b`, `a=..`, `a=..b` and `..=b` are the same ranges as
+  their forms without `=`. `rupam fmt` keeps the spelling written. Types and
+  diagnostics print the forms without `=`.
+- As an expression, a range is the Int vector it denotes. Ranges never count
+  down: `5..1` is empty, and `1..5 |> rev()` is `[5, 4, 3, 2, 1]`.
+  `1..n-1` is `1..(n-1)`.
+- Open ranges (`a..`, `a<..`, `..b`, `..<b`) appear only in patterns, indexing and refinements.
 - In a column selector, `a:b` is the columns from `a` to `b` in schema order,
-  as in dplyr. Elsewhere `a:b` is an `r-range` error with the fix `a=..=b`.
+  as in dplyr. Elsewhere `a:b` is an `r-range` error with the fix `a..b`.
 - Inside a string slot, `:` always starts a format spec.
-- Vectors index from 1. `x[end]` is the last element. `x[2=..]`, `x[..<4]`
-  and `x[2=..=end]` are slices. An index or slice outside the vector is an
+- Vectors index from 1. `x[end]` is the last element. `x[2..]`, `x[..<4]`
+  and `x[2..end]` are slices. An index or slice outside the vector is an
   error. Tables have no positional indexing.
 
 ## Patterns
@@ -252,20 +287,20 @@ recognises its token sequence; write `-(x^y)` or `(-x)^y`. `not x > 0` means
 ```text
 group := match age {
   ..<18 => Child,
-  18=..<65 => Adult,
-  65=.. => Senior,
+  18..<65 => Adult,
+  65.. => Senior,
 }
 
 band := match bmi {
   ..<18.5 => Under,
-  18.5=..<25.0 => Healthy,
-  25.0=..<30.0 => Over,
-  30.0=.. => Obese,
+  18.5..<25.0 => Healthy,
+  25.0..<30.0 => Over,
+  30.0.. => Obese,
 }
 
 match reading {
   Measured(v) if v < 0.0 => Invalid,
-  Measured(v @ 0.0=..=1.0) => Calibrated(v),
+  Measured(v @ 0.0..1.0) => Calibrated(v),
   Measured(v) => Raw(v),
   Offline | Fault(_) => Unavailable,
 }
@@ -274,9 +309,9 @@ match reading {
 - `match a, b { p, q => e }` matches several subjects at once; each arm has
   one pattern per subject.
 - Patterns: `_`, names, literals except floats, ranges in interval notation
-  (`a=..=b`, `a=..<b`, `a<..=b`, `a<..<b`, `a=..`, `a<..`, `..=b`, `..<b`);
+  (`a..b`, `a..<b`, `a<..b`, `a<..<b`, `a..`, `a<..`, `..b`, `..<b`);
   adjacent arms such as `..<18`,
-  `18=..<65`, `65=..` cover a domain without gaps or overlap, constructors,
+  `18..<65`, `65..` cover a domain without gaps or overlap, constructors,
   `Some(v)` and `None` for options, vector heads with `..rest`
   (including `[..rest]`), records with optional `..`,
   alternatives, `@` bindings, guards.
@@ -292,9 +327,9 @@ match reading {
   [Types](types.md#refinement-aware-exhaustiveness)). Ranges that together cover every number are
   exhaustive. Signed numeric range endpoints are permitted; a standalone
   floating literal is not a pattern. Guards do not count toward exhaustiveness.
-- Range arms must not overlap: `..=3500` and `3500=..` both contain `3500`
+- Range arms must not overlap: `..3500` and `3500..` both contain `3500`
   and are rejected with `overlapping-patterns`. `nonexhaustive-match` names
-  each uncovered interval or constructor, for example `3500=..<3600`, never
+  each uncovered interval or constructor, for example `3500..<3600`, never
   only `_`.
 
 ## Settings

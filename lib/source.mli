@@ -5,5 +5,5 @@ val table
   :  Scope.env
   -> Syntax.span
   -> string
-  -> (Syntax.label option * Syntax.expr) list
+  -> (Syntax.argument option * Syntax.expr) list
   -> TransformIR.table

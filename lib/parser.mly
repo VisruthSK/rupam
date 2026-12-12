@@ -25,15 +25,18 @@ let compare start finish op (a : expr) (b : expr) =
     reject "Equality and membership do not chain"
   | _ -> at start finish (Binary (op, a, b))
 let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
+let plain = { closed = true; marked = false }
+let open_end start finish edge =
+  if edge <> plain then Diagnostic.fail ~span:(start, finish) Syntax_error "An open range has no bound on its open side"
 %}
-%token DOTDOT DOTDOTEQ DOTDOTLT TYPEARROW IMPORT TYPE MATCH BAR QUESTION AT
+%token DOTDOT TYPEARROW IMPORT TYPE MATCH BAR QUESTION AT
 %token SET FALLBACK MATCH_PRESENT LAST
-%token CLOSED_CLOSED CLOSED_OPEN OPEN_CLOSED OPEN_OPEN CLOSED_FROM OPEN_FROM
-%token BIND LET CONTRACT AS FN IF ELSE
+%token <Syntax.edge * Syntax.edge> RANGE
+%token BIND CONTRACT AS FN IF ELSE
 %token <string> NAME QUOTED INT FLOAT STRING TAP DATE COMMENT TYPE_ARG
 %token TRUE FALSE NONE
 %token IN LB RB LC RC
-%token WALRUS LP RP COMMA EQ DOT PIPE DOLLAR CARET ARROW END EOF
+%token WALRUS LP RP COMMA EQ DOT PIPE DOLLAR CARET ARROW END SEMI EOF
 %token PLUS MINUS TIMES DIV GT LT GE LE NE EQUAL APPROX AND OR NOT COLON MOD TILDE
 %right TYPEARROW
 %nonassoc QUESTION
@@ -46,7 +49,7 @@ let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
 %left GT LT GE LE NE EQUAL APPROX IN
 %nonassoc GENERIC
 %right FALLBACK
-%nonassoc COLON CLOSED_CLOSED CLOSED_OPEN OPEN_CLOSED OPEN_OPEN
+%nonassoc COLON DOTDOT RANGE
 %left PLUS MINUS
 %left TIMES DIV MOD
 %nonassoc UNARY
@@ -55,13 +58,15 @@ let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
 %start program
 %type <Syntax.item list> program
 %%
-%inline binder: BIND {} | LET {};
-%inline gets: WALRUS {} | EQ {};
-between: CLOSED_CLOSED { true, true } | CLOSED_OPEN { true, false } | OPEN_CLOSED { false, true } | OPEN_OPEN { false, false };
-from: CLOSED_FROM { true } | OPEN_FROM { false };
+%inline binder: BIND {};
+%inline gets: WALRUS {};
+%inline trailing: /* empty */ {} | COMMA {};
+%inline dots: DOTDOT { plain, plain } | RANGE { $1 };
+from: dots { open_end $startpos $endpos (snd $1); fst $1 };
+upto: dots { open_end $startpos $endpos (fst $1); snd $1 };
 program: items EOF { List.rev $1 };
 items: /* empty */ { [] } | items separator { $1 } | items decl separator { { declaration = $2; span = $startpos($2), $endpos($2) } :: $1 };
-separator: END {};
+separator: END {} | SEMI {};
 decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | TYPE ident type_params EQ annotation { Alias ($2,$3,$5) }
  | TYPE ident type_params EQ variants { Type ($2,$3,List.rev $5) }
@@ -70,23 +75,26 @@ decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | binder ident return_type gets expr { Let ($2,None,result_annotation $3 $5) }
  | binder ident LP params RP return_type gets expr { Let ($2,Some (List.map (fun (name,annotation) -> { name; annotation }) $4),result_annotation $6 $8) }
  | expr { Evaluate $1 };
-type_params: /* empty */ { [] } | LT names GT { List.rev $2 };
-annotation: ident { Named ($1,[]) } | ident LT annotations GT { Named ($1,List.rev $3) }
+type_params: /* empty */ { [] } | LT names trailing GT { List.rev $2 };
+annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named ($1,List.rev $3) }
  | annotation QUESTION { Optional $1 }
  | annotation IN range { Refined ($1,Within $3) }
- | annotation GT signed { Refined ($1,Within { low = Some { value = $3; closed = false }; high = None }) }
- | annotation GE signed { Refined ($1,Within { low = Some { value = $3; closed = true }; high = None }) }
+ | annotation GT signed { Refined ($1,Compared (Above,$3)) }
+ | annotation GE signed { Refined ($1,Compared (At_least,$3)) }
+ | ident LT signed { Refined (Named ($1,[]),Compared (Below,$3)) }
+ | annotation QUESTION LT signed { Refined (Optional $1,Compared (Below,$4)) }
+ | annotation LE signed { Refined ($1,Compared (At_most,$3)) }
  | annotation NE signed { Refined ($1,Excludes $3) }
  | annotation TYPEARROW annotation { Aarrow ($1,$3) }
- | LP annotations RP { match List.rev $2 with [t] -> t | ts -> Atuple ts }
+ | LP annotations trailing RP { match List.rev $2 with [t] -> t | ts -> Atuple ts }
  | LB annotation RB { Alist $2 }
  | LC RC { Arow ([],None) }
- | LC typed_fields RC { Arow (List.rev $2,None) }
+ | LC typed_fields trailing RC { Arow (List.rev $2,None) }
  | LC DOTDOT ident RC { Arow ([],Some $3) }
  | LC typed_fields COMMA DOTDOT ident RC { Arow (List.rev $2,Some $5) };
 annotations: annotation %prec GENERIC { [$1] } | annotations COMMA annotation %prec GENERIC { $3 :: $1 };
 variants: BAR variant { [$2] } | variants BAR variant { $3 :: $1 };
-variant: ident { $1,[] } | ident LP typed_fields RP { $1,List.rev $3 };
+variant: ident { $1,[] } | ident LP typed_fields trailing RP { $1,List.rev $3 };
 typed_fields: ident COLON annotation { [$1,$3] } | typed_fields COMMA ident COLON annotation { ($3,$5) :: $1 };
 arms: arm { [$1] } | arms COMMA arm { $3 :: $1 };
 arm: patterns ARROW expr { { pattern = product (List.rev $1); guard = None; body = $3 } }
@@ -94,17 +102,16 @@ arm: patterns ARROW expr { { pattern = product (List.rev $1); guard = None; body
 pattern: alternative { $1 } | pattern BAR alternative { alternatives $1 $3 };
 alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]=$1.[0] then Tag ($1,[]) else Bind $1 }
  | ident AT alternative { Pas ($1,$3) }
- | ident LP patterns RP { Tag ($1,List.rev $3) }
- | LC names RC { Precord (List.rev $2) }
+ | ident LP patterns trailing RP { Tag ($1,List.rev $3) }
+ | LC names trailing RC { Precord (List.rev $2) }
  | LC names COMMA DOTDOT RC { Precord (List.rev $2) }
  | literal { Pliteral $1 }
  | MINUS bound { Pliteral (negative $2) }
  | range { Prange $1 }
- | LP pattern COMMA patterns RP { Ptuple ($2 :: List.rev $4) };
-range: signed between signed { { low = Some { value = $1; closed = fst $2 }; high = Some { value = $3; closed = snd $2 } } }
- | DOTDOTEQ signed { { low = None; high = Some { value = $2; closed = true } } }
- | DOTDOTLT signed { { low = None; high = Some { value = $2; closed = false } } }
- | signed from { { low = Some { value = $1; closed = $2 }; high = None } };
+ | LP pattern COMMA patterns trailing RP { Ptuple ($2 :: List.rev $4) };
+range: signed dots signed { { low = Some { value = $1; edge = fst $2 }; high = Some { value = $3; edge = snd $2 } } }
+ | upto signed { { low = None; high = Some { value = $2; edge = $1 } } }
+ | signed from { { low = Some { value = $1; edge = $2 }; high = None } };
 bound: INT { Int $1 } | FLOAT { Float $1 };
 signed: bound { $1 } | MINUS bound { negative $2 };
 patterns: pattern { [$1] } | patterns COMMA pattern { $3 :: $1 };
@@ -112,14 +119,16 @@ literal: INT { Int $1 } | FLOAT { Float $1 } | STRING { Text $1 } | DATE { Date 
  | TRUE { Bool true } | FALSE { Bool false } | NONE { Absent };
 return_type: /* empty */ { None } | COLON annotation { Some $2 };
 param: ident { $1,None } | ident COLON annotation { $1,Some $3 };
-params: /* empty */ { [] } | param_list { List.rev $1 };
+params: /* empty */ { [] } | param_list trailing { List.rev $1 };
 param_list: param { [$1] } | param_list COMMA param { $3 :: $1 };
 names: ident { [$1] } | names COMMA ident { $3 :: $1 };
 args: /* empty */ { [] } | arguments { List.rev $1 } | arguments COMMA { List.rev $1 };
 arguments: arg { [$1] } | arguments COMMA arg { $3 :: $1 };
-arg: expr { None,$1 } | NAME EQ expr { Some (Plain $1),$3 } | QUOTED EQ expr { Some (Quoted $1),$3 }
- | NAME EQ LC typed_fields RC { Some (Plain $1),at $startpos($3) $endpos (Type_literal (Arow (List.rev $4,None))) }
- | TYPE_ARG EQ annotation { Some (Plain $1),at $startpos($3) $endpos (Type_literal $3) };
+arg: expr { None,$1 }
+ | NAME EQ expr { Some (Configures (Plain $1)),$3 } | QUOTED EQ expr { Some (Configures (Quoted $1)),$3 }
+ | NAME WALRUS expr { Some (Defines (Plain $1)),$3 } | QUOTED WALRUS expr { Some (Defines (Quoted $1)),$3 }
+ | NAME EQ LC typed_fields trailing RC { Some (Configures (Plain $1)),at $startpos($3) $endpos (Type_literal (Arow (List.rev $4,None))) }
+ | TYPE_ARG EQ annotation { Some (Configures (Plain $1)),at $startpos($3) $endpos (Type_literal $3) };
 values: expr { [$1] } | values COMMA expr { $3 :: $1 };
 fields: field { [$1] } | fields COMMA field { $3 :: $1 };
 field: ident EQ expr { $1,$3 } | ident { $1,at $startpos $endpos (Name (Bare,$1)) };
@@ -139,7 +148,7 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
  | LC fields RC { at $startpos $endpos (Record (List.rev $2)) }
  | LC fields COMMA RC { at $startpos $endpos (Record (List.rev $2)) }
  | LC block RC { $2 }
- | LP expr COMMA values RP { at $startpos $endpos (Tuple ($2 :: List.rev $4)) }
+ | LP expr COMMA values trailing RP { at $startpos $endpos (Tuple ($2 :: List.rev $4)) }
  | ident { at $startpos $endpos (Name (Bare,$1)) } | DOLLAR ident { at $startpos $endpos (Name (Column,$2)) }
  | CARET ident { at $startpos $endpos (Name (Lexical,$2)) } | literal { at $startpos $endpos (Literal $1) }
  | LP expr RP { $2 } | expr DOT ident { at $startpos $endpos (Field ($1,$3)) }
@@ -150,12 +159,8 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
      at $startpos $endpos (Call (callee,$3)) }
  | expr LB expr RB { at $startpos $endpos (Index ($1,Element $3)) }
  | expr LB expr from RB { at $startpos $endpos (Index ($1,From ($3,$4))) }
- | expr LB DOTDOTEQ expr RB { at $startpos $endpos (Index ($1,Upto ($4,true))) }
- | expr LB DOTDOTLT expr RB { at $startpos $endpos (Index ($1,Upto ($4,false))) }
- | expr CLOSED_CLOSED expr { at $startpos $endpos (Sequence { first = $1; first_closed = true; last = $3; last_closed = true }) }
- | expr CLOSED_OPEN expr { at $startpos $endpos (Sequence { first = $1; first_closed = true; last = $3; last_closed = false }) }
- | expr OPEN_CLOSED expr { at $startpos $endpos (Sequence { first = $1; first_closed = false; last = $3; last_closed = true }) }
- | expr OPEN_OPEN expr { at $startpos $endpos (Sequence { first = $1; first_closed = false; last = $3; last_closed = false }) }
+ | expr LB upto expr RB { at $startpos $endpos (Index ($1,Upto ($4,$3))) }
+ | expr dots expr { at $startpos $endpos (Sequence { first = $1; first_edge = fst $2; last = $3; last_edge = snd $2 }) }
  | LAST { at $startpos $endpos Last }
  | TAP LP args RP
    { let tap = match List.assoc_opt $1 taps with

@@ -231,7 +231,7 @@ let schema t =
 
 let read t = Printf.sprintf "read_csv(%S, schema = %s)" t.file (schema t)
 let arguments parts = "(" ^ String.concat ", " parts ^ ")"
-let binding (n, e) = n ^ " = " ^ expression e
+let binding (n, e) = n ^ " := " ^ expression e
 
 let join_name = function
   | Inner -> "inner_join"
@@ -297,7 +297,7 @@ let verb = function
   | Mutate (bindings, by, policy) ->
     "mutate" ^ arguments (List.map binding bindings @ options ~by policy)
   | Select columns -> "select" ^ arguments columns
-  | Rename pairs -> "rename" ^ arguments (List.map (fun (n, o) -> n ^ " = " ^ o) pairs)
+  | Rename pairs -> "rename" ^ arguments (List.map (fun (n, o) -> n ^ " := " ^ o) pairs)
   | Arrange keys ->
     "arrange"
     ^ arguments (List.map (fun (k, d) -> if d then "desc(" ^ k ^ ")" else k) keys)
@@ -321,7 +321,7 @@ let verb = function
   | Head n -> Printf.sprintf "slice_head(n = %d)" n
   | Pivot_longer (columns, names_to, values_to) ->
     Printf.sprintf
-      "pivot_longer(cols = [%s], names_to = %s, values_to = %s)"
+      "pivot_longer(cols = [%s], names_to := %s, values_to := %s)"
       (String.concat ", " columns)
       names_to
       values_to

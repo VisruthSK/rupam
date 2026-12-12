@@ -69,7 +69,7 @@ A schema names each column of the file once, with a plain column type.
 
   $ for schema in '{id: Int, code: String, score: Float?}' '{id: String, code: String, score: Float}' \
   >   '{id: String, code: String}' '{id: String, code: String, score: Float?, extra: Int}' \
-  >   '{id: String, id: String, code: String, score: Float?}' '{id: String, code: Int in 0=..=5, score: Float?}' \
+  >   '{id: String, id: String, code: String, score: Float?}' '{id: String, code: Int in 0..5, score: Float?}' \
   >   '{id: String, code: [String], score: Float?}' '{id: String, code: String, score: Int?}'; do
   >   printf 'ids := read_csv("ids.csv", schema = %s)\n' "$schema" > bad.rp
   >   rupam check bad.rp

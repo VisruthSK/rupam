@@ -1,11 +1,16 @@
 {
 open Parser
 let keyword = function
-  | "import" -> IMPORT | "match" -> MATCH | "type" -> TYPE | "in" -> IN | "let" -> LET | "fn" -> FN | "if" -> IF | "else" -> ELSE
+  | "let" -> Diagnostic.fail Syntax_error "Rupam has no `let`. Bind with name := value"
+  | "import" -> IMPORT | "match" -> MATCH | "type" -> TYPE | "in" -> IN | "fn" -> FN | "if" -> IF | "else" -> ELSE
   | "set" -> SET | "end" -> LAST | "as" -> AS | "contract" -> CONTRACT
   | "and" -> AND | "or" -> OR | "not" -> NOT
   | "TRUE" -> TRUE | "FALSE" -> FALSE | "None" -> NONE | s -> NAME s
 let digits s = String.concat "" (String.split_on_char '_' s)
+let edge : char option -> Syntax.edge = function
+  | Some '<' -> { closed = false; marked = false }
+  | Some _ -> { closed = true; marked = true }
+  | None -> { closed = true; marked = false }
 }
 let digit = ['0'-'9']
 let number = digit ('_'? digit)*
@@ -24,10 +29,11 @@ rule token = parse
  | 'd' '"' ([^'"' '\n']* as s) '"' { DATE s }
  | '|' { BAR } | '?' { QUESTION } | '@' { AT }
  | '[' { LB } | ']' { RB } | '{' { LC } | '}' { RC }
- | '(' { LP } | ')' { RP } | ',' { COMMA } | '.' { DOT } | ';' { Diagnostic.fail Syntax_error "Rupam has no `;`. End each item with a new line" }
- | "=..=" { CLOSED_CLOSED } | "=..<" { CLOSED_OPEN } | "<..=" { OPEN_CLOSED } | "<..<" { OPEN_OPEN }
- | "=.." { CLOSED_FROM } | "<.." { OPEN_FROM }
- | "..=" { DOTDOTEQ } | "..<" { DOTDOTLT } | ".." { DOTDOT } | "->" { TYPEARROW }
+ | '(' { LP } | ')' { RP } | ',' { COMMA } | '.' { DOT } | ';' { SEMI }
+ | (['=' '<'] as low) ".." (['=' '<'] as high) { RANGE (edge (Some low), edge (Some high)) }
+ | (['=' '<'] as low) ".." { RANGE (edge (Some low), edge None) }
+ | ".." (['=' '<'] as high) { RANGE (edge None, edge (Some high)) }
+ | ".." { DOTDOT } | "->" { TYPEARROW }
  | '!' (id as name) { TAP name }
  | "~=" | "\xe2\x89\x88" { APPROX } | "==" { EQUAL } | "!=" { NE } | ">=" { GE } | "<=" { LE } | '=' { EQ }
  | '>' { GT } | '<' { LT } | "=>" { ARROW } | "|>" { PIPE }

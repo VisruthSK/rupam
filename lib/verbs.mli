@@ -16,7 +16,7 @@ type context =
   ; group_missing : TransformIR.policy option
   }
 
-type arguments = (Syntax.label option * Syntax.expr) list
+type arguments = (Syntax.argument option * Syntax.expr) list
 
 val apply
   :  context

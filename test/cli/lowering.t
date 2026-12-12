@@ -4,7 +4,7 @@ for the whole column, rather than once per group.
   $ cp ../../examples/penguins.csv .
   $ cat > counts.rp <<'RP'
   > penguins := read_csv("penguins.csv")
-  > counts := penguins |> summarize(birds = n(), by = species)
+  > counts := penguins |> summarize(birds := n(), by = species)
   > RP
   $ rupam-dev code counts.rp | sed -n '/^counts <-/,/mutate/p'
   counts <- penguins |>
@@ -16,11 +16,11 @@ indexing, slices, sorting, deduplication and reductions are base R.
 
   $ cat > vectors.rp <<'RP'
   > xs := [3, 1, None, 2]
-  > ys := 1=..=4
+  > ys := 1..4
   > sorted := sort(xs)
   > kept := unique(xs)
   > second := ys[2]
-  > rest := ys[2=..]
+  > rest := ys[2..]
   > last := ys[end]
   > total := sum(xs, missing = skip)
   > doubled := map(ys, fn(v) v * 2)

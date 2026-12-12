@@ -280,7 +280,11 @@ and lift env (e : C.expr) operands (build : C.expr list -> C.node) =
 and call_shared env (e : C.expr) (h : helper) f args =
   let instance args =
     let copy, params = Helper.closed h in
-    List.iter2 (fun p (a : C.expr) -> T.unify p a.typ) params args;
+    List.iter2
+      (fun p (a : C.expr) ->
+         T.unify p (if T.is_optional p then T.optional a.typ else a.typ))
+      params
+      args;
     let body = Helper.body env h copy args in
     C.iter (fun x -> T.default x.typ) body;
     seal { (expr env body) with typ = e.typ }

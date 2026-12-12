@@ -51,7 +51,11 @@ A top-level item ends at the end of a line once it is complete, or at `;`. A
 line that ends in an operator, `=`, `=>`, `,` or an open bracket continues, and
 so does a line followed by one starting with `|>`, `else` or a closing bracket.
 
-`x |> f(a)` is `f(x, a)`, and `x |> f(a, _)` puts `x` in the hole.
+`x |> f(a)` is `f(x, a)`, and `x |> f(a, _)` puts `x` in the hole. With two
+holes, `x |> f(_, _)` fills the first and leaves a function of the second.
+
+Any comma-separated list can end with a comma, so `f(a, b,)`, `[1, 2,]` and
+`fn(x, y,) x + y` are fine.
 
 `{site, n}` is short for `{site = site, n = n}`. Backticks quote any name:
 `` `price per unit` ``.
@@ -67,6 +71,18 @@ label(r: {name: String, ..rest}) := r.name
 
 Types are written `Int`, `Float`, `String`, `Bool`, `T?`, `List<T>`,
 `(A, B)`, `A -> B` and records `{a: A, ..row}`.
+
+A number type can carry a bound:
+
+```text
+type Positive = Float > 0
+type SmallCount = Int <= 100
+type NonZero = Float != 0
+type Probability = Float in 0..1
+```
+
+Passing a value that might fall outside the bound is an error until a
+filter or a branch rules it out.
 
 ## Records
 
@@ -95,8 +111,8 @@ Constructors start with an uppercase letter and are called like functions:
 ```text
 group(age) := match age {
   ..<18 => "child",
-  18=..<65 => "adult",
-  65=.. => "senior",
+  18..<65 => "adult",
+  65.. => "senior",
 }
 
 assess(reading) := match reading {
@@ -106,8 +122,7 @@ assess(reading) := match reading {
 }
 ```
 
-A pattern can be `_`, a name, a literal, a range (`a=..=b`, `a=..<b`, `..<b`,
-`a..`), a constructor, `Some(p)` or `None`, a tuple, a record `{a, b}`, a set
+A pattern can be `_`, a name, a literal, a range, a constructor, `Some(p)` or `None`, a tuple, a record `{a, b}`, a set
 of alternatives `p | q`, or `name @ p`, which binds the whole value. An arm
 can end in a guard, `if condition`. `match a, b { p, q => ... }` matches two
 values at once.
@@ -120,6 +135,25 @@ error: 3:3: Non-exhaustive match. Missing case Measured(None)
 
 Ranges that cover every number count as exhaustive, as in `group` above.
 Guarded arms don't count.
+
+## Ranges
+
+A bound is included unless a `<` next to the dots leaves it out:
+
+| Range | Interval |
+| --- | --- |
+| `a..b` | $[a, b]$ |
+| `a..<b` | $[a, b)$ |
+| `a<..b` | $(a, b]$ |
+| `a<..<b` | $(a, b)$ |
+| `a..` | $[a, \infty)$ |
+| `a<..` | $(a, \infty)$ |
+| `..b` | $(-\infty, b]$ |
+| `..<b` | $(-\infty, b)$ |
+
+`1..5` on its own is the vector `[1, 2, 3, 4, 5]`, and `x[2..]` and `x[..<4]`
+slice a vector. You can write `=` next to the dots to spell out an included
+bound, as in `1=..=5`; it means the same thing and `rupam fmt` leaves it alone.
 
 ## Operators
 

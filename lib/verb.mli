@@ -48,6 +48,7 @@ type declaration =
 
 val label : 'a option_ -> string
 val labels : declaration -> string list
+val defines : declaration -> Syntax.label -> bool
 val all : t list
 val outputs : output list
 val declaration : t -> declaration

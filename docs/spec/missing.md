@@ -44,7 +44,7 @@ policy for both reductions and grouping when no group-specific policy is set.
 A grouping decision does not supply a reduction policy on its own. For example:
 
 ```text
-data |> summarize(average = mean(x), by = region,
+data |> summarize(average := mean(x), by = region,
                   missing = skip, group_missing = keep)
 ```
 

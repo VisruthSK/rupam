@@ -119,7 +119,7 @@ Named `test` blocks with inline tables, run on every dialect by `rupam test`.
 Strengthen the internal refinement engine without new syntax, in the spirit of
 Liquid Types (Rondon, Kawaguchi and Jhala, PLDI 2008): Hindley–Milner inference
 plus predicate abstraction over a small decidable domain. After
-`filter(age >= 18 and age <= 65)`, `mutate(remaining = 100 - age)` gives
+`filter(age >= 18 and age <= 65)`, `mutate(remaining := 100 - age)` gives
 `remaining` the interval 35 to 82 without annotations.
 
 | Analysis | Establishes |

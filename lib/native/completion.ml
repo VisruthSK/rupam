@@ -3,6 +3,7 @@ type kind =
   | File
   | Directory
   | Option
+  | Declaration
   | Plain
 
 type suggestion =
@@ -19,12 +20,13 @@ let insert s =
   | File -> s.text ^ "\""
   | Directory -> s.text ^ "/"
   | Option -> s.text ^ " = "
+  | Declaration -> s.text ^ " := "
   | Plain -> s.text
 ;;
 
 let verbs =
   List.map
-    (fun (d : Verb.declaration) -> d.name, d.usage, Verb.labels d)
+    (fun (d : Verb.declaration) -> d.name, d.usage, d)
     (List.map Verb.declaration Verb.all @ List.map Verb.output Verb.outputs)
 ;;
 
@@ -195,8 +197,9 @@ let files session ?kind prefix =
 ;;
 
 let option_name argument =
+  let operator = if String.ends_with ~suffix:":=" argument then 2 else 1 in
   if String.ends_with ~suffix:"=" argument
-  then String.trim (String.sub argument 0 (String.length argument - 1))
+  then String.trim (String.sub argument 0 (String.length argument - operator))
   else ""
 ;;
 
@@ -237,9 +240,9 @@ let complete session line =
           let verb = String.sub callee callee_start (paren - callee_start) in
           let before = String.sub line 0 callee_start in
           (match List.find_opt (fun (v, _, _) -> v = verb) verbs with
-           | Some (_, _, options) when ends_with_pipe before ->
+           | Some (_, _, d) when ends_with_pipe before ->
              let pipe = String.length (trim_right before) - 2 in
-             Some (options, piped session line pipe, paren)
+             Some (d, piped session line pipe, paren)
            | _ -> None)
         | None -> None
       in
@@ -255,12 +258,18 @@ let complete session line =
         | None -> ""
       in
       match inside with
-      | Some (options, _, _) when List.mem (option_name argument) options ->
+      | Some (d, _, _) when List.mem (option_name argument) (Verb.labels d) ->
         let option = option_name argument in
         List.map (fun c -> suggestion c option) (choices option), start, word
-      | Some (options, table, _) ->
+      | Some (d, table, _) ->
         ( Option.fold ~none:[] ~some:columns table
-          @ List.map (fun o -> suggestion ~kind:Option o "option") options
+          @ List.map
+              (fun o ->
+                 suggestion
+                   ~kind:(if Verb.defines d (Plain o) then Declaration else Option)
+                   o
+                   "option")
+              (Verb.labels d)
           @ functions session
           @ values session
         , start
