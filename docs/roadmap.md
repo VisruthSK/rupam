@@ -81,8 +81,8 @@ Windows.
    `Int` is a 53-bit integer stored as an R double, so reductions over it
    are native dplyr calls.
 5. **Property-based testing** with QCheck. Done in
-   [pull request 32](https://github.com/VisruthSK/rupam/pull/32) and this
-   branch: type-directed generators for every implemented verb, every
+   pull requests [32](https://github.com/VisruthSK/rupam/pull/32) and
+   [39](https://github.com/VisruthSK/rupam/pull/39): type-directed generators for every implemented verb, every
    dialect against the reference, format round trips, definition order,
    helper extraction and inlining, `:save` and reload, paged results against
    the whole, the lock against the session's schemas, and mutation fuzzing of
