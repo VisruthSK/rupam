@@ -1,0 +1,3 @@
+(executable
+ (name rupam_fmt)
+ (libraries rupam))
