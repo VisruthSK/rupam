@@ -159,7 +159,7 @@ let pipeline =
       ; "mutate(w := coalesce(y, 0.0) * 2.0)"
       ; "mutate(u := str_to_upper(coalesce(s, \"none\")))"
       ; "mutate(e := d + months(1), f := floor_date(d, \"week\"), k := d - \
-         d\"2025-01-01\", q = wday(d))"
+         d\"2025-01-01\", q := wday(d))"
       ; "filter(d >= d\"2025-01-01\", missing = skip)"
       ; "mutate(centered := y - mean(y, missing = skip), by = g)"
       ; "mutate(c := if (x > 0) sum(x, missing = skip) else 0, by = g)"
