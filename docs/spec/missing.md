@@ -19,7 +19,12 @@ preservation of unmatched rows follows the join kind.
 
 An explicit policy on a decision point or verb is lexical. A file directive
 `set missing = skip` supplies a lexical default for subsequent definitions
-and expressions. An explicitly set policy, including a definition's lexical
+and expressions. The same directive as an item of a block supplies the
+default for the rest of that block only, overriding the file's and any
+enclosing block's or verb's, and expires at the block's closing brace; it
+is the lexical default of every definition in the block, so moving
+calculations into a helper whose body is that block keeps their policy.
+An explicitly set policy, including a definition's lexical
 file default, remains fixed when a function is passed or called elsewhere.
 A helper defined without a policy for a required decision point carries an
 unresolved requirement in its inferred scheme. At a call site, supply that

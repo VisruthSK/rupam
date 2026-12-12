@@ -295,6 +295,14 @@ and node ctx (x : Syntax.expr) : C.expr =
       v.typ;
     make t (Field (v, n))
   | Local (n, v, body) -> local ctx span n v body
+  | Set (name, value, body) ->
+    let setting = setting ~span name value in
+    let missing =
+      match setting with
+      | Missing policy -> Some policy
+      | Group_missing _ -> ctx.missing
+    in
+    expr { ctx with env = with_setting ctx.env setting; missing } body
   | Lambda (params, body) ->
     lambda ctx span params body (List.map (fun _ -> T.fresh ctx.level) params)
   | Match (subject, arms) -> match_ ctx span (here subject) arms
@@ -344,7 +352,12 @@ and local ctx span n v_syntax body =
   | Some _ -> inline (expr ctx v_syntax)
   | None ->
     let v = expr { ctx with level = ctx.level + 1 } v_syntax in
-    if C.shape v = Columnar
+    let is_table =
+      match v.node with
+      | Table _ -> true
+      | _ -> false
+    in
+    if C.shape v = Columnar || is_table
     then inline v
     else (
       let id = fresh_id ctx.env n in

@@ -250,6 +250,15 @@ checks.
 | C213 | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | fails with `join-relationship` before output |
 | C214 | a line that ends in a date literal, followed by another item | two items; the date literal ends the first |
 | C215 | `str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text | full Unicode case mapping with final sigma; only Unicode white space is trimmed |
+| C226 | `{ set missing = skip; sum(xs) }` with xs `[1, None, 3]` | the block's setting applies inside it: 4 |
+| C227 | `sum(xs)` after a block containing `set missing = skip` | the setting expired at the closing brace: `missing-policy-required` |
+| C228 | `totals(d) := { set missing = skip; d \|> summarize(t = sum(x)) }` | the helper keeps its body's policy wherever it is called |
+| C229 | `type Customer = {...}` as `schema = Customer` and `Table<Customer>` | accepted; the alias means the record type it names |
+| C230 | `type Keyed<K> = {customer_id: K, ...}` as `schema = Keyed<String>` | accepted; `customer_id` is read as `String` |
+| C231 | `type Id = Int` as `schema = Id` | rejected: a schema is a record type, `wrong-arguments` |
+| C232 | `summarize(m = { set missing = skip; mean(x) }, missing = error)` | the innermost lexical policy wins: skip, so 2.0 |
+| C233 | `names(c: Table<{...}>) := c \|> select(name)` called on a read | the annotated parameter is the same table as an unannotated one, on every target |
+| C234 | `total := { k := 0; fn(v) sum(v, missing = skip) + k }` on `[1, None, 3]` and `[1, 2]` | the binding is a helper over the block's bindings, which run once: 7 |
 
 ## Additional implementation requirements
 

@@ -1,0 +1,15 @@
+id = "C233"
+status = "active"
+case = '''`names(c: Table<{customer_id: Int, name: String}>) := c |> select(name)` called on a read'''
+expected = '''the annotated table parameter is the same table as an unannotated one: the result is the selected table on every target'''
+
+[run]
+source = '''
+names(c: Table<{customer_id: Int, name: String}>) := c |> select(name)
+t := names(read_csv("conformance/data/customers.csv", schema = {customer_id: Int, name: String}))
+'''
+
+[expect]
+value = '''name
+"Ann"
+"Bo"'''

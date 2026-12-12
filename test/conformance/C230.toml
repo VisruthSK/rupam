@@ -1,0 +1,15 @@
+id = "C230"
+status = "active"
+case = '''`type Keyed<K> = {customer_id: K, name: String}` used as `read_csv(..., schema = Keyed<String>)`'''
+expected = '''accepted: `customer_id` is read as `String`'''
+
+[run]
+source = '''
+type Keyed<K> = {customer_id: K, name: String}
+t := read_csv("conformance/data/customers.csv", schema = Keyed<String>)
+'''
+
+[expect]
+value = '''customer_id,name
+"1","Ann"
+"2","Bo"'''

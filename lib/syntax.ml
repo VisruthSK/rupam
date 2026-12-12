@@ -105,6 +105,8 @@ and refinement =
 
 type variant = string * (string * annotation) list [@@deriving sexp_of]
 
+let type_arguments = [ "schema" ]
+
 let american name =
   match name with
   | "summarise" -> "summarize"
@@ -161,6 +163,7 @@ and form =
   | List of expr list
   | Record of (string * expr) list
   | Local of string * expr * expr
+  | Set of string * string * expr
   | Literal of literal
   | Field of expr * string
   | Call of expr * (label option * expr) list
@@ -262,6 +265,7 @@ let map f x =
     | List xs -> List (List.map f xs)
     | Record fs -> Record (List.map (fun (n, v) -> n, f v) fs)
     | Local (n, a, b) -> Local (n, f a, f b)
+    | Set (setting, value, body) -> Set (setting, value, f body)
     | Field (a, n) -> Field (f a, n)
     | Call (g, args) -> Call (f g, List.map (fun (n, v) -> n, f v) args)
     | Pipe (a, b) -> Pipe (f a, f b)
