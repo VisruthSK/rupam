@@ -265,8 +265,64 @@ let activate id =
     Printf.printf "%s passes everywhere and is active\n" id
 ;;
 
+let replace_all ~sub ~by text =
+  let n = String.length sub in
+  let buffer = Buffer.create (String.length text) in
+  let rec go i =
+    if i > String.length text - n
+    then Buffer.add_string buffer (String.sub text i (String.length text - i))
+    else if String.sub text i n = sub
+    then (
+      Buffer.add_string buffer by;
+      go (i + n))
+    else (
+      Buffer.add_char buffer text.[i];
+      go (i + 1))
+  in
+  go 0;
+  Buffer.contents buffer
+;;
+
+let property_prefix = "property-"
+
+let adopt ~id failure =
+  let data = Filename.concat failure "conformance/data" in
+  let source =
+    In_channel.with_open_text (Filename.concat failure "case.rp") In_channel.input_all
+  in
+  let names = if Sys.file_exists data then Array.to_list (Sys.readdir data) else [] in
+  List.fold_left
+    (fun source name ->
+       let file =
+         if String.starts_with ~prefix:property_prefix name
+         then
+           String.sub
+             name
+             (String.length property_prefix)
+             (String.length name - String.length property_prefix)
+         else name
+       in
+       let renamed = id ^ "-" ^ file in
+       let contents =
+         In_channel.with_open_bin (Filename.concat data name) In_channel.input_all
+       in
+       Out_channel.with_open_bin
+         (Filename.concat "test/conformance/data" renamed)
+         (fun oc -> output_string oc contents);
+       replace_all
+         ~sub:("conformance/data/" ^ name)
+         ~by:("conformance/data/" ^ renamed)
+         source)
+    source
+    names
+;;
+
 let fixture id path =
-  let source = In_channel.with_open_text path In_channel.input_all in
+  let source =
+    if Sys.is_directory path
+    then adopt ~id path
+    else In_channel.with_open_text path In_channel.input_all
+  in
   Sys.chdir "test";
   let outcome = Rupam_fixture.Fixture.capture ~directory:"conformance" ~id source in
   let show name = Option.iter (Printf.printf "%s  %s\n" name) in
@@ -521,8 +577,8 @@ let () =
               (Cmd.info
                  "fixture"
                  ~doc:
-                   "Record a source file as a pending conformance fixture with its \
-                    observed outcome.")
+                   "Record a source file, or a failure directory written by the property \
+                    suite, as a pending conformance fixture with its observed outcome.")
               Term.(
                 const (fun id -> guarded (fixture id))
                 $ Arg.(required & pos 0 (some string) None & info [] ~docv:"ID")

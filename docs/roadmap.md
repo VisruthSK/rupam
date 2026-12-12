@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 83 of 159 cases are active on `main`.
+boundary (see Before 1.0.0). Today 145 of 219 cases are active on `main`.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -85,9 +85,18 @@ Windows.
    `r-tidypolars` and `python-polars`, and CI runs each compiled `r-dplyr`
    case against the reference evaluator. Counts were done in
    [pull request 21](https://github.com/VisruthSK/rupam/pull/21).
-5. **Property-based testing** ([brief](briefs/property-testing.md)) with
-   QCheck: type-directed generators, targets against the reference,
-   extraction and round trips, failures shrunk to pending fixtures.
+5. **Property-based testing** with QCheck. Done in
+   pull requests [32](https://github.com/VisruthSK/rupam/pull/32) and
+   [39](https://github.com/VisruthSK/rupam/pull/39): type-directed generators for every implemented verb, every
+   dialect against the reference, format round trips, definition order,
+   helper extraction and inlining, `:save` and reload, paged results against
+   the whole, the lock against the session's schemas, and mutation fuzzing of
+   the source parser and the Arrow result reader. A failure is shrunk and
+   recorded with its data, and `scripts/dev fixture ID DIR` makes it a
+   pending fixture. Extraction found two checker bugs (C222, C223).
+   Left for later: the CSV reader against Arrow's reader waits for the Talon
+   readers (pull request 5), and coverage-guided fuzzing with Crowbar and
+   AFL needs the dependency added to the switches.
 6. **One definition per rule** ([brief](briefs/language-core.md)). Done in
    [pull request 12](https://github.com/VisruthSK/rupam/pull/12): the checker
    split into `Solve`, `Types`, `Requirement`, `Infer`, `Builtins`,
@@ -103,7 +112,9 @@ Windows.
    continuing in alpha.3.
 8. **Reread and simplify** the whole workspace, breaking changes allowed, with
    every module behind an `.mli`.
-9. **tidypolars as R's default dialect**: `r-tidypolars` emits the dplyr
+9. **tidypolars as R's default dialect**, done in pull requests
+   [29](https://github.com/VisruthSK/rupam/pull/29) and
+   [31](https://github.com/VisruthSK/rupam/pull/31): `r-tidypolars` emits the dplyr
    pipelines of `r-dplyr` over polars lazy scans, and the session gathers its
    checks into the same polars query as the result. Vectors of scalars are
    atomic R vectors with typed `NA` for `None`, so sequences, indexing,

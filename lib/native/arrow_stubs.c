@@ -34,11 +34,22 @@ typedef struct {
   int64_t batches;
   struct ArrowIpcFileBlock *blocks;
   int64_t *starts;
+  uint8_t *validated;
   int64_t rows;
   int open;
 } result;
 
 #define Result_val(v) (*((result **)Data_custom_val(v)))
+
+static void unmap(result *r) {
+#ifdef _WIN32
+  if (r->data) UnmapViewOfFile(r->data);
+  if (r->mapping) CloseHandle(r->mapping);
+  if (r->file && r->file != INVALID_HANDLE_VALUE) CloseHandle(r->file);
+#else
+  if (r->data && r->data != MAP_FAILED) munmap(r->data, r->size);
+#endif
+}
 
 static void release(result *r) {
   if (!r->open) return;
@@ -47,13 +58,8 @@ static void release(result *r) {
   if (r->schema.release) r->schema.release(&r->schema);
   free(r->blocks);
   free(r->starts);
-#ifdef _WIN32
-  UnmapViewOfFile(r->data);
-  CloseHandle(r->mapping);
-  CloseHandle(r->file);
-#else
-  munmap(r->data, r->size);
-#endif
+  free(r->validated);
+  unmap(r);
 }
 
 static void finalize(value v) {
@@ -109,7 +115,7 @@ static struct ArrowBufferView view(const uint8_t *data, int64_t size) {
   return v;
 }
 
-static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *error) {
+static struct ArrowArrayView *decode(result *r, int64_t i, struct ArrowError *error) {
   struct ArrowIpcFileBlock *b = &r->blocks[i];
   struct ArrowBufferView header = view(r->data + b->offset, b->metadata_length);
   struct ArrowBufferView body =
@@ -121,12 +127,38 @@ static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *err
   return out;
 }
 
+static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *error) {
+  struct ArrowArrayView *out = decode(r, i, error);
+  if (out && !r->validated[i]) {
+    if (ArrowArrayViewValidate(out, NANOARROW_VALIDATION_LEVEL_FULL, error) != NANOARROW_OK)
+      return NULL;
+    r->validated[i] = 1;
+  }
+  return out;
+}
+
+static int within(const result *r, const struct ArrowIpcFileBlock *b) {
+  return b->offset >= 0 && b->metadata_length >= 0 && b->body_length >= 0 &&
+         b->offset <= r->size && b->metadata_length <= r->size - b->offset &&
+         b->body_length <= r->size - b->offset - b->metadata_length;
+}
+
+static struct ArrowArrayView *verified_batch(result *r, int64_t i, struct ArrowError *error) {
+  struct ArrowIpcFileBlock *b = &r->blocks[i];
+  if (!within(r, b)) return NULL;
+  if (ArrowIpcDecoderVerifyHeader(&r->decoder, view(r->data + b->offset, b->metadata_length),
+                                  error) != NANOARROW_OK)
+    return NULL;
+  return decode(r, i, error);
+}
+
 CAMLprim value rupam_arrow_open(value path) {
   CAMLparam1(path);
   CAMLlocal1(handle);
   struct ArrowError error;
   result *r = calloc(1, sizeof(result));
   if (!r || !map(r, String_val(path))) {
+    if (r) unmap(r);
     free(r);
     caml_failwith("Cannot map the result file");
   }
@@ -146,11 +178,12 @@ CAMLprim value rupam_arrow_open(value path) {
   r->batches = footer->record_batch_blocks.size_bytes / sizeof(struct ArrowIpcFileBlock);
   r->blocks = malloc(sizeof(struct ArrowIpcFileBlock) * (r->batches + 1));
   r->starts = malloc(sizeof(int64_t) * (r->batches + 1));
+  r->validated = calloc(r->batches + 1, 1);
   memcpy(r->blocks, footer->record_batch_blocks.data, footer->record_batch_blocks.size_bytes);
   r->rows = 0;
   for (int64_t i = 0; i < r->batches; i++) {
     r->starts[i] = r->rows;
-    struct ArrowArrayView *v = batch(r, i, &error);
+    struct ArrowArrayView *v = verified_batch(r, i, &error);
     if (!v) fail(r, "The result file has an unreadable batch");
     r->rows += v->length;
   }

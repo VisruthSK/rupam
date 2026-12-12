@@ -240,6 +240,7 @@ let relocate (p : Program.program) =
 
 type counterexample =
   | Pipeline of Program.program
+  | Helper of string * Program.program
   | Source of string
 
 let latest = ref None
@@ -269,32 +270,28 @@ let record test (counterexample, report) =
       Sys.mkdir d 0o755)
   in
   mkdirs (directory ^ "/conformance/data");
+  let written (p : Program.program) =
+    let move (t : Program.table) =
+      { t with file = "conformance/data/property-" ^ Filename.basename t.file }
+    in
+    let p =
+      { Program.input = move p.input
+      ; verbs =
+          List.map
+            (function
+              | Program.Join j -> Program.Join { j with right = move j.right }
+              | v -> v)
+            p.verbs
+      }
+    in
+    Program.write ~directory p;
+    Program.source p
+  in
   let source =
     match counterexample with
     | Source source -> source
-    | Pipeline p ->
-      let move (t : Program.table) =
-        { t with
-          file =
-            Printf.sprintf
-              "conformance/data/property-%d-%s-%s"
-              seed
-              slug
-              (Filename.basename t.file)
-        }
-      in
-      let p =
-        { Program.input = move p.input
-        ; verbs =
-            List.map
-              (function
-                | Program.Join j -> Program.Join { j with right = move j.right }
-                | v -> v)
-              p.verbs
-        }
-      in
-      Program.write ~directory p;
-      Program.source p
+    | Pipeline p -> written p
+    | Helper (definition, p) -> definition ^ "\n" ^ written p
   in
   Out_channel.with_open_bin (directory ^ "/case.rp") (fun oc -> output_string oc source);
   Out_channel.with_open_bin (directory ^ "/outcomes.txt") (fun oc ->
@@ -358,6 +355,206 @@ let targets_agree (p : Program.program) =
     match disagreement ~ordering:(Program.ordering p) source expected with
     | None -> true
     | Some report -> refute (Pipeline p) report)
+;;
+
+let column_cells (page : Page.t) =
+  List.map (fun (c : Page.column) -> c.name, Types.display c.typ, c.cells) page.columns
+;;
+
+let joined pages =
+  match pages with
+  | [] -> []
+  | first :: _ ->
+    List.mapi
+      (fun i (name, typ, _) ->
+         ( name
+         , typ
+         , Array.concat
+             (List.map
+                (fun page ->
+                   let _, _, cells = List.nth (column_cells page) i in
+                   cells)
+                pages) ))
+      (column_cells first)
+;;
+
+let pages_agree (p : Program.program) =
+  let p = relocate p in
+  let source = Program.source p in
+  let t = tally "paged results" in
+  t.programs <- t.programs + 1;
+  if not (checks source)
+  then (
+    t.rejected <- t.rejected + 1;
+    true)
+  else (
+    let random = Random.State.make [| seed; !cases |] in
+    List.for_all
+      (fun (name, session) ->
+         match
+           ignore (Session.submit session (Frontend.read source));
+           Session.result session (Session.table session "t")
+         with
+         | exception Diagnostic.Error _ ->
+           t.failed <- t.failed + 1;
+           true
+         | result ->
+           let total = Session.total result in
+           let whole = Session.page result ~offset:0 ~limit:total in
+           let rec pages offset =
+             if offset >= total
+             then []
+             else (
+               let limit = 1 + Random.State.int random (1 + (total / 2)) in
+               (offset, Session.page result ~offset ~limit) :: pages (offset + limit))
+           in
+           let parts = pages 0 in
+           let names = List.map (fun (c : Page.column) -> c.name) whole.columns in
+           let chosen =
+             List.filter (fun _ -> Random.State.bool random) (List.rev names)
+           in
+           let projected = Session.page ~columns:chosen result ~offset:0 ~limit:total in
+           let past = Session.page result ~offset:total ~limit:3 in
+           let fail message =
+             refute (Pipeline p) (Printf.sprintf "%s\n%s: %s" source name message)
+           in
+           (List.for_all
+              (fun (offset, (page : Page.t)) ->
+                 page.offset = offset && page.total = total)
+              parts
+            || fail "a page reports another offset or total than the one asked for")
+           && (total = 0
+               || joined (List.map snd parts) = column_cells whole
+               || fail "pages differ from the whole result")
+           && ((List.for_all
+                  (fun (column, typ, cells) ->
+                     List.exists (fun c -> c = (column, typ, cells)) (column_cells whole))
+                  (column_cells projected)
+                && List.sort
+                     compare
+                     (List.map (fun (c : Page.column) -> c.name) projected.columns)
+                   = List.sort compare chosen)
+               || fail
+                    (Printf.sprintf
+                       "the page of columns %s differs from those columns of the whole"
+                       (String.concat ", " chosen)))
+           && (List.for_all
+                 (fun (c : Page.column) -> Array.length c.cells = 0)
+                 past.columns
+               || fail "a page past the last row has rows"))
+      (Lazy.force sessions))
+;;
+
+let fresh = ref 0
+
+let with_session ?target f =
+  let name =
+    match target with
+    | Some name -> name
+    | None ->
+      incr fresh;
+      List.nth targets (!fresh mod List.length targets)
+  in
+  let session = Session.create ~project:Project.standalone ~directory:"." in
+  Fun.protect
+    ~finally:(fun () -> Session.close session)
+    (fun () ->
+       Session.set_target session (List.assoc name Target.targets) ~origin:"property";
+       f name session)
+;;
+
+let bound session =
+  List.map
+    (fun (name, _, description) -> name, description)
+    (Scope.bindings (Session.env session))
+;;
+
+let read_file path = In_channel.with_open_bin path In_channel.input_all
+
+let write_file path text =
+  Out_channel.with_open_bin path (fun oc -> output_string oc text)
+;;
+
+let declared (table : Program.table) : Lock.schema =
+  { Lock.path = Filename.basename table.file
+  ; columns =
+      List.map
+        (fun (c : Program.column) ->
+           { Lock.name = c.name
+           ; type_ = (Program.scalar_name c.scalar ^ if c.optional then "?" else "")
+           })
+        table.columns
+  }
+;;
+
+let stale project path items =
+  match Lock.require ~project ~source:path items with
+  | _ -> false
+  | exception Diagnostic.Error { code = Stale_lock; _ } -> true
+;;
+
+let saves_reloads_and_locks (p : Program.program) =
+  let p = relocate p in
+  let definition, program =
+    match Program.extractions p with
+    | (definition, extracted) :: _ -> Some definition, extracted
+    | [] -> None, p
+  in
+  let source =
+    Option.fold ~none:"" ~some:(fun d -> d ^ "\n") definition ^ Program.source program
+  in
+  let counterexample =
+    match definition with
+    | Some definition -> Helper (definition, program)
+    | None -> Pipeline program
+  in
+  let t = tally "saved, reloaded and locked analyses" in
+  t.programs <- t.programs + 1;
+  if not (checks source)
+  then (
+    t.rejected <- t.rejected + 1;
+    true)
+  else
+    with_session (fun name session ->
+      match Session.submit session (Frontend.read source) with
+      | exception Diagnostic.Error _ ->
+        t.failed <- t.failed + 1;
+        true
+      | _ ->
+        let fail message =
+          refute counterexample (Printf.sprintf "%s\n%s: %s" source name message)
+        in
+        let path = Printf.sprintf "case%d/analysis.rp" !cases in
+        Session.save session path;
+        let saved = read_file path in
+        let before = bound session in
+        let entry = Session.lock session in
+        let project = Session.project session in
+        let items = Session.items session in
+        let input =
+          Filename.concat (Filename.dirname path) (Filename.basename program.input.file)
+        in
+        let original = read_file input in
+        let reloaded =
+          with_session ~target:name (fun _ reloaded ->
+            Session.load reloaded path;
+            let resaved = path ^ ".again" in
+            Session.save reloaded resaved;
+            bound reloaded, read_file resaved)
+        in
+        (fst reloaded = before || fail "the reloaded analysis binds different schemes")
+        && (snd reloaded = saved || fail "saving the reloaded analysis changes its text")
+        && (Lock.require ~project ~source:path items = entry
+            || fail "the lock it just wrote is stale")
+        && (List.for_all
+              (fun table -> List.mem (declared table) entry.schemas)
+              (Program.tables program)
+            || fail "the lock records schemas other than the declared ones")
+        && (write_file input (original ^ original);
+            let changed = stale project path items in
+            write_file input original;
+            changed || fail "the lock accepts a changed input")
+        && ((not (stale project path items)) || fail "the lock rejects the restored input"))
 ;;
 
 let values =
@@ -457,6 +654,51 @@ let round_trips (p : Program.program) =
        )
 ;;
 
+let spread n xs =
+  let length = List.length xs in
+  if length <= n
+  then xs
+  else List.filteri (fun i _ -> i * n / length <> (i + 1) * n / length) xs
+;;
+
+let without_helper =
+  Result.map (List.filter (fun (name, _) -> name <> Program.helper_name))
+;;
+
+let extraction_preserves (p : Program.program) =
+  let p = relocate p in
+  let source = Program.source p in
+  let t = tally "extracted helpers" in
+  match signatures source with
+  | Error _ -> true
+  | Ok _ as original ->
+    let expected = lazy (F.evaluate source) in
+    List.for_all
+      (fun (definition, extracted) ->
+         let extracted_source = definition ^ "\n" ^ Program.source extracted in
+         t.programs <- t.programs + 1;
+         let fail message =
+           refute
+             (Helper (definition, extracted))
+             (Printf.sprintf "%s\n%s\ninlined:\n%s" extracted_source message source)
+         in
+         match signatures extracted_source with
+         | Error (reason, message) ->
+           fail (Printf.sprintf "is rejected with %s: %s" reason message)
+         | Ok _ as schemes ->
+           (without_helper schemes = original
+            || fail "binds different schemes from the program with the helper inlined")
+           &&
+           let actual = F.evaluate extracted_source in
+           agree (Program.ordering p) (Lazy.force expected) actual
+           || fail
+                (Printf.sprintf
+                   "evaluates to\n%s\nbut inlined to\n%s"
+                   (show actual)
+                   (show (Lazy.force expected))))
+      (spread 4 (Program.extractions p))
+;;
+
 let helpers =
   let* count = G.int_range 2 4 in
   let* bodies =
@@ -484,6 +726,155 @@ let checking_order definitions =
     (source ^ "\nschemes depend on the order of independent definitions")
 ;;
 
+type mutation =
+  | Replace of int * char
+  | Insert of int * char
+  | Delete of int
+  | Truncate of int
+  | Duplicate of int * int
+  | Word of int * int32
+
+let show_mutation = function
+  | Replace (i, c) -> Printf.sprintf "replace %d with %C" i c
+  | Insert (i, c) -> Printf.sprintf "insert %C at %d" c i
+  | Delete i -> Printf.sprintf "delete %d" i
+  | Truncate i -> Printf.sprintf "truncate at %d" i
+  | Duplicate (i, n) -> Printf.sprintf "duplicate %d bytes at %d" n i
+  | Word (i, w) -> Printf.sprintf "write %ld at %d" w i
+;;
+
+let mutate text mutation =
+  let length = String.length text in
+  let at i = if length = 0 then 0 else i mod length in
+  let cut i = String.sub text 0 i, String.sub text i (length - i) in
+  match mutation with
+  | Replace (i, c) when length > 0 ->
+    String.mapi (fun j d -> if j = at i then c else d) text
+  | Insert (i, c) ->
+    let before, after = cut (if length = 0 then 0 else i mod (length + 1)) in
+    before ^ String.make 1 c ^ after
+  | Delete i when length > 0 ->
+    let before, after = cut (at i) in
+    before ^ String.sub after 1 (String.length after - 1)
+  | Truncate i -> fst (cut (if length = 0 then 0 else i mod length))
+  | Duplicate (i, n) when length > 0 ->
+    let start = at i in
+    let n = min n (length - start) in
+    let before, after = cut start in
+    before ^ String.sub after 0 n ^ after
+  | Word (i, w) when length >= 4 ->
+    let start = at i land lnot 3 in
+    let start = min start (length - 4) in
+    let bytes = Bytes.of_string text in
+    Bytes.set_int32_le bytes start w;
+    Bytes.to_string bytes
+  | Replace _ | Delete _ | Duplicate _ | Word _ -> text
+;;
+
+let mutations alphabet =
+  let position = G.int_bound 4096 in
+  let char = G.oneof [ G.oneof_list alphabet; G.char ] in
+  let word =
+    G.oneof
+      [ G.oneof_list [ 0l; -1l; 1l; Int32.max_int; Int32.min_int; 8l; 0x7ffffff0l ]
+      ; G.map Int32.of_int (G.int_range (-65536) 65536)
+      ]
+  in
+  G.list_size
+    (G.int_range 1 4)
+    (G.oneof
+       [ G.map2 (fun i c -> Replace (i, c)) position char
+       ; G.map2 (fun i c -> Insert (i, c)) position char
+       ; G.map (fun i -> Delete i) position
+       ; G.map (fun i -> Truncate i) position
+       ; G.map2 (fun i n -> Duplicate (i, n)) position (G.int_range 1 64)
+       ; G.map2 (fun i w -> Word (i, w)) position word
+       ])
+;;
+
+let mutated alphabet =
+  QCheck.make
+    ~print:(fun ms -> String.concat "; " (List.map show_mutation ms))
+    ~shrink:QCheck.Shrink.list
+    (mutations alphabet)
+;;
+
+let source_alphabet =
+  String.to_seq "()[]{},|>:=\"`.-+*/<>!?_ \n0123456789abdtxy\\#" |> List.of_seq
+;;
+
+let parses_or_reports source =
+  let t = tally "mutated sources" in
+  t.programs <- t.programs + 1;
+  match Frontend.read source with
+  | exception Diagnostic.Error _ ->
+    t.rejected <- t.rejected + 1;
+    true
+  | items ->
+    let printed = Format.program items in
+    (match Format.program (Frontend.read printed) with
+     | reprinted ->
+       reprinted = printed
+       || refute
+            (Source source)
+            (Printf.sprintf
+               "%s\nprints as\n%s\nwhich reprints as\n%s"
+               source
+               printed
+               reprinted)
+     | exception Diagnostic.Error d ->
+       refute
+         (Source source)
+         (Printf.sprintf
+            "%s\nprints as\n%s\nwhich does not parse: %s"
+            source
+            printed
+            d.message))
+    &&
+    (ignore (signatures source);
+     true)
+;;
+
+let arrow_seed =
+  Filename.concat (Filename.dirname Sys.executable_name) "data/result.arrow"
+;;
+
+let arrow_bytes = lazy (In_channel.with_open_bin arrow_seed In_channel.input_all)
+
+let reads_or_reports bytes =
+  let t = tally "mutated result files" in
+  t.programs <- t.programs + 1;
+  let path = "mutated.arrow" in
+  Out_channel.with_open_bin path (fun oc -> output_string oc bytes);
+  match Arrow_result.open_ipc path with
+  | exception Failure _ ->
+    t.rejected <- t.rejected + 1;
+    true
+  | result ->
+    Fun.protect
+      ~finally:(fun () -> Arrow_result.close result)
+      (fun () ->
+         let rows = Arrow_result.rows result in
+         let width = Array.length (Arrow_result.names result) in
+         (match
+            Arrow_result.cells
+              result
+              ~columns:(Array.init width Fun.id)
+              ~offset:0
+              ~limit:rows
+          with
+          | exception Failure _ -> ()
+          | _ -> ());
+         for row = 0 to rows - 1 do
+           for column = 0 to width - 1 do
+             match Arrow_result.value result row column with
+             | exception Failure _ -> ()
+             | _ -> ()
+           done
+         done;
+         true)
+;;
+
 let report_failure (QCheck2.Test.Test cell as test) =
   latest := None;
   match QCheck.Test.check_exn ~rand:(Random.State.make [| seed |]) test with
@@ -495,12 +886,14 @@ let report_failure (QCheck2.Test.Test cell as test) =
 ;;
 
 let acceptance = 0.9
+let fuzzed = [ "mutated sources"; "mutated result files" ]
 
 let thinly_accepted () =
   Hashtbl.fold
     (fun name t thin ->
        if
-         t.programs > 0
+         (not (List.mem name fuzzed))
+         && t.programs > 0
          && float_of_int (t.programs - t.rejected) < acceptance *. float_of_int t.programs
        then name :: thin
        else thin)
@@ -544,6 +937,27 @@ let () =
         (guarded (fun p -> Pipeline p) round_trips)
     ; QCheck.Test.make
         ~count:(100 * scale)
+        ~name:"extracted helpers"
+        program
+        (guarded (fun p -> Pipeline p) extraction_preserves)
+    ; QCheck.Test.make
+        ~count:(300 * scale)
+        ~name:"mutated sources"
+        (QCheck.pair program (mutated source_alphabet))
+        (guarded
+           (fun (p, ms) -> Source (List.fold_left mutate (Program.source p) ms))
+           (fun (p, ms) ->
+              parses_or_reports (List.fold_left mutate (Program.source p) ms)))
+    ; QCheck.Test.make
+        ~count:(300 * scale)
+        ~name:"mutated result files"
+        (mutated [ '\000'; '\255'; '\001' ])
+        (guarded
+           (fun ms -> Source (String.concat "; " (List.map show_mutation ms)))
+           (fun ms ->
+              reads_or_reports (List.fold_left mutate (Lazy.force arrow_bytes) ms)))
+    ; QCheck.Test.make
+        ~count:(100 * scale)
         ~name:"independent definitions in any order"
         (QCheck.make ~print:(String.concat "\n") helpers)
         (guarded
@@ -557,6 +971,16 @@ let () =
         ~name:"generated pipelines"
         program
         (guarded (fun p -> Pipeline p) targets_agree)
+    ; QCheck.Test.make
+        ~count:(10 * scale)
+        ~name:"paged results"
+        program
+        (guarded (fun p -> Pipeline p) pages_agree)
+    ; QCheck.Test.make
+        ~count:(2 * scale)
+        ~name:"saved, reloaded and locked analyses"
+        program
+        (guarded (fun p -> Pipeline p) saves_reloads_and_locks)
     ; QCheck.Test.make
         ~count:(60 * scale)
         ~name:"generated values"
@@ -593,7 +1017,11 @@ let () =
          (List.hd sources))
     reasons;
   List.iter
-    (fun d -> Printf.printf "failure recorded in %s\n" (Filename.concat directory d))
+    (fun d ->
+       Printf.printf
+         "failure recorded in %s; scripts/dev fixture ID %s makes it a pending fixture\n"
+         (Filename.concat directory d)
+         (Filename.concat directory d))
     !failures;
   if Lazy.is_val sessions
   then List.iter (fun (_, s) -> Session.close s) (Lazy.force sessions);
