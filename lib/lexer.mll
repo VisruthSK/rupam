@@ -1,7 +1,8 @@
 {
 open Parser
 let keyword = function
-  | "import" -> IMPORT | "match" -> MATCH | "type" -> TYPE | "in" -> IN | "let" -> LET | "fn" -> FN | "if" -> IF | "else" -> ELSE
+  | "let" -> Diagnostic.fail Syntax_error "Rupam has no `let`. Bind with name := value"
+  | "import" -> IMPORT | "match" -> MATCH | "type" -> TYPE | "in" -> IN | "fn" -> FN | "if" -> IF | "else" -> ELSE
   | "set" -> SET | "end" -> LAST | "as" -> AS | "contract" -> CONTRACT
   | "and" -> AND | "or" -> OR | "not" -> NOT
   | "TRUE" -> TRUE | "FALSE" -> FALSE | "None" -> NONE | s -> NAME s

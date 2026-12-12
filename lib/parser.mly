@@ -32,7 +32,7 @@ let open_end start finish edge =
 %token DOTDOT TYPEARROW IMPORT TYPE MATCH BAR QUESTION AT
 %token SET FALLBACK MATCH_PRESENT LAST
 %token <Syntax.edge * Syntax.edge> RANGE
-%token BIND LET CONTRACT AS FN IF ELSE
+%token BIND CONTRACT AS FN IF ELSE
 %token <string> NAME QUOTED INT FLOAT STRING TAP DATE COMMENT
 %token TRUE FALSE NONE
 %token IN LB RB LC RC
@@ -58,8 +58,8 @@ let open_end start finish edge =
 %start program
 %type <Syntax.item list> program
 %%
-%inline binder: BIND {} | LET {};
-%inline gets: WALRUS {} | EQ {};
+%inline binder: BIND {};
+%inline gets: WALRUS {};
 %inline trailing: /* empty */ {} | COMMA {};
 %inline dots: DOTDOT { plain, plain } | RANGE { $1 };
 from: dots { open_end $startpos $endpos (snd $1); fst $1 };

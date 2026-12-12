@@ -237,7 +237,6 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
       pending := token :: !pending;
       let block =
         match following with
-        | LET -> true
         | NAME _ | QUOTED _ -> binding_ahead ()
         | _ -> false
       in

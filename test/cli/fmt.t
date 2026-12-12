@@ -63,14 +63,11 @@
     sixth = 6.0
   }
   $ rupam fmt tidy.fmt.rp | diff tidy.fmt.rp -
-  $ printf 'let x = 1\nlet f(a) = {\n  let y = a\n  y\n}\n' > old.rp
+  $ printf 'let x = 1\n' > old.rp
   $ rupam fmt old.rp
-  x := 1
-  
-  f(a) := {
-    y := a
-    y
-  }
+  old.rp:1:1  syntax-error
+    Rupam has no `let`. Bind with name := value
+  [123]
   $ printf 'f := fn(x) => x\n' > arrow.rp
   $ rupam fmt arrow.rp
   arrow.rp:1:12  syntax-error
