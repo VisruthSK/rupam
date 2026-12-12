@@ -29,17 +29,13 @@ val vector_reduction
 
 val integer_columns : TransformIR.table -> string list
 
-type checks =
-  | Inline
-  | Collected
-
 module type TABLES = sig
   val adapters : string
-  val checks : checks
   val inline_helpers : bool
   val read : TransformIR.file -> R_syntax.expr
   val write : R_syntax.expr -> path:string -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
 
   val choose_dates
     :  scalar:bool

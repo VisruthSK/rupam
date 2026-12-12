@@ -204,7 +204,8 @@ let show (o : F.outcome) =
   | None, None -> "<nothing>"
 ;;
 
-let targets = [ "r-tidypolars"; "r-dplyr"; "python-polars" ]
+let targets = List.map Target.name Target.sessions
+let scripted = ref 0
 
 let sessions =
   lazy
@@ -315,20 +316,30 @@ let cover (p : Program.program) =
 ;;
 
 let disagreement ~ordering source (expected : F.outcome) =
-  List.find_map
-    (fun (name, session) ->
-       let actual = F.on_session session source in
-       if agree ordering expected actual
-       then None
-       else
-         Some
-           (Printf.sprintf
-              "%s\nreference:\n%s\n%s:\n%s"
-              source
-              (show expected)
-              name
-              (show actual)))
-    (Lazy.force sessions)
+  let differs name (actual : F.outcome) =
+    if agree ordering expected actual
+    then None
+    else
+      Some
+        (Printf.sprintf
+           "%s\nreference:\n%s\n%s:\n%s"
+           source
+           (show expected)
+           name
+           (show actual))
+  in
+  match
+    List.find_map
+      (fun (name, session) -> differs name (F.on_session session source))
+      (Lazy.force sessions)
+  with
+  | Some _ as found -> found
+  | None when expected.diagnostic = None ->
+    incr scripted;
+    if !scripted mod 4 = 0
+    then differs "compiled r-dplyr" (F.on_script Target.r_dplyr source)
+    else None
+  | None -> None
 ;;
 
 let targets_agree (p : Program.program) =

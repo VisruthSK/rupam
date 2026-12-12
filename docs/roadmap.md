@@ -74,12 +74,17 @@ Windows.
    needs guarded evaluation (alpha.3 item 7) so that it never fails on rows
    a guard excludes; and the formal semantics of the refinement rules, part of the
    Refinements row of full formal verification (Before 1.0.0).
-4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
-   groups ran for minutes in R. Time it on `main`, profile the per-group
-   wrappers, and lower grouped reductions to vectorised dplyr. Counts are
-   done ([pull request 21](https://github.com/VisruthSK/rupam/pull/21));
-   `Int` is a 53-bit integer stored as an R double, so reductions over it
-   are native dplyr calls.
+4. **Many-group summaries in dplyr**: done in
+   [pull request 40](https://github.com/VisruthSK/rupam/pull/40). Over
+   60,000 groups and 600,000 rows, a script with seven summaries took 21 to
+   24 seconds in R on Linux with dplyr 1.1.4 and 9.3 seconds on Windows with
+   dplyr 1.2.1; it now takes 5.2 to 6.8 seconds on Windows, against 1.7 to
+   1.9 seconds for r-tidypolars. Grouped reductions keep the idiomatic per-group
+   `summarise`, with typed missing values in place of `if_else(all(is.na))`
+   wrappers. `r-dplyr` is now a compile target: sessions run on
+   `r-tidypolars` and `python-polars`, and CI runs each compiled `r-dplyr`
+   case against the reference evaluator. Counts were done in
+   [pull request 21](https://github.com/VisruthSK/rupam/pull/21).
 5. **Property-based testing** ([brief](briefs/property-testing.md)) with
    QCheck: type-directed generators, targets against the reference,
    extraction and round trips, failures shrunk to pending fixtures.

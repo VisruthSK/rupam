@@ -14,7 +14,7 @@ Errors report a code and a span, and the session continues.
   > match 0, 1 { 0, _ => "A", _, 0 => "B", _, _ => "C" }
   > birds |> mutate(`x` = 1, x = 2)
   > INPUT
-  $ rupam repl --target r-dplyr < session.txt
+  $ rupam repl --target r-tidypolars < session.txt
   square : (Number) -> Number
   49 : Int
   1:1  unknown-name
