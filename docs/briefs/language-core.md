@@ -1,7 +1,7 @@
 # One definition per rule in the language core
 
 **Status:** Steps 1 to 3 are done in pull request 12 and step 5 in
-PULL_REQUEST; step 4 is not started. The end of `0.0.0-alpha.2`, before the alpha.3 grammar, so each new
+[pull request 44](https://github.com/VisruthSK/rupam/pull/44); step 4 is not started. The end of `0.0.0-alpha.2`, before the alpha.3 grammar, so each new
 verb is written once. Breaking changes are welcome: alpha has no
 compatibility promise and every format stays at version 1.
 
