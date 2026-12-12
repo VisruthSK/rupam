@@ -10,7 +10,7 @@ Each brief is a self-contained task for one pull request or one stack. The
 - [Property-based testing](property-testing.md)
 - [One definition per rule](language-core.md)
 
-## 0.0.0-alpha.3: the full grammar, and the elevator demo
+## 0.0.0-alpha.3: the full grammar
 
 - [The full transformation grammar](transformation-grammar.md)
 - [A self-defining statistical language](self-defining-language.md) (high priority)
