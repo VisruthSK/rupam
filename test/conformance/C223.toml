@@ -1,0 +1,14 @@
+id = "C223"
+status = "active"
+case = '''`extracted(a, b) := a * b` called with `a: Int?` and `b: Float`'''
+expected = '''accepted: the `Int` argument promotes to `Float` as a numeric function argument, as `a * b` does inline'''
+
+[run]
+source = '''
+extracted(a, b) := (a * b)
+t := read_csv("conformance/data/C223-input.csv", schema = {a: Int?, b: Float, c: Int?}) |> filter((0.0 != extracted(a, b)), missing = error)
+'''
+
+[expect]
+type = "Table<{a: Int, b: Float, c: Int?}>"
+value = "a,b,c"

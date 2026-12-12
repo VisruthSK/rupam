@@ -331,6 +331,12 @@ from observation order. Vectors have an intrinsic position order.
   constraint in the table above, not a runtime type; values are always `Int`
   or `Float`. A decimal literal may round to its nearest
   finite binary64 value; adaptation of an integer literal to Float is exact.
+- A helper parameter added to or subtracted from a `Duration` (`days(n)`) is
+  `DateOrDuration`, and one added to or subtracted from a `Period`
+  (`months(n)`, `years(n)`) is `DateOrPeriod`; the result has the
+  parameter's type. Each call settles it: `shift(d) := d + days(1)` gives a
+  `Date` for a `Date` and a `Duration` for a `Duration`, as the inlined
+  expression does. A parameter from which a `Date` is subtracted is a `Date`.
 - `/` returns `Float`; `div(a, b)` takes integers and truncates toward zero.
   `%` is modulo with the sign of the divisor. Both operands of integer-to-float
   arithmetic use checked promotion. `div` and `%` require nonzero divisors.
