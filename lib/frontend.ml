@@ -212,7 +212,7 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
     let inside_brackets =
       match !brackets with
       | `Block :: _ | [] -> false
-      | `Group :: _ -> true
+      | (`Group | `Arguments) :: _ -> true
     in
     match t with
     | END when inside_brackets || not (complete !previous) -> next lexbuf
@@ -228,7 +228,7 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
       pending := token :: !pending;
       let block =
         match following with
-        | LET -> true
+        | LET | SET -> true
         | NAME _ | QUOTED _ -> binding_ahead ()
         | _ -> false
       in
@@ -240,7 +240,17 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
            && binding_ahead () ->
       pending := (t, start, finish) :: !pending;
       deliver ~finish:start BIND
-    | LP | LB ->
+    | NAME n
+      when List.mem n Syntax.type_arguments
+           && List.nth_opt !brackets 0 = Some `Arguments
+           && (!previous = LP || !previous = COMMA) ->
+      let ((following, _, _) as token) = significant () in
+      pending := token :: !pending;
+      deliver (if following = EQ then TYPE_ARG n else t)
+    | LP ->
+      brackets := `Arguments :: !brackets;
+      deliver t
+    | LB ->
       brackets := `Group :: !brackets;
       deliver t
     | RP | RB | RC ->

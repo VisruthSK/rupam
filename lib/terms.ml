@@ -128,6 +128,27 @@ let policy_of ?span = function
   | None -> Diagnostic.fail ?span Invalid_policy "A missing policy is skip, keep or error"
 ;;
 
+type setting =
+  | Missing of C.policy
+  | Group_missing of C.policy
+
+let setting ?span name value =
+  let policy = policy_of ?span (List.assoc_opt value C.policies) in
+  match name with
+  | "missing" -> Missing policy
+  | "group_missing" -> Group_missing policy
+  | _ ->
+    Diagnostic.fail
+      ?span
+      Unknown_setting
+      ("Unknown setting " ^ name ^ ". Expected missing or group_missing")
+;;
+
+let with_setting (env : Scope.env) = function
+  | Missing policy -> { env with missing = Some policy }
+  | Group_missing policy -> { env with group_missing = Some policy }
+;;
+
 let policy (x : Syntax.expr) =
   policy_of
     ~span:x.span

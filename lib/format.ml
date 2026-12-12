@@ -74,7 +74,7 @@ let level x =
   | Unary (Not, _) -> 9
   | Formula _ -> 12
   | Pipe _ -> 13
-  | Match _ | Match_present _ | Local _ | If _ | Lambda _ -> 14
+  | Match _ | Match_present _ | Local _ | Set _ | If _ | Lambda _ -> 14
 ;;
 
 let indent text = String.concat "\n  " (String.split_on_char '\n' text)
@@ -238,11 +238,15 @@ let printer pool =
         "{"
         "}"
         (List.map (fun (n, x) -> x, fun () -> Identifier.quote n ^ " = " ^ expr x) fields)
-    | Local _ ->
+    | Local _ | Set _ ->
       let rec items x =
         match x.form with
         | Local (n, value, rest) ->
           (value, fun () -> Identifier.quote n ^ " := " ^ expr value) :: items rest
+        | Set (setting, value, rest) ->
+          ( { x with span = fst x.span, fst x.span }
+          , fun () -> "set " ^ setting ^ " = " ^ value )
+          :: items rest
         | _ -> [ (x, fun () -> expr x) ]
       in
       let items = items x in

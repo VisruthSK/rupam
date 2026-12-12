@@ -272,6 +272,7 @@ let declaration env (d : Syntax.declaration) =
     let env =
       declare_type env name (T.single (Arrow (List.map snd ps, annotation env ps 1 body)))
     in
+    let env = { env with aliases = (name, (params, body)) :: env.aliases } in
     ( (match requirement env ps 1 body with
        | Some interval -> { env with refined = (name, interval) :: env.refined }
        | None -> env)
@@ -291,15 +292,7 @@ let declaration env (d : Syntax.declaration) =
       if Filename.is_relative path then Filename.concat env.directory path else path
     in
     bind env n (Contract (env.inputs.contract path)), []
-  | Setting (name, value) ->
-    let policy = policy_of (List.assoc_opt value C.policies) in
-    (match name with
-     | "missing" -> { env with missing = Some policy }, []
-     | "group_missing" -> { env with group_missing = Some policy }, []
-     | _ ->
-       Diagnostic.fail
-         Unknown_setting
-         ("Unknown setting " ^ name ^ ". Expected missing or group_missing"))
+  | Setting (name, value) -> with_setting env (setting name value), []
 ;;
 
 let item env (i : Syntax.item) =
