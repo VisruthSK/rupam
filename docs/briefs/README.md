@@ -21,6 +21,7 @@ Each brief is a self-contained task for one pull request or one stack. The
   and [instant open](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/instant-open.md) on [stack 17](https://github.com/VisruthSK/rupam/stack/17); [parallel ingestion](parallel-ingestion.md)
 - [A memory-safe native layer](native-safety.md)
 - [Interactive performance](interactive-performance.md)
+- [Fix what the benchmark suite measured](performance-fixes.md)
 - [Results that exploit what the compiler knows](result-architecture.md)
 - [The language as an interface](language-interface.md)
 - [The website](website.md)
