@@ -198,6 +198,14 @@ let receive w revision =
 
 let send w script = w.pending <- w.pending @ [ request w script ]
 
+let clear w =
+  send
+    w
+    (match w.language with
+     | Python -> "globals().clear()"
+     | R -> "rm(list = ls(session, all.names = TRUE), envir = session)")
+;;
+
 let evaluate w script =
   let pending = w.pending in
   w.pending <- [];
