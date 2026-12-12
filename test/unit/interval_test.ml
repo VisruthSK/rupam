@@ -122,7 +122,7 @@ let%expect_test "residue classes combine through arithmetic" =
     % 2 == 0
     % 2 == 0
     % 6 == 3
-    1=..=7 and % 6 == 1
+    1..7 and % 6 == 1
     % 5 == 3
     |}]
 ;;
@@ -147,8 +147,8 @@ let%expect_test "residue classes meet by the Chinese remainder theorem" =
     {|
     % 6 == 5
     true
-    5=.. and % 2 == 1
-    3=..=23 and % 10 == 3
+    5.. and % 2 == 1
+    3..23 and % 10 == 3
     |}]
 ;;
 
@@ -166,8 +166,8 @@ let%expect_test "an odd value is nonzero and modulo follows its class" =
   [%expect
     {|
     true
-    1=..=1
-    0=..=3
-    -3=..=0
+    1..1
+    0..3
+    -3..0
     |}]
 ;;

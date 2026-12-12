@@ -13,7 +13,7 @@ let inputs : Scope.inputs =
 
 let source =
   {|birds := read_csv("birds.csv")
-heavy := birds |> filter(some(mass), mass > 4000) |> mutate(kg = mass / 1000.0, by = species)
+heavy := birds |> filter(some(mass), mass > 4000) |> mutate(kg := mass / 1000.0, by = species)
 |}
 ;;
 

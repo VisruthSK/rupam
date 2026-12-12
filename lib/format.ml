@@ -7,14 +7,38 @@ let label_text = function
   | Quoted name -> Identifier.backtick name
 ;;
 
-let range_text { low; high } =
-  (match low with
-   | None -> ""
-   | Some b -> literal_text b.value ^ if b.closed then "=" else "<")
+let declared (callee : expr) args =
+  match callee.form with
+  | Name (Bare, name) ->
+    (match Verb.find name with
+     | None -> args
+     | Some verb ->
+       let d = Verb.declaration verb in
+       List.map
+         (function
+           | Some a, x ->
+             let label = argument_label a in
+             Some (if Verb.defines d label then Defines label else Configures label), x
+           | None, x -> None, x)
+         args)
+  | _ -> args
+;;
+
+let edge_text = function
+  | { closed = false; _ } -> "<"
+  | { marked = true; _ } -> "="
+  | { marked = false; _ } -> ""
+;;
+
+let range_text ({ low; high } : range) =
+  Option.fold
+    ~none:""
+    ~some:(fun (b : bound) -> literal_text b.value ^ edge_text b.edge)
+    low
   ^ ".."
   ^ Option.fold
       ~none:""
-      ~some:(fun b -> (if b.closed then "=" else "<") ^ literal_text b.value)
+      ~some:(fun (b : bound) -> edge_text b.edge ^ literal_text b.value)
       high
 ;;
 
@@ -34,6 +58,14 @@ let rec annotation = function
   | Optional t -> annotation t ^ "?"
   | Refined (t, Excludes l) -> annotation t ^ " != " ^ literal_text l
   | Refined (t, Within range) -> annotation t ^ " in " ^ range_text range
+  | Refined (t, Compared (c, l)) ->
+    annotation t
+    ^ (match c with
+       | Above -> " > "
+       | At_least -> " >= "
+       | Below -> " < "
+       | At_most -> " <= ")
+    ^ literal_text l
 ;;
 
 let rec pattern = function
@@ -183,7 +215,11 @@ let printer pool =
       ^ "\n"
       ^ closing
   and argument (label, x) =
-    x, fun () -> Option.fold ~none:"" ~some:(fun l -> label_text l ^ " = ") label ^ expr x
+    let named = function
+      | Configures l -> label_text l ^ " = "
+      | Defines l -> label_text l ^ " := "
+    in
+    x, fun () -> Option.fold ~none:"" ~some:named label ^ expr x
   and expr x = placed 4 x
   and placed offset x =
     let listed = listed offset x in
@@ -198,16 +234,10 @@ let printer pool =
     | Member (a, b) -> at 7 a ^ " in " ^ at 7 b
     | Fallback (a, b) -> at 6 a ^ " ?? " ^ at 7 b
     | Sequence r ->
-      at 5 r.first
-      ^ (if r.first_closed then "=" else "<")
-      ^ ".."
-      ^ (if r.last_closed then "=" else "<")
-      ^ at 5 r.last
+      at 5 r.first ^ edge_text r.first_edge ^ ".." ^ edge_text r.last_edge ^ at 5 r.last
     | Index (x, Element i) -> at 1 x ^ "[" ^ expr i ^ "]"
-    | Index (x, From (i, closed)) ->
-      at 1 x ^ "[" ^ at 5 i ^ (if closed then "=.." else "<..") ^ "]"
-    | Index (x, Upto (i, inclusive)) ->
-      at 1 x ^ "[" ^ (if inclusive then "..=" else "..<") ^ at 5 i ^ "]"
+    | Index (x, From (i, edge)) -> at 1 x ^ "[" ^ at 5 i ^ edge_text edge ^ "..]"
+    | Index (x, Upto (i, edge)) -> at 1 x ^ "[.." ^ edge_text edge ^ at 5 i ^ "]"
     | Last -> "end"
     | Tap (tap, args) ->
       listed ("!" ^ Syntax.tap_name tap ^ "(") ")" (List.map argument args)
@@ -251,7 +281,8 @@ let printer pool =
       "{\n  " ^ indent (String.concat "\n" (lines "" notes dangling texts)) ^ "\n}"
     | Literal l -> literal_text l
     | Field (record, name) -> at 1 record ^ "." ^ Identifier.quote name
-    | Call (callee, args) -> listed (at 1 callee ^ "(") ")" (List.map argument args)
+    | Call (callee, args) ->
+      listed (at 1 callee ^ "(") ")" (List.map argument (declared callee args))
     | Pipe _ ->
       let parts = stages x in
       let notes, _ = attach ~closing:`Never x parts in

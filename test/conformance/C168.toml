@@ -1,12 +1,12 @@
 id = "C168"
 status = "active"
-case = '''`rename(income = revenue)`'''
+case = '''`rename(income := revenue)`'''
 expected = '''column renamed in place, values unchanged'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/sales.csv")
-t := s |> rename(income = revenue) |> select(region, income)
+t := s |> rename(income := revenue) |> select(region, income)
 '''
 
 [expect]

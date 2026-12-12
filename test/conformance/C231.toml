@@ -1,0 +1,14 @@
+id = "C231"
+status = "active"
+case = '''trailing commas in parameters, arguments, tuples, lists, records and patterns'''
+expected = '''`(3, [1, 2], 3)`'''
+
+[run]
+source = '''
+add(x: Int, y: Int,) := x + y
+r := {a = 1, b = 2,}
+(add(1, 2,), [1, 2,], match r { {a, b,} => a + b, })
+'''
+
+[expect]
+value = '''(3, [1, 2], 3)'''

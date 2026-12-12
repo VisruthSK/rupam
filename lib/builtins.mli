@@ -33,5 +33,5 @@ val standardize
   :  in_table:bool
   -> Syntax.span
   -> string
-  -> (Syntax.label option * Syntax.expr) list
+  -> (Syntax.argument option * Syntax.expr) list
   -> Syntax.expr

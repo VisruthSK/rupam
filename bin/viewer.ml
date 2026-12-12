@@ -293,7 +293,9 @@ let filter t condition policy =
     arg condition
     :: Option.to_list
          (Option.map
-            (fun p -> Some (Syntax.Plain "missing"), name (TransformIR.policy_name p))
+            (fun p ->
+               ( Some (Syntax.Configures (Syntax.Plain "missing"))
+               , name (TransformIR.policy_name p) ))
             policy)
   in
   let base = expression t in

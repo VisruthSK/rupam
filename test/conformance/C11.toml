@@ -6,7 +6,7 @@ expected = '''whole-column; `Float?`'''
 [run]
 source = '''
 s := read_csv("conformance/data/halves.csv")
-t := s |> mutate(z = standardize(x)) |> select(x, z)
+t := s |> mutate(z := standardize(x)) |> select(x, z)
 '''
 
 [expect]

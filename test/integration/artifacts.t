@@ -5,7 +5,7 @@ a source map that points back to the program.
   $ cat > checked.rp <<'RP'
   > import contract "data-dict.yaml" as shop
   > orders := load(shop.orders)
-  > result := orders |> mutate(x = if (customer_id > 0) customer_id else customer_id + 9007199254740991) |> select(x)
+  > result := orders |> mutate(x := if (customer_id > 0) customer_id else customer_id + 9007199254740991) |> select(x)
   > write_parquet(result, "checked.parquet")
   > RP
   $ rupam compile --target python-polars checked.rp -o checked.py

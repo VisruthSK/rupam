@@ -214,16 +214,17 @@ let load env span contract_name n =
     columns
 ;;
 
-let table env span name (args : (label option * Syntax.expr) list) =
+let table env span name (args : (argument option * Syntax.expr) list) =
   match name, args with
   | reader, (None, { form = Literal (Text path); _ }) :: options
     when List.mem_assoc reader readers ->
     let schema =
       match options with
       | [] -> None
-      | [ (Some (Plain "schema"), { form = Type_literal (Arow (fields, None)); _ }) ] ->
-        Some fields
-      | [ (Some (Plain "schema"), value) ] ->
+      | [ ( Some (Configures (Plain "schema"))
+          , { form = Type_literal (Arow (fields, None)); _ } )
+        ] -> Some fields
+      | [ (Some (Configures (Plain "schema")), value) ] ->
         fail
           value.span
           Wrong_arguments

@@ -1,12 +1,12 @@
 id = "C197"
 status = "active"
-case = '''`mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })` with no bound on `x`'''
+case = '''`mutate(b := match x { 0..<2 => 1, 2.. => 2 })` with no bound on `x`'''
 expected = '''negative values are uncovered: `nonexhaustive-match`'''
 
 [run]
 source = '''
 p := read_csv("conformance/data/pairs.csv")
-t := p |> mutate(b = match x { 0=..<2 => 1, 2=.. => 2 })
+t := p |> mutate(b := match x { 0..<2 => 1, 2.. => 2 })
 '''
 
 [expect]

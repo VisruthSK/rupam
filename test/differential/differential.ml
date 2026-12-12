@@ -155,14 +155,14 @@ let pipeline =
       [ "filter(x > 0, missing = skip)"
       ; "filter(some(y))"
       ; "filter(g != \"b\")"
-      ; "mutate(z = x * 3 + 1)"
-      ; "mutate(w = coalesce(y, 0.0) * 2.0)"
-      ; "mutate(u = str_to_upper(coalesce(s, \"none\")))"
-      ; "mutate(e = d + months(1), f = floor_date(d, \"week\"), k = d - d\"2025-01-01\", \
-         q = wday(d))"
+      ; "mutate(z := x * 3 + 1)"
+      ; "mutate(w := coalesce(y, 0.0) * 2.0)"
+      ; "mutate(u := str_to_upper(coalesce(s, \"none\")))"
+      ; "mutate(e := d + months(1), f := floor_date(d, \"week\"), k := d - \
+         d\"2025-01-01\", q = wday(d))"
       ; "filter(d >= d\"2025-01-01\", missing = skip)"
-      ; "mutate(centered = y - mean(y, missing = skip), by = g)"
-      ; "mutate(c = if (x > 0) sum(x, missing = skip) else 0, by = g)"
+      ; "mutate(centered := y - mean(y, missing = skip), by = g)"
+      ; "mutate(c := if (x > 0) sum(x, missing = skip) else 0, by = g)"
       ; "left_join(read_csv(\"labels.csv\"), by = g, relationship = many_to_one)"
       ]
   in
@@ -172,8 +172,8 @@ let pipeline =
     pick
       [ []
       ; [ "select(g, x)" ]
-      ; [ "summarize(n = n(), total = sum(x, missing = skip), by = g)" ]
-      ; [ "summarize(mean_y = mean(y, missing = skip))" ]
+      ; [ "summarize(n := n(), total := sum(x, missing = skip), by = g)" ]
+      ; [ "summarize(mean_y := mean(y, missing = skip))" ]
       ]
   in
   G.return (String.concat " |> " ({|read_csv("small.csv")|} :: (stages @ order @ last)))
@@ -218,12 +218,12 @@ let helpers =
   let last = Printf.sprintf "h%d" (List.length uses) in
   let* verb =
     pick
-      [ Printf.sprintf "mutate(z = %s(coalesce(y, 0.0)))" last
-      ; Printf.sprintf "mutate(z = %s(coalesce(y, 0.0)), by = g)" last
+      [ Printf.sprintf "mutate(z := %s(coalesce(y, 0.0)))" last
+      ; Printf.sprintf "mutate(z := %s(coalesce(y, 0.0)), by = g)" last
       ; Printf.sprintf
-          "summarize(z = sum(%s(coalesce(y, 0.0)), missing = skip), by = g)"
+          "summarize(z := sum(%s(coalesce(y, 0.0)), missing = skip), by = g)"
           last
-      ; Printf.sprintf "summarize(z = mean(%s(y), missing = skip), missing = skip)" last
+      ; Printf.sprintf "summarize(z := mean(%s(y), missing = skip), missing = skip)" last
       ]
   in
   G.return
@@ -277,11 +277,11 @@ let extraction =
   let* b = body 3 in
   let* table, argument, context =
     pick
-      [ (true, "y", fun e -> "mutate(z = " ^ e ^ ", missing = skip)")
-      ; (true, "coalesce(y, 0.0)", fun e -> "mutate(z = " ^ e ^ ", by = g)")
-      ; (true, "x", fun e -> "mutate(z = " ^ e ^ ", by = g, missing = skip)")
-      ; (true, "y", fun e -> "summarize(z = sum(" ^ e ^ "), by = g, missing = skip)")
-      ; (true, "2.5", fun e -> "mutate(z = " ^ e ^ ")")
+      [ (true, "y", fun e -> "mutate(z := " ^ e ^ ", missing = skip)")
+      ; (true, "coalesce(y, 0.0)", fun e -> "mutate(z := " ^ e ^ ", by = g)")
+      ; (true, "x", fun e -> "mutate(z := " ^ e ^ ", by = g, missing = skip)")
+      ; (true, "y", fun e -> "summarize(z := sum(" ^ e ^ "), by = g, missing = skip)")
+      ; (true, "2.5", fun e -> "mutate(z := " ^ e ^ ")")
       ; false, "[1.0, 2.0, 4.0]", Fun.id
       ; false, "2.5", Fun.id
       ; false, "Some(2.5)", Fun.id

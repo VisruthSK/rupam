@@ -79,17 +79,8 @@ let pieces parse (x : Syntax.expr) text =
   scan 0 []
 ;;
 
-let rec desugar parse x =
-  let desugar = desugar parse in
-  let x = Syntax.map desugar x in
+let rec desugar parse (x : Syntax.expr) =
   match x.form with
-  | Literal (Text text) when String.contains text '{' || String.contains text '}' ->
-    (match pieces parse x text with
-     | [ Text_piece plain ] -> { x with form = Literal (Text plain) }
-     | [] -> { x with form = Literal (Text "") }
-     | pieces -> { x with form = Interpolate pieces })
-  | Pipe (piped, { form = Tap (tap, args); _ }) ->
-    { x with form = Tap (tap, (None, piped) :: args) }
   | Pipe (piped, ({ form = Call (f, args); _ } as call))
     when List.exists (fun (_, a) -> hole a) args ->
     let filled = ref false in
@@ -103,8 +94,20 @@ let rec desugar parse x =
            else n, a)
         args
     in
-    desugar { x with form = Call (f, args) }
-    |> fun result -> { result with span = call.span }
+    desugar parse { call with form = Call (f, args) }
+  | _ -> desugared parse x
+
+and desugared parse x =
+  let desugar = desugar parse in
+  let x = Syntax.map desugar x in
+  match x.form with
+  | Literal (Text text) when String.contains text '{' || String.contains text '}' ->
+    (match pieces parse x text with
+     | [ Text_piece plain ] -> { x with form = Literal (Text plain) }
+     | [] -> { x with form = Literal (Text "") }
+     | pieces -> { x with form = Interpolate pieces })
+  | Pipe (piped, { form = Tap (tap, args); _ }) ->
+    { x with form = Tap (tap, (None, piped) :: args) }
   | Call (f, args) when List.exists (fun (_, a) -> hole a) args ->
     let count = ref 0 in
     let args =
@@ -192,7 +195,7 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
       match t with
       | WALRUS when depth = 0 -> true
       | EOF -> false
-      | (END | RP | RB | RC) when depth = 0 -> false
+      | (END | SEMI | RP | RB | RC) when depth = 0 -> false
       | LP | LB | LC -> scan (depth + 1)
       | RP | RB | RC -> scan (depth - 1)
       | _ -> scan depth
@@ -215,6 +218,12 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
       | `Group :: _ -> true
     in
     match t with
+    | SEMI when inside_brackets ->
+      Diagnostic.fail
+        ~span:(start, finish)
+        Syntax_error
+        "`;` ends an item and cannot appear inside brackets"
+    | SEMI -> deliver SEMI
     | END when inside_brackets || not (complete !previous) -> next lexbuf
     | END ->
       let ((following, _, _) as token) = significant () in
@@ -236,7 +245,7 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
       deliver LC
     | (NAME _ | QUOTED _)
       when (not inside_brackets)
-           && (!previous = END || !previous = LC)
+           && (!previous = END || !previous = SEMI || !previous = LC)
            && binding_ahead () ->
       pending := (t, start, finish) :: !pending;
       deliver ~finish:start BIND
@@ -304,7 +313,8 @@ let valid_prefix source =
     | EOF -> acc
     | LP | LB | LC -> boundaries (depth + 1) acc
     | RP | RB | RC -> boundaries (max 0 (depth - 1)) acc
-    | (PIPE | END) when depth = 0 -> boundaries depth (Lexing.lexeme_start buf :: acc)
+    | (PIPE | END | SEMI) when depth = 0 ->
+      boundaries depth (Lexing.lexeme_start buf :: acc)
     | _ -> boundaries depth acc
     | exception Diagnostic.Error _ -> acc
   in

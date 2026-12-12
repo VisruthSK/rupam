@@ -13,8 +13,8 @@ values in R and Python.
   >   sum(dx * dy) / sqrt(sum(dx * dx) * sum(dy * dy))
   > }
   > clean := penguins |> filter(some(bill_len) and some(bill_dep))
-  > pooled := clean |> summarize(r = pearson(bill_len, bill_dep), missing = skip)
-  > grouped := clean |> summarize(r = pearson(bill_len, bill_dep), by = species, missing = skip)
+  > pooled := clean |> summarize(r := pearson(bill_len, bill_dep), missing = skip)
+  > grouped := clean |> summarize(r := pearson(bill_len, bill_dep), by = species, missing = skip)
   > RP
   $ for target in python-polars r-dplyr; do printf ':preview pooled\n:preview grouped\n:quit\n' | rupam repl --target $target corr.rp; done
   1 row × 1 column, ordered
@@ -40,8 +40,8 @@ values in R and Python.
 
 The helper's missing-value requirement is enforced where it is used.
 
-  $ printf 'strict := penguins |> summarize(r = pearson(bill_len, bill_dep))\n:quit\n' | rupam repl --target python-polars corr.rp
-  1:37  missing-policy-required
+  $ printf 'strict := penguins |> summarize(r := pearson(bill_len, bill_dep))\n:quit\n' | rupam repl --target python-polars corr.rp
+  1:38  missing-policy-required
     pearson reduces a column that can be missing, through mean. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
     corr.rp:2:18  mean reduces the column here
 

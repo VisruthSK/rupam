@@ -1,0 +1,14 @@
+id = "C229"
+status = "active"
+case = '''`sub(a, b) := a - b`; `g := 10 |> sub(_, _)`; `g(3)`'''
+expected = '''`7`: the piped value fills the first hole and the call is a function of the rest'''
+
+[run]
+source = '''
+sub(a: Int, b: Int) := a - b
+g := 10 |> sub(_, _)
+g(3)
+'''
+
+[expect]
+value = '''7'''

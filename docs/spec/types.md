@@ -110,12 +110,12 @@ never written. Syntax-directed rules:
 ```text
 center(x) := x - mean(x)        # requires: group scope over x's domain
 apply(f, x) := f(x)             # requires: whatever f requires
-data |> mutate(z = apply(center, value), by = group)
+data |> mutate(z := apply(center, value), by = group)
 ```
 
 Here `apply(center, value)` inherits `center`'s group-scope requirement,
 which `mutate(..., by = group)` discharges, so `mean` runs per group exactly
-as in `mutate(z = value - mean(value), by = group)`.
+as in `mutate(z := value - mean(value), by = group)`.
 
 Displayed signatures must show these requirements. A function whose body
 reduces a parameter needs a column, so `center` shows as
@@ -267,7 +267,7 @@ from observation order. Vectors have an intrinsic position order.
     the input of a reduction, which spans rows the guard did not select.
   - Nested guarded choices compose.
 
-  For `mutate(result = coalesce(x, mean(y)), by = g)`: in a group where every
+  For `mutate(result := coalesce(x, mean(y)), by = g)`: in a group where every
   `x` is present, `mean(y)` does not run; in a group with a missing `x`, it
   runs once over all of that group's `y`.
 
@@ -367,10 +367,10 @@ uncovered interval. There is no new syntax.
 
 ```rupam
 elevation(x) := match? x {
-  1=..<1000 => "Low",
-  1000=..<1500 => "Medium",
-  1500=..<2000 => "High",
-  2000=..=3000 => "Very high",
+  1..<1000 => "Low",
+  1000..<1500 => "Medium",
+  1500..<2000 => "High",
+  2000..3000 => "Very high",
 }
 ```
 
@@ -378,38 +378,49 @@ elevation(x) := match? x {
 
 ### Sign, interval and presence refinements
 
-A numeric type may carry `> 0`, `>= 0` or `!= 0` after the type, e.g.
-`Float > 0` or `Float? > 0` (every present value is positive), or an interval
-written in range notation after `in`:
+A numeric type may carry a comparison with a numeric literal after the type,
+or an interval written in range notation after `in`:
+
+```rupam
+type Positive = Float > 0
+type Negative = Float < 0
+type SmallCount = Int <= 100
+type Adult = Int >= 18
+type NonZero = Float != 0
+```
+
+`Float? > 0` means every present value is positive. `T > n` is `T in n<..`,
+`T >= n` is `T in n..`, `T < n` is `T in ..<n` and `T <= n` is `T in ..n`;
+`!= 0` excludes zero and takes no other literal. `rupam fmt` keeps the form
+written.
 
 | Interval | Rupam |
 | --- | --- |
-| [0, 1] | `Float in 0=..=1` |
-| [0, 1) | `Float in 0=..<1` |
-| (0, 1] | `Float in 0<..=1` |
+| [0, 1] | `Float in 0..1` |
+| [0, 1) | `Float in 0..<1` |
+| (0, 1] | `Float in 0<..1` |
 | (0, 1) | `Float in 0<..<1` |
-| [0, ∞) | `Int in 0=..` |
-| (−∞, 1] | `Float in ..=1` |
+| [0, ∞) | `Int in 0..` |
+| (−∞, 1] | `Float in ..1` |
 
 Bounds use the symmetric interval notation of [Syntax](syntax.md#ranges-and-indexing)
 and are numeric literals. Common domains:
 
 ```rupam
-type Probability = Float in 0=..=1
-type Correlation = Float in -1=..=1
-type Percentage = Float in 0=..=100
-type Latitude = Float in -90=..=90
-type Longitude = Float in -180=..=180
-type Count = Int in 0=..
+type Probability = Float in 0..1
+type Correlation = Float in -1..1
+type Percentage = Float in 0..100
+type Latitude = Float in -90..90
+type Longitude = Float in -180..180
+type Count = Int in 0..
 ```
 
-The sign forms are `> n` and `>= n` with a numeric literal `n`, and `!= 0`;
-upper bounds are written with `in`, as in `Float in ..=100`. A refined
+A refined
 annotation on a helper parameter is a latent requirement recorded with the
 helper's propositions: each call checks the argument's known interval against
 it, and the body may assume it. A refined annotation on a binding is checked
 where it is written. A type alias carries its interval, so
-`type Probability = Float in 0=..=1` refines every use.
+`type Probability = Float in 0..1` refines every use.
 
 An interval is a refinement like the sign forms (`Float > 0` is
 `Float in 0<..`): it has no runtime representation, flows through inference,
@@ -440,8 +451,8 @@ Sources:
 - interval arithmetic on a table's columns: a column carries an interval and
   a nonzero fact, `filter` adds them, and `mutate` computes them for the new
   column from `+`, `-`, `*`, negation, `abs` and `Int` to `Float` conversion.
-  After `filter(age >= 18 and age <= 65)`, `mutate(remaining = 100 - age)`
-  gives `remaining` the interval `35=..=82`. `Int` intervals have closed
+  After `filter(age >= 18 and age <= 65)`, `mutate(remaining := 100 - age)`
+  gives `remaining` the interval `35..82`. `Int` intervals have closed
   integer bounds; `Float` bounds are closed unless an exact zero bound
   survives addition, so a sum of positive `Float` values is positive and a
   product may underflow to zero. `Int` intervals lie within the Int range: an
@@ -467,14 +478,14 @@ Sources:
   nonzero residue makes the value nonzero, so after `filter(x % 2 == 1)`,
   `10 / x` needs no further proof. Interval bounds round to the class, and
   `x % m` is the constant residue when the class determines it, otherwise
-  `0=..<m` for positive `m` and `m<..=0` for negative `m`;
+  `0..<m` for positive `m` and `m<..0` for negative `m`;
 - `n()` is `> 0` within a nonempty group and `>= 0` over an arbitrary table;
 - comparisons and presence tests in filters, `if` branches and match guards;
 - match patterns: a range or numeric literal arm knows its bounds, an arm
-  after an unguarded half-line arm (`..<18`, `65=..`) knows the complement,
+  after an unguarded half-line arm (`..<18`, `65..`) knows the complement,
   and a variable bound to the whole subject carries the subject's facts and
   requirements. Known bounds count toward exhaustiveness, so after
-  `filter(age >= 0)` the arms `0=..<18` and `18=..` cover `age`;
+  `filter(age >= 0)` the arms `0..<18` and `18..` cover `age`;
 - calls of helpers that return a Boolean. A helper's scheme records two
   propositions about its parameters: what holds when it returns `TRUE` and what
   holds when it returns `FALSE`, each a conjunction of presence, interval and

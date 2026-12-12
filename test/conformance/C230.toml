@@ -1,0 +1,12 @@
+id = "C230"
+status = "active"
+case = '''`a := 1; b := a + 1; b` on one line'''
+expected = '''`2`: `;` ends an item'''
+
+[run]
+source = '''
+a := 1; b := a + 1; b
+'''
+
+[expect]
+value = '''2'''

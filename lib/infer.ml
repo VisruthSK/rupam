@@ -303,8 +303,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     match_ ctx span subject (present_arms span subject arms)
   | Fallback (a, b) -> Builtins.fallback ctx.level span (here a) (here b)
   | Sequence r ->
-    let a = bound ctx Add (here r.first) r.first_closed in
-    let b = bound ctx Sub (here r.last) r.last_closed in
+    let a = bound ctx Add (here r.first) r.first_edge.closed in
+    let b = bound ctx Sub (here r.last) r.last_edge.closed in
     make (T.vector (T.single Int)) (Sequence (a, b))
   | Index (subject, selection) -> index ctx span (here subject) selection
   | Last -> fail span Wrong_arguments "end refers to the last position inside x[...]"
@@ -314,7 +314,7 @@ and node ctx (x : Syntax.expr) : C.expr =
       Unsupported_feature
       "Inspections like !view() belong to interactive pipelines at the prompt, not to \
        functions or scripts"
-  | Range _ -> fail span R_range "`a:b` selects columns. For integers write `a=..=b`"
+  | Range _ -> fail span R_range "`a:b` selects columns. For integers write `a..b`"
   | Formula _ ->
     fail
       span
@@ -378,13 +378,13 @@ and index ctx span (subject : C.expr) selection =
     let first =
       match r.first.form with
       | Last -> None
-      | _ -> Some (low r.first r.first_closed)
+      | _ -> Some (low r.first r.first_edge.closed)
     in
-    make subject.typ (Slice (subject, first, high r.last r.last_closed))
+    make subject.typ (Slice (subject, first, high r.last r.last_edge.closed))
   | Element { form = Last; _ } -> make element (Element (subject, None))
   | Element i -> make element (Element (subject, Some (position ctx (here i))))
-  | From (i, closed) -> make subject.typ (Slice (subject, Some (low i closed), None))
-  | Upto (i, inclusive) -> make subject.typ (Slice (subject, None, high i inclusive))
+  | From (i, edge) -> make subject.typ (Slice (subject, Some (low i edge.closed), None))
+  | Upto (i, edge) -> make subject.typ (Slice (subject, None, high i edge.closed))
 
 and list ctx span (xs : C.expr list) =
   match xs with
@@ -548,8 +548,8 @@ and require ctx span (v : C.expr) required =
       span
       Refinement_required
       (Printf.sprintf
-         "This value needs to lie in %s, but it is only known to lie in %s. Filter \
-          or           branch on the condition first"
+         "This value needs to lie in %s, but it is only known to lie in %s. Filter or \
+          branch on the condition first"
          (Interval.notation required)
          (Interval.notation actual))
 
@@ -669,16 +669,24 @@ and discharge ctx span obligation =
 
 and arguments ctx span callee args =
   let missing =
-    match List.assoc_opt (Some (Plain "missing")) args with
+    match List.assoc_opt (Some (Configures (Plain "missing"))) args with
     | Some p -> Some (policy p)
     | None -> ctx.missing
   in
   ( missing
   , List.filter_map
       (function
-        | Some (Plain "missing"), _ -> None
+        | Some (Configures (Plain "missing")), _ -> None
         | None, a -> Some a
-        | Some label, _ ->
+        | Some (Defines label), _ ->
+          fail
+            span
+            Wrong_arguments
+            (Printf.sprintf
+               "Only table verbs declare columns with :=; pass %s with %s = ..."
+               (label_name label)
+               (label_name label))
+        | Some (Configures label), _ ->
           fail
             span
             Unknown_option

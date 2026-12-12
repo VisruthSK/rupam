@@ -7,7 +7,7 @@
   > scale(x) := x *   rate
   > rounded := round(_, 2)
   > band(v) := match v { ..<0 => "low", # negative
-  >   0=.. => "high" }
+  >   0.. => "high" }
   > total := [1.0, 2.0]
   >     # add up
   >     |> sum() # one value
@@ -34,7 +34,7 @@
   
   band(v) := match v {
     ..<0 => "low", # negative
-    0=.. => "high",
+    0.. => "high",
   }
   
   total := [1.0, 2.0] |>

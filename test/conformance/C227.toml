@@ -1,0 +1,14 @@
+id = "C227"
+status = "active"
+case = '''`type Negative = Float < 0`; `f(x: Negative) := x`; `f(1.0)`'''
+expected = '''`refinement-required`: `< 0` is `in ..<0`'''
+
+[run]
+source = '''
+type Negative = Float < 0
+f(x: Negative) := x
+y := f(1.0)
+'''
+
+[expect]
+diagnostic = "refinement-required"

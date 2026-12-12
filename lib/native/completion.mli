@@ -3,6 +3,7 @@ type kind =
   | File
   | Directory
   | Option
+  | Declaration
   | Plain
 
 type suggestion =

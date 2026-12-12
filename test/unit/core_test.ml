@@ -122,7 +122,7 @@ let%expect_test "records are row polymorphic" =
 
 let%expect_test "reductions and table parameters are typed at definition" =
   run "center(x) := x - mean(x)";
-  run "active_mean(data) := data |> filter(active) |> summarize(m = mean(weight))";
+  run "active_mean(data) := data |> filter(active) |> summarize(m := mean(weight))";
   run "broken(x) := x + unknown_name";
   [%expect
     {|
@@ -154,8 +154,7 @@ let%expect_test "matches are exhaustive" =
   run "f(n) := match n { 0 => TRUE }";
   run "f(x) := match x { (a, Some(b)) => b, (_, None) => 0 }";
   run
-    "grade(bmi) := match bmi { ..<18.5 => 1, 18.5=..<25.0 => 2, 25.0=.. => 3 }\n\
-     grade(22.0)";
+    "grade(bmi) := match bmi { ..<18.5 => 1, 18.5..<25.0 => 2, 25.0.. => 3 }\ngrade(22.0)";
   [%expect
     {|
     get : (Maybe<Number>) -> Number
@@ -202,13 +201,13 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
   in
   run
     (helpers
-     ^ "pooled := s |> summarize(v = spread(value), missing = skip)\n\
-        per_group := s |> summarize(v = spread(value), by = group, missing = skip) |> \
+     ^ "pooled := s |> summarize(v := spread(value), missing = skip)\n\
+        per_group := s |> summarize(v := spread(value), by = group, missing = skip) |> \
         arrange(group)");
   explain
     (helpers
      ^ "o := read_csv(\"../conformance/data/optional.csv\")\n\
-        strict := o |> summarize(v = spread(x))");
+        strict := o |> summarize(v := spread(x))");
   [%expect
     {|
     s:
@@ -226,7 +225,7 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
       group,v
       "A",0.5
       "B",0.0
-    6:30  missing-policy-required
+    6:31  missing-policy-required
       spread reduces a column that can be missing, through mean. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
       2:18  mean reduces the column here
     |}]
@@ -239,30 +238,30 @@ let%expect_test "a reduction of a present column is present where its rows exist
   in
   check
     "centered column"
-    "t := s |> mutate(c = value - mean(value)) |> summarize(m = mean(c))";
-  check "nested inline" "t := s |> summarize(v = mean(value - mean(value)))";
+    "t := s |> mutate(c := value - mean(value)) |> summarize(m := mean(c))";
+  check "nested inline" "t := s |> summarize(v := mean(value - mean(value)))";
   check
     "nested through helpers"
-    "center(x) := x - mean(x)\nt := s |> summarize(v = mean(center(value)))";
+    "center(x) := x - mean(x)\nt := s |> summarize(v := mean(center(value)))";
   check
     "per group"
-    "t := s |> summarize(m = mean(value), by = group) |> summarize(total = sum(m))";
-  check "row condition" "t := s |> mutate(high = if (value > mean(value)) 1 else 0)";
-  check "rows condition" "t := s |> mutate(high = if (mean(value) > 2.0) 1 else 0)";
-  check "pooled condition" "t := s |> summarize(high = if (mean(value) > 2.0) 1 else 0)";
+    "t := s |> summarize(m := mean(value), by = group) |> summarize(total := sum(m))";
+  check "row condition" "t := s |> mutate(high := if (value > mean(value)) 1 else 0)";
+  check "rows condition" "t := s |> mutate(high := if (mean(value) > 2.0) 1 else 0)";
+  check "pooled condition" "t := s |> summarize(high := if (mean(value) > 2.0) 1 else 0)";
   let high = "high(x) := if (mean(x) > 2.0) 1 else 0\n" in
   check
     "grouped helper condition"
-    (high ^ "t := s |> summarize(h = high(value), by = group)");
-  check "pooled helper condition" (high ^ "t := s |> summarize(h = high(value))");
+    (high ^ "t := s |> summarize(h := high(value), by = group)");
+  check "pooled helper condition" (high ^ "t := s |> summarize(h := high(value))");
   check
     "pooled summary"
-    "t := s |> summarize(m = mean(value)) |> mutate(z = m + 1.0) |> summarize(total = \
+    "t := s |> summarize(m := mean(value)) |> mutate(z := m + 1.0) |> summarize(total := \
      sum(z))";
   check "vector" "xs := [1.0, 2.0]\nm := mean(xs - mean(xs))";
   check
     "two present values"
-    "t := s |> summarize(d = sd(value), by = group) |> summarize(total = sum(d))";
+    "t := s |> summarize(d := sd(value), by = group) |> summarize(total := sum(d))";
   [%expect
     {|
     centered column: accepted
@@ -271,18 +270,18 @@ let%expect_test "a reduction of a present column is present where its rows exist
     per group: accepted
     row condition: accepted
     rows condition: accepted
-    pooled condition: 2:32  empty-rows
+    pooled condition: 2:33  empty-rows
       This condition has no value when there are no rows, and a summarize without by = may see none. Group with by =, or wrap it in coalesce(condition, FALSE) or coalesce(condition, TRUE)
-      2:32  mean reduces here
+      2:33  mean reduces here
     grouped helper condition: accepted
-    pooled helper condition: 3:25  empty-rows
+    pooled helper condition: 3:26  empty-rows
       This needs a value from a reduction, which has none when there are no rows, and a summarize without by = may see none. Group with by =, or give the reduction a fallback with coalesce
       2:16  mean reduces here
-    pooled summary: 2:82  missing-policy-required
+    pooled summary: 2:85  missing-policy-required
       sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
     vector: 3:6  missing-policy-required
       mean reads a vector that can hold None. Say what to do with them: missing = skip, keep or error
-    two present values: 2:69  missing-policy-required
+    two present values: 2:71  missing-policy-required
       sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
     |}]
 ;;
@@ -298,18 +297,18 @@ let%expect_test
   explain
     (grouped
      ^ "opening(v) := first(v, missing = keep)\n\
-        t := s |> summarize(o = opening(value), by = group)");
+        t := s |> summarize(o := opening(value), by = group)");
   explain
     (grouped
      ^ "opening(v) := first(v, missing = keep)\n\
-        t := s |> arrange(value) |> summarize(o = opening(value), by = group)");
+        t := s |> arrange(value) |> summarize(o := opening(value), by = group)");
   [%expect
     {|
     opening : (Column<a>) -> a?; reduces v per group (first); needs row order (first)
     range : (Column<Number>) -> Number?; reduces v per group (max, min)
     gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
     shift : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
-    3:25  unordered-slice
+    3:26  unordered-slice
       first and last need a row order. arrange the table, or establish one with assert_key
     accepted
     |}]
@@ -320,7 +319,7 @@ let%expect_test "a higher-order helper passes its function's requirements throug
     (grouped
      ^ "center(x) := x - mean(x)\n\
         apply(f, x) := f(x)\n\
-        z := s |> mutate(z = apply(center, value), by = group) |> select(z)");
+        z := s |> mutate(z := apply(center, value), by = group) |> select(z)");
   run "center(x) := x - mean(x)\napply(f, x) := f(x)\napply(center, 2.5)";
   explain "center(x) := x - mean(x)\ncenter(2.5)";
   [%expect
@@ -377,16 +376,16 @@ let%expect_test "checking order never changes a scheme" =
 ;;
 
 let%expect_test "a parameter used as a single value and reduced is rejected at both uses" =
-  explain "f(n) := sum(1=..=n) + sum(n)";
-  explain "f(n) := sum(n) + sum(1=..=n)";
+  explain "f(n) := sum(1..n) + sum(n)";
+  explain "f(n) := sum(n) + sum(1..n)";
   [%expect
     {|
-    1:18  shape-conflict
+    1:16  shape-conflict
       This value is used as a single value here and as a column or vector to reduce elsewhere. Split it into two parameters, or annotate it with Value<T> or Column<T> if one shape serves every use
-      1:23  and as a column or vector to reduce here
+      1:21  and as a column or vector to reduce here
     1:9  shape-conflict
       This value is used as a column or vector to reduce here and as a single value elsewhere. Split it into two parameters, or annotate it with Value<T> or Column<T> if one shape serves every use
-      1:27  and as a single value here
+      1:25  and as a single value here
     |}]
 ;;
 
@@ -396,8 +395,8 @@ let%expect_test "one scheme lifts a helper over scalars, optionals, vectors and 
   let square = "square(x) := x * x\n" in
   run (square ^ "(square(3), square(Some(2)), square([1, 2, 3]))");
   run "(3 * 3, Some(2) * Some(2), [1, 2, 3] * [1, 2, 3])";
-  run (square ^ optional ^ "y := o |> mutate(y = square(x)) |> select(y)");
-  run (optional ^ "y := o |> mutate(y = x * x) |> select(y)");
+  run (square ^ optional ^ "y := o |> mutate(y := square(x)) |> select(y)");
+  run (optional ^ "y := o |> mutate(y := x * x) |> select(y)");
   [%expect
     {|
     square : (Number) -> Number
@@ -434,11 +433,11 @@ let%expect_test "higher-order helpers keep group scope" =
   in
   run
     (helpers
-     ^ "z := s |> mutate(c = apply(center, value), q = apply(square, value), by \
+     ^ "z := s |> mutate(c := apply(center, value), q := apply(square, value), by \
         =         group) |> select(c, q)");
   run
     (grouped
-     ^ "z := s |> mutate(c = value - mean(value), q = value * value, by = group) \
+     ^ "z := s |> mutate(c := value - mean(value), q := value * value, by = group) \
         |>         select(c, q)");
   [%expect
     {|
