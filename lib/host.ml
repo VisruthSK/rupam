@@ -5,11 +5,17 @@ type names =
   { reserved : string list
   ; bound : (int, string) Hashtbl.t
   ; used : (string, unit) Hashtbl.t
+  ; next : (string, int) Hashtbl.t
   ; checked : bool
   }
 
 let names reserved =
-  { reserved; bound = Hashtbl.create 64; used = Hashtbl.create 64; checked = false }
+  { reserved
+  ; bound = Hashtbl.create 64
+  ; used = Hashtbl.create 64
+  ; next = Hashtbl.create 64
+  ; checked = false
+  }
 ;;
 
 let checking names = { names with checked = true }
@@ -40,9 +46,13 @@ let name names (id : C.id) =
     let base = if List.mem base names.reserved then base ^ "_" else base in
     let rec pick k =
       let candidate = if k = 1 then base else base ^ "_" ^ string_of_int k in
-      if Hashtbl.mem names.used candidate then pick (k + 1) else candidate
+      if Hashtbl.mem names.used candidate
+      then pick (k + 1)
+      else (
+        Hashtbl.replace names.next base (k + 1);
+        candidate)
     in
-    let chosen = pick 1 in
+    let chosen = pick (Option.value (Hashtbl.find_opt names.next base) ~default:1) in
     Hashtbl.replace names.used chosen ();
     Hashtbl.replace names.bound id.stamp chosen;
     chosen

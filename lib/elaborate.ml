@@ -269,7 +269,7 @@ let rec declaration env (d : Syntax.declaration) =
     let interval = Fact.interval (Infer.facts ctx) e in
     let env =
       if Fact.numeric e.typ && C.shape e <> Columnar && not (Interval.is_top interval)
-      then { env with known = (id, interval) :: env.known }
+      then { env with known = Scope.Stamps.add id.stamp interval env.known }
       else env
     in
     bind env name binding, [ C.Define (id, e) ]

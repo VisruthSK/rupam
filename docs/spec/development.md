@@ -96,9 +96,10 @@ opened, column passes, and cells fetched and formatted. The counts come from
 `rupam_work`, a virtual library whose default implementation, linked into
 `rupam`, records nothing; `rupam-dev` links the counting one. `rupam-dev
 measure` runs each compiler and result stage under bechamel, on programs
-generated at growing width, binding count and pipeline depth, and the report
-compares the minor words each allocates per run; time is compared only by
-`foil`. CI runs the benchmarks in two jobs, one for the R targets and one for
+generated at growing width, binding count and pipeline depth, and on each
+shape in `dev/shapes.ml` checked and compiled at 50 and 200 items. The report
+compares the minor words each allocates per run and gives each series'
+growth exponent; time is compared only by `foil`. CI runs the benchmarks in two jobs, one for the R targets and one for
 the rest, on each pull request against its base, and posts everything as one
 comment; nothing in it fails the build.
 

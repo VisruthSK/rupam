@@ -27,10 +27,9 @@ let helpers_of env (id : C.id) =
 ;;
 
 let known_facts env facts =
-  List.fold_left
-    (fun facts (id, interval) -> Fact.restrict facts (Variable id) interval)
+  Fact.with_known
+    (fun (id : C.id) -> Scope.Stamps.find_opt id.stamp env.known)
     (Fact.with_helpers (helpers_of env) facts)
-    env.known
 ;;
 
 let context ?parameters ?(facts = Fact.empty) env =

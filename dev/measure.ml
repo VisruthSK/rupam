@@ -36,6 +36,18 @@ let compiler () =
   ; Test.make ~name:"format bindings 64" (Staged.stage (fun () -> Format.program syntax))
   ]
   @ List.map
+      (fun (shape, generate) ->
+         axis ("check and compile " ^ shape) [ 50; 200 ] generate (fun source ->
+           let items = parse source in
+           Staged.stage (fun () ->
+             let core = elaborate ~inputs:Shapes.inputs items in
+             List.iter
+               (fun target ->
+                  let module B = (val Backend.of_target target) in
+                  ignore (B.script core))
+               Target.all)))
+      Shapes.all
+  @ List.map
       (fun target ->
          let module B = (val Backend.of_target target) in
          Test.make
