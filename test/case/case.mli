@@ -8,13 +8,17 @@ type section = private
   ; heading : string option
   }
 
-type t =
-  { id : string
-  ; status : status
-  ; title : string
+type description =
+  { title : string
   ; section : section
   ; program : string
   ; expected : string
+  }
+
+type t =
+  { id : string
+  ; status : status
+  ; description : description option
   }
 
 val of_document : file:string -> Toml.Types.table -> t

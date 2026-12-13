@@ -1019,7 +1019,7 @@ let () =
   List.iter
     (fun d ->
        Printf.printf
-         "failure recorded in %s; write case ID, then scripts/dev fixture ID %s adds it\n"
+         "failure recorded in %s; scripts/dev fixture ID %s makes it a pending fixture\n"
          (Filename.concat directory d)
          (Filename.concat directory d))
     !failures;

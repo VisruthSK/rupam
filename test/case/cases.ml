@@ -50,34 +50,36 @@ let status : Case.status -> string = function
   | Dialect targets -> "only " ^ String.concat ", " (List.map Rupam.Target.name targets)
 ;;
 
-let table cases =
+let table rows =
   "| ID | Case | Program | Expected | Status |\n| --- | --- | --- | --- | --- |\n"
   ^ String.concat
       ""
       (List.map
-         (fun (c : Case.t) ->
+         (fun ((c : Case.t), (d : Case.description)) ->
             Printf.sprintf
               "| %s | %s | %s | %s | %s |\n"
               c.id
-              (cell c.title)
-              (cell c.program)
-              (cell c.expected)
+              (cell d.title)
+              (cell d.program)
+              (cell d.expected)
               (status c.status))
-         cases)
+         rows)
 ;;
 
-let chapter_page spec ~chapter ~name cases =
+let chapter_page spec ~chapter ~name rows =
   let headings = headings (Filename.concat spec chapter) in
   List.iter
-    (fun (c : Case.t) ->
+    (fun ((c : Case.t), (d : Case.description)) ->
        Option.iter
          (fun heading ->
             if not (List.mem_assoc heading headings)
             then failwith (c.id ^ ": " ^ chapter ^ " has no heading #" ^ heading))
-         c.section.heading)
-    cases;
+         d.section.heading)
+    rows;
   let part heading title =
-    match List.filter (fun (c : Case.t) -> c.section.heading = heading) cases with
+    match
+      List.filter (fun (_, (d : Case.description)) -> d.section.heading = heading) rows
+    with
     | [] -> ""
     | here -> "\n" ^ title ^ "\n\n" ^ table here
   in
@@ -98,14 +100,32 @@ let chapter_page spec ~chapter ~name cases =
          sections)
 ;;
 
+let undescribed = function
+  | [] -> ""
+  | cases ->
+    "\n\
+     ## Not yet described\n\n\
+     Captured cases that have no title, section, program or expected outcome yet.\n\n\
+     | ID | Status |\n\
+     | --- | --- |\n"
+    ^ String.concat
+        ""
+        (List.map
+           (fun (c : Case.t) -> Printf.sprintf "| %s | %s |\n" c.id (status c.status))
+           cases)
+;;
+
 let page ~fixtures ~spec =
   let cases = Case.all fixtures in
+  let rows =
+    List.filter_map (fun (c : Case.t) -> Option.map (fun d -> c, d) c.description) cases
+  in
   let chapters = chapters spec in
   List.iter
-    (fun (c : Case.t) ->
-       if not (List.mem_assoc c.section.chapter chapters)
-       then failwith (c.id ^ ": " ^ c.section.chapter ^ " is not a chapter in README.md"))
-    cases;
+    (fun ((c : Case.t), (d : Case.description)) ->
+       if not (List.mem_assoc d.section.chapter chapters)
+       then failwith (c.id ^ ": " ^ d.section.chapter ^ " is not a chapter in README.md"))
+    rows;
   "# Conformance cases\n\n\
    Each case is a fixture in `test/conformance`, and this page is generated from\n\
    them; `scripts/dev promote` updates it. [Conformance](conformance.md) says how\n\
@@ -114,10 +134,15 @@ let page ~fixtures ~spec =
       ""
       (List.filter_map
          (fun (chapter, name) ->
-            match List.filter (fun (c : Case.t) -> c.section.chapter = chapter) cases with
+            match
+              List.filter
+                (fun (_, (d : Case.description)) -> d.section.chapter = chapter)
+                rows
+            with
             | [] -> None
             | here -> Some (chapter_page spec ~chapter ~name here))
          chapters)
+  ^ undescribed (List.filter (fun (c : Case.t) -> c.description = None) cases)
 ;;
 
 let () =

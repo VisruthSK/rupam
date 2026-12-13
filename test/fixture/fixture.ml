@@ -480,14 +480,13 @@ let delimiter = String.make 3 '\''
 
 let capture ~directory ~id source =
   let path = Filename.concat directory (id ^ ".toml") in
-  if not (Sys.file_exists path)
-  then
-    failwith
-      (path
-       ^ " does not exist: write the case first, with its status, title, section, \
-          program and expected outcome");
-  if (load path).source <> None then failwith (path ^ " already has a program");
-  let header = String.trim (In_channel.with_open_text path In_channel.input_all) ^ "\n" in
+  let header =
+    if Sys.file_exists path
+    then (
+      if (load path).source <> None then failwith (path ^ " already has a program");
+      String.trim (In_channel.with_open_text path In_channel.input_all) ^ "\n")
+    else "id = " ^ quote id ^ "\nstatus = \"pending\"\n"
+  in
   if Astring.String.is_infix ~affix:delimiter source
   then failwith ("a fixture program cannot contain " ^ delimiter);
   let source = if String.ends_with ~suffix:"\n" source then source else source ^ "\n" in
