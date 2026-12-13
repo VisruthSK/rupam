@@ -53,14 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-          - os: macos-latest
-          - os: macos-15-intel
-          - os: windows-latest
-          - os: ubuntu-latest
-            ocaml: "5.4"
-            fresh: true
+        include: ${{ fromJSON(format('[{0}{1}]', '{"os":"ubuntu-latest"},{"os":"macos-latest"},{"os":"windows-latest"},{"os":"ubuntu-latest","ocaml":"5.4","fresh":true}', (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && ',{"os":"macos-15-intel"}' || '')) }}
     # Required checks are named per matrix entry, so a documentation-only change
     # still runs each entry, on a small runner with every step skipped.
     runs-on: ${{ needs.scripts.outputs.compiler == 'false' && 'ubuntu-slim' || matrix.os }}
