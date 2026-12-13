@@ -1,5 +1,6 @@
 Grouped windows and a pivot round trip agree across dialects.
 
+  $ touch .here
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .
   $ cat > pivot.rp <<'RP'
   > import contract "data-dict.yaml" as shop

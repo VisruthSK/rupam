@@ -1,6 +1,7 @@
 A dialect-specific function needs an import and strict = false, is recorded
 as nonportable, and is rejected by other dialects.
 
+  $ touch .here
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .
   $ cat > body.rp <<'RP'
   > import contract "data-dict.yaml" as shop

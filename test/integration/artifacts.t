@@ -1,6 +1,7 @@
 A guarded branch lowers to native Polars, and the script ships a manifest and
 a source map that points back to the program.
 
+  $ touch .here
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .
   $ cat > checked.rp <<'RP'
   > import contract "data-dict.yaml" as shop

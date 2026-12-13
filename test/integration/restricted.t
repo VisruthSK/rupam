@@ -1,5 +1,6 @@
 Restricted columns and values derived from them never reach an output.
 
+  $ touch .here
   $ cp ../../examples/orders.parquet .
   $ sed 's/- name: cost/- name: cost\n        display: restricted/' ../../examples/data-dict.yaml > data-dict.yaml
   $ cat > private.rp <<'RP'

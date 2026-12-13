@@ -29,7 +29,7 @@ from any directory, and in a generated script run inside the project.
   $ python report.py && rupam-dev show ../data/high.parquet && rm ../data/high.parquet
   region: String, revenue: Float
   South | 2.5
-  $ Rscript report.R && rupam-dev show ../data/high.parquet
+  $ Rscript report.R 2> /dev/null && rupam-dev show ../data/high.parquet
   region: String, revenue: Float
   South | 2.5
   $ cd ../..
