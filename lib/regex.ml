@@ -1,23 +1,41 @@
-type shorthand =
-  | Digit
-  | Word
-  | Space
-
-type item =
-  | Range of int * int
-  | Shorthand of shorthand * bool
-
 type t =
-  | Char of int
-  | Any
-  | Class of bool * item list
+  | Set of (int * int) list
   | Start
   | End
   | Concat of t list
   | Alt of t list
   | Repeat of t * int * int option * bool
 
+type dialect =
+  | Icu
+  | Rust
+  | Python
+
 exception Invalid of string
+
+let normalize ranges =
+  let merge acc (low, high) =
+    match acc with
+    | (l, h) :: rest when low <= h + 1 -> (l, max h high) :: rest
+    | _ -> (low, high) :: acc
+  in
+  List.rev (List.fold_left merge [] (List.sort compare ranges))
+;;
+
+let complement ranges =
+  let cut pieces (low, high) =
+    List.concat_map
+      (fun (l, h) ->
+         List.filter (fun (l, h) -> l <= h) [ l, min h (low - 1); max l (high + 1), h ])
+      pieces
+  in
+  List.fold_left cut [ 0, 0xD7FF; 0xE000, 0x10FFFF ] ranges
+;;
+
+let digit = [ 0x30, 0x39 ]
+let word = [ 0x30, 0x39; 0x41, 0x5A; 0x5F, 0x5F; 0x61, 0x7A ]
+let space = [ 0x09, 0x0D; 0x20, 0x20 ]
+let single c = [ c, c ]
 
 let code_points s =
   let rec go i acc =
@@ -56,44 +74,44 @@ let parse source =
         digits ((n * 10) + Char.code d - Char.code '0')
       | _ -> n
     in
-    if Option.fold ~none:false ~some:(fun c -> c >= '0' && c <= '9') (peek ())
-    then Some (digits 0)
-    else None
+    match peek () with
+    | Some '0' .. '9' -> Some (digits 0)
+    | _ -> None
   in
-  let single c = Range (c, c) in
   let escape () =
     let c = next () in
     match ascii c with
-    | 'd' -> Shorthand (Digit, false)
-    | 'D' -> Shorthand (Digit, true)
-    | 'w' -> Shorthand (Word, false)
-    | 'W' -> Shorthand (Word, true)
-    | 's' -> Shorthand (Space, false)
-    | 'S' -> Shorthand (Space, true)
-    | 'n' -> single 0x0A
-    | 't' -> single 0x09
-    | 'r' -> single 0x0D
-    | 'f' -> single 0x0C
-    | 'v' -> single 0x0B
+    | 'd' -> `Class digit
+    | 'D' -> `Class (complement digit)
+    | 'w' -> `Class word
+    | 'W' -> `Class (complement word)
+    | 's' -> `Class space
+    | 'S' -> `Class (complement space)
+    | 'n' -> `Char 0x0A
+    | 't' -> `Char 0x09
+    | 'r' -> `Char 0x0D
+    | 'f' -> `Char 0x0C
+    | 'v' -> `Char 0x0B
     | '1' .. '9' -> fail "backreferences are not supported"
     | 'a' .. 'z' | 'A' .. 'Z' | '0' ->
       fail (Printf.sprintf "\\%c is not an escape" (ascii c))
-    | _ -> single c
+    | _ -> `Char c
   in
   let member () =
     let c = next () in
-    if ascii c = '\\' then escape () else single c
+    if ascii c = '\\' then escape () else `Char c
   in
   let item () =
     match member () with
-    | Range (low, _)
+    | `Char low
       when peek () = Some '-' && !i + 1 < Array.length p && ascii p.(!i + 1) <> ']' ->
       incr i;
       (match member () with
-       | Range (high, _) when low <= high -> Range (low, high)
-       | Range _ -> fail "a class range runs backwards"
-       | Shorthand _ -> fail "a class range cannot end in a shorthand")
-    | item -> item
+       | `Char high when low <= high -> [ low, high ]
+       | `Char _ -> fail "a class range runs backwards"
+       | `Class _ -> fail "a class range cannot end in a shorthand")
+    | `Char c -> single c
+    | `Class ranges -> ranges
   in
   let set () =
     let negated = eat '^' in
@@ -102,10 +120,11 @@ let parse source =
       | None -> fail "a character class is not closed"
       | Some ']' when acc <> [] ->
         incr i;
-        List.rev acc
+        List.concat acc
       | Some _ -> items (item () :: acc)
     in
-    Class (negated, items [])
+    let ranges = normalize (items []) in
+    Set (if negated then complement ranges else ranges)
   in
   let bounds () =
     if eat '*'
@@ -153,15 +172,15 @@ let parse source =
     match ascii c with
     | '(' -> group ()
     | '[' -> set ()
-    | '.' -> Any
+    | '.' -> Set (complement (single 0x0A))
     | '^' -> Start
     | '$' -> End
     | '\\' ->
       (match escape () with
-       | Range (c, _) -> Char c
-       | shorthand -> Class (false, [ shorthand ]))
+       | `Char c -> Set (single c)
+       | `Class ranges -> Set ranges)
     | '*' | '+' | '?' | '{' -> fail "a repetition repeats nothing"
-    | _ -> Char c
+    | _ -> Set (single c)
   and group () =
     if eat '?'
     then
@@ -192,31 +211,15 @@ let parse source =
     | exception Invalid message -> Error message)
 ;;
 
-let within shorthand c =
-  match shorthand with
-  | Digit -> c >= 0x30 && c <= 0x39
-  | Word ->
-    (c >= 0x30 && c <= 0x39)
-    || (c >= 0x41 && c <= 0x5A)
-    || (c >= 0x61 && c <= 0x7A)
-    || c = 0x5F
-  | Space -> c = 0x20 || (c >= 0x09 && c <= 0x0D)
-;;
-
-let contains c = function
-  | Range (low, high) -> low <= c && c <= high
-  | Shorthand (s, negated) -> within s c <> negated
-;;
-
 let search pattern text =
   let p = code_points text in
   let n = Array.length p in
   let rec at pattern i k =
     match pattern with
-    | Char c -> i < n && p.(i) = c && k (i + 1)
-    | Any -> i < n && p.(i) <> 0x0A && k (i + 1)
-    | Class (negated, items) ->
-      i < n && List.exists (contains p.(i)) items <> negated && k (i + 1)
+    | Set ranges ->
+      i < n
+      && List.exists (fun (low, high) -> low <= p.(i) && p.(i) <= high) ranges
+      && k (i + 1)
     | Start -> i = 0 && k i
     | End -> i = n && k i
     | Concat parts -> List.fold_right (fun part k j -> at part j k) parts k i
@@ -233,4 +236,101 @@ let search pattern text =
       repeat 0 i
   in
   Seq.exists (fun i -> at pattern i (fun _ -> true)) (Seq.init (n + 1) Fun.id)
+;;
+
+type level =
+  | Alternative
+  | Sequence
+  | Operand
+
+let lower dialect pattern =
+  let b = Buffer.create 32 in
+  let add = Buffer.add_string b in
+  let code_point c =
+    match Char.chr (min c 0x7F) with
+    | _ when c > 0x7F -> Buffer.add_utf_8_uchar b (Uchar.of_int c)
+    | '\t' -> add "\\t"
+    | '\n' -> add "\\n"
+    | '\r' -> add "\\r"
+    | '\012' -> add "\\f"
+    | ( '\\'
+      | '.'
+      | '+'
+      | '*'
+      | '?'
+      | '('
+      | ')'
+      | '|'
+      | '['
+      | ']'
+      | '{'
+      | '}'
+      | '^'
+      | '$'
+      | '#'
+      | '&'
+      | '-'
+      | '~' ) as meta ->
+      Buffer.add_char b '\\';
+      Buffer.add_char b meta
+    | ' ' .. '~' as plain -> Buffer.add_char b plain
+    | _ -> add (Printf.sprintf "\\x%02x" c)
+  in
+  let range (low, high) =
+    code_point low;
+    if high > low
+    then (
+      Buffer.add_char b '-';
+      code_point high)
+  in
+  let set ranges =
+    let others = complement ranges in
+    match ranges with
+    | [ (c, c') ] when c = c' -> code_point c
+    | _ ->
+      let negated =
+        others <> [] && (ranges = [] || List.length others < List.length ranges)
+      in
+      add (if negated then "[^" else "[");
+      List.iter range (if negated then others else ranges);
+      add "]"
+  in
+  let group f =
+    add "(?:";
+    f ();
+    add ")"
+  in
+  let rec node level pattern =
+    match level, pattern with
+    | level, Concat [ part ] -> node level part
+    | Operand, (Start | End | Alt _ | Repeat _ | Concat _) | Sequence, Alt _ ->
+      group (fun () -> node Alternative pattern)
+    | _, Set ranges -> set ranges
+    | _, Start -> add "^"
+    | _, End ->
+      add
+        (match dialect with
+         | Icu | Rust -> "\\z"
+         | Python -> "\\Z")
+    | _, Concat parts -> List.iter (node Sequence) parts
+    | _, Alt branches ->
+      List.iteri
+        (fun i branch ->
+           if i > 0 then add "|";
+           node Alternative branch)
+        branches
+    | _, Repeat (inner, low, high, greedy) ->
+      node Operand inner;
+      add
+        (match low, high with
+         | 0, None -> "*"
+         | 1, None -> "+"
+         | 0, Some 1 -> "?"
+         | low, None -> Printf.sprintf "{%d,}" low
+         | low, Some high when low = high -> Printf.sprintf "{%d}" low
+         | low, Some high -> Printf.sprintf "{%d,%d}" low high);
+      if not greedy then add "?"
+  in
+  node Alternative pattern;
+  Buffer.contents b
 ;;

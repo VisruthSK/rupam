@@ -27,6 +27,14 @@ let reserved =
   ; "list"
   ; "paste0"
   ]
+  @ String.split_on_char
+      ' '
+      "Filter Reduce abs all all_of any anyNA as_tibble attr cast cat ceiling character \
+       collect desc distinct double endsWith exp factor filter floor format formatC \
+       grepl group_by identical integer item lapply length log log10 log2 logical max \
+       mean min mutate nchar pmax pmin print rename replace rev round select seq seq_len \
+       sign slice_head sort sqrt startsWith stop structure sum summarise trunc ungroup \
+       unique vapply"
 ;;
 
 let names () = Host.names reserved
@@ -264,9 +272,7 @@ let builtin (row : Prelude.row) ~types ~result args =
      | Starts, [ a; b ] -> R.call "startsWith" [ a; b ]
      | Ends, [ a; b ] -> R.call "endsWith" [ a; b ]
      | Detect, [ a; b ] ->
-       R.Call
-         ( R.Name "grepl"
-         , [ R.Positional b; R.Positional a; R.Named ("perl", R.Logical true) ] )
+       R.qualified "stringr" "str_detect" [ R.Positional a; R.Positional b ]
      | Size, [ a ] -> Dplyr.double (R.call "length" [ a ])
      | Reverse, [ a ] -> R.call "rev" [ a ]
      | Sorted, [ a ] ->
@@ -340,7 +346,7 @@ module Make (Tables : Dplyr.TABLES) = struct
         row
         ~types:(List.map (fun (a : C.expr) -> a.typ) args)
         ~result:e.typ
-        (List.map go args)
+        (List.map go (Host.patterns Icu row args))
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> Dplyr.approximately (go a) (go b)

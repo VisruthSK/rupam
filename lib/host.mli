@@ -13,3 +13,9 @@ val number_format : TransformIR.expr -> string -> string
 val reduction_kind : names -> Prelude.reduction -> TransformIR.expr -> string
 val risky : TransformIR.expr -> bool
 val nonportable : TransformIR.item list -> string list
+
+val patterns
+  :  Regex.dialect
+  -> Prelude.row
+  -> TransformIR.expr list
+  -> TransformIR.expr list

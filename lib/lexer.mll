@@ -26,7 +26,11 @@ rule token = parse
  | '`' { quoted (Buffer.create 16) lexbuf }
  | number as n { INT (digits n) }
  | number ('.' number exponent? | exponent) as n { FLOAT (digits n) }
- | '"' (([^'"' '\\' '\n'] | '\\' [^'\n'])* as s) '"' { STRING (Scanf.unescaped s) }
+ | '"' (([^'"' '\\' '\n'] | '\\' [^'\n'])* as s) '"'
+   { match Scanf.unescaped s with
+     | text -> STRING text
+     | exception Scanf.Scan_failure _ ->
+       Diagnostic.fail Syntax_error "This string has an unknown escape; write \\\\ for a backslash" }
  | 'd' '"' ([^'"' '\n']* as s) '"' { DATE s }
  | 'r' '"' ([^'"' '\n']* as s) '"' { REGEX s }
  | '|' { BAR } | '?' { QUESTION } | '@' { AT }

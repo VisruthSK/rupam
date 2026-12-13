@@ -187,7 +187,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
     | Builtin (Parse_date, [ s; { node = Constant (Text f); _ } ]) ->
       parse_date (go s) (P.Str f)
-    | Builtin (row, args) -> builtin row (List.map go args)
+    | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x -> cast (go x) "Float64"
     | Count -> length

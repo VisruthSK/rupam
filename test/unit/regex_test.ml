@@ -88,3 +88,49 @@ let%expect_test "invalid patterns name the problem" =
     a\                                invalid: the pattern ends too early
     |}]
 ;;
+
+let lowered pattern =
+  match Rupam.Regex.parse pattern with
+  | Ok regex ->
+    Printf.printf
+      "%-24s %-28s %s\n"
+      pattern
+      (Rupam.Regex.lower Icu regex)
+      (Rupam.Regex.lower Python regex)
+  | Error message -> print_endline message
+;;
+
+let%expect_test "lowering spells the dialect out for ICU, Rust and Python" =
+  List.iter
+    lowered
+    [ "^c[a-z]+$"
+    ; "a.b"
+    ; "\\d\\w\\s"
+    ; "\\D[^\\d]"
+    ; "[a\\D]"
+    ; "[^\\s\\S]"
+    ; "(ab|cd)+?"
+    ; "(a*)*"
+    ; "x(?:)|"
+    ; "a{2}b{2,}c{2,5}"
+    ; "[-.]\\(\\$"
+    ; "é|\\t"
+    ; "(^|$)*"
+    ];
+  [%expect
+    {|
+    ^c[a-z]+$                ^c[a-z]+\z                   ^c[a-z]+\Z
+    a.b                      a[^\n]b                      a[^\n]b
+    \d\w\s                   [0-9][0-9A-Z_a-z][\t-\r ]    [0-9][0-9A-Z_a-z][\t-\r ]
+    \D[^\d]                  [^0-9][^0-9]                 [^0-9][^0-9]
+    [a\D]                    [^0-9]                       [^0-9]
+    [^\s\S]                  [^\x00-퟿-􏿿]          [^\x00-퟿-􏿿]
+    (ab|cd)+?                (?:ab|cd)+?                  (?:ab|cd)+?
+    (a*)*                    (?:a*)*                      (?:a*)*
+    x(?:)|                   x|                           x|
+    a{2}b{2,}c{2,5}          a{2}b{2,}c{2,5}              a{2}b{2,}c{2,5}
+    [-.]\(\$                 [\--\.]\(\$                  [\--\.]\(\$
+    é|\t                    é|\t                        é|\t
+    (^|$)*                   (?:^|\z)*                    (?:^|\Z)*
+    |}]
+;;

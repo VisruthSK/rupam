@@ -1,0 +1,14 @@
+id = "C258"
+status = "active"
+title = "Unknown string escape"
+section = "syntax.md#literals"
+program = '''`"C:\data"`'''
+expected = '''`syntax-error` naming the escape problem'''
+
+[run]
+source = '''
+x := "C:\data"
+'''
+
+[expect]
+diagnostic = "syntax-error"

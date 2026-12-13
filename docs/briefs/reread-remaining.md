@@ -13,12 +13,15 @@ pending conformance cases.
 ## Spec gaps
 
 - `Regex` as a value (C252, pending). `lib/regex.ml` implements the spec's
-  dialect: `matches(r"...")` selects with it, and regex literals and literal
-  `str_detect` patterns are validated during checking. A regex literal is
-  not yet a value of type `Regex`, so it cannot be bound or passed to the
-  string functions, which still take patterns as strings and pass them to
-  the target. The type needs a lowering to stringr's and Polars' dialects,
-  rejecting what they would read differently.
+  dialect: `matches(r"...")` selects with it, the reference evaluator
+  matches with it, and `str_detect` patterns are validated during checking
+  and lowered to ICU (stringr), Rust (Polars) and Python `re` with the same
+  meaning. A regex literal is not yet a value of type `Regex`, so
+  `str_detect` takes its pattern as a string literal.
+- `raw"..."` strings (C256) and `t"..."` time literals (C257) are in the
+  spec's literal table but not in the lexer.
+- The spec does not list the escapes a string literal accepts; the lexer
+  takes OCaml's and rejects others with `syntax-error` (C258).
 
 ## Closing alpha.2
 

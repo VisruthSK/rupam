@@ -1,0 +1,14 @@
+id = "C255"
+status = "active"
+title = "Pattern must be a literal"
+section = "stdlib.md#regex"
+program = '''`fn(p) str_detect("abc", p)`'''
+expected = '''`wrong-arguments`: a pattern that is not written in the program cannot be validated during checking'''
+
+[run]
+source = '''
+f := fn(p) str_detect("abc", p)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

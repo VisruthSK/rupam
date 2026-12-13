@@ -480,6 +480,12 @@ and name ctx span reference n =
        as_column (Option.get (T.field ctx.level row n))
      | None, _ ->
        (match Prelude.find n with
+        | Some (Row Detect) ->
+          fail
+            span
+            Wrong_arguments
+            "str_detect checks its pattern, so call it with the pattern written as a \
+             string instead of passing it as a function"
         | Some b -> make (Builtins.typ ctx.level b) (Variable { name = n; stamp = 0 })
         | None when List.mem_assoc n ctx.env.names ->
           fail
@@ -695,8 +701,8 @@ and discharge ctx span obligation =
         span
         Refinement_required
         (Printf.sprintf
-           "This operation needs %s, and its operand comes from a foreign call, so no \n\
-           \            data can establish it. Filter or branch on the condition first"
+           "This operation needs %s, and its operand comes from a foreign call, so no \
+            data can establish it. Filter or branch on the condition first"
            (Fact.requirement_text obligation))
 
 and arguments ctx span callee args =

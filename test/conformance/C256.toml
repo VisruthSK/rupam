@@ -1,0 +1,14 @@
+id = "C256"
+status = "pending"
+title = "Raw string"
+section = "syntax.md#literals"
+program = '''`raw"C:\data"`'''
+expected = '''the string `C:\data`, with no escapes processed and no interpolation'''
+
+[run]
+source = '''
+raw"C:\data"
+'''
+
+[expect]
+value = '''"C:\\data"'''

@@ -19,6 +19,9 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C93 | Digit separators and rest patterns | `1_00_000`, `1.234_56`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
 | C251 | Regex literal validated during checking | `select(matches(r"[z-a]"))` | `syntax-error`: the class range runs backwards | active |
+| C256 | Raw string | `raw"C:\data"` | the string `C:\data`, with no escapes processed and no interpolation | pending |
+| C257 | Time literal | `t"09:30"` | a value of type `Time` | pending |
+| C258 | Unknown string escape | `"C:\data"` | `syntax-error` naming the escape problem | active |
 
 ### [Grammar](syntax.md#grammar)
 
@@ -405,6 +408,9 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | C250 | Pattern validated during checking | `filter(str_detect(region, "(?=N)"))` | `syntax-error` before anything runs: lookaround is not in the regex dialect | active |
+| C253 | Regex dialect on every target | `mutate(digit := str_detect(code, "^\\d$"), one := str_detect(code, "^.$"))` | `\d` is the ASCII digits and `.` one code point on every target: `٣` is not a digit, `é` is one character | active |
+| C254 | End anchor is the end of the string | `[str_detect("a\n", "a$"), str_detect("\n", "^$"), str_detect("a", "a$")]` | `[FALSE, FALSE, TRUE]`: `$` does not match before a final newline | active |
+| C255 | Pattern must be a literal | `fn(p) str_detect("abc", p)` | `wrong-arguments`: a pattern that is not written in the program cannot be validated during checking | active |
 
 ### [Dates and times](stdlib.md#dates-and-times)
 
@@ -442,6 +448,12 @@ results are compared. A pending case is specified but not yet implemented.
 | C109 | Validation fractions with missing predicates | validate predicates `[TRUE,FALSE,None,None]`, `[None,None]`, empty under skip | counts 1/1/2 and fraction 0.5; all unknown and empty yield undefined fraction, thresholds not applied | pending |
 
 ## Dialects
+
+### [Dialect modules](dialects.md#dialect-modules)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C259 | Bindings named like host builtins | `float := 2.0; sum := 3.0; filter := 1.0; mean([1.0, 2.0]) + float + sum + filter` | `7.5` on every target: a binding never shadows a name the generated code relies on | active |
 
 ### [Lowering](dialects.md#lowering)
 
