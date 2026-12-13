@@ -22,6 +22,7 @@ and state =
       ; domain : value list
       ; uses : use list
       ; rules : rule list
+      ; stamp : int
       }
   | Known of
       { value : value
@@ -32,6 +33,7 @@ and state =
 and rule =
   { constraint_ : constraint_
   ; mutable settled : bool
+  ; stamp : int
   }
 
 and constraint_ =
@@ -78,7 +80,13 @@ let presence_now p =
   | Some (Shape _) | None -> None
 ;;
 
-let free level domain = ref (Free { level; domain; uses = []; rules = [] })
+let stamps = Atomic.make 0
+let stamp () = Atomic.fetch_and_add stamps 1
+
+let free level domain =
+  ref (Free { level; domain; uses = []; rules = []; stamp = stamp () })
+;;
+
 let known value = ref (Known { value; origin = [] })
 
 let fresh_shape ?(allowed = every) level =
@@ -239,7 +247,7 @@ and merge a b =
 ;;
 
 let attach constraint_ =
-  let rule = { constraint_; settled = false } in
+  let rule = { constraint_; settled = false; stamp = stamp () } in
   List.iter
     (fun i ->
        let i = root i in
@@ -286,51 +294,56 @@ let default ~shapes ~presences =
 
 let reachable level indices =
   let found = ref [] in
+  let seen = Hashtbl.create 64 in
   let rec visit i =
     let i = root i in
-    if above level i && not (List.memq i !found)
-    then (
+    match !i with
+    | Free { level = l; stamp; rules; _ } when l > level && not (Hashtbl.mem seen stamp)
+      ->
+      Hashtbl.add seen stamp ();
       found := i :: !found;
-      match !i with
-      | Free { rules; _ } ->
-        List.iter
-          (fun rule -> if not rule.settled then List.iter visit (members rule))
-          rules
-      | Known _ | Linked _ -> ())
+      List.iter
+        (fun rule -> if not rule.settled then List.iter visit (members rule))
+        rules
+    | Free _ | Known _ | Linked _ -> ()
   in
   List.iter visit indices;
   List.rev !found
 ;;
 
 let copy level indices =
-  let copies =
+  let copies = Hashtbl.create 64 in
+  let originals =
     List.filter_map
       (fun i ->
          let i = root i in
          match !i with
-         | Free f -> Some (i, ref (Free { f with level; rules = [] }))
-         | Known _ | Linked _ -> None)
+         | Free f when not (Hashtbl.mem copies f.stamp) ->
+           Hashtbl.add
+             copies
+             f.stamp
+             (ref (Free { f with level; rules = []; stamp = stamp () }));
+           Some f.rules
+         | Free _ | Known _ | Linked _ -> None)
       indices
   in
   let index i =
     let i = root i in
-    Option.value (List.assq_opt i copies) ~default:i
+    match !i with
+    | Free { stamp; _ } -> Option.value (Hashtbl.find_opt copies stamp) ~default:i
+    | Known _ | Linked _ -> i
   in
+  let queued = Hashtbl.create 64 in
   let pending =
     List.fold_left
-      (fun pending (i, _) ->
-         match !i with
-         | Free { rules; _ } ->
-           List.fold_left
-             (fun pending rule ->
-                if rule.settled || List.memq rule pending
-                then pending
-                else rule :: pending)
-             pending
-             rules
-         | Known _ | Linked _ -> pending)
+      (List.fold_left (fun pending rule ->
+         if rule.settled || Hashtbl.mem queued rule.stamp
+         then pending
+         else (
+           Hashtbl.add queued rule.stamp ();
+           rule :: pending)))
       []
-      copies
+      originals
   in
   List.iter
     (fun rule ->
@@ -345,7 +358,7 @@ let copy level indices =
               ; other = index other
               }))
     (List.rev pending);
-  if copies = [] then None else Some index
+  if Hashtbl.length copies = 0 then None else Some index
 ;;
 
 let displays_column by =
