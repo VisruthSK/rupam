@@ -12,7 +12,6 @@ Open work after the stack #43 → #44 → #45 → #46.
 - The same section says patterns are validated during checking; `str_detect`
   and the other string functions pass patterns to the target unchecked.
 
-
 ## Speed
 
 - DuckDB links stay slow on local Windows without an installed lld
@@ -21,7 +20,6 @@ Open work after the stack #43 → #44 → #45 → #46.
 
 ## Reread
 
-Remaining modules, line by line: `infer`, `fact`, `interval`, the rest of
-`verbs`, `parser`; then lowering and hosts, `lib/native`, `bin`, `dev` and
-the tests. Leave behaviour unchanged unless the spec says otherwise; record
+Remaining modules, line by line: `infer`, the rest of `verbs`, `parser`;
+then lowering and hosts, `lib/native`, `bin`, `dev` and the tests. Leave behaviour unchanged unless the spec says otherwise; record
 spec gaps as pending conformance cases.
