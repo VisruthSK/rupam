@@ -5,8 +5,9 @@ Open work after the stack #43 → #44 → #45 → #46. Performance work is in
 
 ## Reread
 
-Remaining modules, line by line: `infer`, the rest of `verbs`, `parser`;
-then lowering and hosts, `lib/native`, `bin`, `dev` and the tests. Leave
+Remaining modules, line by line: lowering and the hosts (`dplyr`, `r_host`,
+`python_host` and the rest of `polars`), `lib/native`, `bin`, `dev` and the
+tests. `infer`, `verbs` and `parser` were reread in pull request 50. Leave
 behaviour unchanged unless the spec says otherwise; record spec gaps as
 pending conformance cases.
 
