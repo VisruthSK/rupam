@@ -53,6 +53,7 @@ and var =
   | Unbound of
       { level : int
       ; kind : kind
+      ; stamp : int
       }
   | Link of base
 
@@ -96,7 +97,12 @@ let rec repr = function
   | b -> b
 ;;
 
-let fresh_base ?(kind = Any) level = Var (ref (Unbound { level; kind }))
+let stamps = Atomic.make 0
+
+let fresh_base ?(kind = Any) level =
+  Var (ref (Unbound { level; kind; stamp = Atomic.fetch_and_add stamps 1 }))
+;;
+
 let single base = { base; shape = known_shape Scalar; presence = known_presence false }
 
 let fresh ?(kind = Any) level =
@@ -354,8 +360,8 @@ and unify_base ?at a b =
   let unify = unify ?at in
   match repr a, repr b with
   | Var x, Var y when x == y -> ()
-  | Var ({ contents = Unbound { level; kind } } as v), t
-  | t, Var ({ contents = Unbound { level; kind } } as v) ->
+  | Var ({ contents = Unbound { level; kind; _ } } as v), t
+  | t, Var ({ contents = Unbound { level; kind; _ } } as v) ->
     let link () =
       occurs_and_adjust v level t;
       v := Link t
@@ -451,12 +457,14 @@ let generic level t =
 
 let generalize_over level t others =
   let quantified = ref []
-  and indices = ref [] in
+  and indices = ref []
+  and seen = Hashtbl.create 64 in
   List.iter
     (iter_all
        ~types:(fun v ->
          match !v with
-         | Unbound u when u.level > level && not (List.memq v !quantified) ->
+         | Unbound u when u.level > level && not (Hashtbl.mem seen u.stamp) ->
+           Hashtbl.add seen u.stamp ();
            quantified := v :: !quantified
          | _ -> ())
        ~shapes:(fun i -> indices := i :: !indices)
@@ -471,14 +479,14 @@ let generalize_over level t others =
 let generalize level t = generalize_over level t []
 
 let instantiation level { quantified; indices; _ } =
-  let type_vars =
-    List.map
-      (fun v ->
-         match !v with
-         | Unbound { kind; _ } -> v, fresh_base ~kind level
-         | Link _ -> v, Var v)
-      quantified
-  in
+  let type_vars = Hashtbl.create (List.length quantified) in
+  List.iter
+    (fun v ->
+       match !v with
+       | Unbound { kind; stamp; _ } ->
+         Hashtbl.replace type_vars stamp (fresh_base ~kind level)
+       | Link _ -> ())
+    quantified;
   match S.copy level indices, quantified with
   | None, [] -> Fun.id
   | index, _ ->
@@ -487,7 +495,9 @@ let instantiation level { quantified; indices; _ } =
       { base = copy_base t.base; shape = index t.shape; presence = index t.presence }
     and copy_base b =
       match repr b with
-      | Var v -> Option.value (List.assq_opt v type_vars) ~default:b
+      | Var { contents = Unbound { stamp; _ } } ->
+        Option.value (Hashtbl.find_opt type_vars stamp) ~default:b
+      | Var { contents = Link _ } -> b
       | Nested t -> Nested (copy t)
       | Tuple ts -> Tuple (List.map copy ts)
       | Variant (n, ts) -> Variant (n, List.map copy ts)

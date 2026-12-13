@@ -51,6 +51,7 @@ and var =
   | Unbound of
       { level : int
       ; kind : kind
+      ; stamp : int
       }
   | Link of base
 
