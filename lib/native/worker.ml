@@ -60,13 +60,26 @@ for (locale in c("C.UTF-8", ".UTF-8", "UTF-8")) {
   suppressWarnings(Sys.setlocale("LC_CTYPE", locale))
 }
 session <- new.env(parent = globalenv())
+scoped <- function(script) {
+  scope <- new.env(parent = session)
+  for (name in ls(session, all.names = TRUE)) {
+    value <- get(name, envir = session)
+    if (is.function(value)) assign(name, value, envir = scope)
+  }
+  tryCatch(
+    capture.output(eval(parse(text = script), envir = scope)),
+    finally = for (name in ls(scope, all.names = TRUE)) {
+      assign(name, get(name, envir = scope), envir = session)
+    }
+  )
+}
 input <- file("stdin", "r")
 repeat {
   line <- readLines(input, n = 1L, warn = FALSE)
   if (!length(line)) break
   request <- jsonlite::fromJSON(line)
   reply <- tryCatch({
-    output <- capture.output(eval(parse(text = request$script), envir = session))
+    output <- scoped(request$script)
     list(output = paste(c(output, ""), collapse = "\n"))
   }, error = function(e) {
     cause <- e
