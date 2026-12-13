@@ -31,20 +31,20 @@ between its internal shape and presence indices. Those copies stay reachable
 from the caller's parameter and result, so `generalize_over` quantifies them:
 h_i's scheme carries 3i + 4 indices.
 
-The fix is to drop internal indices when generalizing and keep only the
-relation between interface indices. `Join { into; from }` is not closed under
-that elimination: removing `v` from `v = a ⊔ b` and `c = v ⊔ c` leaves
-`a ⊔ b ≤ c`, which no rule expresses. Options:
+The fix is constraint simplification at generalization: eliminate indices
+that appear in neither the helper's type, its scope flag nor its
+requirements, keeping what they imply about the rest. For joins this is
+substitution, and the rule language already expresses the result:
 
-1. Add a rule `Below { lower : index list; upper : index }` for `⊔ lower ≤
-   upper`, and eliminate internal indices by substitution. Recommended:
-   at-most constraints already have this meaning.
-2. Settle internal indices to their least solution at generalization when
-   they reach no interface index. Smaller, but it leaves chains that do reach
-   one.
+- An index defined by exactly one rule `v = ⊔F` is replaced by `F` wherever
+  it is an operand; `c ≥ v` becomes `Join { into = c; from = c :: F }`.
+- An index with only lower bounds takes their join, its least solution.
+- An index in a pending `Select` stays in the scheme.
 
-This is a change to the solver's constraint language, so it needs the
-author's decision, and the Lean model of the solver must follow it.
+The simplified scheme must accept exactly the calls the full one accepts.
+Decided: this lands in alpha.3 with its proof, next to
+`docs/theory/inference.md` and the Lean model. The other sections here are
+not tied to a milestone.
 
 ## Wide inputs
 
@@ -87,7 +87,6 @@ that and its static archives.
 
 ## Scaling tests
 
-The measurements above came from a script that generates programs at size
-n and 4n. Make it a test: generate each shape at two sizes, check and
-compile them in process, and fail when time grows more than eight times.
-Add the wide cases once the Talon readers land.
+The alpha.2 brief turns the audit's generator into a test. Add the wide
+cases once the Talon readers land, and the helper chain once schemes are
+simplified.

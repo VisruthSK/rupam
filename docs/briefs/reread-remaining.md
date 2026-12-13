@@ -20,9 +20,25 @@ pending conformance cases.
 - The same section says patterns are validated during checking; `str_detect`
   and the other string functions pass patterns to the target unchecked.
 
+## Scaling test
+
+The audit in #43 measured growth with a script that generates programs at
+size n and 4n (see the [performance brief](performance-remaining.md)). Make
+it a test: generate each shape (independent and chained tables, pipeline
+stages, columns, chained `mutate`s, nesting, independent helpers) at two
+sizes, check and compile them in process, and fail when time grows more than
+eight times. Helpers that call each other join once the solver simplifies
+schemes.
+
 ## Conformance cases written once
 
 Cases live in `docs/spec/conformance.md` and again in
 `test/conformance/*.toml`, and the TOML files carry no title. Make the TOML
 files authoritative: each gets a title and a spec section, and the spec's
 table is generated from them. CI fails when they differ.
+
+## Closing alpha.2
+
+Mark roadmap item 8 done with its pull requests, update the active case
+count in the roadmap, delete this brief and its index entry, and move
+anything left to the brief or milestone it belongs to.

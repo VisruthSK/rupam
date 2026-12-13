@@ -12,6 +12,8 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 - [The full transformation grammar](transformation-grammar.md)
 - [A self-defining statistical language](self-defining-language.md) (high priority)
+- Scheme simplification for deep helper chains, with its proof
+  ([performance brief](performance-remaining.md#deep-helper-chains))
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 
