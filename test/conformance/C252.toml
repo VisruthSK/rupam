@@ -1,0 +1,15 @@
+id = "C252"
+status = "pending"
+title = "Regex value"
+section = "types.md#value-types"
+program = '''`p := r"^[A-Z]{3}\d+$"`'''
+expected = '''`p : Regex`, usable wherever a pattern is'''
+
+[run]
+source = '''
+p := r"^[A-Z]{3}\d+$"
+p
+'''
+
+[expect]
+type = "Regex"

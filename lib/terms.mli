@@ -16,6 +16,7 @@ val pointwise
 val closest : string -> string list -> string option
 val did_you_mean : string option -> string
 val column : int -> Diagnostic.span -> Types.row -> string -> Types.t
+val regex : Diagnostic.span -> string -> Regex.t
 val constant : Diagnostic.span -> Syntax.literal -> TransformIR.constant
 val constant_base : int -> TransformIR.constant -> Types.base
 val policy : Syntax.expr -> TransformIR.policy

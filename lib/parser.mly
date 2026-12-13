@@ -33,7 +33,7 @@ let open_end start finish edge =
 %token SET FALLBACK MATCH_PRESENT LAST
 %token <Syntax.edge * Syntax.edge> RANGE
 %token BIND CONTRACT AS FN IF ELSE
-%token <string> NAME QUOTED INT FLOAT STRING TAP DATE COMMENT TYPE_ARG
+%token <string> NAME QUOTED INT FLOAT STRING TAP DATE REGEX COMMENT TYPE_ARG
 %token TRUE FALSE NONE
 %token IN LB RB LC RC
 %token WALRUS LP RP COMMA EQ DOT PIPE DOLLAR CARET ARROW END SEMI EOF
@@ -115,7 +115,7 @@ range: signed dots signed { { low = Some { value = $1; edge = fst $2 }; high = S
 bound: INT { Int $1 } | FLOAT { Float $1 };
 signed: bound { $1 } | MINUS bound { negative $2 };
 patterns: pattern { [$1] } | patterns COMMA pattern { $3 :: $1 };
-literal: INT { Int $1 } | FLOAT { Float $1 } | STRING { Text $1 } | DATE { Date $1 }
+literal: INT { Int $1 } | FLOAT { Float $1 } | STRING { Text $1 } | DATE { Date $1 } | REGEX { Regex $1 }
  | TRUE { Bool true } | FALSE { Bool false } | NONE { Absent };
 return_type: /* empty */ { None } | COLON annotation { Some $2 };
 param: ident { $1,None } | ident COLON annotation { $1,Some $3 };

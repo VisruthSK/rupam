@@ -28,6 +28,7 @@ rule token = parse
  | number ('.' number exponent? | exponent) as n { FLOAT (digits n) }
  | '"' (([^'"' '\\' '\n'] | '\\' [^'\n'])* as s) '"' { STRING (Scanf.unescaped s) }
  | 'd' '"' ([^'"' '\n']* as s) '"' { DATE s }
+ | 'r' '"' ([^'"' '\n']* as s) '"' { REGEX s }
  | '|' { BAR } | '?' { QUESTION } | '@' { AT }
  | '[' { LB } | ']' { RB } | '{' { LC } | '}' { RC }
  | '(' { LP } | ')' { RP } | ',' { COMMA } | '.' { DOT } | ';' { SEMI }

@@ -50,6 +50,7 @@ type literal =
   | Text of string
   | Bool of bool
   | Date of string
+  | Regex of string
   | Absent
 [@@deriving sexp_of]
 
@@ -239,6 +240,7 @@ let literal_text = function
     |> String.split_on_char '}'
     |> String.concat "}}"
   | Date s -> "d\"" ^ s ^ "\""
+  | Regex s -> "r\"" ^ s ^ "\""
   | Bool true -> "TRUE"
   | Bool false -> "FALSE"
   | Absent -> "None"

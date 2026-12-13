@@ -200,6 +200,9 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
         , [ x ] )
       | Floor_month, [ _; _ ] ->
         fail span Wrong_arguments "floor_date needs a literal unit"
+      | Detect, [ _; { node = Constant (Text pattern); span = at; _ } ] ->
+        ignore (Terms.regex at pattern);
+        row, values
       | row, _ -> row, values
     in
     let params, result = signature ctx.level row in

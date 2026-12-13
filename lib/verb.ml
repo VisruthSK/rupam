@@ -64,18 +64,47 @@ let label : type a. a option_ -> string = function
 ;;
 
 let labels d = List.map (fun (Option o) -> label o) d.options
+let column_labels = [ label Names_to; label Values_to ]
 
-let declares d (label : Syntax.label) =
-  match label with
-  | Plain ("names_to" | "values_to") -> true
+let declares d (l : Syntax.label) =
+  match l with
+  | Plain name when List.mem name column_labels -> true
   | Plain _ | Quoted _ -> d.labels = Column_names
 ;;
 
-let configures d (label : Syntax.label) =
-  match label with
-  | Plain ("names_to" | "values_to") -> false
+let configures d (l : Syntax.label) =
+  match l with
+  | Plain name when List.mem name column_labels -> false
   | Plain name -> List.mem name (labels d)
   | Quoted _ -> false
+;;
+
+type selector =
+  | Starts_with
+  | Ends_with
+  | Contains
+  | Matches
+  | Where
+
+type predicate = Is_number
+
+let selector_name = function
+  | Starts_with -> "starts_with"
+  | Ends_with -> "ends_with"
+  | Contains -> "contains"
+  | Matches -> "matches"
+  | Where -> "where"
+;;
+
+let selector name =
+  List.find_opt
+    (fun s -> selector_name s = name)
+    [ Starts_with; Ends_with; Contains; Matches; Where ]
+;;
+
+let predicate = function
+  | "is_number" -> Some Is_number
+  | _ -> None
 ;;
 
 let canonical d (argument : Syntax.argument) : Syntax.argument =

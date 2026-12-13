@@ -145,6 +145,7 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
     | FLOAT _
     | STRING _
     | DATE _
+    | REGEX _
     | TRUE
     | FALSE
     | NONE
