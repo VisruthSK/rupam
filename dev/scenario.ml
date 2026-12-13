@@ -44,7 +44,6 @@ let run scenario ~target path =
   | Script ->
     Runtime.run
       (Runtime.resolve Project.standalone target.language)
-      ~root:(Sys.getcwd ())
       target.language
       (In_channel.with_open_text path In_channel.input_all)
 ;;

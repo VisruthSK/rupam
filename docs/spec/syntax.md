@@ -80,9 +80,8 @@
   It interpolates like a string, separates directories with `/`, and is
   resolved against the project root. Its only escapes are `\"`, `\{` and `\}`;
   any other `\`, as in a pasted `C:\new\data`, is an error whose mechanical
-  fix replaces it with `/`. Every interpolated expression must be computable
-  during checking, without reading data; a piece that depends on a table is
-  an error.
+  fix replaces it with `/`. Every interpolated piece is a
+  [constant](types.md#constants) and takes no format spec.
 
 ## Grammar
 

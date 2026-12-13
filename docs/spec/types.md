@@ -628,6 +628,17 @@ type Usd = new Float deriving (comparable)
 - Constructing a date-time from a wall-clock reading in a daylight-saving gap
   or overlap requires `nonexistent =` and `ambiguous =`.
 
+## Constants
+
+A constant is a value known while Rupam checks the program: a literal; a name
+bound at top level to a constant; a string or path whose interpolated pieces
+are constants without format specs; or a number whose value the checker knows
+exactly. A function parameter, a branch of `if` or `match`, and a value
+computed from data are not constants. A regex pattern (`str_detect`,
+`matches()`), a `parse_date` format, a `floor_date` unit, the path a reader, a
+writer or `absolute` takes, and each interpolated piece of a path must be
+constants; anything else there is `needs-constant`.
+
 ## Effects
 
 Functions are pure. Reading and writing files, the clock and randomness are

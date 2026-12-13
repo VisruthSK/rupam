@@ -1,4 +1,32 @@
+type root =
+  | Resolved of string
+  | Project
+  | Here
+
 let slashed = String.map (fun c -> if c = '\\' then '/' else c)
+
+let rooted path =
+  let path = slashed path in
+  (String.length path >= 1 && path.[0] = '/')
+  || (String.length path >= 2 && path.[1] = ':')
+;;
+
+let lexical path =
+  let path = slashed path in
+  let kept =
+    List.fold_left
+      (fun kept segment ->
+         match segment, kept with
+         | ("" | "."), _ -> kept
+         | "..", previous :: rest when previous <> ".." -> rest
+         | segment, _ -> segment :: kept)
+      []
+      (String.split_on_char '/' path)
+    |> List.rev
+  in
+  let joined = String.concat "/" kept in
+  if String.length path >= 1 && path.[0] = '/' then "/" ^ joined else joined
+;;
 
 let segments path =
   let absolute =

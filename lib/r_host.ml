@@ -37,7 +37,7 @@ let reserved =
        unique vapply"
 ;;
 
-let names () = Host.names reserved
+let names root = Host.names root reserved
 let is_null a = R.call "is.null" [ a ]
 
 type representation =
@@ -278,7 +278,6 @@ let builtin (row : Prelude.row) ~types ~result args =
      | Ends, [ a; b ] -> R.call "endsWith" [ a; b ]
      | Detect, [ a; b ] ->
        R.qualified "stringr" "str_detect" [ R.Positional a; R.Positional b ]
-     | Absolute, [ a ] -> R.call "rp_absolute" [ a ]
      | Size, [ a ] -> Dplyr.double (R.call "length" [ a ])
      | Reverse, [ a ] -> R.call "rev" [ a ]
      | Sorted, [ a ] ->
@@ -349,6 +348,8 @@ module Make (Tables : Dplyr.TABLES) = struct
            (ps, builtin row ~types:params ~result (List.map (fun p -> R.Name p) ps))
        | _ -> R.Name name)
     | Variable id -> name id
+    | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
+      Dplyr.absolute names location
     | Builtin (row, args) ->
       builtin
         row
@@ -468,7 +469,9 @@ module Make (Tables : Dplyr.TABLES) = struct
            (function
              | C.Fixed s -> R.String s
              | Shown (x, Some spec) ->
-               Dplyr.format_number (go x) (Host.number_format x spec)
+               (match Host.date_picture x spec with
+                | Some picture -> R.call "format" [ go x; R.String picture ]
+                | None -> Dplyr.format_number (go x) (Host.number_format x spec))
              | Shown (x, None) ->
                (match T.repr (T.scalar x.typ) with
                 | String | Path -> go x
@@ -608,8 +611,16 @@ module Make (Tables : Dplyr.TABLES) = struct
 
   let statements names items = List.filter_map (statement names) items
 
-  let script items =
-    let body = statements (names ()) items in
+  let script root items =
+    let names = names root in
+    let body = statements names items in
+    let body =
+      match Host.found_root names with
+      | Some Project ->
+        R.Expression (R.qualified "here" "i_am" [ R.Positional (R.String "rupam.toml") ])
+        :: body
+      | Some (Here | Resolved _) | None -> body
+    in
     let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
     let code = fst (R.program body) in
     R.program (R.Verbatim (Preamble.used adapters code) :: body)

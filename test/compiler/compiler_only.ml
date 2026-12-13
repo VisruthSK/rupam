@@ -22,7 +22,7 @@ let () =
   let _, items = Elaborate.program env (Frontend.read source) in
   List.iter
     (fun (module B : Backend.BACKEND) ->
-       let script, _ = B.script items in
+       let script, _ = B.script Here items in
        if not (Astring.String.is_infix ~affix:"heavy" script)
        then failwith ("generated code lacks the binding:\n" ^ script))
     [ (module Backend.R_tidypolars)

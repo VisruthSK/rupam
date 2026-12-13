@@ -192,6 +192,7 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
       (match Host.patterns Rust Parse_date args with
        | [ s; { node = Constant (Text f); _ } ] -> parse_date (go s) (P.Str f)
        | _ -> invalid_arg "parse_date's format is a checked literal")
+    | Builtin (Absolute, _) -> P.Call (pl "lit", [ P.Positional (scalar e) ])
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x -> cast (go x) "Float64"
@@ -241,6 +242,11 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         | Shown (x, format) ->
           let v = go x in
           (match format, T.repr (T.scalar x.typ) with
+           | Some spec, Date ->
+             P.meth
+               (P.Attribute (v, "dt"))
+               "strftime"
+               [ P.Positional (P.Str (Option.get (Host.date_picture x spec))) ]
            | Some spec, _ ->
              elements v (P.Lambda ([ "v" ], P.call "format" [ P.Name "v"; P.Str spec ]))
            | None, String -> v
@@ -405,13 +411,12 @@ let step ~checked ~scalar span : C.step -> P.link list =
       ]
 ;;
 
-let file (f : C.file) =
+let file (f : C.file) ~path =
   let scan =
     match f.format with
     | Parquet ->
       P.Chain
-        ( P.Call
-            (pl "scan_parquet", [ P.Positional (P.call "rp_path" [ P.Str f.location ]) ])
+        ( P.Call (pl "scan_parquet", [ P.Positional path ])
         , [ P.link "select" [ P.Positional (P.names (List.map fst f.columns)) ]
           ; P.link
               "cast"
@@ -422,7 +427,7 @@ let file (f : C.file) =
     | format ->
       P.Call
         ( pl "scan_csv"
-        , [ P.Positional (P.call "rp_path" [ P.Str f.location ]) ]
+        , [ P.Positional path ]
           @ (if format = Input.Tsv then [ P.Keyword ("separator", P.Str "\t") ] else [])
           @ [ P.Keyword
                 ( "schema_overrides"
@@ -481,10 +486,10 @@ let staged ~checked ~scalar (s : C.stage) =
   | Pivot_wider _ -> P.call "rp_unchecked" [ apply ]
 ;;
 
-let rec render ~checked ~scalar ~name (t : C.table) =
+let rec render ~checked ~scalar ~name ~path (t : C.table) =
   let base =
     match t.source with
-    | Read f | Load { file = f; _ } -> file f
+    | Read f | Load { file = f; _ } -> file f ~path:(path f.location)
     | Bound id -> P.Name (name id)
     | Join { left; right; key; kind; covered; relationship } ->
       let joined l r =
@@ -531,8 +536,8 @@ let rec render ~checked ~scalar ~name (t : C.table) =
             ; P.link "select" [ P.Positional (P.names fields) ]
             ] )
       in
-      let l = render ~checked ~scalar ~name left
-      and r = render ~checked ~scalar ~name right in
+      let l = render ~checked ~scalar ~name ~path left
+      and r = render ~checked ~scalar ~name ~path right in
       if checked
       then
         P.call
@@ -554,6 +559,6 @@ let rec render ~checked ~scalar ~name (t : C.table) =
     P.call "rp_staged" [ base; P.List (List.map (staged ~checked ~scalar) stages) ]
 ;;
 
-let table ~checked ~scalar ~name t =
-  render ~checked ~scalar ~name (Dialect.table ~checked t)
+let table ~checked ~scalar ~name ~path t =
+  render ~checked ~scalar ~name ~path (Dialect.table ~checked t)
 ;;

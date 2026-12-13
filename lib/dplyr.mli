@@ -29,12 +29,13 @@ val vector_reduction
   -> R_syntax.expr
 
 val integer_columns : TransformIR.table -> string list
+val absolute : Host.names -> string -> R_syntax.expr
 
 module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
   val dialect : Regex.dialect
-  val read : TransformIR.file -> R_syntax.expr
+  val read : TransformIR.file -> path:R_syntax.expr -> R_syntax.expr
   val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr

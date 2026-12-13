@@ -317,12 +317,21 @@ write_csv(summary, "summary.csv")
 - `load` reads a contracted table ([Contracts](contracts.md)).
 - Readers and writers take a `Path`. A string literal where a `Path` is
   expected is read as a path literal. A path resolves against the project
-  root. Rupam takes the nearest directory above the program that contains
-  `rupam.toml`, or else the program's own directory, and passes it to every
-  process it starts. A generated script run on its own takes the nearest
-  directory above the working directory that contains `rupam.toml`, or else
-  the working directory; generated R finds it with `here::i_am("rupam.toml")`
-  and `here::here()`. The global configuration file does not mark a project.
+  root: the nearest directory above the program that contains `rupam.toml`,
+  or else the program's own directory. Rupam resolves every path itself
+  before it runs code, so the REPL, sessions and `rupam run` read the same
+  files from any working directory. The global configuration file does not
+  mark a project.
+- A generated script finds the root when it runs, searching upward from the
+  working directory. For a program in a project it takes the nearest
+  directory that contains `rupam.toml`, and must run inside the project:
+  generated R starts with `here::i_am("rupam.toml")` and reads
+  `here::here("data/sales.csv")`, and generated Python computes `ROOT` once
+  and reads `ROOT / "data/sales.csv"`. For a program outside a project it
+  takes the root `here::here()` finds: the nearest directory with a `.here`
+  file, an `.Rproj` file, `.vscode/settings.json`, `_quarto.yml`,
+  `renv.lock`, `DESCRIPTION`, `remake.yml`, `.projectile`, `.git` or `.svn`,
+  or else the working directory.
 - A file that cannot be read is `unreadable-input`, naming the path as
   written, the path it resolved to and the root, and the closest existing
   name when there is one.

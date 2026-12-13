@@ -38,15 +38,6 @@ let suffix : Target.language -> string = function
   | R -> ".R"
 ;;
 
-let environment ~root =
-  Array.append
-    [| "RUPAM_ROOT=" ^ root |]
-    (Array.of_list
-       (List.filter
-          (fun binding -> not (String.starts_with ~prefix:"RUPAM_ROOT=" binding))
-          (Array.to_list (Unix.environment ()))))
-;;
-
 let with_script runtime language script f =
   let file, channel = Filename.open_temp_file "rupam-" (suffix language) in
   Fun.protect
@@ -61,33 +52,17 @@ let with_script runtime language script f =
        | _ -> Diagnostic.fail Host_failure (argv.(0) ^ " exited with an error"))
 ;;
 
-let run runtime ~root language script =
+let run runtime language script =
   with_script runtime language script (fun argv ->
-    let pid =
-      Unix.create_process_env
-        argv.(0)
-        argv
-        (environment ~root)
-        Unix.stdin
-        Unix.stdout
-        Unix.stderr
-    in
+    let pid = Unix.create_process argv.(0) argv Unix.stdin Unix.stdout Unix.stderr in
     snd (Unix.waitpid [] pid))
 ;;
 
-let output runtime ~root language script =
+let output runtime language script =
   let printed = ref "" in
   with_script runtime language script (fun argv ->
     let read, write = Unix.pipe ~cloexec:true () in
-    let pid =
-      Unix.create_process_env
-        argv.(0)
-        argv
-        (environment ~root)
-        Unix.stdin
-        write
-        Unix.stderr
-    in
+    let pid = Unix.create_process argv.(0) argv Unix.stdin write Unix.stderr in
     Unix.close write;
     let channel = Unix.in_channel_of_descr read in
     printed := In_channel.input_all channel;

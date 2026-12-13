@@ -277,9 +277,9 @@ let rec declaration env (d : Syntax.declaration) =
       else env
     in
     let env =
-      match (C.inlined e).node with
-      | Constant c -> { env with constants = Scope.Stamps.add id.stamp c env.constants }
-      | _ -> env
+      match Infer.constant_value ctx e with
+      | Some c -> { env with constants = Scope.Stamps.add id.stamp c env.constants }
+      | None -> env
     in
     bind env name binding, [ C.Define (id, e) ]
   | Evaluate x -> env, evaluate env x

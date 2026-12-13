@@ -281,9 +281,18 @@ let builtin (row : Prelude.row) args =
      | Ends, [ x; p ] -> R.call "endsWith" [ x; p ]
      | Detect, [ x; p ] ->
        R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional p ]
-     | Absolute, [ x ] -> R.call "rp_absolute" [ x ]
      | _ -> invalid_arg "Wrong arguments to a builtin")
 ;;
+
+let here location = R.qualified "here" "here" [ R.Positional (R.String location) ]
+
+let file_path names location =
+  match Host.file names location with
+  | Fixed s -> R.String s
+  | Under_root s -> here s
+;;
+
+let absolute = file_path
 
 let integer_columns (t : C.table) =
   List.filter_map (fun (n, typ) -> if T.scalar typ = Int then Some n else None) t.schema
@@ -298,7 +307,7 @@ module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
   val dialect : Regex.dialect
-  val read : C.file -> R.expr
+  val read : C.file -> path:R.expr -> R.expr
   val write : R.expr -> path:R.expr -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
@@ -510,6 +519,8 @@ module Make (Tables : TABLES) = struct
       Tables.choose selected (expression checking names value) R.Na
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
+    | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
+      absolute names location
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
@@ -600,6 +611,8 @@ module Make (Tables : TABLES) = struct
       | Shown (x, format) ->
         let v = go x in
         (match format, T.repr (T.scalar x.typ) with
+         | Some spec, Date ->
+           R.call "format" [ v; R.String (Option.get (Host.date_picture x spec)) ]
          | Some spec, _ -> format_number v (Host.number_format x spec)
          | None, String -> v
          | None, Int -> integer_text v
@@ -798,7 +811,8 @@ module Make (Tables : TABLES) = struct
     let gathering = Host.checked names in
     let base, checks, sources =
       match t.source with
-      | Read f | Load { file = f; _ } -> Tables.read f, [], []
+      | Read f | Load { file = f; _ } ->
+        Tables.read f ~path:(file_path names f.location), [], []
       | Bound id ->
         let name = R.Name (Host.name names id) in
         name, [], if gathering then [ name ] else []
@@ -890,7 +904,7 @@ module Make (Tables : TABLES) = struct
 
   let write names t ~path =
     let ints = integer_columns t in
-    let path = R.call "rp_path" [ R.String path ] in
+    let path = file_path names path in
     if Host.checked names
     then R.call "rp_write" [ table names t; path; R.strings ints ]
     else Tables.write (table names t) ~path ~ints
@@ -914,8 +928,8 @@ module Tibbles = struct
   let inline_helpers = false
   let dialect = Regex.Icu
 
-  let read (f : C.file) =
-    let path = R.Positional (R.call "rp_path" [ R.String f.location ]) in
+  let read (f : C.file) ~path =
+    let path = R.Positional path in
     let scan =
       match f.format with
       | Parquet ->
@@ -1055,16 +1069,14 @@ module Tidypolars = struct
   let inline_helpers = true
   let dialect = Regex.Rust
 
-  let read (f : C.file) =
+  let read (f : C.file) ~path =
     let schema = List.map (fun (n, t) -> R.Named (n, polars_type t)) f.columns in
     let scan =
       match f.format with
       | Parquet ->
         meth
           (meth
-             (R.Call
-                ( pl "scan_parquet"
-                , [ R.Positional (R.call "rp_path" [ R.String f.location ]) ] ))
+             (R.Call (pl "scan_parquet", [ R.Positional path ]))
              "select"
              [ R.Positional (R.strings (List.map fst f.columns)) ])
           "cast"
@@ -1072,7 +1084,7 @@ module Tidypolars = struct
       | Csv | Tsv ->
         R.Call
           ( pl "scan_csv"
-          , [ R.Positional (R.call "rp_path" [ R.String f.location ])
+          , [ R.Positional path
             ; R.Named ("schema", R.Call (R.Name "list", schema))
             ; R.Named ("has_header", R.Logical false)
             ; R.Named ("skip_rows", R.Number "1L")

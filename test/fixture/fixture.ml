@@ -302,9 +302,8 @@ let on_script (target : Target.t) source =
     let printed =
       Runtime.output
         (Runtime.resolve Project.standalone target.language)
-        ~root:(Sys.getcwd ())
         target.language
-        (fst (B.script (elaborated completed)))
+        (fst (B.script (Resolved (Sys.getcwd ())) (elaborated completed)))
     in
     match schema with
     | Some schema ->

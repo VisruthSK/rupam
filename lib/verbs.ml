@@ -266,12 +266,16 @@ let select context span (t : C.table) (arguments : arguments) =
          (match context.constant { form = argument; span } with
           | Some (Regex pattern | Text pattern) ->
             Some (List.filter (Regex.search (Terms.regex span pattern)) fields)
-          | _ ->
+          | Some _ ->
             fail
               span
               Invalid_selector
-              "matches() needs its pattern written in the program, as r\"...\" or a \
-               string")
+              "matches() takes a pattern, as r\"...\" or a string"
+          | None ->
+            Diagnostic.needs_constant
+              span
+              ~what:"The pattern of matches()"
+              ~written:"r\"...\" or a string")
        | Some Where, Name (Bare, p) when Verb.predicate p = Some Is_number ->
          Some (List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields)
        | (Some (Starts_with | Ends_with | Contains | Where) | None), _ -> None)

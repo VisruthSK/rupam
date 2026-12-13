@@ -1,3 +1,10 @@
+type root =
+  | Resolved of string
+  | Project
+  | Here
+
 val slashed : string -> string
+val rooted : string -> bool
+val lexical : string -> string
 val relative : root:string -> string -> string
 val absolute : root:string -> string -> string

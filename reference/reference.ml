@@ -253,14 +253,7 @@ let trim_white text =
   uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
 ;;
 
-let absolute path =
-  let root =
-    match Sys.getenv_opt "RUPAM_ROOT" with
-    | Some root when root <> "" -> root
-    | _ -> Sys.getcwd ()
-  in
-  Location.absolute ~root path
-;;
+let absolute path = Location.absolute ~root:(Sys.getcwd ()) path
 
 let builtin e call (row : Prelude.row) args =
   match row, args with
@@ -604,6 +597,11 @@ let rec eval env ?rows (e : C.expr) =
       List.map
         (function
           | C.Fixed s -> Some s
+          | Shown (x, Some spec) when T.repr (T.scalar x.typ) = Date ->
+            (match here x, Date_format.parse spec with
+             | Missing, _ -> None
+             | Date d, Ok picture -> Some (Date_format.render picture d)
+             | _ -> fail x Unsupported_feature "A date spec needs a date")
           | Shown (x, Some _) ->
             fail x Unsupported_feature "Format specs are not in the reference evaluator"
           | Shown (x, None) ->

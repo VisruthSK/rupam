@@ -23,12 +23,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C258 | Unknown string escape | `"C:\data"` | `syntax-error` naming the escape problem | active |
 | C260 | Path literal | `read_csv(p"conformance/data/sales.csv")` | the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path` | active |
 | C261 | Path interpolation computed during checking | `name := "sales"; read_csv(p"conformance/data/{name}.csv")` | the sales table: the interpolated piece is known during checking, so the input is resolved and locked | active |
-| C262 | Path piece that depends on data | `s \|> mutate(out := absolute(p"out/{region}.csv"))` | error: an interpolated piece of a path must be computable during checking, without reading data | active |
 | C263 | Backslash in a path | `read_csv(p"conformance\data\sales.csv")` | `syntax-error` with a mechanical fix rewriting the path to `p"conformance/data/sales.csv"` | pending |
 | C264 | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | active |
 | C265 | Unicode escape | `"caf\u{e9}"` | the string `café` | active |
 | C266 | Escapes outside the set | `"a\bc"`, `"\x41"`, `"\065"` | `syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes | active |
-| C273 | Date interpolated with a picture | `"{d"2026-07-04":DD/MM/YYYY}"` | `"04/07/2026"`: a date spec is an ISO 8601 picture, as in `parse_date` | pending |
+| C273 | Date interpolated with a picture | `day := d"2026-07-04"; "{day:DD/MM/YYYY}"` | `"04/07/2026"`: a date spec is an ISO 8601 picture, as in `parse_date` | active |
 | C275 | Time literal validated during checking | `t"24:00"`, `t"9:30"` | `syntax-error`: a time is `hh:mm` or `hh:mm:ss` from `00:00` to `23:59:59` | active |
 
 ### [Grammar](syntax.md#grammar)
@@ -225,6 +224,15 @@ results are compared. A pending case is specified but not yet implemented.
 | C33 | Datetimes in different zones | `DateTime<"UTC">` compared with `DateTime<"Europe/Paris">` | type error | pending |
 | C274 | Time values | `t"09:30"` and `t"23:59:59"` compared, sorted, taken apart with `hour`, `minute` and `second`, and interpolated | `t"09:30:00"`, `t"23:59:59"`, `TRUE`, `TRUE`, `23`, `59`, `59`, `"at 09:30:00"`, `[t"09:30:00", t"23:59:59"]` | active |
 | C276 | Time column | `s \|> mutate(start := t"09:30")` | a table with a `Time` column `start` on every dialect; alpha.2 rejects it with `unsupported-column-type` | pending |
+
+### [Constants](types.md#constants)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C255 | Pattern must be a constant | `fn(p) str_detect("abc", p)` | `needs-constant`: a function parameter is not a constant, so the pattern cannot be validated during checking | active |
+| C262 | Path piece that depends on data | `s \|> mutate(out := absolute(p"out/{region}.csv"))` | `needs-constant`: a piece that depends on data is not a constant | active |
+| C279 | Constants through bindings | `part := "DD"; format := "YYYY-MM-{part}"; unit := "month"`, then `parse_date("2026-07-04", format)` and `floor_date(d"2026-07-04", unit)` | `(d"2026-07-04", d"2026-07-01")`: a name bound to a constant, and a string interpolating constants, are constants | active |
+| C280 | A branch is not a constant | `floor_date(d"2026-07-04", if (TRUE) "year" else "month")` | `needs-constant`: a branch of `if` is not a constant, even when its condition is | active |
 
 ### [Effects](types.md#effects)
 
@@ -425,7 +433,6 @@ results are compared. A pending case is specified but not yet implemented.
 | C250 | Pattern validated during checking | `filter(str_detect(region, "(?=N)"))` | `syntax-error` before anything runs: lookaround is not in the regex dialect | active |
 | C253 | Regex dialect on every target | `mutate(digit := str_detect(code, "^\\d$"), one := str_detect(code, "^.$"))` | `\d` is the ASCII digits and `.` one code point on every target: `٣` is not a digit, `é` is one character | active |
 | C254 | End anchor is the end of the string | `[str_detect("a\n", "a$"), str_detect("\n", "^$"), str_detect("a", "a$")]` | `[FALSE, FALSE, TRUE]`: `$` does not match before a final newline | active |
-| C255 | Pattern must be a literal | `fn(p) str_detect("abc", p)` | `wrong-arguments`: a pattern that is not written in the program cannot be validated during checking | active |
 | C277 | Regex bound to a name in str_detect | `digits := r"^\d+$"`, then `str_detect("2026", digits)` and `str_detect("20x6", digits)` | `(TRUE, FALSE)`: the name stands for its pattern | active |
 
 ### [Dates and times](stdlib.md#dates-and-times)

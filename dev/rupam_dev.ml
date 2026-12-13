@@ -72,7 +72,7 @@ let typed path = List.iter print_endline (typed_lines (elaborate path))
 
 let generated dialect items =
   let module B = (val Backend.of_target dialect) in
-  let text, locations = B.script items in
+  let text, locations = B.script Here items in
   let locations =
     List.map
       (fun (l : Document.location) ->
@@ -91,7 +91,7 @@ let code dialect checked path =
   if checked
   then
     let module B = (val Backend.of_target dialect) in
-    print_endline (B.statements (Host.checking (B.names ())) items)
+    print_endline (B.statements (Host.checking (B.names Here)) items)
   else print_endline (generated dialect items)
 ;;
 

@@ -96,5 +96,18 @@ let read pieces text =
   go 0 [] pieces
 ;;
 
+let render pieces date =
+  let year, month, day = Calendar.ymd date in
+  String.concat
+    ""
+    (List.map
+       (function
+         | Field Year -> Printf.sprintf "%04d" year
+         | Field Month -> Printf.sprintf "%02d" month
+         | Field Day -> Printf.sprintf "%02d" day
+         | Literal s -> s)
+       pieces)
+;;
+
 let iso = [ Field Year; Literal "-"; Field Month; Literal "-"; Field Day ]
 let of_iso = read iso

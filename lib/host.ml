@@ -7,20 +7,42 @@ type names =
   ; used : (string, unit) Hashtbl.t
   ; next : (string, int) Hashtbl.t
   ; checked : bool
+  ; root : Location.root
+  ; project : bool ref
   }
 
-let names reserved =
+let names root reserved =
   { reserved
   ; bound = Hashtbl.create 64
   ; used = Hashtbl.create 64
   ; next = Hashtbl.create 64
   ; checked = false
+  ; root
+  ; project = ref false
   }
 ;;
 
 let checking names = { names with checked = true }
 let unchecked names = { names with checked = false }
 let checked names = names.checked
+let rooted root names = { names with root }
+
+type file =
+  | Fixed of string
+  | Under_root of string
+
+let file names path =
+  if Location.rooted path
+  then Fixed (Location.lexical path)
+  else (
+    match names.root with
+    | Resolved root -> Fixed (Location.absolute ~root path)
+    | Project | Here ->
+      names.project := true;
+      Under_root (Location.lexical path))
+;;
+
+let found_root names = if !(names.project) then Some names.root else None
 
 let policy_name names : C.policy -> string = function
   | Skip -> "skip"
@@ -100,6 +122,12 @@ let integer e = T.scalar e.C.typ = Int
 
 let reduction_kind names (r : Prelude.reduction) e =
   if r = Sum && names.checked && integer e then "int_sum" else Prelude.reduction_name r
+;;
+
+let date_picture (e : C.expr) spec =
+  match T.repr (T.scalar e.typ), Date_format.parse spec with
+  | Date, Ok picture -> Some (Date_format.strftime picture)
+  | _ -> None
 ;;
 
 let number_format e spec =

@@ -178,6 +178,12 @@ let base project directory =
   | None -> directory
 ;;
 
+let exported project : Location.root =
+  match project.root with
+  | Some _ -> Project
+  | None -> Here
+;;
+
 let require_target project =
   match project.target.value with
   | Some d -> d

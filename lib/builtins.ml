@@ -191,42 +191,57 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     let row, values =
       match row, values with
       | Round, [ _; _ ] -> Prelude.Round_digits, values
-      | Floor_month, [ x; { node = Constant (Text unit); _ } ] ->
-        ( (match unit with
-           | "year" -> Prelude.Floor_year
-           | "month" -> Floor_month
-           | "week" -> Floor_week
-           | _ ->
-             fail
-               span
-               Wrong_arguments
-               "floor_date takes unit \"year\", \"month\" or \"week\"")
-        , [ x ] )
-      | Floor_month, [ _; _ ] ->
-        fail span Wrong_arguments "floor_date needs a literal unit"
+      | Floor_month, [ x; unit ] ->
+        (match ctx.constant unit with
+         | Some (Text "year") -> Prelude.Floor_year, [ x ]
+         | Some (Text "month") -> Floor_month, [ x ]
+         | Some (Text "week") -> Floor_week, [ x ]
+         | Some _ ->
+           fail
+             unit.span
+             Wrong_arguments
+             "floor_date takes unit \"year\", \"month\" or \"week\""
+         | None ->
+           Diagnostic.needs_constant
+             unit.span
+             ~what:"floor_date's unit"
+             ~written:"\"year\", \"month\" or \"week\"")
+      | Absolute, [ path ] ->
+        (match ctx.constant path with
+         | Some (Path text | Text text) ->
+           row, [ { path with node = Constant (Path text); typ = T.single Path } ]
+         | Some _ -> row, values
+         | None ->
+           Diagnostic.needs_constant
+             path.span
+             ~what:"absolute()'s path"
+             ~written:"p\"...\"")
       | Detect, [ x; pattern ] ->
         (match ctx.constant pattern with
          | Some (Text text | Regex text) ->
            ignore (Terms.regex pattern.span text);
            row, [ x; { pattern with node = Constant (Text text); typ = T.single String } ]
-         | _ ->
-           fail
+         | Some _ -> row, values
+         | None ->
+           Diagnostic.needs_constant
              pattern.span
-             Wrong_arguments
-             "str_detect needs its pattern written in the program, as r\"...\" or a \
-              string, so it can be checked")
+             ~what:"str_detect's pattern"
+             ~written:"r\"...\" or a string")
       | Parse_date, [ x; format ] ->
-        (match C.inlined format with
-         | { node = Constant (Text text); _ } as literal ->
+        (match ctx.constant format with
+         | Some (Text text) ->
            (match Date_format.parse text with
-            | Ok _ -> row, [ x; literal ]
+            | Ok _ ->
+              ( row
+              , [ x; { format with node = Constant (Text text); typ = T.single String } ]
+              )
             | Error problem -> fail format.span Wrong_arguments problem)
-         | _ ->
-           fail
+         | Some _ -> row, values
+         | None ->
+           Diagnostic.needs_constant
              format.span
-             Wrong_arguments
-             "parse_date needs its format written as a string such as \"YYYY-MM-DD\", so \
-              it can be checked")
+             ~what:"parse_date's format"
+             ~written:"a string such as \"YYYY-MM-DD\"")
       | row, _ -> row, values
     in
     let params, result = signature ctx.level row in

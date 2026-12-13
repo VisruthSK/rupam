@@ -52,6 +52,7 @@ let reserved =
   ; "rp_values"
   ; "rp_input"
   ; "rp_fallback"
+  ; "ROOT"
   ]
   @ String.split_on_char
       ' '
@@ -79,7 +80,21 @@ let reserved =
        tuple type vars zip"
 ;;
 
-let names () = Host.names reserved
+let names root = Host.names root reserved
+let under_root location = P.Binary (Divide, P.Name "ROOT", P.Str location)
+
+let file_path names location =
+  match Host.file names location with
+  | Fixed s -> P.Str s
+  | Under_root s -> under_root s
+;;
+
+let absolute names location =
+  match Host.file names location with
+  | Fixed s -> P.Str s
+  | Under_root s -> P.meth (under_root s) "as_posix" []
+;;
+
 let math name a = P.Call (P.Attribute (P.Name "math", name), [ P.Positional a ])
 
 let math2 name a b =
@@ -234,7 +249,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Trim, [ a ] -> P.meth a "strip" [ P.Positional (P.Str white_space) ]
   | Starts, [ a; b ] -> P.meth a "startswith" [ P.Positional b ]
   | Ends, [ a; b ] -> P.meth a "endswith" [ P.Positional b ]
-  | Absolute, [ a ] -> P.call "rp_absolute" [ a ]
   | Detect, [ a; b ] ->
     P.Binary
       ( Is_not
@@ -375,6 +389,8 @@ and node names (e : C.expr) : P.expr =
          (ps, builtin ~checked:(Host.checked names) row (List.map (fun p -> P.Name p) ps))
      | _ -> P.Name name)
   | Variable id -> name id
+  | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
+    absolute names location
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)
@@ -470,7 +486,10 @@ and node names (e : C.expr) : P.expr =
   | Text pieces ->
     let part = function
       | C.Fixed s -> P.Str s
-      | Shown (x, Some spec) -> P.call "format" [ go x; P.Str spec ]
+      | Shown (x, Some spec) ->
+        P.call
+          "format"
+          [ go x; P.Str (Option.value (Host.date_picture x spec) ~default:spec) ]
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
          | String | Path -> go x
@@ -506,6 +525,7 @@ and table names t =
     ~checked:(Host.checked names)
     ~scalar:(value names)
     ~name:(Host.name names)
+    ~path:(file_path names)
     t
 
 and match_ names subject arms =
@@ -609,9 +629,7 @@ let statement names : C.item -> P.statement option = function
   | Write ({ node = Table t; _ }, path) ->
     Some
       (P.Expression
-         (let write =
-            P.link "write_parquet" [ P.Positional (P.call "rp_path" [ P.Str path ]) ]
-          in
+         (let write = P.link "write_parquet" [ P.Positional (file_path names path) ] in
           match collected names t with
           | P.Chain (base, links) -> P.Chain (base, links @ [ write ])
           | e -> P.Chain (e, [ write ])))
@@ -620,8 +638,41 @@ let statement names : C.item -> P.statement option = function
 
 let statements names items = List.filter_map (statement names) items
 
-let script items =
-  let body = statements (names ()) items in
+let project_root =
+  P.Verbatim
+    "ROOT = next(\n\
+    \    directory\n\
+    \    for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
+    \    if (directory / \"rupam.toml\").exists()\n\
+     )\n"
+;;
+
+let here_root =
+  P.Verbatim
+    "ROOT = next(\n\
+    \    (\n\
+    \        directory\n\
+    \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
+    \        if any(directory.glob(\"*.Rproj\"))\n\
+    \        or any(\n\
+    \            (directory / marker).exists()\n\
+    \            for marker in [\".here\", \".vscode/settings.json\", \"_quarto.yml\", \
+     \"renv.lock\", \"DESCRIPTION\", \"remake.yml\", \".projectile\", \".git\", \".svn\"]\n\
+    \        )\n\
+    \    ),\n\
+    \    pathlib.Path.cwd(),\n\
+     )\n"
+;;
+
+let script root items =
+  let names = names root in
+  let body = statements names items in
+  let body =
+    match Host.found_root names with
+    | Some Project -> project_root :: body
+    | Some Here -> here_root :: body
+    | Some (Resolved _) | None -> body
+  in
   let adapters = Adapters.python ^ Adapters.polars in
   let code = fst (P.program body) in
   P.program (P.Verbatim (Preamble.used adapters code) :: body)
