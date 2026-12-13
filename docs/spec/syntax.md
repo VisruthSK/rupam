@@ -65,7 +65,8 @@
   and requires a `showable` type. `{expr=}` inserts the expression's source
   text, `=`, then its display. Specs follow Python's format mini-language for
   numbers (fill, alignment, sign, width, `,` grouping, precision and the
-  types `d`, `f`, `e`, `g` and `%`) and strftime for dates; a spec of the wrong
+  types `d`, `f`, `e`, `g` and `%`) and, for dates, the ISO 8601 pictures of
+  `parse_date` ([Standard library](stdlib.md#dates-and-times)); a spec of the wrong
   type is a type error. Interpolation lifts: a string with an optional part
   is optional and missing where that part is missing. `\{` and `\}` are
   literal braces.

@@ -450,7 +450,7 @@ module Make (Tables : Dplyr.TABLES) = struct
            [ R.call
                "vapply"
                [ go set
-               ; R.Function ([ "item" ], R.call "identical" [ R.Name "item"; go x ])
+               ; R.Function ([ "rp_item" ], R.call "identical" [ R.Name "rp_item"; go x ])
                ; R.Logical true
                ]
            ])
@@ -464,7 +464,7 @@ module Make (Tables : Dplyr.TABLES) = struct
                Dplyr.format_number (go x) (Host.number_format x spec)
              | Shown (x, None) ->
                (match T.repr (T.scalar x.typ) with
-                | String -> go x
+                | String | Path -> go x
                 | Int -> Dplyr.integer_text (go x)
                 | Float -> R.call "rp_float" [ go x ]
                 | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
@@ -541,7 +541,7 @@ module Make (Tables : Dplyr.TABLES) = struct
       in
       List.concat tests, List.concat bound
     in
-    let subject_name = "subject" in
+    let subject_name = "rp_subject" in
     let branch (arm : C.arm) rest =
       let tests, bound = pattern ~typ:subject.typ (R.Name subject_name) arm.pattern in
       let bind body =
@@ -604,7 +604,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     let body = statements (names ()) items in
     let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
     let code = fst (R.program body) in
-    R.program (R.Verbatim (Preamble.used adapters code) :: statements (names ()) items)
+    R.program (R.Verbatim (Preamble.used adapters code) :: body)
   ;;
 
   let result names (t : C.table) ~path =

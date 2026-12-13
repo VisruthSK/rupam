@@ -754,7 +754,7 @@ module Make (Tables : TABLES) = struct
         let summarised =
           located (Tables.summarise input ~by (List.map measure measures))
         in
-        (match deferred_counts measures with
+        (match deferred with
          | [] -> summarised
          | counts ->
            R.pipe
@@ -819,14 +819,8 @@ module Make (Tables : TABLES) = struct
             | _ -> [ unmatched left_table right_table; unmatched right_table left_table ])
           else []
         in
-        let limited =
-          match relationship with
-          | Some ((One_to_one | Many_to_one | One_to_many) as r) when Host.checked names
-            -> Some r
-          | Some _ | None -> None
-        in
         let cardinality =
-          match limited with
+          match relationship with
           | Some r when gathering ->
             let repeated_matches rows other =
               repeated
@@ -849,7 +843,8 @@ module Make (Tables : TABLES) = struct
                ; repeated_matches left_table right_table
                ]
              | Many_to_one -> [ repeated_matches right_table left_table ]
-             | One_to_many | Many_to_many -> [ repeated_matches left_table right_table ])
+             | One_to_many -> [ repeated_matches left_table right_table ]
+             | Many_to_many -> [])
           | Some _ | None -> []
         in
         let columns =

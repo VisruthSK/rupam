@@ -1074,7 +1074,7 @@ and interpolate ctx span pieces =
       let v = expr ctx value in
       let p = parts ~allowed:row_shapes v.span v.typ in
       (match T.repr p.base, format with
-       | (Int | Float), _ | Var _, None | (Bool | String), None -> ()
+       | (Int | Float), _ | Var _, None | (Bool | String | Path), None -> ()
        | Var _, Some _ -> expect_base span (T.fresh_base ~kind:Number ctx.level) p.base
        | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f) ->
          ()

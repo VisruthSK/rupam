@@ -28,6 +28,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C264 | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | active |
 | C265 | Unicode escape | `"caf\u{e9}"` | the string `café` | active |
 | C266 | Escapes outside the set | `"a\bc"`, `"\x41"`, `"\065"` | `syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes | active |
+| C273 | Date interpolated with a picture | `"{d"2026-07-04":DD/MM/YYYY}"` | `"04/07/2026"`: a date spec is an ISO 8601 picture, as in `parse_date` | pending |
 
 ### [Grammar](syntax.md#grammar)
 
@@ -188,6 +189,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C40 | Float to Int conversion | `Int(x)` with `x : Float`; `Int(round(x))` | type error; accepted with checked range | pending |
 | C49 | Conversion out of the Int range | `Int(round(1e100))` | conversion-range error, not wrap or None | pending |
+| C272 | Generated code never captures a user's name | bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string | every expression sees the user's binding, and an interpolated path inserts its text unquoted | active |
 
 ### [Records and rows](types.md#records-and-rows)
 

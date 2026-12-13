@@ -5,7 +5,6 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 ## 0.0.0-alpha.2: a checker to trust
 
-- [What is left](reread-remaining.md)
 - [Performance: what is left](performance-remaining.md)
 
 ## 0.0.0-alpha.3: the full grammar

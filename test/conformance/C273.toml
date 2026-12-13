@@ -1,0 +1,14 @@
+id = "C273"
+status = "pending"
+title = "Date interpolated with a picture"
+section = "syntax.md#literals"
+program = '''`"{d"2026-07-04":DD/MM/YYYY}"`'''
+expected = '''`"04/07/2026"`: a date spec is an ISO 8601 picture, as in `parse_date`'''
+
+[run]
+source = '''
+"{d"2026-07-04":DD/MM/YYYY}"
+'''
+
+[expect]
+value = '''"04/07/2026"'''

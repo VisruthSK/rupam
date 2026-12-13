@@ -49,9 +49,9 @@ let reserved =
   ; "re"
   ; "statistics"
   ; "sys"
-  ; "reduced_values"
-  ; "reduced_input"
-  ; "fallback_value"
+  ; "rp_values"
+  ; "rp_input"
+  ; "rp_fallback"
   ]
   @ String.split_on_char
       ' '
@@ -101,7 +101,7 @@ let add_months date months =
 
 let vector_reduction (plan : Dialect.reduction) input =
   let reduce xs =
-    let values = P.Name "reduced_values" in
+    let values = P.Name "rp_values" in
     let kept =
       if plan.drop_missing
       then
@@ -113,7 +113,7 @@ let vector_reduction (plan : Dialect.reduction) input =
           ]
       else xs
     in
-    let bound = P.Walrus ("reduced_values", kept) in
+    let bound = P.Walrus ("rp_values", kept) in
     let nonempty result = P.If (bound, result, P.Null) in
     let several result =
       P.If (P.Binary (Greater, P.call "len" [ bound ], P.Int "1"), result, P.Null)
@@ -143,9 +143,9 @@ let vector_reduction (plan : Dialect.reduction) input =
   if plan.missing_if_any
   then
     P.If
-      ( P.Binary (In, P.Null, P.Walrus ("reduced_input", input))
+      ( P.Binary (In, P.Null, P.Walrus ("rp_input", input))
       , P.Null
-      , reduce (P.Name "reduced_input") )
+      , reduce (P.Name "rp_input") )
   else reduce input
 ;;
 
@@ -266,15 +266,16 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
      | _, _ when sign s <> 0 || not checked ->
        let continues =
          P.Lambda
-           ( [ "v" ]
+           ( [ "rp_value" ]
            , match sign s with
              | 0 ->
                P.If
                  ( P.Binary (Greater, s, P.Int "0")
-                 , P.Binary (Less_equal, P.Name "v", b)
-                 , P.Binary (Greater_equal, P.Name "v", b) )
-             | k -> P.Binary ((if k > 0 then Less_equal else Greater_equal), P.Name "v", b)
-           )
+                 , P.Binary (Less_equal, P.Name "rp_value", b)
+                 , P.Binary (Greater_equal, P.Name "rp_value", b) )
+             | k ->
+               P.Binary
+                 ((if k > 0 then Less_equal else Greater_equal), P.Name "rp_value", b) )
        in
        P.call
          "list"
@@ -285,7 +286,9 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
                    (P.call
                       "map"
                       [ P.Lambda
-                          ([ "i" ], P.Binary (Add, a, P.Binary (Multiply, P.Name "i", s)))
+                          ( [ "rp_index" ]
+                          , P.Binary (Add, a, P.Binary (Multiply, P.Name "rp_index", s))
+                          )
                       ; P.Call (P.Attribute (P.Name "itertools", "count"), [])
                       ])
                ] )
@@ -420,7 +423,7 @@ and node names (e : C.expr) : P.expr =
     else P.call "list" [ P.call "map" (f :: vectors) ]
   | If (c, a, b) -> P.If (go c, go a, go b)
   | Coalesce (a, b) ->
-    P.If (is_none (P.Walrus ("fallback_value", go a)), go b, P.Name "fallback_value")
+    P.If (is_none (P.Walrus ("rp_fallback", go a)), go b, P.Name "rp_fallback")
   | Require x | Guarded (_, x) -> go x
   | Match (subject, arms) -> match_ names subject arms
   | Lambda (ids, body) -> P.Lambda (List.map (Host.name names) ids, go body)
@@ -461,7 +464,7 @@ and node names (e : C.expr) : P.expr =
       | Shown (x, Some spec) -> P.call "format" [ go x; P.Str spec ]
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
-         | String -> go x
+         | String | Path -> go x
          | Int -> P.call "str" [ go x ]
          | Float -> P.call "repr" [ go x ]
          | Bool -> P.If (go x, P.Str "TRUE", P.Str "FALSE")
@@ -552,7 +555,7 @@ and match_ names subject arms =
     List.concat tests, List.concat bound
   in
   let branch (arm : C.arm) rest =
-    let tests, bound = pattern (P.Name "subject") arm.pattern in
+    let tests, bound = pattern (P.Name "rp_subject") arm.pattern in
     let bind body =
       match bound with
       | [] -> body
@@ -568,7 +571,7 @@ and match_ names subject arms =
     | Some test -> P.If (test, body, rest)
   in
   P.Call
-    ( P.Lambda ([ "subject" ], List.fold_right branch arms P.Null)
+    ( P.Lambda ([ "rp_subject" ], List.fold_right branch arms P.Null)
     , [ P.Positional (go subject) ] )
 ;;
 
@@ -611,7 +614,7 @@ let script items =
   let body = statements (names ()) items in
   let adapters = Adapters.python ^ Adapters.polars in
   let code = fst (P.program body) in
-  P.program (P.Verbatim (Preamble.used adapters code) :: statements (names ()) items)
+  P.program (P.Verbatim (Preamble.used adapters code) :: body)
 ;;
 
 let result names (t : C.table) ~path =
