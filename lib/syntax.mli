@@ -38,6 +38,7 @@ type literal =
   | Text of string
   | Bool of bool
   | Date of string
+  | Time of string
   | Regex of string
   | Absent
 [@@deriving sexp_of]

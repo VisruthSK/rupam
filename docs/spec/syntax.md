@@ -59,7 +59,9 @@
   unsolved numeric literal constraints generalise with functions. Underscores
   may occur singly between any two digits, including fraction and exponent
   digits; no fixed grouping width is required. They are ignored numerically.
-- Date, time and regex literals are validated during checking.
+- Date, time and regex literals are validated during checking. A time is
+  `t"hh:mm"` or `t"hh:mm:ss"` in ISO 8601 extended form, 24-hour, from
+  `00:00` to `23:59:59`, in whole seconds.
 - Strings interpolate `{expr}`, `{expr:spec}` and `{expr=}`. `{expr}` inserts
   `String(expr)`, the rupam display format ([Conversions](types.md#conversions)),
   and requires a `showable` type. `{expr=}` inserts the expression's source

@@ -19,7 +19,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C93 | Digit separators and rest patterns | `1_00_000`, `1.234_56`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
 | C251 | Regex literal validated during checking | `select(matches(r"[z-a]"))` | `syntax-error`: the class range runs backwards | active |
-| C257 | Time literal | `t"09:30"` | a value of type `Time` | pending |
+| C257 | Time literal | `t"09:30"` | a value of type `Time` | active |
 | C258 | Unknown string escape | `"C:\data"` | `syntax-error` naming the escape problem | active |
 | C260 | Path literal | `read_csv(p"conformance/data/sales.csv")` | the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path` | active |
 | C261 | Path interpolation computed during checking | `name := "sales"; read_csv(p"conformance/data/{name}.csv")` | the sales table: the interpolated piece is known during checking, so the input is resolved and locked | active |
@@ -29,6 +29,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C265 | Unicode escape | `"caf\u{e9}"` | the string `café` | active |
 | C266 | Escapes outside the set | `"a\bc"`, `"\x41"`, `"\065"` | `syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes | active |
 | C273 | Date interpolated with a picture | `"{d"2026-07-04":DD/MM/YYYY}"` | `"04/07/2026"`: a date spec is an ISO 8601 picture, as in `parse_date` | pending |
+| C275 | Time literal validated during checking | `t"24:00"`, `t"9:30"` | `syntax-error`: a time is `hh:mm` or `hh:mm:ss` from `00:00` to `23:59:59` | active |
 
 ### [Grammar](syntax.md#grammar)
 
@@ -107,7 +108,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C252 | Regex value | `p := r"^[A-Z]{3}\d+$"` | `p : Regex`, usable wherever a pattern is | pending |
+| C252 | Regex value | `p := r"^[A-Z]{3}\d+$"` | `p : Regex`, usable wherever a pattern is | active |
 
 ### [Shapes and lifting](types.md#shapes-and-lifting)
 
@@ -222,6 +223,8 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | C33 | Datetimes in different zones | `DateTime<"UTC">` compared with `DateTime<"Europe/Paris">` | type error | pending |
+| C274 | Time values | `t"09:30"` and `t"23:59:59"` compared, sorted, taken apart with `hour`, `minute` and `second`, and interpolated | `t"09:30:00"`, `t"23:59:59"`, `TRUE`, `TRUE`, `23`, `59`, `59`, `"at 09:30:00"`, `[t"09:30:00", t"23:59:59"]` | active |
+| C276 | Time column | `s \|> mutate(start := t"09:30")` | a table with a `Time` column `start` on every dialect; alpha.2 rejects it with `unsupported-column-type` | pending |
 
 ### [Effects](types.md#effects)
 
@@ -297,6 +300,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C247 | Select by suffix | `select(ends_with("st"))` | the columns whose names end with `st`, in schema order | active |
 | C248 | Select by substring | `select(contains("e"))` | the columns whose names contain `e`, in schema order | active |
 | C249 | Select by regular expression | `select(matches(r"^c[a-z]+$"))` | the columns whose names match the regular expression, in schema order | active |
+| C278 | Regex bound to a name in matches() | `first := r"^x$"`, then `s \|> select(matches(first))` | the column `x` only: the name stands for its pattern, not a column | active |
 
 ### [Keys and joins](tables.md#keys-and-joins)
 
@@ -422,6 +426,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C253 | Regex dialect on every target | `mutate(digit := str_detect(code, "^\\d$"), one := str_detect(code, "^.$"))` | `\d` is the ASCII digits and `.` one code point on every target: `٣` is not a digit, `é` is one character | active |
 | C254 | End anchor is the end of the string | `[str_detect("a\n", "a$"), str_detect("\n", "^$"), str_detect("a", "a$")]` | `[FALSE, FALSE, TRUE]`: `$` does not match before a final newline | active |
 | C255 | Pattern must be a literal | `fn(p) str_detect("abc", p)` | `wrong-arguments`: a pattern that is not written in the program cannot be validated during checking | active |
+| C277 | Regex bound to a name in str_detect | `digits := r"^\d+$"`, then `str_detect("2026", digits)` and `str_detect("20x6", digits)` | `(TRUE, FALSE)`: the name stands for its pattern | active |
 
 ### [Dates and times](stdlib.md#dates-and-times)
 

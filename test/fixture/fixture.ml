@@ -271,6 +271,8 @@ let parquet_cell typ = function
      | Float -> Display.float (float_of_string text)
      | String | Path | Variant _ -> Display.quote text
      | Date -> Printf.sprintf {|d"%s"|} text
+     | Time -> Printf.sprintf {|t"%s"|} text
+     | Regex -> Printf.sprintf {|r"%s"|} text
      | Int | Duration | Period | Tuple _ | Record _ | Table _ | Arrow _ | Nested _ | Var _
        -> text)
 ;;

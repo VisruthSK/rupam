@@ -16,6 +16,7 @@ val double : R_syntax.expr -> R_syntax.expr
 val integer : Integer.t -> R_syntax.expr
 val integer_text : R_syntax.expr -> R_syntax.expr
 val missing : Types.t -> R_syntax.expr
+val clock : R_syntax.expr -> R_syntax.expr
 val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val format_number : R_syntax.expr -> string -> R_syntax.expr
 

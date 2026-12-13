@@ -87,6 +87,7 @@ rule token = parse
  | '"' { spanning (string (literal Text)) lexbuf }
  | 'p' '"' { spanning (string (literal Path)) lexbuf }
  | 'd' '"' ([^'"' '\n']* as s) '"' { DATE s }
+ | 't' '"' ([^'"' '\n']* as s) '"' { TIME s }
  | 'r' '"' ([^'"' '\n']* as s) '"' { REGEX s }
  | '|' { BAR } | '?' { QUESTION } | '@' { AT }
  | '[' { LB } | ']' { RB } | '{' { LC } | '}' { RC }

@@ -118,12 +118,19 @@ let constant span = function
     (match Date_format.of_iso s with
      | Some d -> Date d
      | None -> fail span Syntax_error ("Invalid date " ^ s ^ "; write d\"YYYY-MM-DD\""))
+  | Time s ->
+    (match Time_of_day.of_iso s with
+     | Some t -> Time t
+     | None ->
+       fail
+         span
+         Syntax_error
+         ("Invalid time "
+          ^ s
+          ^ "; write t\"hh:mm\" or t\"hh:mm:ss\" from 00:00 to 23:59:59"))
   | Regex s ->
     ignore (regex span s);
-    fail
-      span
-      Unsupported_feature
-      "A regular expression is not a value yet; it selects columns in matches()"
+    Regex s
   | Absent -> assert false
 ;;
 
@@ -135,6 +142,8 @@ let constant_base level : C.constant -> T.base = function
   | Path _ -> Path
   | Bool _ -> Bool
   | Date _ -> Date
+  | Time _ -> Time
+  | Regex _ -> Regex
 ;;
 
 let policy_of ?span = function
@@ -246,6 +255,8 @@ let rec annotation env params level : Syntax.annotation -> T.t = function
      | "String", [] -> T.single String
      | "Bool", [] -> T.single Bool
      | "Date", [] -> T.single Date
+     | "Time", [] -> T.single Time
+     | "Regex", [] -> T.single Regex
      | "Path", [] -> T.single Path
      | "List", [ t ] -> T.vector t
      | "Option", [ t ] -> T.optional t

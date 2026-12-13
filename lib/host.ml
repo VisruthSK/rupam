@@ -77,6 +77,8 @@ and base b : Yojson.Basic.t =
   | Bool -> `String "bool"
   | String | Path -> `String "string"
   | Date -> `String "date"
+  | Time -> `String "time"
+  | Regex -> `String "regex"
   | Duration -> `String "duration"
   | Period -> `String "period"
   | Nested t -> descriptor t

@@ -149,7 +149,9 @@ ordering is UTF-8 byte order.
 Literal characters, `.`, character classes and ranges, `\d \w \s` and
 negations, `^ $`, groups, non-capturing groups, named groups, alternation,
 and `* + ? {m,n}` with lazy forms. No backreferences or lookaround. Patterns
-are validated during checking. Match leftmost-first, nonoverlapping; dot
+are validated during checking. `str_detect` and `matches()` take a `Regex`
+(`r"..."`) or a string literal; either may be bound to a name first, but a
+pattern must be written in the program, so a function parameter is not one. Match leftmost-first, nonoverlapping; dot
 excludes newline, anchors match the string boundaries, and shorthand classes
 use ASCII digit/word/whitespace definitions in both dialects. Unicode text
 is otherwise matched by code point. Unmatched extraction is `None`, not an

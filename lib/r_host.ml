@@ -51,14 +51,16 @@ and atom =
   | Logical
   | Character
   | Day
+  | Clock
 
 let representation (t : T.t) =
   match T.scalar t with
   | Int | Float -> Atomic Real
   | Duration | Period -> Atomic Whole
   | Bool -> Atomic Logical
-  | String | Path -> Atomic Character
+  | String | Path | Regex -> Atomic Character
   | Date -> Atomic Day
+  | Time -> Atomic Clock
   | Var _ -> Generic
   | Tuple _ | Record _ | Table _ | Variant _ | Arrow _ | Nested _ -> Listed
 ;;
@@ -87,10 +89,11 @@ let empty = function
   | Logical -> R.call "logical" []
   | Character -> R.call "character" []
   | Day -> R.call "as.Date" [ R.call "character" [] ]
+  | Clock -> Dplyr.clock (R.call "double" [])
 ;;
 
 let prototype = function
-  | Real | Day -> R.call "double" [ R.Number "1" ]
+  | Real | Day | Clock -> R.call "double" [ R.Number "1" ]
   | Whole -> R.call "integer" [ R.Number "1" ]
   | Logical -> R.call "logical" [ R.Number "1" ]
   | Character -> R.call "character" [ R.Number "1" ]
@@ -99,6 +102,7 @@ let prototype = function
 let simplified result each listed =
   match representation result with
   | Atomic Day -> R.call "as.Date" [ each (prototype Day) ]
+  | Atomic Clock -> Dplyr.clock (each (prototype Clock))
   | Atomic atom -> each (prototype atom)
   | Generic | Listed -> listed
 ;;
@@ -110,6 +114,7 @@ let converted result listed =
   | Atomic Logical -> R.call "as.logical" [ listed ]
   | Atomic Character -> R.call "as.character" [ listed ]
   | Atomic Day -> R.call "as.Date" [ R.call "as.numeric" [ listed ] ]
+  | Atomic Clock -> Dplyr.clock (R.call "as.numeric" [ listed ])
   | Generic | Listed -> listed
 ;;
 
@@ -321,6 +326,8 @@ let constant : C.constant -> R.expr = function
   | Text s | Path s -> R.String s
   | Bool b -> R.Logical b
   | Date d -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
+  | Time t -> Dplyr.clock (R.Number (string_of_int t))
+  | Regex s -> R.String s
 ;;
 
 module Make (Tables : Dplyr.TABLES) = struct
@@ -468,6 +475,7 @@ module Make (Tables : Dplyr.TABLES) = struct
                 | Int -> Dplyr.integer_text (go x)
                 | Float -> R.call "rp_float" [ go x ]
                 | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
+                | Time -> R.call "rp_clock" [ go x ]
                 | _ -> R.call "rp_dynamic" [ go x ]))
            pieces)
     | Table t -> D.table names t

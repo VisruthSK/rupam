@@ -297,6 +297,9 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Year_of, [ a ] -> P.Attribute (a, "year")
   | Month_of, [ a ] -> P.Attribute (a, "month")
   | Day_of, [ a ] -> P.Attribute (a, "day")
+  | Hour_of, [ a ] -> P.Attribute (a, "hour")
+  | Minute_of, [ a ] -> P.Attribute (a, "minute")
+  | Second_of, [ a ] -> P.Attribute (a, "second")
   | Wday, [ a ] -> P.meth a "isoweekday" []
   | Yday, [ a ] -> P.Attribute (P.meth a "timetuple" [], "tm_yday")
   | Floor_year, [ a ] ->
@@ -335,13 +338,19 @@ let operator : Syntax.binary -> P.operator = function
 let constant : C.constant -> P.expr = function
   | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
-  | Text s | Path s -> P.Str s
+  | Text s | Path s | Regex s -> P.Str s
   | Bool b -> P.Bool b
   | Date d ->
     let y, m, day = Calendar.ymd d in
     P.Call
       ( P.Attribute (P.Name "datetime", "date")
       , List.map (fun n -> P.Positional (P.Int (string_of_int n))) [ y; m; day ] )
+  | Time t ->
+    P.Call
+      ( P.Attribute (P.Name "datetime", "time")
+      , List.map
+          (fun n -> P.Positional (P.Int (string_of_int n)))
+          Time_of_day.[ hour t; minute t; second t ] )
 ;;
 
 let conjunction = function
@@ -468,6 +477,7 @@ and node names (e : C.expr) : P.expr =
          | Int -> P.call "str" [ go x ]
          | Float -> P.call "repr" [ go x ]
          | Bool -> P.If (go x, P.Str "TRUE", P.Str "FALSE")
+         | Time -> P.meth (go x) "isoformat" []
          | _ -> P.call "rp_dynamic" [ go x ])
     in
     (match List.map part pieces with

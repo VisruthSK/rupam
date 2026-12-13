@@ -52,8 +52,17 @@ let run scenario ~target path =
 let summarized typ =
   match Types.scalar typ with
   | Int | Float | Bool | String | Path | Variant _ -> true
-  | Date | Duration | Period | Tuple _ | Record _ | Table _ | Arrow _ | Nested _ | Var _
-    -> false
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Tuple _
+  | Record _
+  | Table _
+  | Arrow _
+  | Nested _
+  | Var _ -> false
 ;;
 
 let counted (label, f) =

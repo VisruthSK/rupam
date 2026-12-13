@@ -100,6 +100,7 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
     | TEMPLATE _
     | PATH _
     | DATE _
+    | TIME _
     | REGEX _
     | TRUE
     | FALSE

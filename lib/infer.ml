@@ -653,7 +653,7 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
          | Equal | Not_equal -> T.Bool
          | Less | Greater | Less_equal | Greater_equal ->
            (match T.repr t with
-            | String | Date -> ()
+            | String | Date | Time -> ()
             | _ -> number t);
            T.Bool
          | Add | Sub | Mul | Mod ->
@@ -1033,6 +1033,8 @@ and static ctx (e : C.expr) =
     | Text s | Path s -> s
     | Bool b -> Display.bool b
     | Date d -> Calendar.to_iso d
+    | Time t -> Time_of_day.to_iso t
+    | Regex s -> "r\"" ^ s ^ "\""
   in
   let point () =
     match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
@@ -1074,7 +1076,7 @@ and interpolate ctx span pieces =
       let v = expr ctx value in
       let p = parts ~allowed:row_shapes v.span v.typ in
       (match T.repr p.base, format with
-       | (Int | Float), _ | Var _, None | (Bool | String | Path), None -> ()
+       | (Int | Float), _ | Var _, None | (Bool | String | Path | Time), None -> ()
        | Var _, Some _ -> expect_base span (T.fresh_base ~kind:Number ctx.level) p.base
        | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f) ->
          ()
@@ -1247,7 +1249,14 @@ and builtins ctx : Builtins.context =
   ; empty = ctx.empty
   ; expr = expr ctx
   ; lambda = lambda ctx
+  ; constant = known_constant ctx
   }
+
+and known_constant ctx (e : C.expr) =
+  match (C.inlined e).node with
+  | Constant c -> Some c
+  | Variable id -> Scope.Stamps.find_opt id.stamp ctx.env.constants
+  | _ -> None
 
 and stage_context ctx : Verbs.context =
   { expression =
@@ -1292,5 +1301,6 @@ and stage_context ctx : Verbs.context =
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
+  ; constant = (fun x -> known_constant ctx (expr { ctx with columns = None } x))
   }
 ;;

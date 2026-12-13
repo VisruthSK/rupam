@@ -59,6 +59,11 @@ rp_dynamic <- function(v) {
   paste(format(v), collapse = " ")
 }
 
+rp_clock <- function(v) {
+  s <- as.numeric(v)
+  sprintf("%02d:%02d:%02d", s %/% 3600, s %/% 60 %% 60, s %% 60)
+}
+
 rp_format <- function(v, shape) {
   if (is.character(shape)) {
     return(switch(
@@ -68,6 +73,8 @@ rp_format <- function(v, shape) {
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
       string = rp_quote(v),
       date = paste0('d"', format(v), '"'),
+      time = paste0('t"', rp_clock(v), '"'),
+      regex = paste0('r"', v, '"'),
       duration = paste0("days(", v, ")"),
       period = paste0("months(", v, ")"),
       `function` = "<function>",

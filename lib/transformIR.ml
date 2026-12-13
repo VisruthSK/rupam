@@ -34,6 +34,8 @@ type constant =
   | Path of string
   | Bool of bool
   | Date of int
+  | Time of int
+  | Regex of string
 [@@deriving sexp_of]
 
 type direction =

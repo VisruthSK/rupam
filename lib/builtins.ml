@@ -10,6 +10,7 @@ type context =
   ; empty : T.presence_var
   ; expr : Syntax.expr -> C.expr
   ; lambda : Syntax.span -> string list -> Syntax.expr -> T.t list -> C.expr
+  ; constant : C.expr -> C.constant option
   }
 
 let fail = Scope.fail
@@ -36,9 +37,11 @@ let signature level (row : Prelude.row) =
   | Present | Absent -> [ T.optional (T.fresh_element level) ], bool
   | Length -> [ string ], int
   | Lower | Upper | Trim -> [ string ], string
-  | Starts | Ends | Detect -> [ string; string ], bool
+  | Starts | Ends -> [ string; string ], bool
+  | Detect -> [ string; T.fresh level ], bool
   | Absolute -> [ T.single Path ], string
   | Year_of | Month_of | Day_of | Wday | Yday -> [ date ], int
+  | Hour_of | Minute_of | Second_of -> [ T.single Time ], int
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration
   | Months | Years -> [ int ], T.single Period
@@ -202,15 +205,16 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
       | Floor_month, [ _; _ ] ->
         fail span Wrong_arguments "floor_date needs a literal unit"
       | Detect, [ x; pattern ] ->
-        (match C.inlined pattern with
-         | { node = Constant (Text text); _ } as literal ->
+        (match ctx.constant pattern with
+         | Some (Text text | Regex text) ->
            ignore (Terms.regex pattern.span text);
-           row, [ x; literal ]
+           row, [ x; { pattern with node = Constant (Text text); typ = T.single String } ]
          | _ ->
            fail
              pattern.span
              Wrong_arguments
-             "str_detect needs its pattern written as a string, so it can be checked")
+             "str_detect needs its pattern written in the program, as r\"...\" or a \
+              string, so it can be checked")
       | Parse_date, [ x; format ] ->
         (match C.inlined format with
          | { node = Constant (Text text); _ } as literal ->

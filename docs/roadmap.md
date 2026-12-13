@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 186 of 271 cases are active.
+boundary (see Before 1.0.0). Today 192 of 276 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -118,8 +118,10 @@ Windows.
    ([pull request 50](https://github.com/VisruthSK/rupam/pull/50)), path
    literals and the string escape set
    ([pull requests 51](https://github.com/VisruthSK/rupam/pull/51) and
-   [52](https://github.com/VisruthSK/rupam/pull/52)), and ISO 8601 date
-   formats for `parse_date` landed with it.
+   [52](https://github.com/VisruthSK/rupam/pull/52)), ISO 8601 date
+   formats for `parse_date`, `Time` values written `t"09:30"` (C257, C274,
+   C275), and `Regex` as a value usable wherever a pattern is (C252, C277,
+   C278) landed with it.
 8. **tidypolars as R's default dialect**, done in pull requests
    [29](https://github.com/VisruthSK/rupam/pull/29) and
    [31](https://github.com/VisruthSK/rupam/pull/31): `r-tidypolars` emits the dplyr
@@ -144,9 +146,10 @@ Windows.
    [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs on
    every target, and [the datasheet](b2t2.md) records each as supported.
 3. **The data analysts actually have**: `DateTime` and `Time` with zones
-   (C33, C34, C95) and `t"..."` literals (C257); explicit conversions with wholeness from `floor`,
-   `ceiling`, `trunc` and `round` (C40, C49, C64); strings and regex, with
-   `Regex` as a value (C252);
+   (C33, C34, C95), and full `Time` support in tables: `Time` columns read
+   from files and made by `mutate` and `summarise` on every dialect, which
+   alpha.2 rejects with `unsupported-column-type`; explicit conversions with wholeness from `floor`,
+   `ceiling`, `trunc` and `round` (C40, C49, C64); strings and regex;
    categorical columns as data-discovered enums.
 4. **data-dict, exemplary**: contracts imported, validated and locked from a
    YAML data dictionary with no manual schema, and the contract validation

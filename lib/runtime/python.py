@@ -99,6 +99,10 @@ def rp_format(v, shape):
         return rp_quote(v)
     if shape == "date":
         return 'd"' + v.isoformat() + '"'
+    if shape == "time":
+        return 't"' + v.isoformat() + '"'
+    if shape == "regex":
+        return 'r"' + v + '"'
     if shape == "duration":
         return f"days({v.days})"
     if shape == "period":

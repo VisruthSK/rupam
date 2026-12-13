@@ -553,7 +553,9 @@ as a REPL value or inside a list, tuple, record or table, the text is written
 in double quotes, UTF-8 unchanged, with `\\`, `\"`, `\n`, `\t` and `\r`
 escaped and other control characters as `\u{hex}` in lowercase hex. Braces
 are shown as they are, so data such as JSON keeps its shape. A `Path` is shown
-the same way, as the text it was written with. `fmt` writes text literals
+the same way, as the text it was written with. `Date`, `Time` and `Regex`
+values are shown as their literals (`d"2026-07-04"`, `t"09:30:00"`,
+`r"^\d+$"`); interpolating a `Time` inserts the bare `09:30:00`. `fmt` writes text literals
 that read back to the same text: the same escapes, plus `\{` and `\}`.
 
 `floor`, `ceiling`, `round` with nonpositive digits, and `trunc` establish
@@ -618,6 +620,8 @@ type Usd = new Float deriving (comparable)
 - `Date` and `DateTime` do not compare.
 - `DateTime + Duration` is exact. `+ Period` is calendar arithmetic; month
   arithmetic clamps to the last day of the month.
+- A `Time` is a wall-clock time of day in whole seconds. Times compare in
+  clock order; `hour`, `minute` and `second` take them apart.
 - `Date ± days(n)` moves whole days; `Date ± months(n)` and `± years(n)` clamp
   to the month's last day. `Date - Date` is the `Int` number of days between.
   Dates compare in calendar order.

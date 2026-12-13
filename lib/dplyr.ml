@@ -20,12 +20,15 @@ let if_else c a b =
 
 let all_of names = R.call "all_of" [ R.strings names ]
 let missing_text = R.call "as.character" [ R.Na ]
+let clock seconds = R.qualified "hms" "as_hms" [ R.Positional seconds ]
 
 let missing typ =
   match T.repr (T.scalar typ) with
   | Int | Float -> R.Na_real
   | String -> missing_text
   | Date -> R.call "as.Date" [ R.Na ]
+  | Time -> clock R.Na_real
+  | Regex -> missing_text
   | _ -> R.Na
 ;;
 
@@ -204,6 +207,11 @@ let dates (row : Prelude.row) args =
   | Day_of, [ a ] -> Some (double (lubridate "day" [ a ]))
   | Wday, [ a ] -> Some (double (weekday a))
   | Yday, [ a ] -> Some (double (lubridate "yday" [ a ]))
+  | Hour_of, [ a ] -> Some (R.Binary (Integer_divide, double a, R.Number "3600"))
+  | Minute_of, [ a ] ->
+    Some
+      (R.Binary (Modulo, R.Binary (Integer_divide, double a, R.Number "60"), R.Number "60"))
+  | Second_of, [ a ] -> Some (R.Binary (Modulo, double a, R.Number "60"))
   | Floor_year, [ a ] ->
     Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
@@ -376,6 +384,8 @@ let missing_like (e : C.expr) =
   | Int | Float -> R.Na_real
   | String | Path -> R.Na_character
   | Date -> R.call "as.Date" [ R.Na ]
+  | Time -> clock R.Na_real
+  | Regex -> R.Na_character
   | Bool
   | Duration
   | Period
@@ -474,6 +484,8 @@ module Make (Tables : TABLES) = struct
     | Constant (Bool b) -> R.Logical b
     | Constant (Text s | Path s) -> R.String s
     | Constant (Date d) -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
+    | Constant (Time t) -> clock (R.Number (string_of_int t))
+    | Constant (Regex s) -> R.String s
     | Absent -> missing e.typ
     | If (c, a, b) when T.repr (T.scalar e.typ) = Date ->
       Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (go a) (go b)

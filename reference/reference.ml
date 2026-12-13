@@ -9,6 +9,8 @@ type value =
   | Bool of bool
   | Text of string
   | Date of int
+  | Time of int
+  | Regex of string
   | Duration of int
   | Period of int
   | Missing
@@ -42,6 +44,8 @@ let rec display = function
   | Text s -> Display.quote s
   | Missing -> "None"
   | Date d -> "d\"" ^ Calendar.to_iso d ^ "\""
+  | Time t -> "t\"" ^ Time_of_day.to_iso t ^ "\""
+  | Regex s -> "r\"" ^ s ^ "\""
   | Duration d -> Printf.sprintf "days(%d)" d
   | Period m -> Printf.sprintf "months(%d)" m
   | Tuple vs -> "(" ^ String.concat ", " (List.map display vs) ^ ")"
@@ -304,8 +308,8 @@ let builtin e call (row : Prelude.row) args =
   | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
   | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
   | Absolute, [ p ] -> Text (absolute (text p))
-  | Detect, [ v; p ] ->
-    (match Regex.parse (text p) with
+  | Detect, [ v; (Text source | Regex source) ] ->
+    (match Regex.parse source with
      | Ok pattern -> Bool (Regex.search pattern (text v))
      | Error problem -> invalid_arg problem)
   | Sequence, [ first; last; step ] -> sequence e first last step
@@ -320,6 +324,9 @@ let builtin e call (row : Prelude.row) args =
     Int (Integer.of_int day)
   | Wday, [ Date d ] -> Int (Integer.of_int (Calendar.weekday d))
   | Yday, [ Date d ] -> Int (Integer.of_int (Calendar.year_day d))
+  | Hour_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.hour t))
+  | Minute_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.minute t))
+  | Second_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.second t))
   | Floor_year, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
     Date (Option.get (Calendar.of_ymd (y, 1, 1)))
@@ -429,6 +436,8 @@ and constant : C.constant -> value = function
   | Text s | Path s -> Text s
   | Bool b -> Bool b
   | Date d -> Date d
+  | Time t -> Time t
+  | Regex s -> Regex s
 ;;
 
 let rec eval env ?rows (e : C.expr) =
@@ -601,6 +610,7 @@ let rec eval env ?rows (e : C.expr) =
             (match here x with
              | Missing -> None
              | Text s -> Some s
+             | Time t -> Some (Time_of_day.to_iso t)
              | v -> Some (display v)))
         pieces
     in

@@ -50,7 +50,8 @@ let rec mentions_arrow (t : T.t) =
   | Nested t -> mentions_arrow t
   | Tuple ts | Variant (_, ts) -> List.exists mentions_arrow ts
   | Record row | Table row -> List.exists (fun (_, t) -> mentions_arrow t) row.fields
-  | Int | Float | Bool | String | Path | Date | Duration | Period | Var _ -> false
+  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _
+    -> false
 ;;
 
 let rec scalar_compatible (t : T.t) =
@@ -64,7 +65,8 @@ let rec scalar_compatible (t : T.t) =
   | Tuple ts | Variant (_, ts) -> List.for_all scalar_compatible ts
   | Arrow (ts, t) -> List.for_all scalar_compatible (t :: ts)
   | Record row | Table row -> List.for_all (fun (_, t) -> scalar_compatible t) row.fields
-  | Int | Float | Bool | String | Path | Date | Duration | Period | Var _ -> true
+  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _
+    -> true
 ;;
 
 let helper env name (params : Syntax.parameter list) body =
