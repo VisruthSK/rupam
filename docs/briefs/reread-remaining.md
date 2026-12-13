@@ -14,20 +14,14 @@ Open work after the stack #43 → #44 → #45 → #46.
 
 ## Decisions for the author
 
-1. Run macOS Intel (22 min) only on `main`.
-2. Run r-dplyr's compiled conformance scripts two to four at a time; each
-   still runs standalone in a fresh `Rscript`.
+- `test (macos-15-intel)` is a required check on `main` but no longer runs
+  on pull requests (#43); remove it from the required checks.
 
 ## Speed
 
-- A long-lived r-tidypolars worker slows down as definitions and tables
-  accumulate: a program that runs in 2 s in a fresh process took 273 s after
-  a few hundred others. Differential now resets its sessions per program
-  (#43), but a long REPL or editor session would hit the same growth. Find
-  what accumulates in the R worker (polars objects held by globals, check
-  attributes inherited through bound tables) and release it.
-- DuckDB links stay slow on local Windows without an installed lld; DuckDB
-  is expected to be removed, so no further work on its link.
+- DuckDB links stay slow on local Windows without an installed lld
+  (`winget install LLVM.LLVM`); DuckDB is expected to be removed, so no
+  further work on its link.
 
 ## Reread
 
