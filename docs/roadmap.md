@@ -145,8 +145,10 @@ Windows.
 2. **B2T2 in full**: every program in the
    [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs on
    every target, and [the datasheet](b2t2.md) records each as supported.
-3. **The data analysts actually have**: `DateTime` and `Time` with zones
-   (C33, C34, C95), and full `Time` support in tables: `Time` columns read
+3. **The data analysts actually have**: `DateTime` with zones (C33, C34,
+   C95), stored as a UTC instant with the zone name in the type, never an
+   offset. Zones are `"UTC"` or IANA names; a fixed offset such as
+   `"+05:30"` is an error during checking. Full `Time` support in tables: `Time` columns read
    from files and made by `mutate` and `summarise` on every dialect, which
    alpha.2 rejects with `unsupported-column-type`; explicit conversions with wholeness from `floor`,
    `ceiling`, `trunc` and `round` (C40, C49, C64); strings and regex;
