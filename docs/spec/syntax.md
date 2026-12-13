@@ -46,7 +46,7 @@
 | `TRUE`, `FALSE` | `Bool` |
 | `None` | `T?` |
 | `"text {expr}"` | `String` |
-| `raw"C:\data"` | `String` |
+| `p"data/{year}/sales.csv"` | `Path` |
 | `d"2026-11-24"` | `Date` |
 | `t"09:30"` | `Time` |
 | `t"2026-11-24 09:30 America/Los_Angeles"` | `DateTime<"America/Los_Angeles">` |
@@ -67,10 +67,19 @@
   numbers (fill, alignment, sign, width, `,` grouping, precision and the
   types `d`, `f`, `e`, `g` and `%`) and strftime for dates; a spec of the wrong
   type is a type error. Interpolation lifts: a string with an optional part
-  is optional and missing where that part is missing. `{{` and `}}` are
+  is optional and missing where that part is missing. `\{` and `\}` are
   literal braces.
-- `"""` strings span lines and strip common indentation. `raw"..."` strings do
-  not interpolate or process escapes.
+- `\` is the only escape character. A string accepts `\\`, `\"`, `\'`, `\n`,
+  `\t`, `\r`, `\{`, `\}` and `\u{hex}`, a Unicode scalar value of one to six
+  hex digits; any other escape is a syntax error.
+- `"""` strings span lines and strip common indentation.
+- `p"..."` is a path ([Reading and writing](tables.md#reading-and-writing)).
+  It interpolates like a string, separates directories with `/`, and is
+  resolved against the project root. Its only escapes are `\"`, `\{` and `\}`;
+  any other `\`, as in a pasted `C:\new\data`, is an error whose mechanical
+  fix replaces it with `/`. Every interpolated expression must be computable
+  during checking, without reading data; a piece that depends on a table is
+  an error.
 
 ## Grammar
 

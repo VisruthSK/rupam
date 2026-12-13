@@ -1,0 +1,14 @@
+id = "C266"
+status = "pending"
+title = "Escapes outside the set"
+section = "syntax.md#literals"
+program = '''`"a\bc"`, `"\x41"`, `"\065"`'''
+expected = '''`syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes'''
+
+[run]
+source = '''
+x := "\x41"
+'''
+
+[expect]
+diagnostic = "syntax-error"
