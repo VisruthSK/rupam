@@ -5,10 +5,6 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 ## 0.0.0-alpha.2: a checker to trust
 
-- [Helper inference](helper-inference.md) and principal types (pull request 9)
-- [A smaller checker](smaller-checker.md) ([pull request 12](https://github.com/VisruthSK/rupam/pull/12))
-- [Property-based testing](property-testing.md)
-- [One definition per rule](language-core.md)
 - [Reread and speed: what is left](reread-remaining.md)
 
 ## 0.0.0-alpha.3: the full grammar
@@ -20,7 +16,8 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 - Fast files and fast results: [lazy execution](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/lazy-execution.md)
   and [instant open](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/instant-open.md) on [stack 17](https://github.com/VisruthSK/rupam/stack/17); [parallel ingestion](parallel-ingestion.md)
-- [A memory-safe native layer](native-safety.md)
+- [A memory-safe native layer](native-safety.md), and the proposed
+  alternative, [a portable Rust data layer](portable-data-layer.md)
 - [Interactive performance](interactive-performance.md)
 - [Fix what the benchmark suite measured](performance-fixes.md)
 - [Results that exploit what the compiler knows](result-architecture.md)
@@ -34,8 +31,3 @@ Each brief is a self-contained task for one pull request or one stack. The
 ## 0.1.0-beta.1: broadly useful
 
 - [Detached sessions](detached-session.md)
-
-## Done
-
-- [Talon columnar extraction](talon-columnar-extraction.md): superseded by
-  pull request 5.

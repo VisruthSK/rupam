@@ -14,7 +14,7 @@ conformance case on table verbs is active on every target.
 
 Read first: `docs/spec/tables.md` (all of it), `docs/spec/missing.md`,
 `docs/spec/stdlib.md` (Reductions, Transforms), `docs/spec/conformance.md`,
-the [smaller checker](smaller-checker.md) brief, `AGENTS.md`.
+[pull request 12](https://github.com/VisruthSK/rupam/pull/12) (the smaller checker), `AGENTS.md`.
 
 ## Where it stands
 

@@ -12,6 +12,13 @@ Open work after the stack #43 → #44 → #45 → #46.
 - The same section says patterns are validated during checking; `str_detect`
   and the other string functions pass patterns to the target unchecked.
 
+## Conformance cases written once
+
+Cases live in `docs/spec/conformance.md` and again in `test/conformance/*.toml`,
+and the TOML files carry no title. Make the TOML files authoritative: each gets
+a title and a spec section, and the spec's table is generated from them. CI
+fails when they differ.
+
 ## Speed
 
 - DuckDB links stay slow on local Windows without an installed lld
