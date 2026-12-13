@@ -349,7 +349,7 @@ module Make (Tables : Dplyr.TABLES) = struct
        | _ -> R.Name name)
     | Variable id -> name id
     | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
-      Dplyr.absolute names location
+      Dplyr.file_path names location
     | Builtin (row, args) ->
       builtin
         row
@@ -618,7 +618,7 @@ module Make (Tables : Dplyr.TABLES) = struct
          \  directory <- getwd()\n\
          \  repeat {\n\
          \    if (any(file.exists(file.path(directory, c(%s)))) ||\n\
-         \      length(list.files(directory, pattern = \"[.]Rproj$\")) > 0) {\n\
+         \      any(endsWith(list.files(directory), %S))) {\n\
          \      return(directory)\n\
          \    }\n\
          \    parent <- dirname(directory)\n\
@@ -628,7 +628,8 @@ module Make (Tables : Dplyr.TABLES) = struct
          \    directory <- parent\n\
          \  }\n\
           })()"
-         (String.concat ", " (List.map (Printf.sprintf "%S") Location.here_markers)))
+         (String.concat ", " (List.map (Printf.sprintf "%S") Location.here_markers))
+         Location.here_suffix)
   ;;
 
   let script root items =

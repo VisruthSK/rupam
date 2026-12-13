@@ -29,7 +29,7 @@ val vector_reduction
   -> R_syntax.expr
 
 val integer_columns : TransformIR.table -> string list
-val absolute : Host.names -> string -> R_syntax.expr
+val file_path : Host.names -> string -> R_syntax.expr
 
 module type TABLES = sig
   val adapters : string

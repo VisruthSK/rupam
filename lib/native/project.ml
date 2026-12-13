@@ -175,11 +175,13 @@ let marked directory =
   List.exists
     (fun marker -> Sys.file_exists (Filename.concat directory marker))
     Location.here_markers
-  || (Sys.file_exists directory
-      && Sys.is_directory directory
-      && Array.exists
-           (fun f -> Filename.check_suffix f Location.here_suffix)
-           (Sys.readdir directory))
+  ||
+  try
+    Array.exists
+      (fun f -> Filename.check_suffix f Location.here_suffix)
+      (Sys.readdir directory)
+  with
+  | Sys_error _ -> false
 ;;
 
 let rec here_root directory =
@@ -205,13 +207,8 @@ let base project directory =
 ;;
 
 let unmarked project directory =
-  match project.root with
-  | Some _ -> None
-  | None ->
-    let directory = absolute directory in
-    (match here_root directory with
-     | Some _ -> None
-     | None -> Some directory)
+  let directory = absolute directory in
+  if project.root = None && here_root directory = None then Some directory else None
 ;;
 
 let exported project : Location.root =

@@ -293,8 +293,6 @@ let file_path names location =
   | Under_root s, (Here | Resolved _) -> R.call "file.path" [ R.Name "ROOT"; R.String s ]
 ;;
 
-let absolute = file_path
-
 let integer_columns (t : C.table) =
   List.filter_map (fun (n, typ) -> if T.scalar typ = Int then Some n else None) t.schema
 ;;
@@ -521,7 +519,7 @@ module Make (Tables : TABLES) = struct
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
     | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
-      absolute names location
+      file_path names location
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
