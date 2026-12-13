@@ -8,7 +8,7 @@ let here_markers =
   ; ".vscode/settings.json"
   ; "_quarto.yml"
   ; "renv.lock"
-  ; "DESCRIPTION"
+  ; "pyproject.toml"
   ; "remake.yml"
   ; ".projectile"
   ; ".git"

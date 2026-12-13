@@ -34,7 +34,7 @@ let reserved =
        grepl group_by identical integer item lapply length log log10 log2 logical max \
        mean min mutate nchar pmax pmin print rename replace rev round select seq seq_len \
        sign slice_head sort sqrt startsWith stop structure sum summarise trunc ungroup \
-       unique vapply"
+       unique vapply ROOT"
 ;;
 
 let names root = Host.names root reserved
@@ -611,6 +611,26 @@ module Make (Tables : Dplyr.TABLES) = struct
 
   let statements names items = List.filter_map (statement names) items
 
+  let here_root =
+    R.Verbatim
+      (Printf.sprintf
+         "ROOT <- (function() {\n\
+         \  directory <- getwd()\n\
+         \  repeat {\n\
+         \    if (any(file.exists(file.path(directory, c(%s)))) ||\n\
+         \      length(list.files(directory, pattern = \"[.]Rproj$\")) > 0) {\n\
+         \      return(directory)\n\
+         \    }\n\
+         \    parent <- dirname(directory)\n\
+         \    if (parent == directory) {\n\
+         \      return(getwd())\n\
+         \    }\n\
+         \    directory <- parent\n\
+         \  }\n\
+          })()"
+         (String.concat ", " (List.map (Printf.sprintf "%S") Location.here_markers)))
+  ;;
+
   let script root items =
     let names = names root in
     let body = statements names items in
@@ -619,7 +639,8 @@ module Make (Tables : Dplyr.TABLES) = struct
       | Some Project ->
         R.Expression (R.qualified "here" "i_am" [ R.Positional (R.String "rupam.toml") ])
         :: body
-      | Some (Here | Resolved _) | None -> body
+      | Some Here -> here_root :: body
+      | Some (Resolved _) | None -> body
     in
     let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
     let code = fst (R.program body) in

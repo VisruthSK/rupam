@@ -16,7 +16,8 @@
  (alias integration)
  (deps
   (glob_files conformance/*.toml)
-  (glob_files conformance/data/*.csv))
+  (glob_files conformance/data/*.csv)
+  .here)
  (action
   (run %{exe:conformance.exe} --target python-polars)))
 
@@ -24,7 +25,8 @@
  (alias integration)
  (deps
   (glob_files conformance/*.toml)
-  (glob_files conformance/data/*.csv))
+  (glob_files conformance/data/*.csv)
+  .here)
  (action
   (run %{exe:conformance.exe} --target r-tidypolars)))
 
@@ -32,6 +34,7 @@
  (alias integration)
  (deps
   (glob_files conformance/*.toml)
-  (glob_files conformance/data/*.csv))
+  (glob_files conformance/data/*.csv)
+  .here)
  (action
   (run %{exe:conformance.exe} --target r-dplyr)))

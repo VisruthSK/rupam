@@ -5,6 +5,7 @@ val checking : names -> names
 val unchecked : names -> names
 val checked : names -> bool
 val rooted : Location.root -> names -> names
+val root : names -> Location.root
 
 type file =
   | Fixed of string

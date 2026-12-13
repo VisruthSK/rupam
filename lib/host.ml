@@ -26,6 +26,7 @@ let checking names = { names with checked = true }
 let unchecked names = { names with checked = false }
 let checked names = names.checked
 let rooted root names = { names with root }
+let root names = names.root
 
 type file =
   | Fixed of string

@@ -287,9 +287,10 @@ let builtin (row : Prelude.row) args =
 let here location = R.qualified "here" "here" [ R.Positional (R.String location) ]
 
 let file_path names location =
-  match Host.file names location with
-  | Fixed s -> R.String s
-  | Under_root s -> here s
+  match Host.file names location, Host.root names with
+  | Fixed s, _ -> R.String s
+  | Under_root s, Project -> here s
+  | Under_root s, (Here | Resolved _) -> R.call "file.path" [ R.Name "ROOT"; R.String s ]
 ;;
 
 let absolute = file_path

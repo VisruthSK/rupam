@@ -34,9 +34,9 @@ from any directory, and in a generated script run inside the project.
   South | 2.5
   $ cd ../..
 
-Without a project, the root is the folder here::here() would find: the nearest
-one above the program with a marker such as .here or .git. Rupam and the
-generated script agree.
+Without a project, the root is the nearest folder above the program with a
+marker such as .here, pyproject.toml or .git. Rupam and the generated script
+agree.
 
   $ mkdir -p loose/analysis
   $ touch loose/.here
@@ -45,13 +45,13 @@ generated script agree.
   $ rupam lock --target python-polars loose/report.rp > /dev/null
   $ rupam run --target python-polars loose/report.rp
   TRUE
-  $ printf 'sales := read_csv("sales.csv")\nwrite_parquet(sales, "copy.parquet")\n' > loose/analysis/copy.rp
-  $ rupam lock --target python-polars loose/analysis/copy.rp > /dev/null
-  $ rupam run --target python-polars loose/analysis/copy.rp && rupam-dev show loose/copy.parquet && rm loose/copy.parquet
+  $ printf 'sales := read_csv("sales.csv")\nwrite_parquet(sales, "mirror.parquet")\n' > loose/analysis/mirror.rp
+  $ rupam lock --target python-polars loose/analysis/mirror.rp > /dev/null
+  $ rupam run --target python-polars loose/analysis/mirror.rp && rupam-dev show loose/mirror.parquet && rm loose/mirror.parquet
   region: String, revenue: Float
   North | 1.5
-  $ rupam compile --target python-polars loose/analysis/copy.rp > loose/analysis/copy.py
-  $ (cd loose/analysis && python copy.py) && rupam-dev show loose/copy.parquet
+  $ rupam compile --target python-polars loose/analysis/mirror.rp > loose/analysis/mirror.py
+  $ (cd loose/analysis && python mirror.py) && rupam-dev show loose/mirror.parquet
   region: String, revenue: Float
   North | 1.5
 
