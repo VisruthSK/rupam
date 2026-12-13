@@ -20,5 +20,6 @@ val standalone : t
 val options : t -> (string * string * string) list
 val load : string -> t
 val base : t -> string -> string
+val unmarked : t -> string -> string option
 val exported : t -> Location.root
 val require_target : t -> Target.t

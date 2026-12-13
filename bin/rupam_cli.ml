@@ -16,8 +16,20 @@ let with_program path action =
   with_source path (fun source -> action (Frontend.read ~file:path source))
 ;;
 
+let unmarked directory =
+  let root = Location.lexical directory in
+  prerr_endline
+    (Printf.sprintf
+       "note: no rupam.toml and no project marker such as .here or .git above %s, so \
+        paths resolve against it. A generated script resolves them against the folder it \
+        runs from; add a .here file to %s to fix the root."
+       root
+       root)
+;;
+
 let settings directory target strict =
   let project = Project.load directory in
+  Option.iter unmarked (Project.unmarked project directory);
   { project with
     target =
       (match target with

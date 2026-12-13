@@ -190,16 +190,28 @@ let rec here_root directory =
     if parent = directory then None else here_root parent)
 ;;
 
+let absolute directory =
+  if Filename.is_relative directory
+  then Filename.concat (Sys.getcwd ()) directory
+  else directory
+;;
+
 let base project directory =
   match project.root with
   | Some root -> root
   | None ->
-    let directory =
-      if Filename.is_relative directory
-      then Filename.concat (Sys.getcwd ()) directory
-      else directory
-    in
+    let directory = absolute directory in
     Option.value (here_root directory) ~default:directory
+;;
+
+let unmarked project directory =
+  match project.root with
+  | Some _ -> None
+  | None ->
+    let directory = absolute directory in
+    (match here_root directory with
+     | Some _ -> None
+     | None -> Some directory)
 ;;
 
 let exported project : Location.root =

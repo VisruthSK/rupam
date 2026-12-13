@@ -321,7 +321,8 @@ write_csv(summary, "summary.csv")
   program outside a project, the nearest directory with a `.here` file, an
   `.Rproj` file, `.vscode/settings.json`, `_quarto.yml`, `renv.lock`,
   `pyproject.toml`, `remake.yml`, `.projectile`, `.git` or `.svn`; or else
-  the program's own directory. Rupam resolves every
+  the program's own directory, with a note naming it, since a generated
+  script would use the folder it runs from instead. Rupam resolves every
   path before it runs code, so the REPL, sessions and `rupam run` read the
   same files from any working directory. The global configuration file does
   not mark a project.
