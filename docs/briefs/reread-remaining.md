@@ -12,10 +12,6 @@ Open work after the stack #43 → #44 → #45 → #46.
 - The same section says patterns are validated during checking; `str_detect`
   and the other string functions pass patterns to the target unchecked.
 
-## Decisions for the author
-
-- `test (macos-15-intel)` is a required check on `main` but no longer runs
-  on pull requests (#43); remove it from the required checks.
 
 ## Speed
 
