@@ -47,7 +47,8 @@ A missing input names the path as written, where it resolved and the closest
 existing name.
 
   $ printf 'sales := read_csv(p"sale.csv")\n' > loose/missing.rp
-  $ rupam check loose/missing.rp
-  loose/missing.rp:1:10  unreadable-input
-    No file sale.csv: it resolves to $TESTCASE_ROOT/loose/sale.csv under the project root $TESTCASE_ROOT/loose; the closest existing name is sales.csv
+  $ rupam check loose/missing.rp > missing.out 2>&1
   [123]
+  $ sed "s|$(cygpath -m "$PWD" 2>/dev/null || pwd)|ROOT|g" missing.out
+  loose/missing.rp:1:10  unreadable-input
+    No file sale.csv: it resolves to ROOT/loose/sale.csv under the project root ROOT/loose; the closest existing name is sales.csv
