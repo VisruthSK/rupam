@@ -1,7 +1,7 @@
 open Rupam
 open Rupam_native
 
-type status =
+type status = Rupam_case.Case.status =
   | Active
   | Pending
   | Dialect of Target.t list
@@ -34,26 +34,9 @@ let load file =
   in
   let get path = Toml.Lenses.get document path in
   let expected name = get Toml.Lenses.(key "expect" |-- table |-- key name |-- string) in
-  { id = Option.get (get Toml.Lenses.(key "id" |-- string))
-  ; status =
-      (match get Toml.Lenses.(key "status" |-- string) with
-       | Some "active" -> Active
-       | Some "pending" -> Pending
-       | Some "dialect" ->
-         (match
-            ( get Toml.Lenses.(key "dialects" |-- array |-- strings)
-            , get Toml.Lenses.(key "reason" |-- string) )
-          with
-          | Some names, Some _ ->
-            Dialect
-              (List.map
-                 (fun name ->
-                    match List.assoc_opt name Target.targets with
-                    | Some target -> target
-                    | None -> failwith (file ^ ": unknown dialect " ^ name))
-                 names)
-          | _ -> failwith (file ^ ": a dialect fixture lists dialects and a reason"))
-       | _ -> failwith (file ^ ": status must be active, pending or dialect"))
+  let case = Rupam_case.Case.of_document ~file document in
+  { id = case.id
+  ; status = case.status
   ; source = get Toml.Lenses.(key "run" |-- table |-- key "source" |-- string)
   ; expect =
       { typ = expected "type"
@@ -497,13 +480,14 @@ let delimiter = String.make 3 '\''
 
 let capture ~directory ~id source =
   let path = Filename.concat directory (id ^ ".toml") in
-  let header =
-    if Sys.file_exists path
-    then (
-      if (load path).source <> None then failwith (path ^ " already has a program");
-      String.trim (In_channel.with_open_text path In_channel.input_all) ^ "\n")
-    else "id = " ^ quote id ^ "\nstatus = \"pending\"\n"
-  in
+  if not (Sys.file_exists path)
+  then
+    failwith
+      (path
+       ^ " does not exist: write the case first, with its status, title, section, \
+          program and expected outcome");
+  if (load path).source <> None then failwith (path ^ " already has a program");
+  let header = String.trim (In_channel.with_open_text path In_channel.input_all) ^ "\n" in
   if Astring.String.is_infix ~affix:delimiter source
   then failwith ("a fixture program cannot contain " ^ delimiter);
   let source = if String.ends_with ~suffix:"\n" source then source else source ^ "\n" in

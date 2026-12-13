@@ -1,6 +1,8 @@
 id = "C217"
 status = "active"
-case = '''`inner_join` with `unmatched = error` where every left row matches but a right row does not'''
+title = "Inner join coverage of both sides"
+section = "tables.md#keys-and-joins"
+program = '''`inner_join` with `unmatched = error` where every left row matches but a right row does not'''
 expected = '''join-keys: an inner join needs coverage of both sides'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C99"
 status = "active"
-case = '''`zero := 0.0; x == zero` versus `x == 0.0`, including signed zero and tiny nonzero'''
+title = "Comparison with a named zero"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`zero := 0.0; x == zero` versus `x == 0.0`, including signed zero and tiny nonzero'''
 expected = '''identical exact results and refinements'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C168"
 status = "active"
-case = '''`rename(income := revenue)`'''
+title = "Rename"
+section = "tables.md#verbs"
+program = '''`rename(income := revenue)`'''
 expected = '''column renamed in place, values unchanged'''
 
 [run]

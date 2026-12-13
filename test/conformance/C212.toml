@@ -1,6 +1,8 @@
 id = "C212"
 status = "active"
-case = '''`full_join(r, by = d, relationship = one_to_many)` where an unmatched left key repeats'''
+title = "Relationship constrains matches only"
+section = "tables.md#keys-and-joins"
+program = '''`full_join(r, by = d, relationship = one_to_many)` where an unmatched left key repeats'''
 expected = '''accepted: the relationship constrains matching rows only'''
 
 [run]

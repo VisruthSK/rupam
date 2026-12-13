@@ -1,6 +1,8 @@
 id = "C245"
 status = "active"
-case = '''`mutate(by := region, missing := revenue * 2.0, top := max(revenue), by = region)`'''
+title = "Columns named by and missing"
+section = "tables.md#column-names"
+program = '''`mutate(by := region, missing := revenue * 2.0, top := max(revenue), by = region)`'''
 expected = '''`:=` declares columns named `by` and `missing` without quoting while `by = region` still groups'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C171"
 status = "active"
-case = '''`pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell'''
+title = "Pivot wider"
+section = "tables.md#reshaping-and-combining"
+program = '''`pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell'''
 expected = '''one row per id; the absent cell is `None`'''
 
 [run]

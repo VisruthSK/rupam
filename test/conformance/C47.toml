@@ -1,6 +1,8 @@
 id = "C47"
 status = "active"
-case = '''`exp(-1000.0)`'''
+title = "Underflow is not positive"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`exp(-1000.0)`'''
 expected = '''`0.0`, no positive refinement'''
 
 [run]

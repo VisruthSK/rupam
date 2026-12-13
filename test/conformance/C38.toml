@@ -1,6 +1,8 @@
 id = "C38"
 status = "active"
-case = '''`arrange(name)` on mixed-case strings'''
+title = "String order is byte order"
+section = "tables.md#order"
+program = '''`arrange(name)` on mixed-case strings'''
 expected = '''byte order'''
 
 [run]

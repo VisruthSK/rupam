@@ -1,6 +1,8 @@
 id = "C31"
 status = "active"
-case = '''`round(2.5)`, `round(-0.5)`'''
+title = "Rounding half to even"
+section = "stdlib.md#numbers"
+program = '''`round(2.5)`, `round(-0.5)`'''
 expected = '''`2.0`, `-0.0`'''
 
 [run]

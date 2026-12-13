@@ -198,7 +198,9 @@ tests and `rupam-dev` use it; it is never a target and is not linked into
 `scripts/dev conformance [ID...]` runs the fixtures
 in `test/conformance/`, all or the ones named, on the reference evaluator;
 with `--targets`, or `--target NAME` for some, it runs them on the dialects.
-A fixture contains source, public inputs, targets and
+A fixture is the one place its case is written: its title, the spec section
+it tests (`tables.md#keys-and-joins`), the program and expected outcome as
+[Conformance cases](cases.md) lists them, then source, public inputs, targets,
 the expected logical type, value or diagnostic code, and a status:
 
 | Status | Outcome |
@@ -243,14 +245,13 @@ also reads their Parquet outputs.
 
 Without a terminal, `rupam repl` reads submissions from standard input and
 writes deterministic output: no colour, fixed width, no timing. Cram tests use
-this directly. `scripts/dev fixture ID FILE` runs a source file and writes a
-`pending` conformance fixture with its source and, under `[observed]`, the
+this directly. `scripts/dev fixture ID FILE` runs a source file and adds to
+case ID, written first, its source and, under `[observed]`, the
 logical type, value or diagnostic it produced. The correct outcome goes under
 `[expect]` by hand, so a captured failure never counts as a pass. Restricted
 values are never written. Given a failure directory from `scripts/dev property`
 instead of a file, it also copies the failure's data into
-`test/conformance/data`, so a shrunk counterexample becomes a pending fixture
-in one step.
+`test/conformance/data`, so a shrunk counterexample becomes a runnable fixture.
 
 ## Tracing
 

@@ -1,6 +1,8 @@
 id = "C51"
 status = "active"
-case = '''`x != 0` and `zero := 0.0; x != zero`, x is `1e-300`'''
+title = "Nonzero from exact comparison"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`x != 0` and `zero := 0.0; x != zero`, x is `1e-300`'''
 expected = '''both TRUE, nonzero refinement from exact comparison to known zero'''
 
 [run]

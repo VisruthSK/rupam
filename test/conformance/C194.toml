@@ -1,6 +1,8 @@
 id = "C194"
 status = "active"
-case = '''`match v { ..<1.0 => 0.0, _ => log(v) }` called with `-3.0`'''
+title = "Earlier arm bounds a later one"
+section = "types.md#refinement-aware-exhaustiveness"
+program = '''`match v { ..<1.0 => 0.0, _ => log(v) }` called with `-3.0`'''
 expected = '''the arm after an unguarded half-line arm knows `v >= 1`, so `log` needs no proof: `0.0`'''
 
 [run]

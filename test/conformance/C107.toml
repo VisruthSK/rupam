@@ -1,6 +1,8 @@
 id = "C107"
 status = "active"
-case = '''explicitly mutate grouping column then compute grouped mean'''
+title = "Groups fixed at verb entry"
+section = "tables.md#verbs"
+program = '''explicitly mutate grouping column then compute grouped mean'''
 expected = '''group membership fixed at verb entry'''
 
 [run]

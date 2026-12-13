@@ -1,6 +1,8 @@
 id = "C119"
 status = "active"
-case = '''`if (flag) mean(x) else 0.0` for group x `[2.0,4.0]`, flag `[TRUE,FALSE]`'''
+title = "Reduction inside a conditional"
+section = "guarantees.md#control-flow"
+program = '''`if (flag) mean(x) else 0.0` for group x `[2.0,4.0]`, flag `[TRUE,FALSE]`'''
 expected = '''`[3.0,0.0]`; full-group reduction, not selected subset'''
 
 [run]

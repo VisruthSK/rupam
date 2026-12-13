@@ -1,4 +1,6 @@
 id = "C94"
 status = "pending"
-case = '''source with unsupported formula or module import'''
+title = "Unsupported syntax is rejected"
+section = "syntax.md#grammar"
+program = '''source with unsupported formula or module import'''
 expected = '''unsupported-feature or parse error, not silent acceptance'''

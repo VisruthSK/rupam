@@ -1,6 +1,8 @@
 id = "C04"
 status = "active"
-case = '''`mutate(s := coalesce(cost, 0.0))`'''
+title = "Coalesce removes missingness"
+section = "stdlib.md#missing-values"
+program = '''`mutate(s := coalesce(cost, 0.0))`'''
 expected = '''`s : Float`'''
 
 [run]

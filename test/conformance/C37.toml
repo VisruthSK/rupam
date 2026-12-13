@@ -1,6 +1,8 @@
 id = "C37"
 status = "active"
-case = '''`[1, 2, 3] + [1, 2]`'''
+title = "Vectors of different lengths"
+section = "types.md#shapes-and-lifting"
+program = '''`[1, 2, 3] + [1, 2]`'''
 expected = '''type error: lifted vectors differ in length; no recycling'''
 
 [run]

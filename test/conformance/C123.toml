@@ -1,6 +1,8 @@
 id = "C123"
 status = "active"
-case = '''`mutate(r := coalesce(x, mean(y)), by = g)`'''
+title = "Reduction inside coalesce"
+section = "guarantees.md#control-flow"
+program = '''`mutate(r := coalesce(x, mean(y)), by = g)`'''
 expected = '''`mean(y)` runs only in groups with a missing `x`, over all of that group's `y`'''
 
 [run]

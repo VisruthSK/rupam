@@ -1,6 +1,8 @@
 id = "C15"
 status = "active"
-case = '''`left_join` with missing keys and unmatched rows'''
+title = "Left join with missing keys"
+section = "tables.md#keys-and-joins"
+program = '''`left_join` with missing keys and unmatched rows'''
 expected = '''missing keys never match; right columns optional'''
 
 [run]

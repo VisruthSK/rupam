@@ -1,6 +1,8 @@
 id = "C56"
 status = "active"
-case = '''`empty: [Int] := []; sum(empty)`; `sum([None,None], missing = skip)` with Int? elements; `sum([0,0])`'''
+title = "Sums of empty and missing vectors"
+section = "stdlib.md#reductions"
+program = '''`empty: [Int] := []; sum(empty)`; `sum([None,None], missing = skip)` with Int? elements; `sum([0,0])`'''
 expected = '''None, None, 0; nonempty known-present sum is present'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C224"
 status = "active"
-case = '''`extracted(m2) := m2 + days(-315)` called with a `Date`'''
+title = "Extracted helper with a date parameter"
+section = "types.md#inference-core"
+program = '''`extracted(m2) := m2 + days(-315)` called with a `Date`'''
 expected = '''accepted: a parameter added to a `Duration` is `Date` or `Duration`, settled at each call, so the call is typed as the inlined `m2 + days(-315)`'''
 
 [run]

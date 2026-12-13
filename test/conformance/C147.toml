@@ -1,4 +1,6 @@
 id = "C147"
 status = "pending"
-case = '''`p(x: Float in 0..1) := x`; `p(0.5)`, `p(1.5)`, `p(mean(probs))` where `probs` has contract bounds [0, 1]'''
+title = "Interval parameter"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`p(x: Float in 0..1) := x`; `p(0.5)`, `p(1.5)`, `p(mean(probs))` where `probs` has contract bounds [0, 1]'''
 expected = '''0.5; `refinement-required` naming (1, 1.5]; checks'''

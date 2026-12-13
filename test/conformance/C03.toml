@@ -1,6 +1,8 @@
 id = "C03"
 status = "active"
-case = '''`mutate(s := square(cost))`, `cost : Float?`'''
+title = "Lifting keeps a column optional"
+section = "types.md#optional-values"
+program = '''`mutate(s := square(cost))`, `cost : Float?`'''
 expected = '''`s : Float?`'''
 
 [run]

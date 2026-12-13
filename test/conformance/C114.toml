@@ -1,4 +1,6 @@
 id = "C114"
 status = "pending"
-case = '''random-dependent key or nonzero assertion after successful preview'''
-expected = '''no snapshot proof; necessary runtime check remains'''
+title = "Random-dependent obligation after preview"
+section = "dialects.md#strict-mode"
+program = '''random-dependent key or nonzero assertion after successful preview'''
+expected = '''no snapshot proof; the obligation is reported and blocks a strict export'''

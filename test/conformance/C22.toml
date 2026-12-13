@@ -1,4 +1,6 @@
 id = "C22"
 status = "pending"
-case = '''input changed after validation'''
+title = "Input changed after validation"
+section = "projects.md#locks"
+program = '''input changed after validation'''
 expected = '''Rupam refuses to compile or run under the stale lock; standalone code performs no verification; relock and recompile'''

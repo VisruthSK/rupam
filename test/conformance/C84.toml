@@ -1,4 +1,6 @@
 id = "C84"
 status = "pending"
-case = '''two contract enums with equal labels; explicit shared enum annotation'''
+title = "Enums from two contracts"
+section = "contracts.md#physical-and-nominal-types"
+program = '''two contract enums with equal labels; explicit shared enum annotation'''
 expected = '''independent domains initially incompatible; shared validated declaration permits combination'''

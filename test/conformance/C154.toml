@@ -1,6 +1,8 @@
 id = "C154"
 status = "active"
-case = '''`wday`, `yday`, `floor_date(_, "week")` of `d"2026-01-01"`'''
+title = "Weekday, day of year and week floor"
+section = "stdlib.md#dates-and-times"
+program = '''`wday`, `yday`, `floor_date(_, "week")` of `d"2026-01-01"`'''
 expected = '''`4`, `1`, `d"2025-12-29"`'''
 
 [run]

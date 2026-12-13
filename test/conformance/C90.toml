@@ -1,4 +1,6 @@
 id = "C90"
 status = "pending"
-case = '''input changes between verification and reading during Rupam analysis'''
+title = "Input changes during analysis"
+section = "session.md#evidence-and-locking"
+program = '''input changes between verification and reading during Rupam analysis'''
 expected = '''use the pinned snapshot or report a consistency error before export'''

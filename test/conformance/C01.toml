@@ -1,6 +1,8 @@
 id = "C01"
 status = "active"
-case = '''`square(x) := x * x; square(3)`'''
+title = "Scalar helper on a scalar"
+section = "types.md#inference"
+program = '''`square(x) := x * x; square(3)`'''
 expected = '''`9 : Int`'''
 
 [run]

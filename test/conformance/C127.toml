@@ -1,6 +1,8 @@
 id = "C127"
 status = "active"
-case = '''`match x, y { 0, _ => A, _, 0 => B, _, _ => C }`'''
+title = "Match on several subjects"
+section = "syntax.md#patterns"
+program = '''`match x, y { 0, _ => A, _, 0 => B, _, _ => C }`'''
 expected = '''exhaustive; selects per row'''
 
 [run]

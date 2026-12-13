@@ -1,6 +1,8 @@
 id = "C244"
 status = "active"
-case = '''`summarize(revenue := mean(revenue), twice := ^revenue * 2.0, raw := sum($revenue))`'''
+title = "Earlier summary and input column"
+section = "tables.md#column-names"
+program = '''`summarize(revenue := mean(revenue), twice := ^revenue * 2.0, raw := sum($revenue))`'''
 expected = '''`^` names the earlier summary and `$` the input column: 162.5, 325.0, 650.0'''
 
 [run]

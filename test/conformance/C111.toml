@@ -1,6 +1,8 @@
 id = "C111"
 status = "active"
-case = '''integer sum `[MAX,1,-MAX]` and permutations'''
+title = "Integer sum overflow in any order"
+section = "types.md#numbers"
+program = '''integer sum `[MAX,1,-MAX]` and permutations'''
 expected = '''arithmetic-overflow in every order: the sum of magnitudes leaves the Int range'''
 
 [run]

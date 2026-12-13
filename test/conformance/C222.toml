@@ -1,6 +1,8 @@
 id = "C222"
 status = "active"
-case = '''`filter(0.0 != extracted(a), missing = error)` where `extracted(a) := a * 0.0` and `a: Int?`'''
+title = "Extracted helper result presence"
+section = "types.md#inference-core"
+program = '''`filter(0.0 != extracted(a), missing = error)` where `extracted(a) := a * 0.0` and `a: Int?`'''
 expected = '''`a` is present after the filter, as when the call is inlined: a helper's result is missing only where a parameter its body requires is missing'''
 
 [run]

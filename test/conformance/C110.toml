@@ -1,6 +1,8 @@
 id = "C110"
 status = "active"
-case = '''fully inactive conditional branch containing integer sum of `[MAX,1]`'''
+title = "Overflow in an inactive branch"
+section = "guarantees.md#control-flow"
+program = '''fully inactive conditional branch containing integer sum of `[MAX,1]`'''
 expected = '''no overflow; if any row selects branch, full-group sum runs and fails'''
 
 [run]

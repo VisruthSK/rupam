@@ -1,6 +1,8 @@
 id = "C39"
 status = "active"
-case = '''`match bmi { ..<18.5 => Under, 18.5..<25.0 => Healthy, 25.0.. => Over }` on a column'''
+title = "Range match produces an enum"
+section = "syntax.md#patterns"
+program = '''`match bmi { ..<18.5 => Under, 18.5..<25.0 => Healthy, 25.0.. => Over }` on a column'''
 expected = '''enum column; exhaustive without `_`'''
 
 [run]

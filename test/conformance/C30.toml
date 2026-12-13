@@ -1,6 +1,8 @@
 id = "C30"
 status = "active"
-case = '''`x == 0.3`, `x : Float`; `x ~= 0.3`'''
+title = "Exact and approximate equality"
+section = "types.md#numbers"
+program = '''`x == 0.3`, `x : Float`; `x ~= 0.3`'''
 expected = '''exact and approximate comparisons respectively; neither changes with binding extraction'''
 
 [run]

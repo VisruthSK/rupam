@@ -1,6 +1,8 @@
 id = "C153"
 status = "active"
-case = '''`d"2026-03-10" - d"2026-01-01"`; `d"2026-01-01" < d"2026-02-01"`'''
+title = "Date differences and comparison"
+section = "stdlib.md#dates-and-times"
+program = '''`d"2026-03-10" - d"2026-01-01"`; `d"2026-01-01" < d"2026-02-01"`'''
 expected = '''`68`; `TRUE`'''
 
 [run]

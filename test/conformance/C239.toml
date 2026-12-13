@@ -1,6 +1,8 @@
 id = "C239"
 status = "active"
-case = '''`a := 1; b := a + 1; b` on one line'''
+title = "Semicolons end items"
+section = "syntax.md#lexical-rules"
+program = '''`a := 1; b := a + 1; b` on one line'''
 expected = '''`2`: `;` ends an item'''
 
 [run]

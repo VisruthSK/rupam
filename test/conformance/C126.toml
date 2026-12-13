@@ -1,4 +1,6 @@
 id = "C126"
 status = "pending"
-case = '''`lookup(customers, customer_id = 7)` on a key, then on a non-key'''
+title = "Lookup by key"
+section = "tables.md#keys-and-joins"
+program = '''`lookup(customers, customer_id = 7)` on a key, then on a non-key'''
 expected = '''a `{...}?` row; type error'''

@@ -1,6 +1,8 @@
 id = "C195"
 status = "active"
-case = '''`match v { n => log(n) }` called with `-1.0`'''
+title = "Bound variable carries a requirement"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`match v { n => log(n) }` called with `-1.0`'''
 expected = '''the bound variable carries the subject's requirement to the call: `refinement-required`'''
 
 [run]

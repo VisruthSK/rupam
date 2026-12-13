@@ -1,6 +1,8 @@
 id = "C247"
 status = "active"
-case = '''`select(ends_with("st"))`'''
+title = "Select by suffix"
+section = "tables.md#selectors-and-across"
+program = '''`select(ends_with("st"))`'''
 expected = '''the columns whose names end with `st`, in schema order'''
 
 [run]

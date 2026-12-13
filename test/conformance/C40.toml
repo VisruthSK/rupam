@@ -1,6 +1,8 @@
 id = "C40"
 status = "pending"
-case = '''`Int(x)` with `x : Float`; `Int(round(x))`'''
+title = "Float to Int conversion"
+section = "types.md#conversions"
+program = '''`Int(x)` with `x : Float`; `Int(round(x))`'''
 expected = '''type error; accepted with checked range'''
 
 [run]

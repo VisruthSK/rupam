@@ -1,6 +1,8 @@
 id = "C234"
 status = "active"
-case = '''`total := { k := 0; fn(v) sum(v, missing = skip) + k }` called on `[1, None, 3]` and on `[1, 2]`'''
+title = "Block that returns a helper"
+section = "types.md#bindings"
+program = '''`total := { k := 0; fn(v) sum(v, missing = skip) + k }` called on `[1, None, 3]` and on `[1, 2]`'''
 expected = '''the binding generalises over the element presence of `v` as a helper does, and `k` is evaluated once: 7'''
 
 [run]

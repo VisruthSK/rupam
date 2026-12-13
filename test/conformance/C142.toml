@@ -1,6 +1,8 @@
 id = "C142"
 status = "active"
-case = '''`x not in ys` and `not (x in ys)` over optional `x`, empty `ys` and `ys` containing `None`'''
+title = "Not in"
+section = "syntax.md#grammar"
+program = '''`x not in ys` and `not (x in ys)` over optional `x`, empty `ys` and `ys` containing `None`'''
 expected = '''identical results'''
 
 [run]

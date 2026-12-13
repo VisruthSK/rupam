@@ -1,6 +1,8 @@
 id = "C184"
 status = "active"
-case = '''`log(0.0)`'''
+title = "Log of a nonpositive"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`log(0.0)`'''
 expected = '''`refinement-required`: the operand is known not to be positive'''
 
 [run]

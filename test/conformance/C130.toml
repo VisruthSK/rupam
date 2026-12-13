@@ -1,6 +1,8 @@
 id = "C130"
 status = "active"
-case = '''`select(body_mas)`'''
+title = "Unknown column fix"
+section = "agent-interface.md#diagnostics-as-data"
+program = '''`select(body_mas)`'''
 expected = '''`unknown-column` with a fix to `body_mass`'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C09"
 status = "active"
-case = '''`select(typo)`'''
+title = "Unknown column with suggestions"
+section = "tables.md#column-names"
+program = '''`select(typo)`'''
 expected = '''unknown column, with suggestions'''
 
 [run]
