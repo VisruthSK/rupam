@@ -34,14 +34,26 @@ from any directory, and in a generated script run inside the project.
   South | 2.5
   $ cd ../..
 
-Without a project, the root is the program's own directory.
+Without a project, the root is the folder here::here() would find: the nearest
+one above the program with a marker such as .here or .git. Rupam and the
+generated script agree.
 
-  $ mkdir loose
+  $ mkdir -p loose/analysis
+  $ touch loose/.here
   $ printf 'region,revenue\nNorth,1.5\n' > loose/sales.csv
   $ printf 'sales := read_csv("sales.csv")\nabsolute(p"a/../sales.csv") == absolute("sales.csv")\n' > loose/report.rp
   $ rupam lock --target python-polars loose/report.rp > /dev/null
   $ rupam run --target python-polars loose/report.rp
   TRUE
+  $ printf 'sales := read_csv("sales.csv")\nwrite_parquet(sales, "copy.parquet")\n' > loose/analysis/copy.rp
+  $ rupam lock --target python-polars loose/analysis/copy.rp > /dev/null
+  $ rupam run --target python-polars loose/analysis/copy.rp && rupam-dev show loose/copy.parquet && rm loose/copy.parquet
+  region: String, revenue: Float
+  North | 1.5
+  $ rupam compile --target python-polars loose/analysis/copy.rp > loose/analysis/copy.py
+  $ (cd loose/analysis && python copy.py) && rupam-dev show loose/copy.parquet
+  region: String, revenue: Float
+  North | 1.5
 
 A missing input names the path as written, where it resolved and the closest
 existing name.

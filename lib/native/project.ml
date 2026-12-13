@@ -171,11 +171,35 @@ let load directory =
     read path (Project_file path) { base with root = Some root }
 ;;
 
+let marked directory =
+  List.exists
+    (fun marker -> Sys.file_exists (Filename.concat directory marker))
+    Location.here_markers
+  || (Sys.file_exists directory
+      && Sys.is_directory directory
+      && Array.exists
+           (fun f -> Filename.check_suffix f Location.here_suffix)
+           (Sys.readdir directory))
+;;
+
+let rec here_root directory =
+  if marked directory
+  then Some directory
+  else (
+    let parent = Filename.dirname directory in
+    if parent = directory then None else here_root parent)
+;;
+
 let base project directory =
   match project.root with
   | Some root -> root
-  | None when Filename.is_relative directory -> Filename.concat (Sys.getcwd ()) directory
-  | None -> directory
+  | None ->
+    let directory =
+      if Filename.is_relative directory
+      then Filename.concat (Sys.getcwd ()) directory
+      else directory
+    in
+    Option.value (here_root directory) ~default:directory
 ;;
 
 let exported project : Location.root =

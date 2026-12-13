@@ -649,19 +649,18 @@ let project_root =
 
 let here_root =
   P.Verbatim
-    "ROOT = next(\n\
-    \    (\n\
-    \        directory\n\
-    \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
-    \        if any(directory.glob(\"*.Rproj\"))\n\
-    \        or any(\n\
-    \            (directory / marker).exists()\n\
-    \            for marker in [\".here\", \".vscode/settings.json\", \"_quarto.yml\", \
-     \"renv.lock\", \"DESCRIPTION\", \"remake.yml\", \".projectile\", \".git\", \".svn\"]\n\
-    \        )\n\
-    \    ),\n\
-    \    pathlib.Path.cwd(),\n\
-     )\n"
+    (Printf.sprintf
+       "ROOT = next(\n\
+       \    (\n\
+       \        directory\n\
+       \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
+       \        if any(directory.glob(\"*%s\"))\n\
+       \        or any((directory / marker).exists() for marker in [%s])\n\
+       \    ),\n\
+       \    pathlib.Path.cwd(),\n\
+        )\n"
+       Location.here_suffix
+       (String.concat ", " (List.map (Printf.sprintf "%S") Location.here_markers)))
 ;;
 
 let script root items =

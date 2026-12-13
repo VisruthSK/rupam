@@ -1,6 +1,5 @@
 NaN in a source reads as a missing value.
 
-  $ touch .here
   $ cp ../../examples/data-dict.yaml .
   $ python -c "import polars as pl; pl.DataFrame({'customer_id': [1, 2, 3, 4], 'region': ['North'] * 4, 'revenue': [1.0] * 4, 'cost': [None, float('nan'), None, float('nan')]}).write_parquet('orders.parquet')"
   $ cat > groups.rp <<'RP'

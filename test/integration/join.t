@@ -1,6 +1,5 @@
 Joins use named keys, keep unmatched rows and reject colliding columns.
 
-  $ touch .here
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .
   $ cat > join.rp <<'RP'
   > import contract "data-dict.yaml" as shop

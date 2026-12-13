@@ -3,6 +3,8 @@ type root =
   | Project
   | Here
 
+val here_markers : string list
+val here_suffix : string
 val slashed : string -> string
 val rooted : string -> bool
 val lexical : string -> string

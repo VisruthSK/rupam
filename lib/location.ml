@@ -3,6 +3,20 @@ type root =
   | Project
   | Here
 
+let here_markers =
+  [ ".here"
+  ; ".vscode/settings.json"
+  ; "_quarto.yml"
+  ; "renv.lock"
+  ; "DESCRIPTION"
+  ; "remake.yml"
+  ; ".projectile"
+  ; ".git"
+  ; ".svn"
+  ]
+;;
+
+let here_suffix = ".Rproj"
 let slashed = String.map (fun c -> if c = '\\' then '/' else c)
 
 let rooted path =
