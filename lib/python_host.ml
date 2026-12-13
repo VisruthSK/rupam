@@ -641,10 +641,18 @@ let statements names items = List.filter_map (statement names) items
 let project_root =
   P.Verbatim
     "ROOT = next(\n\
-    \    directory\n\
-    \    for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
-    \    if (directory / \"rupam.toml\").exists()\n\
-     )\n"
+    \    (\n\
+    \        directory\n\
+    \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
+    \        if (directory / \"rupam.toml\").exists()\n\
+    \    ),\n\
+    \    None,\n\
+     )\n\
+     if ROOT is None:\n\
+    \    raise FileNotFoundError(\n\
+    \        \"No rupam.toml in the working directory or any folder above it: \"\n\
+    \        \"run this script from inside its project\"\n\
+    \    )\n"
 ;;
 
 let here_root =
