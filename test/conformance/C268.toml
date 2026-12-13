@@ -1,5 +1,5 @@
 id = "C268"
-status = "pending"
+status = "active"
 title = "Input that cannot be found"
 section = "tables.md#reading-and-writing"
 program = '''`read_csv(p"conformance/data/sale.csv")`'''

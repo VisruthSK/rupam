@@ -75,7 +75,7 @@ and base b : Yojson.Basic.t =
   | Int -> `String "int"
   | Float -> `String "float"
   | Bool -> `String "bool"
-  | String -> `String "string"
+  | String | Path -> `String "string"
   | Date -> `String "date"
   | Duration -> `String "duration"
   | Period -> `String "period"

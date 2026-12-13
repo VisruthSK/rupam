@@ -46,22 +46,26 @@ let width text =
   count 0 0
 ;;
 
-let quote text =
-  let b = Buffer.create (String.length text + 2) in
-  Buffer.add_char b '"';
+let escaped ~braces text =
+  let b = Buffer.create (String.length text) in
   String.iter
     (function
-      | '\\' -> Buffer.add_string b "\\\\"
-      | '"' -> Buffer.add_string b "\\\""
+      | ('{' | '}') as c when not braces -> Buffer.add_char b c
+      | ('\\' | '"' | '{' | '}') as c ->
+        Buffer.add_char b '\\';
+        Buffer.add_char b c
       | '\n' -> Buffer.add_string b "\\n"
       | '\t' -> Buffer.add_string b "\\t"
       | '\r' -> Buffer.add_string b "\\r"
       | c when Char.code c < 0x20 || Char.code c = 0x7f ->
-        Buffer.add_string b (Printf.sprintf "\\x%02x" (Char.code c))
+        Buffer.add_string b (Printf.sprintf "\\u{%x}" (Char.code c))
       | c -> Buffer.add_char b c)
     text;
-  Buffer.add_char b '"';
   Buffer.contents b
 ;;
 
+let escape = escaped ~braces:false
+let source = escaped ~braces:true
+let quote text = "\"" ^ escape text ^ "\""
+let literal text = "\"" ^ source text ^ "\""
 let count n noun = Printf.sprintf "%d %s%s" n noun (if n = 1 then "" else "s")

@@ -1,6 +1,15 @@
 id = "C262"
-status = "pending"
+status = "active"
 title = "Path piece that depends on data"
 section = "syntax.md#literals"
-program = '''`p"out/{first(s.region)}.csv"`'''
+program = '''`s |> mutate(out := absolute(p"out/{region}.csv"))`'''
 expected = '''error: an interpolated piece of a path must be computable during checking, without reading data'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(out := absolute(p"out/{region}.csv"))
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

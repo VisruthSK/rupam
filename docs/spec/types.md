@@ -550,9 +550,11 @@ exponent from `1e16` up or below `1e-4` (`2.0`, `0.30000000000000004`,
 `1e+300`), `Bool` as `TRUE` or `FALSE`, and `String` unchanged. REPL values
 and interpolation use it in every dialect. Where a shown value contains text,
 as a REPL value or inside a list, tuple, record or table, the text is written
-as a literal that reads back to the same text: in double quotes, UTF-8
-unchanged, with `\\`, `\"`, `\n`, `\t` and `\r` escaped and other control
-characters as `\xHH`. `fmt` writes text literals the same way.
+in double quotes, UTF-8 unchanged, with `\\`, `\"`, `\n`, `\t` and `\r`
+escaped and other control characters as `\u{hex}` in lowercase hex. Braces
+are shown as they are, so data such as JSON keeps its shape. A `Path` is shown
+the same way, as the text it was written with. `fmt` writes text literals
+that read back to the same text: the same escapes, plus `\{` and `\}`.
 
 `floor`, `ceiling`, `round` with nonpositive digits, and `trunc` establish
 whole Float results. `Int(round(x))` type-checks; `Int(x)` on an

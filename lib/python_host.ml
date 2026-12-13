@@ -44,6 +44,8 @@ let reserved =
   ; "itertools"
   ; "json"
   ; "math"
+  ; "os"
+  ; "pathlib"
   ; "re"
   ; "statistics"
   ; "sys"
@@ -232,6 +234,7 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Trim, [ a ] -> P.meth a "strip" [ P.Positional (P.Str white_space) ]
   | Starts, [ a; b ] -> P.meth a "startswith" [ P.Positional b ]
   | Ends, [ a; b ] -> P.meth a "endswith" [ P.Positional b ]
+  | Absolute, [ a ] -> P.call "rp_absolute" [ a ]
   | Detect, [ a; b ] ->
     P.Binary
       ( Is_not
@@ -329,7 +332,7 @@ let operator : Syntax.binary -> P.operator = function
 let constant : C.constant -> P.expr = function
   | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
-  | Text s -> P.Str s
+  | Text s | Path s -> P.Str s
   | Bool b -> P.Bool b
   | Date d ->
     let y, m, day = Calendar.ymd d in
@@ -593,7 +596,9 @@ let statement names : C.item -> P.statement option = function
   | Write ({ node = Table t; _ }, path) ->
     Some
       (P.Expression
-         (let write = P.link "write_parquet" [ P.Positional (P.Str path) ] in
+         (let write =
+            P.link "write_parquet" [ P.Positional (P.call "rp_path" [ P.Str path ]) ]
+          in
           match collected names t with
           | P.Chain (base, links) -> P.Chain (base, links @ [ write ])
           | e -> P.Chain (e, [ write ])))

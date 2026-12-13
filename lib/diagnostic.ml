@@ -157,7 +157,7 @@ let explanation = function
     "The input ended while an expression was still open, such as after `|>`, an operator \
      or an open bracket."
   | Bad_interpolation ->
-    "A string slot `{...}` holds exactly one expression. Write `{{` or `}}` for a \
+    "A string slot `{...}` holds exactly one expression. Write `\\{` or `\\}` for a \
      literal brace."
   | Unknown_name ->
     "No binding, function or column with this name is in scope. A suggestion is given \

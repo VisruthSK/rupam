@@ -269,7 +269,7 @@ let parquet_cell typ = function
     (match Types.repr (Types.scalar typ) with
      | Bool -> Display.bool (text = "true")
      | Float -> Display.float (float_of_string text)
-     | String | Variant _ -> Display.quote text
+     | String | Path | Variant _ -> Display.quote text
      | Date -> Printf.sprintf {|d"%s"|} text
      | Int | Duration | Period | Tuple _ | Record _ | Table _ | Arrow _ | Nested _ | Var _
        -> text)
@@ -300,6 +300,7 @@ let on_script (target : Target.t) source =
     let printed =
       Runtime.output
         (Runtime.resolve Project.standalone target.language)
+        ~root:(Sys.getcwd ())
         target.language
         (fst (B.script (elaborated completed)))
     in

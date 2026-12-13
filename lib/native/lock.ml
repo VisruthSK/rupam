@@ -40,37 +40,10 @@ type file =
 let version = 1
 
 let directory (project : Project.t) source =
-  Option.value project.root ~default:(Filename.dirname source)
+  Project.base project (Filename.dirname source)
 ;;
 
-let segments path =
-  let absolute =
-    if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path else path
-  in
-  List.fold_left
-    (fun kept segment ->
-       match segment, kept with
-       | ("" | "."), _ -> kept
-       | "..", _ :: rest -> rest
-       | segment, _ -> segment :: kept)
-    []
-    (String.split_on_char
-       '/'
-       (String.map (fun c -> if c = '\\' then '/' else c) absolute))
-  |> List.rev
-;;
-
-let relative root path =
-  let rec within root path =
-    match root, path with
-    | [], rest -> Some rest
-    | r :: root, p :: path when r = p -> within root path
-    | _ -> None
-  in
-  match within (segments root) (segments path) with
-  | Some rest -> String.concat "/" rest
-  | None -> path
-;;
+let relative root path = Rupam.Location.relative ~root path
 
 let load root =
   let path = Filename.concat root file_name in

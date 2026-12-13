@@ -2,5 +2,5 @@ id = "C269"
 status = "pending"
 title = "Root is the project, not the working directory"
 section = "tables.md#reading-and-writing"
-program = '''a program in `analysis/` of a project reading `p"data/sales.csv"`, run from another directory'''
-expected = '''reads `data/sales.csv` under the directory holding `rupam.toml`, in the REPL, `rupam run` and the generated script alike'''
+program = '''a program in `analysis/` of a project reading `p"data/sales.csv"`'''
+expected = '''reads `data/sales.csv` under the directory holding `rupam.toml`: in the REPL and `rupam run` from any directory, and in the generated script run from inside the project'''

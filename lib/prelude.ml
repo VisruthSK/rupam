@@ -22,6 +22,7 @@ type row =
   | Starts
   | Ends
   | Detect
+  | Absolute
   | Size
   | Reverse
   | Sorted
@@ -87,6 +88,7 @@ let rows =
   ; "str_starts", Starts
   ; "str_ends", Ends
   ; "str_detect", Detect
+  ; "absolute", Absolute
   ; "length", Size
   ; "rev", Reverse
   ; "sort", Sorted

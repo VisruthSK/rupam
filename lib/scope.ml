@@ -52,6 +52,7 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
+  ; constants : TransformIR.constant Stamps.t
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -65,6 +66,7 @@ and inputs =
   { columns : string -> Input.column list
   ; digest : string -> string
   ; contract : string -> Contract.t
+  ; absent : string -> string list option
   }
 
 let unresolved path =
@@ -73,7 +75,13 @@ let unresolved path =
     ("The compiler was given no way to read " ^ path ^ "; resolve inputs before checking")
 ;;
 
-let offline = { columns = unresolved; digest = unresolved; contract = unresolved }
+let offline =
+  { columns = unresolved
+  ; digest = unresolved
+  ; contract = unresolved
+  ; absent = (fun _ -> None)
+  }
+;;
 
 let empty ?(inputs = offline) ~directory ~strict () =
   { names = []
@@ -82,6 +90,7 @@ let empty ?(inputs = offline) ~directory ~strict () =
   ; refined = []
   ; aliases = []
   ; known = Stamps.empty
+  ; constants = Stamps.empty
   ; variants = []
   ; missing = None
   ; group_missing = None

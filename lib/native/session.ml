@@ -72,6 +72,7 @@ let initial ~(project : Project.t) ~directory =
 ;;
 
 let create ~project ~directory =
+  let directory = Project.base project directory in
   { directory
   ; project
   ; path = None
@@ -151,7 +152,10 @@ let host ?(started = fun _ -> ()) t =
   | _ ->
     stop t;
     let worker =
-      Worker.start (Runtime.resolve t.project target.language) target.language
+      Worker.start
+        (Runtime.resolve t.project target.language)
+        ~root:t.directory
+        target.language
     in
     let module B = (val Backend.of_target target) in
     let h =

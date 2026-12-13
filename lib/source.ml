@@ -128,10 +128,30 @@ let table_of ?(keys = []) ?(restricted = []) source schema : C.table =
   }
 ;;
 
-let read env span reader path schema =
-  let path =
-    if Filename.is_relative path then Filename.concat env.directory path else path
+let unreadable env span written path names =
+  let closest =
+    match Terms.closest (Filename.basename path) names with
+    | Some name -> "; the closest existing name is " ^ name
+    | None -> ""
   in
+  fail
+    span
+    Unreadable_input
+    (Printf.sprintf
+       "No file %s: it resolves to %s under the project root %s%s"
+       written
+       (Location.slashed path)
+       (Location.slashed env.directory)
+       closest)
+;;
+
+let read env span reader written schema =
+  let path =
+    if Filename.is_relative written
+    then Filename.concat env.directory written
+    else written
+  in
+  Option.iter (unreadable env span written path) (env.inputs.absent path);
   let expected, _ = List.assoc reader readers in
   let format = Input.format path in
   if format <> expected
@@ -148,7 +168,15 @@ let read env span reader path schema =
         file
   in
   let t =
-    table_of (Read { path; digest = env.inputs.digest path; format; columns }) columns
+    table_of
+      (Read
+         { path
+         ; location = Location.relative ~root:env.directory path
+         ; digest = env.inputs.digest path
+         ; format
+         ; columns
+         })
+      columns
   in
   match schema with
   | Some fields when List.map fst fields <> List.map fst columns ->
@@ -209,7 +237,13 @@ let load env span contract_name n =
     (Load
        { contract
        ; table
-       ; file = { path; digest = env.inputs.digest path; format = Parquet; columns }
+       ; file =
+           { path
+           ; location = Location.relative ~root:env.directory path
+           ; digest = env.inputs.digest path
+           ; format = Parquet
+           ; columns
+           }
        })
     columns
 ;;
@@ -242,10 +276,10 @@ let rec schema_fields env span : Syntax.annotation -> (string * Syntax.annotatio
        one"
 ;;
 
-let table env span name (args : (argument option * Syntax.expr) list) =
+let table env span name ~location (args : (argument option * Syntax.expr) list) =
   match name, args with
-  | reader, (None, { form = Literal (Text path); _ }) :: options
-    when List.mem_assoc reader readers ->
+  | reader, (None, target) :: options when List.mem_assoc reader readers ->
+    let path = location target in
     let schema =
       match options with
       | [] -> None

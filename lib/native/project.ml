@@ -70,7 +70,8 @@ let options t =
 ;;
 
 let rec locate directory =
-  if Sys.file_exists (Filename.concat directory file)
+  let candidate = Filename.concat directory file in
+  if Sys.file_exists candidate && global_file () <> Some candidate
   then Some directory
   else (
     let parent = Filename.dirname directory in
@@ -168,6 +169,13 @@ let load directory =
   | Some root ->
     let path = Filename.concat root file in
     read path (Project_file path) { base with root = Some root }
+;;
+
+let base project directory =
+  match project.root with
+  | Some root -> root
+  | None when Filename.is_relative directory -> Filename.concat (Sys.getcwd ()) directory
+  | None -> directory
 ;;
 
 let require_target project =

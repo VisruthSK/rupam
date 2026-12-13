@@ -139,6 +139,11 @@ for all matches; splitting returns [String], including empty fields.
 Replacement and regex matches use the common regex semantics below. String
 ordering is UTF-8 byte order.
 
+## Paths
+
+`absolute(p)` takes a `Path` and returns the `String` it resolves to
+([Reading and writing](tables.md#reading-and-writing)).
+
 ## Regex
 
 Literal characters, `.`, character classes and ranges, `\d \w \s` and
