@@ -36,8 +36,8 @@ from any directory, and in a generated script run inside the project.
 
 Outside its project, a generated Python script stops with a plain error.
 
-  $ outside=$(mktemp -d)
-  $ here=$PWD
+  $ outside=$(mktemp -d) && outside=$(cygpath -m "$outside" 2>/dev/null || echo "$outside")
+  $ here=$(cygpath -m "$PWD" 2>/dev/null || pwd)
   $ (cd "$outside" && python "$here/project/analysis/report.py" 2>&1 | tail -n 1)
   FileNotFoundError: No rupam.toml in the working directory or any folder above it: run this script from inside its project
 
@@ -46,7 +46,7 @@ folder, and Rupam names that folder.
 
   $ printf 'region,revenue\nNorth,1.5\n' > "$outside/sales.csv"
   $ printf 'sales := read_csv("sales.csv")\n' > "$outside/report.rp"
-  $ rupam check "$outside/report.rp" 2>&1 | sed "s|$(cygpath -m "$outside" 2>/dev/null || echo "$outside")|TMP|g"
+  $ rupam check "$outside/report.rp" 2>&1 | sed "s|$outside|TMP|g"
   note: no rupam.toml and no project marker such as .here or .git above TMP, so paths resolve against it. A generated script resolves them against the folder it runs from; add a .here file to TMP to fix the root.
   $ rm -r "$outside"
 
