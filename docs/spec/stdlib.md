@@ -170,8 +170,13 @@ start of the given calendar/time unit in the value's zone. Unsupported date
 ranges or timestamp precision are capability errors, not silent truncation.
 See [Types](types.md#dates-and-times) for arithmetic and DST rules.
 `floor_date` units are `"year"`, `"month"` and `"week"` (weeks start on
-Monday); the unit is a literal. `parse_date(s, format)` reads `%Y`, `%m` and
-`%d` fields and literal characters, consuming the whole string.
+Monday); the unit is a literal. `parse_date(s, format)` takes a literal
+format in ISO 8601 notation: `YYYY` is a four-digit year, `MM` a two-digit
+month and `DD` a two-digit day, each written exactly once, and every other
+character matches itself, as in `"DD/MM/YYYY"`. Any other run of `Y`, `M` or
+`D` is an error, and so are the lowercase letters `y`, `m`, `d`, `h` and `s`:
+ISO 8601 writes dates in uppercase and times in lowercase, so `mm` is minutes. The format is checked during checking and consumes the
+whole string; text that does not match, or names no real date, is `None`.
 
 ## Vectors
 

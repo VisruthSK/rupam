@@ -115,7 +115,7 @@ let constant span = function
   | Text s -> Text s
   | Bool b -> Bool b
   | Date s ->
-    (match Calendar.of_iso s with
+    (match Date_format.of_iso s with
      | Some d -> Date d
      | None -> fail span Syntax_error ("Invalid date " ^ s ^ "; write d\"YYYY-MM-DD\""))
   | Regex s ->

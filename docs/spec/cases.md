@@ -396,7 +396,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C155 | Date parsing | `parse_date("04/07/2026", "%d/%m/%Y")`, `parse_date("2026-07-04x", "%Y-%m-%d")` | `d"2026-07-04"`, `None` | active |
+| C155 | Date parsing | `parse_date("04/07/2026", "DD/MM/YYYY")`, `parse_date("2026-07-04x", "YYYY-MM-DD")` | `d"2026-07-04"`, `None` | active |
 
 ### [Missing values](stdlib.md#missing-values)
 
@@ -431,6 +431,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C154 | Weekday, day of year and week floor | `wday`, `yday`, `floor_date(_, "week")` of `d"2026-01-01"` | `4`, `1`, `d"2025-12-29"` | active |
 | C156 | Date column with missing values | date column with a missing value: `mutate(later := when + months(1), gap := when - d"2026-01-01")` | per-row clamped dates and day counts; missing stays `None` | active |
 | C205 | Conditional between dates | `mutate(due := if (flag) d"2009-11-13" else d"2027-01-23")` | a conditional between Date values: `due : Date`, chosen row by row | active |
+| C270 | Date format checked during checking | `parse_date("Jan 2026", "MMM YYYY")`, `"dd/mm/yyyy"`, a format without `DD`, or a format that is not a literal | `wrong-arguments`: a date format names `YYYY`, `MM` and `DD` once each and is written as a string | active |
+| C271 | Date format with literal characters | `parse_date("2026%07%04", "YYYY%MM%DD")`, `parse_date("2026-02-30", "YYYY-MM-DD")` | `d"2026-07-04"`, `None`: characters other than the fields match themselves, and impossible dates are `None` | active |
 
 ### [Vectors](stdlib.md#vectors)
 

@@ -185,8 +185,10 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
       then narrow (choose any (expression ~deferred:true ~checked ~scalar value) P.Null)
       else choose any (go value) P.Null
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
-    | Builtin (Parse_date, [ s; { node = Constant (Text f); _ } ]) ->
-      parse_date (go s) (P.Str f)
+    | Builtin (Parse_date, args) ->
+      (match Host.patterns Rust Parse_date args with
+       | [ s; { node = Constant (Text f); _ } ] -> parse_date (go s) (P.Str f)
+       | _ -> invalid_arg "parse_date's format is a checked literal")
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x -> cast (go x) "Float64"

@@ -170,6 +170,9 @@ let date_pattern format =
     | '%' :: ('m' | 'd') :: rest ->
       Buffer.add_string buffer "[0-9]{2}";
       go rest
+    | '%' :: '%' :: rest ->
+      Buffer.add_char buffer '%';
+      go rest
     | c :: rest ->
       Buffer.add_string buffer (regex_literal (String.make 1 c));
       go rest
@@ -191,14 +194,7 @@ let parse_date s f =
                missing_text)
         ; R.Named ("format", f)
         ] )
-  | _ ->
-    let parsed = R.Call (R.Name "as.Date", [ R.Positional s; R.Named ("format", f) ]) in
-    R.Call
-      ( R.Name "as.Date"
-      , [ R.Positional
-            (if_else (R.Binary (Equal, R.call "format" [ parsed; f ], s)) s missing_text)
-        ; R.Named ("format", f)
-        ] )
+  | _ -> invalid_arg "parse_date's format is a checked literal"
 ;;
 
 let dates (row : Prelude.row) args =

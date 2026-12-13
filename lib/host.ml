@@ -147,5 +147,11 @@ let patterns dialect (row : Prelude.row) (args : C.expr list) =
        [ x; { pattern with node = Constant (Text (Regex.lower dialect regex)) } ]
      | Error problem -> invalid_arg problem)
   | Detect, _ -> invalid_arg "str_detect's pattern is a checked literal"
+  | Parse_date, [ x; ({ node = Constant (Text text); _ } as format) ] ->
+    (match Date_format.parse text with
+     | Ok picture ->
+       [ x; { format with node = Constant (Text (Date_format.strftime picture)) } ]
+     | Error problem -> invalid_arg problem)
+  | Parse_date, _ -> invalid_arg "parse_date's format is a checked literal"
   | _ -> args
 ;;

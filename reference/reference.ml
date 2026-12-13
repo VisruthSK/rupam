@@ -331,10 +331,13 @@ let builtin e call (row : Prelude.row) args =
   | Months, [ n ] -> Period (Integer.to_int (integer n))
   | Years, [ n ] -> Period (12 * Integer.to_int (integer n))
   | Parse_date, [ s; f ] ->
-    Option.fold
-      ~none:Missing
-      ~some:(fun d -> Date d)
-      (Calendar.parse ~format:(text f) (text s))
+    (match Date_format.parse (text f) with
+     | Ok picture ->
+       Option.fold
+         ~none:Missing
+         ~some:(fun d -> Date d)
+         (Date_format.read picture (text s))
+     | Error problem -> invalid_arg problem)
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -669,7 +672,7 @@ and read (file : C.file) =
          let f = float_of_string s in
          if Float.is_nan f then Missing else Float f
        | Bool -> Bool (String.lowercase_ascii s = "true")
-       | Date -> Date (Option.get (Calendar.of_iso s))
+       | Date -> Date (Option.get (Date_format.of_iso s))
        | _ -> Text s)
   in
   { rows = Array.length rows

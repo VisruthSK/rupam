@@ -211,6 +211,18 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
              pattern.span
              Wrong_arguments
              "str_detect needs its pattern written as a string, so it can be checked")
+      | Parse_date, [ x; format ] ->
+        (match C.inlined format with
+         | { node = Constant (Text text); _ } as literal ->
+           (match Date_format.parse text with
+            | Ok _ -> row, [ x; literal ]
+            | Error problem -> fail format.span Wrong_arguments problem)
+         | _ ->
+           fail
+             format.span
+             Wrong_arguments
+             "parse_date needs its format written as a string such as \"YYYY-MM-DD\", so \
+              it can be checked")
       | row, _ -> row, values
     in
     let params, result = signature ctx.level row in
