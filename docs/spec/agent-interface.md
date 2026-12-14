@@ -219,9 +219,10 @@ own declaration table.
 - Long operations report progress and accept `cancel`.
 - Program output, diagnostics and protocol messages are separate fields.
 - A page's `ordering` is `null` when the result is unordered, and otherwise
-  its visible sort keys in order, each `{column, direction}` with direction
-  `asc` or `desc`. An empty list means the result is ordered only by
-  restricted columns.
+  the leading sort keys that can be reported as visible result columns, each
+  `{column, direction}` with direction `asc` or `desc`. An empty list means
+  the rows are ordered and there is no such leading key, for example when
+  the first key is computed, projected away, or restricted.
 - Request and reply types are defined once in OCaml; their JSON Schema is
   generated from those definitions and served by `capabilities`.
 

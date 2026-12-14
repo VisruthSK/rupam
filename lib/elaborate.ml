@@ -177,9 +177,8 @@ let public span (t : C.table) =
         span
         Restricted_output
         "Every column is restricted, so there is nothing to show";
-    { t with
-      stages = t.stages @ [ { step = Select visible; at = span } ]
-    ; schema = List.filter (fun (n, _) -> List.mem n visible) t.schema
+    { (C.add_stage span (Select visible) t) with
+      schema = List.filter (fun (n, _) -> List.mem n visible) t.schema
     })
 ;;
 

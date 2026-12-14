@@ -639,7 +639,7 @@ and table env (t : C.table) : frame =
        | _ -> invalid_arg ("Unbound table " ^ id.name))
     | Join j -> join env j
   in
-  List.fold_left (fun frame (s : C.stage) -> stage env frame s.step) frame t.stages
+  List.fold_left (fun frame (s : C.stage) -> stage env frame s.step) frame (C.stages t)
 
 and read (file : C.file) =
   let reader =

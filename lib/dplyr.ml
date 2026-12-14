@@ -913,7 +913,7 @@ module Make (Tables : TABLES) = struct
            let output, found = stage names input s in
            output, checks @ found)
         (base, checks)
-        t.stages
+        (C.stages t)
     in
     output, checks, sources
   ;;

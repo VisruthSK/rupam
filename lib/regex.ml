@@ -50,6 +50,16 @@ let code_points s =
 
 let ascii c = if c < 128 then Char.chr c else '\000'
 
+let repeat_limit = 1000
+
+let rec expanded_size = function
+  | Set _ | Start | End -> 1
+  | Concat parts | Alt parts ->
+    List.fold_left (fun total node -> min (repeat_limit + 1) (total + expanded_size node)) 0 parts
+  | Repeat (inner, low, high, _) ->
+    min (repeat_limit + 1) (expanded_size inner * max 1 (Option.value high ~default:low))
+;;
+
 let parse source =
   let p = code_points source in
   let i = ref 0 in
@@ -71,7 +81,9 @@ let parse source =
       match peek () with
       | Some ('0' .. '9' as d) ->
         incr i;
-        digits ((n * 10) + Char.code d - Char.code '0')
+        let n = (n * 10) + Char.code d - Char.code '0' in
+        if n > repeat_limit then fail "a repetition count exceeds 1000";
+        digits n
       | _ -> n
     in
     match peek () with
@@ -166,7 +178,11 @@ let parse source =
       let greedy = not (eat '?') in
       (match peek () with
        | Some ('*' | '+' | '?' | '{') -> fail "a repetition repeats nothing"
-       | _ -> Repeat (a, low, high, greedy))
+       | _ ->
+         let repeated = Repeat (a, low, high, greedy) in
+         if expanded_size repeated > repeat_limit
+         then fail "a repetition expands to more than 1000 pattern atoms";
+         repeated)
   and atom () =
     let c = next () in
     match ascii c with
