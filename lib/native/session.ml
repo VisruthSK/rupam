@@ -21,7 +21,7 @@ type result =
   { table : TransformIR.table
   ; file : string
   ; arrow : Arrow_result.t
-  ; ordering : string
+  ; ordering : Page.ordering
   }
 
 type t =
@@ -235,52 +235,15 @@ let commit t revision =
   t.current <- revision
 ;;
 
-let ordering t (table : TransformIR.table) =
-  let open TransformIR in
-  let rec directions table =
-    match
-      List.find_map
-        (function
-          | { step = Arrange keys; _ } -> Some (List.map snd keys)
-          | _ -> None)
-        (List.rev table.stages)
-    with
-    | Some keys -> keys
-    | None ->
-      (match table.source with
-       | Bound source ->
-         List.find_map
-           (function
-             | Define (id, { node = Table table; _ }) when id = source ->
-               Some (directions table)
-             | _ -> None)
-           (items t)
-         |> Option.value ~default:[]
-       | Read _ | Load _ | Join _ -> [])
+let ordering (table : TransformIR.table) =
+  let rec visible_prefix = function
+    | ((name, _) as key) :: rest when not (List.mem name table.restricted) ->
+      key :: visible_prefix rest
+    | _ -> []
   in
   match table.order with
-  | None -> "unordered"
-  | Some names ->
-    let order = directions table in
-    let keys =
-      List.map2
-        (fun name direction ->
-           if List.mem name table.restricted
-           then None
-           else
-             Some
-               (Identifier.quote name
-                ^
-                match direction with
-                | Ascending -> " asc"
-                | Descending -> " desc"))
-        (List.filteri (fun i _ -> i < List.length order) names)
-        (List.filteri (fun i _ -> i < List.length names) order)
-      |> List.filter_map Fun.id
-    in
-    (match keys with
-     | [] -> "ordered"
-     | _ -> "ordered by (" ^ String.concat ", " keys ^ ")")
+  | None -> Page.Unordered
+  | Some keys -> Page.Ordered (visible_prefix keys)
 ;;
 
 let materialize h ~ordering (table : TransformIR.table) =
@@ -310,7 +273,7 @@ let result t (table : TransformIR.table) =
     Work.record Results_reused;
     r
   | None ->
-    let r = materialize h ~ordering:(ordering t table) table in
+    let r = materialize h ~ordering:(ordering table) table in
     List.iteri (fun i (_, old) -> if i >= result_limit - 1 then discard old) t.results;
     t.results <- (key, r) :: List.filteri (fun i _ -> i < result_limit - 1) t.results;
     r
@@ -541,7 +504,10 @@ let verify t items =
     (function
       | TransformIR.Define (id, { node = Table table; _ }) ->
         let r =
-          materialize h ~ordering:"" { table with source = Bound id; stages = [] }
+          materialize
+            h
+            ~ordering:Page.Unordered
+            { table with source = Bound id; stages = [] }
         in
         Arrow_result.close r.arrow;
         remove r.file
@@ -596,7 +562,7 @@ let preview_draft draft source =
   let _, expr = Frontend.table_draft source in
   match snd (Elaborate.item env { declaration = Evaluate expr; span = expr.span }) with
   | [ Show { node = Table table; _ } ] ->
-    materialize (establish ~started t) ~ordering:(ordering t table) table
+    materialize (establish ~started t) ~ordering:(ordering table) table
   | _ -> Diagnostic.fail ~span:expr.span Not_a_table "Expected a table expression"
 ;;
 
