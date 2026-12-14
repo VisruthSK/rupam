@@ -10,7 +10,7 @@ rp_quote <- function(text) {
   paste0("\"", text, "\"")
 }
 
-rp_dynamic <- function(v) {
+rp_dynamic <- function(v, digits = 17) {
   tag <- attr(v, "tag")
   if (!is.null(tag)) {
     if (length(v) == 0) {
@@ -20,7 +20,7 @@ rp_dynamic <- function(v) {
     return(paste0(
       tag,
       "(",
-      paste(mapply(rp_format, v, shapes), collapse = ", "),
+      paste(mapply(rp_format, v, shapes, MoreArgs = list(digits = digits)), collapse = ", "),
       ")"
     ))
   }
@@ -30,7 +30,7 @@ rp_dynamic <- function(v) {
   if (is.atomic(v) && length(v) != 1) {
     return(paste0(
       "[",
-      paste(vapply(as.list(v), rp_dynamic, ""), collapse = ", "),
+      paste(vapply(as.list(v), rp_dynamic, "", digits), collapse = ", "),
       "]"
     ))
   }
@@ -38,7 +38,7 @@ rp_dynamic <- function(v) {
     return(if (v) "TRUE" else "FALSE")
   }
   if (is.double(v)) {
-    return(rp_float(v))
+    return(rp_float(v, digits))
   }
   if (is.character(v)) {
     return(rp_quote(v))
@@ -49,12 +49,12 @@ rp_dynamic <- function(v) {
   if (!is.null(names(v))) {
     return(paste0(
       "{",
-      paste(names(v), "=", vapply(v, rp_dynamic, ""), collapse = ", "),
+      paste(names(v), "=", vapply(v, rp_dynamic, "", digits), collapse = ", "),
       "}"
     ))
   }
   if (is.list(v)) {
-    return(paste0("[", paste(vapply(v, rp_dynamic, ""), collapse = ", "), "]"))
+    return(paste0("[", paste(vapply(v, rp_dynamic, "", digits), collapse = ", "), "]"))
   }
   paste(format(v), collapse = " ")
 }
@@ -78,7 +78,7 @@ rp_format <- function(v, shape, digits = 17) {
       duration = paste0("days(", v, ")"),
       period = paste0("months(", v, ")"),
       `function` = "<function>",
-      rp_dynamic(v)
+      rp_dynamic(v, digits)
     ))
   }
   switch(
@@ -115,7 +115,7 @@ rp_format <- function(v, shape, digits = 17) {
       ),
       "}"
     ),
-    rp_dynamic(v)
+    rp_dynamic(v, digits)
   )
 }
 

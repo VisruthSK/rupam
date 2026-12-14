@@ -88,37 +88,69 @@ let name names (id : C.id) =
     chosen
 ;;
 
-let rec descriptor (t : T.t) : Yojson.Basic.t =
+type display =
+  | Integer
+  | Floating
+  | Boolean
+  | Quoted
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Function
+  | Dynamic
+  | List of display
+  | Option of display
+  | Tuple of display list
+  | Record of (string * display) list
+
+let rec display (t : T.t) =
   let value =
     if T.presence_now t.presence = Some true
-    then `List [ `String "option"; base t.base ]
+    then Option (base t.base)
     else base t.base
   in
-  if T.shape_now t.shape = Some Vector then `List [ `String "list"; value ] else value
+  if T.shape_now t.shape = Some Vector then List value else value
 
-and base b : Yojson.Basic.t =
+and base b =
   match T.repr b with
-  | Int -> `String "int"
-  | Float -> `String "float"
-  | Bool -> `String "bool"
-  | String | Path -> `String "string"
+  | Int -> Integer
+  | Float -> Floating
+  | Bool -> Boolean
+  | String | Path -> Quoted
+  | Date -> Date
+  | Time -> Time
+  | Regex -> Regex
+  | Duration -> Duration
+  | Period -> Period
+  | Nested t -> display t
+  | Tuple ts -> Tuple (List.map display ts)
+  | Record row -> Record (List.map (fun (n, t) -> n, display t) (T.resolve_row row).fields)
+  | Variant _ | Var _ | Table _ -> Dynamic
+  | Arrow _ -> Function
+;;
+
+let rec descriptor : display -> Yojson.Basic.t = function
+  | Integer -> `String "int"
+  | Floating -> `String "float"
+  | Boolean -> `String "bool"
+  | Quoted -> `String "string"
   | Date -> `String "date"
   | Time -> `String "time"
   | Regex -> `String "regex"
   | Duration -> `String "duration"
   | Period -> `String "period"
-  | Nested t -> descriptor t
-  | Tuple ts -> `List (`String "tuple" :: List.map descriptor ts)
-  | Record row ->
+  | Function -> `String "function"
+  | Dynamic -> `String "any"
+  | List element -> `List [ `String "list"; descriptor element ]
+  | Option element -> `List [ `String "option"; descriptor element ]
+  | Tuple fields -> `List (`String "tuple" :: List.map descriptor fields)
+  | Record fields ->
     `List
       [ `String "record"
-      ; `List
-          (List.map
-             (fun (n, t) -> `List [ `String n; descriptor t ])
-             (T.resolve_row row).fields)
+      ; `List (List.map (fun (n, field) -> `List [ `String n; descriptor field ]) fields)
       ]
-  | Variant _ | Var _ | Table _ -> `String "any"
-  | Arrow _ -> `String "function"
 ;;
 
 let float e = T.scalar e.C.typ = Float

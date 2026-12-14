@@ -392,7 +392,7 @@ module Make (Tables : Dplyr.TABLES) = struct
         , List.map (fun a -> R.Positional (go a)) args )
     | Call _ -> invalid_arg "A helper call reached the R host before lowering"
     | Construct (tag, args) ->
-      let shapes = `List (List.map (fun (a : C.expr) -> Host.descriptor a.typ) args) in
+      let shapes = `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args) in
       R.Call
         ( R.Name "structure"
         , [ R.Positional (R.call "list" (List.map go args))
@@ -554,17 +554,18 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.Call
         ( R.Name "cat"
         , [ R.Positional
-              (match Host.descriptor e.typ with
-               | `String "int" -> Dplyr.integer_text v
-               | `String "float" ->
+              (match Host.display e.typ with
+               | Integer -> Dplyr.integer_text v
+               | Floating ->
                  R.call "rp_float" [ v; R.Number (string_of_int (Host.digits names)) ]
-               | `String "string" -> R.call "rp_quote" [ v ]
-               | `String "bool" -> R.If (v, R.String "TRUE", R.String "FALSE")
-               | shape ->
+               | Quoted -> R.call "rp_quote" [ v ]
+               | Boolean -> R.If (v, R.String "TRUE", R.String "FALSE")
+               | (Date | Time | Regex | Duration | Period | Function | Dynamic
+                 | List _ | Option _ | Tuple _ | Record _) as shape ->
                  R.call
                    "rp_show"
                    [ v
-                   ; R.String (Yojson.Basic.to_string shape)
+                   ; R.String (Yojson.Basic.to_string (Host.descriptor shape))
                    ; R.Number (string_of_int (Host.digits names))
                    ])
           ; R.Positional (R.String "\n")

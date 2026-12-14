@@ -190,7 +190,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C40 | Float to Int conversion | `Int(x)` with `x : Float`; `Int(round(x))` | type error; accepted with checked range | pending |
 | C49 | Conversion out of the Int range | `Int(round(1e100))` | conversion-range error, not wrap or None | pending |
 | C272 | Generated code never captures a user's name | bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string | every expression sees the user's binding, and an interpolated path inserts its text unquoted | active |
-| C284 | Printing rounds floats to 4 significant digits; interpolation keeps every digit | `(0.1 + 0.2, "{0.1 + 0.2}", 1.0 / 3.0, 1e300)` | `(0.3, "0.30000000000000004", 0.3333, 1e+300)` | active |
+| C284 | Printing rounds floats to 4 significant digits; interpolation keeps every digit | Print ordinary floats, the largest finite Float, and a variant containing a Float | `(0.3, "0.30000000000000004", 0.3333, 1.798e+308, Boxed(1.235))` | active |
 
 ### [Records and rows](types.md#records-and-rows)
 

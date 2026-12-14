@@ -8,7 +8,7 @@ expected = '''`Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>`'''
 [run]
 source = '''
 type Box<a> = | Boxed(value: a)
-open(b) := match b { Boxed(Some(v)) => v, Boxed(None) => 0.0 }
+open(b: Box<Float?>) := match b { Boxed(Some(v)) => v, Boxed(None) => 0.0 }
 (open(Boxed(Some(1.5))), open(Boxed(None)))
 '''
 

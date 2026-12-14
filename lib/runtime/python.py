@@ -63,26 +63,43 @@ def rp_quote(text):
     return '"' + "".join(map(rp_escape, text)) + '"'
 
 
-def rp_dynamic(v):
+def rp_float(value, digits=17):
+    if digits == 17 or not math.isfinite(value):
+        return repr(value)
+    mantissa, exponent = format(value, f".{digits - 1}e").split("e")
+    mantissa = mantissa.rstrip("0").rstrip(".") if "." in mantissa else mantissa
+    power = int(exponent)
+    if power < -4 or power >= 16:
+        return mantissa + "e" + exponent
+    sign = "-" if mantissa.startswith("-") else ""
+    significant = mantissa.lstrip("-").replace(".", "")
+    point = power + 1
+    if point <= 0:
+        return sign + "0." + "0" * -point + significant
+    whole = significant[:point].ljust(point, "0")
+    return sign + whole + "." + (significant[point:] or "0")
+
+
+def rp_dynamic(v, digits=17):
     if isinstance(v, bool):
         return "TRUE" if v else "FALSE"
     if isinstance(v, int):
         return str(v)
     if isinstance(v, float):
-        return repr(v)
+        return rp_float(v, digits)
     if isinstance(v, str):
         return rp_quote(v)
     if v is None:
         return "None"
     if isinstance(v, tuple) and v and isinstance(v[0], str) and v[0][:1].isupper():
         tag, args = v[0], v[1:]
-        return tag if not args else tag + "(" + ", ".join(map(rp_dynamic, args)) + ")"
+        return tag if not args else tag + "(" + ", ".join(rp_dynamic(x, digits) for x in args) + ")"
     if isinstance(v, tuple):
-        return "(" + ", ".join(map(rp_dynamic, v)) + ")"
+        return "(" + ", ".join(rp_dynamic(x, digits) for x in v) + ")"
     if isinstance(v, list):
-        return "[" + ", ".join(map(rp_dynamic, v)) + "]"
+        return "[" + ", ".join(rp_dynamic(x, digits) for x in v) + "]"
     if isinstance(v, dict):
-        return "{" + ", ".join(f"{k} = {rp_dynamic(x)}" for k, x in v.items()) + "}"
+        return "{" + ", ".join(f"{k} = {rp_dynamic(x, digits)}" for k, x in v.items()) + "}"
     if callable(v):
         return "<function>"
     return str(v)
@@ -92,7 +109,7 @@ def rp_format(v, shape, digits=17):
     if shape == "int":
         return str(v)
     if shape == "float":
-        return repr(float(format(v, f".{digits}g")))
+        return rp_float(v, digits)
     if shape == "bool":
         return "TRUE" if v else "FALSE"
     if shape == "string":
@@ -110,7 +127,7 @@ def rp_format(v, shape, digits=17):
     if shape == "function":
         return "<function>"
     if isinstance(shape, str):
-        return rp_dynamic(v)
+        return rp_dynamic(v, digits)
     kind = shape[0]
     if kind == "list":
         return "[" + ", ".join(rp_format(x, shape[1], digits) for x in v) + "]"
@@ -128,7 +145,7 @@ def rp_format(v, shape, digits=17):
             )
             + "}"
         )
-    return rp_dynamic(v)
+    return rp_dynamic(v, digits)
 
 
 def rp_show(value, shape, digits):

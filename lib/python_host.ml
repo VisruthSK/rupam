@@ -620,25 +620,17 @@ let statement names : C.item -> P.statement option = function
       (P.Expression
          (P.call
             "print"
-            [ (match Host.descriptor e.typ with
-               | `String "int" -> P.call "str" [ v ]
-               | `String "float" ->
-                 P.call
-                   "repr"
-                   [ P.call
-                       "float"
-                       [ P.call
-                           "format"
-                           [ v; P.Str (Printf.sprintf ".%dg" (Host.digits names)) ]
-                       ]
-                   ]
-               | `String "string" -> P.call "rp_quote" [ v ]
-               | `String "bool" -> P.If (v, P.Str "TRUE", P.Str "FALSE")
-               | shape ->
+            [ (match Host.display e.typ with
+               | Integer -> P.call "str" [ v ]
+               | Floating -> P.call "rp_float" [ v; P.Int (string_of_int (Host.digits names)) ]
+               | Quoted -> P.call "rp_quote" [ v ]
+               | Boolean -> P.If (v, P.Str "TRUE", P.Str "FALSE")
+               | (Date | Time | Regex | Duration | Period | Function | Dynamic
+                 | List _ | Option _ | Tuple _ | Record _) as shape ->
                  P.call
                    "rp_show"
                    [ v
-                   ; P.Str (Yojson.Basic.to_string shape)
+                   ; P.Str (Yojson.Basic.to_string (Host.descriptor shape))
                    ; P.Int (string_of_int (Host.digits names))
                    ])
             ]))

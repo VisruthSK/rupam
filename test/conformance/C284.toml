@@ -2,13 +2,14 @@ id = "C284"
 status = "active"
 title = "Printing rounds floats to 4 significant digits; interpolation keeps every digit"
 section = "types.md#conversions"
-program = '''`(0.1 + 0.2, "{0.1 + 0.2}", 1.0 / 3.0, 1e300)`'''
-expected = '''`(0.3, "0.30000000000000004", 0.3333, 1e+300)`'''
+program = '''Print ordinary floats, the largest finite Float, and a variant containing a Float'''
+expected = '''`(0.3, "0.30000000000000004", 0.3333, 1.798e+308, Boxed(1.235))`'''
 
 [run]
 source = '''
-(0.1 + 0.2, "{0.1 + 0.2}", 1.0 / 3.0, 1e300)
+type Box = | Boxed(value: Float)
+(0.1 + 0.2, "{0.1 + 0.2}", 1.0 / 3.0, 1.7976931348623157e308, Boxed(1.234567))
 '''
 
 [expect]
-value = '''(0.3, "0.30000000000000004", 0.3333, 1e+300)'''
+value = '''(0.3, "0.30000000000000004", 0.3333, 1.798e+308, Boxed(1.235))'''
