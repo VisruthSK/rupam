@@ -35,3 +35,16 @@ The session protocol reports a page's ordering as its sort keys, or null when un
   $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"preview","params":{"source":"sorted","offset":0,"limit":1}}' '{"jsonrpc":"2.0","id":2,"method":"preview","params":{"source":"loose","offset":0,"limit":1}}' | rupam session --target python-polars c.rp
   {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":[{"column":"region","direction":"desc"}],"columns":[{"name":"region","type":"String","cells":["South"]}]}}}
   {"jsonrpc":"2.0","id":2,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":null,"columns":[{"name":"region","type":"String","cells":["North"]}]}}}
+
+Visible directions survive a bound table and a rename. A computed or removed
+leading sort key leaves ordering information without a visible column prefix.
+
+  $ cat >> c.rp <<'RP'
+  > renamed := sorted |> rename(zone := region)
+  > computed := loose |> arrange(desc(str_length(region)), region)
+  > removed := loose |> mutate(n := 1) |> arrange(region, n) |> select(n)
+  > RP
+  $ printf '%s\n' '{"jsonrpc":"2.0","id":3,"method":"preview","params":{"source":"renamed","offset":0,"limit":1}}' '{"jsonrpc":"2.0","id":4,"method":"preview","params":{"source":"computed","offset":0,"limit":1}}' '{"jsonrpc":"2.0","id":5,"method":"preview","params":{"source":"removed","offset":0,"limit":1}}' | rupam session --target python-polars c.rp
+  {"jsonrpc":"2.0","id":3,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":[{"column":"zone","direction":"desc"}],"columns":[{"name":"zone","type":"String","cells":["South"]}]}}}
+  {"jsonrpc":"2.0","id":4,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":[],"columns":[{"name":"region","type":"String","cells":["North"]}]}}}
+  {"jsonrpc":"2.0","id":5,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":[],"columns":[{"name":"n","type":"Int","cells":["1"]}]}}}

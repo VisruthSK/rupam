@@ -539,7 +539,7 @@ let rec render ~checked ~scalar ~name (t : C.table) =
           ]
       else joined l r
   in
-  match checked, t.stages with
+  match checked, C.stages t with
   | false, stages ->
     chain
       base
