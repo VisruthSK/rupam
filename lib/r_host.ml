@@ -437,8 +437,7 @@ module Make (Tables : Dplyr.TABLES) = struct
         (List.map
            (function
              | C.Fixed s -> R.String s
-             | Shown (x, Some (Date_picture p)) ->
-               R.call "format" [ go x; R.String (Date_format.strftime p) ]
+             | Shown (x, Some (Date_picture p)) -> Dplyr.format_date (go x) p
              | Shown (x, Some (Number_format spec)) ->
                Dplyr.format_number (go x) (Host.number_format x spec)
              | Shown (x, None) ->

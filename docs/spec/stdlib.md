@@ -148,13 +148,15 @@ ordering is UTF-8 byte order.
 
 Literal characters, `.`, character classes and ranges, `\d \w \s` and
 negations, `^ $`, groups, non-capturing groups, named groups, alternation,
-and `* + ? {m,n}` with lazy forms. No backreferences or lookaround. Patterns
-are validated during checking. `str_detect` and `matches()` take a `Regex`
+and `* + ? {m,n}` with lazy forms. Each explicit repetition count is at most
+1000. A quantified expression may expand to at most 1000 atoms, counting all
+alternatives and nested repetitions. For an unbounded repetition the minimum
+count is used, with at least one copy counted. No backreferences or lookaround.
+Patterns are validated during checking. `str_detect` and `matches()` take a `Regex`
 (`r"..."`) or a `String` [constant](types.md#constants). Match leftmost-first,
 nonoverlapping; dot excludes newline, anchors match the string boundaries, and
 shorthand classes use ASCII digit/word/whitespace definitions on every target.
-Unicode text
-is otherwise matched by code point. Unmatched extraction is `None`, not an
+Unicode text is otherwise matched by code point. Unmatched extraction is `None`, not an
 empty string; all-match functions return empty vectors when no match exists.
 A dialect without a matching lowering rejects the construct rather than
 inheriting conflicting regex semantics.

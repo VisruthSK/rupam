@@ -33,5 +33,5 @@ let explain (t : C.table) =
     | Pivot_longer _ -> "pivot longer"
     | Pivot_wider _ -> "pivot wider"
   in
-  source t @ List.map step t.stages
+  source t @ List.map step (TransformIR.stages t)
 ;;

@@ -9,6 +9,8 @@ type piece =
 
 type t = piece list
 
+let pieces picture = picture
+
 let width = function
   | Year -> 4
   | Month | Day -> 2

@@ -144,11 +144,11 @@ and piece =
 
 and table =
   { source : source
-  ; stages : stage list
+  ; stages_rev : stage list
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : string list option
+  ; order : (string * direction) list option
   ; restricted : string list
   ; refinements : (string * (Interval.t[@sexp.opaque])) list
   ; relations : (string * combination * string * (Interval.t[@sexp.opaque])) list
@@ -271,6 +271,8 @@ let shape e =
 ;;
 
 let names table = List.map fst table.schema
+let stages table = List.rev table.stages_rev
+let add_stage at step table = { table with stages_rev = { step; at } :: table.stages_rev }
 let row table = { Types.fields = table.schema; rest = table.rest }
 
 let rec exists f e =
@@ -324,7 +326,7 @@ and exists_table f t =
           | Pivot_longer _
           | Pivot_wider _
           | Assert_key _ -> false)
-       t.stages
+       (stages t)
 ;;
 
 let columns e =
@@ -417,7 +419,10 @@ let rec map_table f t =
     | Join j -> Join { j with left = map_table f j.left; right = map_table f j.right }
     | s -> s
   in
-  { t with source; stages = List.map (fun s -> { s with step = step s.step }) t.stages }
+  let stages_rev =
+    List.fold_left (fun rev s -> { s with step = step s.step } :: rev) [] (stages t)
+  in
+  { t with source; stages_rev }
 ;;
 
 let map_arms f arms =

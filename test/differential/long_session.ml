@@ -28,12 +28,21 @@ let timed f =
 
 let tables = 300
 
+let check_reset session =
+  ignore (Session.submit session (Frontend.read "session := 42\nsession"));
+  Session.Dev.reset session;
+  let events = Session.submit session (Frontend.read "session := 7\nsession") in
+  if not (List.exists (function Session.Value ("7", _) -> true | _ -> false) events)
+  then failwith "A reused worker should evaluate after a reset"
+;;
+
 let grows target =
   let session = Session.create ~project:Project.standalone ~directory:"." in
   Fun.protect
     ~finally:(fun () -> Session.close session)
     (fun () ->
        Session.set_target session target ~origin:"long session";
+       check_reset session;
        evaluate session (helpers ^ composed "first") "first";
        let early = timed (fun () -> evaluate session (composed "early") "early") in
        for i = 1 to tables do

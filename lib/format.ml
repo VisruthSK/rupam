@@ -350,7 +350,7 @@ let printer pool =
                   ^ ")")
              vs)
     | Contract (path, name) ->
-      Printf.sprintf "import contract %S as %s" path (Identifier.quote name)
+      "import contract " ^ Display.literal path ^ " as " ^ Identifier.quote name
     | Setting (name, value) ->
       "set " ^ Identifier.quote name ^ " = " ^ Identifier.quote value
     | Let (name, ps, body) ->

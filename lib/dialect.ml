@@ -49,5 +49,5 @@ let rec table ~checked (t : C.table) =
     | Assert_key _ -> checked
     | _ -> true
   in
-  { t with source; stages = List.filter kept t.stages }
+  { t with source; stages_rev = List.filter kept t.stages_rev }
 ;;
