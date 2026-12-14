@@ -55,7 +55,10 @@ let repeat_limit = 1000
 let rec expanded_size = function
   | Set _ | Start | End -> 1
   | Concat parts | Alt parts ->
-    List.fold_left (fun total node -> min (repeat_limit + 1) (total + expanded_size node)) 0 parts
+    List.fold_left
+      (fun total node -> min (repeat_limit + 1) (total + expanded_size node))
+      0
+      parts
   | Repeat (inner, low, high, _) ->
     min (repeat_limit + 1) (expanded_size inner * max 1 (Option.value high ~default:low))
 ;;
