@@ -312,7 +312,7 @@ let reachable level indices =
 ;;
 
 let copy level indices =
-  let copies = Hashtbl.create 64 in
+  let copies = Hashtbl.create (List.length indices) in
   let originals =
     List.filter_map
       (fun i ->
@@ -333,7 +333,7 @@ let copy level indices =
     | Free { stamp; _ } -> Option.value (Hashtbl.find_opt copies stamp) ~default:i
     | Known _ | Linked _ -> i
   in
-  let queued = Hashtbl.create 64 in
+  let queued = Hashtbl.create 16 in
   let pending =
     List.fold_left
       (List.fold_left (fun pending rule ->

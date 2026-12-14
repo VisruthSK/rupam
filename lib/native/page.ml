@@ -37,11 +37,7 @@ let ordering_text = function
   | Ordered [] -> "ordered"
   | Ordered keys ->
     let key (name, direction) =
-      Identifier.quote name
-      ^
-      match (direction : TransformIR.direction) with
-      | Ascending -> " asc"
-      | Descending -> " desc"
+      Identifier.quote name ^ " " ^ TransformIR.direction_name direction
     in
     "ordered by (" ^ String.concat ", " (List.map key keys) ^ ")"
 ;;

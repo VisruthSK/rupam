@@ -2,6 +2,7 @@ val table
   :  checked:bool
   -> scalar:(TransformIR.expr -> Python_syntax.expr)
   -> name:(TransformIR.id -> string)
+  -> path:(string -> Python_syntax.expr)
   -> TransformIR.table
   -> Python_syntax.expr
 

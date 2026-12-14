@@ -34,6 +34,8 @@ type constant =
   | Path of string
   | Bool of bool
   | Date of int
+  | Time of int
+  | Regex of string
 [@@deriving sexp_of]
 
 type direction =
@@ -214,6 +216,11 @@ type item =
   | Show of expr
   | Write of expr * string
 [@@deriving sexp_of]
+
+let direction_name = function
+  | Ascending -> "asc"
+  | Descending -> "desc"
+;;
 
 let join_name = function
   | Inner -> "inner"

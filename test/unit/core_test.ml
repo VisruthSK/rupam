@@ -8,7 +8,7 @@ let run source =
         (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
         (Frontend.parse (Lexing.from_string source))
     in
-    let values, shown = Reference.run [] items in
+    let values, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
     List.iter
       (fun (name, binding, description) ->
          match (binding : Scope.binding) with

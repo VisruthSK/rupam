@@ -149,6 +149,12 @@ let tables session =
 ;;
 
 let accepted before =
+  let path_prefix = String.length before - 1 in
+  let before =
+    if path_prefix >= 0 && before.[path_prefix] = 'p' && word_start before = path_prefix
+    then String.sub before 0 path_prefix
+    else before
+  in
   let before = String.trim before in
   let before =
     if String.ends_with ~suffix:"(" before

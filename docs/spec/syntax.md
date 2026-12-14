@@ -59,13 +59,16 @@
   unsolved numeric literal constraints generalise with functions. Underscores
   may occur singly between any two digits, including fraction and exponent
   digits; no fixed grouping width is required. They are ignored numerically.
-- Date, time and regex literals are validated during checking.
+- Date, time and regex literals are validated during checking. A time is
+  `t"hh:mm"` or `t"hh:mm:ss"` in ISO 8601 extended form, 24-hour, from
+  `00:00` to `23:59:59`, in whole seconds.
 - Strings interpolate `{expr}`, `{expr:spec}` and `{expr=}`. `{expr}` inserts
   `String(expr)`, the rupam display format ([Conversions](types.md#conversions)),
   and requires a `showable` type. `{expr=}` inserts the expression's source
   text, `=`, then its display. Specs follow Python's format mini-language for
   numbers (fill, alignment, sign, width, `,` grouping, precision and the
-  types `d`, `f`, `e`, `g` and `%`) and strftime for dates; a spec of the wrong
+  types `d`, `f`, `e`, `g` and `%`) and, for dates, the ISO 8601 pictures of
+  `parse_date` ([Standard library](stdlib.md#dates-and-times)); a spec of the wrong
   type is a type error. Interpolation lifts: a string with an optional part
   is optional and missing where that part is missing. `\{` and `\}` are
   literal braces.
@@ -77,9 +80,8 @@
   It interpolates like a string, separates directories with `/`, and is
   resolved against the project root. Its only escapes are `\"`, `\{` and `\}`;
   any other `\`, as in a pasted `C:\new\data`, is an error whose mechanical
-  fix replaces it with `/`. Every interpolated expression must be computable
-  during checking, without reading data; a piece that depends on a table is
-  an error.
+  fix replaces it with `/`. Every interpolated piece is a
+  [constant](types.md#constants) and takes no format spec.
 
 ## Grammar
 

@@ -49,9 +49,7 @@ let reserved =
   ; "re"
   ; "statistics"
   ; "sys"
-  ; "reduced_values"
-  ; "reduced_input"
-  ; "fallback_value"
+  ; "ROOT"
   ]
   @ String.split_on_char
       ' '
@@ -79,7 +77,21 @@ let reserved =
        tuple type vars zip"
 ;;
 
-let names () = Host.names reserved
+let names root = Host.names root reserved
+let under_root location = P.Binary (Divide, P.Name "ROOT", P.Str location)
+
+let file_path names location =
+  match Host.file names location with
+  | Fixed s -> P.Str s
+  | Under_root s -> under_root s
+;;
+
+let absolute names location =
+  match Host.file names location with
+  | Fixed s -> P.Str s
+  | Under_root s -> P.meth (under_root s) "as_posix" []
+;;
+
 let math name a = P.Call (P.Attribute (P.Name "math", name), [ P.Positional a ])
 
 let math2 name a b =
@@ -101,7 +113,7 @@ let add_months date months =
 
 let vector_reduction (plan : Dialect.reduction) input =
   let reduce xs =
-    let values = P.Name "reduced_values" in
+    let values = P.Name "rp_values" in
     let kept =
       if plan.drop_missing
       then
@@ -113,7 +125,7 @@ let vector_reduction (plan : Dialect.reduction) input =
           ]
       else xs
     in
-    let bound = P.Walrus ("reduced_values", kept) in
+    let bound = P.Walrus ("rp_values", kept) in
     let nonempty result = P.If (bound, result, P.Null) in
     let several result =
       P.If (P.Binary (Greater, P.call "len" [ bound ], P.Int "1"), result, P.Null)
@@ -143,9 +155,9 @@ let vector_reduction (plan : Dialect.reduction) input =
   if plan.missing_if_any
   then
     P.If
-      ( P.Binary (In, P.Null, P.Walrus ("reduced_input", input))
+      ( P.Binary (In, P.Null, P.Walrus ("rp_input", input))
       , P.Null
-      , reduce (P.Name "reduced_input") )
+      , reduce (P.Name "rp_input") )
   else reduce input
 ;;
 
@@ -234,7 +246,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Trim, [ a ] -> P.meth a "strip" [ P.Positional (P.Str white_space) ]
   | Starts, [ a; b ] -> P.meth a "startswith" [ P.Positional b ]
   | Ends, [ a; b ] -> P.meth a "endswith" [ P.Positional b ]
-  | Absolute, [ a ] -> P.call "rp_absolute" [ a ]
   | Detect, [ a; b ] ->
     P.Binary
       ( Is_not
@@ -266,15 +277,16 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
      | _, _ when sign s <> 0 || not checked ->
        let continues =
          P.Lambda
-           ( [ "v" ]
+           ( [ "rp_value" ]
            , match sign s with
              | 0 ->
                P.If
                  ( P.Binary (Greater, s, P.Int "0")
-                 , P.Binary (Less_equal, P.Name "v", b)
-                 , P.Binary (Greater_equal, P.Name "v", b) )
-             | k -> P.Binary ((if k > 0 then Less_equal else Greater_equal), P.Name "v", b)
-           )
+                 , P.Binary (Less_equal, P.Name "rp_value", b)
+                 , P.Binary (Greater_equal, P.Name "rp_value", b) )
+             | k ->
+               P.Binary
+                 ((if k > 0 then Less_equal else Greater_equal), P.Name "rp_value", b) )
        in
        P.call
          "list"
@@ -285,7 +297,9 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
                    (P.call
                       "map"
                       [ P.Lambda
-                          ([ "i" ], P.Binary (Add, a, P.Binary (Multiply, P.Name "i", s)))
+                          ( [ "rp_index" ]
+                          , P.Binary (Add, a, P.Binary (Multiply, P.Name "rp_index", s))
+                          )
                       ; P.Call (P.Attribute (P.Name "itertools", "count"), [])
                       ])
                ] )
@@ -294,6 +308,9 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Year_of, [ a ] -> P.Attribute (a, "year")
   | Month_of, [ a ] -> P.Attribute (a, "month")
   | Day_of, [ a ] -> P.Attribute (a, "day")
+  | Hour_of, [ a ] -> P.Attribute (a, "hour")
+  | Minute_of, [ a ] -> P.Attribute (a, "minute")
+  | Second_of, [ a ] -> P.Attribute (a, "second")
   | Wday, [ a ] -> P.meth a "isoweekday" []
   | Yday, [ a ] -> P.Attribute (P.meth a "timetuple" [], "tm_yday")
   | Floor_year, [ a ] ->
@@ -329,16 +346,37 @@ let operator : Syntax.binary -> P.operator = function
   | Or -> Or
 ;;
 
+let format_date value picture =
+  let template =
+    List.map
+      (function
+        | Date_format.Field Year -> "{0.year:04d}"
+        | Field Month -> "{0.month:02d}"
+        | Field Day -> "{0.day:02d}"
+        | Literal (("{" | "}") as brace) -> brace ^ brace
+        | Literal text -> text)
+      (Date_format.pieces picture)
+    |> String.concat ""
+  in
+  P.meth (P.Str template) "format" [ P.Positional value ]
+;;
+
 let constant : C.constant -> P.expr = function
   | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
-  | Text s | Path s -> P.Str s
+  | Text s | Path s | Regex s -> P.Str s
   | Bool b -> P.Bool b
   | Date d ->
     let y, m, day = Calendar.ymd d in
     P.Call
       ( P.Attribute (P.Name "datetime", "date")
       , List.map (fun n -> P.Positional (P.Int (string_of_int n))) [ y; m; day ] )
+  | Time t ->
+    P.Call
+      ( P.Attribute (P.Name "datetime", "time")
+      , List.map
+          (fun n -> P.Positional (P.Int (string_of_int n)))
+          Time_of_day.[ hour t; minute t; second t ] )
 ;;
 
 let conjunction = function
@@ -363,6 +401,8 @@ and node names (e : C.expr) : P.expr =
          (ps, builtin ~checked:(Host.checked names) row (List.map (fun p -> P.Name p) ps))
      | _ -> P.Name name)
   | Variable id -> name id
+  | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
+    absolute names location
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)
@@ -420,7 +460,7 @@ and node names (e : C.expr) : P.expr =
     else P.call "list" [ P.call "map" (f :: vectors) ]
   | If (c, a, b) -> P.If (go c, go a, go b)
   | Coalesce (a, b) ->
-    P.If (is_none (P.Walrus ("fallback_value", go a)), go b, P.Name "fallback_value")
+    P.If (is_none (P.Walrus ("rp_fallback", go a)), go b, P.Name "rp_fallback")
   | Require x | Guarded (_, x) -> go x
   | Match (subject, arms) -> match_ names subject arms
   | Lambda (ids, body) -> P.Lambda (List.map (Host.name names) ids, go body)
@@ -458,13 +498,17 @@ and node names (e : C.expr) : P.expr =
   | Text pieces ->
     let part = function
       | C.Fixed s -> P.Str s
-      | Shown (x, Some spec) -> P.call "format" [ go x; P.Str spec ]
+      | Shown (x, Some spec) ->
+        (match Host.date_picture x spec with
+         | Some picture -> format_date (go x) picture
+         | None -> P.call "format" [ go x; P.Str spec ])
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
-         | String -> go x
+         | String | Path -> go x
          | Int -> P.call "str" [ go x ]
          | Float -> P.call "repr" [ go x ]
          | Bool -> P.If (go x, P.Str "TRUE", P.Str "FALSE")
+         | Time -> P.meth (go x) "isoformat" []
          | _ -> P.call "rp_dynamic" [ go x ])
     in
     (match List.map part pieces with
@@ -493,6 +537,7 @@ and table names t =
     ~checked:(Host.checked names)
     ~scalar:(value names)
     ~name:(Host.name names)
+    ~path:(file_path names)
     t
 
 and match_ names subject arms =
@@ -552,7 +597,7 @@ and match_ names subject arms =
     List.concat tests, List.concat bound
   in
   let branch (arm : C.arm) rest =
-    let tests, bound = pattern (P.Name "subject") arm.pattern in
+    let tests, bound = pattern (P.Name "rp_subject") arm.pattern in
     let bind body =
       match bound with
       | [] -> body
@@ -568,7 +613,7 @@ and match_ names subject arms =
     | Some test -> P.If (test, body, rest)
   in
   P.Call
-    ( P.Lambda ([ "subject" ], List.fold_right branch arms P.Null)
+    ( P.Lambda ([ "rp_subject" ], List.fold_right branch arms P.Null)
     , [ P.Positional (go subject) ] )
 ;;
 
@@ -596,9 +641,7 @@ let statement names : C.item -> P.statement option = function
   | Write ({ node = Table t; _ }, path) ->
     Some
       (P.Expression
-         (let write =
-            P.link "write_parquet" [ P.Positional (P.call "rp_path" [ P.Str path ]) ]
-          in
+         (let write = P.link "write_parquet" [ P.Positional (file_path names path) ] in
           match collected names t with
           | P.Chain (base, links) -> P.Chain (base, links @ [ write ])
           | e -> P.Chain (e, [ write ])))
@@ -607,11 +650,53 @@ let statement names : C.item -> P.statement option = function
 
 let statements names items = List.filter_map (statement names) items
 
-let script items =
-  let body = statements (names ()) items in
+let root_search test fallback =
+  Printf.sprintf
+    "ROOT = next(\n\
+    \    (\n\
+    \        directory\n\
+    \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
+    \        if %s\n\
+    \    ),\n\
+    \    %s,\n\
+     )\n"
+    test
+    fallback
+;;
+
+let project_root =
+  P.Verbatim
+    (root_search "(directory / \"rupam.toml\").exists()" "None"
+     ^ "if ROOT is None:\n\
+       \    raise FileNotFoundError(\n\
+       \        \"No rupam.toml in the working directory or any folder above it: \"\n\
+       \        \"run this script from inside its project\"\n\
+       \    )\n")
+;;
+
+let here_root =
+  P.Verbatim
+    (root_search
+       (Printf.sprintf
+          "any(directory.glob(\"*%s\"))\n\
+          \        or any((directory / marker).exists() for marker in [%s])"
+          Location.here_suffix
+          (String.concat ", " (List.map (Printf.sprintf "%S") Location.here_markers)))
+       "pathlib.Path.cwd()")
+;;
+
+let script root items =
+  let names = names root in
+  let body = statements names items in
+  let body =
+    match Host.uses_root names, Host.root names with
+    | true, Project -> project_root :: body
+    | true, Here -> here_root :: body
+    | _ -> body
+  in
   let adapters = Adapters.python ^ Adapters.polars in
   let code = fst (P.program body) in
-  P.program (P.Verbatim (Preamble.used adapters code) :: statements (names ()) items)
+  P.program (P.Verbatim (Preamble.used adapters code) :: body)
 ;;
 
 let result names (t : C.table) ~path =

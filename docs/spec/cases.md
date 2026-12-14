@@ -19,15 +19,16 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C93 | Digit separators and rest patterns | `1_00_000`, `1.234_56`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
 | C251 | Regex literal validated during checking | `select(matches(r"[z-a]"))` | `syntax-error`: the class range runs backwards | active |
-| C257 | Time literal | `t"09:30"` | a value of type `Time` | pending |
+| C257 | Time literal | `t"09:30"` | a value of type `Time` | active |
 | C258 | Unknown string escape | `"C:\data"` | `syntax-error` naming the escape problem | active |
 | C260 | Path literal | `read_csv(p"conformance/data/sales.csv")` | the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path` | active |
 | C261 | Path interpolation computed during checking | `name := "sales"; read_csv(p"conformance/data/{name}.csv")` | the sales table: the interpolated piece is known during checking, so the input is resolved and locked | active |
-| C262 | Path piece that depends on data | `s \|> mutate(out := absolute(p"out/{region}.csv"))` | error: an interpolated piece of a path must be computable during checking, without reading data | active |
 | C263 | Backslash in a path | `read_csv(p"conformance\data\sales.csv")` | `syntax-error` with a mechanical fix rewriting the path to `p"conformance/data/sales.csv"` | pending |
 | C264 | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | active |
 | C265 | Unicode escape | `"caf\u{e9}"` | the string `café` | active |
 | C266 | Escapes outside the set | `"a\bc"`, `"\x41"`, `"\065"` | `syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes | active |
+| C273 | Date interpolated with a picture | `"{day:DD/MM/YYYY}"` for years 2026 and 1 | `"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits | active |
+| C275 | Time literal validated during checking | `t"24:00"`, `t"9:30"` | `syntax-error`: a time is `hh:mm` or `hh:mm:ss` from `00:00` to `23:59:59` | active |
 
 ### [Grammar](syntax.md#grammar)
 
@@ -106,7 +107,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C252 | Regex value | `p := r"^[A-Z]{3}\d+$"` | `p : Regex`, usable wherever a pattern is | pending |
+| C252 | Regex value | `p := r"^[A-Z]{3}\d+$"` | `p : Regex`, usable wherever a pattern is | active |
 
 ### [Shapes and lifting](types.md#shapes-and-lifting)
 
@@ -188,6 +189,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C40 | Float to Int conversion | `Int(x)` with `x : Float`; `Int(round(x))` | type error; accepted with checked range | pending |
 | C49 | Conversion out of the Int range | `Int(round(1e100))` | conversion-range error, not wrap or None | pending |
+| C272 | Generated code never captures a user's name | bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string | every expression sees the user's binding, and an interpolated path inserts its text unquoted | active |
 
 ### [Records and rows](types.md#records-and-rows)
 
@@ -220,6 +222,19 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | C33 | Datetimes in different zones | `DateTime<"UTC">` compared with `DateTime<"Europe/Paris">` | type error | pending |
+| C274 | Time values | `t"09:30"` and `t"23:59:59"` compared, sorted, taken apart with `hour`, `minute` and `second`, and interpolated | `t"09:30:00"`, `t"23:59:59"`, `TRUE`, `TRUE`, `23`, `59`, `59`, `"at 09:30:00"`, `[t"09:30:00", t"23:59:59"]` | active |
+| C276 | Time column | `s \|> mutate(start := t"09:30")` | a table with a `Time` column `start` on every dialect; alpha.2 rejects it with `unsupported-column-type` | pending |
+
+### [Constants](types.md#constants)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C255 | Pattern must be a constant | `fn(p) str_detect("abc", p)` | `needs-constant`: a function parameter is not a constant, so the pattern cannot be validated during checking | active |
+| C262 | Path piece that depends on data | `s \|> mutate(out := absolute(p"out/{region}.csv"))` | `needs-constant`: a piece that depends on data is not a constant | active |
+| C279 | Constants through bindings | `part := "DD"; format := "YYYY-MM-{part}"; unit := "month"`, then `parse_date("2026-07-04", format)` and `floor_date(d"2026-07-04", unit)` | `(d"2026-07-04", d"2026-07-01")`: a name bound to a constant, and a string interpolating constants, are constants | active |
+| C280 | A branch is not a constant | `floor_date(d"2026-07-04", if (TRUE) "year" else "month")` | `needs-constant`: a branch of `if` is not a constant, even when its condition is | active |
+| C281 | Selector text through a binding | `prefix := "re"`, then `select(starts_with(prefix))` | the columns starting with `re`: `starts_with`, `ends_with` and `contains` take a constant, as `matches` does | active |
+| C282 | A builtin that needs a constant is not a function value | `map([p"a.csv"], absolute)` | `needs-constant`: passed as a function, `absolute` would take its path as a parameter | active |
 
 ### [Effects](types.md#effects)
 
@@ -295,6 +310,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C247 | Select by suffix | `select(ends_with("st"))` | the columns whose names end with `st`, in schema order | active |
 | C248 | Select by substring | `select(contains("e"))` | the columns whose names contain `e`, in schema order | active |
 | C249 | Select by regular expression | `select(matches(r"^c[a-z]+$"))` | the columns whose names match the regular expression, in schema order | active |
+| C278 | Regex bound to a name in matches() | `first := r"^x$"`, then `s \|> select(matches(first))` | the column `x` only: the name stands for its pattern, not a column | active |
 
 ### [Keys and joins](tables.md#keys-and-joins)
 
@@ -396,7 +412,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C155 | Date parsing | `parse_date("04/07/2026", "%d/%m/%Y")`, `parse_date("2026-07-04x", "%Y-%m-%d")` | `d"2026-07-04"`, `None` | active |
+| C155 | Date parsing | `parse_date("04/07/2026", "DD/MM/YYYY")`, `parse_date("2026-07-04x", "YYYY-MM-DD")` | `d"2026-07-04"`, `None` | active |
 
 ### [Missing values](stdlib.md#missing-values)
 
@@ -419,7 +435,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C250 | Pattern validated during checking | `filter(str_detect(region, "(?=N)"))` | `syntax-error` before anything runs: lookaround is not in the regex dialect | active |
 | C253 | Regex dialect on every target | `mutate(digit := str_detect(code, "^\\d$"), one := str_detect(code, "^.$"))` | `\d` is the ASCII digits and `.` one code point on every target: `٣` is not a digit, `é` is one character | active |
 | C254 | End anchor is the end of the string | `[str_detect("a\n", "a$"), str_detect("\n", "^$"), str_detect("a", "a$")]` | `[FALSE, FALSE, TRUE]`: `$` does not match before a final newline | active |
-| C255 | Pattern must be a literal | `fn(p) str_detect("abc", p)` | `wrong-arguments`: a pattern that is not written in the program cannot be validated during checking | active |
+| C277 | Regex bound to a name in str_detect | `digits := r"^\d+$"`, then `str_detect("2026", digits)` and `str_detect("20x6", digits)` | `(TRUE, FALSE)`: the name stands for its pattern | active |
 
 ### [Dates and times](stdlib.md#dates-and-times)
 
@@ -431,6 +447,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C154 | Weekday, day of year and week floor | `wday`, `yday`, `floor_date(_, "week")` of `d"2026-01-01"` | `4`, `1`, `d"2025-12-29"` | active |
 | C156 | Date column with missing values | date column with a missing value: `mutate(later := when + months(1), gap := when - d"2026-01-01")` | per-row clamped dates and day counts; missing stays `None` | active |
 | C205 | Conditional between dates | `mutate(due := if (flag) d"2009-11-13" else d"2027-01-23")` | a conditional between Date values: `due : Date`, chosen row by row | active |
+| C270 | Date format checked during checking | `parse_date("Jan 2026", "MMM YYYY")`, `"dd/mm/yyyy"`, a format without `DD`, or a format that is not a literal | `wrong-arguments`: a date format names `YYYY`, `MM` and `DD` once each and is written as a string | active |
+| C271 | Date format with literal characters | `parse_date("2026%07%04", "YYYY%MM%DD")`, `parse_date("2026-02-30", "YYYY-MM-DD")` | `d"2026-07-04"`, `None`: characters other than the fields match themselves, and impossible dates are `None` | active |
 
 ### [Vectors](stdlib.md#vectors)
 

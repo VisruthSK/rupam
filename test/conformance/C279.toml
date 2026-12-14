@@ -1,0 +1,17 @@
+id = "C279"
+status = "active"
+title = "Constants through bindings"
+section = "types.md#constants"
+program = '''`part := "DD"; format := "YYYY-MM-{part}"; unit := "month"`, then `parse_date("2026-07-04", format)` and `floor_date(d"2026-07-04", unit)`'''
+expected = '''`(d"2026-07-04", d"2026-07-01")`: a name bound to a constant, and a string interpolating constants, are constants'''
+
+[run]
+source = '''
+part := "DD"
+format := "YYYY-MM-{part}"
+unit := "month"
+(parse_date("2026-07-04", format), floor_date(d"2026-07-04", unit))
+'''
+
+[expect]
+value = '''(d"2026-07-04", d"2026-07-01")'''

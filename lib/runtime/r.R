@@ -59,6 +59,20 @@ rp_dynamic <- function(v) {
   paste(format(v), collapse = " ")
 }
 
+rp_clock <- function(v) {
+  s <- as.numeric(v)
+  sprintf("%02d:%02d:%02d", s %/% 3600, s %/% 60 %% 60, s %% 60)
+}
+
+rp_date_text <- function(v, picture) {
+  parts <- as.POSIXlt(v, tz = "UTC")
+  ifelse(
+    is.na(v),
+    NA_character_,
+    sprintf(picture, parts$year + 1900L, parts$mon + 1L, parts$mday)
+  )
+}
+
 rp_format <- function(v, shape) {
   if (is.character(shape)) {
     return(switch(
@@ -67,7 +81,9 @@ rp_format <- function(v, shape) {
       float = rp_float(v),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
       string = rp_quote(v),
-      date = paste0('d"', format(v), '"'),
+      date = paste0('d"', rp_date_text(v, "%1$04d-%2$02d-%3$02d"), '"'),
+      time = paste0('t"', rp_clock(v), '"'),
+      regex = paste0('r"', v, '"'),
       duration = paste0("days(", v, ")"),
       period = paste0("months(", v, ")"),
       `function` = "<function>",
@@ -144,48 +160,3 @@ rp_slice <- function(x, a, b) {
   }
   if (a > b) x[0] else x[a:b]
 }
-
-rp_rooted <- function(path) grepl("^([A-Za-z]:)?/", path)
-
-rp_clean <- function(path) {
-  path <- gsub("\\", "/", path, fixed = TRUE)
-  if (!rp_rooted(path)) {
-    path <- paste0(gsub("\\", "/", getwd(), fixed = TRUE), "/", path)
-  }
-  prefix <- regmatches(path, regexpr("^([A-Za-z]:)?/", path))
-  kept <- character()
-  for (segment in strsplit(
-    substring(path, nchar(prefix) + 1),
-    "/",
-    fixed = TRUE
-  )[[1]]) {
-    if (segment == "..") {
-      kept <- head(kept, -1)
-    } else if (!segment %in% c("", ".")) {
-      kept <- c(kept, segment)
-    }
-  }
-  paste0(prefix, paste(kept, collapse = "/"))
-}
-
-rp_root <- function() {
-  root <- Sys.getenv("RUPAM_ROOT")
-  if (nzchar(root)) {
-    return(rp_clean(root))
-  }
-  loadNamespace("here")
-  project <- tryCatch(
-    {
-      suppressMessages(here::i_am("rupam.toml"))
-      TRUE
-    },
-    error = function(e) FALSE
-  )
-  rp_clean(if (project) here::here() else getwd())
-}
-
-rp_path <- function(path) {
-  rp_clean(if (rp_rooted(path)) path else file.path(rp_root(), path))
-}
-
-rp_absolute <- function(path) rp_path(path)

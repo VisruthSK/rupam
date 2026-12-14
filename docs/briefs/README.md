@@ -3,11 +3,6 @@
 Each brief is a self-contained task for one pull request or one stack. The
 [roadmap](../roadmap.md) orders them; this page groups them.
 
-## 0.0.0-alpha.2: a checker to trust
-
-- [What is left](reread-remaining.md)
-- [Performance: what is left](performance-remaining.md)
-
 ## 0.0.0-alpha.3: the full grammar
 
 - [The full transformation grammar](transformation-grammar.md)
@@ -34,3 +29,8 @@ Each brief is a self-contained task for one pull request or one stack. The
 ## 0.1.0-beta.1: broadly useful
 
 - [Detached sessions](detached-session.md)
+
+## Not tied to a milestone
+
+- [Performance: what is left](performance-remaining.md), apart from deep helper
+  chains in alpha.3

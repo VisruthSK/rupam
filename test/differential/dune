@@ -5,7 +5,7 @@
 
 (rule
  (alias integration)
- (deps small.csv labels.csv)
+ (deps .here small.csv labels.csv)
  (action
   (run %{exe:differential.exe})))
 
@@ -16,6 +16,6 @@
 
 (rule
  (alias integration)
- (deps small.csv)
+ (deps .here small.csv)
  (action
   (run %{exe:long_session.exe})))

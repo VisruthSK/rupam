@@ -44,7 +44,7 @@ let compiler () =
              List.iter
                (fun target ->
                   let module B = (val Backend.of_target target) in
-                  ignore (B.script core))
+                  ignore (B.script Here core))
                Target.all)))
       Shapes.all
   @ List.map
@@ -52,7 +52,7 @@ let compiler () =
          let module B = (val Backend.of_target target) in
          Test.make
            ~name:("lower " ^ Target.name target ^ " bindings 64")
-           (Staged.stage (fun () -> B.script items)))
+           (Staged.stage (fun () -> B.script Here items)))
       Target.all
 ;;
 

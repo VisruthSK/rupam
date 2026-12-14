@@ -65,6 +65,7 @@ def prepare():
     dev("data")
     data = bench() / "taxi"
     PROGRAMS.mkdir(parents=True, exist_ok=True)
+    (PROGRAMS / ".here").touch()
     subprocess.run([str(installed("rupam-dev")), "programs", str(PROGRAMS)], check=True)
     trips = (data / "trips.parquet").as_posix()
     program("trips.rp", f'trips := read_parquet("{trips}")\n')

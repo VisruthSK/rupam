@@ -2,25 +2,48 @@ module C = TransformIR
 module T = Types
 
 type names =
-  { reserved : string list
+  { reserved : (string, unit) Hashtbl.t
   ; bound : (int, string) Hashtbl.t
   ; used : (string, unit) Hashtbl.t
   ; next : (string, int) Hashtbl.t
   ; checked : bool
+  ; root : Location.root
+  ; rooted_files : bool ref
   }
 
-let names reserved =
-  { reserved
+let names root reserved =
+  { reserved = Hashtbl.of_seq (Seq.map (fun n -> n, ()) (List.to_seq reserved))
   ; bound = Hashtbl.create 64
   ; used = Hashtbl.create 64
   ; next = Hashtbl.create 64
   ; checked = false
+  ; root
+  ; rooted_files = ref false
   }
 ;;
 
 let checking names = { names with checked = true }
 let unchecked names = { names with checked = false }
 let checked names = names.checked
+let rooted root names = { names with root }
+let root names = names.root
+
+type file =
+  | Fixed of string
+  | Under_root of string
+
+let file names path =
+  if Location.rooted path
+  then Fixed (Location.lexical path)
+  else (
+    match names.root with
+    | Resolved root -> Fixed (Location.absolute ~root path)
+    | Project | Here ->
+      names.rooted_files := true;
+      Under_root (Location.lexical path))
+;;
+
+let uses_root names = !(names.rooted_files)
 
 let policy_name names : C.policy -> string = function
   | Skip -> "skip"
@@ -44,7 +67,7 @@ let name names (id : C.id) =
   | None ->
     let base = identifier id.name in
     let base =
-      if List.mem base names.reserved || String.starts_with ~prefix:"rp_" base
+      if Hashtbl.mem names.reserved base || String.starts_with ~prefix:"rp_" base
       then base ^ "_"
       else base
     in
@@ -77,6 +100,8 @@ and base b : Yojson.Basic.t =
   | Bool -> `String "bool"
   | String | Path -> `String "string"
   | Date -> `String "date"
+  | Time -> `String "time"
+  | Regex -> `String "regex"
   | Duration -> `String "duration"
   | Period -> `String "period"
   | Nested t -> descriptor t
@@ -98,6 +123,12 @@ let integer e = T.scalar e.C.typ = Int
 
 let reduction_kind names (r : Prelude.reduction) e =
   if r = Sum && names.checked && integer e then "int_sum" else Prelude.reduction_name r
+;;
+
+let date_picture (e : C.expr) spec =
+  match T.repr (T.scalar e.typ), Date_format.parse spec with
+  | Date, Ok picture -> Some picture
+  | _ -> None
 ;;
 
 let number_format e spec =
@@ -147,5 +178,11 @@ let patterns dialect (row : Prelude.row) (args : C.expr list) =
        [ x; { pattern with node = Constant (Text (Regex.lower dialect regex)) } ]
      | Error problem -> invalid_arg problem)
   | Detect, _ -> invalid_arg "str_detect's pattern is a checked literal"
+  | Parse_date, [ x; ({ node = Constant (Text text); _ } as format) ] ->
+    (match Date_format.parse text with
+     | Ok picture ->
+       [ x; { format with node = Constant (Text (Date_format.strftime picture)) } ]
+     | Error problem -> invalid_arg problem)
+  | Parse_date, _ -> invalid_arg "parse_date's format is a checked literal"
   | _ -> args
 ;;

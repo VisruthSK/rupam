@@ -1,4 +1,4 @@
-val dates : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+val scalars : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
 val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
@@ -16,8 +16,11 @@ val double : R_syntax.expr -> R_syntax.expr
 val integer : Integer.t -> R_syntax.expr
 val integer_text : R_syntax.expr -> R_syntax.expr
 val missing : Types.t -> R_syntax.expr
+val clock : R_syntax.expr -> R_syntax.expr
+val constant : TransformIR.constant -> R_syntax.expr
 val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val format_number : R_syntax.expr -> string -> R_syntax.expr
+val format_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
 
 val vector_reduction
   :  checked:bool
@@ -28,12 +31,13 @@ val vector_reduction
   -> R_syntax.expr
 
 val integer_columns : TransformIR.table -> string list
+val file_path : Host.names -> string -> R_syntax.expr
 
 module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
   val dialect : Regex.dialect
-  val read : TransformIR.file -> R_syntax.expr
+  val read : TransformIR.file -> path:R_syntax.expr -> R_syntax.expr
   val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr

@@ -210,6 +210,16 @@ let demand ctx ~reason (x : C.expr) presence =
      | _, _, None, _ -> fail x.span Type_mismatch "Expected Int, found Int?")
 ;;
 
+let shown_constant : C.constant -> string = function
+  | Int i | Number i -> Integer.to_string i
+  | Float f -> Display.float f
+  | Text s | Path s -> s
+  | Bool b -> Display.bool b
+  | Date d -> Calendar.to_iso d
+  | Time t -> Time_of_day.to_iso t
+  | Regex s -> "r\"" ^ s ^ "\""
+;;
+
 let rec expr ctx (x : Syntax.expr) : C.expr =
   match x.form with
   | Literal _ | Name _ | Last -> node ctx x
@@ -481,12 +491,10 @@ and name ctx span reference n =
        as_column (Option.get (T.field ctx.level row n))
      | None, _ ->
        (match Prelude.find n with
-        | Some (Row Detect) ->
-          fail
-            span
-            Wrong_arguments
-            "str_detect checks its pattern, so call it with the pattern written as a \
-             string instead of passing it as a function"
+        | Some (Row row as b) ->
+          (match Builtins.constant_argument row with
+           | Some (what, written) -> Diagnostic.needs_constant span ~what ~written
+           | None -> make (Builtins.typ ctx.level b) (Variable { name = n; stamp = 0 }))
         | Some b -> make (Builtins.typ ctx.level b) (Variable { name = n; stamp = 0 })
         | None when List.mem_assoc n ctx.env.names ->
           fail
@@ -653,7 +661,7 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
          | Equal | Not_equal -> T.Bool
          | Less | Greater | Less_equal | Greater_equal ->
            (match T.repr t with
-            | String | Date -> ()
+            | String | Date | Time -> ()
             | _ -> number t);
            T.Bool
          | Add | Sub | Mul | Mod ->
@@ -1008,7 +1016,9 @@ and location ctx (x : Syntax.expr) =
   | _ ->
     let e = expr ctx x in
     expect x.span (T.single Path) e.typ;
-    static ctx e
+    (match constant_value ctx e with
+     | Some c -> shown_constant c
+     | None -> Diagnostic.needs_constant e.span ~what:"A file path" ~written:"p\"...\"")
 
 and path ctx pieces =
   String.concat
@@ -1023,48 +1033,41 @@ and path ctx pieces =
              Unsupported_feature
              "A path piece takes no format spec; compute the text before the path"
          | Slot { value; echo; format = None } ->
-           Option.value echo ~default:"" ^ static ctx (expr ctx value))
+           let e = expr ctx value in
+           (match constant_value ctx e with
+            | Some c -> Option.value echo ~default:"" ^ shown_constant c
+            | None ->
+              Diagnostic.needs_constant
+                e.span
+                ~what:"A piece of a path"
+                ~written:"text or a number"))
        pieces)
 
-and static ctx (e : C.expr) =
-  let shown : C.constant -> string = function
-    | Int i | Number i -> Integer.to_string i
-    | Float f -> Display.float f
-    | Text s | Path s -> s
-    | Bool b -> Display.bool b
-    | Date d -> Calendar.to_iso d
-  in
-  let point () =
-    match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
-    | Int, Some f -> Some (Integer.to_string (Integer.of_int (Float.to_int f)))
-    | Float, Some f -> Some (Display.float f)
-    | _ -> None
-  in
+and constant_value ctx (e : C.expr) : C.constant option =
   match (C.inlined e).node with
-  | Constant c -> shown c
+  | Constant c -> Some c
   | Variable id when Scope.Stamps.mem id.stamp ctx.env.constants ->
-    shown (Scope.Stamps.find id.stamp ctx.env.constants)
+    Some (Scope.Stamps.find id.stamp ctx.env.constants)
   | Text parts ->
-    String.concat
-      ""
-      (List.map
-         (function
-           | C.Fixed s -> s
-           | Shown (x, None) -> static ctx x
-           | Shown (x, Some _) ->
-             fail
-               x.span
-               Unsupported_feature
-               "A path piece takes no format spec; compute the text before the path")
-         parts)
+    let piece = function
+      | C.Fixed s -> Some s
+      | Shown (x, None) -> Option.map shown_constant (constant_value ctx x)
+      | Shown (_, Some _) -> None
+    in
+    List.fold_right
+      (fun part text ->
+         match piece part, text with
+         | Some s, Some rest -> Some (s ^ rest)
+         | _ -> None)
+      parts
+      (Some "")
+    |> Option.map (fun s : C.constant -> Text s)
+  | _ when C.shape e = Columnar -> None
   | _ ->
-    (match point () with
-     | Some text -> text
-     | None ->
-       fail
-         e.span
-         Wrong_arguments
-         "A path piece must be known while Rupam checks the program, without reading data")
+    (match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
+     | Int, Some f -> Some (Int (Integer.of_int (Float.to_int f)))
+     | Float, Some f -> Some (Float f)
+     | _ -> None)
 
 and interpolate ctx span pieces =
   let piece = function
@@ -1074,10 +1077,21 @@ and interpolate ctx span pieces =
       let v = expr ctx value in
       let p = parts ~allowed:row_shapes v.span v.typ in
       (match T.repr p.base, format with
-       | (Int | Float), _ | Var _, None | (Bool | String), None -> ()
+       | (Int | Float), _ | Var _, None | (Bool | String | Path | Time), None -> ()
        | Var _, Some _ -> expect_base span (T.fresh_base ~kind:Number ctx.level) p.base
        | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f) ->
          ()
+       | Date, Some f ->
+         (match Date_format.parse f with
+          | Ok _ -> ()
+          | Error problem when Date_format.looks_like f ->
+            fail v.span Bad_interpolation problem
+          | Error _ ->
+            fail
+              v.span
+              Type_mismatch
+              "A date takes an ISO 8601 picture such as {d:DD/MM/YYYY}, not a number \
+               format")
        | _, Some _ ->
          fail v.span Type_mismatch "A format spec like :.2f applies to numbers"
        | t, None ->
@@ -1247,6 +1261,7 @@ and builtins ctx : Builtins.context =
   ; empty = ctx.empty
   ; expr = expr ctx
   ; lambda = lambda ctx
+  ; constant = constant_value ctx
   }
 
 and stage_context ctx : Verbs.context =
@@ -1292,5 +1307,6 @@ and stage_context ctx : Verbs.context =
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
+  ; constant = (fun x -> constant_value ctx (expr { ctx with columns = None } x))
   }
 ;;

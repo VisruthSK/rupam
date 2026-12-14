@@ -43,8 +43,6 @@ let directory (project : Project.t) source =
   Project.base project (Filename.dirname source)
 ;;
 
-let relative root path = Rupam.Location.relative ~root path
-
 let load root =
   let path = Filename.concat root file_name in
   if not (Sys.file_exists path)
@@ -97,20 +95,20 @@ let analysis ~(project : Project.t) ~source items =
   let schemas =
     unique TransformIR.files
     |> List.map (fun (file : TransformIR.file) ->
-      { path = relative root file.path
+      { path = Rupam.Location.relative ~root file.path
       ; columns =
           List.map (fun (name, t) -> { name; type_ = Types.display t }) file.columns
       })
   in
   let entry =
-    { source = relative root source
+    { source = Rupam.Location.relative ~root source
     ; target = Project.require_target project
     ; compiler
     ; strict = project.strict.value
     ; inputs =
         List.map
           (fun path : input ->
-             { path = relative root path; sha256 = Data_file.digest path })
+             { path = Rupam.Location.relative ~root path; sha256 = Data_file.digest path })
           (unique TransformIR.sources)
     ; schemas
     }

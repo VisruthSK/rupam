@@ -36,6 +36,9 @@ type row =
   | Day_of
   | Wday
   | Yday
+  | Hour_of
+  | Minute_of
+  | Second_of
   | Floor_year
   | Floor_month
   | Floor_week

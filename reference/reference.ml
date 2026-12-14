@@ -9,6 +9,8 @@ type value =
   | Bool of bool
   | Text of string
   | Date of int
+  | Time of int
+  | Regex of string
   | Duration of int
   | Period of int
   | Missing
@@ -42,6 +44,8 @@ let rec display = function
   | Text s -> Display.quote s
   | Missing -> "None"
   | Date d -> "d\"" ^ Calendar.to_iso d ^ "\""
+  | Time t -> "t\"" ^ Time_of_day.to_iso t ^ "\""
+  | Regex s -> "r\"" ^ s ^ "\""
   | Duration d -> Printf.sprintf "days(%d)" d
   | Period m -> Printf.sprintf "months(%d)" m
   | Tuple vs -> "(" ^ String.concat ", " (List.map display vs) ^ ")"
@@ -249,15 +253,6 @@ let trim_white text =
   uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
 ;;
 
-let absolute path =
-  let root =
-    match Sys.getenv_opt "RUPAM_ROOT" with
-    | Some root when root <> "" -> root
-    | _ -> Sys.getcwd ()
-  in
-  Location.absolute ~root path
-;;
-
 let builtin e call (row : Prelude.row) args =
   match row, args with
   | Present, [ v ] -> Bool (v <> Missing)
@@ -303,9 +298,8 @@ let builtin e call (row : Prelude.row) args =
   | Trim, [ v ] -> Text (trim_white (text v))
   | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
   | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
-  | Absolute, [ p ] -> Text (absolute (text p))
-  | Detect, [ v; p ] ->
-    (match Regex.parse (text p) with
+  | Detect, [ v; (Text source | Regex source) ] ->
+    (match Regex.parse source with
      | Ok pattern -> Bool (Regex.search pattern (text v))
      | Error problem -> invalid_arg problem)
   | Sequence, [ first; last; step ] -> sequence e first last step
@@ -320,6 +314,9 @@ let builtin e call (row : Prelude.row) args =
     Int (Integer.of_int day)
   | Wday, [ Date d ] -> Int (Integer.of_int (Calendar.weekday d))
   | Yday, [ Date d ] -> Int (Integer.of_int (Calendar.year_day d))
+  | Hour_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.hour t))
+  | Minute_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.minute t))
+  | Second_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.second t))
   | Floor_year, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
     Date (Option.get (Calendar.of_ymd (y, 1, 1)))
@@ -331,10 +328,13 @@ let builtin e call (row : Prelude.row) args =
   | Months, [ n ] -> Period (Integer.to_int (integer n))
   | Years, [ n ] -> Period (12 * Integer.to_int (integer n))
   | Parse_date, [ s; f ] ->
-    Option.fold
-      ~none:Missing
-      ~some:(fun d -> Date d)
-      (Calendar.parse ~format:(text f) (text s))
+    (match Date_format.parse (text f) with
+     | Ok picture ->
+       Option.fold
+         ~none:Missing
+         ~some:(fun d -> Date d)
+         (Date_format.read picture (text s))
+     | Error problem -> invalid_arg problem)
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -426,6 +426,8 @@ and constant : C.constant -> value = function
   | Text s | Path s -> Text s
   | Bool b -> Bool b
   | Date d -> Date d
+  | Time t -> Time t
+  | Regex s -> Regex s
 ;;
 
 let rec eval env ?rows (e : C.expr) =
@@ -592,12 +594,18 @@ let rec eval env ?rows (e : C.expr) =
       List.map
         (function
           | C.Fixed s -> Some s
+          | Shown (x, Some spec) when T.repr (T.scalar x.typ) = Date ->
+            (match here x, Date_format.parse spec with
+             | Missing, _ -> None
+             | Date d, Ok picture -> Some (Date_format.render picture d)
+             | _ -> fail x Unsupported_feature "A date spec needs a date")
           | Shown (x, Some _) ->
             fail x Unsupported_feature "Format specs are not in the reference evaluator"
           | Shown (x, None) ->
             (match here x with
              | Missing -> None
              | Text s -> Some s
+             | Time t -> Some (Time_of_day.to_iso t)
              | v -> Some (display v)))
         pieces
     in
@@ -669,7 +677,7 @@ and read (file : C.file) =
          let f = float_of_string s in
          if Float.is_nan f then Missing else Float f
        | Bool -> Bool (String.lowercase_ascii s = "true")
-       | Date -> Date (Option.get (Calendar.of_iso s))
+       | Date -> Date (Option.get (Date_format.of_iso s))
        | _ -> Text s)
   in
   { rows = Array.length rows
@@ -984,7 +992,15 @@ and stage env frame (step : C.step) =
     }
 ;;
 
-let run env items =
+let run ~root env items =
+  let resolve =
+    C.rewrite (fun e ->
+      match e.node with
+      | Builtin (Absolute, [ { node = Constant (Path p); _ } ]) ->
+        { e with node = Constant (Text (Location.absolute ~root p)) }
+      | _ -> e)
+  in
+  let eval env e = eval env (resolve e) in
   List.fold_left
     (fun (env, shown) -> function
        | C.Define (id, e) -> (id.stamp, eval env e) :: env, shown

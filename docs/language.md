@@ -174,6 +174,41 @@ Numbers: `abs`, `sign`, `sqrt`, `exp`, `log`, `log2`, `log10`, `floor`,
 also get the reductions `sum`, `mean`, `median`, `var`, `sd`, `min`, `max`
 and `n_distinct`.
 
+## Dates
+
+```text
+d"2026-07-04"                      # Date
+year(d), month(d), day(d)          # 2026, 7, 4
+wday(d), yday(d)                   # 6 (Monday is 1), 185
+floor_date(d, "month")             # d"2026-07-01"; also "year" and "week"
+d + days(3), d - months(1)         # Duration and Period arithmetic
+d"2026-07-04" - d"2026-07-01"      # 3 (days)
+parse_date("04/07/2026", "DD/MM/YYYY")   # d"2026-07-04" : Date?
+t"09:30"                           # Time, shown t"09:30:00"
+hour(t"23:59:59"), minute(t"23:59:59"), second(t"23:59:59")   # 23, 59, 59
+t"09:30" < t"17:00"                # TRUE
+opening := t"09:30"
+"opens at {opening}"               # "opens at 09:30:00"
+```
+
+Formats follow ISO 8601 (ISO 8601-1:2019, *Date and time — Representations
+for information interchange*). The standard writes a date as `YYYY-MM-DD` and
+a time as `hh:mm:ss`. Dates are uppercase and times lowercase, so `MM` is the
+month and `mm` is minutes.
+
+`parse_date` takes such a picture: `YYYY` is the four-digit year, `MM` the
+two-digit month and `DD` the two-digit day, each written once, and every
+other character must appear as written. Rupam checks the picture before
+running anything. A lowercase picture such as `"dd/mm/yyyy"` is an error,
+not a picture that never matches. Text that does not fit the picture, or
+names a day that does not exist such as `"2026-02-30"`, gives `None`. R and
+Python receive the equivalent `%d/%m/%Y`.
+
+A `Time` is a time of day in whole seconds, written `t"hh:mm"` or
+`t"hh:mm:ss"` on the 24-hour clock from `00:00` to `23:59:59`; `t"24:00"` and
+`t"9:30"` are errors. Times compare and sort in clock order. A `Time` cannot
+be a table column yet; time columns arrive with `DateTime`.
+
 ## Running programs
 
 ```sh

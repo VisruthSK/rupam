@@ -168,14 +168,10 @@ let ordering : Page.ordering -> Yojson.Safe.t = function
   | Ordered keys ->
     `List
       (List.map
-         (fun (column, (direction : TransformIR.direction)) ->
+         (fun (column, direction) ->
             `Assoc
               [ "column", `String column
-              ; ( "direction"
-                , `String
-                    (match direction with
-                     | Ascending -> "asc"
-                     | Descending -> "desc") )
+              ; "direction", `String (TransformIR.direction_name direction)
               ])
          keys)
 ;;

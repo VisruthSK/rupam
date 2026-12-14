@@ -16,6 +16,7 @@ type code =
   | Type_mismatch
   | Infinite_type
   | Wrong_arguments
+  | Needs_constant
   | Not_a_function
   | Not_a_value
   | Not_a_table
@@ -70,6 +71,7 @@ type t =
 exception Error of t
 
 val fail : ?span:span -> ?related:(span * string) list -> code -> string -> 'a
+val needs_constant : span -> what:string -> written:string -> 'a
 val of_exn : exn -> t
 val locate : span -> (unit -> 'a) -> 'a
 val name : code -> string

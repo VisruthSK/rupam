@@ -16,8 +16,20 @@ let with_program path action =
   with_source path (fun source -> action (Frontend.read ~file:path source))
 ;;
 
+let unmarked directory =
+  let root = Location.lexical directory in
+  prerr_endline
+    (Printf.sprintf
+       "note: no rupam.toml and no project marker such as .here or .git above %s, so \
+        paths resolve against it. A generated script resolves them against the folder it \
+        runs from; add a .here file to %s to fix the root."
+       root
+       root)
+;;
+
 let settings directory target strict =
   let project = Project.load directory in
+  Option.iter unmarked (Project.unmarked project directory);
   { project with
     target =
       (match target with
@@ -56,9 +68,13 @@ let elaborate (project : Project.t) path ds =
        ds)
 ;;
 
-let generate (project : Project.t) items =
+let generate (project : Project.t) root items =
   let module B = (val Backend.of_target (Project.require_target project)) in
-  B.script items
+  B.script root items
+;;
+
+let resolved project path : Location.root =
+  Resolved (Project.base project (Filename.dirname path))
 ;;
 
 let run target strict path =
@@ -70,9 +86,8 @@ let run target strict path =
     let language = (Project.require_target project).language in
     Runtime.run
       (Runtime.resolve project language)
-      ~root:(Project.base project (Filename.dirname path))
       language
-      (fst (generate project items)))
+      (fst (generate project (resolved project path) items)))
 ;;
 
 let lock target strict path =
@@ -90,11 +105,11 @@ let lock target strict path =
     else
       Runtime.run
         (Runtime.resolve project target.language)
-        ~root:(Project.base project (Filename.dirname path))
         target.language
         (fst
            (generate
               project
+              (resolved project path)
               (List.filter
                  (function
                    | TransformIR.Define _ -> true
@@ -131,7 +146,7 @@ let compile target strict path output = function
     with_program path (fun ds ->
       let items = elaborate project path ds in
       let entry = Lock.require ~project ~source:path items in
-      let code, locations = generate project items in
+      let code, locations = generate project (Project.exported project) items in
       match output with
       | None -> print_string code
       | Some output ->
