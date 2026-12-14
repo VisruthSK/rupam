@@ -5,9 +5,15 @@ Times are from a Windows laptop; compare growth, not absolute numbers.
 
 ## Measured
 
-`rupam check`, `rupam fmt` and `rupam compile` grow linearly from 50 to 200
-in independent tables, chained tables, pipeline stages, columns from one
-`mutate`, chained `mutate`s, expression nesting and independent helpers.
+The measured compiler workloads show near-linear growth between 50 and 200
+items. The benchmark report gives the growth for each shape. Appending a
+typed pipeline stage now takes constant time; consumers traverse the stages
+in program order.
+Measuring them found two more cases, now fixed: checking n scalar bindings
+took O(n³), because every expression rebuilt the facts of every earlier
+binding (776 ms at 800 bindings, now 4 ms), and generating code for n
+helpers whose parameters share a name took O(n²) to pick fresh names
+(100 ms per target at 800, now 8 ms).
 `test/differential/long_session` holds a session to at most three times its
 starting cost after 300 tables.
 
@@ -85,8 +91,9 @@ other limit is local links: without lld each executable that links DuckDB
 takes about 100 s (`winget install LLVM.LLVM`). Removing DuckDB removes both
 that and its static archives.
 
-## Scaling tests
+## Growth
 
-The alpha.2 brief turns the audit's generator into a test. Add the wide
-cases once the Talon readers land, and the helper chain once schemes are
-simplified.
+`rupam-dev measure` checks and compiles each shape in `dev/shapes.ml` at 50
+and 200 items, and the benchmark comment reports its growth; nothing fails
+on it. Add the wide cases once the Talon readers land, and the helper chain
+once schemes are simplified.

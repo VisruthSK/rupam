@@ -1,5 +1,6 @@
 module T = Types
 module C = TransformIR
+module Stamps = Map.Make (Int)
 
 type parameter =
   { name : string
@@ -50,7 +51,7 @@ and env =
   ; types : (string * T.scheme) list
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
-  ; known : (TransformIR.id * Interval.t) list
+  ; known : Interval.t Stamps.t
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -80,7 +81,7 @@ let empty ?(inputs = offline) ~directory ~strict () =
   ; types = []
   ; refined = []
   ; aliases = []
-  ; known = []
+  ; known = Stamps.empty
   ; variants = []
   ; missing = None
   ; group_missing = None

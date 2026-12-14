@@ -20,16 +20,6 @@ pending conformance cases.
 - The same section says patterns are validated during checking; `str_detect`
   and the other string functions pass patterns to the target unchecked.
 
-## Scaling test
-
-The audit in #43 measured growth with a script that generates programs at
-size n and 4n (see the [performance brief](performance-remaining.md)). Make
-it a test: generate each shape (independent and chained tables, pipeline
-stages, columns, chained `mutate`s, nesting, independent helpers) at two
-sizes, check and compile them in process, and fail when time grows more than
-eight times. Helpers that call each other join once the solver simplifies
-schemes.
-
 ## Closing alpha.2
 
 Mark roadmap item 8 done with its pull requests, update the active case

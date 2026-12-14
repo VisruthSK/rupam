@@ -1,3 +1,5 @@
+module Stamps : Map.S with type key = int
+
 type parameter =
   { name : string
   ; id : TransformIR.id
@@ -47,7 +49,7 @@ and env =
   ; types : (string * Types.scheme) list
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
-  ; known : (TransformIR.id * Interval.t) list
+  ; known : Interval.t Stamps.t
   ; variants : (string * (string * Types.scheme) list) list
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option
