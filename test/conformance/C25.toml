@@ -13,4 +13,4 @@ if (x > 0.0) log(x) else None
 
 [expect]
 type = "Float?"
-value = '''0.6931471805599453'''
+value = '''0.6931472'''

@@ -69,7 +69,7 @@ rp_format <- function(v, shape) {
     return(switch(
       shape,
       int = format(v, scientific = FALSE),
-      float = rp_float(v),
+      float = rp_float(v, 7),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
       string = rp_quote(v),
       date = paste0('d"', format(v), '"'),

@@ -1,8 +1,9 @@
-let float x =
+let digits significant x =
+  let target = float_of_string (Printf.sprintf "%.*e" (significant - 1) x) in
   let text =
     List.find
-      (fun t -> float_of_string t = x)
-      (List.init 17 (fun p -> Printf.sprintf "%.*e" p x))
+      (fun t -> float_of_string t = target)
+      (List.init significant (fun p -> Printf.sprintf "%.*e" p x))
   in
   let negative = String.starts_with ~prefix:"-" text in
   let mantissa, exponent =
@@ -34,6 +35,8 @@ let float x =
     sign ^ whole ^ "." ^ if fraction = "" then "0" else fraction)
 ;;
 
+let float = digits 17
+let printed = digits 7
 let rounded ~digits value = Printf.sprintf "%.*f" digits value
 let bool b = if b then "TRUE" else "FALSE"
 

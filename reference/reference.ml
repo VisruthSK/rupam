@@ -38,9 +38,9 @@ type rows =
 
 let fail (e : C.expr) code message = Diagnostic.fail ~span:e.span code message
 
-let rec display = function
+let rec written float = function
   | Int n -> Integer.to_string n
-  | Float f -> Display.float f
+  | Float f -> float f
   | Bool b -> Display.bool b
   | Text s -> Display.quote s
   | Missing -> "None"
@@ -50,22 +50,26 @@ let rec display = function
   | Picture p -> Date_format.picture p
   | Duration d -> Printf.sprintf "days(%d)" d
   | Period m -> Printf.sprintf "months(%d)" m
-  | Tuple vs -> "(" ^ String.concat ", " (List.map display vs) ^ ")"
-  | List vs -> "[" ^ String.concat ", " (List.map display vs) ^ "]"
+  | Tuple vs -> "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
+  | List vs -> "[" ^ String.concat ", " (List.map (written float) vs) ^ "]"
   | Record fs ->
-    "{" ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ display v) fs) ^ "}"
+    "{"
+    ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ written float v) fs)
+    ^ "}"
   | Variant (n, []) -> n
-  | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map display vs) ^ ")"
+  | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
   | Closure _ | Primitive _ -> "<function>"
   | Frame f -> Printf.sprintf "<table of %d rows>" f.rows
 ;;
+
+let display = written Display.printed
 
 let rows = function
   | Frame f ->
     Some
       ( List.map fst f.columns
       , List.init f.rows (fun i ->
-          List.map (fun (_, column) -> display column.(i)) f.columns) )
+          List.map (fun (_, column) -> written Display.float column.(i)) f.columns) )
   | _ -> None
 ;;
 
@@ -600,7 +604,7 @@ let rec eval env ?rows (e : C.expr) =
              | Missing -> None
              | Text s -> Some s
              | Time t -> Some (Time_of_day.to_iso t)
-             | v -> Some (display v)))
+             | v -> Some (written Display.float v)))
         pieces
     in
     if List.mem None parts

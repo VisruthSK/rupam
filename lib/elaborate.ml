@@ -199,7 +199,7 @@ let evaluate env (x : Syntax.expr) =
      | _ -> [ C.Show (finish e) ])
 ;;
 
-let type_parameters params = List.map (fun n -> n, T.single (T.fresh_base 1)) params
+let type_parameters params = List.map (fun n -> n, T.fresh_element 1) params
 
 let fresh_type env name =
   if List.mem_assoc name env.types

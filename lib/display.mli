@@ -1,4 +1,5 @@
 val float : float -> string
+val printed : float -> string
 val rounded : digits:int -> float -> string
 val bool : bool -> string
 val quote : string -> string

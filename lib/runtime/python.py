@@ -92,7 +92,7 @@ def rp_format(v, shape):
     if shape == "int":
         return str(v)
     if shape == "float":
-        return repr(v)
+        return repr(float(format(v, ".7g")))
     if shape == "bool":
         return "TRUE" if v else "FALSE"
     if shape == "string":

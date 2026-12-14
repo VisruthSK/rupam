@@ -615,13 +615,18 @@ let statement names : C.item -> P.statement option = function
   | Show { node = Table t; _ } ->
     Some (P.Expression (P.call "print" [ collected names t ]))
   | Show e ->
+    let v = value names e in
     Some
       (P.Expression
          (P.call
             "print"
-            [ P.call
-                "rp_show"
-                [ value names e; P.Str (Yojson.Basic.to_string (Host.descriptor e.typ)) ]
+            [ (match Host.descriptor e.typ with
+               | `String "int" -> P.call "str" [ v ]
+               | `String "float" ->
+                 P.call "repr" [ P.call "float" [ P.call "format" [ v; P.Str ".7g" ] ] ]
+               | `String "string" -> P.call "rp_quote" [ v ]
+               | `String "bool" -> P.If (v, P.Str "TRUE", P.Str "FALSE")
+               | shape -> P.call "rp_show" [ v; P.Str (Yojson.Basic.to_string shape) ])
             ]))
   | Write ({ node = Table t; _ }, path) ->
     Some

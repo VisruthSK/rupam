@@ -550,14 +550,16 @@ module Make (Tables : Dplyr.TABLES) = struct
     match e.node with
     | Table t -> R.call "print" [ R.call "as_tibble" [ D.table names t ] ]
     | _ ->
+      let v = checked names (value names e) in
       R.Call
         ( R.Name "cat"
         , [ R.Positional
-              (R.call
-                 "rp_show"
-                 [ checked names (value names e)
-                 ; R.String (Yojson.Basic.to_string (Host.descriptor e.typ))
-                 ])
+              (match Host.descriptor e.typ with
+               | `String "int" -> Dplyr.integer_text v
+               | `String "float" -> R.call "rp_float" [ v; R.Number "7" ]
+               | `String "string" -> R.call "rp_quote" [ v ]
+               | `String "bool" -> R.If (v, R.String "TRUE", R.String "FALSE")
+               | shape -> R.call "rp_show" [ v; R.String (Yojson.Basic.to_string shape) ])
           ; R.Positional (R.String "\n")
           ; R.Named ("sep", R.String "")
           ] )

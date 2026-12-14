@@ -1,0 +1,14 @@
+id = "C284"
+status = "active"
+title = "Printing rounds floats to 7 significant digits; interpolation keeps every digit"
+section = "types.md#conversions"
+program = '''`(0.1 + 0.2, "{0.1 + 0.2}", 1.0 / 3.0, 1e300)`'''
+expected = '''`(0.3, "0.30000000000000004", 0.3333333, 1e+300)`'''
+
+[run]
+source = '''
+(0.1 + 0.2, "{0.1 + 0.2}", 1.0 / 3.0, 1e300)
+'''
+
+[expect]
+value = '''(0.3, "0.30000000000000004", 0.3333333, 1e+300)'''
