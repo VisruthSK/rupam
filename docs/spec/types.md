@@ -548,8 +548,8 @@ The rupam display format writes `Int` in decimal, `Float` as the shortest
 decimal that reads back to the same value, with `.0` on whole values and an
 exponent from `1e16` up or below `1e-4` (`2.0`, `0.30000000000000004`,
 `1e+300`), `Bool` as `TRUE` or `FALSE`, and `String` unchanged. Printing
-rounds a `Float` to 7 significant digits first, as R's default `digits`
-does, so the REPL and `show` print `0.1 + 0.2` as `0.3`. Printing never
+rounds a `Float` to 4 significant digits first, so the REPL and `show`
+print `0.1 + 0.2` as `0.3` and `1.0 / 3.0` as `0.3333`. Printing never
 changes a value: interpolation, written files and the agent interface keep
 every digit. REPL values
 and interpolation use it in every dialect. Where a shown value contains text,

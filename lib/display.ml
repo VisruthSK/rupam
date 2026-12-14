@@ -36,7 +36,7 @@ let digits significant x =
 ;;
 
 let float = digits 17
-let printed = digits 7
+let default_digits = 4
 let rounded ~digits value = Printf.sprintf "%.*f" digits value
 let bool b = if b then "TRUE" else "FALSE"
 

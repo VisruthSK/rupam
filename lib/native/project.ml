@@ -13,6 +13,7 @@ type t =
   { root : string option
   ; target : Target.t option setting
   ; preview_digits : int setting
+  ; display_digits : int setting
   ; strict : bool setting
   }
 
@@ -23,6 +24,7 @@ let standalone =
   { root = None
   ; target = default None
   ; preview_digits = default 2
+  ; display_digits = default Display.default_digits
   ; strict = default true
   }
 ;;
@@ -66,6 +68,7 @@ let options t =
       t.target
   ; row "check.strict" Display.bool t.strict
   ; row "preview.digits" string_of_int t.preview_digits
+  ; row "display.digits" string_of_int t.display_digits
   ]
 ;;
 
@@ -157,6 +160,21 @@ let read path origin previous =
            | Toml.Types.TInt n when n >= 0 && n <= 17 -> n
            | _ -> invalid "an integer from 0 to 17")
         previous.preview_digits
+  ; display_digits =
+      field
+        "display"
+        "digits"
+        (fun raw invalid ->
+           match origin, raw with
+           | Global _, Toml.Types.TInt n when n >= 1 && n <= 17 -> n
+           | Global _, _ -> invalid "an integer from 1 to 17"
+           | _ ->
+             Diagnostic.fail
+               Invalid_config
+               (path
+                ^ ": display.digits is a personal setting; set it in the user rupam.toml"
+               ))
+        previous.display_digits
   }
 ;;
 

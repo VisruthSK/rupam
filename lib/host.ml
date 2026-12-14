@@ -9,9 +9,10 @@ type names =
   ; checked : bool
   ; root : Location.root
   ; rooted_files : bool ref
+  ; digits : int
   }
 
-let names root reserved =
+let names ?(digits = Display.default_digits) root reserved =
   { reserved = Hashtbl.of_seq (Seq.map (fun n -> n, ()) (List.to_seq reserved))
   ; bound = Hashtbl.create 64
   ; used = Hashtbl.create 64
@@ -19,9 +20,11 @@ let names root reserved =
   ; checked = false
   ; root
   ; rooted_files = ref false
+  ; digits
   }
 ;;
 
+let digits names = names.digits
 let checking names = { names with checked = true }
 let unchecked names = { names with checked = false }
 let checked names = names.checked

@@ -11,4 +11,4 @@ standardize([2.0, None, 4.0], missing = skip)
 '''
 
 [expect]
-value = '''[-0.7071068, None, 0.7071068]'''
+value = '''[-0.7071, None, 0.7071]'''

@@ -88,11 +88,11 @@ def rp_dynamic(v):
     return str(v)
 
 
-def rp_format(v, shape):
+def rp_format(v, shape, digits=17):
     if shape == "int":
         return str(v)
     if shape == "float":
-        return repr(float(format(v, ".7g")))
+        return repr(float(format(v, f".{digits}g")))
     if shape == "bool":
         return "TRUE" if v else "FALSE"
     if shape == "string":
@@ -113,22 +113,26 @@ def rp_format(v, shape):
         return rp_dynamic(v)
     kind = shape[0]
     if kind == "list":
-        return "[" + ", ".join(rp_format(x, shape[1]) for x in v) + "]"
+        return "[" + ", ".join(rp_format(x, shape[1], digits) for x in v) + "]"
     if kind == "option":
-        return "None" if v is None else rp_format(v, shape[1])
+        return "None" if v is None else rp_format(v, shape[1], digits)
     if kind == "tuple":
-        return "(" + ", ".join(rp_format(x, s) for x, s in zip(v, shape[1:])) + ")"
+        return (
+            "(" + ", ".join(rp_format(x, s, digits) for x, s in zip(v, shape[1:])) + ")"
+        )
     if kind == "record":
         return (
             "{"
-            + ", ".join(f"{name} = {rp_format(v[name], s)}" for name, s in shape[1])
+            + ", ".join(
+                f"{name} = {rp_format(v[name], s, digits)}" for name, s in shape[1]
+            )
             + "}"
         )
     return rp_dynamic(v)
 
 
-def rp_show(value, shape):
-    return rp_format(value, json.loads(shape))
+def rp_show(value, shape, digits):
+    return rp_format(value, json.loads(shape), digits)
 
 
 def rp_each(f, *vectors):

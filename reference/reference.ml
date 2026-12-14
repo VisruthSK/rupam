@@ -62,7 +62,7 @@ let rec written float = function
   | Frame f -> Printf.sprintf "<table of %d rows>" f.rows
 ;;
 
-let display = written Display.printed
+let display = written (Display.digits Display.default_digits)
 
 let rows = function
   | Frame f ->

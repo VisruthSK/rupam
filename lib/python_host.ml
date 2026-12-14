@@ -77,7 +77,7 @@ let reserved =
        tuple type vars zip"
 ;;
 
-let names root = Host.names root reserved
+let names ?digits root = Host.names ?digits root reserved
 let under_root location = P.Binary (Divide, P.Name "ROOT", P.Str location)
 
 let file_path names location =
@@ -623,10 +623,24 @@ let statement names : C.item -> P.statement option = function
             [ (match Host.descriptor e.typ with
                | `String "int" -> P.call "str" [ v ]
                | `String "float" ->
-                 P.call "repr" [ P.call "float" [ P.call "format" [ v; P.Str ".7g" ] ] ]
+                 P.call
+                   "repr"
+                   [ P.call
+                       "float"
+                       [ P.call
+                           "format"
+                           [ v; P.Str (Printf.sprintf ".%dg" (Host.digits names)) ]
+                       ]
+                   ]
                | `String "string" -> P.call "rp_quote" [ v ]
                | `String "bool" -> P.If (v, P.Str "TRUE", P.Str "FALSE")
-               | shape -> P.call "rp_show" [ v; P.Str (Yojson.Basic.to_string shape) ])
+               | shape ->
+                 P.call
+                   "rp_show"
+                   [ v
+                   ; P.Str (Yojson.Basic.to_string shape)
+                   ; P.Int (string_of_int (Host.digits names))
+                   ])
             ]))
   | Write ({ node = Table t; _ }, path) ->
     Some
@@ -675,8 +689,8 @@ let here_root =
        "pathlib.Path.cwd()")
 ;;
 
-let script root items =
-  let names = names root in
+let script ?digits root items =
+  let names = names ?digits root in
   let body = statements names items in
   let body =
     match Host.uses_root names, Host.root names with

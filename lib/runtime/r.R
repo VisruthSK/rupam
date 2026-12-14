@@ -64,12 +64,12 @@ rp_clock <- function(v) {
   sprintf("%02d:%02d:%02d", s %/% 3600, s %/% 60 %% 60, s %% 60)
 }
 
-rp_format <- function(v, shape) {
+rp_format <- function(v, shape, digits = 17) {
   if (is.character(shape)) {
     return(switch(
       shape,
       int = format(v, scientific = FALSE),
-      float = rp_float(v, 7),
+      float = rp_float(v, digits),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
       string = rp_quote(v),
       date = paste0('d"', format(v), '"'),
@@ -85,17 +85,20 @@ rp_format <- function(v, shape) {
     shape[[1]],
     list = paste0(
       "[",
-      paste(vapply(v, rp_format, "", shape[[2]]), collapse = ", "),
+      paste(vapply(v, rp_format, "", shape[[2]], digits), collapse = ", "),
       "]"
     ),
     option = if (is.null(v) || (length(v) == 1 && is.na(v))) {
       "None"
     } else {
-      rp_format(v, shape[[2]])
+      rp_format(v, shape[[2]], digits)
     },
     tuple = paste0(
       "(",
-      paste(mapply(rp_format, v, shape[-1]), collapse = ", "),
+      paste(
+        mapply(rp_format, v, shape[-1], MoreArgs = list(digits = digits)),
+        collapse = ", "
+      ),
       ")"
     ),
     record = paste0(
@@ -104,7 +107,7 @@ rp_format <- function(v, shape) {
         vapply(
           shape[[2]],
           function(f) {
-            paste0(f[[1]], " = ", rp_format(v[[f[[1]]]], f[[2]]))
+            paste0(f[[1]], " = ", rp_format(v[[f[[1]]]], f[[2]], digits))
           },
           ""
         ),
@@ -116,8 +119,8 @@ rp_format <- function(v, shape) {
   )
 }
 
-rp_show <- function(v, shape) {
-  rp_format(v, jsonlite::fromJSON(shape, simplifyVector = FALSE))
+rp_show <- function(v, shape, digits) {
+  rp_format(v, jsonlite::fromJSON(shape, simplifyVector = FALSE), digits)
 }
 
 rp_each <- function(f, ...) {

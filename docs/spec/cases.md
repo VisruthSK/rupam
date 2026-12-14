@@ -17,7 +17,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C93 | Digit separators and rest patterns | `1_00_000`, `1.234_56`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
+| C93 | Digit separators and rest patterns | `1_00_000`, `1.234_56 == 1.23456`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
 | C251 | Regex literal validated during checking | `select(matches(r"[z-a]"))` | `syntax-error`: the class range runs backwards | active |
 | C257 | Time literal | `t"09:30"` | a value of type `Time` | active |
 | C258 | Unknown string escape | `"C:\data"` | `syntax-error` naming the escape problem | active |
@@ -190,7 +190,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C40 | Float to Int conversion | `Int(x)` with `x : Float`; `Int(round(x))` | type error; accepted with checked range | pending |
 | C49 | Conversion out of the Int range | `Int(round(1e100))` | conversion-range error, not wrap or None | pending |
 | C272 | Generated code never captures a user's name | bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string | every expression sees the user's binding, and an interpolated path inserts its text unquoted | active |
-| C284 | Printing rounds floats to 7 significant digits; interpolation keeps every digit | `(0.1 + 0.2, "{0.1 + 0.2}", 1.0 / 3.0, 1e300)` | `(0.3, "0.30000000000000004", 0.3333333, 1e+300)` | active |
+| C284 | Printing rounds floats to 4 significant digits; interpolation keeps every digit | `(0.1 + 0.2, "{0.1 + 0.2}", 1.0 / 3.0, 1e300)` | `(0.3, "0.30000000000000004", 0.3333, 1e+300)` | active |
 
 ### [Records and rows](types.md#records-and-rows)
 

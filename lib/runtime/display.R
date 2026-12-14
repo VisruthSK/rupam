@@ -3,10 +3,13 @@ rp_float <- function(x, digits = 17) {
     if (is.na(v)) {
       return(NA_character_)
     }
-    target <- as.numeric(sprintf("%.*e", digits - 1L, v))
-    for (precision in 0:(digits - 1)) {
-      text <- sprintf("%.*e", precision, v)
-      if (as.numeric(text) == target) break
+    if (digits < 17) {
+      text <- sub("\\.?0+e", "e", sprintf("%.*e", digits - 1L, v))
+    } else {
+      for (precision in 0:16) {
+        text <- sprintf("%.*e", precision, v)
+        if (as.numeric(text) == v) break
+      }
     }
     negative <- startsWith(text, "-")
     digits <- gsub("[-.]", "", sub("e.*", "", text))

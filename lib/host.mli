@@ -1,6 +1,7 @@
 type names
 
-val names : Location.root -> string list -> names
+val names : ?digits:int -> Location.root -> string list -> names
+val digits : names -> int
 val checking : names -> names
 val unchecked : names -> names
 val checked : names -> bool

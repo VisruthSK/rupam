@@ -23,6 +23,13 @@ strict = true
 and numeric column summaries (0 through 17, default 2). Calculations,
 exports and locks retain full precision.
 
+`[display] digits = 4` sets the significant digits a printed `Float` is
+rounded to in REPL values and `show` output (1 through 17, default 4; see
+[Conversions](types.md#conversions)). It is a personal setting: only the
+user's `rupam.toml` may set it, and a project `rupam.toml` that sets it is an
+`invalid-config` error. A compiled script prints with the value in effect
+when it was compiled.
+
 Resolve each key independently in this order, with later values taking precedence:
 
 1. Built-in defaults.

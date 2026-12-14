@@ -37,7 +37,7 @@ let reserved =
        unique vapply ROOT"
 ;;
 
-let names root = Host.names root reserved
+let names ?digits root = Host.names ?digits root reserved
 let is_null a = R.call "is.null" [ a ]
 
 type representation =
@@ -556,10 +556,17 @@ module Make (Tables : Dplyr.TABLES) = struct
         , [ R.Positional
               (match Host.descriptor e.typ with
                | `String "int" -> Dplyr.integer_text v
-               | `String "float" -> R.call "rp_float" [ v; R.Number "7" ]
+               | `String "float" ->
+                 R.call "rp_float" [ v; R.Number (string_of_int (Host.digits names)) ]
                | `String "string" -> R.call "rp_quote" [ v ]
                | `String "bool" -> R.If (v, R.String "TRUE", R.String "FALSE")
-               | shape -> R.call "rp_show" [ v; R.String (Yojson.Basic.to_string shape) ])
+               | shape ->
+                 R.call
+                   "rp_show"
+                   [ v
+                   ; R.String (Yojson.Basic.to_string shape)
+                   ; R.Number (string_of_int (Host.digits names))
+                   ])
           ; R.Positional (R.String "\n")
           ; R.Named ("sep", R.String "")
           ] )
@@ -604,8 +611,8 @@ module Make (Tables : Dplyr.TABLES) = struct
          Location.here_suffix)
   ;;
 
-  let script root items =
-    let names = names root in
+  let script ?digits root items =
+    let names = names ?digits root in
     let body = statements names items in
     let body =
       match Host.uses_root names, Host.root names with
