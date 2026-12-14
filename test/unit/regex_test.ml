@@ -89,6 +89,27 @@ let%expect_test "invalid patterns name the problem" =
     |}]
 ;;
 
+let%expect_test "repetition bounds are checked before lowering" =
+  List.iter
+    (fun pattern -> print_endline (search pattern ""))
+    [ "a{1000}"
+    ; "a{1001}"
+    ; "a{2,1001}"
+    ; "a{2147483648}"
+    ; "a{100000000000000000000000000000000000000000}"
+    ; "(a{1000}){2}"
+    ];
+  [%expect
+    {|
+    false
+    invalid: a repetition count exceeds 1000
+    invalid: a repetition count exceeds 1000
+    invalid: a repetition count exceeds 1000
+    invalid: a repetition count exceeds 1000
+    invalid: a repetition expands to more than 1000 pattern atoms
+    |}]
+;;
+
 let lowered pattern =
   match Rupam.Regex.parse pattern with
   | Ok regex ->

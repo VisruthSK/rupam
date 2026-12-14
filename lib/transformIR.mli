@@ -119,11 +119,11 @@ and piece =
 
 and table =
   { source : source
-  ; stages : stage list
+  ; stages_rev : stage list
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : string list option
+  ; order : (string * direction) list option
   ; restricted : string list
   ; refinements : (string * Interval.t) list
   ; relations : (string * combination * string * Interval.t) list
@@ -204,6 +204,8 @@ val policies : (string * policy) list
 val decided : decision -> policy
 val shape : expr -> shape
 val names : table -> string list
+val stages : table -> stage list
+val add_stage : Syntax.span -> step -> table -> table
 val row : table -> Types.row
 val exists : (expr -> bool) -> expr -> bool
 val columns : expr -> string list
