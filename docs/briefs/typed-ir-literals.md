@@ -41,9 +41,6 @@ the shape of a checked argument.
 
 Found in the stack review; each needs the author's call before changing:
 
-- `Builtins.standardizer_names` and `Infer.safe_helpers` are string-keyed
-  lists looked up twice; derive them from variants with
-  `[@@deriving enumerate]`.
 - Frontend splits `{x:spec}` by charset and `looks_like`. The lexer's `hole`
   could split the format at one syntactic rule, with the checker classifying it.
 - Generated names `ROOT` and the `rp_` prefix are both reserved by string; one

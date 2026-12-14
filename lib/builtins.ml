@@ -103,9 +103,9 @@ let standardizer_names =
   [ "center", Center; "scale", Scale; "standardize", Standardize; "rescale", Rescale ]
 ;;
 
-let standardizers = List.map fst standardizer_names
+let standardizer n = List.assoc_opt n standardizer_names
 
-let standardize ~in_table span n args =
+let standardize ~in_table span n kind args =
   let node form : Syntax.expr = { form; span } in
   let name n = node (Name (Bare, n)) in
   let binary op a b = node (Binary (op, a, b)) in
@@ -117,7 +117,6 @@ let standardize ~in_table span n args =
     | _ -> fail span Wrong_arguments (n ^ " takes one column or vector and missing =")
   in
   let reduce f = node (Call (name f, (None, x) :: policy)) in
-  let kind = List.assoc n standardizer_names in
   let locals, divisor =
     match kind with
     | Center -> [ "·mean", reduce "mean" ], None

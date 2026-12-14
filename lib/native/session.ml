@@ -105,24 +105,26 @@ let stop t =
   t.host <- None
 ;;
 
-let fresh t =
-  List.iter (fun (_, r) -> discard r) t.results;
-  t.results <- [];
-  t.current <- initial ~project:t.project ~directory:t.directory;
-  t.past <- [];
-  t.future <- [];
-  t.path <- None;
-  t.saved <- None;
-  t.counter <- 0;
-  Option.iter
-    (fun h ->
-       Worker.clear h.worker h.target.language;
-       Hashtbl.reset h.established;
-       Hashtbl.reset h.validated;
-       let module B = (val Backend.of_target h.target) in
-       Worker.send h.worker B.preamble)
-    t.host
-;;
+module Dev = struct
+  let reset t =
+    List.iter (fun (_, r) -> discard r) t.results;
+    t.results <- [];
+    t.current <- initial ~project:t.project ~directory:t.directory;
+    t.past <- [];
+    t.future <- [];
+    t.path <- None;
+    t.saved <- None;
+    t.counter <- 0;
+    Option.iter
+      (fun h ->
+         Worker.clear h.worker h.target.language;
+         Hashtbl.reset h.established;
+         Hashtbl.reset h.validated;
+         let module B = (val Backend.of_target h.target) in
+         Worker.send h.worker B.preamble)
+      t.host
+  ;;
+end
 
 let session_target target =
   if not (Target.runs_sessions target)
@@ -669,7 +671,3 @@ let lock t =
     Lock.establish ~project:t.project ~source (items t)
   | _ -> Diagnostic.fail Unsaved_analysis "Save the analysis with :save before locking it"
 ;;
-
-module Dev = struct
-  let reset = fresh
-end

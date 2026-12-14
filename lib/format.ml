@@ -107,13 +107,13 @@ let fits offset text =
 ;;
 
 let path_text text =
-  String.concat
-    ""
-    (List.map
-       (function
-         | ('"' | '{' | '}') as c -> "\\" ^ String.make 1 c
-         | c -> String.make 1 c)
-       (List.of_seq (String.to_seq text)))
+  let b = Buffer.create (String.length text) in
+  String.iter
+    (fun c ->
+       if String.contains "\"{}" c then Buffer.add_char b '\\';
+       Buffer.add_char b c)
+    text;
+  Buffer.contents b
 ;;
 
 let rec stages x =

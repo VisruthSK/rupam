@@ -243,7 +243,12 @@ let search { tree; _ } text =
       in
       repeat 0 i
   in
-  Seq.exists (fun i -> at tree i (fun _ -> true)) (Seq.init (n + 1) Fun.id)
+  let starts =
+    match tree with
+    | Start | Concat (Start :: _) -> 1
+    | _ -> n + 1
+  in
+  Seq.exists (fun i -> at tree i (fun _ -> true)) (Seq.init starts Fun.id)
 ;;
 
 type level =

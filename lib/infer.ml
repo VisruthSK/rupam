@@ -762,11 +762,16 @@ and call ctx span (f : Syntax.expr) args =
   | _ -> apply_syntax ctx span f args
 
 and named_call ctx span f n args =
-  match lookup ctx.env n, Prelude.find n with
-  | None, _ when List.mem_assoc n safe_helpers -> safe ctx span n args
-  | None, _ when List.mem n Builtins.standardizers ->
-    expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n args)
-  | None, Some b ->
+  match
+    ( lookup ctx.env n
+    , Prelude.find n
+    , List.assoc_opt n safe_helpers
+    , Builtins.standardizer n )
+  with
+  | None, _, Some helper, _ -> safe ctx span n helper args
+  | None, _, None, Some kind ->
+    expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n kind args)
+  | None, Some b, None, None ->
     let missing, values = arguments ctx span n args in
     let values =
       match b with
@@ -774,12 +779,12 @@ and named_call ctx span f n args =
       | _ -> values
     in
     obligate ctx span (Builtins.apply (builtins ctx) span n b ~missing values)
-  | Some (Helper h), _ ->
+  | Some (Helper h), _, _, _ ->
     let missing, syntax = arguments ctx span n args in
     takes span n (List.length h.parameters) syntax;
     helper_call ctx span n h (List.map (expr ctx) syntax) ~missing
-  | Some (Table_function template), _ -> expand ctx span n template args
-  | Some (Constructor { scheme; arity }), _ ->
+  | Some (Table_function template), _, _, _ -> expand ctx span n template args
+  | Some (Constructor { scheme; arity }), _, _, _ ->
     let values = List.map (fun (_, a) -> expr ctx a) args in
     if List.length values <> arity
     then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" n arity);
@@ -790,8 +795,7 @@ and named_call ctx span f n args =
      | t -> make span t (Construct (n, [])))
   | _ -> apply_syntax ctx span f args
 
-and safe ctx span n args =
-  let helper = List.assoc n safe_helpers in
+and safe ctx span n helper args =
   let _, syntax = arguments ctx span n args in
   takes span n (if helper = Ratio then 2 else 1) syntax;
   let operands = List.map (expr ctx) syntax in

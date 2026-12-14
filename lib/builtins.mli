@@ -29,11 +29,14 @@ val fallback
   -> TransformIR.expr
   -> TransformIR.expr
 
-val standardizers : string list
+type standardizer
+
+val standardizer : string -> standardizer option
 
 val standardize
   :  in_table:bool
   -> Syntax.span
   -> string
+  -> standardizer
   -> (Syntax.argument option * Syntax.expr) list
   -> Syntax.expr
