@@ -1,10 +1,18 @@
-type t =
+type node =
   | Set of (int * int) list
   | Start
   | End
-  | Concat of t list
-  | Alt of t list
-  | Repeat of t * int * int option * bool
+  | Concat of node list
+  | Alt of node list
+  | Repeat of node * int * int option * bool
+
+type t =
+  { source : string
+  ; tree : node
+  }
+
+let source r = r.source
+let sexp_of_t r = Sexplib0.Sexp.Atom r.source
 
 type dialect =
   | Icu
@@ -206,12 +214,12 @@ let parse source =
   then Error "the pattern is not valid UTF-8"
   else (
     match alternation () with
-    | pattern when !i = Array.length p -> Ok pattern
+    | tree when !i = Array.length p -> Ok { source; tree }
     | _ -> Error "a closing parenthesis has no opening one"
     | exception Invalid message -> Error message)
 ;;
 
-let search pattern text =
+let search { tree; _ } text =
   let p = code_points text in
   let n = Array.length p in
   let rec at pattern i k =
@@ -235,7 +243,7 @@ let search pattern text =
       in
       repeat 0 i
   in
-  Seq.exists (fun i -> at pattern i (fun _ -> true)) (Seq.init (n + 1) Fun.id)
+  Seq.exists (fun i -> at tree i (fun _ -> true)) (Seq.init (n + 1) Fun.id)
 ;;
 
 type level =
@@ -331,6 +339,6 @@ let lower dialect pattern =
          | low, Some high -> Printf.sprintf "{%d,%d}" low high);
       if not greedy then add "?"
   in
-  node Alternative pattern;
+  node Alternative pattern.tree;
   Buffer.contents b
 ;;

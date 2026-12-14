@@ -277,7 +277,8 @@ let select context span (t : C.table) (arguments : arguments) =
          Some (List.filter keep fields)
        | Some Matches, _ ->
          (match context.constant { form = argument; span } with
-          | Some (Regex pattern | Text pattern) ->
+          | Some (Regex pattern) -> Some (List.filter (Regex.search pattern) fields)
+          | Some (Text pattern) ->
             Some (List.filter (Regex.search (Terms.regex span pattern)) fields)
           | Some _ ->
             fail

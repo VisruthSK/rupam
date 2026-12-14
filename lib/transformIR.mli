@@ -25,7 +25,12 @@ type constant =
   | Bool of bool
   | Date of int
   | Time of int
-  | Regex of string
+  | Regex of Regex.t
+  | Picture of Date_format.t
+
+type format =
+  | Number_format of string
+  | Date_picture of Date_format.t
 
 type direction =
   | Ascending
@@ -61,6 +66,7 @@ and node =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * expr list
+  | Absolute_path of string
   | Reduce of Prelude.reduction * decision * expr
   | Count
   | Unary of Syntax.unary * expr
@@ -118,7 +124,7 @@ and pattern =
 
 and piece =
   | Fixed of string
-  | Shown of expr * string option
+  | Shown of expr * format option
 
 and table =
   { source : source

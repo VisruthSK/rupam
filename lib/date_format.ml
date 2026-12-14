@@ -80,6 +80,31 @@ let strftime pieces =
        pieces)
 ;;
 
+let picture pieces =
+  String.concat
+    ""
+    (List.map
+       (function
+         | Field f -> String.make (width f) (letter f)
+         | Literal s -> s)
+       pieces)
+;;
+
+let sexp_of_t pieces = Sexplib0.Sexp.Atom (picture pieces)
+
+let pattern pieces =
+  "^"
+  ^ String.concat
+      ""
+      (List.map
+         (function
+           | Field f -> Printf.sprintf "[0-9]{%d}" (width f)
+           | Literal s when String.contains "\\^$.|?*+()[]{}" s.[0] -> "\\" ^ s
+           | Literal s -> s)
+         pieces)
+  ^ "$"
+;;
+
 let read pieces text =
   let n = String.length text in
   let digits i w =

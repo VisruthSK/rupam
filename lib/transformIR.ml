@@ -35,7 +35,13 @@ type constant =
   | Bool of bool
   | Date of int
   | Time of int
-  | Regex of string
+  | Regex of Regex.t
+  | Picture of Date_format.t
+[@@deriving sexp_of]
+
+type format =
+  | Number_format of string
+  | Date_picture of Date_format.t
 [@@deriving sexp_of]
 
 type direction =
@@ -76,6 +82,7 @@ and node =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * expr list
+  | Absolute_path of string
   | Reduce of Prelude.reduction * decision * expr
   | Count
   | Unary of Syntax.unary * expr
@@ -133,7 +140,7 @@ and pattern =
 
 and piece =
   | Fixed of string
-  | Shown of expr * string option
+  | Shown of expr * format option
 
 and table =
   { source : source
@@ -271,7 +278,7 @@ let rec exists f e =
   ||
   let any = List.exists (exists f) in
   match e.node with
-  | Constant _ | Absent | Variable _ | Column _ | Count -> false
+  | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count -> false
   | Table t -> exists_table f t
   | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs ->
     any xs
@@ -422,7 +429,7 @@ let map_arms f arms =
 let map f e =
   let node : node =
     match e.node with
-    | (Constant _ | Absent | Variable _ | Column _ | Count | Table _) as node -> node
+    | (Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Table _) as node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
     | Unary (op, x) -> Unary (op, f x)

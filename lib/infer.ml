@@ -217,7 +217,8 @@ let shown_constant : C.constant -> string = function
   | Bool b -> Display.bool b
   | Date d -> Calendar.to_iso d
   | Time t -> Time_of_day.to_iso t
-  | Regex s -> "r\"" ^ s ^ "\""
+  | Regex r -> "r\"" ^ Regex.source r ^ "\""
+  | Picture p -> Date_format.picture p
 ;;
 
 let rec expr ctx (x : Syntax.expr) : C.expr =
@@ -1076,15 +1077,19 @@ and interpolate ctx span pieces =
     | Slot { value; format; echo } ->
       let v = expr ctx value in
       let p = parts ~allowed:row_shapes v.span v.typ in
-      (match T.repr p.base, format with
-       | (Int | Float), _ | Var _, None | (Bool | String | Path | Time), None -> ()
-       | Var _, Some _ -> expect_base span (T.fresh_base ~kind:Number ctx.level) p.base
-       | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f) ->
-         ()
-       | Date, Some f ->
-         (match Date_format.parse f with
-          | Ok _ -> ()
-          | Error problem when Date_format.looks_like f ->
+      let number = Option.map (fun f -> C.Number_format f) format in
+      let format : C.format option =
+        match T.repr p.base, format with
+        | (Int | Float), _ | Var _, None | (Bool | String | Path | Time), None -> number
+        | Var _, Some _ ->
+          expect_base span (T.fresh_base ~kind:Number ctx.level) p.base;
+          number
+        | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f) ->
+          number
+        | Date, Some f ->
+          (match Date_format.parse f with
+           | Ok picture -> Some (Date_picture picture)
+           | Error problem when Date_format.looks_like f ->
             fail v.span Bad_interpolation problem
           | Error _ ->
             fail
@@ -1098,7 +1103,8 @@ and interpolate ctx span pieces =
          fail
            v.span
            Type_mismatch
-           ("Interpolation shows numbers, text and Bool, not " ^ T.display_base t));
+           ("Interpolation shows numbers, text and Bool, not " ^ T.display_base t)
+      in
       ( Option.to_list (Option.map (fun e -> C.Fixed e) echo) @ [ C.Shown (v, format) ]
       , [ p ] )
   in

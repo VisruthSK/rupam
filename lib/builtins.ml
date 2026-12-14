@@ -196,19 +196,18 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     in
     chain values
   | Row row, values ->
-    let known (v : C.expr) ~what ~written =
-      match ctx.constant v with
-      | Some c -> c
-      | None -> Diagnostic.needs_constant v.span ~what ~written
+    let known (v : C.expr) =
+      match ctx.constant v, constant_argument row with
+      | Some c, _ -> c
+      | None, Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
+      | None, None -> invalid_arg "Builtins.apply: no constant argument"
     in
-    let text (v : C.expr) typ text = { v with node = Constant (Text text); typ } in
+
     let row, values =
       match row, values with
       | Round, [ _; _ ] -> Prelude.Round_digits, values
       | Floor_month, [ x; unit ] ->
-        (match
-           known unit ~what:"floor_date's unit" ~written:"\"year\", \"month\" or \"week\""
-         with
+        (match known unit with
          | Text "year" -> Prelude.Floor_year, [ x ]
          | Text "month" -> Floor_month, [ x ]
          | Text "week" -> Floor_week, [ x ]
@@ -218,28 +217,26 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
              Wrong_arguments
              "floor_date takes unit \"year\", \"month\" or \"week\"")
       | Absolute, [ path ] ->
-        (match known path ~what:"absolute()'s path" ~written:"p\"...\"" with
+        (match known path with
          | Path s | Text s ->
            row, [ { path with node = Constant (Path s); typ = T.single Path } ]
          | _ -> row, values)
       | Detect, [ x; pattern ] ->
-        (match
-           known pattern ~what:"str_detect's pattern" ~written:"r\"...\" or a string"
-         with
-         | Text s | Regex s ->
-           ignore (Terms.regex pattern.span s);
-           row, [ x; text pattern (T.single String) s ]
+        let parsed r =
+          row, [ x; { pattern with node = Constant (Regex r); typ = T.single Regex } ]
+        in
+        (match known pattern with
+         | Text s -> parsed (Terms.regex pattern.span s)
+         | Regex r -> parsed r
          | _ -> row, values)
       | Parse_date, [ x; format ] ->
-        (match
-           known
-             format
-             ~what:"parse_date's format"
-             ~written:"a string such as \"YYYY-MM-DD\""
-         with
+        (match known format with
          | Text s ->
            (match Date_format.parse s with
-            | Ok _ -> row, [ x; text format (T.single String) s ]
+            | Ok picture ->
+              ( row
+              , [ x; { format with node = Constant (Picture picture); typ = T.single String } ]
+              )
             | Error problem -> fail format.span Wrong_arguments problem)
          | _ -> row, values)
       | row, _ -> row, values
@@ -247,7 +244,10 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     let params, result = signature ctx.level row in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
-    scalar_row ctx span row params result values
+    let e = scalar_row ctx span row params result values in
+    (match row, values with
+     | Absolute, [ { node = Constant (Path s); _ } ] -> { e with node = Absolute_path s }
+     | _ -> e)
   | Reduction Count, [] ->
     if not ctx.in_table then fail span Column_required "n() counts the rows of a table";
     make span (T.single Int) Count

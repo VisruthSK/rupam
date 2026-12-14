@@ -32,5 +32,7 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 ## Not tied to a milestone
 
+- [Typed IR for checked literals](typed-ir-literals.md) (in progress on branch `typed-ir`)
+
 - [Performance: what is left](performance-remaining.md), apart from deep helper
   chains in alpha.3
