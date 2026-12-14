@@ -79,6 +79,21 @@ let format_spec =
     (Re.Perl.re {|^(?:(.)?([<>^=]))?([-+ ])?(0)?([0-9]+)?(,)?(?:\.([0-9]+))?([dfeg%])$|})
 ;;
 
+let format_date value picture =
+  let pattern =
+    List.map
+      (function
+        | Date_format.Field Year -> "%1$04d"
+        | Field Month -> "%2$02d"
+        | Field Day -> "%3$02d"
+        | Literal "%" -> "%%"
+        | Literal text -> text)
+      (Date_format.pieces picture)
+    |> String.concat ""
+  in
+  R.call "rp_date_text" [ value; R.String pattern ]
+;;
+
 let format_number v spec =
   let fallback () = R.call "rp_format_number" [ v; R.String spec ] in
   match Re.exec_opt format_spec spec with
@@ -620,7 +635,7 @@ module Make (Tables : TABLES) = struct
         let v = go x in
         (match format, T.repr (T.scalar x.typ) with
          | Some spec, Date ->
-           R.call "format" [ v; R.String (Option.get (Host.date_picture x spec)) ]
+           format_date v (Option.get (Host.date_picture x spec))
          | Some spec, _ -> format_number v (Host.number_format x spec)
          | None, String -> v
          | None, Int -> integer_text v

@@ -80,3 +80,22 @@ existing name.
   $ sed "s|$(cygpath -m "$PWD" 2>/dev/null || pwd)|ROOT|g" missing.out
   loose/missing.rp:1:10  unreadable-input
     No file sale.csv: it resolves to ROOT/loose/sale.csv under the project root ROOT/loose; the closest existing name is sales.csv
+
+Root components are preserved when resolving a path lexically, even on a
+machine that does not name its own disks that way.
+
+  $ cat > loose/roots.rp <<'RP'
+  > absolute(p"C:/../data.csv")
+  > absolute(p"//server/share/../data.csv")
+  > absolute(p"/../data.csv")
+  > RP
+  $ for target in python-polars r-tidypolars r-dplyr; do rupam run --target "$target" loose/roots.rp; done
+  "C:/data.csv"
+  "//server/share/data.csv"
+  "/data.csv"
+  "C:/data.csv"
+  "//server/share/data.csv"
+  "/data.csv"
+  "C:/data.csv"
+  "//server/share/data.csv"
+  "/data.csv"

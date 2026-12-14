@@ -438,7 +438,7 @@ module Make (Tables : Dplyr.TABLES) = struct
              | C.Fixed s -> R.String s
              | Shown (x, Some spec) ->
                (match Host.date_picture x spec with
-                | Some picture -> R.call "format" [ go x; R.String picture ]
+                | Some picture -> Dplyr.format_date (go x) picture
                 | None -> Dplyr.format_number (go x) (Host.number_format x spec))
              | Shown (x, None) ->
                (match T.repr (T.scalar x.typ) with

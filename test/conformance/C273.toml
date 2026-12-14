@@ -2,14 +2,15 @@ id = "C273"
 status = "active"
 title = "Date interpolated with a picture"
 section = "syntax.md#literals"
-program = '''`day := d"2026-07-04"; "{day:DD/MM/YYYY}"`'''
-expected = '''`"04/07/2026"`: a date spec is an ISO 8601 picture, as in `parse_date`'''
+program = '''`"{day:DD/MM/YYYY}"` for years 2026 and 1'''
+expected = '''`"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits'''
 
 [run]
 source = '''
 day := d"2026-07-04"
-"{day:DD/MM/YYYY}"
+early := d"0001-02-03"
+("{day:DD/MM/YYYY}", "{early:DD/MM/YYYY}")
 '''
 
 [expect]
-value = '''"04/07/2026"'''
+value = '''("04/07/2026", "03/02/0001")'''

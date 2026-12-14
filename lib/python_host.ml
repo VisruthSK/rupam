@@ -346,6 +346,21 @@ let operator : Syntax.binary -> P.operator = function
   | Or -> Or
 ;;
 
+let format_date value picture =
+  let template =
+    List.map
+      (function
+        | Date_format.Field Year -> "{0.year:04d}"
+        | Field Month -> "{0.month:02d}"
+        | Field Day -> "{0.day:02d}"
+        | Literal ("{" | "}" as brace) -> brace ^ brace
+        | Literal text -> text)
+      (Date_format.pieces picture)
+    |> String.concat ""
+  in
+  P.meth (P.Str template) "format" [ value ]
+;;
+
 let constant : C.constant -> P.expr = function
   | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
@@ -484,9 +499,9 @@ and node names (e : C.expr) : P.expr =
     let part = function
       | C.Fixed s -> P.Str s
       | Shown (x, Some spec) ->
-        P.call
-          "format"
-          [ go x; P.Str (Option.value (Host.date_picture x spec) ~default:spec) ]
+        (match Host.date_picture x spec with
+         | Some picture -> format_date (go x) picture
+         | None -> P.call "format" [ go x; P.Str spec ])
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
          | String | Path -> go x

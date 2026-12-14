@@ -127,7 +127,7 @@ let reduction_kind names (r : Prelude.reduction) e =
 
 let date_picture (e : C.expr) spec =
   match T.repr (T.scalar e.typ), Date_format.parse spec with
-  | Date, Ok picture -> Some (Date_format.strftime picture)
+  | Date, Ok picture -> Some picture
   | _ -> None
 ;;
 
