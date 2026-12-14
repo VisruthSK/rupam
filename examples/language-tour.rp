@@ -1,9 +1,9 @@
-cost: Float64? := None
+cost: Float? := None
 
 cost * 2.0
 coalesce(cost, 0.0)
 
-c: Float64? := 2.0
+c: Float? := 2.0
 
 c
 
@@ -28,7 +28,7 @@ area := {
 
 area
 
-shift(δ: Float64): Float64 := δ + 1.0
+shift(δ: Float): Float := δ + 1.0
 
 shift(1.0)
 
