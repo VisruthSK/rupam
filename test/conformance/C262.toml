@@ -1,0 +1,6 @@
+id = "C262"
+status = "pending"
+title = "Path piece that depends on data"
+section = "syntax.md#literals"
+program = '''`p"out/{first(s.region)}.csv"`'''
+expected = '''error: an interpolated piece of a path must be computable during checking, without reading data'''

@@ -197,6 +197,7 @@ site are errors. The compiler must not depend on backend-specific inference.
 | `Int` | integers from `-9_007_199_254_740_991` through `9_007_199_254_740_991`, that is ±(2^53 − 1) |
 | `Float` | finite 64-bit floating-point numbers |
 | `String` | UTF-8 text |
+| `Path` | a file location relative to the project root ([Reading and writing](tables.md#reading-and-writing)) |
 | `Date`, `Time`, `DateTime<Z>`, `Duration`, `Period` | [Dates and times](#dates-and-times) |
 | `Regex` | patterns in the regex dialect ([Standard library](stdlib.md#regex)) |
 | `T?` | a `T` or `None` |

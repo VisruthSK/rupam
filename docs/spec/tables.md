@@ -315,6 +315,20 @@ write_csv(summary, "summary.csv")
 ```
 
 - `load` reads a contracted table ([Contracts](contracts.md)).
+- Readers and writers take a `Path`. A string literal where a `Path` is
+  expected is read as a path literal. A path resolves against the project
+  root: the nearest directory above the program, or above a generated
+  script, that contains `rupam.toml`, or else the program's or script's own
+  directory. It never resolves against the working directory. The global
+  configuration file does not mark a project.
+- A file that cannot be read is `unreadable-input`, naming the path as
+  written, the path it resolved to and the root, and the closest existing
+  name when there is one.
+- Input paths are recorded in the lock relative to the project root; output
+  paths are not inputs and are not locked.
+- `absolute(p)` is the `String` that `p` resolves to on the machine running
+  the program, with `/` separators. It does not follow symbolic links or
+  require the file to exist.
 - `schema =` on `read_csv`, `read_tsv` or `read_parquet` takes a closed record
   type naming every column of the file exactly once; extra, duplicate or
   absent columns are errors, and schema order determines output order. Each
