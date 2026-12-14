@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 145 of 219 cases are active on `main`.
+boundary (see Before 1.0.0). Today 166 of 239 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -71,7 +71,7 @@ Windows.
    validation in alpha.3 item 4); discharging pending domain obligations
    from ingestion evidence and the lock (C27, with the evidence work); a
    development check in the session that names the violated domain, which
-   needs guarded evaluation (alpha.3 item 7) so that it never fails on rows
+   needs guarded evaluation (alpha.3 item 6) so that it never fails on rows
    a guard excludes; and the formal semantics of the refinement rules, part of the
    Refinements row of full formal verification (Before 1.0.0).
 4. **Many-group summaries in dplyr**: done in
@@ -104,15 +104,15 @@ Windows.
    declared once in `Verb` with typed options, and builtins in `Prelude`,
    with a test that the spec lists each one; the decisions dplyr
    and Polars share made once in `Dialect`; each verb declaration lists its
-   conformance cases (C168–C176 added so every verb has one). Left: the
-   reread.
-7. **Theory: a contextual modal calculus** for helpers' latent requirements
-   (group scope, missing policies, order), stated in `docs/theory/` and the
-   Lean model alongside pull requests [9](https://github.com/VisruthSK/rupam/pull/9) and [12](https://github.com/VisruthSK/rupam/pull/12),
-   continuing in alpha.3.
-8. **Reread and simplify** the whole workspace, breaking changes allowed, with
-   every module behind an `.mli`.
-9. **tidypolars as R's default dialect**, done in pull requests
+   conformance cases (C168–C176 added so every verb has one). Left:
+   conformance cases written once, with the spec's table generated from the
+   fixtures (brief step 4), in its own pull request.
+7. **Reread and simplify** the whole workspace, in [pull request 44](https://github.com/VisruthSK/rupam/pull/44) and the
+   pull requests stacked on it: every library module, the lexer and the unit tests behind an
+   `.mli` (executables have dune's implicit empty one), dead entry points
+   removed, values used only inside their module hidden, and name-keyed
+   dispatch replaced by variants.
+8. **tidypolars as R's default dialect**, done in pull requests
    [29](https://github.com/VisruthSK/rupam/pull/29) and
    [31](https://github.com/VisruthSK/rupam/pull/31): `r-tidypolars` emits the dplyr
    pipelines of `r-dplyr` over polars lazy scans, and the session gathers its
@@ -125,7 +125,7 @@ Windows.
    native Polars and Python. `rp_` helpers remain only for session checks and
    for printing values in Rupam's own text form.
 
-## 0.0.0-alpha.3: the full grammar, and the elevator demo
+## 0.0.0-alpha.3: the full grammar
 
 1. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)):
    order and windows, `across`, reshaping, `bind_rows`, `expand` and
@@ -145,19 +145,7 @@ Windows.
    malformed fields). Validated contract bounds become intervals the checker
    uses, so a contracted column discharges refinement and domain
    requirements (C147).
-5. **The elevator demo**, first version: reproduce Hadley Wickham's
-   [Data dictionaries, parquet, & Claude](https://www.youtube.com/watch?v=jVqArueBFqA)
-   (Data Science Lab, 23 June 2026), which cleans NYC elevator data while
-   keeping an R script, a YAML data dictionary and a cleaned Parquet file in
-   step. In Rupam the analysis infers types from the dictionary, states each
-   analytical decision explicitly, and exports native R. It needs only the
-   locking that exists today: `rupam lock` records the inputs' digests and
-   schemas, and compiling refuses a changed input. The analysis lives in
-   `examples/elevators` as an integration test, and every later release
-   extends it to show that release's capabilities: the generated reference
-   (alpha.4), the agent and the browser (alpha.5), Quarto (beta.1), evidence
-   and exhaustiveness (beta.2), and transparent inference (beta.3).
-6. **Typed Core as the language's definition**: Core states what a checked
+5. **Typed Core as the language's definition**: Core states what a checked
    program means (types, functions, domains, refinements, effects), and
    specialised IRs implement it: TransformIR for relational operations now,
    then GraphIR and ModelIR. Each IR has a typed interface to Core, so a
@@ -166,33 +154,40 @@ Windows.
    in the spec and the code before alpha.4, so neither the interface nor the
    formalization assumes every computation is a table transformation.
 
-7. **Guarded evaluation in Core**: active rows and the enclosing group
+6. **Guarded evaluation in Core**: active rows and the enclosing group
    represented together, with their Core semantics fixed before the interface
    is written (C110, C119, C121, C123; fixes C11 on dplyr). With it, the
    development checks name the violated requirement of `/`, `%`, `sqrt`,
    `log` and `^` and suggest a filter or safe helper, instead of reporting a
    non-finite result, without failing on rows a guard excludes.
-8. **Row domains for helpers**, on guarded evaluation's active rows: a
+7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
    combines columns from different stages or filters is rejected at the call
    ([brief](briefs/principal-helper-types.md), design item 4).
-9. **An intrinsically typed Core**: Core values exist only through checked
+8. **An intrinsically typed Core**: Core values exist only through checked
    constructors behind abstract types (GADTs where they pay), so an addition
    needs compatible operands and an aligned column operation needs domain
    evidence, and invalid Core cannot be built. The same holds at the
    interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
    works this way for its fragments.
-10. **A verified semantic kernel, designed**: a small checker that validates
+9. **A verified semantic kernel, designed**: a small checker that validates
     checked programs and each transformation's result. The large inference
     and optimisation code then needs no trust for soundness: only the kernel
     is proved. Completeness and principality still need their own proofs.
     Settle the design before alpha.4, so the interface feeds the kernel.
 
-11. **A self-defining statistical language** (high priority,
+10. **A self-defining statistical language** (high priority,
     [brief](briefs/self-defining-language.md)): statistical operations defined
     in Rupam on a small verified set of Core primitives, native code derived
     from semantics through verified rewrites, and a total Core. It decides
     whether the alpha.4 interface declares primitives only.
+11. **Theory: a contextual modal calculus** for helpers' latent requirements
+    (group scope, missing policies, order), stated in `docs/theory/` and the
+    Lean model, begun alongside pull requests
+    [9](https://github.com/VisruthSK/rupam/pull/9) and
+    [12](https://github.com/VisruthSK/rupam/pull/12). Missing policies are
+    proved, including through nested helpers; group scope, order and general
+    extraction equivalence remain ([metatheory](theory/metatheory.md)).
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 
@@ -357,7 +352,7 @@ and passes on every target where it applies (agent-protocol fixtures
 included, since alpha.5 runs them), and when every acceptance analysis runs
 from raw files to a locked, compiled program with identical results:
 
-- The elevator analysis, in its final form.
+
 - Clean a messy CSV: types, missing tokens, strings and regex, timestamps in
   several zones, conversions, and a contract that rejects bad rows.
 - Join several tables on contracted keys, with coverage and cardinality

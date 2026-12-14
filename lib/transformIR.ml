@@ -222,10 +222,6 @@ let join_name = function
   | Anti -> "anti"
 ;;
 
-let join_kinds =
-  List.map (fun k -> join_name k ^ "_join", k) [ Inner; Left; Right; Full; Semi; Anti ]
-;;
-
 let relationship_name = function
   | One_to_one -> "one_to_one"
   | Many_to_one -> "many_to_one"

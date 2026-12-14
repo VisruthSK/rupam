@@ -149,11 +149,6 @@ let format_number v spec =
           ])
 ;;
 
-let rec unlocated = function
-  | R.Located (_, e) -> unlocated e
-  | e -> e
-;;
-
 let regex_literal s =
   String.concat
     ""
@@ -185,7 +180,7 @@ let date_pattern format =
 ;;
 
 let parse_date s f =
-  match unlocated f with
+  match R.unlocated f with
   | R.String format ->
     R.Call
       ( R.Name "as.Date"
@@ -1129,7 +1124,7 @@ module Tidypolars = struct
     in
     match row, args with
     | (Starts | Ends), [ x; p ] ->
-      (match row, unlocated p with
+      (match row, R.unlocated p with
        | Starts, R.String s -> Some (detect x (R.String ("^" ^ regex_literal s)))
        | _, R.String s -> Some (detect x (R.String (regex_literal s ^ "$")))
        | _ ->

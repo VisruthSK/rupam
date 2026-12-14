@@ -58,5 +58,6 @@ val qualified : string -> string -> argument list -> expr
 val strings : string list -> expr
 val number : float -> string
 val pipe : expr -> expr -> expr
+val unlocated : expr -> expr
 val program : statement list -> string * Document.location list
 val render : expr -> string

@@ -61,7 +61,16 @@ let context ?parameters ?(facts = Fact.empty) env =
   }
 ;;
 
-let safe_helpers = [ "positive"; "nonnegative"; "nonzero"; "ratio" ]
+type safe_helper =
+  | Positive
+  | Nonnegative
+  | Nonzero
+  | Ratio
+
+let safe_helpers =
+  [ "positive", Positive; "nonnegative", Nonnegative; "nonzero", Nonzero; "ratio", Ratio ]
+;;
+
 let requirements ctx = Requirement.raised ctx.ledger
 let obligations ctx = List.rev !(ctx.obligations)
 let facts ctx = ctx.facts
@@ -738,7 +747,7 @@ and call ctx span (f : Syntax.expr) args =
 
 and named_call ctx span f n args =
   match lookup ctx.env n, Prelude.find n with
-  | None, _ when List.mem n safe_helpers -> safe ctx span n args
+  | None, _ when List.mem_assoc n safe_helpers -> safe ctx span n args
   | None, _ when List.mem n Builtins.standardizers ->
     expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n args)
   | None, Some b ->
@@ -761,8 +770,9 @@ and named_call ctx span f n args =
   | _ -> apply_syntax ctx span f args
 
 and safe ctx span n args =
+  let helper = List.assoc n safe_helpers in
   let _, syntax = arguments ctx span n args in
-  takes span n (if n = "ratio" then 2 else 1) syntax;
+  takes span n (if helper = Ratio then 2 else 1) syntax;
   let operands = List.map (expr ctx) syntax in
   let hidden = List.mapi (fun i _ -> Printf.sprintf "%s operand %d" n i) operands in
   let env =
@@ -779,11 +789,11 @@ and safe ctx span n args =
            ] ))
   in
   let body =
-    match n, List.map (fun h -> node (Name (Bare, h))) hidden with
-    | "positive", [ x ] -> node (If (guard x Greater, x, absent))
-    | "nonnegative", [ x ] -> node (If (guard x Greater_equal, x, absent))
-    | "nonzero", [ x ] -> node (If (guard x Not_equal, x, absent))
-    | _, [ a; b ] -> node (If (guard b Not_equal, node (Binary (Div, a, b)), absent))
+    match helper, List.map (fun h -> node (Name (Bare, h))) hidden with
+    | Positive, [ x ] -> node (If (guard x Greater, x, absent))
+    | Nonnegative, [ x ] -> node (If (guard x Greater_equal, x, absent))
+    | Nonzero, [ x ] -> node (If (guard x Not_equal, x, absent))
+    | Ratio, [ a; b ] -> node (If (guard b Not_equal, node (Binary (Div, a, b)), absent))
     | _ -> fail span Wrong_arguments (n ^ " takes a number")
   in
   expr { ctx with env; domains = false } body

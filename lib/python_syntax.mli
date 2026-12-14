@@ -66,6 +66,7 @@ val call : string -> expr list -> expr
 val meth : expr -> string -> argument list -> expr
 val names : string list -> expr
 val link : ?span:Syntax.span -> string -> argument list -> link
+val unlocated : expr -> expr
 val float : float -> string
 val expr : Document.t -> int -> int -> expr -> unit
 val program : statement list -> string * Document.location list

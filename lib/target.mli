@@ -17,7 +17,6 @@ val runs_sessions : t -> bool
 val sessions : t list
 val r_tidypolars : t
 val r_dplyr : t
-val python_polars : t
 val make : language -> dialect -> t option
 val language_name : language -> string
 val dialect_name : dialect -> string

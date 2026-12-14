@@ -17,4 +17,3 @@ type column =
   }
 
 val format : string -> format
-val format_name : format -> string

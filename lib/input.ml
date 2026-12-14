@@ -24,9 +24,3 @@ let format path =
   | extension ->
     Diagnostic.fail Unreadable_input ("Unsupported data file extension " ^ extension)
 ;;
-
-let format_name = function
-  | Parquet -> "parquet"
-  | Csv -> "csv"
-  | Tsv -> "tsv"
-;;

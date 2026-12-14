@@ -124,12 +124,3 @@ let nonportable items =
     items
   |> List.sort_uniq compare
 ;;
-
-let column_kind t =
-  match T.scalar t with
-  | Int -> "Int64"
-  | Float -> "Float64"
-  | Bool -> "Bool"
-  | Date -> "Date"
-  | _ -> "String"
-;;
