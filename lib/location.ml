@@ -25,8 +25,8 @@ let split_root path =
     "//" ^ server ^ "/" ^ share ^ "/", rest
   | "" :: rest when String.length path > 0 && (path.[0] = '/' || path.[0] = '\\') ->
     "/", rest
-  | (drive :: (_ :: _ as rest) as segments)
-    when String.length drive = 2 && drive.[1] = ':' ->
+  | drive :: (_ :: _ as rest) as segments when String.length drive = 2 && drive.[1] = ':'
+    ->
     (match drive.[0] with
      | 'A' .. 'Z' | 'a' .. 'z' -> drive ^ "/", rest
      | _ -> "", segments)
