@@ -1,0 +1,17 @@
+id = "C248"
+status = "active"
+case = '''`select(contains("e"))`'''
+expected = '''the columns whose names contain `e`, in schema order'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> select(contains("e"))
+'''
+
+[expect]
+value = '''region,revenue
+"North",100.0
+"South",200.0
+"North",300.0
+"East",50.0'''

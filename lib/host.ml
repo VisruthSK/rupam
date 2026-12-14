@@ -83,7 +83,7 @@ let float e = T.scalar e.C.typ = Float
 let integer e = T.scalar e.C.typ = Int
 
 let reduction_kind names (r : Prelude.reduction) e =
-  if r = Sum && names.checked && integer e then "int_sum" else Prelude.name (Reduction r)
+  if r = Sum && names.checked && integer e then "int_sum" else Prelude.reduction_name r
 ;;
 
 let number_format e spec =

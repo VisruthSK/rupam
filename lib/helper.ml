@@ -46,7 +46,28 @@ let propagates (id : C.id) body =
           | Call _ -> false
           | Binary (op, _, _) -> op = And || op = Or
           | Builtin (row, _) -> row = Present || row = Absent
-          | _ -> true)
+          | Absent
+          | Column _
+          | Reduce _
+          | Count
+          | Each _
+          | If _
+          | Coalesce _
+          | Require _
+          | Guarded _
+          | Match _
+          | Lambda _
+          | Construct _
+          | Tuple _
+          | List _
+          | Record _
+          | Member _
+          | Sequence _
+          | Element _
+          | Slice _
+          | Foreign _
+          | Text _
+          | Table _ -> true)
        body)
 ;;
 

@@ -1,0 +1,4 @@
+id = "C249"
+status = "pending"
+case = '''`select(matches(r"^c[a-z]+$"))`'''
+expected = '''the columns whose names match the regular expression, in schema order'''

@@ -300,12 +300,7 @@ let map f x =
     | Index (x, Upto (i, edge)) -> Index (f x, Upto (f i, edge))
     | Last -> Last
     | Tap (t, args) -> Tap (t, List.map (fun (n, x) -> n, f x) args)
-    | Match_present (x, arms) ->
-      Match_present
-        ( f x
-        , List.map
-            (fun a -> { a with guard = Option.map f a.guard; body = f a.body })
-            arms )
+    | Match_present (x, arms) -> Match_present (f x, List.map arm arms)
     | Chain (a, links) -> Chain (f a, List.map (fun (op, x) -> op, f x) links)
     | Unary (op, a) -> Unary (op, f a)
     | If (c, a, b) -> If (f c, f a, f b)

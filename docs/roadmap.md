@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 166 of 239 cases are active.
+boundary (see Before 1.0.0). Today 168 of 242 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -34,11 +34,11 @@ Windows.
    [pull request 20](https://github.com/VisruthSK/rupam/pull/20): every
    platform from `scripts/dev`, a shared dune cache, benchmarks with `foil`,
    and CI on standard cached steps.
-1. **Principal types for helpers** ([pull request 9](https://github.com/VisruthSK/rupam/pull/9),
-   [brief](briefs/helper-inference.md)): one HM(X) solver over types, shapes
+1. **Principal types for helpers** ([pull request 9](https://github.com/VisruthSK/rupam/pull/9)):
+   one HM(X) solver over types, shapes
    and presence, with missing policies as implicit parameters
    ([theory](theory/inference.md); C62, C101, C160, C161, C162, C165, C37).
-2. **A smaller checker** ([pull request 12](https://github.com/VisruthSK/rupam/pull/12), [brief](briefs/smaller-checker.md)): one index solver,
+2. **A smaller checker** ([pull request 12](https://github.com/VisruthSK/rupam/pull/12)): one index solver,
    one type representation, one requirement mechanism, each requirement with
    its origin.
 3. **Refinement-carrying predicates**: a helper that returns a Boolean carries
@@ -97,7 +97,7 @@ Windows.
    Left for later: the CSV reader against Arrow's reader waits for the Talon
    readers (pull request 5), and coverage-guided fuzzing with Crowbar and
    AFL needs the dependency added to the switches.
-6. **One definition per rule** ([brief](briefs/language-core.md)). Done in
+6. **One definition per rule**. Done in
    [pull request 12](https://github.com/VisruthSK/rupam/pull/12): the checker
    split into `Solve`, `Types`, `Requirement`, `Infer`, `Builtins`,
    `Template`, `Pattern`, `Source`, `Helper`, `Lower` and `Elaborate`; verbs
@@ -162,8 +162,7 @@ Windows.
    non-finite result, without failing on rows a guard excludes.
 7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
-   combines columns from different stages or filters is rejected at the call
-   ([brief](briefs/principal-helper-types.md), design item 4).
+   combines columns from different stages or filters is rejected at the call.
 8. **An intrinsically typed Core**: Core values exist only through checked
    constructors behind abstract types (GADTs where they pay), so an addition
    needs compatible operands and an aligned column operation needs domain

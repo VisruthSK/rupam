@@ -56,7 +56,7 @@ type reduction =
   | First
   | Last
   | Count
-[@@deriving sexp_of]
+[@@deriving sexp_of, enumerate]
 
 type builtin =
   | Row of row
@@ -108,20 +108,21 @@ let rows =
   ]
 ;;
 
-let reductions =
-  [ "sum", Sum
-  ; "mean", Mean
-  ; "median", Median
-  ; "var", Var
-  ; "sd", Sd
-  ; "min", Min
-  ; "max", Max
-  ; "n_distinct", Distinct
-  ; "first", First
-  ; "last", Last
-  ; "n", Count
-  ]
+let reduction_name = function
+  | Sum -> "sum"
+  | Mean -> "mean"
+  | Median -> "median"
+  | Var -> "var"
+  | Sd -> "sd"
+  | Min -> "min"
+  | Max -> "max"
+  | Distinct -> "n_distinct"
+  | First -> "first"
+  | Last -> "last"
+  | Count -> "n"
 ;;
+
+let reductions = List.map (fun r -> reduction_name r, r) all_of_reduction
 
 let missing_is_value = function
   | Distinct | First | Last -> true
@@ -135,5 +136,4 @@ let positional = function
 
 let scalar = ("coalesce", Coalesce) :: List.map (fun (n, r) -> n, Row r) rows
 let all = scalar @ List.map (fun (n, r) -> n, Reduction r) reductions
-let name builtin = fst (List.find (fun (_, b) -> b = builtin) all)
 let find n = List.assoc_opt n all

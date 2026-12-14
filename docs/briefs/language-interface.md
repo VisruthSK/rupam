@@ -11,7 +11,7 @@ rules. The checker, the docs, the editor support and the Lean formalization
 all derive from it. A rule changed in the interface changes everywhere, and a
 proof refers to the same definition the checker uses.
 
-Read first: [language core](language-core.md) (the verb table this extends),
+Read first: `lib/verb.ml` (the verb table this extends),
 `docs/theory/inference.md`, `docs/theory/formalization.md`, `formal/`.
 
 ## Design

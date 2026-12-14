@@ -83,18 +83,12 @@ let rec desugar parse (x : Syntax.expr) =
   match x.form with
   | Pipe (piped, ({ form = Call (f, args); _ } as call))
     when List.exists (fun (_, a) -> hole a) args ->
-    let filled = ref false in
-    let args =
-      List.map
-        (fun (n, a) ->
-           if hole a && not !filled
-           then (
-             filled := true;
-             n, piped)
-           else n, a)
-        args
+    let rec fill = function
+      | (n, a) :: rest when hole a -> (n, piped) :: rest
+      | arg :: rest -> arg :: fill rest
+      | [] -> []
     in
-    desugar parse { call with form = Call (f, args) }
+    desugar parse { call with form = Call (f, fill args) }
   | _ -> desugared parse x
 
 and desugared parse x =
@@ -109,18 +103,17 @@ and desugared parse x =
   | Pipe (piped, { form = Tap (tap, args); _ }) ->
     { x with form = Tap (tap, (None, piped) :: args) }
   | Call (f, args) when List.exists (fun (_, a) -> hole a) args ->
-    let count = ref 0 in
-    let args =
-      List.map
-        (fun (n, a) ->
+    let count, args =
+      List.fold_left_map
+        (fun count (n, a) ->
            if hole a
-           then (
-             incr count;
-             n, { a with form = Name (Bare, "_" ^ string_of_int !count) })
-           else n, a)
+           then
+             count + 1, (n, { a with form = Name (Bare, "_" ^ string_of_int (count + 1)) })
+           else count, (n, a))
+        0
         args
     in
-    let params = List.init !count (fun i -> "_" ^ string_of_int (i + 1)) in
+    let params = List.init count (fun i -> "_" ^ string_of_int (i + 1)) in
     { x with form = Lambda (params, { x with form = Call (f, args) }) }
   | _ -> x
 ;;
