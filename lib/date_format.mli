@@ -1,5 +1,12 @@
-type field = Year | Month | Day
-type piece = Field of field | Literal of string
+type field =
+  | Year
+  | Month
+  | Day
+
+type piece =
+  | Field of field
+  | Literal of string
+
 type t
 
 val pieces : t -> piece list

@@ -353,12 +353,12 @@ let format_date value picture =
         | Date_format.Field Year -> "{0.year:04d}"
         | Field Month -> "{0.month:02d}"
         | Field Day -> "{0.day:02d}"
-        | Literal ("{" | "}" as brace) -> brace ^ brace
+        | Literal (("{" | "}") as brace) -> brace ^ brace
         | Literal text -> text)
       (Date_format.pieces picture)
     |> String.concat ""
   in
-  P.meth (P.Str template) "format" [ value ]
+  P.meth (P.Str template) "format" [ P.Positional value ]
 ;;
 
 let constant : C.constant -> P.expr = function

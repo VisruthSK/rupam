@@ -66,7 +66,11 @@ rp_clock <- function(v) {
 
 rp_date_text <- function(v, picture) {
   parts <- as.POSIXlt(v, tz = "UTC")
-  ifelse(is.na(v), NA_character_, sprintf(picture, parts$year + 1900L, parts$mon + 1L, parts$mday))
+  ifelse(
+    is.na(v),
+    NA_character_,
+    sprintf(picture, parts$year + 1900L, parts$mon + 1L, parts$mday)
+  )
 }
 
 rp_format <- function(v, shape, digits = 17) {
