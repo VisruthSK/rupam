@@ -60,3 +60,7 @@ val source : t -> string
 val save : t -> string -> unit
 val unsaved : t -> bool
 val lock : t -> Lock.entry
+
+module Dev : sig
+  val reset : t -> unit
+end

@@ -274,7 +274,11 @@ let same ~unordered expected actual =
   if unordered then rows_as_bag expected = rows_as_bag actual else expected = actual
 ;;
 
-let script_result = "rupam-script-result.parquet"
+let script_results = Atomic.make 0
+
+let script_result () =
+  Printf.sprintf "rupam-script-result-%d.parquet" (Atomic.fetch_and_add script_results 1)
+;;
 
 let parquet_cell typ = function
   | None -> "None"
@@ -296,6 +300,7 @@ let elaborated source =
 ;;
 
 let on_script (target : Target.t) source =
+  let script_result = script_result () in
   match
     let completed, schema, typ =
       match List.rev (elaborated source) with
@@ -414,22 +419,56 @@ and judge ?session ~run fixture =
      | problems -> Failed problems)
 ;;
 
-let on_target target fixture =
+let concurrently limit f xs =
+  let items = Array.of_list xs in
+  let results = Array.make (Array.length items) None in
+  let next = Atomic.make 0 in
+  let rec work () =
+    let i = Atomic.fetch_and_add next 1 in
+    if i < Array.length items
+    then (
+      results.(i)
+      <- Some
+           (Result.map_error
+              (fun e -> e, Printexc.get_raw_backtrace ())
+              (try Ok (f items.(i)) with
+               | e -> Error e));
+      work ())
+  in
+  List.iter Thread.join (List.init limit (fun _ -> Thread.create work ()));
+  Array.to_list results
+  |> List.map (function
+    | Some (Ok r) -> r
+    | Some (Error (e, trace)) -> Printexc.raise_with_backtrace e trace
+    | None -> invalid_arg "concurrently: an item was not run")
+;;
+
+let on_compiled target fixture =
+  match fixture.expect with
+  | { value = Some _; diagnostic = None; _ } ->
+    judge
+      ~run:(on_script target)
+      { fixture with expect = { fixture.expect with refinements = None } }
+  | _ -> Unspecified
+;;
+
+let on_targets target fixtures =
   if Target.runs_sessions target
   then (
     let session = Session.create ~project:Project.standalone ~directory:"." in
     Session.set_target session target ~origin:"fixture";
     Fun.protect
       ~finally:(fun () -> Session.close session)
-      (fun () -> check ~session fixture))
-  else (
-    match fixture.expect with
-    | { value = Some _; diagnostic = None; _ } ->
-      judge
-        ~run:(on_script target)
-        { fixture with expect = { fixture.expect with refinements = None } }
-    | _ -> Unspecified)
+      (fun () ->
+         List.map
+           (fun fixture ->
+              Session.Dev.reset session;
+              fixture, check ~session fixture)
+           fixtures))
+  else concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures
 ;;
+
+let on_target target fixture = snd (List.hd (on_targets target [ fixture ]))
 
 let quote text =
   let escape = function
