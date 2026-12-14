@@ -1,5 +1,5 @@
 id = "C264"
-status = "pending"
+status = "active"
 title = "Escaped braces"
 section = "syntax.md#literals"
 program = '''`"a\{b\}"`'''

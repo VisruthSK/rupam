@@ -34,6 +34,7 @@ let open_end start finish edge =
 %token <Syntax.edge * Syntax.edge> RANGE
 %token BIND CONTRACT AS FN IF ELSE
 %token <string> NAME QUOTED INT FLOAT STRING TAP DATE REGEX COMMENT TYPE_ARG
+%token <Syntax.piece list> TEMPLATE PATH
 %token TRUE FALSE NONE
 %token IN LB RB LC RC
 %token WALRUS LP RP COMMA EQ DOT PIPE DOLLAR CARET ARROW END SEMI EOF
@@ -151,6 +152,7 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
  | LP expr COMMA values trailing RP { at $startpos $endpos (Tuple ($2 :: List.rev $4)) }
  | ident { at $startpos $endpos (Name (Bare,$1)) } | DOLLAR ident { at $startpos $endpos (Name (Column,$2)) }
  | CARET ident { at $startpos $endpos (Name (Lexical,$2)) } | literal { at $startpos $endpos (Literal $1) }
+ | TEMPLATE { at $startpos $endpos (Interpolate $1) } | PATH { at $startpos $endpos (Path $1) }
  | LP expr RP { $2 } | expr DOT ident { at $startpos $endpos (Field ($1,$3)) }
  | expr LP args RP {
      let callee = match $1.form with

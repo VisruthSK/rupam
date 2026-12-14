@@ -5,7 +5,7 @@ rp_quote <- function(text) {
   text <- gsub("\t", "\\t", text, fixed = TRUE)
   text <- gsub("\r", "\\r", text, fixed = TRUE)
   for (code in c(1:8, 11:12, 14:31, 127)) {
-    text <- gsub(intToUtf8(code), sprintf("\\x%02x", code), text, fixed = TRUE)
+    text <- gsub(intToUtf8(code), sprintf("\\u{%x}", code), text, fixed = TRUE)
   }
   paste0("\"", text, "\"")
 }
@@ -144,3 +144,48 @@ rp_slice <- function(x, a, b) {
   }
   if (a > b) x[0] else x[a:b]
 }
+
+rp_rooted <- function(path) grepl("^([A-Za-z]:)?/", path)
+
+rp_clean <- function(path) {
+  path <- gsub("\\", "/", path, fixed = TRUE)
+  if (!rp_rooted(path)) {
+    path <- paste0(gsub("\\", "/", getwd(), fixed = TRUE), "/", path)
+  }
+  prefix <- regmatches(path, regexpr("^([A-Za-z]:)?/", path))
+  kept <- character()
+  for (segment in strsplit(
+    substring(path, nchar(prefix) + 1),
+    "/",
+    fixed = TRUE
+  )[[1]]) {
+    if (segment == "..") {
+      kept <- head(kept, -1)
+    } else if (!segment %in% c("", ".")) {
+      kept <- c(kept, segment)
+    }
+  }
+  paste0(prefix, paste(kept, collapse = "/"))
+}
+
+rp_root <- function() {
+  root <- Sys.getenv("RUPAM_ROOT")
+  if (nzchar(root)) {
+    return(rp_clean(root))
+  }
+  loadNamespace("here")
+  project <- tryCatch(
+    {
+      suppressMessages(here::i_am("rupam.toml"))
+      TRUE
+    },
+    error = function(e) FALSE
+  )
+  rp_clean(if (project) here::here() else getwd())
+}
+
+rp_path <- function(path) {
+  rp_clean(if (rp_rooted(path)) path else file.path(rp_root(), path))
+}
+
+rp_absolute <- function(path) rp_path(path)

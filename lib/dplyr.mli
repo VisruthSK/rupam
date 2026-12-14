@@ -34,7 +34,7 @@ module type TABLES = sig
   val inline_helpers : bool
   val dialect : Regex.dialect
   val read : TransformIR.file -> R_syntax.expr
-  val write : R_syntax.expr -> path:string -> ints:string list -> R_syntax.expr
+  val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
 

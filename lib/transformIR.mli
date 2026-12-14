@@ -21,6 +21,7 @@ type constant =
   | Float of float
   | Number of Integer.t
   | Text of string
+  | Path of string
   | Bool of bool
   | Date of int
 
@@ -141,6 +142,7 @@ and source =
 
 and file =
   { path : string
+  ; location : string
   ; digest : string
   ; format : Input.format
   ; columns : (string * Types.t) list

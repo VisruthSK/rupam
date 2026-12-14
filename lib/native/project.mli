@@ -19,4 +19,5 @@ type t =
 val standalone : t
 val options : t -> (string * string * string) list
 val load : string -> t
+val base : t -> string -> string
 val require_target : t -> Target.t

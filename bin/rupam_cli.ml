@@ -50,7 +50,7 @@ let elaborate (project : Project.t) path ds =
     (Elaborate.program
        (Scope.empty
           ~inputs:Native.inputs
-          ~directory:(Filename.dirname path)
+          ~directory:(Project.base project (Filename.dirname path))
           ~strict:project.strict.value
           ())
        ds)
@@ -68,7 +68,11 @@ let run target strict path =
     let items = elaborate project path ds in
     ignore (Lock.require ~project ~source:path items);
     let language = (Project.require_target project).language in
-    Runtime.run (Runtime.resolve project language) language (fst (generate project items)))
+    Runtime.run
+      (Runtime.resolve project language)
+      ~root:(Project.base project (Filename.dirname path))
+      language
+      (fst (generate project items)))
 ;;
 
 let lock target strict path =
@@ -86,6 +90,7 @@ let lock target strict path =
     else
       Runtime.run
         (Runtime.resolve project target.language)
+        ~root:(Project.base project (Filename.dirname path))
         target.language
         (fst
            (generate

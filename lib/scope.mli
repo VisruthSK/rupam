@@ -50,6 +50,7 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
+  ; constants : TransformIR.constant Stamps.t
   ; variants : (string * (string * Types.scheme) list) list
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option
@@ -63,6 +64,7 @@ and inputs =
   { columns : string -> Input.column list
   ; digest : string -> string
   ; contract : string -> Contract.t
+  ; absent : string -> string list option
   }
 
 val offline : inputs

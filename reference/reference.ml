@@ -249,6 +249,15 @@ let trim_white text =
   uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
 ;;
 
+let absolute path =
+  let root =
+    match Sys.getenv_opt "RUPAM_ROOT" with
+    | Some root when root <> "" -> root
+    | _ -> Sys.getcwd ()
+  in
+  Location.absolute ~root path
+;;
+
 let builtin e call (row : Prelude.row) args =
   match row, args with
   | Present, [ v ] -> Bool (v <> Missing)
@@ -294,6 +303,7 @@ let builtin e call (row : Prelude.row) args =
   | Trim, [ v ] -> Text (trim_white (text v))
   | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
   | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
+  | Absolute, [ p ] -> Text (absolute (text p))
   | Detect, [ v; p ] ->
     (match Regex.parse (text p) with
      | Ok pattern -> Bool (Regex.search pattern (text v))
@@ -413,7 +423,7 @@ and constant : C.constant -> value = function
   | Int i -> Int i
   | Float f -> Float f
   | Number i -> Int i
-  | Text s -> Text s
+  | Text s | Path s -> Text s
   | Bool b -> Bool b
   | Date d -> Date d
 ;;

@@ -6,77 +6,33 @@ let hole x =
   | _ -> false
 ;;
 
-let pieces parse (x : Syntax.expr) text =
-  let length = String.length text in
-  let buffer = Buffer.create length in
-  let flush acc =
-    if Buffer.length buffer = 0
-    then acc
-    else (
-      let piece = Syntax.Text_piece (Buffer.contents buffer) in
-      Buffer.clear buffer;
-      piece :: acc)
+let slot parse ({ at = start, _; source } : Syntax.hole) =
+  let trimmed = String.trim source in
+  let echo, source =
+    if String.ends_with ~suffix:"=" trimmed && not (String.ends_with ~suffix:"==" trimmed)
+    then (
+      let body = String.sub trimmed 0 (String.length trimmed - 1) in
+      Some (body ^ "="), body)
+    else None, source
   in
-  let slot start finish =
-    let source = String.sub text start (finish - start) in
-    let trimmed = String.trim source in
-    let echo, source =
-      if
-        String.ends_with ~suffix:"=" trimmed
-        && not (String.ends_with ~suffix:"==" trimmed)
-      then (
-        let body = String.sub trimmed 0 (String.length trimmed - 1) in
-        Some (body ^ "="), body)
-      else None, source
-    in
-    let format, source =
-      match String.rindex_opt source ':' with
-      | Some i
-        when String.for_all
-               (fun c -> String.contains "<>^=+- 0123456789,.dfeg%" c)
-               (String.sub source (i + 1) (String.length source - i - 1)) ->
-        ( Some (String.sub source (i + 1) (String.length source - i - 1))
-        , String.sub source 0 i )
-      | _ -> None, source
-    in
-    let position = fst x.span in
-    let value = parse { position with pos_cnum = position.pos_cnum + start + 1 } source in
-    Syntax.Slot { value; format; echo }
+  let format, source =
+    match String.rindex_opt source ':' with
+    | Some i
+      when String.for_all
+             (fun c -> String.contains "<>^=+- 0123456789,.dfeg%" c)
+             (String.sub source (i + 1) (String.length source - i - 1)) ->
+      ( Some (String.sub source (i + 1) (String.length source - i - 1))
+      , String.sub source 0 i )
+    | _ -> None, source
   in
-  let rec scan i acc =
-    if i >= length
-    then List.rev (flush acc)
-    else (
-      match text.[i] with
-      | '{' when i + 1 < length && text.[i + 1] = '{' ->
-        Buffer.add_char buffer '{';
-        scan (i + 2) acc
-      | '}' when i + 1 < length && text.[i + 1] = '}' ->
-        Buffer.add_char buffer '}';
-        scan (i + 2) acc
-      | '{' ->
-        let rec close j depth =
-          if j >= length
-          then Diagnostic.fail Bad_interpolation "Unclosed { in string"
-          else (
-            match text.[j] with
-            | '{' -> close (j + 1) (depth + 1)
-            | '}' when depth = 0 -> j
-            | '}' -> close (j + 1) (depth - 1)
-            | _ -> close (j + 1) depth)
-        in
-        let finish = close (i + 1) 0 in
-        let acc = flush acc in
-        scan (finish + 1) (slot (i + 1) finish :: acc)
-      | '}' ->
-        Diagnostic.fail
-          Bad_interpolation
-          "Unmatched } in string; write }} for a literal brace"
-      | c ->
-        Buffer.add_char buffer c;
-        scan (i + 1) acc)
-  in
-  scan 0 []
+  let value = parse { start with pos_cnum = start.pos_cnum + 1 } source in
+  Syntax.Slot { value; format; echo }
+;;
+
+let pieces parse =
+  List.map (function
+    | Syntax.Hole hole -> slot parse hole
+    | (Text_piece _ | Slot _) as piece -> piece)
 ;;
 
 let rec desugar parse (x : Syntax.expr) =
@@ -95,11 +51,8 @@ and desugared parse x =
   let desugar = desugar parse in
   let x = Syntax.map desugar x in
   match x.form with
-  | Literal (Text text) when String.contains text '{' || String.contains text '}' ->
-    (match pieces parse x text with
-     | [ Text_piece plain ] -> { x with form = Literal (Text plain) }
-     | [] -> { x with form = Literal (Text "") }
-     | pieces -> { x with form = Interpolate pieces })
+  | Interpolate parts -> { x with form = Interpolate (pieces parse parts) }
+  | Path parts -> { x with form = Path (pieces parse parts) }
   | Pipe (piped, { form = Tap (tap, args); _ }) ->
     { x with form = Tap (tap, (None, piped) :: args) }
   | Call (f, args) when List.exists (fun (_, a) -> hole a) args ->
@@ -144,6 +97,8 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
     | INT _
     | FLOAT _
     | STRING _
+    | TEMPLATE _
+    | PATH _
     | DATE _
     | REGEX _
     | TRUE

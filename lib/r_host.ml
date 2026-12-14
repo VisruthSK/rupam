@@ -57,7 +57,7 @@ let representation (t : T.t) =
   | Int | Float -> Atomic Real
   | Duration | Period -> Atomic Whole
   | Bool -> Atomic Logical
-  | String -> Atomic Character
+  | String | Path -> Atomic Character
   | Date -> Atomic Day
   | Var _ -> Generic
   | Tuple _ | Record _ | Table _ | Variant _ | Arrow _ | Nested _ -> Listed
@@ -273,6 +273,7 @@ let builtin (row : Prelude.row) ~types ~result args =
      | Ends, [ a; b ] -> R.call "endsWith" [ a; b ]
      | Detect, [ a; b ] ->
        R.qualified "stringr" "str_detect" [ R.Positional a; R.Positional b ]
+     | Absolute, [ a ] -> R.call "rp_absolute" [ a ]
      | Size, [ a ] -> Dplyr.double (R.call "length" [ a ])
      | Reverse, [ a ] -> R.call "rev" [ a ]
      | Sorted, [ a ] ->
@@ -317,7 +318,7 @@ let checked names v = if Host.checked names then R.call "rp_finite" [ v ] else v
 let constant : C.constant -> R.expr = function
   | Int i | Number i -> Dplyr.integer i
   | Float f -> R.Number (R.number f)
-  | Text s -> R.String s
+  | Text s | Path s -> R.String s
   | Bool b -> R.Logical b
   | Date d -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
 ;;

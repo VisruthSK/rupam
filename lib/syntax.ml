@@ -166,7 +166,13 @@ and arm =
 
 and piece =
   | Text_piece of string
+  | Hole of hole
   | Slot of slot
+
+and hole =
+  { at : span
+  ; source : string
+  }
 
 and slot =
   { value : expr
@@ -176,6 +182,7 @@ and slot =
 
 and form =
   | Interpolate of piece list
+  | Path of piece list
   | Match of expr * arm list
   | Member of expr * expr
   | Annotated of expr * annotation
@@ -233,12 +240,7 @@ type item =
 
 let literal_text = function
   | Int s | Float s -> s
-  | Text s ->
-    Display.quote s
-    |> String.split_on_char '{'
-    |> String.concat "{{"
-    |> String.split_on_char '}'
-    |> String.concat "}}"
+  | Text s -> Display.literal s
   | Date s -> "d\"" ^ s ^ "\""
   | Regex s -> "r\"" ^ s ^ "\""
   | Bool true -> "TRUE"
@@ -269,18 +271,18 @@ let binary_symbol = function
   | Or -> "or"
 ;;
 
+let piece f = function
+  | Slot s -> Slot { s with value = f s.value }
+  | (Text_piece _ | Hole _) as piece -> piece
+;;
+
 let map f x =
   let arm a = { a with guard = Option.map f a.guard; body = f a.body } in
   let form =
     match x.form with
     | Match (s, arms) -> Match (f s, List.map arm arms)
-    | Interpolate pieces ->
-      Interpolate
-        (List.map
-           (function
-             | Slot s -> Slot { s with value = f s.value }
-             | piece -> piece)
-           pieces)
+    | Interpolate pieces -> Interpolate (List.map (piece f) pieces)
+    | Path pieces -> Path (List.map (piece f) pieces)
     | Member (a, b) -> Member (f a, f b)
     | Annotated (a, t) -> Annotated (f a, t)
     | Type_literal _ as form -> form

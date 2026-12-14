@@ -405,7 +405,8 @@ let file (f : C.file) =
     match f.format with
     | Parquet ->
       P.Chain
-        ( P.Call (pl "scan_parquet", [ P.Positional (P.Str f.path) ])
+        ( P.Call
+            (pl "scan_parquet", [ P.Positional (P.call "rp_path" [ P.Str f.location ]) ])
         , [ P.link "select" [ P.Positional (P.names (List.map fst f.columns)) ]
           ; P.link
               "cast"
@@ -416,7 +417,7 @@ let file (f : C.file) =
     | format ->
       P.Call
         ( pl "scan_csv"
-        , [ P.Positional (P.Str f.path) ]
+        , [ P.Positional (P.call "rp_path" [ P.Str f.location ]) ]
           @ (if format = Input.Tsv then [ P.Keyword ("separator", P.Str "\t") ] else [])
           @ [ P.Keyword
                 ( "schema_overrides"

@@ -22,6 +22,7 @@ type row =
   | Starts
   | Ends
   | Detect
+  | Absolute
   | Size
   | Reverse
   | Sorted

@@ -144,7 +144,13 @@ and arm =
 
 and piece =
   | Text_piece of string
+  | Hole of hole
   | Slot of slot
+
+and hole =
+  { at : span
+  ; source : string
+  }
 
 and slot =
   { value : expr
@@ -154,6 +160,7 @@ and slot =
 
 and form =
   | Interpolate of piece list
+  | Path of piece list
   | Match of expr * arm list
   | Member of expr * expr
   | Annotated of expr * annotation

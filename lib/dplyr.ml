@@ -277,6 +277,7 @@ let builtin (row : Prelude.row) args =
      | Ends, [ x; p ] -> R.call "endsWith" [ x; p ]
      | Detect, [ x; p ] ->
        R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional p ]
+     | Absolute, [ x ] -> R.call "rp_absolute" [ x ]
      | _ -> invalid_arg "Wrong arguments to a builtin")
 ;;
 
@@ -294,7 +295,7 @@ module type TABLES = sig
   val inline_helpers : bool
   val dialect : Regex.dialect
   val read : C.file -> R.expr
-  val write : R.expr -> path:string -> ints:string list -> R.expr
+  val write : R.expr -> path:R.expr -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
@@ -377,7 +378,7 @@ let complete checking =
 let missing_like (e : C.expr) =
   match Types.repr (Types.scalar e.typ) with
   | Int | Float -> R.Na_real
-  | String -> R.Na_character
+  | String | Path -> R.Na_character
   | Date -> R.call "as.Date" [ R.Na ]
   | Bool
   | Duration
@@ -475,7 +476,7 @@ module Make (Tables : TABLES) = struct
     | Constant (Int i | Number i) -> integer i
     | Constant (Float f) -> R.Number (R.number f)
     | Constant (Bool b) -> R.Logical b
-    | Constant (Text s) -> R.String s
+    | Constant (Text s | Path s) -> R.String s
     | Constant (Date d) -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
     | Absent -> missing e.typ
     | If (c, a, b) when T.repr (T.scalar e.typ) = Date ->
@@ -886,8 +887,9 @@ module Make (Tables : TABLES) = struct
 
   let write names t ~path =
     let ints = integer_columns t in
+    let path = R.call "rp_path" [ R.String path ] in
     if Host.checked names
-    then R.call "rp_write" [ table names t; R.String path; R.strings ints ]
+    then R.call "rp_write" [ table names t; path; R.strings ints ]
     else Tables.write (table names t) ~path ~ints
   ;;
 end
@@ -910,7 +912,7 @@ module Tibbles = struct
   let dialect = Regex.Icu
 
   let read (f : C.file) =
-    let path = R.Positional (R.String f.path) in
+    let path = R.Positional (R.call "rp_path" [ R.String f.location ]) in
     let scan =
       match f.format with
       | Parquet ->
@@ -970,7 +972,7 @@ module Tibbles = struct
                     R.Named (n, R.call "cast" [ R.Name n; R.qualified "arrow" "int64" [] ]))
                  ints ))
     in
-    R.pipe written (R.qualified "arrow" "write_parquet" [ R.Positional (R.String path) ])
+    R.pipe written (R.qualified "arrow" "write_parquet" [ R.Positional path ])
   ;;
 
   let choose c a b = R.If (c, a, b)
@@ -1057,7 +1059,9 @@ module Tidypolars = struct
       | Parquet ->
         meth
           (meth
-             (R.Call (pl "scan_parquet", [ R.Positional (R.String f.path) ]))
+             (R.Call
+                ( pl "scan_parquet"
+                , [ R.Positional (R.call "rp_path" [ R.String f.location ]) ] ))
              "select"
              [ R.Positional (R.strings (List.map fst f.columns)) ])
           "cast"
@@ -1065,7 +1069,7 @@ module Tidypolars = struct
       | Csv | Tsv ->
         R.Call
           ( pl "scan_csv"
-          , [ R.Positional (R.String f.path)
+          , [ R.Positional (R.call "rp_path" [ R.String f.location ])
             ; R.Named ("schema", R.Call (R.Name "list", schema))
             ; R.Named ("has_header", R.Logical false)
             ; R.Named ("skip_rows", R.Number "1L")
@@ -1103,7 +1107,7 @@ module Tidypolars = struct
                  [ R.Positional (pl "Int64") ])
           ]
     in
-    meth frame "sink_parquet" [ R.Positional (R.String path) ]
+    meth frame "sink_parquet" [ R.Positional path ]
   ;;
 
   let choose = if_else
