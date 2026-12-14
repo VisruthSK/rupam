@@ -15,6 +15,7 @@ type index
 exception Mismatch
 exception Shapes of use * use
 
+val stamp : unit -> int
 val every : shape list
 val root : index -> index
 val fresh_shape : ?allowed:shape list -> int -> index

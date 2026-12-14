@@ -1086,7 +1086,7 @@ and interpolate ctx span pieces =
        | Date, Some f ->
          (match Date_format.parse f with
           | Ok _ -> ()
-          | Error problem when String.exists (fun c -> String.contains "YMD" c) f ->
+          | Error problem when Date_format.looks_like f ->
             fail v.span Bad_interpolation problem
           | Error _ ->
             fail

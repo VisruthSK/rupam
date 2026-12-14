@@ -100,10 +100,8 @@ let rec repr = function
   | b -> b
 ;;
 
-let stamps = Atomic.make 0
-
 let fresh_base ?(kind = Any) level =
-  Var (ref (Unbound { level; kind; stamp = Atomic.fetch_and_add stamps 1 }))
+  Var (ref (Unbound { level; kind; stamp = S.stamp () }))
 ;;
 
 let single base = { base; shape = known_shape Scalar; presence = known_presence false }

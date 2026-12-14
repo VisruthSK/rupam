@@ -12,7 +12,7 @@ type file =
   | Under_root of string
 
 val file : names -> string -> file
-val found_root : names -> Location.root option
+val uses_root : names -> bool
 val policy_name : names -> TransformIR.policy -> string
 val name : names -> TransformIR.id -> string
 val descriptor : Types.t -> Yojson.Basic.t

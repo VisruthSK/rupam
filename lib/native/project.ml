@@ -69,13 +69,21 @@ let options t =
   ]
 ;;
 
-let rec locate directory =
-  let candidate = Filename.concat directory file in
-  if Sys.file_exists candidate && global_file () <> Some candidate
+let rec find_up found directory =
+  if found directory
   then Some directory
   else (
     let parent = Filename.dirname directory in
-    if parent = directory then None else locate parent)
+    if parent = directory then None else find_up found parent)
+;;
+
+let locate directory =
+  let global = global_file () in
+  find_up
+    (fun directory ->
+       let candidate = Filename.concat directory file in
+       Sys.file_exists candidate && global <> Some candidate)
+    directory
 ;;
 
 let read path origin previous =
@@ -153,12 +161,7 @@ let read path origin previous =
 ;;
 
 let load directory =
-  let directory =
-    match directory with
-    | "." | "" -> Sys.getcwd ()
-    | d when Filename.is_relative d -> Filename.concat (Sys.getcwd ()) d
-    | d -> d
-  in
+  let directory = Location.from_cwd directory in
   let base =
     match global_file () with
     | Some path when Sys.file_exists path -> read path (Global path) standalone
@@ -184,31 +187,17 @@ let marked directory =
   | Sys_error _ -> false
 ;;
 
-let rec here_root directory =
-  if marked directory
-  then Some directory
-  else (
-    let parent = Filename.dirname directory in
-    if parent = directory then None else here_root parent)
-;;
-
-let absolute directory =
-  if Filename.is_relative directory
-  then Filename.concat (Sys.getcwd ()) directory
-  else directory
-;;
-
 let base project directory =
   match project.root with
   | Some root -> root
   | None ->
-    let directory = absolute directory in
-    Option.value (here_root directory) ~default:directory
+    let directory = Location.from_cwd directory in
+    Option.value (find_up marked directory) ~default:directory
 ;;
 
 let unmarked project directory =
-  let directory = absolute directory in
-  if project.root = None && here_root directory = None then Some directory else None
+  let directory = Location.from_cwd directory in
+  if project.root = None && find_up marked directory = None then Some directory else None
 ;;
 
 let exported project : Location.root =

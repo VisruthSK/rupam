@@ -2,23 +2,23 @@ module C = TransformIR
 module T = Types
 
 type names =
-  { reserved : string list
+  { reserved : (string, unit) Hashtbl.t
   ; bound : (int, string) Hashtbl.t
   ; used : (string, unit) Hashtbl.t
   ; next : (string, int) Hashtbl.t
   ; checked : bool
   ; root : Location.root
-  ; project : bool ref
+  ; rooted_files : bool ref
   }
 
 let names root reserved =
-  { reserved
+  { reserved = Hashtbl.of_seq (Seq.map (fun n -> n, ()) (List.to_seq reserved))
   ; bound = Hashtbl.create 64
   ; used = Hashtbl.create 64
   ; next = Hashtbl.create 64
   ; checked = false
   ; root
-  ; project = ref false
+  ; rooted_files = ref false
   }
 ;;
 
@@ -39,11 +39,11 @@ let file names path =
     match names.root with
     | Resolved root -> Fixed (Location.absolute ~root path)
     | Project | Here ->
-      names.project := true;
+      names.rooted_files := true;
       Under_root (Location.lexical path))
 ;;
 
-let found_root names = if !(names.project) then Some names.root else None
+let uses_root names = !(names.rooted_files)
 
 let policy_name names : C.policy -> string = function
   | Skip -> "skip"
@@ -67,7 +67,7 @@ let name names (id : C.id) =
   | None ->
     let base = identifier id.name in
     let base =
-      if List.mem base names.reserved || String.starts_with ~prefix:"rp_" base
+      if Hashtbl.mem names.reserved base || String.starts_with ~prefix:"rp_" base
       then base ^ "_"
       else base
     in

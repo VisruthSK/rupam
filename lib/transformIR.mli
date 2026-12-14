@@ -200,6 +200,7 @@ type item =
   | Show of expr
   | Write of expr * string
 
+val direction_name : direction -> string
 val join_name : join_kind -> string
 val relationship_name : relationship -> string
 val relationships : (string * relationship) list

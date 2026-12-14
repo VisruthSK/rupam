@@ -188,60 +188,52 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     in
     chain values
   | Row row, values ->
+    let known (v : C.expr) ~what ~written =
+      match ctx.constant v with
+      | Some c -> c
+      | None -> Diagnostic.needs_constant v.span ~what ~written
+    in
+    let text (v : C.expr) typ text = { v with node = Constant (Text text); typ } in
     let row, values =
       match row, values with
       | Round, [ _; _ ] -> Prelude.Round_digits, values
       | Floor_month, [ x; unit ] ->
-        (match ctx.constant unit with
-         | Some (Text "year") -> Prelude.Floor_year, [ x ]
-         | Some (Text "month") -> Floor_month, [ x ]
-         | Some (Text "week") -> Floor_week, [ x ]
-         | Some _ ->
+        (match
+           known unit ~what:"floor_date's unit" ~written:"\"year\", \"month\" or \"week\""
+         with
+         | Text "year" -> Prelude.Floor_year, [ x ]
+         | Text "month" -> Floor_month, [ x ]
+         | Text "week" -> Floor_week, [ x ]
+         | _ ->
            fail
              unit.span
              Wrong_arguments
-             "floor_date takes unit \"year\", \"month\" or \"week\""
-         | None ->
-           Diagnostic.needs_constant
-             unit.span
-             ~what:"floor_date's unit"
-             ~written:"\"year\", \"month\" or \"week\"")
+             "floor_date takes unit \"year\", \"month\" or \"week\"")
       | Absolute, [ path ] ->
-        (match ctx.constant path with
-         | Some (Path text | Text text) ->
-           row, [ { path with node = Constant (Path text); typ = T.single Path } ]
-         | Some _ -> row, values
-         | None ->
-           Diagnostic.needs_constant
-             path.span
-             ~what:"absolute()'s path"
-             ~written:"p\"...\"")
+        (match known path ~what:"absolute()'s path" ~written:"p\"...\"" with
+         | Path s | Text s ->
+           row, [ { path with node = Constant (Path s); typ = T.single Path } ]
+         | _ -> row, values)
       | Detect, [ x; pattern ] ->
-        (match ctx.constant pattern with
-         | Some (Text text | Regex text) ->
-           ignore (Terms.regex pattern.span text);
-           row, [ x; { pattern with node = Constant (Text text); typ = T.single String } ]
-         | Some _ -> row, values
-         | None ->
-           Diagnostic.needs_constant
-             pattern.span
-             ~what:"str_detect's pattern"
-             ~written:"r\"...\" or a string")
+        (match
+           known pattern ~what:"str_detect's pattern" ~written:"r\"...\" or a string"
+         with
+         | Text s | Regex s ->
+           ignore (Terms.regex pattern.span s);
+           row, [ x; text pattern (T.single String) s ]
+         | _ -> row, values)
       | Parse_date, [ x; format ] ->
-        (match ctx.constant format with
-         | Some (Text text) ->
-           (match Date_format.parse text with
-            | Ok _ ->
-              ( row
-              , [ x; { format with node = Constant (Text text); typ = T.single String } ]
-              )
-            | Error problem -> fail format.span Wrong_arguments problem)
-         | Some _ -> row, values
-         | None ->
-           Diagnostic.needs_constant
-             format.span
+        (match
+           known
+             format
              ~what:"parse_date's format"
-             ~written:"a string such as \"YYYY-MM-DD\"")
+             ~written:"a string such as \"YYYY-MM-DD\""
+         with
+         | Text s ->
+           (match Date_format.parse s with
+            | Ok _ -> row, [ x; text format (T.single String) s ]
+            | Error problem -> fail format.span Wrong_arguments problem)
+         | _ -> row, values)
       | row, _ -> row, values
     in
     let params, result = signature ctx.level row in

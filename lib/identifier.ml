@@ -40,8 +40,11 @@ let spelling = function
   | End -> "end"
 ;;
 
-let keywords = List.map (fun k -> spelling k, k) all_of_keyword
-let keyword name = List.assoc_opt name keywords
+let keywords =
+  Hashtbl.of_seq (Seq.map (fun k -> spelling k, k) (List.to_seq all_of_keyword))
+;;
+
+let keyword name = Hashtbl.find_opt keywords name
 
 let valid s =
   let rec scan i =
@@ -61,5 +64,5 @@ let valid s =
 let backtick name = "`" ^ String.concat "``" (String.split_on_char '`' name) ^ "`"
 
 let quote name =
-  if valid name && not (List.mem_assoc name keywords) then name else backtick name
+  if valid name && not (Hashtbl.mem keywords name) then name else backtick name
 ;;

@@ -1,14 +1,6 @@
-type field =
-  | Year
-  | Month
-  | Day
-
-type piece =
-  | Field of field
-  | Literal of string
-
 type t
 
+val looks_like : string -> bool
 val parse : string -> (t, string) result
 val strftime : t -> string
 val read : t -> string -> int option

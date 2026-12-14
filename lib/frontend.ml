@@ -15,18 +15,13 @@ let slot parse ({ at = start, _; source } : Syntax.hole) =
       Some (body ^ "="), body)
     else None, source
   in
-  let picture spec =
-    List.exists
-      (fun field -> Astring.String.is_infix ~affix:field spec)
-      [ "YYYY"; "MM"; "DD" ]
-  in
   let format, source =
     match String.rindex_opt source ':' with
     | Some i ->
       let spec = String.sub source (i + 1) (String.length source - i - 1) in
       if
         String.for_all (fun c -> String.contains "<>^=+- 0123456789,.dfeg%" c) spec
-        || picture spec
+        || Date_format.looks_like spec
       then Some spec, String.sub source 0 i
       else None, source
     | None -> None, source

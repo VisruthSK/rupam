@@ -64,8 +64,7 @@ let escaped ~braces text =
   Buffer.contents b
 ;;
 
-let escape = escaped ~braces:false
 let source = escaped ~braces:true
-let quote text = "\"" ^ escape text ^ "\""
+let quote text = "\"" ^ escaped ~braces:false text ^ "\""
 let literal text = "\"" ^ source text ^ "\""
 let count n noun = Printf.sprintf "%d %s%s" n noun (if n = 1 then "" else "s")

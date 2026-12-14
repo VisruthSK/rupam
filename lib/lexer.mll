@@ -33,7 +33,7 @@ let flush s =
 
 let add s text written =
   Buffer.add_string s.chars text;
-  Buffer.add_string s.written written
+  if s.kind = Path then Buffer.add_string s.written written
 
 let separator s rest =
   s.backslash <- true;
@@ -129,7 +129,7 @@ and string s = parse
      let source = hole 0 (Buffer.create 16) lexbuf in
      flush s;
      s.pieces <- Hole { at = (start, Lexing.lexeme_end_p lexbuf); source } :: s.pieces;
-     Buffer.add_string s.written ("{" ^ source ^ "}");
+     if s.kind = Path then Buffer.add_string s.written ("{" ^ source ^ "}");
      string s lexbuf }
  | '}' { Diagnostic.fail Bad_interpolation "Unmatched } in a string; write \\} for a literal brace" }
  | '\n' | '\r' | eof { Diagnostic.fail Syntax_error "This string is not closed before the end of the line" }

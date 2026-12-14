@@ -217,6 +217,11 @@ type item =
   | Write of expr * string
 [@@deriving sexp_of]
 
+let direction_name = function
+  | Ascending -> "asc"
+  | Descending -> "desc"
+;;
+
 let join_name = function
   | Inner -> "inner"
   | Left -> "left"

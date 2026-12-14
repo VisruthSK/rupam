@@ -1,4 +1,4 @@
-val dates : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+val scalars : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
 val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
@@ -17,6 +17,7 @@ val integer : Integer.t -> R_syntax.expr
 val integer_text : R_syntax.expr -> R_syntax.expr
 val missing : Types.t -> R_syntax.expr
 val clock : R_syntax.expr -> R_syntax.expr
+val constant : TransformIR.constant -> R_syntax.expr
 val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val format_number : R_syntax.expr -> string -> R_syntax.expr
 

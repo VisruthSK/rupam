@@ -22,13 +22,21 @@ let all_of names = R.call "all_of" [ R.strings names ]
 let missing_text = R.call "as.character" [ R.Na ]
 let clock seconds = R.qualified "hms" "as_hms" [ R.Positional seconds ]
 
+let constant : C.constant -> R.expr = function
+  | Int i | Number i -> integer i
+  | Float f -> R.Number (R.number f)
+  | Text s | Path s | Regex s -> R.String s
+  | Bool b -> R.Logical b
+  | Date d -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
+  | Time t -> clock (R.Number (string_of_int t))
+;;
+
 let missing typ =
   match T.repr (T.scalar typ) with
   | Int | Float -> R.Na_real
-  | String -> missing_text
+  | String | Regex -> missing_text
   | Date -> R.call "as.Date" [ R.Na ]
   | Time -> clock R.Na_real
-  | Regex -> missing_text
   | _ -> R.Na
 ;;
 
@@ -250,38 +258,46 @@ let date_arithmetic ~add_months ~add_days (op : Syntax.binary) ta tb a b =
   | _ -> None
 ;;
 
-let builtin (row : Prelude.row) args =
+let scalars (row : Prelude.row) args =
   match dates row args with
-  | Some e -> e
+  | Some e -> Some e
   | None ->
     (match row, args with
-     | Abs, [ x ] -> R.call "abs" [ x ]
-     | Sign, [ x ] -> R.call "sign" [ x ]
-     | Sqrt, [ x ] -> R.call "sqrt" [ x ]
-     | Exp, [ x ] -> R.call "exp" [ x ]
-     | Log, [ x ] -> R.call "log" [ x ]
-     | Log2, [ x ] -> R.call "log2" [ x ]
-     | Log10, [ x ] -> R.call "log10" [ x ]
-     | Floor, [ x ] -> R.call "floor" [ x ]
-     | Ceiling, [ x ] -> R.call "ceiling" [ x ]
-     | Trunc, [ x ] -> R.call "trunc" [ x ]
-     | Round, [ x ] -> R.call "round" [ x ]
-     | Round_digits, [ x; d ] -> R.call "round" [ x; R.call "as.integer" [ d ] ]
-     | Pmin, [ a; b ] -> R.call "pmin" [ a; b ]
-     | Pmax, [ a; b ] -> R.call "pmax" [ a; b ]
-     | Present, [ x ] -> R.Not (R.call "is.na" [ x ])
-     | Absent, [ x ] -> R.call "is.na" [ x ]
+     | Abs, [ x ] -> Some (R.call "abs" [ x ])
+     | Sign, [ x ] -> Some (R.call "sign" [ x ])
+     | Sqrt, [ x ] -> Some (R.call "sqrt" [ x ])
+     | Exp, [ x ] -> Some (R.call "exp" [ x ])
+     | Log, [ x ] -> Some (R.call "log" [ x ])
+     | Log2, [ x ] -> Some (R.call "log2" [ x ])
+     | Log10, [ x ] -> Some (R.call "log10" [ x ])
+     | Floor, [ x ] -> Some (R.call "floor" [ x ])
+     | Ceiling, [ x ] -> Some (R.call "ceiling" [ x ])
+     | Trunc, [ x ] -> Some (R.call "trunc" [ x ])
+     | Round, [ x ] -> Some (R.call "round" [ x ])
+     | Round_digits, [ x; d ] -> Some (R.call "round" [ x; R.call "as.integer" [ d ] ])
      | Length, [ x ] ->
-       double
-         (R.Call (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ]))
-     | Lower, [ x ] -> R.qualified "stringr" "str_to_lower" [ R.Positional x ]
-     | Upper, [ x ] -> R.qualified "stringr" "str_to_upper" [ R.Positional x ]
-     | Trim, [ x ] -> R.qualified "stringr" "str_trim" [ R.Positional x ]
-     | Starts, [ x; p ] -> R.call "startsWith" [ x; p ]
-     | Ends, [ x; p ] -> R.call "endsWith" [ x; p ]
+       Some
+         (double
+            (R.Call
+               (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ])))
+     | Lower, [ x ] -> Some (R.qualified "stringr" "str_to_lower" [ R.Positional x ])
+     | Upper, [ x ] -> Some (R.qualified "stringr" "str_to_upper" [ R.Positional x ])
+     | Trim, [ x ] -> Some (R.qualified "stringr" "str_trim" [ R.Positional x ])
+     | Starts, [ x; p ] -> Some (R.call "startsWith" [ x; p ])
+     | Ends, [ x; p ] -> Some (R.call "endsWith" [ x; p ])
      | Detect, [ x; p ] ->
-       R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional p ]
-     | _ -> invalid_arg "Wrong arguments to a builtin")
+       Some (R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional p ])
+     | _ -> None)
+;;
+
+let builtin (row : Prelude.row) args =
+  match scalars row args, row, args with
+  | Some e, _, _ -> e
+  | None, Pmin, [ a; b ] -> R.call "pmin" [ a; b ]
+  | None, Pmax, [ a; b ] -> R.call "pmax" [ a; b ]
+  | None, Present, [ x ] -> R.Not (R.call "is.na" [ x ])
+  | None, Absent, [ x ] -> R.call "is.na" [ x ]
+  | None, _, _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
 let here location = R.qualified "here" "here" [ R.Positional (R.String location) ]
@@ -390,10 +406,9 @@ let complete checking =
 let missing_like (e : C.expr) =
   match Types.repr (Types.scalar e.typ) with
   | Int | Float -> R.Na_real
-  | String | Path -> R.Na_character
+  | String | Path | Regex -> R.Na_character
   | Date -> R.call "as.Date" [ R.Na ]
   | Time -> clock R.Na_real
-  | Regex -> R.Na_character
   | Bool
   | Duration
   | Period
@@ -487,13 +502,7 @@ module Make (Tables : TABLES) = struct
     | Column n -> R.Name n
     | Variable { stamp = 0; name } -> R.Name name
     | Variable id -> R.Dollar (R.Name ".env", Host.name names id)
-    | Constant (Int i | Number i) -> integer i
-    | Constant (Float f) -> R.Number (R.number f)
-    | Constant (Bool b) -> R.Logical b
-    | Constant (Text s | Path s) -> R.String s
-    | Constant (Date d) -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
-    | Constant (Time t) -> clock (R.Number (string_of_int t))
-    | Constant (Regex s) -> R.String s
+    | Constant c -> constant c
     | Absent -> missing e.typ
     | If (c, a, b) when T.repr (T.scalar e.typ) = Date ->
       Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (go a) (go b)

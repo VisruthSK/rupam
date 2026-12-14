@@ -25,37 +25,33 @@ let rooted path =
   || (String.length path >= 2 && path.[1] = ':')
 ;;
 
-let lexical path =
-  let path = slashed path in
-  let kept =
-    List.fold_left
-      (fun kept segment ->
-         match segment, kept with
-         | ("" | "."), _ -> kept
-         | "..", previous :: rest when previous <> ".." -> rest
-         | segment, _ -> segment :: kept)
-      []
-      (String.split_on_char '/' path)
-    |> List.rev
-  in
-  let joined = String.concat "/" kept in
-  if String.length path >= 1 && path.[0] = '/' then "/" ^ joined else joined
+let from_cwd directory =
+  match directory with
+  | "." | "" -> Sys.getcwd ()
+  | d when Filename.is_relative d -> Filename.concat (Sys.getcwd ()) d
+  | d -> d
 ;;
 
-let segments path =
-  let absolute =
-    if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path else path
-  in
+let normal path =
   List.fold_left
     (fun kept segment ->
        match segment, kept with
        | ("" | "."), _ -> kept
-       | "..", _ :: rest -> rest
+       | "..", previous :: rest when previous <> ".." -> rest
        | segment, _ -> segment :: kept)
     []
-    (String.split_on_char '/' (slashed absolute))
+    (String.split_on_char '/' (slashed path))
   |> List.rev
 ;;
+
+let lexical path =
+  let joined = String.concat "/" (normal path) in
+  if String.length path >= 1 && (path.[0] = '/' || path.[0] = '\\')
+  then "/" ^ joined
+  else joined
+;;
+
+let segments path = normal (from_cwd path)
 
 let relative ~root path =
   let rec within root path =

@@ -248,36 +248,14 @@ let conjunction = function
 
 let builtin (row : Prelude.row) ~types ~result args =
   let typ i = List.nth types i in
-  match Dplyr.dates row args with
+  match Dplyr.scalars row args with
   | Some e -> e
   | None ->
     (match row, args with
-     | Abs, [ a ] -> R.call "abs" [ a ]
-     | Sign, [ a ] -> R.call "sign" [ a ]
-     | Sqrt, [ a ] -> R.call "sqrt" [ a ]
-     | Exp, [ a ] -> R.call "exp" [ a ]
-     | Log, [ a ] -> R.call "log" [ a ]
-     | Log2, [ a ] -> R.call "log2" [ a ]
-     | Log10, [ a ] -> R.call "log10" [ a ]
-     | Floor, [ a ] -> R.call "floor" [ a ]
-     | Ceiling, [ a ] -> R.call "ceiling" [ a ]
-     | Trunc, [ a ] -> R.call "trunc" [ a ]
-     | Round, [ a ] -> R.call "round" [ a ]
-     | Round_digits, [ a; d ] -> R.call "round" [ a; R.call "as.integer" [ d ] ]
      | Pmin, [ a; b ] -> R.call "min" [ a; b ]
      | Pmax, [ a; b ] -> R.call "max" [ a; b ]
      | Present, [ a ] -> R.Not (absent (typ 0) a)
      | Absent, [ a ] -> absent (typ 0) a
-     | Length, [ a ] ->
-       Dplyr.double
-         (R.Call (R.Name "nchar", [ R.Positional a; R.Named ("type", R.String "chars") ]))
-     | Lower, [ a ] -> R.qualified "stringr" "str_to_lower" [ R.Positional a ]
-     | Upper, [ a ] -> R.qualified "stringr" "str_to_upper" [ R.Positional a ]
-     | Trim, [ a ] -> R.qualified "stringr" "str_trim" [ R.Positional a ]
-     | Starts, [ a; b ] -> R.call "startsWith" [ a; b ]
-     | Ends, [ a; b ] -> R.call "endsWith" [ a; b ]
-     | Detect, [ a; b ] ->
-       R.qualified "stringr" "str_detect" [ R.Positional a; R.Positional b ]
      | Size, [ a ] -> Dplyr.double (R.call "length" [ a ])
      | Reverse, [ a ] -> R.call "rev" [ a ]
      | Sorted, [ a ] ->
@@ -319,16 +297,6 @@ let operator : Syntax.binary -> R.operator = function
 
 let checked names v = if Host.checked names then R.call "rp_finite" [ v ] else v
 
-let constant : C.constant -> R.expr = function
-  | Int i | Number i -> Dplyr.integer i
-  | Float f -> R.Number (R.number f)
-  | Text s | Path s -> R.String s
-  | Bool b -> R.Logical b
-  | Date d -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
-  | Time t -> Dplyr.clock (R.Number (string_of_int t))
-  | Regex s -> R.String s
-;;
-
 module Make (Tables : Dplyr.TABLES) = struct
   module D = Dplyr.Make (Tables)
 
@@ -338,7 +306,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     let go = value names in
     let name id = R.Name (Host.name names id) in
     match e.node with
-    | Constant c -> constant c
+    | Constant c -> Dplyr.constant c
     | Absent -> none e.typ
     | Variable { stamp = 0; name } ->
       (match Prelude.find name, T.repr e.typ.base with
@@ -509,17 +477,18 @@ module Make (Tables : Dplyr.TABLES) = struct
       | Present p ->
         let tests, bound = pattern ~typ path p in
         R.Not (absent typ path) :: tests, bound
-      | Equals c -> [ R.call "isTRUE" [ R.Binary (Equal, path, constant c) ] ], []
+      | Equals c -> [ R.call "isTRUE" [ R.Binary (Equal, path, Dplyr.constant c) ] ], []
       | Between (low, high) ->
         ( Option.to_list
             (Option.map
                (fun (l, closed) ->
-                  R.Binary ((if closed then Less_equal else Less), constant l, path))
+                  R.Binary ((if closed then Less_equal else Less), Dplyr.constant l, path))
                low)
           @ Option.to_list
               (Option.map
                  (fun (h, closed) ->
-                    R.Binary ((if closed then Less_equal else Less), path, constant h))
+                    R.Binary
+                      ((if closed then Less_equal else Less), path, Dplyr.constant h))
                  high)
         , [] )
       | Tag (tag, ps) ->
@@ -636,12 +605,12 @@ module Make (Tables : Dplyr.TABLES) = struct
     let names = names root in
     let body = statements names items in
     let body =
-      match Host.found_root names with
-      | Some Project ->
+      match Host.uses_root names, Host.root names with
+      | true, Project ->
         R.Expression (R.qualified "here" "i_am" [ R.Positional (R.String "rupam.toml") ])
         :: body
-      | Some Here -> here_root :: body
-      | Some (Resolved _) | None -> body
+      | true, Here -> here_root :: body
+      | _ -> body
     in
     let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
     let code = fst (R.program body) in

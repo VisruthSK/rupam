@@ -49,9 +49,6 @@ let reserved =
   ; "re"
   ; "statistics"
   ; "sys"
-  ; "rp_values"
-  ; "rp_input"
-  ; "rp_fallback"
   ; "ROOT"
   ]
   @ String.split_on_char
@@ -638,47 +635,49 @@ let statement names : C.item -> P.statement option = function
 
 let statements names items = List.filter_map (statement names) items
 
-let project_root =
-  P.Verbatim
+let root_search test fallback =
+  Printf.sprintf
     "ROOT = next(\n\
     \    (\n\
     \        directory\n\
     \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
-    \        if (directory / \"rupam.toml\").exists()\n\
+    \        if %s\n\
     \    ),\n\
-    \    None,\n\
-     )\n\
-     if ROOT is None:\n\
-    \    raise FileNotFoundError(\n\
-    \        \"No rupam.toml in the working directory or any folder above it: \"\n\
-    \        \"run this script from inside its project\"\n\
-    \    )\n"
+    \    %s,\n\
+     )\n"
+    test
+    fallback
+;;
+
+let project_root =
+  P.Verbatim
+    (root_search "(directory / \"rupam.toml\").exists()" "None"
+     ^ "if ROOT is None:\n\
+       \    raise FileNotFoundError(\n\
+       \        \"No rupam.toml in the working directory or any folder above it: \"\n\
+       \        \"run this script from inside its project\"\n\
+       \    )\n")
 ;;
 
 let here_root =
   P.Verbatim
-    (Printf.sprintf
-       "ROOT = next(\n\
-       \    (\n\
-       \        directory\n\
-       \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
-       \        if any(directory.glob(\"*%s\"))\n\
-       \        or any((directory / marker).exists() for marker in [%s])\n\
-       \    ),\n\
-       \    pathlib.Path.cwd(),\n\
-        )\n"
-       Location.here_suffix
-       (String.concat ", " (List.map (Printf.sprintf "%S") Location.here_markers)))
+    (root_search
+       (Printf.sprintf
+          "any(directory.glob(\"*%s\"))\n\
+          \        or any((directory / marker).exists() for marker in [%s])"
+          Location.here_suffix
+          (String.concat ", " (List.map (Printf.sprintf "%S") Location.here_markers)))
+       "pathlib.Path.cwd()")
 ;;
 
 let script root items =
   let names = names root in
   let body = statements names items in
   let body =
-    match Host.found_root names with
-    | Some Project -> project_root :: body
-    | Some Here -> here_root :: body
-    | Some (Resolved _) | None -> body
+    match Host.uses_root names, Host.root names with
+    | true, Project -> project_root :: body
+    | true, Here -> here_root :: body
+    | _ -> body
   in
   let adapters = Adapters.python ^ Adapters.polars in
   let code = fst (P.program body) in
