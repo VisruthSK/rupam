@@ -30,13 +30,6 @@ sizes, check and compile them in process, and fail when time grows more than
 eight times. Helpers that call each other join once the solver simplifies
 schemes.
 
-## Conformance cases written once
-
-Cases live in `docs/spec/conformance.md` and again in
-`test/conformance/*.toml`, and the TOML files carry no title. Make the TOML
-files authoritative: each gets a title and a spec section, and the spec's
-table is generated from them. CI fails when they differ.
-
 ## Closing alpha.2
 
 Mark roadmap item 8 done with its pull requests, update the active case

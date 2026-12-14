@@ -1,6 +1,8 @@
 id = "C25"
 status = "active"
-case = '''`if (x > 0.0) log(x) else None`'''
+title = "Guarded log"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`if (x > 0.0) log(x) else None`'''
 expected = '''type-checks; `log` receives only positive values'''
 
 [run]

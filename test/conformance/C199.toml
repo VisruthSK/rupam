@@ -1,6 +1,8 @@
 id = "C199"
 status = "active"
-case = '''`k := s |> assert_key(id)` over ids `[1, 1, 2]`, then `k |> select(v)`'''
+title = "Key check in a bound table"
+section = "guarantees.md#execution"
+program = '''`k := s |> assert_key(id)` over ids `[1, 1, 2]`, then `k |> select(v)`'''
 expected = '''not-a-key: a key check in a bound table still runs when a later table reads it'''
 
 [run]

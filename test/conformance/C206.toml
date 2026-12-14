@@ -1,6 +1,8 @@
 id = "C206"
 status = "active"
-case = '''`mutate(g := mean(a), by = c, missing = keep)` grouped by a column named `c`'''
+title = "Grouping by a column named c"
+section = "missing.md#scope"
+program = '''`mutate(g := mean(a), by = c, missing = keep)` grouped by a column named `c`'''
 expected = '''the session's checks never collide with a grouping column: each group's mean, missing where the group has a missing `a`'''
 
 [run]

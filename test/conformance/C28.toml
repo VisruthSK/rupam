@@ -1,4 +1,6 @@
 id = "C28"
 status = "pending"
-case = '''source file with NaN in a float column'''
+title = "NaN in a float column"
+section = "tables.md#reading-and-writing"
+program = '''source file with NaN in a float column'''
 expected = '''read as `None`'''

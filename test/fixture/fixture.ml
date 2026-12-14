@@ -1,7 +1,7 @@
 open Rupam
 open Rupam_native
 
-type status =
+type status = Rupam_case.Case.status =
   | Active
   | Pending
   | Dialect of Target.t list
@@ -34,26 +34,9 @@ let load file =
   in
   let get path = Toml.Lenses.get document path in
   let expected name = get Toml.Lenses.(key "expect" |-- table |-- key name |-- string) in
-  { id = Option.get (get Toml.Lenses.(key "id" |-- string))
-  ; status =
-      (match get Toml.Lenses.(key "status" |-- string) with
-       | Some "active" -> Active
-       | Some "pending" -> Pending
-       | Some "dialect" ->
-         (match
-            ( get Toml.Lenses.(key "dialects" |-- array |-- strings)
-            , get Toml.Lenses.(key "reason" |-- string) )
-          with
-          | Some names, Some _ ->
-            Dialect
-              (List.map
-                 (fun name ->
-                    match List.assoc_opt name Target.targets with
-                    | Some target -> target
-                    | None -> failwith (file ^ ": unknown dialect " ^ name))
-                 names)
-          | _ -> failwith (file ^ ": a dialect fixture lists dialects and a reason"))
-       | _ -> failwith (file ^ ": status must be active, pending or dialect"))
+  let case = Rupam_case.Case.of_document ~file document in
+  { id = case.id
+  ; status = case.status
   ; source = get Toml.Lenses.(key "run" |-- table |-- key "source" |-- string)
   ; expect =
       { typ = expected "type"

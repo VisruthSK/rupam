@@ -1,6 +1,8 @@
 id = "C179"
 status = "active"
-case = '''`filter(x < y and y < 1000)`'''
+title = "Relation tightens an interval"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`filter(x < y and y < 1000)`'''
 expected = '''relation and interval tighten each other: `x <= 998`'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C225"
 status = "active"
-case = '''`back(d) := d - months(1)` called with a `Date` and with a `Period`'''
+title = "Date and period instances of one helper"
+section = "types.md#inference-core"
+program = '''`back(d) := d - months(1)` called with a `Date` and with a `Period`'''
 expected = '''the `Date` call clamps to the end of the month and the `Period` call subtracts months, on the reference and every dialect'''
 
 [run]

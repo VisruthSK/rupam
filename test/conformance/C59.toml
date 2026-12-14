@@ -1,6 +1,8 @@
 id = "C59"
 status = "active"
-case = '''`avg(x) := mean(x)` then `summarize(m := avg(x), missing = skip)` for `[1,None,3]`'''
+title = "Helper inherits the missing policy"
+section = "types.md#contextual-requirements"
+program = '''`avg(x) := mean(x)` then `summarize(m := avg(x), missing = skip)` for `[1,None,3]`'''
 expected = '''`2.0`; helper inherits policy'''
 
 [run]

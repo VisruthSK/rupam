@@ -1,6 +1,8 @@
 id = "C231"
 status = "active"
-case = '''`type Id = Int` used as `read_csv(..., schema = Id)`'''
+title = "Non-record alias as a schema"
+section = "types.md#records-and-rows"
+program = '''`type Id = Int` used as `read_csv(..., schema = Id)`'''
 expected = '''rejected: a schema is a record type, `wrong-arguments`'''
 
 [run]

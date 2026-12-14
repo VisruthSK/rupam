@@ -1,6 +1,8 @@
 id = "C207"
 status = "active"
-case = '''`mutate(lo := pmin(a, b), hi := pmax(a, b))` with `b : Int?`'''
+title = "Parallel minimum and maximum"
+section = "stdlib.md#numbers"
+program = '''`mutate(lo := pmin(a, b), hi := pmax(a, b))` with `b : Int?`'''
 expected = '''element-wise and lifted over presence: missing where `b` is missing, with no missing policy'''
 
 [run]

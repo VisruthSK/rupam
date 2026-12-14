@@ -1,6 +1,8 @@
 id = "C143"
 status = "active"
-case = '''`match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]`'''
+title = "Optional match"
+section = "syntax.md#patterns"
+program = '''`match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]`'''
 expected = '''`["A", None, "B"]`, type `String?`'''
 
 [run]

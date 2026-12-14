@@ -1,6 +1,8 @@
 id = "C18"
 status = "active"
-case = '''`arrange(desc(v), id) \|> slice_head(n = 5)` with unique `id`'''
+title = "Sort then take the head"
+section = "tables.md#order"
+program = '''`arrange(desc(v), id) |> slice_head(n = 5)` with unique `id`'''
 expected = '''five largest, ties by `id`'''
 
 [run]

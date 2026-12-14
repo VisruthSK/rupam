@@ -1,6 +1,8 @@
 id = "C166"
 status = "active"
-case = '''`Some([1, 2, 3])` and `[1, None]`'''
+title = "Optional vectors and optional items"
+section = "types.md#optional-values"
+program = '''`Some([1, 2, 3])` and `[1, None]`'''
 expected = '''`([Int]?, [Int?])`: a whole vector or None, and a vector whose items may be None'''
 
 [run]

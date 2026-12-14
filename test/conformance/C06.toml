@@ -1,6 +1,8 @@
 id = "C06"
 status = "active"
-case = '''`mutate(revenue := revenue + 1.0)`'''
+title = "Mutate replaces a column in place"
+section = "tables.md#verbs"
+program = '''`mutate(revenue := revenue + 1.0)`'''
 expected = '''`revenue` replaced in place'''
 
 [run]

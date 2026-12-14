@@ -1,4 +1,6 @@
 id = "C12"
 status = "pending"
-case = '''columns of two unrelated tables combined'''
+title = "Columns of unrelated tables"
+section = "types.md#records-and-rows"
+program = '''columns of two unrelated tables combined'''
 expected = '''type error'''

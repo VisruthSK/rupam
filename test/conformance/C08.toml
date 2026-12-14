@@ -1,6 +1,8 @@
 id = "C08"
 status = "active"
-case = '''`select(region:cost)`'''
+title = "Selection by column range"
+section = "tables.md#selectors-and-across"
+program = '''`select(region:cost)`'''
 expected = '''inclusive range in schema order'''
 
 [run]

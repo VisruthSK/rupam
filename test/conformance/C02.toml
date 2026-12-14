@@ -1,6 +1,8 @@
 id = "C02"
 status = "active"
-case = '''`mutate(s := square(revenue))`'''
+title = "Scalar helper lifted over a column"
+section = "types.md#shapes-and-lifting"
+program = '''`mutate(s := square(revenue))`'''
 expected = '''element-wise; `s : Float`'''
 
 [run]

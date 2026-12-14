@@ -1,6 +1,8 @@
 id = "C204"
 status = "active"
-case = '''`filter(str_starts(name, ".") or str_ends(name, "."))`'''
+title = "Literal prefix and suffix"
+section = "stdlib.md#strings"
+program = '''`filter(str_starts(name, ".") or str_ends(name, "."))`'''
 expected = '''the prefix and suffix are literal text, not patterns: only `.hidden` and `end.` match'''
 
 [run]

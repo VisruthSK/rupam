@@ -1,6 +1,8 @@
 id = "C178"
 status = "active"
-case = '''`big(v) := v >= 2`; `filter(big(x))`'''
+title = "Helper predicate refines"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`big(v) := v >= 2`; `filter(big(x))`'''
 expected = '''the helper's proposition refines `x` exactly as `filter(x >= 2)` does'''
 
 [run]

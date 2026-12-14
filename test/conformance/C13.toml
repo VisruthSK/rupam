@@ -1,6 +1,8 @@
 id = "C13"
 status = "active"
-case = '''`summarize(s := sum(x), missing = skip)` on an all-missing group'''
+title = "Sum of an all-missing group"
+section = "stdlib.md#reductions"
+program = '''`summarize(s := sum(x), missing = skip)` on an all-missing group'''
 expected = '''`None : Float?`'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C220"
 status = "active"
-case = '''`filter(..., missing = error)` on a missing condition, followed by `semi_join` with an empty table'''
+title = "Filter check under an empty join"
+section = "guarantees.md#execution"
+program = '''`filter(..., missing = error)` on a missing condition, followed by `semi_join` with an empty table'''
 expected = '''missing-under-error: the filter's check runs even though the join's result is empty'''
 
 [run]

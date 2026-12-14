@@ -1,6 +1,8 @@
 id = "C182"
 status = "active"
-case = '''`3.0 / 0.0`'''
+title = "Division by zero"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`3.0 / 0.0`'''
 expected = '''`refinement-required`: the divisor is known to be 0'''
 
 [run]

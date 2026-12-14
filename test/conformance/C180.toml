@@ -1,6 +1,8 @@
 id = "C180"
 status = "active"
-case = '''`filter(x + y <= 5 and y >= 2)`'''
+title = "Sum bound"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`filter(x + y <= 5 and y >= 2)`'''
 expected = '''a sum bound with a column bound gives `x <= 3`'''
 
 [run]

@@ -1,4 +1,6 @@
 id = "C135"
 status = "pending"
-case = '''`fork`, define in the fork, `context` on both'''
+title = "Forked session"
+section = "agent-interface.md#session-model"
+program = '''`fork`, define in the fork, `context` on both'''
 expected = '''original session unchanged'''

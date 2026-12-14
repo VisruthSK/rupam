@@ -1,4 +1,6 @@
 id = "C134"
 status = "pending"
-case = '''`page` of a table with a restricted column at `rows` exposure'''
+title = "Paging a restricted column"
+section = "agent-interface.md#data-exposure"
+program = '''`page` of a table with a restricted column at `rows` exposure'''
 expected = '''column absent; omission reported'''

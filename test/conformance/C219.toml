@@ -1,6 +1,8 @@
 id = "C219"
 status = "active"
-case = '''`pivot_wider` that produces a duplicate cell, followed by a join with `unmatched = error`'''
+title = "Pivot check before join check"
+section = "guarantees.md#execution"
+program = '''`pivot_wider` that produces a duplicate cell, followed by a join with `unmatched = error`'''
 expected = '''duplicate-pivot-cell: the pivot's check fails first, even though the join's coverage check reads the failed pivot'''
 
 [run]

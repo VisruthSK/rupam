@@ -1,6 +1,8 @@
 id = "C215"
 status = "active"
-case = '''`str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text'''
+title = "Unicode case mapping and trimming"
+section = "stdlib.md#strings"
+program = '''`str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text'''
 expected = '''full Unicode case mapping, with final sigma, and trimming of Unicode white space only'''
 
 [run]

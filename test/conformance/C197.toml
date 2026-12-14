@@ -1,6 +1,8 @@
 id = "C197"
 status = "active"
-case = '''`mutate(b := match x { 0..<2 => 1, 2.. => 2 })` with no bound on `x`'''
+title = "Unbounded range match"
+section = "types.md#refinement-aware-exhaustiveness"
+program = '''`mutate(b := match x { 0..<2 => 1, 2.. => 2 })` with no bound on `x`'''
 expected = '''negative values are uncovered: `nonexhaustive-match`'''
 
 [run]

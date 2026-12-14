@@ -1,6 +1,8 @@
 id = "C17"
 status = "active"
-case = '''`distinct(x, missing = keep)` with several `None`'''
+title = "Distinct keeps one missing row"
+section = "tables.md#verbs"
+program = '''`distinct(x, missing = keep)` with several `None`'''
 expected = '''one `None` row; `n_distinct` counts it once'''
 
 [run]

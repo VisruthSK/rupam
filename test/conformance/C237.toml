@@ -1,6 +1,8 @@
 id = "C237"
 status = "active"
-case = '''`mutate(r = x + 1)` declares a column with `=`'''
+title = "Column declared with ="
+section = "tables.md#column-names"
+program = '''`mutate(r = x + 1)` declares a column with `=`'''
 expected = '''`wrong-arguments` naming `:=`'''
 
 [run]

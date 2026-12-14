@@ -1,6 +1,8 @@
 id = "C203"
 status = "active"
-case = '''`mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key'''
+title = "Literal key column"
+section = "tables.md#keys-and-joins"
+program = '''`mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key'''
 expected = '''accepted: the literal column is `Int`, the same type as the key'''
 
 [run]

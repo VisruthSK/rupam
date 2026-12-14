@@ -1,0 +1,6 @@
+id = "C163"
+status = "pending"
+title = "Unknown helper in a pipe"
+section = "tooling.md#diagnostics"
+program = '''`t |> make_key(trip)` where `make_key` is undefined'''
+expected = '''`unknown-name` for `make_key`, not for `trip`'''

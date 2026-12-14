@@ -1,0 +1,6 @@
+id = "C157"
+status = "pending"
+title = "Count and proportion of a condition"
+section = "stdlib.md#reductions"
+program = '''`summarize(count := sum(body_mass > 4000), proportion := mean(body_mass > 4000), missing = skip)`'''
+expected = '''`Int` count and `Float` proportion of `TRUE`'''

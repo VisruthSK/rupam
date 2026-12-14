@@ -1,6 +1,8 @@
 id = "C214"
 status = "active"
-case = '''a line that ends in a date literal, followed by another item'''
+title = "Date literal at the end of a line"
+section = "syntax.md#lexical-rules"
+program = '''a line that ends in a date literal, followed by another item'''
 expected = '''two items; the date literal ends the first'''
 
 [run]

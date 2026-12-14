@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 168 of 242 cases are active.
+boundary (see Before 1.0.0). Today 168 of 247 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -104,9 +104,10 @@ Windows.
    declared once in `Verb` with typed options, and builtins in `Prelude`,
    with a test that the spec lists each one; the decisions dplyr
    and Polars share made once in `Dialect`; each verb declaration lists its
-   conformance cases (C168–C176 added so every verb has one). Left:
-   conformance cases written once, with the spec's table generated from the
-   fixtures (brief step 4), in its own pull request.
+   conformance cases (C168–C176 added so every verb has one). Conformance
+   cases are written once, in [pull request 48](https://github.com/VisruthSK/rupam/pull/48): each
+   fixture carries its title and the spec section it tests, and
+   `docs/spec/cases.md` is generated from the fixtures.
 7. **Reread and simplify** the whole workspace, in [pull request 44](https://github.com/VisruthSK/rupam/pull/44) and the
    pull requests stacked on it: every library module, the lexer and the unit tests behind an
    `.mli` (executables have dune's implicit empty one), dead entry points

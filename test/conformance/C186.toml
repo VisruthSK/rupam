@@ -1,6 +1,8 @@
 id = "C186"
 status = "active"
-case = '''`inverse(x) := { d := x - 1.0; 1.0 / d }`; `twice(y) := inverse(y + 1.0)`; `twice(0.0)`'''
+title = "Requirement through nested helpers"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`inverse(x) := { d := x - 1.0; 1.0 / d }`; `twice(y) := inverse(y + 1.0)`; `twice(0.0)`'''
 expected = '''the helper's requirement reaches through the local binding and the outer helper to the call: `refinement-required`'''
 
 [run]

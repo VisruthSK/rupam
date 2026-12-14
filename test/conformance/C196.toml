@@ -1,6 +1,8 @@
 id = "C196"
 status = "active"
-case = '''`filter(x >= 0) |> mutate(b := match x { 0..<2 => 1, 2.. => 2 })`'''
+title = "Bound makes a range match exhaustive"
+section = "types.md#refinement-aware-exhaustiveness"
+program = '''`filter(x >= 0) |> mutate(b := match x { 0..<2 => 1, 2.. => 2 })`'''
 expected = '''the known bound makes the range match exhaustive'''
 
 [run]

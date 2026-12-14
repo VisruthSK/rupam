@@ -1,6 +1,8 @@
 id = "C192"
 status = "active"
-case = '''`fine(x) := ratio(1.0, x)`; `fine(0.0)`'''
+title = "Safe helpers have no requirement"
+section = "stdlib.md#numbers"
+program = '''`fine(x) := ratio(1.0, x)`; `fine(0.0)`'''
 expected = '''safe helpers have no domain requirement: `None`'''
 
 [run]

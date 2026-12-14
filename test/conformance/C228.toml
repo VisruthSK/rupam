@@ -1,6 +1,8 @@
 id = "C228"
 status = "active"
-case = '''`totals(d) := { set missing = skip; d |> summarize(t := sum(x)) }` called on x `[1, None, 3]`'''
+title = "Helper keeps its body's setting"
+section = "syntax.md#settings"
+program = '''`totals(d) := { set missing = skip; d |> summarize(t := sum(x)) }` called on x `[1, None, 3]`'''
 expected = '''the helper keeps its body's policy wherever it is called: t is 4'''
 
 [run]

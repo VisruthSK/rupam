@@ -1,6 +1,8 @@
 id = "C35"
 status = "active"
-case = '''`left_join` on a non-key without `relationship`'''
+title = "Join on a non-key needs a relationship"
+section = "tables.md#keys-and-joins"
+program = '''`left_join` on a non-key without `relationship`'''
 expected = '''type error'''
 
 [run]

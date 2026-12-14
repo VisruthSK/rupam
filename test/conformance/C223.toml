@@ -1,6 +1,8 @@
 id = "C223"
 status = "active"
-case = '''`extracted(a, b) := a * b` called with `a: Int?` and `b: Float`'''
+title = "Extracted helper argument promotion"
+section = "types.md#inference-core"
+program = '''`extracted(a, b) := a * b` called with `a: Int?` and `b: Float`'''
 expected = '''accepted: the `Int` argument promotes to `Float` as a numeric function argument, as `a * b` does inline'''
 
 [run]
