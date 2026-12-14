@@ -634,8 +634,7 @@ module Make (Tables : TABLES) = struct
       | Shown (x, format) ->
         let v = go x in
         (match format, T.repr (T.scalar x.typ) with
-         | Some spec, Date ->
-           format_date v (Option.get (Host.date_picture x spec))
+         | Some spec, Date -> format_date v (Option.get (Host.date_picture x spec))
          | Some spec, _ -> format_number v (Host.number_format x spec)
          | None, String -> v
          | None, Int -> integer_text v

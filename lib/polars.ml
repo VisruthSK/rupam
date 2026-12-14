@@ -243,10 +243,11 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
           let v = go x in
           (match format, T.repr (T.scalar x.typ) with
            | Some spec, Date ->
+             let picture = Option.get (Host.date_picture x spec) in
              P.meth
                (P.Attribute (v, "dt"))
                "strftime"
-               [ P.Positional (P.Str (Option.get (Host.date_picture x spec))) ]
+               [ P.Positional (P.Str (Date_format.strftime picture)) ]
            | Some spec, _ ->
              elements v (P.Lambda ([ "v" ], P.call "format" [ P.Name "v"; P.Str spec ]))
            | None, String -> v
