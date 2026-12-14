@@ -5,20 +5,24 @@ Open work after the stack #43 → #44 → #45 → #46. Performance work is in
 
 ## Reread
 
-Remaining modules, line by line: `infer`, the rest of `verbs`, `parser`;
-then lowering and hosts, `lib/native`, `bin`, `dev` and the tests. Leave
+Remaining modules, line by line: lowering and the hosts (`dplyr`, `r_host`,
+`python_host` and the rest of `polars`), `lib/native`, `bin`, `dev` and the
+tests. `infer`, `verbs` and `parser` were reread in pull request 50. Leave
 behaviour unchanged unless the spec says otherwise; record spec gaps as
 pending conformance cases.
 
 ## Spec gaps
 
-- `matches(r"...")` (C249, pending). The spec's regex dialect matches by
-  code point with ASCII shorthand classes; the `re` library matches bytes,
-  so a selector built on it would differ on non-ASCII column names. Write one
-  regex implementation of `docs/spec/stdlib.md`'s rules, shared with the
-  string functions.
-- The same section says patterns are validated during checking; `str_detect`
-  and the other string functions pass patterns to the target unchecked.
+- `Regex` as a value (C252, pending). `lib/regex.ml` implements the spec's
+  dialect: `matches(r"...")` selects with it, the reference evaluator
+  matches with it, and `str_detect` patterns are validated during checking
+  and lowered to ICU (stringr), Rust (Polars) and Python `re` with the same
+  meaning. A regex literal is not yet a value of type `Regex`, so
+  `str_detect` takes its pattern as a string literal.
+- `raw"..."` strings (C256) and `t"..."` time literals (C257) are in the
+  spec's literal table but not in the lexer.
+- The spec does not list the escapes a string literal accepts; the lexer
+  takes OCaml's and rejects others with `syntax-error` (C258).
 
 ## Closing alpha.2
 

@@ -135,7 +135,7 @@ let given span (d : Verb.declaration) (arguments : arguments) =
     List.partition
       (function
         | Some (Configures (Plain l)), _ -> List.mem l declared
-        | Some (Defines (Plain (("names_to" | "values_to") as l))), _ ->
+        | Some (Defines (Plain l)), _ when List.mem l Verb.column_labels ->
           List.mem l declared
         | Some (Configures (Quoted _) | Defines _), _ | None, _ -> false)
       arguments
@@ -240,37 +240,31 @@ let select span (t : C.table) (arguments : arguments) =
     in
     from fields
   in
+  let selection = function
+    | { form = Call ({ form = Name (Bare, f); _ }, [ (None, { form = argument; span }) ])
+      ; _
+      } ->
+      (match Verb.selector f, argument with
+       | Some Starts_with, Literal (Text prefix) ->
+         Some (List.filter (String.starts_with ~prefix) fields)
+       | Some Ends_with, Literal (Text suffix) ->
+         Some (List.filter (String.ends_with ~suffix) fields)
+       | Some Contains, Literal (Text part) ->
+         Some (List.filter (fun n -> Astring.String.is_infix ~affix:part n) fields)
+       | Some Matches, Literal (Regex pattern) ->
+         Some (List.filter (Regex.search (Terms.regex span pattern)) fields)
+       | Some Where, Name (Bare, p) when Verb.predicate p = Some Is_number ->
+         Some (List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields)
+       | (Some (Starts_with | Ends_with | Contains | Matches | Where) | None), _ -> None)
+    | _ -> None
+  in
   let expand = function
-    | ( None
-      , { form =
-            Call
-              ( { form = Name (Bare, "starts_with"); _ }
-              , [ (None, { form = Literal (Text prefix); _ }) ] )
-        ; _
-        } ) -> List.filter (String.starts_with ~prefix) fields
-    | ( None
-      , { form =
-            Call
-              ( { form = Name (Bare, "ends_with"); _ }
-              , [ (None, { form = Literal (Text suffix); _ }) ] )
-        ; _
-        } ) -> List.filter (String.ends_with ~suffix) fields
-    | ( None
-      , { form =
-            Call
-              ( { form = Name (Bare, "contains"); _ }
-              , [ (None, { form = Literal (Text part); _ }) ] )
-        ; _
-        } ) -> List.filter (fun n -> Astring.String.is_infix ~affix:part n) fields
-    | ( None
-      , { form =
-            Call
-              ( { form = Name (Bare, "where"); _ }
-              , [ (None, { form = Name (Bare, "is_number"); _ }) ] )
-        ; _
-        } ) -> List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields
-    | None, { form = Range (a, b); _ } -> range (resolve a) (resolve b)
-    | (Some _ | None), x -> [ resolve x ]
+    | None, ({ form = Range (a, b); _ } : Syntax.expr) -> range (resolve a) (resolve b)
+    | None, x ->
+      (match selection x with
+       | Some names -> names
+       | None -> [ resolve x ])
+    | Some _, x -> [ resolve x ]
   in
   let excluded, included =
     List.partition

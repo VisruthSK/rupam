@@ -43,7 +43,11 @@ let name names (id : C.id) =
   | Some n -> n
   | None ->
     let base = identifier id.name in
-    let base = if List.mem base names.reserved then base ^ "_" else base in
+    let base =
+      if List.mem base names.reserved || String.starts_with ~prefix:"rp_" base
+      then base ^ "_"
+      else base
+    in
     let rec pick k =
       let candidate = if k = 1 then base else base ^ "_" ^ string_of_int k in
       if Hashtbl.mem names.used candidate
@@ -133,4 +137,15 @@ let nonportable items =
        List.rev !found)
     items
   |> List.sort_uniq compare
+;;
+
+let patterns dialect (row : Prelude.row) (args : C.expr list) =
+  match row, args with
+  | Detect, [ x; ({ node = Constant (Text text); _ } as pattern) ] ->
+    (match Regex.parse text with
+     | Ok regex ->
+       [ x; { pattern with node = Constant (Text (Regex.lower dialect regex)) } ]
+     | Error problem -> invalid_arg problem)
+  | Detect, _ -> invalid_arg "str_detect's pattern is a checked literal"
+  | _ -> args
 ;;

@@ -276,12 +276,7 @@ let builtin (row : Prelude.row) args =
      | Starts, [ x; p ] -> R.call "startsWith" [ x; p ]
      | Ends, [ x; p ] -> R.call "endsWith" [ x; p ]
      | Detect, [ x; p ] ->
-       if_else
-         (R.call "is.na" [ x ])
-         R.Na
-         (R.Call
-            ( R.Name "grepl"
-            , [ R.Positional p; R.Positional x; R.Named ("perl", R.Logical true) ] ))
+       R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional p ]
      | _ -> invalid_arg "Wrong arguments to a builtin")
 ;;
 
@@ -297,6 +292,7 @@ let summarise arguments = R.Call (R.Name "summarise", arguments)
 module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
+  val dialect : Regex.dialect
   val read : C.file -> R.expr
   val write : R.expr -> path:string -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
@@ -506,7 +502,7 @@ module Make (Tables : TABLES) = struct
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
     | Builtin (row, args) ->
-      let args = List.map go args in
+      let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
     | Convert x -> go x
     | Unary (Not, x) -> R.Not (go x)
@@ -911,6 +907,7 @@ let arrow_type t =
 module Tibbles = struct
   let adapters = Adapters.dplyr
   let inline_helpers = false
+  let dialect = Regex.Icu
 
   let read (f : C.file) =
     let path = R.Positional (R.String f.path) in
@@ -1051,6 +1048,7 @@ let polars_type t =
 module Tidypolars = struct
   let adapters = Adapters.dplyr ^ Adapters.tidypolars
   let inline_helpers = true
+  let dialect = Regex.Rust
 
   let read (f : C.file) =
     let schema = List.map (fun (n, t) -> R.Named (n, polars_type t)) f.columns in

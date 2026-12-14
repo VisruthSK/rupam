@@ -18,6 +18,10 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | C93 | Digit separators and rest patterns | `1_00_000`, `1.234_56`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
+| C251 | Regex literal validated during checking | `select(matches(r"[z-a]"))` | `syntax-error`: the class range runs backwards | active |
+| C256 | Raw string | `raw"C:\data"` | the string `C:\data`, with no escapes processed and no interpolation | pending |
+| C257 | Time literal | `t"09:30"` | a value of type `Time` | pending |
+| C258 | Unknown string escape | `"C:\data"` | `syntax-error` naming the escape problem | active |
 
 ### [Grammar](syntax.md#grammar)
 
@@ -91,6 +95,12 @@ results are compared. A pending case is specified but not yet implemented.
 | C100 | Lexical policy against a verb policy | `set missing = skip; avg(x) := mean(x)` called in a verb with `missing = keep`, x `[1,None,3]` | lexical skip yields 2.0; helper with no lexical policy inherits propagate and yields None | active |
 | C101 | Helper passed through a higher-order helper | pass contextual `mean_by` through a higher-order forwarding helper | deferred expression, group scope and policy requirements preserved; a parameter used both as a single value and reduced rejected with `shape-conflict` | active |
 | C124 | Contextual helper through a higher-order helper | `center(x) := x - mean(x); apply(f, x) := f(x)` then `mutate(z := apply(center, value), by = group)` | same result as `mutate(z := value - mean(value), by = group)` | active |
+
+### [Value types](types.md#value-types)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C252 | Regex value | `p := r"^[A-Z]{3}\d+$"` | `p : Regex`, usable wherever a pattern is | pending |
 
 ### [Shapes and lifting](types.md#shapes-and-lifting)
 
@@ -278,7 +288,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C113 | Selecting no columns | select no columns from a three-row table | zero columns, three rows, n() = 3 | only r-dplyr |
 | C247 | Select by suffix | `select(ends_with("st"))` | the columns whose names end with `st`, in schema order | active |
 | C248 | Select by substring | `select(contains("e"))` | the columns whose names contain `e`, in schema order | active |
-| C249 | Select by regular expression | `select(matches(r"^c[a-z]+$"))` | the columns whose names match the regular expression, in schema order | pending |
+| C249 | Select by regular expression | `select(matches(r"^c[a-z]+$"))` | the columns whose names match the regular expression, in schema order | active |
 
 ### [Keys and joins](tables.md#keys-and-joins)
 
@@ -393,6 +403,15 @@ results are compared. A pending case is specified but not yet implemented.
 | C204 | Literal prefix and suffix | `filter(str_starts(name, ".") or str_ends(name, "."))` | the prefix and suffix are literal text, not patterns: only `.hidden` and `end.` match | active |
 | C215 | Unicode case mapping and trimming | `str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text | full Unicode case mapping, with final sigma, and trimming of Unicode white space only | active |
 
+### [Regex](stdlib.md#regex)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C250 | Pattern validated during checking | `filter(str_detect(region, "(?=N)"))` | `syntax-error` before anything runs: lookaround is not in the regex dialect | active |
+| C253 | Regex dialect on every target | `mutate(digit := str_detect(code, "^\\d$"), one := str_detect(code, "^.$"))` | `\d` is the ASCII digits and `.` one code point on every target: `٣` is not a digit, `é` is one character | active |
+| C254 | End anchor is the end of the string | `[str_detect("a\n", "a$"), str_detect("\n", "^$"), str_detect("a", "a$")]` | `[FALSE, FALSE, TRUE]`: `$` does not match before a final newline | active |
+| C255 | Pattern must be a literal | `fn(p) str_detect("abc", p)` | `wrong-arguments`: a pattern that is not written in the program cannot be validated during checking | active |
+
 ### [Dates and times](stdlib.md#dates-and-times)
 
 | ID | Case | Program | Expected | Status |
@@ -429,6 +448,12 @@ results are compared. A pending case is specified but not yet implemented.
 | C109 | Validation fractions with missing predicates | validate predicates `[TRUE,FALSE,None,None]`, `[None,None]`, empty under skip | counts 1/1/2 and fraction 0.5; all unknown and empty yield undefined fraction, thresholds not applied | pending |
 
 ## Dialects
+
+### [Dialect modules](dialects.md#dialect-modules)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C259 | Bindings named like host builtins | `float := 2.0; sum := 3.0; filter := 1.0; mean([1.0, 2.0]) + float + sum + filter` | `7.5` on every target: a binding never shadows a name the generated code relies on | active |
 
 ### [Lowering](dialects.md#lowering)
 
