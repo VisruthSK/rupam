@@ -243,7 +243,7 @@ let ordering t (table : TransformIR.table) =
         (function
           | { step = Arrange keys; _ } -> Some (List.map snd keys)
           | _ -> None)
-        (List.rev table.stages)
+        table.stages_rev
     with
     | Some keys -> keys
     | None ->
@@ -530,7 +530,7 @@ let verify t items =
           materialize
             h
             ~ordering:Page.Unordered
-            { table with source = Bound id; stages = [] }
+            { table with source = Bound id; stages_rev = [] }
         in
         Arrow_result.close r.arrow;
         remove r.file

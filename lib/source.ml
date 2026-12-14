@@ -117,7 +117,7 @@ let schema_columns env span format file fields =
 
 let table_of ?(keys = []) ?(restricted = []) source schema : C.table =
   { source
-  ; stages = []
+  ; stages_rev = []
   ; schema
   ; rest = None
   ; keys
@@ -155,7 +155,7 @@ let read env span reader path schema =
     let names = List.map fst fields in
     { t with
       schema = List.map (fun n -> n, List.assoc n columns) names
-    ; stages = [ { C.step = Select names; at = span } ]
+    ; stages_rev = [ { C.step = Select names; at = span } ]
     }
   | _ -> t
 ;;

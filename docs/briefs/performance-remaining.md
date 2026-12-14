@@ -5,10 +5,10 @@ Times are from a Windows laptop; compare growth, not absolute numbers.
 
 ## Measured
 
-`rupam check`, `rupam fmt` and `rupam compile` grow linearly from 50 to 200
-in independent tables, chained tables, pipeline stages, columns from one
-`mutate`, chained `mutate`s and expression nesting. The benchmark comment
-reports the growth of each shape, checked and compiled at 50 and 200 items.
+The measured compiler workloads show near-linear growth between 50 and 200
+items. The benchmark report gives the growth for each shape. Appending a
+typed pipeline stage now takes constant time; consumers traverse the stages
+in program order.
 Measuring them found two more cases, now fixed: checking n scalar bindings
 took O(n³), because every expression rebuilt the facts of every earlier
 binding (776 ms at 800 bindings, now 4 ms), and generating code for n
