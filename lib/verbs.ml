@@ -56,7 +56,7 @@ let unique (t : C.table) columns =
 
 let total (t : C.table) =
   match t.order with
-  | Some sorted -> unique t sorted
+  | Some sorted -> unique t (List.map fst sorted)
   | None -> false
 ;;
 
@@ -68,7 +68,7 @@ let rec prefix keep = function
 let restrict keep (t : C.table) =
   { t with
     keys = List.filter (List.for_all keep) t.keys
-  ; order = Option.map (prefix keep) t.order
+  ; order = Option.map (prefix (fun (name, _) -> keep name)) t.order
   }
 ;;
 
@@ -90,7 +90,7 @@ let rename_columns changes (t : C.table) =
   { t with
     schema = List.map (fun (n, typ) -> renamed n, typ) t.schema
   ; keys = List.map (List.map renamed) t.keys
-  ; order = Option.map (List.map renamed) t.order
+  ; order = Option.map (List.map (fun (name, direction) -> renamed name, direction)) t.order
   ; restricted = List.map renamed t.restricted
   ; refinements = List.map (fun (n, i) -> renamed n, i) t.refinements
   ; relations = List.map (fun (x, c, y, i) -> renamed x, c, renamed y, i) t.relations
@@ -614,9 +614,9 @@ let arrange context span (t : C.table) g =
   in
   let sorted =
     List.map
-      (fun ((x : C.expr), _) ->
+      (fun ((x : C.expr), direction) ->
          match x.node with
-         | Column n -> Some n
+         | Column n -> Some (n, direction)
          | _ -> None)
       keys
     |> prefix Option.is_some

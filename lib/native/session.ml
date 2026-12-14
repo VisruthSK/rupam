@@ -235,38 +235,15 @@ let commit t revision =
   t.current <- revision
 ;;
 
-let ordering t (table : TransformIR.table) =
-  let open TransformIR in
-  let rec directions table =
-    match
-      List.find_map
-        (function
-          | { step = Arrange keys; _ } -> Some (List.map snd keys)
-          | _ -> None)
-        (List.rev table.stages)
-    with
-    | Some keys -> keys
-    | None ->
-      (match table.source with
-       | Bound source ->
-         List.find_map
-           (function
-             | Define (id, { node = Table table; _ }) when id = source ->
-               Some (directions table)
-             | _ -> None)
-           (items t)
-         |> Option.value ~default:[]
-       | Read _ | Load _ | Join _ -> [])
+let ordering (table : TransformIR.table) =
+  let rec visible_prefix = function
+    | ((name, _) as key) :: rest when not (List.mem name table.restricted) ->
+      key :: visible_prefix rest
+    | _ -> []
   in
   match table.order with
   | None -> Page.Unordered
-  | Some names ->
-    let order = directions table in
-    Page.Ordered
-      (List.combine
-         (List.filteri (fun i _ -> i < List.length order) names)
-         (List.filteri (fun i _ -> i < List.length names) order)
-       |> List.filter (fun (name, _) -> not (List.mem name table.restricted)))
+  | Some keys -> Page.Ordered (visible_prefix keys)
 ;;
 
 let materialize h ~ordering (table : TransformIR.table) =
@@ -296,7 +273,7 @@ let result t (table : TransformIR.table) =
     Work.record Results_reused;
     r
   | None ->
-    let r = materialize h ~ordering:(ordering t table) table in
+    let r = materialize h ~ordering:(ordering table) table in
     List.iteri (fun i (_, old) -> if i >= result_limit - 1 then discard old) t.results;
     t.results <- (key, r) :: List.filteri (fun i _ -> i < result_limit - 1) t.results;
     r
