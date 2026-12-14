@@ -100,3 +100,13 @@ Quoted names stay quoted in types, patterns, variants and parameters.
     {`end`} => `end`,
   }
   $ rupam fmt formatted.rp | diff formatted.rp -
+
+Contract paths use Rupam string escapes and round-trip through the formatter.
+
+  $ cat > contract.rp <<'RP'
+  > import contract "caf\u{e9}\{set\}.toml" as schema
+  > RP
+  $ rupam fmt contract.rp > contract.fmt.rp
+  $ cat contract.fmt.rp
+  import contract "café\{set\}.toml" as schema
+  $ rupam fmt contract.fmt.rp | diff contract.fmt.rp -
