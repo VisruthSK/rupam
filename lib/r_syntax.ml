@@ -63,9 +63,13 @@ let strings = function
 ;;
 
 let number f =
-  List.find
-    (fun s -> float_of_string s = f)
-    [ Printf.sprintf "%.15g" f; Printf.sprintf "%.16g" f; Printf.sprintf "%.17g" f ]
+  (* R's decimal parser can overflow near the finite limit on Apple silicon. *)
+  if Float.abs f > Float.max_float /. 2.
+  then Printf.sprintf "%h" f
+  else
+    List.find
+      (fun s -> float_of_string s = f)
+      [ Printf.sprintf "%.15g" f; Printf.sprintf "%.16g" f; Printf.sprintf "%.17g" f ]
 ;;
 
 let pipe a b = Binary (Pipe, a, b)
