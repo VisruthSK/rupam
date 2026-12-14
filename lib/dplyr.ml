@@ -34,7 +34,7 @@ let constant : C.constant -> R.expr = function
 let missing typ =
   match T.repr (T.scalar typ) with
   | Int | Float -> R.Na_real
-  | String | Regex -> missing_text
+  | String | Path | Regex -> missing_text
   | Date -> R.call "as.Date" [ R.Na ]
   | Time -> clock R.Na_real
   | _ -> R.Na

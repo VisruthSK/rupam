@@ -56,6 +56,7 @@ type selector =
 val label : 'a option_ -> string
 val column_labels : string list
 val selector : string -> selector option
+val selector_name : selector -> string
 val labels : declaration -> string list
 val canonical : declaration -> Syntax.argument -> Syntax.argument
 val all : t list

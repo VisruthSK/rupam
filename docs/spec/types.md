@@ -635,9 +635,11 @@ bound at top level to a constant; a string or path whose interpolated pieces
 are constants without format specs; or a number whose value the checker knows
 exactly. A function parameter, a branch of `if` or `match`, and a value
 computed from data are not constants. A regex pattern (`str_detect`,
-`matches()`), a `parse_date` format, a `floor_date` unit, the path a reader, a
-writer or `absolute` takes, and each interpolated piece of a path must be
-constants; anything else there is `needs-constant`.
+`matches()`), the text of `starts_with()`, `ends_with()` and `contains()`, a
+`parse_date` format, a `floor_date` unit, the path a reader, a writer or
+`absolute` takes, and each interpolated piece of a path must be constants;
+anything else there is `needs-constant`. For the same reason `str_detect`,
+`parse_date`, `floor_date` and `absolute` cannot be passed as function values.
 
 ## Effects
 

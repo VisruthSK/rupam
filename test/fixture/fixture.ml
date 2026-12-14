@@ -66,7 +66,7 @@ let evaluate source =
         (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
         declarations
     in
-    let env, shown = Reference.run [] items in
+    let env, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
     match List.rev declarations, List.rev items with
     | { declaration = Let (name, Some _, _); _ } :: _, _ ->
       ( (match Scope.lookup scope name with

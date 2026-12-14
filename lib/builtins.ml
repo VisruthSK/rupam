@@ -164,6 +164,14 @@ let fallback level span (v : C.expr) (alternative : C.expr) =
   make span (pointwise ~shaped:[ pv ] span level [ pa ] t) (Coalesce (v, alternative))
 ;;
 
+let constant_argument : Prelude.row -> (string * string) option = function
+  | Floor_month -> Some ("floor_date's unit", "\"year\", \"month\" or \"week\"")
+  | Absolute -> Some ("absolute()'s path", "p\"...\"")
+  | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
+  | Parse_date -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | _ -> None
+;;
+
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
   let element (xs : C.expr) =
     Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)

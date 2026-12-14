@@ -233,6 +233,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C262 | Path piece that depends on data | `s \|> mutate(out := absolute(p"out/{region}.csv"))` | `needs-constant`: a piece that depends on data is not a constant | active |
 | C279 | Constants through bindings | `part := "DD"; format := "YYYY-MM-{part}"; unit := "month"`, then `parse_date("2026-07-04", format)` and `floor_date(d"2026-07-04", unit)` | `(d"2026-07-04", d"2026-07-01")`: a name bound to a constant, and a string interpolating constants, are constants | active |
 | C280 | A branch is not a constant | `floor_date(d"2026-07-04", if (TRUE) "year" else "month")` | `needs-constant`: a branch of `if` is not a constant, even when its condition is | active |
+| C281 | Selector text through a binding | `prefix := "re"`, then `select(starts_with(prefix))` | the columns starting with `re`: `starts_with`, `ends_with` and `contains` take a constant, as `matches` does | active |
+| C282 | A builtin that needs a constant is not a function value | `map([p"a.csv"], absolute)` | `needs-constant`: passed as a function, `absolute` would take its path as a parameter | active |
 
 ### [Effects](types.md#effects)
 

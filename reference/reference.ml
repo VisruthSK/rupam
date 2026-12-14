@@ -253,8 +253,6 @@ let trim_white text =
   uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
 ;;
 
-let absolute path = Location.absolute ~root:(Sys.getcwd ()) path
-
 let builtin e call (row : Prelude.row) args =
   match row, args with
   | Present, [ v ] -> Bool (v <> Missing)
@@ -300,7 +298,6 @@ let builtin e call (row : Prelude.row) args =
   | Trim, [ v ] -> Text (trim_white (text v))
   | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
   | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
-  | Absolute, [ p ] -> Text (absolute (text p))
   | Detect, [ v; (Text source | Regex source) ] ->
     (match Regex.parse source with
      | Ok pattern -> Bool (Regex.search pattern (text v))
@@ -995,7 +992,15 @@ and stage env frame (step : C.step) =
     }
 ;;
 
-let run env items =
+let run ~root env items =
+  let resolve =
+    C.rewrite (fun e ->
+      match e.node with
+      | Builtin (Absolute, [ { node = Constant (Path p); _ } ]) ->
+        { e with node = Constant (Text (Location.absolute ~root p)) }
+      | _ -> e)
+  in
+  let eval env e = eval env (resolve e) in
   List.fold_left
     (fun (env, shown) -> function
        | C.Define (id, e) -> (id.stamp, eval env e) :: env, shown

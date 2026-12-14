@@ -145,7 +145,7 @@ let mcp () =
         "Evaluate using the Rupam reference evaluator."
         (fun args ->
            let checked = items args in
-           let env, shown = Reference.run [] checked in
+           let env, shown = Reference.run ~root:(Sys.getcwd ()) [] checked in
            let value (e : TransformIR.expr) v =
              `Assoc
                [ "type", `String (Types.display e.typ)

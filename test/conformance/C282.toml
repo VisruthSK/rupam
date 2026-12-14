@@ -1,0 +1,14 @@
+id = "C282"
+status = "active"
+title = "A builtin that needs a constant is not a function value"
+section = "types.md#constants"
+program = '''`map([p"a.csv"], absolute)`'''
+expected = '''`needs-constant`: passed as a function, `absolute` would take its path as a parameter'''
+
+[run]
+source = '''
+map([p"a.csv"], absolute)
+'''
+
+[expect]
+diagnostic = "needs-constant"

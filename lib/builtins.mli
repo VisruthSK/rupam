@@ -9,6 +9,7 @@ type context =
   }
 
 val signature : int -> Prelude.row -> Types.t list * Types.t
+val constant_argument : Prelude.row -> (string * string) option
 val elementwise : Types.t -> bool
 val typ : int -> Prelude.builtin -> Types.t
 

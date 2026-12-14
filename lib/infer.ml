@@ -491,12 +491,10 @@ and name ctx span reference n =
        as_column (Option.get (T.field ctx.level row n))
      | None, _ ->
        (match Prelude.find n with
-        | Some (Row Detect) ->
-          fail
-            span
-            Wrong_arguments
-            "str_detect checks its pattern, so call it with the pattern written as a \
-             string instead of passing it as a function"
+        | Some (Row row as b) ->
+          (match Builtins.constant_argument row with
+           | Some (what, written) -> Diagnostic.needs_constant span ~what ~written
+           | None -> make (Builtins.typ ctx.level b) (Variable { name = n; stamp = 0 }))
         | Some b -> make (Builtins.typ ctx.level b) (Variable { name = n; stamp = 0 })
         | None when List.mem_assoc n ctx.env.names ->
           fail

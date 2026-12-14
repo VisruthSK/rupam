@@ -256,12 +256,25 @@ let select context span (t : C.table) (arguments : arguments) =
       ; _
       } ->
       (match Verb.selector f, argument with
-       | Some Starts_with, Literal (Text prefix) ->
-         Some (List.filter (String.starts_with ~prefix) fields)
-       | Some Ends_with, Literal (Text suffix) ->
-         Some (List.filter (String.ends_with ~suffix) fields)
-       | Some Contains, Literal (Text part) ->
-         Some (List.filter (fun n -> Astring.String.is_infix ~affix:part n) fields)
+       | Some ((Starts_with | Ends_with | Contains) as selector), _ ->
+         let text =
+           match context.constant { form = argument; span } with
+           | Some (Text text) -> text
+           | Some _ ->
+             fail span Invalid_selector (Verb.selector_name selector ^ "() takes text")
+           | None ->
+             Diagnostic.needs_constant
+               span
+               ~what:("The text of " ^ Verb.selector_name selector ^ "()")
+               ~written:"a string"
+         in
+         let keep =
+           match selector with
+           | Starts_with -> String.starts_with ~prefix:text
+           | Ends_with -> String.ends_with ~suffix:text
+           | _ -> fun n -> Astring.String.is_infix ~affix:text n
+         in
+         Some (List.filter keep fields)
        | Some Matches, _ ->
          (match context.constant { form = argument; span } with
           | Some (Regex pattern | Text pattern) ->
@@ -278,7 +291,7 @@ let select context span (t : C.table) (arguments : arguments) =
               ~written:"r\"...\" or a string")
        | Some Where, Name (Bare, "is_number") ->
          Some (List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields)
-       | (Some (Starts_with | Ends_with | Contains | Where) | None), _ -> None)
+       | (Some Where | None), _ -> None)
     | _ -> None
   in
   let expand = function
