@@ -32,7 +32,13 @@ let check_reset session =
   ignore (Session.submit session (Frontend.read "session := 42\nsession"));
   Session.Dev.reset session;
   let events = Session.submit session (Frontend.read "session := 7\nsession") in
-  match List.filter_map (function Session.Value (text, _) -> Some text | _ -> None) events with
+  match
+    List.filter_map
+      (function
+        | Session.Value (text, _) -> Some text
+        | _ -> None)
+      events
+  with
   | [ "7" ] -> ()
   | _ -> failwith "A reused worker should evaluate after a reset"
 ;;
