@@ -115,7 +115,7 @@ let fresh t =
   t.counter <- 0;
   Option.iter
     (fun h ->
-       Worker.clear h.worker h.target.language;
+       Worker.clear h.worker;
        Hashtbl.reset h.established;
        Hashtbl.reset h.validated;
        let module B = (val Backend.of_target h.target) in
