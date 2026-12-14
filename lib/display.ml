@@ -4,7 +4,9 @@ let digits significant x =
     then (
       let rec shortest precision =
         let text = Printf.sprintf "%.*e" precision x in
-        if precision = 16 || float_of_string text = x then text else shortest (precision + 1)
+        if precision = 16 || float_of_string text = x
+        then text
+        else shortest (precision + 1)
       in
       shortest 0)
     else Printf.sprintf "%.*e" (significant - 1) x

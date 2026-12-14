@@ -20,7 +20,10 @@ rp_dynamic <- function(v, digits = 17) {
     return(paste0(
       tag,
       "(",
-      paste(mapply(rp_format, v, shapes, MoreArgs = list(digits = digits)), collapse = ", "),
+      paste(
+        mapply(rp_format, v, shapes, MoreArgs = list(digits = digits)),
+        collapse = ", "
+      ),
       ")"
     ))
   }
@@ -54,7 +57,11 @@ rp_dynamic <- function(v, digits = 17) {
     ))
   }
   if (is.list(v)) {
-    return(paste0("[", paste(vapply(v, rp_dynamic, "", digits), collapse = ", "), "]"))
+    return(paste0(
+      "[",
+      paste(vapply(v, rp_dynamic, "", digits), collapse = ", "),
+      "]"
+    ))
   }
   paste(format(v), collapse = " ")
 }
