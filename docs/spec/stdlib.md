@@ -143,7 +143,10 @@ ordering is UTF-8 byte order.
 
 Literal characters, `.`, character classes and ranges, `\d \w \s` and
 negations, `^ $`, groups, non-capturing groups, named groups, alternation,
-and `* + ? {m,n}` with lazy forms. No backreferences or lookaround. Patterns
+and `* + ? {m,n}` with lazy forms. Each explicit repetition count is at most
+1000. A quantified expression may expand to at most 1000 atoms, counting all
+alternatives and nested repetitions. For an unbounded repetition the minimum
+count is used, with at least one copy counted. No backreferences or lookaround. Patterns
 are validated during checking. Match leftmost-first, nonoverlapping; dot
 excludes newline, anchors match the string boundaries, and shorthand classes
 use ASCII digit/word/whitespace definitions in both dialects. Unicode text
