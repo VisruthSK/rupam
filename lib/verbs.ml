@@ -90,7 +90,8 @@ let rename_columns changes (t : C.table) =
   { t with
     schema = List.map (fun (n, typ) -> renamed n, typ) t.schema
   ; keys = List.map (List.map renamed) t.keys
-  ; order = Option.map (List.map (fun (name, direction) -> renamed name, direction)) t.order
+  ; order =
+      Option.map (List.map (fun (name, direction) -> renamed name, direction)) t.order
   ; restricted = List.map renamed t.restricted
   ; refinements = List.map (fun (n, i) -> renamed n, i) t.refinements
   ; relations = List.map (fun (x, c, y, i) -> renamed x, c, renamed y, i) t.relations
