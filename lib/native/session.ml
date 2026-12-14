@@ -566,7 +566,7 @@ let preview_draft draft source =
   let _, expr = Frontend.table_draft source in
   match snd (Elaborate.item env { declaration = Evaluate expr; span = expr.span }) with
   | [ Show { node = Table table; _ } ] ->
-    materialize (establish ~started t) ~ordering:(ordering t table) table
+    materialize (establish ~started t) ~ordering:(ordering table) table
   | _ -> Diagnostic.fail ~span:expr.span Not_a_table "Expected a table expression"
 ;;
 
