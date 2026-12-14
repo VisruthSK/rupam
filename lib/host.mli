@@ -16,6 +16,7 @@ val file : names -> string -> file
 val uses_root : names -> bool
 val policy_name : names -> TransformIR.policy -> string
 val name : names -> TransformIR.id -> string
+
 type display =
   | Integer
   | Floating

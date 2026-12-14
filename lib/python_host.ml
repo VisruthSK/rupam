@@ -636,11 +636,21 @@ let statement names : C.item -> P.statement option = function
             "print"
             [ (match Host.display e.typ with
                | Integer -> P.call "str" [ v ]
-               | Floating -> P.call "rp_float" [ v; P.Int (string_of_int (Host.digits names)) ]
+               | Floating ->
+                 P.call "rp_float" [ v; P.Int (string_of_int (Host.digits names)) ]
                | Quoted -> P.call "rp_quote" [ v ]
                | Boolean -> P.If (v, P.Str "TRUE", P.Str "FALSE")
-               | (Date | Time | Regex | Duration | Period | Function | Dynamic
-                 | List _ | Option _ | Tuple _ | Record _) as shape ->
+               | ( Date
+                 | Time
+                 | Regex
+                 | Duration
+                 | Period
+                 | Function
+                 | Dynamic
+                 | List _
+                 | Option _
+                 | Tuple _
+                 | Record _ ) as shape ->
                  P.call
                    "rp_show"
                    [ v

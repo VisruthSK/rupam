@@ -1,15 +1,31 @@
 let digits significant x =
-  let target = float_of_string (Printf.sprintf "%.*e" (significant - 1) x) in
   let text =
-    List.find
-      (fun t -> float_of_string t = target)
-      (List.init significant (fun p -> Printf.sprintf "%.*e" p x))
+    if significant = 17
+    then (
+      let rec shortest precision =
+        let text = Printf.sprintf "%.*e" precision x in
+        if precision = 16 || float_of_string text = x then text else shortest (precision + 1)
+      in
+      shortest 0)
+    else Printf.sprintf "%.*e" (significant - 1) x
   in
   let negative = String.starts_with ~prefix:"-" text in
   let mantissa, exponent =
     match String.split_on_char 'e' text with
     | [ m; e ] -> m, int_of_string e
     | _ -> text, 0
+  in
+  let mantissa =
+    if not (String.contains mantissa '.')
+    then mantissa
+    else (
+      let rec end_of_digits i =
+        match mantissa.[i - 1] with
+        | '0' -> end_of_digits (i - 1)
+        | '.' -> i - 1
+        | _ -> i
+      in
+      String.sub mantissa 0 (end_of_digits (String.length mantissa)))
   in
   let digits =
     String.concat "" (String.split_on_char '.' mantissa)

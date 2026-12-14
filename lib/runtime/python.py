@@ -93,13 +93,16 @@ def rp_dynamic(v, digits=17):
         return "None"
     if isinstance(v, tuple) and v and isinstance(v[0], str) and v[0][:1].isupper():
         tag, args = v[0], v[1:]
-        return tag if not args else tag + "(" + ", ".join(rp_dynamic(x, digits) for x in args) + ")"
+        if not args:
+            return tag
+        return tag + "(" + ", ".join(rp_dynamic(x, digits) for x in args) + ")"
     if isinstance(v, tuple):
         return "(" + ", ".join(rp_dynamic(x, digits) for x in v) + ")"
     if isinstance(v, list):
         return "[" + ", ".join(rp_dynamic(x, digits) for x in v) + "]"
     if isinstance(v, dict):
-        return "{" + ", ".join(f"{k} = {rp_dynamic(x, digits)}" for k, x in v.items()) + "}"
+        fields = ", ".join(f"{k} = {rp_dynamic(x, digits)}" for k, x in v.items())
+        return "{" + fields + "}"
     if callable(v):
         return "<function>"
     return str(v)

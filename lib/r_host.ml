@@ -392,7 +392,9 @@ module Make (Tables : Dplyr.TABLES) = struct
         , List.map (fun a -> R.Positional (go a)) args )
     | Call _ -> invalid_arg "A helper call reached the R host before lowering"
     | Construct (tag, args) ->
-      let shapes = `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args) in
+      let shapes =
+        `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
+      in
       R.Call
         ( R.Name "structure"
         , [ R.Positional (R.call "list" (List.map go args))
@@ -559,8 +561,17 @@ module Make (Tables : Dplyr.TABLES) = struct
                  R.call "rp_float" [ v; R.Number (string_of_int (Host.digits names)) ]
                | Quoted -> R.call "rp_quote" [ v ]
                | Boolean -> R.If (v, R.String "TRUE", R.String "FALSE")
-               | (Date | Time | Regex | Duration | Period | Function | Dynamic
-                 | List _ | Option _ | Tuple _ | Record _) as shape ->
+               | ( Date
+                 | Time
+                 | Regex
+                 | Duration
+                 | Period
+                 | Function
+                 | Dynamic
+                 | List _
+                 | Option _
+                 | Tuple _
+                 | Record _ ) as shape ->
                  R.call
                    "rp_show"
                    [ v

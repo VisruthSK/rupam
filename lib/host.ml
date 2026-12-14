@@ -107,9 +107,7 @@ type display =
 
 let rec display (t : T.t) =
   let value =
-    if T.presence_now t.presence = Some true
-    then Option (base t.base)
-    else base t.base
+    if T.presence_now t.presence = Some true then Option (base t.base) else base t.base
   in
   if T.shape_now t.shape = Some Vector then List value else value
 
@@ -126,7 +124,8 @@ and base b =
   | Period -> Period
   | Nested t -> display t
   | Tuple ts -> Tuple (List.map display ts)
-  | Record row -> Record (List.map (fun (n, t) -> n, display t) (T.resolve_row row).fields)
+  | Record row ->
+    Record (List.map (fun (n, t) -> n, display t) (T.resolve_row row).fields)
   | Variant _ | Var _ | Table _ -> Dynamic
   | Arrow _ -> Function
 ;;
