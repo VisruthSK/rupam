@@ -188,11 +188,9 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
       then narrow (choose any (expression ~deferred:true ~checked ~scalar value) P.Null)
       else choose any (go value) P.Null
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
-    | Builtin (Parse_date, args) ->
-      (match Host.patterns Rust Parse_date args with
-       | [ s; { node = Constant (Text f); _ } ] -> parse_date (go s) (P.Str f)
-       | _ -> invalid_arg "parse_date's format is a checked literal")
-    | Builtin (Absolute, _) -> P.Call (pl "lit", [ P.Positional (scalar e) ])
+    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+      parse_date (go s) (P.Str (Date_format.strftime p))
+    | Absolute_path _ -> P.Call (pl "lit", [ P.Positional (scalar e) ])
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x -> cast (go x) "Float64"
@@ -242,12 +240,12 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         | Shown (x, format) ->
           let v = go x in
           (match format, T.repr (T.scalar x.typ) with
-           | Some spec, Date ->
+           | Some (Date_picture p), _ ->
              P.meth
                (P.Attribute (v, "dt"))
                "strftime"
-               [ P.Positional (P.Str (Option.get (Host.date_picture x spec))) ]
-           | Some spec, _ ->
+               [ P.Positional (P.Str (Date_format.strftime p)) ]
+           | Some (Number_format spec), _ ->
              elements v (P.Lambda ([ "v" ], P.call "format" [ P.Name "v"; P.Str spec ]))
            | None, String -> v
            | None, Int -> cast v "String"

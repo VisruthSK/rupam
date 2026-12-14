@@ -25,7 +25,9 @@ let clock seconds = R.qualified "hms" "as_hms" [ R.Positional seconds ]
 let constant : C.constant -> R.expr = function
   | Int i | Number i -> integer i
   | Float f -> R.Number (R.number f)
-  | Text s | Path s | Regex s -> R.String s
+  | Text s | Path s -> R.String s
+  | Regex r -> R.String (Regex.source r)
+  | Picture p -> R.String (Date_format.strftime p)
   | Bool b -> R.Logical b
   | Date d -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
   | Time t -> clock (R.Number (string_of_int t))
@@ -171,41 +173,16 @@ let regex_literal s =
        (List.of_seq (String.to_seq s)))
 ;;
 
-let date_pattern format =
-  let buffer = Buffer.create 32 in
-  Buffer.add_char buffer '^';
-  let rec go = function
-    | '%' :: 'Y' :: rest ->
-      Buffer.add_string buffer "[0-9]{4}";
-      go rest
-    | '%' :: ('m' | 'd') :: rest ->
-      Buffer.add_string buffer "[0-9]{2}";
-      go rest
-    | '%' :: '%' :: rest ->
-      Buffer.add_char buffer '%';
-      go rest
-    | c :: rest ->
-      Buffer.add_string buffer (regex_literal (String.make 1 c));
-      go rest
-    | [] -> Buffer.add_char buffer '$'
-  in
-  go (List.of_seq (String.to_seq format));
-  Buffer.contents buffer
-;;
-
-let parse_date s f =
-  match R.unlocated f with
-  | R.String format ->
-    R.Call
-      ( R.Name "as.Date"
-      , [ R.Positional
-            (if_else
-               (R.call "grepl" [ R.String (date_pattern format); s ])
-               s
-               missing_text)
-        ; R.Named ("format", f)
-        ] )
-  | _ -> invalid_arg "parse_date's format is a checked literal"
+let parse_date s picture =
+  R.Call
+    ( R.Name "as.Date"
+    , [ R.Positional
+          (if_else
+             (R.call "grepl" [ R.String (Date_format.pattern picture); s ])
+             s
+             missing_text)
+      ; R.Named ("format", R.String (Date_format.strftime picture))
+      ] )
 ;;
 
 let dates (row : Prelude.row) args =
@@ -233,7 +210,6 @@ let dates (row : Prelude.row) args =
          (Subtract, a, lubridate "ddays" [ R.Binary (Subtract, weekday a, R.Number "1") ]))
   | (Days | Months), [ n ] -> Some (R.call "as.integer" [ n ])
   | Years, [ n ] -> Some (R.Binary (Multiply, R.call "as.integer" [ n ], R.Number "12L"))
-  | Parse_date, [ s; f ] -> Some (parse_date s f)
   | _ -> None
 ;;
 
@@ -527,8 +503,9 @@ module Make (Tables : TABLES) = struct
       Tables.choose selected (expression checking names value) R.Na
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
-    | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
-      file_path names location
+    | Absolute_path location -> file_path names location
+    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+      parse_date (go s) p
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
@@ -619,9 +596,9 @@ module Make (Tables : TABLES) = struct
       | Shown (x, format) ->
         let v = go x in
         (match format, T.repr (T.scalar x.typ) with
-         | Some spec, Date ->
-           R.call "format" [ v; R.String (Option.get (Host.date_picture x spec)) ]
-         | Some spec, _ -> format_number v (Host.number_format x spec)
+         | Some (Date_picture p), _ ->
+           R.call "format" [ v; R.String (Date_format.strftime p) ]
+         | Some (Number_format spec), _ -> format_number v (Host.number_format x spec)
          | None, String -> v
          | None, Int -> integer_text v
          | None, Float -> R.call "rp_float" [ v ]

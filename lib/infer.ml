@@ -1084,26 +1084,26 @@ and interpolate ctx span pieces =
         | Var _, Some _ ->
           expect_base span (T.fresh_base ~kind:Number ctx.level) p.base;
           number
-        | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f) ->
-          number
+        | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f)
+          -> number
         | Date, Some f ->
           (match Date_format.parse f with
            | Ok picture -> Some (Date_picture picture)
            | Error problem when Date_format.looks_like f ->
-            fail v.span Bad_interpolation problem
-          | Error _ ->
-            fail
-              v.span
-              Type_mismatch
-              "A date takes an ISO 8601 picture such as {d:DD/MM/YYYY}, not a number \
-               format")
-       | _, Some _ ->
-         fail v.span Type_mismatch "A format spec like :.2f applies to numbers"
-       | t, None ->
-         fail
-           v.span
-           Type_mismatch
-           ("Interpolation shows numbers, text and Bool, not " ^ T.display_base t)
+             fail v.span Bad_interpolation problem
+           | Error _ ->
+             fail
+               v.span
+               Type_mismatch
+               "A date takes an ISO 8601 picture such as {d:DD/MM/YYYY}, not a number \
+                format")
+        | _, Some _ ->
+          fail v.span Type_mismatch "A format spec like :.2f applies to numbers"
+        | t, None ->
+          fail
+            v.span
+            Type_mismatch
+            ("Interpolation shows numbers, text and Bool, not " ^ T.display_base t)
       in
       ( Option.to_list (Option.map (fun e -> C.Fixed e) echo) @ [ C.Shown (v, format) ]
       , [ p ] )

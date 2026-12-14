@@ -429,7 +429,8 @@ let map_arms f arms =
 let map f e =
   let node : node =
     match e.node with
-    | (Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Table _) as node -> node
+    | (Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Table _) as
+      node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
     | Unary (op, x) -> Unary (op, f x)

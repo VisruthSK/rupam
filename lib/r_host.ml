@@ -316,8 +316,9 @@ module Make (Tables : Dplyr.TABLES) = struct
            (ps, builtin row ~types:params ~result (List.map (fun p -> R.Name p) ps))
        | _ -> R.Name name)
     | Variable id -> name id
-    | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
-      Dplyr.file_path names location
+    | Absolute_path location -> Dplyr.file_path names location
+    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+      Dplyr.parse_date (go s) p
     | Builtin (row, args) ->
       builtin
         row
@@ -436,10 +437,10 @@ module Make (Tables : Dplyr.TABLES) = struct
         (List.map
            (function
              | C.Fixed s -> R.String s
-             | Shown (x, Some spec) ->
-               (match Host.date_picture x spec with
-                | Some picture -> R.call "format" [ go x; R.String picture ]
-                | None -> Dplyr.format_number (go x) (Host.number_format x spec))
+             | Shown (x, Some (Date_picture p)) ->
+               R.call "format" [ go x; R.String (Date_format.strftime p) ]
+             | Shown (x, Some (Number_format spec)) ->
+               Dplyr.format_number (go x) (Host.number_format x spec)
              | Shown (x, None) ->
                (match T.repr (T.scalar x.typ) with
                 | String | Path -> go x

@@ -10,7 +10,8 @@ type value =
   | Text of string
   | Date of int
   | Time of int
-  | Regex of string
+  | Regex of Regex.t
+  | Picture of Date_format.t
   | Duration of int
   | Period of int
   | Missing
@@ -45,7 +46,8 @@ let rec display = function
   | Missing -> "None"
   | Date d -> "d\"" ^ Calendar.to_iso d ^ "\""
   | Time t -> "t\"" ^ Time_of_day.to_iso t ^ "\""
-  | Regex s -> "r\"" ^ s ^ "\""
+  | Regex r -> "r\"" ^ Regex.source r ^ "\""
+  | Picture p -> Date_format.picture p
   | Duration d -> Printf.sprintf "days(%d)" d
   | Period m -> Printf.sprintf "months(%d)" m
   | Tuple vs -> "(" ^ String.concat ", " (List.map display vs) ^ ")"
@@ -298,10 +300,7 @@ let builtin e call (row : Prelude.row) args =
   | Trim, [ v ] -> Text (trim_white (text v))
   | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
   | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
-  | Detect, [ v; (Text source | Regex source) ] ->
-    (match Regex.parse source with
-     | Ok pattern -> Bool (Regex.search pattern (text v))
-     | Error problem -> invalid_arg problem)
+  | Detect, [ v; Regex pattern ] -> Bool (Regex.search pattern (text v))
   | Sequence, [ first; last; step ] -> sequence e first last step
   | Year_of, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
@@ -327,14 +326,8 @@ let builtin e call (row : Prelude.row) args =
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
   | Years, [ n ] -> Period (12 * Integer.to_int (integer n))
-  | Parse_date, [ s; f ] ->
-    (match Date_format.parse (text f) with
-     | Ok picture ->
-       Option.fold
-         ~none:Missing
-         ~some:(fun d -> Date d)
-         (Date_format.read picture (text s))
-     | Error problem -> invalid_arg problem)
+  | Parse_date, [ s; Picture picture ] ->
+    Option.fold ~none:Missing ~some:(fun d -> Date d) (Date_format.read picture (text s))
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -427,7 +420,8 @@ and constant : C.constant -> value = function
   | Bool b -> Bool b
   | Date d -> Date d
   | Time t -> Time t
-  | Regex s -> Regex s
+  | Regex r -> Regex r
+  | Picture p -> Picture p
 ;;
 
 let rec eval env ?rows (e : C.expr) =
@@ -594,12 +588,12 @@ let rec eval env ?rows (e : C.expr) =
       List.map
         (function
           | C.Fixed s -> Some s
-          | Shown (x, Some spec) when T.repr (T.scalar x.typ) = Date ->
-            (match here x, Date_format.parse spec with
-             | Missing, _ -> None
-             | Date d, Ok picture -> Some (Date_format.render picture d)
+          | Shown (x, Some (Date_picture picture)) ->
+            (match here x with
+             | Missing -> None
+             | Date d -> Some (Date_format.render picture d)
              | _ -> fail x Unsupported_feature "A date spec needs a date")
-          | Shown (x, Some _) ->
+          | Shown (x, Some (Number_format _)) ->
             fail x Unsupported_feature "Format specs are not in the reference evaluator"
           | Shown (x, None) ->
             (match here x with
@@ -613,6 +607,7 @@ let rec eval env ?rows (e : C.expr) =
     then Missing
     else Text (String.concat "" (List.filter_map Fun.id parts))
   | Table t -> Frame (table env t)
+  | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
 
 and apply e f args =
   match f with
@@ -996,8 +991,7 @@ let run ~root env items =
   let resolve =
     C.rewrite (fun e ->
       match e.node with
-      | Builtin (Absolute, [ { node = Constant (Path p); _ } ]) ->
-        { e with node = Constant (Text (Location.absolute ~root p)) }
+      | Absolute_path p -> { e with node = Constant (Text (Location.absolute ~root p)) }
       | _ -> e)
   in
   let eval env e = eval env (resolve e) in

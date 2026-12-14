@@ -125,12 +125,6 @@ let reduction_kind names (r : Prelude.reduction) e =
   if r = Sum && names.checked && integer e then "int_sum" else Prelude.reduction_name r
 ;;
 
-let date_picture (e : C.expr) spec =
-  match T.repr (T.scalar e.typ), Date_format.parse spec with
-  | Date, Ok picture -> Some (Date_format.strftime picture)
-  | _ -> None
-;;
-
 let number_format e spec =
   let typed = spec <> "" && String.contains "dfeg%" spec.[String.length spec - 1] in
   if integer e && not typed then spec ^ "d" else spec
@@ -172,17 +166,7 @@ let nonportable items =
 
 let patterns dialect (row : Prelude.row) (args : C.expr list) =
   match row, args with
-  | Detect, [ x; ({ node = Constant (Text text); _ } as pattern) ] ->
-    (match Regex.parse text with
-     | Ok regex ->
-       [ x; { pattern with node = Constant (Text (Regex.lower dialect regex)) } ]
-     | Error problem -> invalid_arg problem)
-  | Detect, _ -> invalid_arg "str_detect's pattern is a checked literal"
-  | Parse_date, [ x; ({ node = Constant (Text text); _ } as format) ] ->
-    (match Date_format.parse text with
-     | Ok picture ->
-       [ x; { format with node = Constant (Text (Date_format.strftime picture)) } ]
-     | Error problem -> invalid_arg problem)
-  | Parse_date, _ -> invalid_arg "parse_date's format is a checked literal"
+  | Detect, [ x; ({ node = Constant (Regex r); _ } as pattern) ] ->
+    [ x; { pattern with node = Constant (Text (Regex.lower dialect r)) } ]
   | _ -> args
 ;;

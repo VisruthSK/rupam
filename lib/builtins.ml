@@ -202,7 +202,6 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
       | None, Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
       | None, None -> invalid_arg "Builtins.apply: no constant argument"
     in
-
     let row, values =
       match row, values with
       | Round, [ _; _ ] -> Prelude.Round_digits, values
@@ -235,8 +234,9 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
            (match Date_format.parse s with
             | Ok picture ->
               ( row
-              , [ x; { format with node = Constant (Picture picture); typ = T.single String } ]
-              )
+              , [ x
+                ; { format with node = Constant (Picture picture); typ = T.single String }
+                ] )
             | Error problem -> fail format.span Wrong_arguments problem)
          | _ -> row, values)
       | row, _ -> row, values

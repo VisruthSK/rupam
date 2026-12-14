@@ -349,7 +349,9 @@ let operator : Syntax.binary -> P.operator = function
 let constant : C.constant -> P.expr = function
   | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
-  | Text s | Path s | Regex s -> P.Str s
+  | Text s | Path s -> P.Str s
+  | Regex r -> P.Str (Regex.source r)
+  | Picture p -> P.Str (Date_format.strftime p)
   | Bool b -> P.Bool b
   | Date d ->
     let y, m, day = Calendar.ymd d in
@@ -386,8 +388,7 @@ and node names (e : C.expr) : P.expr =
          (ps, builtin ~checked:(Host.checked names) row (List.map (fun p -> P.Name p) ps))
      | _ -> P.Name name)
   | Variable id -> name id
-  | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
-    absolute names location
+  | Absolute_path location -> absolute names location
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)
@@ -483,10 +484,9 @@ and node names (e : C.expr) : P.expr =
   | Text pieces ->
     let part = function
       | C.Fixed s -> P.Str s
-      | Shown (x, Some spec) ->
-        P.call
-          "format"
-          [ go x; P.Str (Option.value (Host.date_picture x spec) ~default:spec) ]
+      | Shown (x, Some (Date_picture p)) ->
+        P.call "format" [ go x; P.Str (Date_format.strftime p) ]
+      | Shown (x, Some (Number_format spec)) -> P.call "format" [ go x; P.Str spec ]
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
          | String | Path -> go x

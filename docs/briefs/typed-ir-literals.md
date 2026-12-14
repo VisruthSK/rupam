@@ -1,7 +1,7 @@
 # Typed IR for checked literals
 
-Branch `typed-ir`, on top of `reread-hosts` (#53). Work in progress: the tree
-does not build yet. Approved by the author on 2026-12-13.
+Branch `typed-ir` (#54), on top of `reread-hosts` (#53). Approved by the author on
+2026-12-13. Implemented; the remaining work is the stringly typed list below.
 
 ## Goal
 
@@ -27,32 +27,15 @@ the shape of a checked argument.
 - `Builtins` call checks now read the shared `constant_argument` table. The
   earlier commit `ef14b0e` claimed this, but the edit had not applied.
 
-## Remaining, in build-error order
+## Also done
 
-1. `dplyr.ml` and `python_host.ml` constant tables: `Regex r -> String
-   (Regex.source r)`, `Picture p -> String (Date_format.strftime p)`.
-2. `parse_date`: in dplyr, r_host, polars and python_host, match
-   `Builtin (Parse_date, [ s; { node = Constant (Picture p) } ])` and lower with
-   `Date_format.strftime p`; dplyr validates with `Date_format.pattern p`. Delete
-   `Dplyr.date_pattern`, the `Parse_date` row in `Dplyr.dates`, the polars
-   `Host.patterns` re-match and the `invalid_arg "checked literal"` arms.
-   Keep `Dplyr.regex_literal`: tidypolars `Starts`/`Ends` still use it.
-3. `Host.patterns`: keep only `Detect, [ x; Constant (Regex r) ] -> Text
-   (Regex.lower dialect r)`. Delete `Host.date_picture`.
-4. `Shown`: in dplyr, polars, python_host and r_host, `Some (Number_format s)`
-   goes the number path and `Some (Date_picture p)` uses `Date_format.strftime
-   p`.
-5. `Absolute_path location`: replace the `Builtin (Absolute, [ Constant (Path
-   _) ])` arms in dplyr, r_host and python_host. In polars, delete the dead
-   `Builtin (Absolute, _)` arm and lower it as a scalar literal. In the
-   reference evaluator, `Reference.run ~root` rewrites `Absolute_path p` to
-   `Location.absolute ~root p`.
-6. Reference: `Regex r` displays `r"<source>"`; `Detect` uses `Regex.search r`;
-   `Parse_date` uses `Date_format.read p`; a `Shown` date uses
-   `Date_format.render p`.
-7. Then `scripts/dev fmt`, `scripts/dev unit`, `scripts/dev promote` (strip
-   CRLF), and check the `transform-ir` expect output with the new sexps. No
-   behaviour or generated-code change is intended apart from sexp dumps.
+- Backends lower `parse_date` from the picture (dplyr validates with
+  `Date_format.pattern`), `Shown` dates with `Date_format.strftime`, and
+  `Absolute_path` through each host's file path. `Host.date_picture`,
+  `Dplyr.date_pattern` and the checked-literal `invalid_arg` arms are gone;
+  `Host.patterns` only lowers a parsed `str_detect` pattern.
+- The reference evaluator holds parsed `Regex` and `Picture` values and
+  resolves `Absolute_path` against the root `Reference.run` is given.
 
 ## Further stringly typed spots to type
 
