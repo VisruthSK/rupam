@@ -49,7 +49,6 @@ let code_points s =
 ;;
 
 let ascii c = if c < 128 then Char.chr c else '\000'
-
 let repeat_limit = 1000
 
 let rec expanded_size = function
