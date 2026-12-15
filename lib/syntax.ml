@@ -173,6 +173,7 @@ and piece =
 and hole =
   { at : span
   ; source : string
+  ; spec : string option
   }
 
 and slot =
@@ -242,9 +243,9 @@ type item =
 let literal_text = function
   | Int s | Float s -> s
   | Text s -> Display.literal s
-  | Date s -> "d\"" ^ s ^ "\""
-  | Time s -> "t\"" ^ s ^ "\""
-  | Regex s -> "r\"" ^ s ^ "\""
+  | Date s -> Display.date_literal s
+  | Time s -> Display.time_literal s
+  | Regex s -> Display.regex_literal s
   | Bool true -> "TRUE"
   | Bool false -> "FALSE"
   | Absent -> "None"

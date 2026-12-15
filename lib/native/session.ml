@@ -105,24 +105,26 @@ let stop t =
   t.host <- None
 ;;
 
-let fresh t =
-  List.iter (fun (_, r) -> discard r) t.results;
-  t.results <- [];
-  t.current <- initial ~project:t.project ~directory:t.directory;
-  t.past <- [];
-  t.future <- [];
-  t.path <- None;
-  t.saved <- None;
-  t.counter <- 0;
-  Option.iter
-    (fun h ->
-       Worker.clear h.worker;
-       Hashtbl.reset h.established;
-       Hashtbl.reset h.validated;
-       let module B = (val Backend.of_target h.target) in
-       Worker.send h.worker B.preamble)
-    t.host
-;;
+module Dev = struct
+  let reset t =
+    List.iter (fun (_, r) -> discard r) t.results;
+    t.results <- [];
+    t.current <- initial ~project:t.project ~directory:t.directory;
+    t.past <- [];
+    t.future <- [];
+    t.path <- None;
+    t.saved <- None;
+    t.counter <- 0;
+    Option.iter
+      (fun h ->
+         Worker.clear h.worker;
+         Hashtbl.reset h.established;
+         Hashtbl.reset h.validated;
+         let module B = (val Backend.of_target h.target) in
+         Worker.send h.worker B.preamble)
+      t.host
+  ;;
+end
 
 let session_target target =
   if not (Target.runs_sessions target)
@@ -157,7 +159,9 @@ let host ?(started = fun _ -> ()) t =
     let module B = (val Backend.of_target target) in
     let h =
       { worker
-      ; names = Host.checking (B.names (Resolved t.directory))
+      ; names =
+          Host.checking
+            (B.names ~digits:t.project.display_digits.value (Resolved t.directory))
       ; established = Hashtbl.create 64
       ; validated = Hashtbl.create 8
       ; target
@@ -238,9 +242,12 @@ let commit t revision =
 
 let ordering (table : TransformIR.table) =
   let rec visible_prefix = function
-    | ((name, _) as key) :: rest when not (List.mem name table.restricted) ->
-      key :: visible_prefix rest
-    | _ -> []
+    | [] -> []
+    | (id, direction) :: rest ->
+      let name = TransformIR.column_name table id in
+      if List.mem name table.restricted
+      then []
+      else (name, direction) :: visible_prefix rest
   in
   match table.order with
   | None -> Page.Unordered
@@ -582,7 +589,7 @@ let code t ?(mode = Definition) target source =
     match t.host with
     | Some h when h.target.language = target.language ->
       Host.rooted root (Host.unchecked h.names)
-    | _ -> B.names root
+    | _ -> B.names ~digits:t.project.display_digits.value root
   in
   let items = items t in
   let defined name =
@@ -595,7 +602,12 @@ let code t ?(mode = Definition) target source =
   in
   match mode, defined (String.trim source) with
   | Definition, Some i -> B.statements names [ List.nth items i ]
-  | Full, Some i -> fst (B.script root (List.filteri (fun j _ -> j <= i) items))
+  | Full, Some i ->
+    fst
+      (B.script
+         ~digits:t.project.display_digits.value
+         root
+         (List.filteri (fun j _ -> j <= i) items))
   | (Definition | Full | Expression), _ -> B.table names (table t source)
 ;;
 
@@ -646,7 +658,3 @@ let lock t =
     Lock.establish ~project:t.project ~source (items t)
   | _ -> Diagnostic.fail Unsaved_analysis "Save the analysis with :save before locking it"
 ;;
-
-module Dev = struct
-  let reset = fresh
-end

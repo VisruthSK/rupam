@@ -35,13 +35,23 @@ type constant =
   | Bool of bool
   | Date of int
   | Time of int
-  | Regex of string
+  | Regex of Regex.t
+  | Picture of Date_format.t
+[@@deriving sexp_of]
+
+type format =
+  | Number_format of string
+  | Date_picture of Date_format.t
 [@@deriving sexp_of]
 
 type direction =
   | Ascending
   | Descending
 [@@deriving sexp_of]
+
+(* A column identity within the current schema. Projection remaps these
+   positions, while renaming leaves them intact. *)
+type column_id = int [@@deriving sexp_of]
 
 type join_kind =
   | Inner
@@ -76,6 +86,7 @@ and node =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * expr list
+  | Absolute_path of string
   | Reduce of Prelude.reduction * decision * expr
   | Count
   | Unary of Syntax.unary * expr
@@ -133,7 +144,7 @@ and pattern =
 
 and piece =
   | Fixed of string
-  | Shown of expr * string option
+  | Shown of expr * format option
 
 and table =
   { source : source
@@ -141,7 +152,7 @@ and table =
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : (string * direction) list option
+  ; order : (column_id * direction) list option
   ; restricted : string list
   ; refinements : (string * (Interval.t[@sexp.opaque])) list
   ; relations : (string * combination * string * (Interval.t[@sexp.opaque])) list
@@ -266,6 +277,23 @@ let shape e =
 let names table = List.map fst table.schema
 let stages table = List.rev table.stages_rev
 let add_stage at step table = { table with stages_rev = { step; at } :: table.stages_rev }
+let column_id table name = List.find_index (fun (n, _) -> n = name) table.schema
+let column_name table id = fst (List.nth table.schema id)
+
+let project_order table columns =
+  Option.map
+    (fun order ->
+       let rec prefix = function
+         | [] -> []
+         | (id, direction) :: rest ->
+           (match List.find_index (( = ) id) columns with
+            | None -> []
+            | Some id -> (id, direction) :: prefix rest)
+       in
+       prefix order)
+    table.order
+;;
+
 let row table = { Types.fields = table.schema; rest = table.rest }
 
 let rec exists f e =
@@ -273,7 +301,7 @@ let rec exists f e =
   ||
   let any = List.exists (exists f) in
   match e.node with
-  | Constant _ | Absent | Variable _ | Column _ | Count -> false
+  | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count -> false
   | Table t -> exists_table f t
   | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs ->
     any xs
@@ -427,7 +455,8 @@ let map_arms f arms =
 let map f e =
   let node : node =
     match e.node with
-    | (Constant _ | Absent | Variable _ | Column _ | Count | Table _) as node -> node
+    | (Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Table _) as
+      node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
     | Unary (op, x) -> Unary (op, f x)

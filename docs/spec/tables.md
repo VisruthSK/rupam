@@ -329,9 +329,9 @@ write_csv(summary, "summary.csv")
 - A generated script applies the same rule from its working directory when it
   runs, so it runs from inside the root. In a project, generated R starts
   with `here::i_am("rupam.toml")` and reads `here::here("data/sales.csv")`.
-  Otherwise generated R computes `ROOT` once and reads
-  `file.path(ROOT, "data/sales.csv")`. Generated Python computes `ROOT` once
-  and reads `ROOT / "data/sales.csv"`.
+  Otherwise generated R computes `rp_root` once and reads
+  `file.path(rp_root, "data/sales.csv")`. Generated Python computes `rp_root` once
+  and reads `rp_root / "data/sales.csv"`.
 - A file that cannot be read is `unreadable-input`, naming the path as
   written, the path it resolved to and the root, and the closest existing
   name when there is one.

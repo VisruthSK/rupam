@@ -1,11 +1,15 @@
-rp_float <- function(x) {
+rp_float <- function(x, digits = 17) {
   one <- function(v) {
     if (is.na(v)) {
       return(NA_character_)
     }
-    for (precision in 0:16) {
-      text <- sprintf("%.*e", precision, v)
-      if (as.numeric(text) == v) break
+    if (digits < 17) {
+      text <- sub("\\.?0+e", "e", sprintf("%.*e", digits - 1L, v))
+    } else {
+      for (precision in 0:16) {
+        text <- sprintf("%.*e", precision, v)
+        if (as.numeric(text) == v) break
+      }
     }
     negative <- startsWith(text, "-")
     digits <- gsub("[-.]", "", sub("e.*", "", text))

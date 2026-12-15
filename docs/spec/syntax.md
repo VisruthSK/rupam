@@ -62,7 +62,9 @@
 - Date, time and regex literals are validated during checking. A time is
   `t"hh:mm"` or `t"hh:mm:ss"` in ISO 8601 extended form, 24-hour, from
   `00:00` to `23:59:59`, in whole seconds.
-- Strings interpolate `{expr}`, `{expr:spec}` and `{expr=}`. `{expr}` inserts
+- Strings interpolate `{expr}`, `{expr::spec}` and `{expr=}`. A top-level
+  `::` outside a quoted identifier starts the format spec. A single `:`
+  belongs to the expression. `{expr}` inserts
   `String(expr)`, the rupam display format ([Conversions](types.md#conversions)),
   and requires a `showable` type. `{expr=}` inserts the expression's source
   text, `=`, then its display. Specs follow Python's format mini-language for
@@ -290,7 +292,8 @@ A bound is included unless a `<` next to the dots excludes it:
 - Open ranges (`a..`, `a<..`, `..b`, `..<b`) appear only in patterns, indexing and refinements.
 - In a column selector, `a:b` is the columns from `a` to `b` in schema order,
   as in dplyr. Elsewhere `a:b` is an `r-range` error with the fix `a..b`.
-- Inside a string slot, `:` always starts a format spec.
+- Inside a string slot, a top-level `::` outside a quoted identifier starts a
+  format spec.
 - Vectors index from 1. `x[end]` is the last element. `x[2..]`, `x[..<4]`
   and `x[2..end]` are slices. An index or slice outside the vector is an
   error. Tables have no positional indexing.

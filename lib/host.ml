@@ -9,9 +9,10 @@ type names =
   ; checked : bool
   ; root : Location.root
   ; rooted_files : bool ref
+  ; digits : int
   }
 
-let names root reserved =
+let names ?(digits = Display.default_digits) root reserved =
   { reserved = Hashtbl.of_seq (Seq.map (fun n -> n, ()) (List.to_seq reserved))
   ; bound = Hashtbl.create 64
   ; used = Hashtbl.create 64
@@ -19,9 +20,11 @@ let names root reserved =
   ; checked = false
   ; root
   ; rooted_files = ref false
+  ; digits
   }
 ;;
 
+let digits names = names.digits
 let checking names = { names with checked = true }
 let unchecked names = { names with checked = false }
 let checked names = names.checked
@@ -85,37 +88,68 @@ let name names (id : C.id) =
     chosen
 ;;
 
-let rec descriptor (t : T.t) : Yojson.Basic.t =
-  let value =
-    if T.presence_now t.presence = Some true
-    then `List [ `String "option"; base t.base ]
-    else base t.base
-  in
-  if T.shape_now t.shape = Some Vector then `List [ `String "list"; value ] else value
+type display =
+  | Integer
+  | Floating
+  | Boolean
+  | Quoted
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Function
+  | Dynamic
+  | List of display
+  | Option of display
+  | Tuple of display list
+  | Record of (string * display) list
 
-and base b : Yojson.Basic.t =
+let rec display (t : T.t) =
+  let value =
+    if T.presence_now t.presence = Some true then Option (base t.base) else base t.base
+  in
+  if T.shape_now t.shape = Some Vector then List value else value
+
+and base b =
   match T.repr b with
-  | Int -> `String "int"
-  | Float -> `String "float"
-  | Bool -> `String "bool"
-  | String | Path -> `String "string"
+  | Int -> Integer
+  | Float -> Floating
+  | Bool -> Boolean
+  | String | Path -> Quoted
+  | Date -> Date
+  | Time -> Time
+  | Regex -> Regex
+  | Duration -> Duration
+  | Period -> Period
+  | Nested t -> display t
+  | Tuple ts -> Tuple (List.map display ts)
+  | Record row ->
+    Record (List.map (fun (n, t) -> n, display t) (T.resolve_row row).fields)
+  | Variant _ | Var _ | Table _ -> Dynamic
+  | Arrow _ -> Function
+;;
+
+let rec descriptor : display -> Yojson.Basic.t = function
+  | Integer -> `String "int"
+  | Floating -> `String "float"
+  | Boolean -> `String "bool"
+  | Quoted -> `String "string"
   | Date -> `String "date"
   | Time -> `String "time"
   | Regex -> `String "regex"
   | Duration -> `String "duration"
   | Period -> `String "period"
-  | Nested t -> descriptor t
-  | Tuple ts -> `List (`String "tuple" :: List.map descriptor ts)
-  | Record row ->
+  | Function -> `String "function"
+  | Dynamic -> `String "any"
+  | List element -> `List [ `String "list"; descriptor element ]
+  | Option element -> `List [ `String "option"; descriptor element ]
+  | Tuple fields -> `List (`String "tuple" :: List.map descriptor fields)
+  | Record fields ->
     `List
       [ `String "record"
-      ; `List
-          (List.map
-             (fun (n, t) -> `List [ `String n; descriptor t ])
-             (T.resolve_row row).fields)
+      ; `List (List.map (fun (n, field) -> `List [ `String n; descriptor field ]) fields)
       ]
-  | Variant _ | Var _ | Table _ -> `String "any"
-  | Arrow _ -> `String "function"
 ;;
 
 let float e = T.scalar e.C.typ = Float
@@ -123,12 +157,6 @@ let integer e = T.scalar e.C.typ = Int
 
 let reduction_kind names (r : Prelude.reduction) e =
   if r = Sum && names.checked && integer e then "int_sum" else Prelude.reduction_name r
-;;
-
-let date_picture (e : C.expr) spec =
-  match T.repr (T.scalar e.typ), Date_format.parse spec with
-  | Date, Ok picture -> Some picture
-  | _ -> None
 ;;
 
 let number_format e spec =
@@ -172,17 +200,7 @@ let nonportable items =
 
 let patterns dialect (row : Prelude.row) (args : C.expr list) =
   match row, args with
-  | Detect, [ x; ({ node = Constant (Text text); _ } as pattern) ] ->
-    (match Regex.parse text with
-     | Ok regex ->
-       [ x; { pattern with node = Constant (Text (Regex.lower dialect regex)) } ]
-     | Error problem -> invalid_arg problem)
-  | Detect, _ -> invalid_arg "str_detect's pattern is a checked literal"
-  | Parse_date, [ x; ({ node = Constant (Text text); _ } as format) ] ->
-    (match Date_format.parse text with
-     | Ok picture ->
-       [ x; { format with node = Constant (Text (Date_format.strftime picture)) } ]
-     | Error problem -> invalid_arg problem)
-  | Parse_date, _ -> invalid_arg "parse_date's format is a checked literal"
+  | Detect, [ x; ({ node = Constant (Regex r); _ } as pattern) ] ->
+    [ x; { pattern with node = Constant (Text (Regex.lower dialect r)) } ]
   | _ -> args
 ;;

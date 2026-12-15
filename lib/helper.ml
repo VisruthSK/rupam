@@ -67,6 +67,7 @@ let propagates (id : C.id) body =
           | Slice _
           | Foreign _
           | Text _
+          | Absolute_path _
           | Table _ -> true)
        body)
 ;;

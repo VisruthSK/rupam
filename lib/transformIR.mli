@@ -25,11 +25,18 @@ type constant =
   | Bool of bool
   | Date of int
   | Time of int
-  | Regex of string
+  | Regex of Regex.t
+  | Picture of Date_format.t
+
+type format =
+  | Number_format of string
+  | Date_picture of Date_format.t
 
 type direction =
   | Ascending
   | Descending
+
+type column_id
 
 type join_kind =
   | Inner
@@ -61,6 +68,7 @@ and node =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * expr list
+  | Absolute_path of string
   | Reduce of Prelude.reduction * decision * expr
   | Count
   | Unary of Syntax.unary * expr
@@ -118,7 +126,7 @@ and pattern =
 
 and piece =
   | Fixed of string
-  | Shown of expr * string option
+  | Shown of expr * format option
 
 and table =
   { source : source
@@ -126,7 +134,7 @@ and table =
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : (string * direction) list option
+  ; order : (column_id * direction) list option
   ; restricted : string list
   ; refinements : (string * Interval.t) list
   ; relations : (string * combination * string * Interval.t) list
@@ -234,3 +242,6 @@ val mentions : id list -> expr -> bool
 val tabular : item list -> bool
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t
+val column_id : table -> string -> column_id option
+val column_name : table -> column_id -> string
+val project_order : table -> column_id list -> (column_id * direction) list option

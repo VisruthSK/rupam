@@ -49,7 +49,6 @@ let reserved =
   ; "re"
   ; "statistics"
   ; "sys"
-  ; "ROOT"
   ]
   @ String.split_on_char
       ' '
@@ -77,8 +76,8 @@ let reserved =
        tuple type vars zip"
 ;;
 
-let names root = Host.names root reserved
-let under_root location = P.Binary (Divide, P.Name "ROOT", P.Str location)
+let names ?digits root = Host.names ?digits root reserved
+let under_root location = P.Binary (Divide, P.Name "rp_root", P.Str location)
 
 let file_path names location =
   match Host.file names location with
@@ -364,7 +363,9 @@ let format_date value picture =
 let constant : C.constant -> P.expr = function
   | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
-  | Text s | Path s | Regex s -> P.Str s
+  | Text s | Path s -> P.Str s
+  | Regex r -> P.Str (Regex.source r)
+  | Picture p -> P.Str (Date_format.strftime p)
   | Bool b -> P.Bool b
   | Date d ->
     let y, m, day = Calendar.ymd d in
@@ -401,8 +402,7 @@ and node names (e : C.expr) : P.expr =
          (ps, builtin ~checked:(Host.checked names) row (List.map (fun p -> P.Name p) ps))
      | _ -> P.Name name)
   | Variable id -> name id
-  | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
-    absolute names location
+  | Absolute_path location -> absolute names location
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)
@@ -498,10 +498,8 @@ and node names (e : C.expr) : P.expr =
   | Text pieces ->
     let part = function
       | C.Fixed s -> P.Str s
-      | Shown (x, Some spec) ->
-        (match Host.date_picture x spec with
-         | Some picture -> format_date (go x) picture
-         | None -> P.call "format" [ go x; P.Str spec ])
+      | Shown (x, Some (Date_picture p)) -> format_date (go x) p
+      | Shown (x, Some (Number_format spec)) -> P.call "format" [ go x; P.Str spec ]
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
          | String | Path -> go x
@@ -630,13 +628,34 @@ let statement names : C.item -> P.statement option = function
   | Show { node = Table t; _ } ->
     Some (P.Expression (P.call "print" [ collected names t ]))
   | Show e ->
+    let v = value names e in
     Some
       (P.Expression
          (P.call
             "print"
-            [ P.call
-                "rp_show"
-                [ value names e; P.Str (Yojson.Basic.to_string (Host.descriptor e.typ)) ]
+            [ (match Host.display e.typ with
+               | Integer -> P.call "str" [ v ]
+               | Floating ->
+                 P.call "rp_float" [ v; P.Int (string_of_int (Host.digits names)) ]
+               | Quoted -> P.call "rp_quote" [ v ]
+               | Boolean -> P.If (v, P.Str "TRUE", P.Str "FALSE")
+               | ( Date
+                 | Time
+                 | Regex
+                 | Duration
+                 | Period
+                 | Function
+                 | Dynamic
+                 | List _
+                 | Option _
+                 | Tuple _
+                 | Record _ ) as shape ->
+                 P.call
+                   "rp_show"
+                   [ v
+                   ; P.Str (Yojson.Basic.to_string (Host.descriptor shape))
+                   ; P.Int (string_of_int (Host.digits names))
+                   ])
             ]))
   | Write ({ node = Table t; _ }, path) ->
     Some
@@ -652,7 +671,7 @@ let statements names items = List.filter_map (statement names) items
 
 let root_search test fallback =
   Printf.sprintf
-    "ROOT = next(\n\
+    "rp_root = next(\n\
     \    (\n\
     \        directory\n\
     \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
@@ -667,7 +686,7 @@ let root_search test fallback =
 let project_root =
   P.Verbatim
     (root_search "(directory / \"rupam.toml\").exists()" "None"
-     ^ "if ROOT is None:\n\
+     ^ "if rp_root is None:\n\
        \    raise FileNotFoundError(\n\
        \        \"No rupam.toml in the working directory or any folder above it: \"\n\
        \        \"run this script from inside its project\"\n\
@@ -685,8 +704,8 @@ let here_root =
        "pathlib.Path.cwd()")
 ;;
 
-let script root items =
-  let names = names root in
+let script ?digits root items =
+  let names = names ?digits root in
   let body = statements names items in
   let body =
     match Host.uses_root names, Host.root names with

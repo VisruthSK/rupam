@@ -10,7 +10,7 @@ rp_quote <- function(text) {
   paste0("\"", text, "\"")
 }
 
-rp_dynamic <- function(v) {
+rp_dynamic <- function(v, digits = 17) {
   tag <- attr(v, "tag")
   if (!is.null(tag)) {
     if (length(v) == 0) {
@@ -20,7 +20,10 @@ rp_dynamic <- function(v) {
     return(paste0(
       tag,
       "(",
-      paste(mapply(rp_format, v, shapes), collapse = ", "),
+      paste(
+        mapply(rp_format, v, shapes, MoreArgs = list(digits = digits)),
+        collapse = ", "
+      ),
       ")"
     ))
   }
@@ -30,7 +33,7 @@ rp_dynamic <- function(v) {
   if (is.atomic(v) && length(v) != 1) {
     return(paste0(
       "[",
-      paste(vapply(as.list(v), rp_dynamic, ""), collapse = ", "),
+      paste(vapply(as.list(v), rp_dynamic, "", digits), collapse = ", "),
       "]"
     ))
   }
@@ -38,7 +41,7 @@ rp_dynamic <- function(v) {
     return(if (v) "TRUE" else "FALSE")
   }
   if (is.double(v)) {
-    return(rp_float(v))
+    return(rp_float(v, digits))
   }
   if (is.character(v)) {
     return(rp_quote(v))
@@ -49,12 +52,16 @@ rp_dynamic <- function(v) {
   if (!is.null(names(v))) {
     return(paste0(
       "{",
-      paste(names(v), "=", vapply(v, rp_dynamic, ""), collapse = ", "),
+      paste(names(v), "=", vapply(v, rp_dynamic, "", digits), collapse = ", "),
       "}"
     ))
   }
   if (is.list(v)) {
-    return(paste0("[", paste(vapply(v, rp_dynamic, ""), collapse = ", "), "]"))
+    return(paste0(
+      "[",
+      paste(vapply(v, rp_dynamic, "", digits), collapse = ", "),
+      "]"
+    ))
   }
   paste(format(v), collapse = " ")
 }
@@ -73,12 +80,12 @@ rp_date_text <- function(v, picture) {
   )
 }
 
-rp_format <- function(v, shape) {
+rp_format <- function(v, shape, digits = 17) {
   if (is.character(shape)) {
     return(switch(
       shape,
       int = format(v, scientific = FALSE),
-      float = rp_float(v),
+      float = rp_float(v, digits),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
       string = rp_quote(v),
       date = paste0('d"', rp_date_text(v, "%1$04d-%2$02d-%3$02d"), '"'),
@@ -87,24 +94,27 @@ rp_format <- function(v, shape) {
       duration = paste0("days(", v, ")"),
       period = paste0("months(", v, ")"),
       `function` = "<function>",
-      rp_dynamic(v)
+      rp_dynamic(v, digits)
     ))
   }
   switch(
     shape[[1]],
     list = paste0(
       "[",
-      paste(vapply(v, rp_format, "", shape[[2]]), collapse = ", "),
+      paste(vapply(v, rp_format, "", shape[[2]], digits), collapse = ", "),
       "]"
     ),
     option = if (is.null(v) || (length(v) == 1 && is.na(v))) {
       "None"
     } else {
-      rp_format(v, shape[[2]])
+      rp_format(v, shape[[2]], digits)
     },
     tuple = paste0(
       "(",
-      paste(mapply(rp_format, v, shape[-1]), collapse = ", "),
+      paste(
+        mapply(rp_format, v, shape[-1], MoreArgs = list(digits = digits)),
+        collapse = ", "
+      ),
       ")"
     ),
     record = paste0(
@@ -113,7 +123,7 @@ rp_format <- function(v, shape) {
         vapply(
           shape[[2]],
           function(f) {
-            paste0(f[[1]], " = ", rp_format(v[[f[[1]]]], f[[2]]))
+            paste0(f[[1]], " = ", rp_format(v[[f[[1]]]], f[[2]], digits))
           },
           ""
         ),
@@ -121,12 +131,12 @@ rp_format <- function(v, shape) {
       ),
       "}"
     ),
-    rp_dynamic(v)
+    rp_dynamic(v, digits)
   )
 }
 
-rp_show <- function(v, shape) {
-  rp_format(v, jsonlite::fromJSON(shape, simplifyVector = FALSE))
+rp_show <- function(v, shape, digits) {
+  rp_format(v, jsonlite::fromJSON(shape, simplifyVector = FALSE), digits)
 }
 
 rp_each <- function(f, ...) {

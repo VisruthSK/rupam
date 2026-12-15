@@ -29,12 +29,6 @@ let field_of = function
   | _ -> None
 ;;
 
-let looks_like spec =
-  List.exists
-    (fun field -> Astring.String.is_infix ~affix:field spec)
-    [ "YYYY"; "MM"; "DD" ]
-;;
-
 let parse picture =
   let n = String.length picture in
   let rec run c i = if i < n && picture.[i] = c then run c (i + 1) else i in
@@ -80,6 +74,31 @@ let strftime pieces =
          | Literal "%" -> "%%"
          | Literal s -> s)
        pieces)
+;;
+
+let picture pieces =
+  String.concat
+    ""
+    (List.map
+       (function
+         | Field f -> String.make (width f) (letter f)
+         | Literal s -> s)
+       pieces)
+;;
+
+let sexp_of_t pieces = Sexplib0.Sexp.Atom (picture pieces)
+
+let pattern pieces =
+  "^"
+  ^ String.concat
+      ""
+      (List.map
+         (function
+           | Field f -> Printf.sprintf "[0-9]{%d}" (width f)
+           | Literal s when String.contains "\\^$.|?*+()[]{}" s.[0] -> "\\" ^ s
+           | Literal s -> s)
+         pieces)
+  ^ "$"
 ;;
 
 let read pieces text =

@@ -547,7 +547,11 @@ rounding. Optional lifting preserves missing positions.
 The rupam display format writes `Int` in decimal, `Float` as the shortest
 decimal that reads back to the same value, with `.0` on whole values and an
 exponent from `1e16` up or below `1e-4` (`2.0`, `0.30000000000000004`,
-`1e+300`), `Bool` as `TRUE` or `FALSE`, and `String` unchanged. REPL values
+`1e+300`), `Bool` as `TRUE` or `FALSE`, and `String` unchanged. Printing
+rounds a `Float` to 4 significant digits first, so the REPL and `show`
+print `0.1 + 0.2` as `0.3` and `1.0 / 3.0` as `0.3333`. Printing never
+changes a value: interpolation, written files and the agent interface keep
+every digit. REPL values
 and interpolation use it in every dialect. Where a shown value contains text,
 as a REPL value or inside a list, tuple, record or table, the text is written
 in double quotes, UTF-8 unchanged, with `\\`, `\"`, `\n`, `\t` and `\r`
@@ -576,6 +580,9 @@ type Quality = | Absent | Invalid | Zero | Valid
 type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
 ```
 
+- A type parameter stands for any element type, optional ones included:
+  `type Box<a> = | Boxed(value: a)` makes `Boxed(Some(1.5))` a `Box<Float?>`,
+  and `Boxed(Some(v))` and `Boxed(None)` are patterns over it.
 - A variant whose constructors have no fields is an enum. Enums are ordered
   by declaration. Their identity is nominal and stored values are distinct
   values of a single primitive type, normally constructor-name strings;

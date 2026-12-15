@@ -126,21 +126,34 @@ and string s = parse
      string s lexbuf }
  | '{'
    { let start = Lexing.lexeme_start_p lexbuf in
-     let source = hole 0 (Buffer.create 16) lexbuf in
+     let source, format = hole 0 (Buffer.create 16) lexbuf in
      flush s;
-     s.pieces <- Hole { at = (start, Lexing.lexeme_end_p lexbuf); source } :: s.pieces;
-     if s.kind = Path then Buffer.add_string s.written ("{" ^ source ^ "}");
+     s.pieces <- Hole { at = (start, Lexing.lexeme_end_p lexbuf); source; spec = format } :: s.pieces;
+     if s.kind = Path then
+       Buffer.add_string s.written
+         ("{" ^ source ^ Option.fold ~none:"" ~some:(fun f -> "::" ^ f) format ^ "}");
      string s lexbuf }
  | '}' { Diagnostic.fail Bad_interpolation "Unmatched } in a string; write \\} for a literal brace" }
  | '\n' | '\r' | eof { Diagnostic.fail Syntax_error "This string is not closed before the end of the line" }
  | [^ '"' '\\' '{' '}' '\n' '\r']+ as text { add s text text; string s lexbuf }
 and hole depth buffer = parse
+ | "::" { if depth = 0 then Buffer.contents buffer, Some (hole_format lexbuf)
+          else (Buffer.add_string buffer "::"; hole depth buffer lexbuf) }
+ | '`' { Buffer.add_char buffer '`'; hole_identifier depth buffer lexbuf }
  | '{' { Buffer.add_char buffer '{'; hole (depth + 1) buffer lexbuf }
  | '}'
-   { if depth = 0 then Buffer.contents buffer
+   { if depth = 0 then Buffer.contents buffer, None
      else (Buffer.add_char buffer '}'; hole (depth - 1) buffer lexbuf) }
  | '"' | '\n' | '\r' | eof { Diagnostic.fail Bad_interpolation "Unclosed { in a string" }
  | _ as c { Buffer.add_char buffer c; hole depth buffer lexbuf }
+and hole_identifier depth buffer = parse
+ | "``" { Buffer.add_string buffer "``"; hole_identifier depth buffer lexbuf }
+ | '`' { Buffer.add_char buffer '`'; hole depth buffer lexbuf }
+ | '"' | '\n' | '\r' | eof { Diagnostic.fail Bad_interpolation "Unclosed quoted identifier in a string slot" }
+ | _ as c { Buffer.add_char buffer c; hole_identifier depth buffer lexbuf }
+and hole_format = parse
+ | ([^ '"' '\n' '\r' '{' '}']* as spec) '}' { spec }
+ | "" { Diagnostic.fail Bad_interpolation "Unclosed format in a string slot" }
 and quoted buffer = parse
  | "``" { Buffer.add_char buffer '`'; quoted buffer lexbuf }
  | '`' { QUOTED (Buffer.contents buffer) }

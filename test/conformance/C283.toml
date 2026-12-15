@@ -1,0 +1,16 @@
+id = "C283"
+status = "active"
+title = "A type parameter can stand for an optional type"
+section = "types.md#variants-and-enums"
+program = '''`type Box<a> = | Boxed(value: a)` matched with `Boxed(Some(v))`'''
+expected = '''`Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>`'''
+
+[run]
+source = '''
+type Box<a> = | Boxed(value: a)
+open(b: Box<Float?>) := match b { Boxed(Some(v)) => v, Boxed(None) => 0.0 }
+(open(Boxed(Some(1.5))), open(Boxed(None)))
+'''
+
+[expect]
+value = '''(1.5, 0.0)'''

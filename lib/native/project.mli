@@ -13,6 +13,7 @@ type t =
   { root : string option
   ; target : Target.t option setting
   ; preview_digits : int setting
+  ; display_digits : int setting
   ; strict : bool setting
   }
 

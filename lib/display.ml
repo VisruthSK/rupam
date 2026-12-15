@@ -1,14 +1,33 @@
-let float x =
+let digits significant x =
   let text =
-    List.find
-      (fun t -> float_of_string t = x)
-      (List.init 17 (fun p -> Printf.sprintf "%.*e" p x))
+    if significant = 17
+    then (
+      let rec shortest precision =
+        let text = Printf.sprintf "%.*e" precision x in
+        if precision = 16 || float_of_string text = x
+        then text
+        else shortest (precision + 1)
+      in
+      shortest 0)
+    else Printf.sprintf "%.*e" (significant - 1) x
   in
   let negative = String.starts_with ~prefix:"-" text in
   let mantissa, exponent =
     match String.split_on_char 'e' text with
     | [ m; e ] -> m, int_of_string e
     | _ -> text, 0
+  in
+  let mantissa =
+    if not (String.contains mantissa '.')
+    then mantissa
+    else (
+      let rec end_of_digits i =
+        match mantissa.[i - 1] with
+        | '0' -> end_of_digits (i - 1)
+        | '.' -> i - 1
+        | _ -> i
+      in
+      String.sub mantissa 0 (end_of_digits (String.length mantissa)))
   in
   let digits =
     String.concat "" (String.split_on_char '.' mantissa)
@@ -34,6 +53,8 @@ let float x =
     sign ^ whole ^ "." ^ if fraction = "" then "0" else fraction)
 ;;
 
+let float = digits 17
+let default_digits = 4
 let rounded ~digits value = Printf.sprintf "%.*f" digits value
 let bool b = if b then "TRUE" else "FALSE"
 
@@ -67,4 +88,7 @@ let escaped ~braces text =
 let source = escaped ~braces:true
 let quote text = "\"" ^ escaped ~braces:false text ^ "\""
 let literal text = "\"" ^ source text ^ "\""
+let date_literal text = "d\"" ^ text ^ "\""
+let time_literal text = "t\"" ^ text ^ "\""
+let regex_literal text = "r\"" ^ text ^ "\""
 let count n noun = Printf.sprintf "%d %s%s" n noun (if n = 1 then "" else "s")

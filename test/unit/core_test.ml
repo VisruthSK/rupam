@@ -86,7 +86,7 @@ let%expect_test "guarded branches and overflow" =
   run "-9_007_199_254_740_991 - 1";
   run "3_000_000_000 * 3_000_000_000";
   run "9_007_199_254_740_992";
-  run "9_007_199_254_740_991 * 1.0";
+  run "9_007_199_254_740_991 * 1.0 - 9_007_199_254_740_990.0";
   run "1e308 * 1e308";
   [%expect
     {|
@@ -95,7 +95,7 @@ let%expect_test "guarded branches and overflow" =
     arithmetic-overflow
     arithmetic-overflow
     int-range
-    9007199254740991.0 : Float
+    1.0 : Float
     arithmetic-overflow
     |}]
 ;;
