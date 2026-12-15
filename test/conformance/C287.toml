@@ -1,0 +1,14 @@
+id = "C287"
+status = "active"
+title = "Integer format applied to a Float"
+section = "syntax.md#literals"
+program = '''`"{1.25::d}"`'''
+expected = '''`type-mismatch` because `d` needs an Int'''
+
+[run]
+source = '''
+"{1.25::d}"
+'''
+
+[expect]
+diagnostic = "type-mismatch"

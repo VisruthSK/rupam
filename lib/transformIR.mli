@@ -29,7 +29,7 @@ type constant =
   | Picture of Date_format.t
 
 type format =
-  | Number_format of string
+  | Value_format of Value_format.t
   | Date_picture of Date_format.t
 
 type direction =
@@ -242,6 +242,7 @@ val mentions : id list -> expr -> bool
 val tabular : item list -> bool
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t
+val exists_table : (expr -> bool) -> table -> bool
 val column_id : table -> string -> column_id option
 val column_name : table -> column_id -> string
 val project_order : table -> column_id list -> (column_id * direction) list option

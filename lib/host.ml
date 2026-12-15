@@ -159,11 +159,6 @@ let reduction_kind names (r : Prelude.reduction) e =
   if r = Sum && names.checked && integer e then "int_sum" else Prelude.reduction_name r
 ;;
 
-let number_format e spec =
-  let typed = spec <> "" && String.contains "dfeg%" spec.[String.length spec - 1] in
-  if integer e && not typed then spec ^ "d" else spec
-;;
-
 let risky =
   C.exists (fun e ->
     match e.node with

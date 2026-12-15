@@ -20,7 +20,7 @@ val missing : Types.t -> R_syntax.expr
 val clock : R_syntax.expr -> R_syntax.expr
 val constant : TransformIR.constant -> R_syntax.expr
 val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
-val format_number : R_syntax.expr -> string -> R_syntax.expr
+val format_value : integer:bool -> R_syntax.expr -> Value_format.t -> R_syntax.expr
 val format_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
 
 val vector_reduction
@@ -41,6 +41,8 @@ module type TABLES = sig
   val read : TransformIR.file -> path:R_syntax.expr -> R_syntax.expr
   val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val format_value : integer:bool -> R_syntax.expr -> Value_format.t -> R_syntax.expr
+  val format_callbacks : bool
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
 
   val choose_dates

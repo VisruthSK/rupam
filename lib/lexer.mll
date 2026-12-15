@@ -131,13 +131,14 @@ and string s = parse
      s.pieces <- Hole { at = (start, Lexing.lexeme_end_p lexbuf); source; spec = format } :: s.pieces;
      if s.kind = Path then
        Buffer.add_string s.written
-         ("{" ^ source ^ Option.fold ~none:"" ~some:(fun f -> "::" ^ f) format ^ "}");
+         ("{" ^ source ^ Option.fold ~none:"" ~some:(fun (_, f) -> "::" ^ f) format ^ "}");
      string s lexbuf }
  | '}' { Diagnostic.fail Bad_interpolation "Unmatched } in a string; write \\} for a literal brace" }
  | '\n' | '\r' | eof { Diagnostic.fail Syntax_error "This string is not closed before the end of the line" }
  | [^ '"' '\\' '{' '}' '\n' '\r']+ as text { add s text text; string s lexbuf }
 and hole depth buffer = parse
- | "::" { if depth = 0 then Buffer.contents buffer, Some (hole_format lexbuf)
+ | "::" { if depth = 0 then
+            Buffer.contents buffer, Some (hole_format (Lexing.lexeme_end_p lexbuf) lexbuf)
           else (Buffer.add_string buffer "::"; hole depth buffer lexbuf) }
  | '`' { Buffer.add_char buffer '`'; hole_identifier depth buffer lexbuf }
  | '{' { Buffer.add_char buffer '{'; hole (depth + 1) buffer lexbuf }
@@ -151,8 +152,10 @@ and hole_identifier depth buffer = parse
  | '`' { Buffer.add_char buffer '`'; hole depth buffer lexbuf }
  | '"' | '\n' | '\r' | eof { Diagnostic.fail Bad_interpolation "Unclosed quoted identifier in a string slot" }
  | _ as c { Buffer.add_char buffer c; hole_identifier depth buffer lexbuf }
-and hole_format = parse
- | ([^ '"' '\n' '\r' '{' '}']* as spec) '}' { spec }
+and hole_format start = parse
+ | ([^ '"' '\n' '\r' '{' '}']* as spec) '}'
+   { let stop = { start with Lexing.pos_cnum = start.pos_cnum + String.length spec } in
+     (start, stop), spec }
  | "" { Diagnostic.fail Bad_interpolation "Unclosed format in a string slot" }
 and quoted buffer = parse
  | "``" { Buffer.add_char buffer '`'; quoted buffer lexbuf }

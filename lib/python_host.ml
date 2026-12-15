@@ -499,7 +499,8 @@ and node names (e : C.expr) : P.expr =
     let part = function
       | C.Fixed s -> P.Str s
       | Shown (x, Some (Date_picture p)) -> format_date (go x) p
-      | Shown (x, Some (Number_format spec)) -> P.call "format" [ go x; P.Str spec ]
+      | Shown (x, Some (Value_format spec)) ->
+        P.call "format" [ go x; P.Str (Value_format.python spec) ]
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
          | String | Path -> go x

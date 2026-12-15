@@ -312,11 +312,14 @@ let printer pool =
          (function
            | Syntax.Text_piece s -> text s
            | Hole { source; spec = format; _ } ->
-             "{" ^ source ^ Option.fold ~none:"" ~some:(fun f -> "::" ^ f) format ^ "}"
+             "{"
+             ^ source
+             ^ Option.fold ~none:"" ~some:(fun (_, f) -> "::" ^ f) format
+             ^ "}"
            | Slot { value; format; echo } ->
              "{"
              ^ Option.fold ~none:(expr value) ~some:Fun.id echo
-             ^ Option.fold ~none:"" ~some:(fun f -> "::" ^ f) format
+             ^ Option.fold ~none:"" ~some:(fun (_, f) -> "::" ^ f) format
              ^ "}")
          pieces)
   in

@@ -1081,21 +1081,36 @@ and interpolate ctx span pieces =
     | Slot { value; format; echo } ->
       let v = expr ctx value in
       let p = parts ~allowed:row_shapes v.span v.typ in
-      let number = Option.map (fun f -> C.Number_format f) format in
       let format : C.format option =
         match T.repr p.base, format with
-        | (Int | Float), _ | Var _, None | (Bool | String | Path | Time), None -> number
-        | Var _, Some _ ->
-          expect_base span (T.fresh_base ~kind:Number ctx.level) p.base;
-          number
-        | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f)
-          -> number
-        | Date, Some f ->
+        | (Int | Float | Var _ | Bool | String | Path | Time), None -> None
+        | Date, Some (at, f) ->
           (match Date_format.parse f with
            | Ok picture -> Some (Date_picture picture)
-           | Error problem -> fail v.span Bad_interpolation problem)
-        | _, Some _ ->
-          fail v.span Type_mismatch "A format spec like ::.2f applies to numbers"
+           | Error problem -> fail at Bad_interpolation problem)
+        | ((Int | Float | String | Var _) as base), Some (at, f) ->
+          let checked code = function
+            | Ok value -> value
+            | Error problem -> fail at code problem
+          in
+          let spec = checked Bad_interpolation (Value_format.parse f) in
+          let format =
+            match base with
+            | Int -> Value_format.number Int spec
+            | Float -> Value_format.number Float spec
+            | String -> Value_format.text spec
+            | Var _ ->
+              let decimal = Value_format.requires_integer spec in
+              let expected =
+                if decimal then T.Int else T.fresh_base ~kind:Number ctx.level
+              in
+              expect_base at expected p.base;
+              Value_format.number (if decimal then Int else Numeric) spec
+            | _ -> assert false
+          in
+          Some (Value_format (checked Type_mismatch format))
+        | _, Some (at, _) ->
+          fail at Type_mismatch "A format applies to numbers, strings, or dates"
         | t, None ->
           fail
             v.span

@@ -34,9 +34,8 @@ requests sign-aware zero padding. Use the documented Python meanings for
 precision, sign, grouping and alignment.
 
 An omitted kind retains the value's ordinary interpolation display when no
-precision is given. An explicit precision with no kind on `Float` is
-shorthand for `g`. An `Int` requires an explicit fractional kind to use
-precision. Date pictures still go to the date parser. Text takes fill,
+precision is given. Precision requires an explicit fractional kind. Date
+pictures still go to the date parser. Text takes fill,
 alignment and width, with its own checked variant.
 
 For example, `{42::+06d}` is `+00042`, `{1.25::.2f}` is `1.25`, and
@@ -59,7 +58,6 @@ grammar even if a host would accept them.
 
 ## Author decision
 
-Allow `{x::.3}` as shorthand for `{x::.3g}` when `x` is a Float, or require
-an explicit kind whenever precision is present. The proposal above keeps the
-shorter Float form and requires an explicit kind to format an Int with
-precision.
+The author chose to require an explicit kind whenever precision is present.
+`{x::.3}` is rejected for both Int and Float. Use `{x::.3g}` for three
+significant digits.

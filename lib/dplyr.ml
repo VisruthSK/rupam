@@ -76,11 +76,6 @@ let weekday a =
   R.qualified "lubridate" "wday" [ R.Positional a; R.Named ("week_start", R.Number "1") ]
 ;;
 
-let format_spec =
-  Re.compile
-    (Re.Perl.re {|^(?:(.)?([<>^=]))?([-+ ])?(0)?([0-9]+)?(,)?(?:\.([0-9]+))?([dfeg%])$|})
-;;
-
 let format_date value picture =
   let pattern =
     List.map
@@ -96,86 +91,45 @@ let format_date value picture =
   R.call "rp_date_text" [ value; R.String pattern ]
 ;;
 
-let format_number v spec =
-  let fallback () = R.call "rp_format_number" [ v; R.String spec ] in
-  match Re.exec_opt format_spec spec with
-  | None -> fallback ()
-  | Some g ->
-    let part i = Re.Group.get_opt g i in
-    let fill = part 1
-    and align = part 2
-    and sign = part 3
-    and zero = Option.is_some (part 4)
-    and width = part 5
-    and grouping = Option.is_some (part 6)
-    and precision = Option.value (part 7) ~default:"6"
-    and kind = Option.get (part 8) in
-    let left = align = Some "<" in
-    let plain_fill = fill = None || fill = Some " " in
-    let supported =
-      plain_fill
-      && (align = None || align = Some ">" || left)
-      && (not (zero && (left || align <> None || grouping)))
-      && (not (grouping && (kind = "e" || kind = "g")))
-      && not (kind = "%" && width <> None)
-    in
-    let padded =
-      (not zero) && align <> Some "=" && not (grouping && (kind = "e" || kind = "g"))
-    in
-    if (not supported) && not padded
-    then fallback ()
-    else (
-      let pad_to, width = if supported then None, width else width, None in
-      let flag =
-        String.concat
-          ""
-          ((if left then [ "-" ] else [])
-           @ (if zero then [ "0" ] else [])
-           @ Option.to_list (Option.map (fun s -> if s = "-" then "" else s) sign))
-      in
-      let digits =
-        match kind with
-        | "d" -> []
-        | "g" ->
-          [ R.Named ("digits", R.Number (string_of_int (max 1 (int_of_string precision))))
-          ]
-        | _ -> [ R.Named ("digits", R.Number precision) ]
-      in
-      let formatted value format =
-        R.Call
-          ( R.Name "formatC"
-          , [ R.Positional value; R.Named ("format", R.String format) ]
-            @ digits
-            @ Option.to_list (Option.map (fun w -> R.Named ("width", R.Number w)) width)
-            @ (if flag = "" then [] else [ R.Named ("flag", R.String flag) ])
-            @ if grouping then [ R.Named ("big.mark", R.String ",") ] else [] )
-      in
-      let body =
-        match kind with
-        | "%" ->
-          R.call
-            "paste0"
-            [ formatted (R.Binary (Multiply, v, R.Number "100")) "f"; R.String "%" ]
-        | kind -> formatted v kind
-      in
-      match pad_to with
-      | None -> body
-      | Some w ->
-        R.qualified
-          "stringr"
-          "str_pad"
-          [ R.Positional body
-          ; R.Positional (R.Number w)
-          ; R.Named
-              ( "side"
-              , R.String
-                  (match align with
-                   | Some "<" -> "right"
-                   | Some "^" -> "both"
-                   | _ -> "left") )
-          ; R.Named ("pad", R.String (Option.value fill ~default:" "))
-          ])
+let format_call name ~integer v (spec : Value_format.t) =
+  let kind, precision =
+    match spec.kind with
+    | Default_number when integer -> "d", 0
+    | Default_number -> "shortest", 0
+    | Decimal -> "d", 0
+    | Fixed n -> "f", n
+    | Scientific n -> "e", n
+    | General n -> "g", n
+    | Percent n -> "%", n
+    | Text -> "text", 0
+  in
+  let alignment =
+    match spec.alignment with
+    | Left -> "left"
+    | Right -> "right"
+    | Center -> "center"
+    | After_sign -> "after_sign"
+  in
+  let positive_sign =
+    match spec.sign with
+    | Negative_only -> ""
+    | Always -> "+"
+    | Space -> " "
+  in
+  R.call
+    name
+    [ v
+    ; R.String kind
+    ; R.Number (string_of_int precision)
+    ; R.String spec.fill
+    ; R.String alignment
+    ; R.String positive_sign
+    ; R.Number (string_of_int spec.width)
+    ; R.Logical spec.grouping
+    ]
 ;;
+
+let format_value = format_call "rp_format_value"
 
 let regex_literal s =
   String.concat
@@ -317,6 +271,8 @@ module type TABLES = sig
   val read : C.file -> path:R.expr -> R.expr
   val write : R.expr -> path:R.expr -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
+  val format_value : integer:bool -> R.expr -> Value_format.t -> R.expr
+  val format_callbacks : bool
   val distinct : R.expr -> drop_missing:bool -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
@@ -613,7 +569,8 @@ module Make (Tables : TABLES) = struct
         let v = go x in
         (match format, T.repr (T.scalar x.typ) with
          | Some (Date_picture p), _ -> format_date v p
-         | Some (Number_format spec), _ -> format_number v (Host.number_format x spec)
+         | Some (Value_format spec), _ ->
+           Tables.format_value ~integer:(Host.integer x) v spec
          | None, String -> v
          | None, Int -> integer_text v
          | None, Float -> R.call "rp_float" [ v ]
@@ -815,7 +772,7 @@ module Make (Tables : TABLES) = struct
         Tables.read f ~path:(file_path names f.location), [], []
       | Bound id ->
         let name = R.Name (Host.name names id) in
-        name, [], if gathering then [ name ] else []
+        name, [], if gathering || Tables.format_callbacks then [ name ] else []
       | Join { left; right; key; kind; relationship; covered } ->
         let left_table, left_checks, left_sources = render names left
         and right_table, right_checks, right_sources = render names right in
@@ -896,10 +853,26 @@ module Make (Tables : TABLES) = struct
   ;;
 
   let table names t =
+    let callbacks =
+      Tables.format_callbacks
+      && C.exists_table
+           (fun (e : C.expr) ->
+              match e.node with
+              | Text pieces ->
+                List.exists
+                  (function
+                    | C.Shown (_, Some (Value_format _)) -> true
+                    | Shown (_, (None | Some (Date_picture _))) | Fixed _ -> false)
+                  pieces
+              | _ -> false)
+           t
+    in
     match render names (Dialect.table ~checked:(Host.checked names) t) with
-    | output, [], [] -> output
+    | output, [], [] when not callbacks -> output
     | output, checks, sources ->
-      R.call "rp_checks" [ output; R.call "list" checks; R.call "list" sources ]
+      R.call
+        "rp_checks"
+        [ output; R.call "list" checks; R.call "list" sources; R.Logical callbacks ]
   ;;
 
   let write names t ~path =
@@ -924,6 +897,8 @@ let arrow_type t =
 ;;
 
 module Tibbles = struct
+  let format_value = format_value
+  let format_callbacks = false
   let adapters = Adapters.dplyr
   let inline_helpers = false
   let dialect = Regex.Icu
@@ -1065,6 +1040,8 @@ let polars_type t =
 ;;
 
 module Tidypolars = struct
+  let format_value = format_call "rp_polars_format_value"
+  let format_callbacks = true
   let adapters = Adapters.dplyr ^ Adapters.tidypolars
   let inline_helpers = true
   let dialect = Regex.Rust
@@ -1106,25 +1083,7 @@ module Tidypolars = struct
     else scan
   ;;
 
-  let write table ~path ~ints =
-    let frame = R.qualified "polars" "as_polars_lf" [ R.Positional table ] in
-    let frame =
-      match ints with
-      | [] -> frame
-      | _ ->
-        meth
-          frame
-          "with_columns"
-          [ R.Positional
-              (meth
-                 (R.Call (pl "col", [ R.Positional (R.strings ints) ]))
-                 "cast"
-                 [ R.Positional (pl "Int64") ])
-          ]
-    in
-    meth frame "sink_parquet" [ R.Positional path ]
-  ;;
-
+  let write table ~path ~ints = R.call "rp_sink" [ table; R.strings ints; path ]
   let choose = if_else
   let distinct = n_distinct
 

@@ -245,8 +245,12 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
                (P.Attribute (v, "dt"))
                "strftime"
                [ P.Positional (P.Str (Date_format.strftime p)) ]
-           | Some (Number_format spec), _ ->
-             elements v (P.Lambda ([ "v" ], P.call "format" [ P.Name "v"; P.Str spec ]))
+           | Some (Value_format spec), _ ->
+             elements
+               v
+               (P.Lambda
+                  ( [ "v" ]
+                  , P.call "format" [ P.Name "v"; P.Str (Value_format.python spec) ] ))
            | None, String -> v
            | None, Int -> cast v "String"
            | None, Float -> elements v (P.Name "repr")

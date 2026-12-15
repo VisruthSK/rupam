@@ -1,0 +1,19 @@
+id = "C288"
+status = "active"
+title = "Column interpolation formats preserve missing values"
+section = "syntax.md#literals"
+program = '''Format each optional cost and keep missing costs missing'''
+expected = '''Three formatted costs and one missing cost'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(label := "{id::02d} USD {cost::.1f}") |> select(label)
+'''
+
+[expect]
+value = '''label
+"01 USD 60.0"
+None
+"03 USD 250.0"
+"04 USD -5.0"'''

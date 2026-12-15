@@ -44,90 +44,95 @@ rp_float <- function(x, digits = 17) {
   vapply(as.numeric(x), one, character(1), USE.NAMES = FALSE)
 }
 
-rp_format_number <- function(x, spec) {
-  parts <- regmatches(
-    spec,
-    regexec(
-      "^(?:(.)?([<>^=]))?([-+ ])?(0)?([0-9]+)?(,)?(?:\\.([0-9]+))?([dfeg%])?$",
-      spec,
-      perl = TRUE
+rp_format_value <- function(
+  x,
+  kind,
+  precision,
+  fill,
+  alignment,
+  positive_sign,
+  width,
+  grouping
+) {
+  # No binary64 value needs more than 1074 fractional digits. Format the
+  # exact part first so sprintf never reaches its result length limit.
+  digits <- as.integer(min(precision, 1074))
+  zero_tail <- if (kind %in% c("f", "e", "%")) {
+    strrep("0", precision - digits)
+  } else {
+    ""
+  }
+  fixed <- function(v) {
+    paste0(sprintf("%.*f", digits, v), zero_tail)
+  }
+  scientific <- function(v) {
+    text <- sprintf("%.*e", digits, v)
+    if (nzchar(zero_tail)) {
+      sub("e", paste0(zero_tail, "e"), text, fixed = TRUE)
+    } else {
+      text
+    }
+  }
+  group <- function(body, prefix) {
+    whole <- regmatches(body, regexpr("^[0-9]+", body))
+    if (!length(whole)) {
+      return(body)
+    }
+    rest <- substring(body, nchar(whole) + 1L)
+    if (fill == "0" && alignment == "after_sign") {
+      needed <- max(0, width - nchar(prefix) - nchar(rest))
+      n <- max(nchar(whole), needed - needed %/% 4)
+      while (n + (n - 1) %/% 3 < needed) {
+        n <- n + 1
+      }
+      whole <- paste0(strrep("0", n - nchar(whole)), whole)
+    }
+    paste0(
+      gsub("(?<=[0-9])(?=(?:[0-9]{3})+$)", ",", whole, perl = TRUE),
+      rest
     )
-  )[[1]]
-  if (!length(parts)) {
-    stop("Unsupported format spec ", spec, call. = FALSE)
   }
-  fill <- if (nzchar(parts[2])) {
-    parts[2]
-  } else if (nzchar(parts[5])) {
-    "0"
-  } else {
-    " "
-  }
-  align <- if (nzchar(parts[3])) {
-    parts[3]
-  } else if (nzchar(parts[5])) {
-    "="
-  } else {
-    ">"
-  }
-  sign <- parts[4]
-  width <- if (nzchar(parts[6])) as.integer(parts[6]) else 0L
-  grouping <- nzchar(parts[7])
-  precision <- if (nzchar(parts[8])) as.integer(parts[8]) else 6L
-  type <- parts[9]
   one <- function(v) {
     if (is.na(v)) {
       return(NA_character_)
     }
-    negative <- v < 0
-    v <- abs(v)
-    body <- switch(
-      if (nzchar(type)) type else "s",
-      d = prettyNum(
-        format(v, scientific = FALSE),
-        big.mark = if (grouping) "," else ""
-      ),
-      f = formatC(
-        v,
-        format = "f",
-        digits = precision,
-        big.mark = if (grouping) "," else ""
-      ),
-      e = sprintf("%.*e", precision, v),
-      g = sprintf("%.*g", max(precision, 1L), v),
-      `%` = paste0(
-        formatC(
-          v * 100,
-          format = "f",
-          digits = precision,
-          big.mark = if (grouping) "," else ""
-        ),
-        "%"
-      ),
-      s = if (is.double(v)) rp_float(v) else v
-    )
-    prefix <- if (negative) {
-      "-"
-    } else if (sign == "+") {
-      "+"
-    } else if (sign == " ") {
-      " "
+    if (kind == "text") {
+      prefix <- ""
+      body <- v
     } else {
-      ""
+      negative <- v < 0 || (v == 0 && 1 / v < 0)
+      v <- abs(v)
+      prefix <- if (negative) "-" else positive_sign
+      body <- switch(
+        kind,
+        d = sprintf("%.0f", v),
+        f = fixed(v),
+        e = scientific(v),
+        g = sprintf("%.*g", digits, v),
+        `%` = if (is.infinite(v * 100)) {
+          "inf%"
+        } else {
+          paste0(fixed(v * 100), "%")
+        },
+        shortest = rp_float(v)
+      )
+      if (grouping) {
+        body <- group(body, prefix)
+      }
     }
     padding <- max(0L, width - nchar(prefix) - nchar(body))
     pad <- strrep(fill, padding)
     switch(
-      align,
-      `<` = paste0(prefix, body, pad),
-      `^` = paste0(
+      alignment,
+      left = paste0(prefix, body, pad),
+      center = paste0(
         strrep(fill, padding %/% 2),
         prefix,
         body,
         strrep(fill, padding - padding %/% 2)
       ),
-      `=` = paste0(prefix, pad, body),
-      paste0(pad, prefix, body)
+      after_sign = paste0(prefix, pad, body),
+      right = paste0(pad, prefix, body)
     )
   }
   vapply(as.list(x), one, character(1), USE.NAMES = FALSE)
