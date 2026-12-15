@@ -1,0 +1,14 @@
+id = "C286"
+status = "active"
+title = "Malformed interpolation format"
+section = "syntax.md#literals"
+program = '''`"{1.25::.f}"`'''
+expected = '''`bad-interpolation` at the malformed format'''
+
+[run]
+source = '''
+"{1.25::.f}"
+'''
+
+[expect]
+diagnostic = "bad-interpolation"

@@ -40,7 +40,7 @@ type constant =
 [@@deriving sexp_of]
 
 type format =
-  | Number_format of string
+  | Value_format of Value_format.t
   | Date_picture of Date_format.t
 [@@deriving sexp_of]
 

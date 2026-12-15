@@ -29,6 +29,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C266 | Escapes outside the set | `"a\bc"`, `"\x41"`, `"\065"` | `syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes | active |
 | C273 | Date interpolated with a picture | `"{day::DD/MM/YYYY}"` for years 2026 and 1 | `"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits | active |
 | C275 | Time literal validated during checking | `t"24:00"`, `t"9:30"` | `syntax-error`: a time is `hh:mm` or `hh:mm:ss` from `00:00` to `23:59:59` | active |
+| C285 | Portable numeric and text formatting | Explicit signs, grouped zero padding, fixed precision, exponents, percentages, and Unicode fill | The same formatted strings on the reference and all targets | active |
+| C286 | Malformed interpolation format | `"{1.25::.f}"` | `bad-interpolation` at the malformed format | active |
+| C287 | Integer format applied to a Float | `"{1.25::d}"` | `type-mismatch` because `d` needs an Int | active |
+| C288 | Column interpolation formats preserve missing values | Format each optional cost and keep missing costs missing | Three formatted costs and one missing cost | active |
+| C289 | Precision requires an explicit kind | `"{1.25::.3}"` | `type-mismatch` because precision needs an explicit fractional kind | active |
 
 ### [Grammar](syntax.md#grammar)
 

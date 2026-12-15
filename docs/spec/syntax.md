@@ -67,13 +67,35 @@
   belongs to the expression. `{expr}` inserts
   `String(expr)`, the rupam display format ([Conversions](types.md#conversions)),
   and requires a `showable` type. `{expr=}` inserts the expression's source
-  text, `=`, then its display. Specs follow Python's format mini-language for
-  numbers (fill, alignment, sign, width, `,` grouping, precision and the
-  types `d`, `f`, `e`, `g` and `%`) and, for dates, the ISO 8601 pictures of
-  `parse_date` ([Standard library](stdlib.md#dates-and-times)); a spec of the wrong
+  text, `=`, then its display. The checker parses formats for numbers and
+  strings according to the grammar below. A date takes an ISO 8601 picture as in
+  `parse_date` ([Standard library](stdlib.md#dates-and-times)). A spec of the wrong
   type is a type error. Interpolation lifts: a string with an optional part
   is optional and missing where that part is missing. `\{` and `\}` are
   literal braces.
+
+  ~~~text
+  numeric-format = [[fill] align] [sign] ["0"] [width] [","] ["." precision] [kind]
+  string-format  = [[fill] ("<" | ">" | "^")] [width]
+  align          = "<" | ">" | "^" | "="
+  sign           = "+" | "-" | " "
+  kind           = "d" | "f" | "e" | "g" | "%"
+  width          = digit+
+  precision      = digit+
+  ~~~
+
+  Fill is one Unicode scalar. Width counts scalars and is a minimum, including
+  the sign and grouping separators. Strings align left by default and numbers
+  align right. Centering puts any extra padding scalar on the right. For
+  numbers, `=` pads after the sign and a zero flag defaults to that alignment.
+  Grouping uses commas between groups of three whole digits. Explicit `d`
+  requires Int and takes no precision. The other kinds accept integers and
+  floats and default to precision six. Precision counts decimal places for
+  `f`, `e` and `%`, and significant digits for `g` (at least one). The
+  percent kind scales by 100 and appends `%`. Decimal rounding uses ties to
+  even. A format without kind or precision uses ordinary interpolation
+  display before applying sign, grouping and padding. Precision requires an
+  explicit `f`, `e`, `g` or `%` kind.
 - `\` is the only escape character. A string accepts `\\`, `\"`, `\'`, `\n`,
   `\t`, `\r`, `\{`, `\}` and `\u{hex}`, a Unicode scalar value of one to six
   hex digits; any other escape is a syntax error.

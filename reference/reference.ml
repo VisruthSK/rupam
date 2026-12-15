@@ -597,8 +597,13 @@ let rec eval env ?rows (e : C.expr) =
              | Missing -> None
              | Date d -> Some (Date_format.render picture d)
              | _ -> fail x Unsupported_feature "A date spec needs a date")
-          | Shown (x, Some (Number_format _)) ->
-            fail x Unsupported_feature "Format specs are not in the reference evaluator"
+          | Shown (x, Some (Value_format format)) ->
+            (match here x with
+             | Missing -> None
+             | Int i -> Some (Value_format.render_int format i)
+             | Float f -> Some (Value_format.render_float format f)
+             | Text s -> Some (Value_format.render_text format s)
+             | _ -> fail x Type_mismatch "Expected a number or text for this format")
           | Shown (x, None) ->
             (match here x with
              | Missing -> None

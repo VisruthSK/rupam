@@ -151,12 +151,12 @@ and piece =
 and hole =
   { at : span
   ; source : string
-  ; spec : string option
+  ; spec : (span * string) option
   }
 
 and slot =
   { value : expr
-  ; format : string option
+  ; format : (span * string) option
   ; echo : string option
   }
 

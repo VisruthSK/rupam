@@ -1,0 +1,14 @@
+id = "C289"
+status = "active"
+title = "Precision requires an explicit kind"
+section = "syntax.md#literals"
+program = '''`"{1.25::.3}"`'''
+expected = '''`type-mismatch` because precision needs an explicit fractional kind'''
+
+[run]
+source = '''
+"{1.25::.3}"
+'''
+
+[expect]
+diagnostic = "type-mismatch"
