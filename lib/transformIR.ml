@@ -49,6 +49,10 @@ type direction =
   | Descending
 [@@deriving sexp_of]
 
+(* A column identity within the current schema. Projection remaps these
+   positions, while renaming leaves them intact. *)
+type column_id = int [@@deriving sexp_of]
+
 type join_kind =
   | Inner
   | Left
@@ -148,7 +152,7 @@ and table =
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : (string * direction) list option
+  ; order : (column_id * direction) list option
   ; restricted : string list
   ; refinements : (string * (Interval.t[@sexp.opaque])) list
   ; relations : (string * combination * string * (Interval.t[@sexp.opaque])) list
@@ -273,6 +277,23 @@ let shape e =
 let names table = List.map fst table.schema
 let stages table = List.rev table.stages_rev
 let add_stage at step table = { table with stages_rev = { step; at } :: table.stages_rev }
+let column_id table name = List.find_index (fun (n, _) -> n = name) table.schema
+let column_name table id = fst (List.nth table.schema id)
+
+let project_order table columns =
+  Option.map
+    (fun order ->
+       let rec prefix = function
+         | [] -> []
+         | (id, direction) :: rest ->
+           (match List.find_index (( = ) id) columns with
+            | None -> []
+            | Some id -> (id, direction) :: prefix rest)
+       in
+       prefix order)
+    table.order
+;;
+
 let row table = { Types.fields = table.schema; rest = table.rest }
 
 let rec exists f e =

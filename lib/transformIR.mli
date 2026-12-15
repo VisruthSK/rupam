@@ -36,6 +36,8 @@ type direction =
   | Ascending
   | Descending
 
+type column_id
+
 type join_kind =
   | Inner
   | Left
@@ -132,7 +134,7 @@ and table =
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : (string * direction) list option
+  ; order : (column_id * direction) list option
   ; restricted : string list
   ; refinements : (string * Interval.t) list
   ; relations : (string * combination * string * Interval.t) list
@@ -240,3 +242,6 @@ val mentions : id list -> expr -> bool
 val tabular : item list -> bool
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t
+val column_id : table -> string -> column_id option
+val column_name : table -> column_id -> string
+val project_order : table -> column_id list -> (column_id * direction) list option

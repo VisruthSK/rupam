@@ -242,9 +242,12 @@ let commit t revision =
 
 let ordering (table : TransformIR.table) =
   let rec visible_prefix = function
-    | ((name, _) as key) :: rest when not (List.mem name table.restricted) ->
-      key :: visible_prefix rest
-    | _ -> []
+    | [] -> []
+    | (id, direction) :: rest ->
+      let name = TransformIR.column_name table id in
+      if List.mem name table.restricted
+      then []
+      else (name, direction) :: visible_prefix rest
   in
   match table.order with
   | None -> Page.Unordered

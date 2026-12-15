@@ -108,7 +108,7 @@ let cell = function
   | Int i -> Int64.to_string i
   | Float f -> Display.float f
   | Text s -> Display.quote s
-  | Date d -> Printf.sprintf {|d"%s"|} (Calendar.to_iso d)
+  | Date d -> Display.date_literal (Calendar.to_iso d)
 ;;
 
 let rows session name =
@@ -270,9 +270,9 @@ let parquet_cell typ = function
      | Bool -> Display.bool (text = "true")
      | Float -> Display.float (float_of_string text)
      | String | Path | Variant _ -> Display.quote text
-     | Date -> Printf.sprintf {|d"%s"|} text
-     | Time -> Printf.sprintf {|t"%s"|} text
-     | Regex -> Printf.sprintf {|r"%s"|} text
+     | Date -> Display.date_literal text
+     | Time -> Display.time_literal text
+     | Regex -> Display.regex_literal text
      | Int | Duration | Period | Tuple _ | Record _ | Table _ | Arrow _ | Nested _ | Var _
        -> text)
 ;;

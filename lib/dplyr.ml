@@ -297,7 +297,8 @@ let file_path names location =
   match Host.file names location, Host.root names with
   | Fixed s, _ -> R.String s
   | Under_root s, Project -> here s
-  | Under_root s, (Here | Resolved _) -> R.call "file.path" [ R.Name "ROOT"; R.String s ]
+  | Under_root s, (Here | Resolved _) ->
+    R.call "file.path" [ R.Name "rp_root"; R.String s ]
 ;;
 
 let integer_columns (t : C.table) =

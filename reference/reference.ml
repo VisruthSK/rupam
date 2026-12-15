@@ -44,9 +44,9 @@ let rec written float = function
   | Bool b -> Display.bool b
   | Text s -> Display.quote s
   | Missing -> "None"
-  | Date d -> "d\"" ^ Calendar.to_iso d ^ "\""
-  | Time t -> "t\"" ^ Time_of_day.to_iso t ^ "\""
-  | Regex r -> "r\"" ^ Regex.source r ^ "\""
+  | Date d -> Display.date_literal (Calendar.to_iso d)
+  | Time t -> Display.time_literal (Time_of_day.to_iso t)
+  | Regex r -> Display.regex_literal (Regex.source r)
   | Picture p -> Date_format.picture p
   | Duration d -> Printf.sprintf "days(%d)" d
   | Period m -> Printf.sprintf "months(%d)" m

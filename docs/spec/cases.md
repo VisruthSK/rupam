@@ -27,7 +27,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C264 | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | active |
 | C265 | Unicode escape | `"caf\u{e9}"` | the string `café` | active |
 | C266 | Escapes outside the set | `"a\bc"`, `"\x41"`, `"\065"` | `syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes | active |
-| C273 | Date interpolated with a picture | `"{day:DD/MM/YYYY}"` for years 2026 and 1 | `"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits | active |
+| C273 | Date interpolated with a picture | `"{day::DD/MM/YYYY}"` for years 2026 and 1 | `"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits | active |
 | C275 | Time literal validated during checking | `t"24:00"`, `t"9:30"` | `syntax-error`: a time is `hh:mm` or `hh:mm:ss` from `00:00` to `23:59:59` | active |
 
 ### [Grammar](syntax.md#grammar)

@@ -34,7 +34,7 @@ let reserved =
        grepl group_by identical integer item lapply length log log10 log2 logical max \
        mean min mutate nchar pmax pmin print rename replace rev round select seq seq_len \
        sign slice_head sort sqrt startsWith stop structure sum summarise trunc ungroup \
-       unique vapply ROOT"
+       unique vapply"
 ;;
 
 let names ?digits root = Host.names ?digits root reserved
@@ -604,7 +604,7 @@ module Make (Tables : Dplyr.TABLES) = struct
   let here_root =
     R.Verbatim
       (Printf.sprintf
-         "ROOT <- (function() {\n\
+         "rp_root <- (function() {\n\
          \  directory <- getwd()\n\
          \  repeat {\n\
          \    if (any(file.exists(file.path(directory, c(%s)))) ||\n\

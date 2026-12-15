@@ -88,4 +88,7 @@ let escaped ~braces text =
 let source = escaped ~braces:true
 let quote text = "\"" ^ escaped ~braces:false text ^ "\""
 let literal text = "\"" ^ source text ^ "\""
+let date_literal text = "d\"" ^ text ^ "\""
+let time_literal text = "t\"" ^ text ^ "\""
+let regex_literal text = "r\"" ^ text ^ "\""
 let count n noun = Printf.sprintf "%d %s%s" n noun (if n = 1 then "" else "s")

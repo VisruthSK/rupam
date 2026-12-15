@@ -1,7 +1,7 @@
 # Typed IR for checked literals
 
 Branch `typed-ir` (#54), on top of `reread-hosts` (#53). Approved by the author on
-2026-12-13. Implemented; the remaining work is the stringly typed list below.
+2026-12-13. Implemented, including the follow-up decisions below.
 
 ## Goal
 
@@ -37,14 +37,12 @@ the shape of a checked argument.
 - The reference evaluator holds parsed `Regex` and `Picture` values and
   resolves `Absolute_path` against the root `Reference.run` is given.
 
-## Further stringly typed spots to type
+## Follow-up decisions
 
-Found in the stack review; each needs the author's call before changing:
-
-- Frontend splits `{x:spec}` by charset and `looks_like`. The lexer's `hole`
-  could split the format at one syntactic rule, with the checker classifying it.
-- Generated names `ROOT` and the `rp_` prefix are both reserved by string; one
-  `rp_root` would fall under the existing prefix rule (changes generated text).
-- `Session.ordering` compares sort keys by column name strings.
-- Literal rendering of `d"…"`, `t"…"` and `r"…"` is repeated in `Syntax`,
-  `Infer` and the reference; one `Display` function per prefix.
+- The lexer recognizes `{x::spec}`; the checker interprets the spec using
+  the type of `x`.
+- Generated code uses `rp_root`, covered by the existing `rp_` reservation.
+- Sort metadata carries resolved schema positions and directions. Projection
+  remaps the positions; the session resolves their display names from the
+  final schema.
+- `Display` provides the date, time and regex literal renderers.

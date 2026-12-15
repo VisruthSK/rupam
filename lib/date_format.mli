@@ -10,7 +10,6 @@ type piece =
 type t
 
 val pieces : t -> piece list
-val looks_like : string -> bool
 val parse : string -> (t, string) result
 val strftime : t -> string
 val picture : t -> string

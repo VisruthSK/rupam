@@ -217,7 +217,7 @@ let shown_constant : C.constant -> string = function
   | Bool b -> Display.bool b
   | Date d -> Calendar.to_iso d
   | Time t -> Time_of_day.to_iso t
-  | Regex r -> "r\"" ^ Regex.source r ^ "\""
+  | Regex r -> Display.regex_literal (Regex.source r)
   | Picture p -> Date_format.picture p
 ;;
 
@@ -1093,16 +1093,9 @@ and interpolate ctx span pieces =
         | Date, Some f ->
           (match Date_format.parse f with
            | Ok picture -> Some (Date_picture picture)
-           | Error problem when Date_format.looks_like f ->
-             fail v.span Bad_interpolation problem
-           | Error _ ->
-             fail
-               v.span
-               Type_mismatch
-               "A date takes an ISO 8601 picture such as {d:DD/MM/YYYY}, not a number \
-                format")
+           | Error problem -> fail v.span Bad_interpolation problem)
         | _, Some _ ->
-          fail v.span Type_mismatch "A format spec like :.2f applies to numbers"
+          fail v.span Type_mismatch "A format spec like ::.2f applies to numbers"
         | t, None ->
           fail
             v.span

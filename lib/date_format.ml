@@ -29,12 +29,6 @@ let field_of = function
   | _ -> None
 ;;
 
-let looks_like spec =
-  List.exists
-    (fun field -> Astring.String.is_infix ~affix:field spec)
-    [ "YYYY"; "MM"; "DD" ]
-;;
-
 let parse picture =
   let n = String.length picture in
   let rec run c i = if i < n && picture.[i] = c then run c (i + 1) else i in

@@ -6,25 +6,17 @@ let hole x =
   | _ -> false
 ;;
 
-let slot parse ({ at = start, _; source } : Syntax.hole) =
+let slot parse ({ at = start, _; source; spec = format } : Syntax.hole) =
   let trimmed = String.trim source in
   let echo, source =
-    if String.ends_with ~suffix:"=" trimmed && not (String.ends_with ~suffix:"==" trimmed)
+    if
+      format = None
+      && String.ends_with ~suffix:"=" trimmed
+      && not (String.ends_with ~suffix:"==" trimmed)
     then (
       let body = String.sub trimmed 0 (String.length trimmed - 1) in
       Some (body ^ "="), body)
     else None, source
-  in
-  let format, source =
-    match String.rindex_opt source ':' with
-    | Some i ->
-      let spec = String.sub source (i + 1) (String.length source - i - 1) in
-      if
-        String.for_all (fun c -> String.contains "<>^=+- 0123456789,.dfeg%" c) spec
-        || Date_format.looks_like spec
-      then Some spec, String.sub source 0 i
-      else None, source
-    | None -> None, source
   in
   let value = parse { start with pos_cnum = start.pos_cnum + 1 } source in
   Syntax.Slot { value; format; echo }

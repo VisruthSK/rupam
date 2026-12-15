@@ -49,7 +49,6 @@ let reserved =
   ; "re"
   ; "statistics"
   ; "sys"
-  ; "ROOT"
   ]
   @ String.split_on_char
       ' '
@@ -78,7 +77,7 @@ let reserved =
 ;;
 
 let names ?digits root = Host.names ?digits root reserved
-let under_root location = P.Binary (Divide, P.Name "ROOT", P.Str location)
+let under_root location = P.Binary (Divide, P.Name "rp_root", P.Str location)
 
 let file_path names location =
   match Host.file names location with
@@ -672,7 +671,7 @@ let statements names items = List.filter_map (statement names) items
 
 let root_search test fallback =
   Printf.sprintf
-    "ROOT = next(\n\
+    "rp_root = next(\n\
     \    (\n\
     \        directory\n\
     \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
@@ -687,7 +686,7 @@ let root_search test fallback =
 let project_root =
   P.Verbatim
     (root_search "(directory / \"rupam.toml\").exists()" "None"
-     ^ "if ROOT is None:\n\
+     ^ "if rp_root is None:\n\
        \    raise FileNotFoundError(\n\
        \        \"No rupam.toml in the working directory or any folder above it: \"\n\
        \        \"run this script from inside its project\"\n\
