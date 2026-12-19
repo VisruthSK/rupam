@@ -3,6 +3,13 @@
 Each brief is a self-contained task for one pull request or one stack. The
 [roadmap](../roadmap.md) orders them; this page groups them.
 
+## Review of the stack through PR #55
+
+- [Read the file that was checked](checked-input-paths.md)
+- [Keep sibling inputs portable](relative-input-paths.md)
+- [Bound reference regex matching](reference-regex-cost.md)
+- [Control interpolation allocation](interpolation-allocation.md)
+
 ## 0.0.0-alpha.3: the full grammar
 
 - [The full transformation grammar](transformation-grammar.md)
