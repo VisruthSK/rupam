@@ -19,7 +19,7 @@ type t =
   ; requests : out_channel
   ; replies : in_channel
   ; mutable revision : int
-  ; mutable pending : int list
+  ; mutable pending : int option
   ; lifecycle : Mutex.t
   ; mutable stopped : bool
   ; program : string option
@@ -145,7 +145,7 @@ let start (runtime : Runtime.t) (language : Target.language) =
   ; requests = Unix.out_channel_of_descr requests
   ; replies = Unix.in_channel_of_descr replies
   ; revision = 0
-  ; pending = []
+  ; pending = None
   ; lifecycle = Mutex.create ()
   ; program
   ; stopped = false
@@ -214,22 +214,6 @@ let receive w revision =
       raise exn
   in
   if reply.revision <> revision then invalid_arg "Stale backend response";
-  reply
-;;
-
-let send w script = w.pending <- w.pending @ [ request w (Some script) ]
-let clear w = w.pending <- w.pending @ [ request w None ]
-
-let evaluate w script =
-  let pending = w.pending in
-  w.pending <- [];
-  List.iter
-    (fun revision ->
-       match (receive w revision).error with
-       | Some message -> Diagnostic.fail Host_failure (host_error message)
-       | None -> ())
-    pending;
-  let reply = receive w (request w (Some script)) in
   match reply.error, reply.output with
   | Some message, _ ->
     Diagnostic.fail
@@ -239,3 +223,16 @@ let evaluate w script =
       (host_error message)
   | None, output -> Option.value output ~default:""
 ;;
+
+let submit w script =
+  (match w.pending with
+   | None -> ()
+   | Some revision ->
+     w.pending <- None;
+     ignore (receive w revision));
+  request w script
+;;
+
+let send w script = w.pending <- Some (submit w (Some script))
+let clear w = w.pending <- Some (submit w None)
+let evaluate w script = receive w (submit w (Some script))

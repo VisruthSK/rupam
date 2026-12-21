@@ -46,7 +46,32 @@ let check_reset session =
   | _ -> failwith "A reused worker should evaluate after a reset"
 ;;
 
-let grows target =
+let check_worker language =
+  let worker = Worker.start (Runtime.resolve Project.standalone language) language in
+  Fun.protect
+    ~finally:(fun () -> Worker.stop worker)
+    (fun () ->
+       let fail =
+         match language with
+         | Python -> "raise ValueError('failed setup')"
+         | R -> "stop('failed setup')"
+       in
+       List.iter
+         (fun next ->
+            Worker.send worker fail;
+            match next worker with
+            | () -> failwith "A failed setup must surface before the next request"
+            | exception Diagnostic.Error { code = Host_failure; _ } -> ())
+         [ Worker.clear; (fun w -> Worker.send w "print(0)") ];
+       Worker.clear worker;
+       Worker.send worker "x = 42";
+       let output = Worker.evaluate worker "print(x)" in
+       if not (String.ends_with ~suffix:"42" (String.trim output))
+       then failwith ("Worker replies out of sync: " ^ output))
+;;
+
+let grows (target : Target.t) =
+  check_worker target.language;
   let session = Session.create ~project:Project.standalone ~directory:"." in
   Fun.protect
     ~finally:(fun () -> Session.close session)
