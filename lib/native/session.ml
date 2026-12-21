@@ -105,6 +105,18 @@ let stop t =
   t.host <- None
 ;;
 
+let fresh_host t worker target =
+  let module B = (val Backend.of_target target) in
+  { worker
+  ; names =
+      Host.checking
+        (B.names ~digits:t.project.display_digits.value (Resolved t.directory))
+  ; established = Hashtbl.create 64
+  ; validated = Hashtbl.create 8
+  ; target
+  }
+;;
+
 module Dev = struct
   let reset t =
     List.iter (fun (_, r) -> discard r) t.results;
@@ -118,8 +130,7 @@ module Dev = struct
     Option.iter
       (fun h ->
          Worker.clear h.worker;
-         Hashtbl.reset h.established;
-         Hashtbl.reset h.validated;
+         t.host <- Some (fresh_host t h.worker h.target);
          let module B = (val Backend.of_target h.target) in
          Worker.send h.worker B.preamble)
       t.host
@@ -157,16 +168,7 @@ let host ?(started = fun _ -> ()) t =
       Worker.start (Runtime.resolve t.project target.language) target.language
     in
     let module B = (val Backend.of_target target) in
-    let h =
-      { worker
-      ; names =
-          Host.checking
-            (B.names ~digits:t.project.display_digits.value (Resolved t.directory))
-      ; established = Hashtbl.create 64
-      ; validated = Hashtbl.create 8
-      ; target
-      }
-    in
+    let h = fresh_host t worker target in
     t.host <- Some h;
     started worker;
     Worker.send worker B.preamble;

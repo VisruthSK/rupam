@@ -1059,14 +1059,14 @@ and constant_value ctx (e : C.expr) : C.constant option =
       | Shown (x, None) -> Option.map shown_constant (constant_value ctx x)
       | Shown (_, Some _) -> None
     in
-    List.fold_right
-      (fun part text ->
-         match piece part, text with
-         | Some s, Some rest -> Some (s ^ rest)
-         | _ -> None)
-      parts
-      (Some "")
-    |> Option.map (fun s : C.constant -> Text s)
+    let rec collect acc = function
+      | [] -> Some (Text (String.concat "" (List.rev acc)) : C.constant)
+      | part :: rest ->
+        (match piece part with
+         | Some s -> collect (s :: acc) rest
+         | None -> None)
+    in
+    collect [] parts
   | _ when C.shape e = Columnar -> None
   | _ ->
     (match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with

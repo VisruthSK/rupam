@@ -31,7 +31,7 @@ let tables = 300
 let check_reset session =
   ignore (Session.submit session (Frontend.read "session := 42\nsession"));
   Session.Dev.reset session;
-  let events = Session.submit session (Frontend.read "session := 7\nsession") in
+  let events = Session.submit session (Frontend.read "fresh := 7\nfresh") in
   match
     List.filter_map
       (function
@@ -39,7 +39,10 @@ let check_reset session =
         | _ -> None)
       events
   with
-  | [ "7" ] -> ()
+  | [ "7" ] ->
+    let code = Session.code session None "fresh" in
+    if not (String.starts_with ~prefix:"fresh" code)
+    then failwith ("Stale binding after reset: " ^ code)
   | _ -> failwith "A reused worker should evaluate after a reset"
 ;;
 
