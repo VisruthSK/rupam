@@ -174,7 +174,6 @@ let host ?(started = fun _ -> ()) t =
 ;;
 
 let fingerprint (contract : Contract.t) =
-  let directory = Filename.dirname contract.path in
   let state path =
     match Unix.stat path with
     | s -> Printf.sprintf "%s %d %d %h %h" path s.st_size s.st_ino s.st_mtime s.st_ctime
@@ -182,10 +181,7 @@ let fingerprint (contract : Contract.t) =
   in
   let sources =
     List.filter_map
-      (fun (table : Contract.table) ->
-         Option.map
-           (fun parquet -> state (Filename.concat directory parquet))
-           table.parquet)
+      (fun (table : Contract.table) -> Option.map state table.parquet)
       contract.tables
   in
   Digest.string (String.concat "\n" (state contract.path :: sources))

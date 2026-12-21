@@ -206,6 +206,9 @@ Windows.
     `parse_date` format, a `floor_date` unit, a path) becomes a latent
     requirement that each call discharges with a constant, so helpers can
     take a `Regex`. Until then such a parameter is `needs-constant` (C255).
+13. **Numeric interpolation**. Redesign the grammar after `::` and define
+    portable rendering and allocation limits for width, precision and
+    multibyte padding across the reference evaluator, Python and R.
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 

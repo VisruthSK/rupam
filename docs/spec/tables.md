@@ -325,7 +325,9 @@ write_csv(summary, "summary.csv")
   script would use the folder it runs from instead. Rupam resolves every
   path before it runs code, so the REPL, sessions and `rupam run` read the
   same files from any working directory. The global configuration file does
-  not mark a project.
+  not mark a project. Before looking up an input, resolve `.` and `..`
+  lexically as in `absolute`. A cancelled component need not exist and
+  a symbolic link in that position is never followed.
 - A generated script applies the same rule from its working directory when it
   runs, so it runs from inside the root. In a project, generated R starts
   with `here::i_am("rupam.toml")` and reads `here::here("data/sales.csv")`.
@@ -335,8 +337,10 @@ write_csv(summary, "summary.csv")
 - A file that cannot be read is `unreadable-input`, naming the path as
   written, the path it resolved to and the root, and the closest existing
   name when there is one.
-- Input paths are recorded in the lock relative to the project root; output
-  paths are not inputs and are not locked.
+- The lock records input and schema paths relative to the project root,
+  using `..` for siblings. Inputs on another drive or UNC share retain
+  their absolute paths. Generated scripts preserve explicitly absolute
+  input paths. Output paths are not inputs and are not locked.
 - `absolute(p)` is the `String` that `p` resolves to on the machine running
   the program, with `/` separators. It does not follow symbolic links or
   require the file to exist.

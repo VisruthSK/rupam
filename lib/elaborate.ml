@@ -304,9 +304,7 @@ let rec declaration env (d : Syntax.declaration) =
     bind env alias (Module "polars"), []
   | Import (n, _) -> Diagnostic.fail Unknown_module ("Unknown module " ^ n)
   | Contract (path, n) ->
-    let path =
-      if Filename.is_relative path then Filename.concat env.directory path else path
-    in
+    let path = Location.absolute ~root:env.directory path in
     bind env n (Contract (env.inputs.contract path)), []
   | Setting (name, value) -> with_setting env (setting name value), []
 

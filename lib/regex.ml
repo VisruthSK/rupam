@@ -237,36 +237,93 @@ let parse source =
     | exception Invalid message -> Error message)
 ;;
 
+type instruction =
+  | Accept
+  | Consume of (int * int) list * int
+  | Begin of int
+  | Finish of int
+  | Fork of int * int
+
+(* Thompson construction. Reuse the last required copy for an open upper
+   bound. Empty groups must not multiply under nested counted repeats. *)
+let machine tree =
+  let code = Dynarray.create () in
+  let emit op =
+    let index = Dynarray.length code in
+    Dynarray.add_last code op;
+    index
+  in
+  let rec compile node next =
+    match node with
+    | Set ranges -> emit (Consume (ranges, next))
+    | Start -> emit (Begin next)
+    | End -> emit (Finish next)
+    | Concat parts -> List.fold_left (fun k part -> compile part k) next (List.rev parts)
+    | Alt [] -> next
+    | Alt (first :: rest) ->
+      List.fold_left
+        (fun k branch -> emit (Fork (compile branch next, k)))
+        (compile first next)
+        rest
+    | Repeat (inner, _, _, _) when expanded_size inner = 0 -> next
+    | Repeat (inner, low, high, _) ->
+      let rec copies n k = if n = 0 then k else copies (n - 1) (compile inner k) in
+      (match high with
+       | Some high ->
+         let rec optional n k =
+           if n = 0 then k else optional (n - 1) (emit (Fork (compile inner k, next)))
+         in
+         copies low (optional (high - low) next)
+       | None ->
+         let loop = emit Accept in
+         let body = compile inner loop in
+         Dynarray.set code loop (Fork (body, next));
+         if low = 0 then loop else copies (low - 1) body)
+  in
+  let start = compile tree (emit Accept) in
+  start, Dynarray.to_array code
+;;
+
+(* At each scalar boundary, every instruction enters the worklist at most
+   once, including all unanchored starts and nullable cycles. For S expanded
+   instructions and R ranges across them, O((n+1)(S+R)) time, O(S) space. *)
 let search { tree; _ } text =
-  let p = code_points text in
-  let n = Array.length p in
-  let rec at pattern i k =
-    match pattern with
-    | Set ranges ->
-      i < n
-      && List.exists (fun (low, high) -> low <= p.(i) && p.(i) <= high) ranges
-      && k (i + 1)
-    | Start -> i = 0 && k i
-    | End -> i = n && k i
-    | Concat parts -> List.fold_right (fun part k j -> at part j k) parts k i
-    | Alt branches -> List.exists (fun b -> at b i k) branches
-    | Repeat (inner, low, high, greedy) ->
-      let rec repeat count i =
-        let more () =
-          Option.fold ~none:true ~some:(fun h -> count < h) high
-          && at inner i (fun j -> (j > i || count < low) && repeat (count + 1) j)
-        in
-        let stop () = count >= low && k i in
-        if greedy then more () || stop () else stop () || more ()
-      in
-      repeat 0 i
+  let start, code = machine tree in
+  let size = Array.length code in
+  let seen = Array.make size (-1) in
+  let pending = Stack.create () in
+  let next = Stack.create () in
+  let length = String.length text in
+  let rec step i =
+    let add k =
+      if seen.(k) <> i
+      then (
+        seen.(k) <- i;
+        Stack.push k pending)
+    in
+    Stack.iter add next;
+    Stack.clear next;
+    add start;
+    let d =
+      if i < length then String.get_utf_8_uchar text i else Uchar.utf_decode_invalid 1
+    in
+    let c = Uchar.to_int (Uchar.utf_decode_uchar d) in
+    while not (Stack.is_empty pending) do
+      match code.(Stack.pop pending) with
+      | Accept -> raise Exit
+      | Begin k -> if i = 0 then add k
+      | Finish k -> if i = length then add k
+      | Fork (a, b) ->
+        add a;
+        add b
+      | Consume (ranges, k) ->
+        if i < length && List.exists (fun (low, high) -> low <= c && c <= high) ranges
+        then Stack.push k next
+    done;
+    i < length && step (i + Uchar.utf_decode_length d)
   in
-  let starts =
-    match tree with
-    | Start | Concat (Start :: _) -> 1
-    | _ -> n + 1
-  in
-  Seq.exists (fun i -> at tree i (fun _ -> true)) (Seq.init starts Fun.id)
+  try step 0 with
+  | Exit -> true
 ;;
 
 type level =
