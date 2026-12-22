@@ -282,6 +282,7 @@ and node ctx (x : Syntax.expr) : C.expr =
      | Some _, _ -> fail set.span Wrong_arguments "%in% needs a list of values");
     make (pointwise span ctx.level [ pv ] T.Bool) (Member (v, set))
   | Interpolate pieces -> interpolate ctx span pieces
+  | Path pieces -> make (T.single Path) (Constant (Path (path ctx pieces)))
   | List xs -> list ctx span (List.map here xs)
   | Tuple xs ->
     let xs = List.map here xs in
@@ -746,7 +747,8 @@ and call ctx span (f : Syntax.expr) args =
      | Some verb, (None, input) :: rest ->
        table_value span (Verbs.apply (stage_context ctx) span verb (table ctx input) rest)
      | Some _, _ -> fail span Wrong_arguments (n ^ " needs a table")
-     | None, _ when Source.mem n -> table_value span (Source.table ctx.env span n args)
+     | None, _ when Source.mem n ->
+       table_value span (Source.table ctx.env span n ~location:(location ctx) args)
      | None, _ -> named_call ctx span f n args)
   | _ -> apply_syntax ctx span f args
 
@@ -757,6 +759,11 @@ and named_call ctx span f n args =
     expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n args)
   | None, Some b ->
     let missing, values = arguments ctx span n args in
+    let values =
+      match b with
+      | Row Absolute -> List.map path_literal values
+      | _ -> values
+    in
     obligate ctx span (Builtins.apply (builtins ctx) span n b ~missing values)
   | Some (Helper h), _ ->
     let missing, syntax = arguments ctx span n args in
@@ -988,8 +995,80 @@ and foreign ctx span m f args =
     make span v.typ (Foreign ("polars", "sqrt", [ v ]))
   | _ -> fail span Unknown_name (Printf.sprintf "%s has no function %s" m f)
 
+and path_literal (x : Syntax.expr) =
+  match x.form with
+  | Literal (Text s) -> { x with form = Path [ Text_piece s ] }
+  | Interpolate pieces -> { x with form = Path pieces }
+  | _ -> x
+
+and location ctx (x : Syntax.expr) =
+  match x.form with
+  | Literal (Text s) -> s
+  | Interpolate pieces | Path pieces -> path ctx pieces
+  | _ ->
+    let e = expr ctx x in
+    expect x.span (T.single Path) e.typ;
+    static ctx e
+
+and path ctx pieces =
+  String.concat
+    ""
+    (List.map
+       (function
+         | Syntax.Text_piece s -> s
+         | Hole _ -> invalid_arg "Infer.path: the frontend parses every hole"
+         | Slot { value; format = Some _; _ } ->
+           fail
+             value.span
+             Unsupported_feature
+             "A path piece takes no format spec; compute the text before the path"
+         | Slot { value; echo; format = None } ->
+           Option.value echo ~default:"" ^ static ctx (expr ctx value))
+       pieces)
+
+and static ctx (e : C.expr) =
+  let shown : C.constant -> string = function
+    | Int i | Number i -> Integer.to_string i
+    | Float f -> Display.float f
+    | Text s | Path s -> s
+    | Bool b -> Display.bool b
+    | Date d -> Calendar.to_iso d
+  in
+  let point () =
+    match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
+    | Int, Some f -> Some (Integer.to_string (Integer.of_int (Float.to_int f)))
+    | Float, Some f -> Some (Display.float f)
+    | _ -> None
+  in
+  match (C.inlined e).node with
+  | Constant c -> shown c
+  | Variable id when Scope.Stamps.mem id.stamp ctx.env.constants ->
+    shown (Scope.Stamps.find id.stamp ctx.env.constants)
+  | Text parts ->
+    String.concat
+      ""
+      (List.map
+         (function
+           | C.Fixed s -> s
+           | Shown (x, None) -> static ctx x
+           | Shown (x, Some _) ->
+             fail
+               x.span
+               Unsupported_feature
+               "A path piece takes no format spec; compute the text before the path")
+         parts)
+  | _ ->
+    (match point () with
+     | Some text -> text
+     | None ->
+       fail
+         e.span
+         Wrong_arguments
+         "A path piece must be known while Rupam checks the program, without reading data")
+
 and interpolate ctx span pieces =
   let piece = function
+    | Hole _ -> invalid_arg "Infer.interpolate: the frontend parses every hole"
     | Text_piece s -> [ C.Fixed s ], []
     | Slot { value; format; echo } ->
       let v = expr ctx value in

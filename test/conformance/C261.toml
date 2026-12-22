@@ -1,5 +1,5 @@
 id = "C261"
-status = "pending"
+status = "active"
 title = "Path interpolation computed during checking"
 section = "syntax.md#literals"
 program = '''`name := "sales"; read_csv(p"conformance/data/{name}.csv")`'''

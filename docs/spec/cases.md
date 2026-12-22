@@ -21,13 +21,13 @@ results are compared. A pending case is specified but not yet implemented.
 | C251 | Regex literal validated during checking | `select(matches(r"[z-a]"))` | `syntax-error`: the class range runs backwards | active |
 | C257 | Time literal | `t"09:30"` | a value of type `Time` | pending |
 | C258 | Unknown string escape | `"C:\data"` | `syntax-error` naming the escape problem | active |
-| C260 | Path literal | `read_csv(p"conformance/data/sales.csv")` | the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path` | pending |
-| C261 | Path interpolation computed during checking | `name := "sales"; read_csv(p"conformance/data/{name}.csv")` | the sales table: the interpolated piece is known during checking, so the input is resolved and locked | pending |
-| C262 | Path piece that depends on data | `p"out/{first(s.region)}.csv"` | error: an interpolated piece of a path must be computable during checking, without reading data | pending |
+| C260 | Path literal | `read_csv(p"conformance/data/sales.csv")` | the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path` | active |
+| C261 | Path interpolation computed during checking | `name := "sales"; read_csv(p"conformance/data/{name}.csv")` | the sales table: the interpolated piece is known during checking, so the input is resolved and locked | active |
+| C262 | Path piece that depends on data | `s \|> mutate(out := absolute(p"out/{region}.csv"))` | error: an interpolated piece of a path must be computable during checking, without reading data | active |
 | C263 | Backslash in a path | `read_csv(p"conformance\data\sales.csv")` | `syntax-error` with a mechanical fix rewriting the path to `p"conformance/data/sales.csv"` | pending |
-| C264 | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | pending |
-| C265 | Unicode escape | `"caf\u{e9}"` | the string `café` | pending |
-| C266 | Escapes outside the set | `"a\bc"`, `"\x41"`, `"\065"` | `syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes | pending |
+| C264 | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | active |
+| C265 | Unicode escape | `"caf\u{e9}"` | the string `café` | active |
+| C266 | Escapes outside the set | `"a\bc"`, `"\x41"`, `"\065"` | `syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes | active |
 
 ### [Grammar](syntax.md#grammar)
 
@@ -347,8 +347,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C201 | Declared column with only empty cells | `read_csv(..., schema = {id: Int, score: Int?})` where every `score` cell is empty | accepted: an empty cell parses as any declared type, so `score : Int?` holds only missing values | active |
 | C202 | Declared schema with no rows | `read_csv(..., schema = {id: Int, when: Date})` on a file with a header and no rows | accepted: with no values every column parses as declared; an empty `{id: Int, when: Date}` table | active |
 | C267 | Absolute path | `absolute(p"data/sales.csv")` in a project at `C:/work/survey` | `"C:/work/survey/data/sales.csv"`: `/` separators, symbolic links not followed, the file need not exist | pending |
-| C268 | Input that cannot be found | `read_csv(p"conformance/data/sale.csv")` | `unreadable-input` naming the path as written, the resolved path, the root, and the closest existing name `sales.csv` | pending |
-| C269 | Root is the project, not the working directory | a program in `analysis/` of a project reading `p"data/sales.csv"`, run from another directory | reads `data/sales.csv` under the directory holding `rupam.toml`, in the REPL, `rupam run` and the generated script alike | pending |
+| C268 | Input that cannot be found | `read_csv(p"conformance/data/sale.csv")` | `unreadable-input` naming the path as written, the resolved path, the root, and the closest existing name `sales.csv` | active |
+| C269 | Root is the project, not the working directory | a program in `analysis/` of a project reading `p"data/sales.csv"` | reads `data/sales.csv` under the directory holding `rupam.toml`: in the REPL and `rupam run` from any directory, and in the generated script run from inside the project | pending |
 
 ### [Order](tables.md#order)
 

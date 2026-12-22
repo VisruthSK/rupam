@@ -31,6 +31,7 @@ and base =
   | Float
   | Bool
   | String
+  | Path
   | Date
   | Duration
   | Period

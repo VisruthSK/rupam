@@ -50,7 +50,7 @@ let rec mentions_arrow (t : T.t) =
   | Nested t -> mentions_arrow t
   | Tuple ts | Variant (_, ts) -> List.exists mentions_arrow ts
   | Record row | Table row -> List.exists (fun (_, t) -> mentions_arrow t) row.fields
-  | Int | Float | Bool | String | Date | Duration | Period | Var _ -> false
+  | Int | Float | Bool | String | Path | Date | Duration | Period | Var _ -> false
 ;;
 
 let rec scalar_compatible (t : T.t) =
@@ -64,7 +64,7 @@ let rec scalar_compatible (t : T.t) =
   | Tuple ts | Variant (_, ts) -> List.for_all scalar_compatible ts
   | Arrow (ts, t) -> List.for_all scalar_compatible (t :: ts)
   | Record row | Table row -> List.for_all (fun (_, t) -> scalar_compatible t) row.fields
-  | Int | Float | Bool | String | Date | Duration | Period | Var _ -> true
+  | Int | Float | Bool | String | Path | Date | Duration | Period | Var _ -> true
 ;;
 
 let helper env name (params : Syntax.parameter list) body =
@@ -185,8 +185,9 @@ let evaluate env (x : Syntax.expr) =
   let shown t = Infer.table_value x.span (public x.span t) in
   let finish = finish env ctx in
   match piped (Verb.output Write_parquet).name x, piped (Verb.output Print).name x with
-  | Some (t, [ (None, { form = Literal (Text path); _ }) ]), _ ->
-    [ C.Write (finish (shown (Infer.table ctx t)), path) ]
+  | Some (t, [ (None, target) ]), _ ->
+    let table = Infer.table ctx t in
+    [ C.Write (finish (shown table), Infer.location ctx target) ]
   | _, Some (t, []) -> [ C.Show (finish (shown (Infer.table ctx t))) ]
   | _ ->
     let e = Infer.expr ctx x in
@@ -255,7 +256,8 @@ let rec declaration env (d : Syntax.declaration) =
       | Some binding -> binding
       | None -> Diagnostic.fail Unknown_name ("Unknown name: " ^ name)
     in
-    { (bind env name binding) with known = inner.known }, items
+    ( { (bind env name binding) with known = inner.known; constants = inner.constants }
+    , items )
   | Let (name, None, x) ->
     let ctx = Infer.context env in
     let e = finish env ctx (Infer.expr ctx x) in
@@ -270,6 +272,11 @@ let rec declaration env (d : Syntax.declaration) =
       if Fact.numeric e.typ && C.shape e <> Columnar && not (Interval.is_top interval)
       then { env with known = Scope.Stamps.add id.stamp interval env.known }
       else env
+    in
+    let env =
+      match (C.inlined e).node with
+      | Constant c -> { env with constants = Scope.Stamps.add id.stamp c env.constants }
+      | _ -> env
     in
     bind env name binding, [ C.Define (id, e) ]
   | Evaluate x -> env, evaluate env x

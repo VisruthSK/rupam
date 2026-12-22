@@ -75,8 +75,15 @@ let binary_level : binary -> int = function
 
 let level x =
   match x.form with
-  | Name _ | Literal _ | Call _ | Field _ | Tuple _ | List _ | Record _ | Interpolate _ ->
-    1
+  | Name _
+  | Literal _
+  | Call _
+  | Field _
+  | Tuple _
+  | List _
+  | Record _
+  | Interpolate _
+  | Path _ -> 1
   | Annotated _ | Type_literal _ -> 1
   | Binary (op, _, _) -> binary_level op
   | Unary (Negate, _) -> 3
@@ -97,6 +104,16 @@ let indent text = String.concat "\n  " (String.split_on_char '\n' text)
 
 let fits offset text =
   offset + String.length text <= 80 && not (String.contains text '\n')
+;;
+
+let path_text text =
+  String.concat
+    ""
+    (List.map
+       (function
+         | ('"' | '{' | '}') as c -> "\\" ^ String.make 1 c
+         | c -> String.make 1 c)
+       (List.of_seq (String.to_seq text)))
 ;;
 
 let rec stages x =
@@ -226,23 +243,8 @@ let printer pool =
     | Tap (tap, args) ->
       listed ("!" ^ Syntax.tap_name tap ^ "(") ")" (List.map argument args)
     | Match_present (subject, bs) -> arms "match?" x subject bs
-    | Interpolate pieces ->
-      "\""
-      ^ String.concat
-          ""
-          (List.map
-             (function
-               | Text_piece s ->
-                 String.concat "{{" (String.split_on_char '{' s)
-                 |> String.split_on_char '}'
-                 |> String.concat "}}"
-               | Slot { value; format; echo } ->
-                 "{"
-                 ^ Option.fold ~none:(expr value) ~some:Fun.id echo
-                 ^ Option.fold ~none:"" ~some:(fun f -> ":" ^ f) format
-                 ^ "}")
-             pieces)
-      ^ "\""
+    | Interpolate pieces -> "\"" ^ template Display.source pieces ^ "\""
+    | Path pieces -> "p\"" ^ template path_text pieces ^ "\""
     | Annotated (x, _) -> expr x
     | Type_literal t -> annotation t
     | Tuple xs -> listed "(" ")" (List.map (fun x -> x, fun () -> expr x) xs)
@@ -303,6 +305,19 @@ let printer pool =
         | _ -> expr body
       in
       "fn(" ^ names ps ^ ") " ^ body
+  and template text pieces =
+    String.concat
+      ""
+      (List.map
+         (function
+           | Syntax.Text_piece s -> text s
+           | Hole { source; _ } -> "{" ^ source ^ "}"
+           | Slot { value; format; echo } ->
+             "{"
+             ^ Option.fold ~none:(expr value) ~some:Fun.id echo
+             ^ Option.fold ~none:"" ~some:(fun f -> ":" ^ f) format
+             ^ "}")
+         pieces)
   in
   let declaration = function
     | Import (n, alias) ->
@@ -335,7 +350,7 @@ let printer pool =
                   ^ ")")
              vs)
     | Contract (path, name) ->
-      Printf.sprintf "import contract %S as %s" path (Identifier.quote name)
+      "import contract " ^ Display.literal path ^ " as " ^ Identifier.quote name
     | Setting (name, value) ->
       "set " ^ Identifier.quote name ^ " = " ^ Identifier.quote value
     | Let (name, ps, body) ->

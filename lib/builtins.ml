@@ -37,6 +37,7 @@ let signature level (row : Prelude.row) =
   | Length -> [ string ], int
   | Lower | Upper | Trim -> [ string ], string
   | Starts | Ends | Detect -> [ string; string ], bool
+  | Absolute -> [ T.single Path ], string
   | Year_of | Month_of | Day_of | Wday | Yday -> [ date ], int
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration

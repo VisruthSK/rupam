@@ -1,6 +1,6 @@
 type t
 
-val start : Runtime.t -> Target.language -> t
+val start : Runtime.t -> root:string -> Target.language -> t
 val send : t -> string -> unit
 val clear : t -> unit
 val evaluate : t -> string -> string

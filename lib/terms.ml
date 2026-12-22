@@ -132,6 +132,7 @@ let constant_base level : C.constant -> T.base = function
   | Int _ -> Int
   | Float _ -> Float
   | Text _ -> String
+  | Path _ -> Path
   | Bool _ -> Bool
   | Date _ -> Date
 ;;
@@ -245,6 +246,7 @@ let rec annotation env params level : Syntax.annotation -> T.t = function
      | "String", [] -> T.single String
      | "Bool", [] -> T.single Bool
      | "Date", [] -> T.single Date
+     | "Path", [] -> T.single Path
      | "List", [ t ] -> T.vector t
      | "Option", [ t ] -> T.optional t
      | "Table", [ { base = Record row; _ } ] -> T.single (Table row)

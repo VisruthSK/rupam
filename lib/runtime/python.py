@@ -5,6 +5,8 @@ import io
 import itertools
 import json
 import math
+import os
+import pathlib
 import re
 import statistics
 import sys
@@ -43,11 +45,17 @@ def rp_real(x):
 
 
 def rp_escape(c):
-    escapes = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+    escapes = {
+        "\\": "\\\\",
+        '"': '\\"',
+        "\n": "\\n",
+        "\t": "\\t",
+        "\r": "\\r",
+    }
     if c in escapes:
         return escapes[c]
     if ord(c) < 0x20 or ord(c) == 0x7F:
-        return f"\\x{ord(c):02x}"
+        return f"\\u{{{ord(c):x}}}"
     return c
 
 
@@ -191,3 +199,30 @@ def rp_vreduce(kind, policy, xs):
         return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
     variance = sum((v - mean) ** 2 for v in floats) / (len(floats) - 1)
     return variance if kind == "var" else math.sqrt(variance)
+
+
+def rp_clean(path):
+    return pathlib.Path(os.path.abspath(path)).as_posix()
+
+
+def rp_root():
+    root = os.environ.get("RUPAM_ROOT")
+    if root:
+        return rp_clean(root)
+    start = rp_clean(os.getcwd())
+    directory = start
+    while True:
+        if os.path.exists(os.path.join(directory, "rupam.toml")):
+            return directory
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return start
+        directory = parent
+
+
+def rp_path(path):
+    return rp_clean(os.path.join(rp_root(), path))
+
+
+def rp_absolute(path):
+    return rp_path(path)

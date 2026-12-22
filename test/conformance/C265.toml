@@ -1,5 +1,5 @@
 id = "C265"
-status = "pending"
+status = "active"
 title = "Unicode escape"
 section = "syntax.md#literals"
 program = '''`"caf\u{e9}"`'''

@@ -1,5 +1,5 @@
 id = "C266"
-status = "pending"
+status = "active"
 title = "Escapes outside the set"
 section = "syntax.md#literals"
 program = '''`"a\bc"`, `"\x41"`, `"\065"`'''

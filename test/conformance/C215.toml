@@ -13,7 +13,7 @@ t := read_csv("conformance/data/unicode_text.csv", schema = {s: String}) |> muta
 [expect]
 value = '''s,u,l,t
 " x "," X "," x ","x"
-"\x1cy\x1c","\x1cY\x1c","\x1cy\x1c","\x1cy\x1c"
+"\u{1c}y\u{1c}","\u{1c}Y\u{1c}","\u{1c}y\u{1c}","\u{1c}y\u{1c}"
 "AΣ","AΣ","aς","AΣ"
 "ΑΣ Β","ΑΣ Β","ας β","ΑΣ Β"
 "éßa","ÉSSA","éßa","éßa"'''

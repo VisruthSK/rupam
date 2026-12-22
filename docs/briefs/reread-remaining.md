@@ -24,15 +24,13 @@ pending conformance cases.
 
 ## Paths and string escapes
 
-Specified in pull request 51; C260 to C269 and C264 to C266 are pending.
-Strings take only `\\ \" \' \n \t \r \{ \} \u{hex}`, with `\{` and `\}`
-replacing `{{` and `}}` (the lexer, `Syntax` and `Format` printers, and the
-`bad-interpolation` message). `p"..."` is a `Path` resolved against the
-directory holding `rupam.toml`, or the program's or script's own directory;
-its pieces are evaluated during checking. Readers and writers take a `Path`,
-and a string literal there is read as one. Generated R builds paths with
-`fs::path`, generated Python with `pathlib.Path`, from the root and the
-components. `absolute(p)` lowers to `fs::path_abs` and `Path.absolute()`.
+Specified in pull request 51 and implemented on `path-literals`. Generated
+code calls `rp_path`, which joins the root-relative location to `rp_root()`:
+`RUPAM_ROOT` when rupam launched the process, otherwise `rupam.toml` found
+above the working directory (`here::i_am` and `here::here()` in R), cleaned
+lexically. C267 (absolute path on a fixed machine) is pending because its
+value depends on the machine; `test/integration/paths.t` covers it and C269.
+C263 waits for structured mechanical fixes in diagnostics.
 
 ## Closing alpha.2
 
