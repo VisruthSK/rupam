@@ -291,14 +291,23 @@ let builtin (row : Prelude.row) args =
   | None, _, _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
-let here location = R.qualified "here" "here" [ R.Positional (R.String location) ]
-
 let file_path names location =
   match Host.file names location, Host.root names with
   | Fixed s, _ -> R.String s
-  | Under_root s, Project -> here s
-  | Under_root s, (Here | Resolved _) ->
-    R.call "file.path" [ R.Name "rp_root"; R.String s ]
+  | Under_root s, Project when s <> ".." && not (String.starts_with ~prefix:"../" s) ->
+    R.qualified "here" "here" (if s = "" then [] else [ R.Positional (R.String s) ])
+  | Under_root s, root ->
+    let base =
+      match root with
+      | Project -> R.qualified "here" "here" []
+      | Here | Resolved _ -> R.Name "rp_root"
+    in
+    let rec join base = function
+      | ".." :: rest -> join (R.qualified "base" "dirname" [ R.Positional base ]) rest
+      | [] | [ "" ] -> base
+      | parts -> R.call "file.path" [ base; R.String (String.concat "/" parts) ]
+    in
+    join base (String.split_on_char '/' s)
 ;;
 
 let integer_columns (t : C.table) =

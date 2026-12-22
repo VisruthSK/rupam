@@ -219,10 +219,17 @@ let eval source =
   Printf.printf "reference\n%s\n" (show reference);
   List.iter
     (fun target ->
-       let session = Session.create ~project:Project.standalone ~directory:"." in
-       Session.set_target session target ~origin:"eval";
-       let actual = Rupam_fixture.Fixture.on_session session source in
-       Session.close session;
+       let actual =
+         if Target.runs_sessions target
+         then (
+           let session = Session.create ~project:Project.standalone ~directory:"." in
+           Fun.protect
+             ~finally:(fun () -> Session.close session)
+             (fun () ->
+                Session.set_target session target ~origin:"eval";
+                Rupam_fixture.Fixture.on_session session source))
+         else Rupam_fixture.Fixture.on_script target source
+       in
        if
          actual.value <> reference.value
          || actual.diagnostic <> reference.diagnostic

@@ -75,6 +75,20 @@ Sibling inputs move with the project. Cancelled components are never opened.
   stale-lock
   $ cd ../..
 
+Absolute strings in standalone scripts must agree with managed execution
+even when the path ascends above the project and the leaf does not exist.
+
+  $ cd project
+  $ printf '(absolute(p"../missing/file"), absolute(p"data/.."), absolute(p"../.."))\n' > absolute.rp
+  $ rupam run --target python-polars absolute.rp > expected
+  $ rupam compile --target python-polars absolute.rp > absolute.py
+  $ python absolute.py > actual && diff -u expected actual
+  $ for target in r-dplyr r-tidypolars; do
+  >   rupam compile --target "$target" absolute.rp > absolute.R &&
+  >   Rscript absolute.R > actual 2>/dev/null && diff -u expected actual || exit 1
+  > done
+  $ cd ..
+
 Outside its project, a generated Python script stops with a plain error.
 
   $ outside=$(mktemp -d) && outside=$(cygpath -m "$outside" 2>/dev/null || echo "$outside")

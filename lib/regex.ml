@@ -420,5 +420,6 @@ let lower dialect pattern =
       if not greedy then add "?"
   in
   node Alternative pattern.tree;
-  Buffer.contents b
+  (* stringr rejects an empty pattern, even though ICU accepts an empty group. *)
+  if dialect = Icu && Buffer.length b = 0 then "(?:)" else Buffer.contents b
 ;;

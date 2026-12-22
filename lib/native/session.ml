@@ -26,6 +26,7 @@ type result =
 
 type t =
   { directory : string
+  ; digits : int
   ; mutable project : Project.t
   ; mutable path : string option
   ; mutable current : revision
@@ -71,9 +72,10 @@ let initial ~(project : Project.t) ~directory =
   }
 ;;
 
-let create ~project ~directory =
+let create_with_digits digits ~project ~directory =
   let directory = Project.base project directory in
   { directory
+  ; digits
   ; project
   ; path = None
   ; current = initial ~project ~directory
@@ -86,6 +88,11 @@ let create ~project ~directory =
   }
 ;;
 
+let create ~(project : Project.t) ~directory =
+  create_with_digits project.display_digits.value ~project ~directory
+;;
+
+let create_exact = create_with_digits 17
 let env t = t.current.env
 let directory t = t.directory
 let project t = t.project
@@ -108,9 +115,7 @@ let stop t =
 let fresh_host t worker target =
   let module B = (val Backend.of_target target) in
   { worker
-  ; names =
-      Host.checking
-        (B.names ~digits:t.project.display_digits.value (Resolved t.directory))
+  ; names = Host.checking (B.names ~digits:t.digits (Resolved t.directory))
   ; established = Hashtbl.create 64
   ; validated = Hashtbl.create 8
   ; target

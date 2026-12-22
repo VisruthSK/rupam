@@ -1,3 +1,11 @@
+Session values retain the precision of nested floats.
+
+  $ for target in python-polars r-tidypolars; do
+  >   printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"submit","params":{"revision":0,"source":"(1.0 / 3.0, 0.1 + 0.2)"}}' | rupam session --target "$target"
+  > done
+  {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":[{"kind":"value","value":"(0.3333333333333333, 0.30000000000000004)","type":"(Float, Float)"}]}}
+  {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":[{"kind":"value","value":"(0.3333333333333333, 0.30000000000000004)","type":"(Float, Float)"}]}}
+
 Switching target never replays writes, and :save writes the accepted analysis.
 
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .

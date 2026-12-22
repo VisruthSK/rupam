@@ -38,7 +38,7 @@ let signature level (row : Prelude.row) =
   | Length -> [ string ], int
   | Lower | Upper | Trim -> [ string ], string
   | Starts | Ends -> [ string; string ], bool
-  | Detect -> [ string; T.fresh level ], bool
+  | Detect -> [ string; T.single Regex ], bool
   | Absolute -> [ T.single Path ], string
   | Year_of | Month_of | Day_of | Wday | Yday -> [ date ], int
   | Hour_of | Minute_of | Second_of -> [ T.single Time ], int
@@ -226,7 +226,8 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
         (match known pattern with
          | Text s -> parsed (Terms.regex pattern.span s)
          | Regex r -> parsed r
-         | _ -> row, values)
+         | _ ->
+           fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
       | Parse_date, [ x; format ] ->
         (match known format with
          | Text s ->

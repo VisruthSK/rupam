@@ -248,7 +248,7 @@ let session target strict path =
   let directory = Option.fold ~none:(Sys.getcwd ()) ~some:Filename.dirname path in
   guarded (fun () ->
     let project = settings directory target strict in
-    let session = Session.create ~project ~directory in
+    let session = Session.create_exact ~project ~directory in
     Option.iter (Session.load session) path;
     Server.run session stdin stdout;
     Cmd.Exit.ok)

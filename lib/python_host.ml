@@ -77,7 +77,15 @@ let reserved =
 ;;
 
 let names ?digits root = Host.names ?digits root reserved
-let under_root location = P.Binary (Divide, P.Name "rp_root", P.Str location)
+
+let under_root location =
+  let rec join base = function
+    | ".." :: rest -> join (P.Attribute (base, "parent")) rest
+    | [] | [ "" ] -> base
+    | parts -> P.Binary (Divide, base, P.Str (String.concat "/" parts))
+  in
+  join (P.Name "rp_root") (String.split_on_char '/' location)
+;;
 
 let file_path names location =
   match Host.file names location with
