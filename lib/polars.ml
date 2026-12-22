@@ -105,28 +105,18 @@ let builtin (row : Prelude.row) args =
   let on x name = P.meth x name [] in
   let text x name args = P.meth (P.Attribute (x, "str")) name (positional args) in
   match row, args with
-  | Year_of, [ x ] -> dt x "year"
-  | Month_of, [ x ] -> dt x "month"
-  | Day_of, [ x ] -> dt x "day"
+  | (Year_of | Month_of | Day_of | Hour_of | Minute_of | Second_of), [ x ] ->
+    dt x (Prelude.row_name row)
   | Wday, [ x ] -> dt x "weekday"
   | Yday, [ x ] -> dt x "ordinal_day"
-  | Hour_of, [ x ] -> dt x "hour"
-  | Minute_of, [ x ] -> dt x "minute"
-  | Second_of, [ x ] -> dt x "second"
   | Floor_year, [ x ] -> truncate x "1y"
   | Floor_month, [ x ] -> truncate x "1mo"
   | Floor_week, [ x ] -> truncate x "1w"
   | Days, [ n ] -> P.Call (pl "duration", [ P.Keyword ("days", n) ])
   | Months, [ n ] -> n
-  | Years, [ n ] -> P.Binary (Multiply, n, P.Int "12")
-  | Abs, [ x ] -> on x "abs"
+  | (Abs | Sqrt | Exp | Log | Log10 | Floor), [ x ] -> on x (Prelude.row_name row)
   | Sign, [ x ] -> cast (on x "sign") "Int64"
-  | Sqrt, [ x ] -> on x "sqrt"
-  | Exp, [ x ] -> on x "exp"
-  | Log, [ x ] -> on x "log"
   | Log2, [ x ] -> P.meth x "log" [ P.Positional (P.Int "2") ]
-  | Log10, [ x ] -> on x "log10"
-  | Floor, [ x ] -> on x "floor"
   | Ceiling, [ x ] -> on x "ceil"
   | Trunc, [ x ] ->
     choose (P.Binary (Greater_equal, x, P.Int "0")) (on x "floor") (on x "ceil")

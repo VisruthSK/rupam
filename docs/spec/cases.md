@@ -246,6 +246,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C33 | Datetimes in different zones | `DateTime<"UTC">` compared with `DateTime<"Europe/Paris">` | type error | pending |
 | C274 | Time values | `t"09:30"` and `t"23:59:59"` compared, sorted, taken apart with `hour`, `minute` and `second`, and interpolated | `t"09:30:00"`, `t"23:59:59"`, `TRUE`, `TRUE`, `23`, `59`, `59`, `"at 09:30:00"`, `[t"09:30:00", t"23:59:59"]` | active |
 | C276 | Time column | `s \|> mutate(start := t"09:30")` | a table with a `Time` column `start` on every dialect; alpha.2 rejects it with `unsupported-column-type` | pending |
+| C348 | A stored date beside a column | `start := d"2024-01-31"`, then `mutate(due := start + days(id), next := start + years(1), y := year(start))` | a stored date behaves in a table as the literal does | active |
 
 ### [Constants](types.md#constants)
 

@@ -44,7 +44,6 @@ type row =
   | Floor_week
   | Days
   | Months
-  | Years
   | Parse_date
   | Parse_date_or_none
 [@@deriving sexp_of]
@@ -117,10 +116,27 @@ let rows =
   ; "floor_date", Floor_month
   ; "days", Days
   ; "months", Months
-  ; "years", Years
   ; "parse_date", Parse_date
   ; "parse_date_or_none", Parse_date_or_none
   ]
+;;
+
+let row_name row = fst (List.find (fun (_, r) -> r = row) rows)
+
+let arithmetic = function
+  | Abs
+  | Sign
+  | Sqrt
+  | Exp
+  | Log
+  | Log2
+  | Log10
+  | Floor
+  | Ceiling
+  | Trunc
+  | Round
+  | Round_digits -> true
+  | _ -> false
 ;;
 
 let reduction_name = function

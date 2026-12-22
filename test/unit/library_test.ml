@@ -40,6 +40,7 @@ let%expect_test "the types derived from the library's definitions" =
     nonnegative : (Number) -> Number?
     nonzero : (Number) -> Number?
     ratio : (Number, Number2) -> Float?
+    years : (Int) -> Period
     center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     scale : (Column<Number>) -> Float?; reduces x per group (sd); needs missing = when x can be missing
     standardize : (Column<Float>) -> Float?; reduces x per group (mean, sd); needs missing = when x can be missing

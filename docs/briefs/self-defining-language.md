@@ -220,6 +220,21 @@ for vectors (`Terms.beside`) and moving reductions out of loops. The brief
 expected the backends' reduction arms to disappear. They stay, because each
 one names a native operation.
 
+## Row functions
+
+Most row functions have the same name in R, Python and Polars as in Rupam, so
+one arm in each backend prints the declared name (`Prelude.row_name`), where
+each function used to have its own arm. `years(n)` is now
+`months(n * 12)` in the library. This removed 38 lines net, counting the
+library, and left the generated code unchanged apart from where `years`
+multiplies.
+
+`abs`, `sign`, `pmin` and `pmax` could be definitions now that C338 and C339 pass, but
+each backend would still name the native operation, so moving them would delete
+only a signature and an evaluation rule. The functions that remain differ
+between hosts in more than their name, such as `round`, `str_length` and
+`wday`.
+
 ## Questions to answer first
 
 1. Which primitives suffice? Likely candidates: pointwise maps, folds over a

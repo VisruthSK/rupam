@@ -231,11 +231,7 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
               , P.Binary (Greater, P.Name "x", P.Int "0")
               , P.Binary (Less, P.Name "x", P.Int "0") ) )
       , [ P.Positional a ] )
-  | Sqrt, [ a ] -> math "sqrt" a
-  | Exp, [ a ] -> math "exp" a
-  | Log, [ a ] -> math "log" a
-  | Log2, [ a ] -> math "log2" a
-  | Log10, [ a ] -> math "log10" a
+  | (Sqrt | Exp | Log | Log2 | Log10), [ a ] -> math (Prelude.row_name row) a
   | Floor, [ a ] -> as_float (math "floor" a)
   | Ceiling, [ a ] -> as_float (math "ceil" a)
   | Trunc, [ a ] -> as_float (math "trunc" a)
@@ -310,12 +306,8 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
                ] )
          ]
      | _ -> P.call "rp_seq" [ a; b; s ])
-  | Year_of, [ a ] -> P.Attribute (a, "year")
-  | Month_of, [ a ] -> P.Attribute (a, "month")
-  | Day_of, [ a ] -> P.Attribute (a, "day")
-  | Hour_of, [ a ] -> P.Attribute (a, "hour")
-  | Minute_of, [ a ] -> P.Attribute (a, "minute")
-  | Second_of, [ a ] -> P.Attribute (a, "second")
+  | (Year_of | Month_of | Day_of | Hour_of | Minute_of | Second_of), [ a ] ->
+    P.Attribute (a, Prelude.row_name row)
   | Wday, [ a ] -> P.meth a "isoweekday" []
   | Yday, [ a ] -> P.Attribute (P.meth a "timetuple" [], "tm_yday")
   | Floor_year, [ a ] ->
@@ -324,7 +316,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Floor_week, [ a ] -> P.Binary (Subtract, a, days (P.meth a "weekday" []))
   | Days, [ n ] -> days n
   | Months, [ n ] -> n
-  | Years, [ n ] -> P.Binary (Multiply, n, P.Int "12")
   | Parse_date, [ s; f ] when not checked ->
     P.meth
       (P.meth

@@ -44,7 +44,6 @@ type row =
   | Floor_week
   | Days
   | Months
-  | Years
   | Parse_date
   | Parse_date_or_none
 [@@deriving sexp_of]
@@ -76,5 +75,10 @@ type builtin =
 val missing_is_value : reduction -> bool
 val positional : reduction -> bool
 val all : (string * builtin) list
+val row_name : row -> string
+
+(** Numeric functions that a host with vector arithmetic applies to whole vectors. *)
+val arithmetic : row -> bool
+
 val reduction_name : reduction -> string
 val find : string -> builtin option

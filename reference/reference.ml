@@ -359,7 +359,6 @@ let builtin e call (row : Prelude.row) args =
   | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
-  | Years, [ n ] -> Period (12 * Integer.to_int (integer n))
   | ((Parse_date | Parse_date_or_none) as row), [ s; Picture picture ] ->
     (match Date_format.read picture (text s) with
      | Some d -> Date (Calendar.checked d)

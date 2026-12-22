@@ -219,23 +219,8 @@ let strict body =
           | Constant _ | Variable _ | Unary _ | Convert _ -> false
           | Binary ((And | Or), _, _) -> true
           | Binary _ -> false
-          | Builtin
-              ( ( Abs
-                | Sign
-                | Sqrt
-                | Exp
-                | Log
-                | Log2
-                | Log10
-                | Floor
-                | Ceiling
-                | Trunc
-                | Round
-                | Round_digits
-                | Lower
-                | Upper
-                | Trim )
-              , _ ) -> false
+          | Builtin ((Lower | Upper | Trim), _) -> false
+          | Builtin (row, _) -> not (Prelude.arithmetic row)
           | _ -> true)
        body)
 ;;
@@ -254,20 +239,7 @@ let vectorised names bound body =
     | Constant _ | Variable _ -> true
     | Unary (Negate, x) | Convert x -> arithmetic x
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) -> arithmetic a && arithmetic b
-    | Builtin
-        ( ( Abs
-          | Sign
-          | Sqrt
-          | Exp
-          | Log
-          | Log2
-          | Log10
-          | Floor
-          | Ceiling
-          | Trunc
-          | Round
-          | Round_digits )
-        , xs ) -> List.for_all arithmetic xs
+    | Builtin (row, xs) -> Prelude.arithmetic row && List.for_all arithmetic xs
     | Lift (bound, body) ->
       List.for_all (fun (_, x) -> arithmetic x) bound && arithmetic body
     | _ -> false

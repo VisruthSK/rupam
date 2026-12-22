@@ -47,7 +47,7 @@ let signature level (row : Prelude.row) =
   | Hour_of | Minute_of | Second_of -> [ T.single Time ], int
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration
-  | Months | Years -> [ int ], T.single Period
+  | Months -> [ int ], T.single Period
   | Parse_date -> [ string; string ], date
   | Parse_date_or_none -> [ string; string ], T.optional date
   | Size -> [ T.vector (T.fresh_element level) ], int
