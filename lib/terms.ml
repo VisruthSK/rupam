@@ -98,6 +98,13 @@ let column level span row name =
        ^ did_you_mean (closest name (List.map fst (T.known row))))
 ;;
 
+let regex span source =
+  match Regex.parse source with
+  | Ok regex -> regex
+  | Error problem ->
+    fail span Syntax_error ("Invalid regular expression " ^ source ^ ": " ^ problem)
+;;
+
 let constant span = function
   | Syntax.Int s ->
     (match Integer.of_string s with
@@ -111,6 +118,12 @@ let constant span = function
     (match Calendar.of_iso s with
      | Some d -> Date d
      | None -> fail span Syntax_error ("Invalid date " ^ s ^ "; write d\"YYYY-MM-DD\""))
+  | Regex s ->
+    ignore (regex span s);
+    fail
+      span
+      Unsupported_feature
+      "A regular expression is not a value yet; it selects columns in matches()"
   | Absent -> assert false
 ;;
 

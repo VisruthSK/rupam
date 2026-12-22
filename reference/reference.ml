@@ -294,7 +294,10 @@ let builtin e call (row : Prelude.row) args =
   | Trim, [ v ] -> Text (trim_white (text v))
   | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
   | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
-  | Detect, [ v; p ] -> Bool (Re.execp (Re.compile (Re.Perl.re (text p))) (text v))
+  | Detect, [ v; p ] ->
+    (match Regex.parse (text p) with
+     | Ok pattern -> Bool (Regex.search pattern (text v))
+     | Error problem -> invalid_arg problem)
   | Sequence, [ first; last; step ] -> sequence e first last step
   | Year_of, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
