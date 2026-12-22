@@ -9,7 +9,7 @@ expected = '''type error'''
 source = '''
 o := read_csv("conformance/data/orders.csv")
 c := read_csv("conformance/data/customers.csv")
-t := o |> left_join(c, by = customer_id)
+t := o |> left_join(c, by = customer_id, missing = skip)
 '''
 
 [expect]

@@ -9,7 +9,7 @@ expected = '''left rows with a match, left columns only'''
 source = '''
 o := read_csv("conformance/data/orders.csv")
 c := read_csv("conformance/data/customers.csv")
-t := o |> semi_join(c, by = customer_id) |> select(order)
+t := o |> semi_join(c, by = customer_id, missing = skip) |> select(order)
 '''
 
 [expect]

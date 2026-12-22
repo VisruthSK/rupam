@@ -265,6 +265,10 @@ results are compared. A pending case is specified but not yet implemented.
 | C54 | Filter on an optional condition | filter optional x `[None, -1, 2]` by `x > 0`, `skip` vs `keep` | skip retains `[2]` and present positive type; keep retains `[None,2]` and optional positive type | active |
 | C210 | Filter with missing as error | `filter(x > 0, missing = error)` with a missing `x` | the run fails with `missing-under-error` | active |
 | C211 | Summary with missing as error | `summarize(s := sum(x), missing = error)` with a missing `x` | the run fails with `missing-under-error` | active |
+| C307 | Summary that rejects a missing group | `summarize(n := n(), by = customer_id, missing = error)` over a missing key | `missing-under-error`, not a result without those rows | active |
+| C308 | Count that rejects a missing key | `count(customer_id, missing = error)` over a missing key | `missing-under-error` | active |
+| C309 | Distinct that rejects a missing key | `distinct(customer_id, missing = error)` over a missing key | `missing-under-error` | active |
+| C310 | Grouped mutate that rejects a missing key | `mutate(n := n(), by = customer_id, group_missing = error)` over a missing key | `missing-under-error` | active |
 
 ### [Scope](missing.md#scope)
 
@@ -324,7 +328,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C15 | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | C16 | Join with a duplicated non-key column | join with a duplicated non-key column | type error | active |
 | C35 | Join on a non-key needs a relationship | `left_join` on a non-key without `relationship` | type error | active |
-| C65 | Optional and required keys of one type | required CustomerId joined to optional CustomerId with `missing = skip`; differing sign refinements | compatible keys; missing never matches; Int/Float key pair rejected | pending |
+| C65 | Optional and required keys of one type | required `customer_id` joined to optional `customer_id` with `missing = skip` | compatible keys; a missing key never matches | active |
 | C66 | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | C67 | Coverage of a left join | left join with unmatched left order, `unmatched = error` | coverage error; unrelated unused right rows alone do not fail | active |
 | C68 | Full join with differently named keys | full join with left key `customer_id` and right key `id`, right-only required keys 0, 3 and 2 | right-only keys are coalesced into `customer_id`; unmatched non-key columns are `None` | active |
@@ -342,6 +346,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C217 | Inner join coverage of both sides | `inner_join` with `unmatched = error` where every left row matches but a right row does not | join-keys: an inner join needs coverage of both sides | active |
 | C218 | Right join key type | `right_join` of an optional left key with a required right key, then `filter` on the key | the key takes the right key's type, so it is required and the filter needs no missing policy | active |
 | C289 | Renaming a key column | rename the right key, then join on the new name without a relationship | the key survives the rename, so no relationship is needed | active |
+| C300 | Join keys of different numeric types | `Int` key joined to a `Float` key | `join-keys`: keys are never promoted | active |
+| C301 | Join on an optional key without a policy | `left_join` on an optional key with no `missing =` | `missing-policy-required` | active |
+| C302 | Join that rejects missing keys | `left_join` with `missing = error` over a missing key | `missing-under-error` | active |
+| C303 | Join takes no keep policy | `left_join` with `missing = keep` | `wrong-arguments`: a missing key never matches | active |
+| C304 | Join under a file default | `set missing = skip`, then `inner_join` on an optional key | the join takes the lexical default | active |
 
 ### [Reshaping and combining](tables.md#reshaping-and-combining)
 
@@ -646,3 +655,4 @@ results are compared. A pending case is specified but not yet implemented.
 | C219 | Pivot check before join check | `pivot_wider` that produces a duplicate cell, followed by a join with `unmatched = error` | duplicate-pivot-cell: the pivot's check fails first, even though the join's coverage check reads the failed pivot | active |
 | C220 | Filter check under an empty join | `filter(..., missing = error)` on a missing condition, followed by `semi_join` with an empty table | missing-under-error: the filter's check runs even though the join's result is empty | active |
 | C221 | Check covers every row of its stage | `mutate` that overflows `Int` in a row a later `filter` drops | arithmetic-overflow: a check covers every row of its stage, whatever later stages keep | active |
+| C334 | Comparison of computed numbers in mutate | `mutate(low := 1.0 * -1.5 <= -2.5, big := customer_id * 2.0 > 2.0)` | Bool columns; only a Float result is checked to be finite | active |
