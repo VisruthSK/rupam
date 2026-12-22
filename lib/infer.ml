@@ -650,9 +650,7 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
            T.Bool
          | Equal | Not_equal -> T.Bool
          | Less | Greater | Less_equal | Greater_equal ->
-           (match T.repr t with
-            | String | Date | Time -> ()
-            | _ -> number t);
+           expect_base span (T.fresh_base ~kind:Comparable level) t;
            T.Bool
          | Add | Sub | Mul | Mod ->
            number t;
