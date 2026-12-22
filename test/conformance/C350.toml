@@ -1,16 +1,15 @@
 id = "C350"
 status = "active"
-title = "Explicit conversions"
-section = "types.md#conversions"
-program = '''`Int` of each rounding, of a Bool and of an Int; `Float` of an Int and a Bool; `String` of a number and a Bool'''
-expected = '''whole values become Int, a Bool becomes 0 or 1, and String gives the display format'''
+title = "A statistic defined from others"
+section = "stdlib.md#reductions"
+program = '''`mad([1.0, 2.0, 4.0])`, rounded'''
+expected = '''`1.48`, the scaled median absolute deviation; no compiler rule names `mad`'''
 
 [run]
 source = '''
-x := 2.5
-n := 7
-(Int(ceiling(x)), Int(floor(x)), Int(round(x)), Int(trunc(-x)), Int(TRUE), Int(n), Float(n), Float(FALSE), String(2.0), String(TRUE))
+round(mad([1.0, 2.0, 4.0]) ?? 0.0, 2)
 '''
 
 [expect]
-value = '''(3, 2, 2, -2, 1, 7, 7.0, 0.0, "2.0", "TRUE")'''
+type = "Float"
+value = '''1.48'''

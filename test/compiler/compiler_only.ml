@@ -18,7 +18,7 @@ heavy := birds |> filter(some(mass), mass > 4000) |> mutate(kg := mass / 1000.0,
 ;;
 
 let () =
-  let env = Scope.empty ~inputs ~directory:"." ~strict:true () in
+  let env = Elaborate.environment ~inputs ~directory:"." ~strict:true () in
   let _, items = Elaborate.program env (Frontend.read source) in
   List.iter
     (fun (module B : Backend.BACKEND) ->
@@ -30,7 +30,9 @@ let () =
     ; (module Backend.Python_polars)
     ];
   match
-    Elaborate.program (Scope.empty ~directory:"." ~strict:true ()) (Frontend.read source)
+    Elaborate.program
+      (Elaborate.environment ~directory:"." ~strict:true ())
+      (Frontend.read source)
   with
   | _ -> failwith "an offline compiler read an input"
   | exception Diagnostic.Error { code = Unreadable_input; _ } -> ()

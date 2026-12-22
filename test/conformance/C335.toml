@@ -1,0 +1,22 @@
+id = "C335"
+status = "active"
+title = "A helper that names a reduction, inside a verb"
+section = "types.md#contextual-requirements"
+program = '''`center(x) := { middle := mean(x); x - middle }` in `mutate(..., by = group)`'''
+expected = '''the same values as `x - mean(x)`: a name inside the helper is evaluated per group'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/grouped.csv")
+centered(x) := {
+  middle := mean(x)
+  x - middle
+}
+t := s |> mutate(z := centered(value), by = group) |> select(group, z)
+'''
+
+[expect]
+value = '''group,z
+"A",-1.0
+"A",1.0
+"B",0.0'''

@@ -108,6 +108,8 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
     | p :: ps ->
       (match head, p with
        | `Constructor n, Tag (m, vs) when n = m -> Some (vs @ ps)
+       | `Constructor "Some", Pliteral l when l <> Syntax.Absent -> Some (p :: ps)
+       | `Constructor "Some", (Prange _ | Ptuple _) -> Some (p :: ps)
        | `Constant l, Pliteral m when l = m -> Some ps
        | `Product, Ptuple vs -> Some (vs @ ps)
        | _ -> None)

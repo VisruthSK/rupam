@@ -1,4 +1,4 @@
-id = "C366"
+id = "C396"
 status = "active"
 title = "A helper passed as a value checks Int arithmetic"
 section = "types.md#inference-core"

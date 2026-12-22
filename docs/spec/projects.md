@@ -109,7 +109,7 @@ obligations discharged, since target programs contain no checks.
 A changed data file, contract, setting, dependency or compiler invalidates the
 relevant entry and cached proofs. `rupam lock FILE` reanalyses it and replaces
 only that entry on success. Failed relocking leaves the old lock marked stale.
-Recompile after relocking; an old generated script remains tied to its own
+Recompile after relocking; an old target program remains tied to its own
 lock digest, not whatever lock is newest on disk.
 
 The REPL maintains an exploratory session snapshot and reports stale locks

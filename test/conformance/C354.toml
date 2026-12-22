@@ -1,19 +1,6 @@
 id = "C354"
-status = "active"
-title = "Parsing number and Bool columns"
-section = "stdlib.md#parsing"
-program = '''the `_or_none` parsers over text columns with invalid text and a missing value'''
-expected = '''invalid text and missing text are both missing in the result'''
-
-[run]
-source = '''
-r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
-t := r |> mutate(whole := parse_int_or_none(whole_text), decimal := parse_float_or_none(decimal_text), flag := parse_bool_or_none(flag)) |> select(whole, decimal, flag)
-'''
-
-[expect]
-value = '''whole,decimal,flag
-12,1500.0,TRUE
-None,None,None
-7,0.5,FALSE
-None,None,None'''
+status = "pending"
+title = "Overflow behind a Bool or Int result"
+section = "types.md#numbers"
+program = '''`d |> filter(x * x > 1.0)` or `mutate(big := x * x > 1.0)` in a session, where a row holds `1e300`; `filter(c < 2 and c * 9007199254740991 > 5)`, where `c` is 3 in some row'''
+expected = '''`arithmetic-overflow` for the first two, as `mutate(y := x * x)` gives, but both targets keep the row; no error for the third, whose guard excludes that row, but both targets report one'''

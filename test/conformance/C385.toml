@@ -1,0 +1,15 @@
+id = "C385"
+status = "active"
+title = "Invalid number text in a column"
+section = "stdlib.md#parsing"
+program = '''`parse_int(whole_text)` where a row holds `x`'''
+expected = '''parse-failure when the session evaluates it'''
+
+[run]
+source = '''
+r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
+t := r |> mutate(whole := parse_int(whole_text))
+'''
+
+[expect]
+diagnostic = "parse-failure"

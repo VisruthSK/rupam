@@ -1,14 +1,15 @@
 id = "C356"
 status = "active"
-title = "Invalid constant number text"
-section = "stdlib.md#parsing"
-program = '''`parse_int("12.5")`'''
-expected = '''parse-failure statically'''
+title = "Match over a vector with missing items"
+section = "types.md#shapes-and-lifting"
+program = '''`match` with a `None` arm and `match?`, over `[1, None]`'''
+expected = '''the `None` arm answers for the missing item; `match?` leaves it missing'''
 
 [run]
 source = '''
-parse_int("12.5")
+x := [1, None]
+(match x { None => 0, v => v * 2 }, match? x { v => v * 2 })
 '''
 
 [expect]
-diagnostic = "parse-failure"
+value = '''([2, 0], [2, None])'''
