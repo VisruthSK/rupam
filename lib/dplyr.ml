@@ -759,7 +759,7 @@ module Make (Tables : TABLES) = struct
 
   let value checking names e =
     let v = expression checking names e in
-    if Host.risky e then finite checking v else v
+    if Host.risky e && Host.float e then finite checking v else v
   ;;
 
   let deferred_counts measures =

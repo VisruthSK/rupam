@@ -693,3 +693,4 @@ results are compared. A pending case is specified but not yet implemented.
 | C220 | Filter check under an empty join | `filter(..., missing = error)` on a missing condition, followed by `semi_join` with an empty table | missing-under-error: the filter's check runs even though the join's result is empty | active |
 | C221 | Check covers every row of its stage | `mutate` that overflows `Int` in a row a later `filter` drops | arithmetic-overflow: a check covers every row of its stage, whatever later stages keep | active |
 | C324 | Text order does not depend on the locale | `name < "a"` and `"B" <= "{b}"` over mixed case and punctuation | byte order in every dialect: upper case, then `_`, then lower case, then `{` | active |
+| C334 | Comparison of computed numbers in mutate | `mutate(low := 1.0 * -1.5 <= -2.5, big := customer_id * 2.0 > 2.0)` | Bool columns; only a Float result is checked to be finite | active |
