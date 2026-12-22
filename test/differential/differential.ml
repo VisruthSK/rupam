@@ -298,7 +298,7 @@ let extraction =
 let signature source =
   match
     Elaborate.program
-      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
       (Frontend.read source)
   with
   | env, _ -> String.concat "\n" (List.map (fun (_, _, d) -> d) (Scope.bindings env))
@@ -310,7 +310,7 @@ let reference source =
     let items =
       snd
         (Elaborate.program
-           (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+           (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
            (Frontend.read source))
     in
     let env, shown = Reference.run ~root:(Sys.getcwd ()) [] items in

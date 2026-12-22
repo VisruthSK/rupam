@@ -344,6 +344,32 @@ let program env declarations =
     declarations
 ;;
 
+let library =
+  let rec unplaced (x : Syntax.expr) =
+    { (Syntax.map unplaced x) with span = Lexing.dummy_pos, Lexing.dummy_pos }
+  in
+  let define (env : Scope.env) (i : Syntax.item) =
+    match i.declaration with
+    | Let (name, Some params, body) ->
+      (match lookup (fst (helper env name params (unplaced body))) name with
+       | Some (Helper h) ->
+         { env with library = (name, { h with shared = false }) :: env.library }
+       | _ -> invalid_arg "Elaborate.library: a helper binds its name")
+    | _ -> invalid_arg "Elaborate.library: the library defines functions"
+  in
+  lazy
+    (let env = Scope.empty ~library:[] ~directory:"." ~strict:true () in
+     (* A program's stamps count up from 0, so these never meet them. *)
+     env.supply := -0x4000_0000;
+     List.rev
+       (List.fold_left define env (Frontend.read ~file:"library.rp" Standard.source))
+         .library)
+;;
+
+let environment ?inputs ~directory ~strict () =
+  Scope.empty ?inputs ~library:(Lazy.force library) ~directory ~strict ()
+;;
+
 let builtins () =
   Source.names
   @ List.map
@@ -355,4 +381,5 @@ let builtins () =
               argument is optional"
            | b -> T.display (Builtins.typ 1 b) ))
       Prelude.all
+  @ List.map (fun (n, h) -> n, Scope.signature h) (Lazy.force library)
 ;;

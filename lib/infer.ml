@@ -12,7 +12,6 @@ type ctx =
   ; parameters : C.id list
   ; obligations : Fact.obligation list ref
   ; locals : (C.id * C.expr) list
-  ; domains : bool
   ; missing : C.policy option
   ; ledger : Requirement.ledger
   ; contextual : C.id list ref
@@ -45,7 +44,6 @@ let context ?parameters ?(facts = Fact.empty) env =
   ; parameters = Option.value parameters ~default:[]
   ; obligations = ref []
   ; locals = []
-  ; domains = true
   ; missing = env.missing
   ; ledger =
       Requirement.ledger
@@ -58,16 +56,6 @@ let context ?parameters ?(facts = Fact.empty) env =
   ; empty = scope
   ; enclosing = scope
   }
-;;
-
-type safe_helper =
-  | Positive
-  | Nonnegative
-  | Nonzero
-  | Ratio
-
-let safe_helpers =
-  [ "positive", Positive; "nonnegative", Nonnegative; "nonzero", Nonzero; "ratio", Ratio ]
 ;;
 
 let requirements ctx = Requirement.raised ctx.ledger
@@ -486,6 +474,8 @@ and name ctx span reference n =
            | Some (what, written) -> Diagnostic.needs_constant span ~what ~written
            | None -> make (Builtins.typ ctx.level b) (Variable { name = n; stamp = 0 }))
         | Some b -> make (Builtins.typ ctx.level b) (Variable { name = n; stamp = 0 })
+        | None when List.mem_assoc n ctx.env.library ->
+          passed ctx span n (Helper.at span (List.assoc n ctx.env.library))
         | None when List.mem_assoc n ctx.env.names ->
           fail
             span
@@ -501,7 +491,10 @@ and name ctx span reference n =
         | None ->
           let columns = List.map fst known in
           let names =
-            List.map fst ctx.env.names @ Verb.names @ List.map fst Prelude.all
+            List.map fst ctx.env.names
+            @ Verb.names
+            @ List.map fst Prelude.all
+            @ List.map fst ctx.env.library
           in
           (match closest n (columns @ names) with
            | Some m when List.mem m columns ->
@@ -514,7 +507,15 @@ and passed ctx span n (h : helper) =
   let ids = List.map (fun (p : parameter) -> fresh_id ctx.env p.name) h.parameters in
   let args = List.map2 (fun (id : C.id) t -> make span t (Variable id)) ids params in
   let body : C.expr = instance ctx span n h copy args ~missing:ctx.missing in
-  ctx.contextual := ids @ !(ctx.contextual);
+  let elementwise (t : T.t) =
+    T.allows t.shape Scalar
+    &&
+    match T.repr t.base with
+    | Arrow _ -> false
+    | _ -> true
+  in
+  if h.requirements <> [] || not (List.for_all elementwise params)
+  then ctx.contextual := ids @ !(ctx.contextual);
   make span (T.single (Arrow (params, body.typ))) (Lambda (ids, body))
 
 and chain ctx span first links =
@@ -663,7 +664,7 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
     (make span (pointwise span level [ pa; pb ] value) (Binary (op, a, b)))
 
 and obligate ctx span (e : C.expr) =
-  if ctx.domains then List.iter (discharge ctx span) (Fact.obligation e);
+  List.iter (discharge ctx span) (Fact.obligation e);
   e
 
 and discharge ctx span obligation =
@@ -763,18 +764,16 @@ and call ctx span (f : Syntax.expr) args =
   | _ -> apply_syntax ctx span f args
 
 and named_call ctx span f n args =
-  match
-    ( lookup ctx.env n
-    , Prelude.find n
-    , List.assoc_opt n safe_helpers
-    , Builtins.standardizer n )
-  with
-  | None, _, Some helper, _ -> safe ctx span n helper args
-  | None, _, None, Some kind ->
-    expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n kind args)
-  | None, None, None, None when Builtins.window n <> None ->
+  let helper (h : helper) =
+    let missing, syntax = arguments ctx span n args in
+    takes span n (List.length h.parameters) syntax;
+    helper_call ctx span n h (List.map (expr ctx) syntax) ~missing
+  in
+  match lookup ctx.env n, Prelude.find n, List.assoc_opt n ctx.env.library with
+  | None, None, Some h -> helper (Helper.at span h)
+  | None, None, None when Builtins.window n <> None ->
     Builtins.windowed (builtins ctx) span n (Option.get (Builtins.window n)) args
-  | None, Some b, None, None ->
+  | None, Some b, _ ->
     let b, args = invalid_text b args in
     let missing, values = arguments ctx span n args in
     let values =
@@ -783,12 +782,9 @@ and named_call ctx span f n args =
       | _ -> values
     in
     obligate ctx span (Builtins.apply (builtins ctx) span n b ~missing values)
-  | Some (Helper h), _, _, _ ->
-    let missing, syntax = arguments ctx span n args in
-    takes span n (List.length h.parameters) syntax;
-    helper_call ctx span n h (List.map (expr ctx) syntax) ~missing
-  | Some (Table_function template), _, _, _ -> expand ctx span n template args
-  | Some (Constructor { scheme; arity }), _, _, _ ->
+  | Some (Helper h), _, _ -> helper h
+  | Some (Table_function template), _, _ -> expand ctx span n template args
+  | Some (Constructor { scheme; arity }), _, _ ->
     let values = List.map (fun (_, a) -> expr ctx a) args in
     if List.length values <> arity
     then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" n arity);
@@ -798,34 +794,6 @@ and named_call ctx span f n args =
        make span result (Construct (n, values))
      | t -> make span t (Construct (n, [])))
   | _ -> apply_syntax ctx span f args
-
-and safe ctx span n helper args =
-  let _, syntax = arguments ctx span n args in
-  takes span n (if helper = Ratio then 2 else 1) syntax;
-  let operands = List.map (expr ctx) syntax in
-  let hidden = List.mapi (fun i _ -> Printf.sprintf "%s operand %d" n i) operands in
-  let env =
-    List.fold_left2 (fun env h v -> bind env h (Inline v)) ctx.env hidden operands
-  in
-  let node form : Syntax.expr = { form; span } in
-  let absent = node (Literal Absent) in
-  let guard x op =
-    node
-      (Call
-         ( node (Name (Bare, "coalesce"))
-         , [ None, node (Binary (op, x, node (Literal (Int "0"))))
-           ; None, node (Literal (Bool false))
-           ] ))
-  in
-  let body =
-    match helper, List.map (fun h -> node (Name (Bare, h))) hidden with
-    | Positive, [ x ] -> node (If (guard x Greater, x, absent))
-    | Nonnegative, [ x ] -> node (If (guard x Greater_equal, x, absent))
-    | Nonzero, [ x ] -> node (If (guard x Not_equal, x, absent))
-    | Ratio, [ a; b ] -> node (If (guard b Not_equal, node (Binary (Div, a, b)), absent))
-    | _ -> fail span Wrong_arguments (n ^ " takes a number")
-  in
-  expr { ctx with env; domains = false } body
 
 and apply_syntax ctx span f args =
   let callee = expr ctx f in

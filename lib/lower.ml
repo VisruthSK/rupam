@@ -5,6 +5,11 @@ open Scope
 open Terms
 
 let is_list (t : T.t) = T.shape_now t.shape = Some Vector
+
+let element_base (t : T.t) =
+  (if is_list t then Option.value (T.vector_element t) ~default:t else t).base
+;;
+
 let list_element t = Option.value (T.vector_element t) ~default:t
 let scalar (x : C.expr) = C.shape x = Scalar && not (is_list x.typ)
 
@@ -134,6 +139,7 @@ let rec expr env (e : C.expr) : C.expr =
   match e.node with
   | Constant _ | Absent | Variable _ | Column _ | Count -> seal e
   | Table t -> seal { e with node = Table (C.map_table go t) }
+  | Convert x when T.repr (element_base x.typ) = T.repr (element_base e.typ) -> go x
   | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ ->
     let e = C.map go e in
     (match e.node with
@@ -199,7 +205,7 @@ let rec expr env (e : C.expr) : C.expr =
      | _ -> seal { e with node = Apply (f, args) })
   | Let (id, v, body) ->
     let v = go v in
-    if C.shape v = Columnar
+    if C.shape v = Columnar || C.columns v <> []
     then go (C.replace [ id, v ] body)
     else seal { e with node = Let (id, v, go body) }
   | Reduce (r, d, x) ->
@@ -251,15 +257,18 @@ and lift env (e : C.expr) operands (build : C.expr list -> C.node) =
            (fun o ->
               if test o
               then (
-                let id = fresh_id env name in
-                ( Some (id, o.value)
-                , { o with
-                    value = sealed o.value.span (retype o.value.typ) (C.Variable id)
-                  } ))
-              else None, o)
+                match o.value.node with
+                | C.Each (bound, element) -> bound, { o with value = element }
+                | _ ->
+                  let id = fresh_id env name in
+                  ( [ id, o.value ]
+                  , { o with
+                      value = sealed o.value.span (retype o.value.typ) (C.Variable id)
+                    } ))
+              else [], o)
            operands)
     in
-    List.filter_map Fun.id bound, operands
+    List.concat bound, operands
   in
   let values = List.map (fun o -> o.value) in
   if List.exists over_vector operands
