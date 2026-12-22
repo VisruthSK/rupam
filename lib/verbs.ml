@@ -37,6 +37,12 @@ let storable span (value : C.expr) =
       Unsupported_column_type
       "A Time cannot be a column yet; Time columns arrive with DateTime"
   | Regex -> fail span Unsupported_column_type "A Regex cannot be a column"
+  | _ when T.vector_element value.typ <> None ->
+    fail
+      span
+      Row_domain_mismatch
+      "A vector does not line up with a table's rows. Join a table that holds the \
+       values, or compute them from this table's columns"
   | _ -> T.element value.typ
 ;;
 
@@ -753,7 +759,10 @@ let pivot span (t : C.table) wider g =
     if not (distinct (List.map fst schema))
     then fail span Pivot_shape "The pivot repeats a column name";
     let hidden = List.exists (fun c -> List.mem c t.restricted) columns in
-    let t = add span (Pivot_longer { ids; columns; names_to; values_to }) t in
+    let promotes =
+      element.base = Float && List.exists (fun typ -> T.repr (T.scalar typ) = Int) types
+    in
+    let t = add span (Pivot_longer { ids; columns; names_to; values_to; promotes }) t in
     { t with
       schema
     ; keys = []

@@ -1,6 +1,16 @@
 id = "C69"
-status = "pending"
-title = "Keys through mutate and rename"
+status = "active"
+title = "Replacing a key column"
 section = "tables.md#keys-and-joins"
-program = '''replace key by constant, then join without relationship; rename key without replacing'''
-expected = '''first loses key, second preserves it'''
+program = '''replace the right key by a constant, then join without a relationship'''
+expected = '''`join-relationship`: the replaced column is no longer a key'''
+
+[run]
+source = '''
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv") |> assert_key(customer_id) |> mutate(customer_id := 1)
+t := o |> left_join(c, by = customer_id)
+'''
+
+[expect]
+diagnostic = "join-relationship"

@@ -34,11 +34,12 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C94 | Unsupported syntax is rejected | source with unsupported formula or module import | unsupported-feature or parse error, not silent acceptance | pending |
+| C94 | Formulas are rejected | `f := y ~ x` | `unsupported-feature`, not silent acceptance | active |
 | C125 | Placeholder partial application | `map([1.234, 5.678], round(_, 2))` | `[1.23, 5.68]` | active |
 | C142 | Not in | `x not in ys` and `not (x in ys)` over optional `x`, empty `ys` and `ys` containing `None` | identical results | active |
 | C238 | Pipe into holes | `sub(a, b) := a - b`; `g := 10 \|> sub(_, _)`; `g(3)` | `7`: the piped value fills the first hole and the call is a function of the rest | active |
 | C240 | Trailing commas | trailing commas in parameters, arguments, tuples, lists, records and patterns | `(3, [1, 2], 3)` | active |
+| C290 | Unknown module import | `import dplyr` | `unknown-module`, not silent acceptance | active |
 
 ### [Precedence](syntax.md#precedence)
 
@@ -97,11 +98,12 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C59 | Helper inherits the missing policy | `avg(x) := mean(x)` then `summarize(m := avg(x), missing = skip)` for `[1,None,3]` | `2.0`; helper inherits policy | active |
 | C60 | Helper filters then reduces an expression | `mean_active(data, x)` filters active then reduces x; call with `revenue - cost`, rows as `(active, revenue, cost)` = `(TRUE,100,60),(FALSE,200,20),(TRUE,300,250)` | `45.0`, not `90.0` or a length error | active |
-| C61 | Helper replaces a column it reads | helper replaces revenue with `revenue * 2` then averages substituted `revenue - cost`, initial `(100,60)` | `140.0`; removed referenced column gives a diagnostic | pending |
+| C61 | Helper replaces a column it reads | helper replaces `revenue` with `revenue * 2`, then averages the substituted `revenue - cost`, from `(100, 60)` | `140.0`: the expression reads the replaced column | active |
 | C62 | Nested reduction stays in group scope | `center2(x) := x - mean(x); f(x) := mean(center2(x))` with x `[2.0,4.0]` | scalar `0.0`; nested reduction stays in group scope | active |
 | C100 | Lexical policy against a verb policy | `set missing = skip; avg(x) := mean(x)` called in a verb with `missing = keep`, x `[1,None,3]` | lexical skip yields 2.0; helper with no lexical policy inherits propagate and yields None | active |
 | C101 | Helper passed through a higher-order helper | pass contextual `mean_by` through a higher-order forwarding helper | deferred expression, group scope and policy requirements preserved; a parameter used both as a single value and reduced rejected with `shape-conflict` | active |
 | C124 | Contextual helper through a higher-order helper | `center(x) := x - mean(x); apply(f, x) := f(x)` then `mutate(z := apply(center, value), by = group)` | same result as `mutate(z := value - mean(value), by = group)` | active |
+| C291 | Helper drops a column its argument reads | helper selects `region` and `revenue`, then averages the substituted `revenue - cost` | `unknown-name` for `cost` | active |
 
 ### [Value types](types.md#value-types)
 
@@ -115,7 +117,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C02 | Scalar helper lifted over a column | `mutate(s := square(revenue))` | element-wise; `s : Float` | active |
 | C37 | Vectors of different lengths | `[1, 2, 3] + [1, 2]` | type error: lifted vectors differ in length; no recycling | active |
-| C63 | Columns from different domains | mutate using an independently materialised vector of the same length, or two filtered table domains | reject positional attachment and cross-domain arithmetic | pending |
+| C63 | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
 | C165 | Lifting over vectors | `square([1, 2, 3])` and `[1, 2] + [3, 4]` | `([1, 4, 9], [4, 6])`: functions and operators lift over vectors | active |
 
 ### [Optional values](types.md#optional-values)
@@ -197,9 +199,9 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C12 | Columns of unrelated tables | columns of two unrelated tables combined | type error | pending |
+| C12 | Columns of unrelated tables | columns of two unrelated tables combined in one `mutate` | type error | active |
 | C79 | Table from records | `Table([{a = 1}, {a = 2.5}])` | table `{a:Float}`; unordered, no inferred uniqueness solely from construction | pending |
-| C137 | Table annotation and column order | helper annotated `(t: Table<{a: Int, b: String}>)` applied to a table whose columns are `b, a` | accepted; the result keeps the order `b, a` | pending |
+| C137 | Table annotation and column order | helper annotated `(t: Table<{a: Int, b: String}>)` applied to a table whose columns are `b, a` | accepted; the result keeps the order `b, a` | active |
 | C229 | Record alias as a schema | `type Customer = {customer_id: Int, name: String}` used as `read_csv(..., schema = Customer)` and as the annotation `Table<Customer>` | accepted: the alias means the same as the record type it names | active |
 | C230 | Generic record alias | `type Keyed<K> = {customer_id: K, name: String}` used as `read_csv(..., schema = Keyed<String>)` | accepted: `customer_id` is read as `String` | active |
 | C231 | Non-record alias as a schema | `type Id = Int` used as `read_csv(..., schema = Id)` | rejected: a schema is a record type, `wrong-arguments` | active |
@@ -325,8 +327,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C65 | Optional and required keys of one type | required CustomerId joined to optional CustomerId with `missing = skip`; differing sign refinements | compatible keys; missing never matches; Int/Float key pair rejected | pending |
 | C66 | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | C67 | Coverage of a left join | left join with unmatched left order, `unmatched = error` | coverage error; unrelated unused right rows alone do not fail | active |
-| C68 | Full join with differently named keys | full join left key `customer_id`, right key `id`, right-only required key 3 | coalesced key 3 in customer_id; unmatched non-key columns optional | pending |
-| C69 | Keys through mutate and rename | replace key by constant, then join without relationship; rename key without replacing | first loses key, second preserves it | pending |
+| C68 | Full join with differently named keys | full join with left key `customer_id` and right key `id`, right-only required keys 0, 3 and 2 | right-only keys are coalesced into `customer_id`; unmatched non-key columns are `None` | active |
+| C69 | Replacing a key column | replace the right key by a constant, then join without a relationship | `join-relationship`: the replaced column is no longer a key | active |
 | C126 | Lookup by key | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error | pending |
 | C172 | Inner join | `inner_join` with a missing key and unmatched rows | only matched rows; a missing key never matches | active |
 | C173 | Right join | `right_join` with an unmatched right row | every right row kept; left columns optional | active |
@@ -339,6 +341,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C216 | Inner join coverage on the inputs | `inner_join` with `unmatched = error` where each side has a key the other lacks | join-keys: coverage is checked on the inputs, not on the matched rows | active |
 | C217 | Inner join coverage of both sides | `inner_join` with `unmatched = error` where every left row matches but a right row does not | join-keys: an inner join needs coverage of both sides | active |
 | C218 | Right join key type | `right_join` of an optional left key with a required right key, then `filter` on the key | the key takes the right key's type, so it is required and the filter needs no missing policy | active |
+| C289 | Renaming a key column | rename the right key, then join on the new name without a relationship | the key survives the rename, so no relationship is needed | active |
 
 ### [Reshaping and combining](tables.md#reshaping-and-combining)
 
@@ -346,7 +349,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C74 | Duplicate pivot cell | `pivot_wider` duplicate id/level cell; explicit `values_fn = sum` | error without aggregation; sum with aggregation | pending |
 | C75 | Pivot levels from an enum | enum-derived levels Height, Weight, only Height observed | both output columns in declared order; missing Weight cell optional | pending |
-| C76 | Pivot longer promotes values | `pivot_longer` integer and float measurements | common Float with exact checked promotion | pending |
+| C76 | Pivot longer promotes values | `pivot_longer` over integer and float measurements | common Float with exact checked promotion | active |
 | C78 | Row bind with different columns | row bind `{id:Int, x:Int}` with `{id:Int, y:Float}` | schema id:Int, x:Int?, y:Float?; missing cells added | pending |
 | C80 | Complete fills absent rows | complete January and March cases to months `1..3` | February row created with None; fill changes only new cells by default | pending |
 | C81 | Expand over enum levels | `expand` over known enum with an unobserved level and year `2025..2026` | complete Cartesian product, including unobserved level | pending |
@@ -392,7 +395,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C56 | Sums of empty and missing vectors | `empty: [Int] := []; sum(empty)`; `sum([None,None], missing = skip)` with Int? elements; `sum([0,0])` | None, None, 0; nonempty known-present sum is present | active |
 | C138 | Distinct count with missing values | `n_distinct([1, 2, None, None])` under `keep` and `skip` | 3 and 2, both `Int` | active |
 | C139 | First and last with missing values | `first`/`last` of `[None, 10, 20]` and `[10, 20, None]` under `keep` and `skip` | first: `None`/10 under keep, 10/10 under skip; last: 20/`None` under keep, 20/20 under skip | active |
-| C157 | Count and proportion of a condition | `summarize(count := sum(body_mass > 4000), proportion := mean(body_mass > 4000), missing = skip)` | `Int` count and `Float` proportion of `TRUE` | pending |
+| C157 | Count and proportion of a condition | `summarize(count := sum(cost > 0.0), proportion := mean(cost > 0.0), missing = skip)` | `Int` count and `Float` proportion of `TRUE` | active |
 
 ### [Transforms](stdlib.md#transforms)
 
@@ -537,7 +540,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C163 | Unknown helper in a pipe | `t \|> make_key(trip)` where `make_key` is undefined | `unknown-name` for `make_key`, not for `trip` | pending |
+| C163 | Unknown helper in a pipe | `t \|> make_key(trip)` where `make_key` is undefined | `unknown-name` for `make_key`, not for `trip` | active |
 
 ## Session
 

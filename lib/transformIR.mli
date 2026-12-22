@@ -193,6 +193,7 @@ and step =
       ; columns : string list
       ; names_to : string
       ; values_to : string
+      ; promotes : bool
       }
   | Pivot_wider of
       { ids : string list

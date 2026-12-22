@@ -968,8 +968,12 @@ and stage env frame (step : C.step) =
          Hashtbl.add seen key ())
       all;
     frame
-  | Pivot_longer { ids; columns; names_to; values_to } ->
+  | Pivot_longer { ids; columns; names_to; values_to; promotes } ->
     let ids = List.map (fun n -> n, List.assoc n frame.columns) ids in
+    let promoted = function
+      | Int i when promotes -> Float (Integer.to_float i)
+      | v -> v
+    in
     let width = List.length columns in
     let rows = frame.rows * width in
     let at i = i / width
@@ -979,7 +983,8 @@ and stage env frame (step : C.step) =
         List.map (fun (n, vs) -> n, Array.init rows (fun i -> vs.(at i))) ids
         @ [ names_to, Array.init rows (fun i -> Text (which i))
           ; ( values_to
-            , Array.init rows (fun i -> (List.assoc (which i) frame.columns).(at i)) )
+            , Array.init rows (fun i ->
+                promoted (List.assoc (which i) frame.columns).(at i)) )
           ]
     }
   | Pivot_wider { ids; names_from; values_from; levels } ->
