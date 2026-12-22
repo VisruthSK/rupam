@@ -1,5 +1,5 @@
 id = "C389"
-status = "pending"
+status = "active"
 title = "Declared text is read exactly"
 section = "tables.md#reading-and-writing"
 program = '''a CSV column declared `String` that holds `1.5` and `nan`'''
@@ -12,5 +12,5 @@ t := read_csv("conformance/data/declared_text.csv", schema = {code: String})
 
 [expect]
 value = '''code
-1.5
-nan'''
+"1.5"
+"nan"'''

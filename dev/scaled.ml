@@ -44,7 +44,10 @@ let columns s : Input.column list =
          | Label -> Types.String, false
          | Flag -> Types.Bool, false
        in
-       { Input.name = column i; typ = Supported typ; nullable })
+       { Input.name = column i
+       ; typ = Supported typ
+       ; missing = (if nullable then Blank else Never)
+       })
     (indices s)
 ;;
 

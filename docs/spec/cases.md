@@ -114,6 +114,14 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | C252 | Regex value | `p := r"^[A-Z]{3}\d+$"` | `p : Regex`, usable wherever a pattern is | active |
+| C430 | A tuple of every printed kind | a tuple of computed numbers, text, a Bool, a date, a time and a pattern | each part prints as it does alone | active |
+| C431 | Nested records and tuples | a record whose fields are a tuple, a record and a vector | fields print in order, each with its own type | active |
+| C432 | Quoting inside a vector of tuples | a vector of tuples that hold quotes, backslashes, commas and a new line | text is quoted and escaped, so the parts stay clear | active |
+| C433 | Optional values inside tuples and records | present and missing numbers, text and tuples inside a tuple | a present value prints as itself and a missing one as `None` | active |
+| C434 | Equality of tuples and records | `==` and `!=` on tuples, nested tuples, records and tuples that hold vectors | every part must match; the order of record fields does not matter | active |
+| C435 | A compared value is computed once | a helper that returns a tuple, compared with another call of it | both sides are full tuples and compare part by part | active |
+| C436 | Empty vectors inside a tuple | an empty `[Int]` beside a number and inside a record | an empty vector prints as `[]` | active |
+| C437 | Durations inside a tuple | days and months inside a tuple | each prints as the call that makes it | active |
 
 ### [Constraints](types.md#constraints)
 
@@ -445,7 +453,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C267 | Absolute path | `absolute(p"data/sales.csv")` in a project at `C:/work/survey` | `"C:/work/survey/data/sales.csv"`: `/` separators, symbolic links not followed, the file need not exist | pending |
 | C268 | Input that cannot be found | `read_csv(p"conformance/data/sale.csv")` | `unreadable-input` naming the path as written, the resolved path, the root, and the closest existing name `sales.csv` | active |
 | C269 | Root is the project, not the working directory | a program in `analysis/` of a project reading `p"data/sales.csv"` | reads `data/sales.csv` under the directory holding `rupam.toml`: in the REPL and `rupam run` from any directory, and in the generated script run from inside the project | pending |
-| C389 | Declared text is read exactly | a CSV column declared `String` that holds `1.5` and `nan` | the exact text `nan`, not a missing value | pending |
+| C389 | Declared text is read exactly | a CSV column declared `String` that holds `1.5` and `nan` | the exact text `nan`, not a missing value | active |
 
 ### [Order](tables.md#order)
 

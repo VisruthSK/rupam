@@ -63,6 +63,7 @@ let columns path : Input.column list =
       "count(*) FILTER (WHERE " ^ text ^ " LIKE '%.%' OR " ^ text ^ " LIKE '24:%')")
     else "0"
   in
+  let blank (name, _) = "count(*) - count(" ^ quote name ^ ")" in
   let present (name, _) = "count(" ^ quote name ^ ")" in
   let _, counts =
     query
@@ -71,7 +72,8 @@ let columns path : Input.column list =
            ", "
            (List.map missing described
             @ List.map outside described
-            @ List.map present described)
+            @ List.map present described
+            @ List.map blank described)
        ^ " FROM "
        ^ reader path)
   in
@@ -91,7 +93,10 @@ let columns path : Input.column list =
       if nonzero (columns + i) then Beyond_whole_seconds else Supported Types.Time
     | other -> Unsupported other
   in
+  let missing i =
+    if nonzero ((3 * columns) + i) then Blank else if nonzero i then Only_nan else Never
+  in
   List.mapi
-    (fun i (name, physical) -> { name; typ = typ i physical; nullable = nonzero i })
+    (fun i (name, physical) -> { name; typ = typ i physical; missing = missing i })
     described
 ;;

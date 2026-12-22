@@ -1,0 +1,15 @@
+id = "C431"
+status = "active"
+title = "Nested records and tuples"
+section = "types.md#value-types"
+program = '''a record whose fields are a tuple, a record and a vector'''
+expected = '''fields print in order, each with its own type'''
+
+[run]
+source = '''
+n := length([1, 2])
+v := {x = n, y = (0.5 * n, {z = "q{n}"}), w = [n, n + 1]}
+'''
+
+[expect]
+value = '''{x = 2, y = (1.0, {z = "q2"}), w = [2, 3]}'''
