@@ -156,6 +156,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C50 | Approximate comparison is symmetric | `1.0 ~= 1.000000001` in both operand orders; `0.0 == -0.0` | TRUE in both approximate comparisons; exact TRUE for zero | active |
 | C111 | Integer sum overflow in any order | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range | active |
 | C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
+| C343 | A product over a vector | `prod([2, 3, -4])` | `-24.0`, a `Float` even for `Int` input | active |
+| C344 | A product too large for a Float | `prod([1e200, 1e200])` | `arithmetic-overflow`: a nonfinite result fails | active |
 
 ### [Refinement-aware exhaustiveness](types.md#refinement-aware-exhaustiveness)
 
@@ -297,6 +299,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C340 | A reduction beside the vector it reads | `x - median(x)` and `median(abs(x - median(x)))` over `[1.0, 2.0, 4.0]` | `[-1.0, 0.0, 2.0]`, whose entries are all present, so the outer `median` needs no policy | active |
 | C341 | A reduction beside a different vector | `x - median(y)` | `[Float?]`: `y` may be empty while `x` is not | active |
+| C342 | Products per group | `prod(x, missing = skip)` per group, with a group that has no present value | a `Float` product per group, and `None` where no value is present | active |
 
 ## Tables
 

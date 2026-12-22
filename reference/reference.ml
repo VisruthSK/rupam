@@ -398,6 +398,7 @@ let aggregate e (reduction : Prelude.reduction) policy values =
       let combine a b =
         match f with
         | Add -> Float (number a +. number b)
+        | Multiply -> Float (number a *. number b)
         | Least -> if compare_values a b <= 0 then a else b
         | Greatest -> if compare_values a b >= 0 then a else b
       in

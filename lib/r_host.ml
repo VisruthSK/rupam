@@ -32,9 +32,9 @@ let reserved =
       "Filter Reduce abs all all_of any anyNA as_tibble attr cast cat ceiling character \
        collect desc distinct double endsWith exp factor filter floor format formatC \
        grepl group_by identical integer item lapply length log log10 log2 logical max \
-       mean min mutate nchar pmax pmin print rename replace rev round select seq seq_len \
-       sign slice_head sort sqrt startsWith stop structure sum summarise trunc ungroup \
-       unique vapply"
+       mean min mutate nchar pmax pmin print prod rename replace rev round select seq \
+       seq_len sign slice_head sort sqrt startsWith stop structure sum summarise trunc \
+       ungroup unique vapply"
 ;;
 
 let names ?digits root = Host.names ?digits root reserved
@@ -385,6 +385,8 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.Block
         ( List.map (fun (id, x) -> Host.name names id, go x) bound
         , R.If (test, none e.typ, go body) )
+    | Each ([ (id, xs) ], { node = Convert { node = Variable v; _ }; _ })
+      when v.stamp = id.stamp -> go xs
     | Each (bound, body) ->
       let f = R.Function (List.map (fun (id, _) -> Host.name names id) bound, go body) in
       (match List.map (fun (_, x) -> go x) bound with

@@ -32,6 +32,7 @@ type policy =
 
 type reduction =
   | Sum
+  | Product
   | Mean
   | Min
   | Max
@@ -183,6 +184,7 @@ let operator = function
 
 let reduction_name = function
   | Sum -> "sum"
+  | Product -> "prod"
   | Mean -> "mean"
   | Min -> "min"
   | Max -> "max"

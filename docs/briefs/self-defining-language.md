@@ -22,7 +22,7 @@ each function.
 
 ## Where it stands
 
-- In Core, `sum`, `min` and `max` are one reduction, `Fold`, with a combine
+- In Core, `sum`, `prod`, `min` and `max` are one reduction, `Fold`, with a combine
   function from a closed set. `mean` and `sd` are defined in
   `lib/library.rp`. `median`, `var`, `n_distinct`, `first` and `last` are
   still built in. Every backend prints the native operation for each one.
@@ -185,8 +185,8 @@ The author settled these on 2026-12-22:
    beside a different vector, which may be the only empty one (C341).
 5. Definitions must not slow the compiler or the generated code.
 
-The combine functions are a closed set (`Prelude.combine`: add, least,
-greatest). Each is associative, as `reduceSkip_append` requires, and has a
+The combine functions are a closed set (`Prelude.combine`: add, multiply,
+least and greatest). Each is associative, as `reduceSkip_append` requires, and has a
 native operation on every target. An arbitrary function would have neither
 guarantee, so the fold has no surface syntax. `reduce(xs, init, f)` remains
 the general fold over a vector.

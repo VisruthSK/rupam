@@ -144,6 +144,9 @@ let vector_reduction (plan : Dialect.reduction) input =
     | Median -> nonempty (statistics "median")
     | Var -> several (statistics "variance")
     | Sd -> several (statistics "stdev")
+    | Fold Multiply ->
+      nonempty
+        (as_float (P.Call (P.Attribute (P.Name "math", "prod"), [ P.Positional values ])))
     | Fold Least -> extreme "min"
     | Fold Greatest -> extreme "max"
     | Distinct ->

@@ -399,6 +399,9 @@ and reduce
     | Median -> P.meth a "median" []
     | Var -> P.meth a "var" ddof
     | Sd -> P.meth a "std" ddof
+    | Fold Multiply ->
+      let product = P.meth a "product" [] in
+      choose (P.Binary (Greater, P.meth a "count" [], P.Int "0")) product P.Null
     | Fold Least -> P.meth a "min" []
     | Fold Greatest -> P.meth a "max" []
     | Count -> length

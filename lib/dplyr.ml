@@ -327,6 +327,7 @@ module type TABLES = sig
   val write : R.expr -> path:R.expr -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
+  val product : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
   val add_days : R.expr -> R.expr -> R.expr
@@ -461,9 +462,14 @@ let n_distinct x ~drop_missing =
     [ R.Positional x; R.Named ("na.rm", R.Logical drop_missing) ]
 ;;
 
+let product x =
+  R.Call (R.Name "prod", [ R.Positional x; R.Named ("na.rm", R.Logical true) ])
+;;
+
 let reduction
       ?(choose = if_else)
       ?(distinct = n_distinct)
+      ?(product = product)
       checking
       ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
       source
@@ -498,6 +504,7 @@ let reduction
              "rp_overflow";
            present (R.Name "sum"))
     | Fold Add -> unless_empty (present (R.Name "sum"))
+    | Fold Multiply -> unless_empty (product x)
     | Fold Least -> unless_empty (present (R.Name "min"))
     | Fold Greatest -> unless_empty (present (R.Name "max"))
     | Distinct -> double (distinct x ~drop_missing)
@@ -667,6 +674,7 @@ module Make (Tables : TABLES) = struct
       reduction
         ~choose:Tables.choose
         ~distinct:Tables.distinct
+        ~product:Tables.product
         checking
         plan
         (expression checking names plan.input)
@@ -1242,6 +1250,7 @@ module Tibbles = struct
   ;;
 
   let choose c a b = R.If (c, a, b)
+  let product = product
 
   let distinct x ~drop_missing =
     let values = if drop_missing then R.Index (x, R.Not (R.call "is.na" [ x ])) else x in
@@ -1413,6 +1422,7 @@ module Tidypolars = struct
 
   let choose = if_else
   let distinct = n_distinct
+  let product x = R.call "rp_product" [ x ]
 
   let choose_dates ~scalar:_ c a b =
     R.qualified

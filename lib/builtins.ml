@@ -76,10 +76,10 @@ let typ level : Prelude.builtin -> T.t =
   | Row row ->
     let args, result = signature level row in
     arrow args result
-  | Reduction (Fold _) ->
+  | Reduction (Fold (Add | Least | Greatest)) ->
     let a = T.fresh ~kind:Number level in
     arrow [ T.optional a ] (T.optional a)
-  | Reduction (Mean | Median | Var | Sd) ->
+  | Reduction (Fold Multiply | Mean | Median | Var | Sd) ->
     arrow [ T.optional (T.fresh ~kind:Number level) ] (T.optional (T.single Float))
   | Reduction Distinct -> arrow [ T.optional (T.fresh_element level) ] (T.single Int)
   | Reduction (First | Last) ->
@@ -328,13 +328,13 @@ and reduction ctx span n r missing (v : C.expr) =
   let one_present base = { (T.single base) with presence = reduction_presence ctx pv } in
   let v, result =
     match r with
-    | Fold _ ->
+    | Fold (Add | Least | Greatest) ->
       expect_base span (T.fresh_base ~kind:Number ctx.level) value;
       v, one_present value
     | Mean | Sd ->
       let { Scope.base; present } = List.assoc (Prelude.reduction_name r) ctx.defined in
       to_float v, if present then one_present base else T.optional (T.single base)
-    | Median -> to_float v, one_present T.Float
+    | Fold Multiply | Median -> to_float v, one_present T.Float
     | Var -> to_float v, T.optional (T.single Float)
     | Distinct | Count -> v, T.single Int
     | First | Last -> v, one_present value

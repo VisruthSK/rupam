@@ -51,6 +51,7 @@ type row =
 
 type combine =
   | Add
+  | Multiply
   | Least
   | Greatest
 [@@deriving sexp_of, enumerate]

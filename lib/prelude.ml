@@ -51,6 +51,7 @@ type row =
 
 type combine =
   | Add
+  | Multiply
   | Least
   | Greatest
 [@@deriving sexp_of, enumerate]
@@ -124,6 +125,7 @@ let rows =
 
 let reduction_name = function
   | Fold Add -> "sum"
+  | Fold Multiply -> "prod"
   | Mean -> "mean"
   | Median -> "median"
   | Var -> "var"
