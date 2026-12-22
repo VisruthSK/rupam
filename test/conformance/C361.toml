@@ -1,9 +1,9 @@
 id = "C361"
-status = "pending"
+status = "active"
 title = "Extraction keeps Int arithmetic"
 section = "types.md#inference-core"
 program = '''`extracted(d, c, b) := d * c * b` called with two Int arguments whose product is outside the Int range and a Float'''
-expected = '''arithmetic-overflow, as when the product is written inline; today the three parameters share one type, so the product is computed as Float'''
+expected = '''arithmetic-overflow, as when the product is written inline'''
 
 [run]
 source = '''

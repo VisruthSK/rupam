@@ -55,6 +55,7 @@ and var =
   | Unbound of
       { level : int
       ; kind : kind
+      ; width : index option
       ; stamp : int
       }
   | Link of base
@@ -71,6 +72,9 @@ exception Shapes of use * use
 val every : shape list
 val collection : shape list
 val fresh_base : ?kind:kind -> int -> base
+val widest : int -> base list -> base
+val same_width : base -> base -> bool
+val has_width : base -> bool
 val fresh : ?kind:kind -> int -> t
 val fresh_element : int -> t
 val single : base -> t

@@ -132,7 +132,19 @@ let operands (e : C.expr) =
 let rec expr env (e : C.expr) : C.expr =
   let go = expr env in
   match e.node with
-  | Constant _ | Absent | Variable _ | Column _ | Count -> seal e
+  | Variable id ->
+    (match Scope.helper env id, T.repr e.typ.base with
+     | Some h, Arrow (params, result) when h.shared ->
+       let ids = List.map (fun (p : parameter) -> fresh_id env p.name) h.parameters in
+       let args =
+         List.map2 (fun (id : C.id) typ -> sealed e.span typ (C.Variable id)) ids params
+       in
+       let body = call_shared env { e with typ = result } h e args in
+       if C.integer_arithmetic body
+       then seal { e with node = Lambda (ids, body) }
+       else seal e
+     | _ -> seal e)
+  | Constant _ | Absent | Column _ | Count -> seal e
   | Table t -> seal { e with node = Table (C.map_table go t) }
   | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ ->
     let e = C.map go e in
@@ -189,7 +201,10 @@ let rec expr env (e : C.expr) : C.expr =
          args
          body)
   | Apply (f, args) ->
-    let f = go f
+    let f =
+      match f.node with
+      | Variable _ -> seal f
+      | _ -> go f
     and args = List.map go args in
     (match f.node with
      | Variable id ->
@@ -302,7 +317,25 @@ and call_shared env (e : C.expr) (h : helper) f args =
       (fun values ->
          match f.C.node with
          | Variable helper ->
-           C.Call { helper; args = values; body = None; inline = Some (instance values) }
+           let named, operands =
+             List.split
+               (List.map
+                  (fun (value : C.expr) ->
+                     match value.node with
+                     | Constant _ | Variable _ | Absent -> None, value
+                     | _ ->
+                       let id = fresh_id env "argument" in
+                       Some (id, value), { value with node = Variable id })
+                  values)
+           in
+           let inline =
+             List.fold_right
+               (fun (id, value) (body : C.expr) ->
+                  sealed e.span body.typ (Let (id, value, body)))
+               (List.filter_map Fun.id named)
+               (instance operands)
+           in
+           C.Call { helper; args = values; body = None; inline = Some inline }
          | _ -> C.Apply (f, values))
 
 and pattern_values (subject : C.expr) (p : C.pattern) =
@@ -396,7 +429,7 @@ and decide span subject arms typ =
 
 let helper env (h : helper) =
   let copy, params = Helper.closed h in
-  let body = Helper.retype copy h.body in
+  let body = Helper.host_promoted (Helper.retype copy h.body) in
   List.iter2
     (fun (_, absence) (param : T.t) ->
        match T.repr param.base with

@@ -1,0 +1,15 @@
+id = "C366"
+status = "active"
+title = "A helper passed as a value checks Int arithmetic"
+section = "types.md#inference-core"
+program = '''`map(xs, square)` where `square(x) := x * x` and a square is outside the Int range'''
+expected = '''arithmetic-overflow on every target'''
+
+[run]
+source = '''
+square(x) := x * x
+r := map([9007199254740991], square)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

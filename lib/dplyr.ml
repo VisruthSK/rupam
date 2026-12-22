@@ -762,7 +762,9 @@ module Make (Tables : TABLES) = struct
         | _ -> go f
       in
       R.Call (callee, List.map (fun a -> R.Positional (go a)) args)
-    | Call { inline = Some body; _ } when Tables.inline_helpers -> go body
+    | Call { inline = Some body; _ } when Tables.inline_helpers -> go (C.unnamed body)
+    | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body
+      -> go body
     | Call { helper; args; body = None; _ } ->
       R.Call
         (R.Name (Host.name names helper), List.map (fun a -> R.Positional (go a)) args)

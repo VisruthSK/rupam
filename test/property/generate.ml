@@ -114,6 +114,17 @@ let rec expression columns (scalar : scalar) depth =
             let* a = sub Int in
             let* b = sub Int in
             G.return (make (Call (f, [ a; b ])) Int (a.nullable || b.nullable)) )
+        ; ( 1
+          , let* f = pick [ "round"; "floor"; "ceiling"; "trunc" ] in
+            G.map
+              (fun a ->
+                 make
+                   (Call ("Int", [ make (Call (f, [ a ])) Float a.nullable ]))
+                   Int
+                   a.nullable)
+              (sub Float) )
+        ; 1, G.map (fun a -> make (Call ("Int", [ a ])) Int a.nullable) (sub Bool)
+        ; 1, G.map (fun a -> make (Call ("parse_int_or_none", [ a ])) Int true) (sub Text)
         ; 1, G.map (fun a -> make (Call ("str_length", [ a ])) Int a.nullable) (sub Text)
         ; ( 1
           , let* f = pick [ "year"; "month"; "day" ] in
@@ -132,6 +143,13 @@ let rec expression columns (scalar : scalar) depth =
             G.return (binary Div a (make (Literal (Real d)) Float false) Float) )
         ; 1, G.map (fun a -> make (Negate a) Float a.nullable) (sub Float)
         ; 1, G.map (fun a -> make (Call ("round", [ a ])) Float a.nullable) (sub Float)
+        ; ( 1
+          , let* s = pick [ Int; Bool ] in
+            G.map (fun a -> make (Call ("Float", [ a ])) Float a.nullable) (sub s) )
+        ; ( 1
+          , G.map
+              (fun a -> make (Call ("parse_float_or_none", [ a ])) Float true)
+              (sub Text) )
         ; 1, G.map (fun a -> make (Call ("abs", [ a ])) Float a.nullable) (sub Float)
         ]
       | Bool ->
@@ -161,6 +179,9 @@ let rec expression columns (scalar : scalar) depth =
         [ ( 2
           , let* f = pick [ "str_to_upper"; "str_to_lower"; "str_trim" ] in
             G.map (fun a -> make (Call (f, [ a ])) Text a.nullable) (sub Text) )
+        ; ( 1
+          , let* s = pick [ Int; Bool; Date ] in
+            G.map (fun a -> make (Call ("String", [ a ])) Text a.nullable) (sub s) )
         ]
       | Date ->
         [ ( 2

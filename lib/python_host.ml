@@ -526,8 +526,14 @@ and node names (e : C.expr) : P.expr =
     P.If (is_none (P.Walrus ("rp_fallback", go a)), go b, P.Name "rp_fallback")
   | Require x | Guarded (_, x) -> go x
   | Match (subject, arms) -> match_ names subject arms
-  | Lambda (ids, body) -> P.Lambda (List.map (Host.name names) ids, go body)
+  | Lambda (ids, body) ->
+    (match C.called ids body with
+     | Some helper when not (Host.checked names && C.integer_arithmetic body) ->
+       go { e with node = Variable helper }
+     | _ -> P.Lambda (List.map (Host.name names) ids, go body))
   | Apply (f, args) -> P.Call (go f, List.map (fun a -> P.Positional (go a)) args)
+  | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body ->
+    go body
   | Call { helper; args; body = None; _ } ->
     P.Call
       (go { e with node = Variable helper }, List.map (fun a -> P.Positional (go a)) args)

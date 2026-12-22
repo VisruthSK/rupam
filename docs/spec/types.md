@@ -119,7 +119,7 @@ as in `mutate(z := value - mean(value), by = group)`.
 
 Displayed signatures must show these requirements. A function whose body
 reduces a parameter needs a column, so `center` shows as
-`center : (Column<Float>) -> Column<Float>`, not `(Float) -> Float`, and
+`center : (Column<Number>) -> Column<Float>`, not `(Number) -> Float`, and
 `center(2.5)` is rejected with a message that refers to that signature. Its
 result has no `?` because `mean` over a column with no missing values is
 missing only when there are no rows, and then `x - mean(x)` has no entries
@@ -141,11 +141,15 @@ responsible; a missing-policy clause omits them when they are the ones
 already listed for the same parameters:
 
 ```text
-center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
 opening : (Column<a>) -> a?; reduces v per group (first); needs row order (first)
-gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
-shift : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
+gap : (Column<Number>, Column<Number>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
+shift : (Column<Number>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
 ```
+
+Each `Number` in a signature is its own number type, so the parameters of one
+call can mix `Int` and `Float`. A `Number` result is `Float` when any number it
+is computed from is `Float`, and `Int` otherwise.
 
 A parameter that only takes a vector has no group scope, so
 `first_share : ([Number]) -> Float?; needs missing = when x can be missing (sum)`
@@ -326,7 +330,12 @@ from observation order. Vectors have an intrinsic position order.
   polymorphic over numeric inputs. A captured binding promotes like a
   literal: with `m := 3`, `f(x) := x * m` is `(Number) -> Number`, so
   `f(2.5)` is `7.5`, as `2.5 * m` is. Arithmetic never forces a parameter to
-  the type of a captured value.
+  the type of a captured value or of another parameter. Each operation in a
+  helper takes its type from the arguments of the call, exactly as it does
+  written inline: with `f(a, b, c) := a * b * c`, `f(i, j, x)` multiplies the
+  `Int`s `i` and `j` exactly, reports `arithmetic-overflow` if that product
+  leaves the range, and only then promotes it to multiply by the `Float` `x`.
+  The same holds when a helper is passed as a value.
 - `Number` may annotate a parameter or result: `f(x: Number) := x * 3`
   accepts `Int` and `Float` and returns the promoted type. It names the
   constraint in the table above, not a runtime type; values are always `Int`

@@ -115,7 +115,7 @@ let helper env name (params : Syntax.parameter list) body =
     C.exists
       (fun x ->
          match x.node with
-         | Convert _ -> T.generic 0 x.typ
+         | Convert inner -> T.generic 0 x.typ || T.generic 0 inner.typ
          | Text pieces ->
            List.exists
              (function
@@ -126,7 +126,7 @@ let helper env name (params : Syntax.parameter list) body =
            List.exists (fun (field : C.expr) -> T.generic 0 field.typ) fields
          | Binary ((Equal | Not_equal), a, _) -> T.generic 0 a.typ
          | _ -> false)
-      body
+      (Helper.host_promoted body)
   in
   let shifts_generically =
     List.exists
