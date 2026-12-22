@@ -1,6 +1,8 @@
 # A self-defining statistical language (experiment)
 
-**Status:** High priority: step 10 of `0.0.0-alpha.3`, after the smaller
+**Status:** Pilot built (see [First results](#first-results)); the fold
+primitive waits for the author's [decisions](#decisions-for-the-author). High
+priority: step 10 of `0.0.0-alpha.3`, after the smaller
 checker and alongside the Typed Core and kernel work, before the alpha.4
 interface. If any part does not work (primitives that do not suffice, facts
 a definition loses, native lowering that cannot be justified), stop and talk
@@ -26,10 +28,9 @@ each function.
   (`Prelude.missing_is_value`), and every backend lowers each one by hand.
   A primitive fold with an identity and a combine function would replace the
   variant. `first` and `last` need order, which alpha.3 makes a requirement.
-- `center`, `scale`, `standardize` and `rescale` are a desugaring in the
-  checker (`standardize` in `lib/builtins.ml`). They are the first candidates
-  to become Rupam definitions, deferred from pull request 12 to this
-  experiment.
+- `center`, `scale`, `standardize`, `rescale`, `positive`, `nonnegative`,
+  `nonzero` and `ratio` are Rupam definitions in `lib/library.rp`. The checker
+  has no rule for any of them.
 - [Future](../spec/future.md) defers recursion as host functions without
   vectorisation, so a total, vectorised Core matches the current design. A
   recursive helper would lower to a host function, outside the total fragment.
@@ -115,6 +116,86 @@ To cut this down, in order of payoff:
 Report the result as lines removed from `lib/builtins.ml`, `lib/dialect.ml`,
 the four backend files, `lib/prelude.ml` and `reference/reference.ml`,
 against the lines of Rupam definitions added.
+
+## First results
+
+`lib/library.rp` replaces `Builtins.standardize` and the safe helpers in
+`Infer`. Adding a function there needs no other change to the compiler.
+
+### Precision
+
+`test/unit/library_test.ml` records the types. All eight library functions
+derive the types and facts the handwritten rules gave: `positive(i)` is still
+known to be at least 1, and `ratio` proves its own divisor nonzero, so the
+switch that turned domain checks off inside these helpers is gone.
+
+Three reductions and row functions were also written as definitions, to see
+what they lose:
+
+| Definition | Compared with the built-in rule |
+|---|---|
+| `mean(x)` as `sum(x) / sum(some(x))` | Same type everywhere tried: `Float` in a group, `Float?` without `by =` or on optional input |
+| `abs(x)` as `if (x < 0) -x else x` | Same type and the same `0..` fact on a required column. Rejected on an optional column and on a vector |
+| `pmin(a, b)` as `if (a < b) a else b` | Same type on a required column, and also accepts text and dates. It branches the same way as `abs`, so it has the same two gaps |
+
+The spec says a function of scalar operations lifts over vectors and that
+`match?` propagates `None`, so both gaps are in the checker (C338, C339,
+pending). Row builtins cannot move to the library until they are closed.
+
+A definition of `mad` as `median(abs(x - median(x)))` works on columns. On a
+complete vector it asks for a missing policy, because a reduction of a vector
+stays optional and that makes every `x - median(x)` optional.
+
+### Cost
+
+Measured with `rupam-dev measure` on one Linux machine, release build. The
+timings are noisy; allocation is not.
+
+| Checking 64 calls | Handwritten, words | Defined in Rupam, words |
+|---|---|---|
+| `mean(y)`, a control | 116,776 | 116,776 |
+| `nonzero(y)` | 701,157 | 443,883 |
+| `standardize(y)` | 874,214 | 619,446 |
+
+Checking the whole library takes about 0.24 ms, once per process. A call
+instantiates the checked definition and never checks it again.
+
+### Generated code
+
+For the same program, the R from both versions has the same shape, except that
+the guard now sits on the divisor. `divide_by_nonzero` in
+`formal/Rupam/Library.lean` proves the two forms equal. Getting there needed
+two general improvements in `Lower`, which user helpers share: a conversion
+from a type to itself emits nothing, and nested element-wise operations over a
+vector become one loop.
+
+### Compiler code
+
+The compiler's OCaml, `.mli` and dune files shrank by 23 lines (126 added, 149
+removed) and the library is 26 lines of Rupam. Eight functions are too few to
+pay for much. The reductions and row builtins hold most of the arms counted
+above.
+
+## Decisions for the author
+
+1. **The shape of the fold primitive.** This brief proposed an identity, a
+   combine function and a presence rule. The spec makes `sum` and `prod` over
+   no values `None`, so 0 is not the identity of `sum`. Recommended: a combine
+   function alone, with `None` as the identity. The presence rule then follows
+   from the primitive (`reduceSkip_isSome`) and needs no table. `n`, which is
+   0 over no rows, becomes a `coalesce` around it.
+2. **Reductions that are not folds.** `median` and `quantile` need sorted
+   values, and `n_distinct` needs distinct ones. Either add ordering and
+   distinctness as primitives over a group, or keep these three as typed
+   externs. Recommended: externs until windows and `quantile` have landed.
+3. **`var` and `sd`.** Defined through `mean`, they round differently from
+   `stats::var` and `pl.var`. Lowering the definition to the native call is
+   sound only within the tolerance the spec allows for floats. The
+   alternative is to keep `var` as an extern and define `sd` as `sqrt(var(x))`.
+   Recommended: the extern.
+4. **Presence on vectors.** Whether an element of `x - median(x)` should be
+   known to be present because the vector it came from has one, as a column
+   entry already is. The spec now says a reduction of a vector stays optional.
 
 ## Questions to answer first
 
