@@ -309,13 +309,20 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | C08 | Selection by column range | `select(region:cost)` | inclusive range in schema order | active |
-| C77 | Across with a selector | `across(starts_with("score_"), standardize)` | statically expanded columns; zero matches is a no-op; collisions rejected | pending |
-| C106 | Across within groups | `mutate(across(where(is_number), standardize), by = year)` | implicit selection excludes year; generated expressions read entry snapshot; later arguments see outputs | pending |
+| C77 | Across with a selector | `mutate(across(starts_with("score_"), rescale))` | one checked expression per selected column, each keeping its name | active |
+| C106 | Across within groups | `mutate(across(where(is_number), fn(x) x - mean(x)), total := score_a + score_b, by = year)` | the implicit selection excludes `year`; later arguments see the outputs | active |
 | C113 | Selecting no columns | select no columns from a three-row table | zero columns, three rows, n() = 3 | only r-dplyr |
 | C247 | Select by suffix | `select(ends_with("st"))` | the columns whose names end with `st`, in schema order | active |
 | C248 | Select by substring | `select(contains("e"))` | the columns whose names contain `e`, in schema order | active |
 | C249 | Select by regular expression | `select(matches(r"^c[a-z]+$"))` | the columns whose names match the regular expression, in schema order | active |
 | C278 | Regex bound to a name in matches() | `first := r"^x$"`, then `s \|> select(matches(first))` | the column `x` only: the name stands for its pattern, not a column | active |
+| C292 | Across with no matching column | `mutate(across(starts_with("missing_"), mean))` | a no-op | active |
+| C293 | Across name collision | `mutate(across(score_a, (mean, sd), names = "score_b"))` | `duplicate-name` | active |
+| C294 | Across reads the entry stage | `mutate(across([score_a, score_b], fn(x) x + score_a))` | both results read `score_a` as it was before the call | active |
+| C295 | Across with several functions | `summarize(across(starts_with("score_"), (mean, max)), by = year)` | columns named `{col}_{fn}`, in column then function order | active |
+| C296 | Across with a name template | `summarize(across([score_a, score_b], fn(x) max(x) - min(x), names = "{col}_range"), by = year)` | the template names the results of an anonymous function | active |
+| C297 | Across names the function | `mutate(across([score_a], (mean, max), names = "{fn}_of_{col}"))` | columns `mean_of_score_a` and `max_of_score_a` | active |
+| C298 | Repeated selection | `select(score_a, year:score_b, copy := score_a)` | `score_a` once, where it was first selected, and a renamed copy | active |
 
 ### [Keys and joins](tables.md#keys-and-joins)
 
@@ -413,6 +420,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C191 | Safe ratio and positive | `mutate(r := ratio(y, x), p := positive(x))` | `ratio` is `None` for a zero divisor and `positive` for a nonpositive value; `p in 1..` | active |
 | C192 | Safe helpers have no requirement | `fine(x) := ratio(1.0, x)`; `fine(0.0)` | safe helpers have no domain requirement: `None` | active |
 | C207 | Parallel minimum and maximum | `mutate(lo := pmin(a, b), hi := pmax(a, b))` with `b : Int?` | element-wise and lifted over presence: missing where `b` is missing, with no missing policy | active |
+| C299 | Rounding a column to digits | `mutate(x := round(x / 3, 2))` over a column | each value rounded to two decimals on every dialect | active |
 
 ### [Parsing](stdlib.md#parsing)
 

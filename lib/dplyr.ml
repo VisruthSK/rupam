@@ -1198,6 +1198,7 @@ module Tidypolars = struct
          Diagnostic.fail
            Dialect_capability
            "r-tidypolars matches a prefix or suffix only when it is a literal string")
+    | Round_digits, [ x; digits ] -> Some (R.call "round" [ x; digits ])
     | Pmin, [ a; b ] -> Some (if_else (R.Binary (Less_equal, a, b)) a b)
     | Pmax, [ a; b ] -> Some (if_else (R.Binary (Greater_equal, a, b)) a b)
     | _ -> None

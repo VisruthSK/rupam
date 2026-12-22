@@ -98,6 +98,7 @@ type joining =
 type verb =
   | Filter of expr * policy option
   | Mutate of (string * expr) list * string list * policy option
+  | Across of string list * string * string list * policy option
   | Select of string list
   | Rename of (string * string) list
   | Arrange of (string * bool) list

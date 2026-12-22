@@ -218,6 +218,14 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
     | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
       dated (parse_date (go s) (P.Str (Date_format.strftime p)))
     | Absolute_path _ -> P.Call (pl "lit", [ P.Positional (scalar e) ])
+    | Builtin (Round_digits, [ x; digits ]) ->
+      if columnar digits
+      then
+        Diagnostic.fail
+          ~span:digits.span
+          Dialect_capability
+          "Polars rounds a whole column to one number of digits";
+      builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x -> cast (go x) "Float64"
