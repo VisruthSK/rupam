@@ -479,6 +479,12 @@ let step state =
             | Inner | Left | Right | Full ->
               G.oneof_weighted [ 3, G.return Unchecked; 1, G.return Covered ]
           in
+          let* missing =
+            if key.optional || right_optional
+            then
+              G.map Option.some (G.oneof_weighted [ 4, G.return Skip; 1, G.return Error ])
+            else G.return None
+          in
           let file, state = fresh state "right" in
           let right = { file = file ^ ".csv"; columns = right_columns; rows } in
           let optional c = { c with optional = true } in
@@ -502,7 +508,7 @@ let step state =
               @ List.map optional others
           in
           G.return
-            ( Join { kind; right; key = key.name; relationship; coverage }
+            ( Join { kind; right; key = key.name; missing; relationship; coverage }
             , { state with columns = joined } ) )
       ]
   in

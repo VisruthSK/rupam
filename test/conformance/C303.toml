@@ -1,0 +1,16 @@
+id = "C303"
+status = "active"
+title = "Join takes no keep policy"
+section = "tables.md#keys-and-joins"
+program = '''`left_join` with `missing = keep`'''
+expected = '''`wrong-arguments`: a missing key never matches'''
+
+[run]
+source = '''
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+t := o |> left_join(c, by = customer_id, missing = keep, relationship = many_to_one)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

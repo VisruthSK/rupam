@@ -263,6 +263,10 @@ results are compared. A pending case is specified but not yet implemented.
 | C54 | Filter on an optional condition | filter optional x `[None, -1, 2]` by `x > 0`, `skip` vs `keep` | skip retains `[2]` and present positive type; keep retains `[None,2]` and optional positive type | active |
 | C210 | Filter with missing as error | `filter(x > 0, missing = error)` with a missing `x` | the run fails with `missing-under-error` | active |
 | C211 | Summary with missing as error | `summarize(s := sum(x), missing = error)` with a missing `x` | the run fails with `missing-under-error` | active |
+| C307 | Summary that rejects a missing group | `summarize(n := n(), by = customer_id, missing = error)` over a missing key | `missing-under-error`, not a result without those rows | active |
+| C308 | Count that rejects a missing key | `count(customer_id, missing = error)` over a missing key | `missing-under-error` | active |
+| C309 | Distinct that rejects a missing key | `distinct(customer_id, missing = error)` over a missing key | `missing-under-error` | active |
+| C310 | Grouped mutate that rejects a missing key | `mutate(n := n(), by = customer_id, group_missing = error)` over a missing key | `missing-under-error` | active |
 
 ### [Scope](missing.md#scope)
 
@@ -322,7 +326,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C15 | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | C16 | Join with a duplicated non-key column | join with a duplicated non-key column | type error | active |
 | C35 | Join on a non-key needs a relationship | `left_join` on a non-key without `relationship` | type error | active |
-| C65 | Optional and required keys of one type | required CustomerId joined to optional CustomerId with `missing = skip`; differing sign refinements | compatible keys; missing never matches; Int/Float key pair rejected | pending |
+| C65 | Optional and required keys of one type | required `customer_id` joined to optional `customer_id` with `missing = skip` | compatible keys; a missing key never matches | active |
 | C66 | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | C67 | Coverage of a left join | left join with unmatched left order, `unmatched = error` | coverage error; unrelated unused right rows alone do not fail | active |
 | C68 | Full join with differently named keys | full join left key `customer_id`, right key `id`, right-only required key 3 | coalesced key 3 in customer_id; unmatched non-key columns optional | pending |
@@ -339,6 +343,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C216 | Inner join coverage on the inputs | `inner_join` with `unmatched = error` where each side has a key the other lacks | join-keys: coverage is checked on the inputs, not on the matched rows | active |
 | C217 | Inner join coverage of both sides | `inner_join` with `unmatched = error` where every left row matches but a right row does not | join-keys: an inner join needs coverage of both sides | active |
 | C218 | Right join key type | `right_join` of an optional left key with a required right key, then `filter` on the key | the key takes the right key's type, so it is required and the filter needs no missing policy | active |
+| C300 | Join keys of different numeric types | `Int` key joined to a `Float` key | `join-keys`: keys are never promoted | active |
+| C301 | Join on an optional key without a policy | `left_join` on an optional key with no `missing =` | `missing-policy-required` | active |
+| C302 | Join that rejects missing keys | `left_join` with `missing = error` over a missing key | `missing-under-error` | active |
+| C303 | Join takes no keep policy | `left_join` with `missing = keep` | `wrong-arguments`: a missing key never matches | active |
+| C304 | Join under a file default | `set missing = skip`, then `inner_join` on an optional key | the join takes the lexical default | active |
 
 ### [Reshaping and combining](tables.md#reshaping-and-combining)
 
