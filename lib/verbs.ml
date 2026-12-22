@@ -90,6 +90,14 @@ let positional_reduction e =
           | Reduce (r, _, x) when Prelude.positional r && C.shape x = Columnar ->
             found := Some (e.span, Prelude.reduction_name r);
             true
+          | Window (window, []) ->
+            let name =
+              match window with
+              | Position | Rank -> "row_number"
+              | Shift { positions; _ } -> if positions < 0 then "lead" else "lag"
+            in
+            found := Some (e.span, name);
+            true
           | _ -> false)
        e);
   !found
@@ -256,8 +264,22 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
      | Literal (Int n) ->
        (match int_of_string_opt n with
         | Some k when k >= 0 -> k
-        | _ -> fail x.span Wrong_arguments "slice_head needs a nonnegative n")
-     | _ -> fail x.span Wrong_arguments "slice_head takes n = count")
+        | _ -> fail x.span Wrong_arguments (verb ^ " needs a nonnegative n"))
+     | _ -> fail x.span Wrong_arguments (verb ^ " takes n = count"))
+  | Ties ->
+    (match x.form with
+     | Name (_, "keep") -> Keep_ties
+     | Name (_, "drop") -> Drop_ties
+     | _ -> fail x.span Wrong_arguments "ties is keep or drop")
+  | Order_by ->
+    let key : Syntax.expr -> string * C.direction = function
+      | { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
+        column_name x, Descending
+      | x -> column_name x, Ascending
+    in
+    (match x.form with
+     | List keys -> List.map key keys
+     | _ -> [ key x ])
   | Cols -> column_names x
   | Levels -> column_names x
   | Names_to -> column_name x
@@ -508,6 +530,38 @@ let copied span (t : C.table) name copy =
     }
 ;;
 
+let with_local_orders ?(by = []) (t : C.table) e =
+  let orders = ref [] in
+  ignore
+    (C.exists
+       (fun e ->
+          (match e.node with
+           | Window ((Position | Shift _), (_ :: _ as order)) ->
+             orders := (e.span, order) :: !orders
+           | _ -> ());
+          false)
+       e);
+  List.fold_left
+    (fun (t : C.table) (span, order) ->
+       let names =
+         List.map
+           (fun ((x : C.expr), _) ->
+              match x.node with
+              | Column n -> n
+              | _ ->
+                fail
+                  x.span
+                  Invalid_selector
+                  "order_by = takes a column, desc(column) or a vector of them. Compute \
+                   a new column in mutate first")
+           order
+       in
+       let columns = by @ List.filter (fun n -> not (List.mem n by)) names in
+       if unique t columns then t else add span (Assert_total columns) t)
+    t
+    (List.rev !orders)
+;;
+
 let ordered_for reading ?by entry t =
   match reading with
   | None -> t
@@ -690,6 +744,7 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
       t
       t
   in
+  let t = List.fold_left (fun t (_, v) -> with_local_orders ~by:keys t v) t computed in
   let t = add span (Summarize { by = keys; measures = computed }) t in
   let t = if hidden = [] then t else add span (Rename hidden) t in
   { t with
@@ -785,6 +840,22 @@ let rec install context keys m = function
     install context keys { m with result; assigned = name :: m.assigned } rest
 ;;
 
+let without span (t : C.table) = function
+  | [] -> t
+  | dropped ->
+    let kept n = not (List.mem n dropped) in
+    let names = List.filter kept (C.names t) in
+    let visible = restrict kept t in
+    add
+      span
+      (Select names)
+      { visible with
+        schema = List.map (fun n -> n, typ t n) names
+      ; restricted = List.filter kept visible.restricted
+      ; refinements = List.filter (fun (n, _) -> kept n) visible.refinements
+      }
+;;
+
 let mutate context span (t : C.table) g =
   let missing = get g Missing in
   let group_missing = get g Group_missing in
@@ -822,26 +893,140 @@ let mutate context span (t : C.table) g =
            | Some _ as found -> found
            | None -> List.find_map (fun (_, _, v) -> positional_reduction v) computed
          in
-         install context keys { m with reading } computed)
+         let by = List.map (current m) keys in
+         let result =
+           List.fold_left (fun t (_, _, v) -> with_local_orders ~by t v) m.result computed
+         in
+         install context keys { m with reading; result } computed)
       { result = t; reading = None; assigned = []; copies = [] }
       g.rest
   in
   let m = { m with result = ordered_for m.reading ~by:keys t m.result } in
-  match m.copies with
-  | [] -> m.result
-  | copies ->
-    let copies = List.map snd copies in
-    let kept n = not (List.mem n copies) in
-    let names = List.filter kept (C.names m.result) in
-    let t = restrict kept m.result in
-    add
+  without span m.result (List.map snd m.copies)
+;;
+
+let place = ".place"
+let earlier_place = ".row"
+
+let position context span t ~by name window order =
+  let order =
+    List.map (fun (n, d) -> make span (T.column (typ t n)) (Column n), d) order
+  in
+  let number = make span (T.column (T.single Int)) (Window (window, order)) in
+  assign context span t ~by name number
+;;
+
+let first_places span t n =
+  let column = make span (T.column (T.single Int)) (Column place) in
+  let count = make span (T.single Int) (Constant (Int (Integer.of_int n))) in
+  let within : C.node = Binary (Less_equal, column, count) in
+  add span (Filter (make span (T.column (T.single Bool)) within)) t
+;;
+
+let slice_head context span (t : C.table) g =
+  let n =
+    match get g N, g.rest with
+    | Some n, [] -> n
+    | _ -> fail span Wrong_arguments "slice_head takes n = count"
+  in
+  let keys = grouping span t g in
+  let policy =
+    group_policy
+      context
       span
-      (Select names)
-      { t with
-        schema = List.map (fun n -> n, typ t n) names
-      ; restricted = List.filter kept t.restricted
-      ; refinements = List.filter (fun (n, _) -> kept n) t.refinements
-      }
+      t
+      ~missing:(get g Missing)
+      ~group_missing:(get g Group_missing)
+      keys
+  in
+  let t = with_total_order ~by:keys span "slice_head" t t in
+  match keys with
+  | [] -> add span (Take n) t
+  | _ ->
+    let t = apply_group_policy span policy t keys in
+    let t = position context span t ~by:keys place Position [] in
+    without span (first_places span t n) [ place ]
+;;
+
+let extreme context span (t : C.table) g direction =
+  let n, x =
+    match get g N, positional g with
+    | Some n, [ x ] -> n, resolve t x
+    | _ -> fail span Wrong_arguments (g.verb ^ " takes one column and n = count")
+  in
+  let missing = get g Missing in
+  let keys = grouping span t g in
+  let groups =
+    group_policy context span t ~missing ~group_missing:(get g Group_missing) keys
+  in
+  let policy =
+    match T.is_optional (typ t x), missing, context.missing with
+    | false, _, _ -> None
+    | true, Some p, _ | true, None, Some p -> Some p
+    | true, None, None ->
+      fail
+        span
+        Missing_policy_required
+        (Printf.sprintf
+           "%s orders rows by %s, which can be missing. Say what to do with those rows: \
+            missing = skip leaves them out, keep puts them last, error stops the run"
+           g.verb
+           x)
+  in
+  let secret = List.mem x t.restricted in
+  let t = apply_group_policy span groups t keys in
+  let t = apply_group_policy span policy t [ x ] in
+  let t, added =
+    match Option.value (get g Ties) ~default:Verb.Keep_ties, get g Order_by with
+    | Keep_ties, Some _ ->
+      fail
+        span
+        Wrong_arguments
+        "order_by = decides between tied rows, so it needs ties = drop"
+    | Keep_ties, None ->
+      position context span t ~by:keys place Rank [ x, direction ], [ place ]
+    | Drop_ties, breakers ->
+      let breakers = Option.value breakers ~default:[] in
+      List.iter (fun (n, _) -> ignore (column span t n)) breakers;
+      let deciding = keys @ (x :: List.map fst breakers) in
+      let undecided, t, last, added =
+        match C.totality ~by:keys t with
+        | Total ->
+          ( None
+          , position context span t ~by:[] earlier_place Position []
+          , [ earlier_place, C.Ascending ]
+          , [ earlier_place ] )
+        | Unproved columns ->
+          ( Some (deciding @ columns)
+          , position context span t ~by:[] earlier_place Position []
+          , [ earlier_place, C.Ascending ]
+          , [ earlier_place ] )
+        | Unordered | Unprovable -> Some deciding, t, [], []
+      in
+      let order = ((x, direction) :: breakers) @ last in
+      let entry = t in
+      let t = position context span t ~by:keys place Position order in
+      let t =
+        match undecided with
+        | Some columns when not (unique entry columns) ->
+          let columns = List.sort_uniq compare columns in
+          add span (Assert_cutoff { place; count = n; columns }) t
+        | _ -> t
+      in
+      t, place :: added
+  in
+  let t = without span (first_places span t n) added in
+  let t =
+    match keys with
+    | [] ->
+      let sorted = [ Option.get (C.column_id t x), direction ] in
+      add
+        span
+        (Arrange [ make span (T.column (typ t x)) (Column x), direction ])
+        { t with order = Some { sorted; whole = true; total = false } }
+    | _ -> { t with order = None }
+  in
+  if secret then everything t else t
 ;;
 
 let filter context span (t : C.table) g =
@@ -889,6 +1074,7 @@ let filter context span (t : C.table) g =
     let facts = if decides_every_row then Fact.assume known condition true else known in
     let refined = Fact.present_columns facts in
     let t = ordered_for (positional_reduction predicate) t t in
+    let t = with_local_orders t predicate in
     let t = add span (Filter predicate) t in
     let t =
       { t with
@@ -925,6 +1111,7 @@ let arrange context span (t : C.table) g =
     |> List.map Option.get
   in
   let t = ordered_for (List.find_map (fun (x, _) -> positional_reduction x) keys) t t in
+  let t = List.fold_left (fun t (x, _) -> with_local_orders t x) t keys in
   let order : C.order =
     { sorted; whole = List.compare_lengths sorted keys = 0; total = false }
   in
@@ -1185,13 +1372,9 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
       (existing span t (List.map column_name (positional g)))
       [ Some (Defines (Plain "n")), at (Call (at (Name (Bare, "n")), [])) ]
   | Arrange -> arrange context span t g
-  | Slice_head ->
-    let n =
-      match get g N, g.rest with
-      | Some n, [] -> n
-      | _ -> fail span Wrong_arguments "slice_head takes n = count"
-    in
-    add span (Take n) (with_total_order span "slice_head" t t)
+  | Slice_head -> slice_head context span t g
+  | Slice_min -> extreme context span t g Ascending
+  | Slice_max -> extreme context span t g Descending
   | Distinct ->
     let missing = get g Missing in
     let group_missing = get g Group_missing in

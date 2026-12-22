@@ -68,6 +68,7 @@ cumulative sums and integer-valued ranks; undefined results are optional.
 | `ntile(x, n)` | one-based integer bucket; sorted ascending by x, ties broken by total observation order |
 | `cumsum(x)`, `cummean(x)` | ordered prefixes |
 | `lag(x, n = 1, default = None)`, `lead(x, n = 1, default = None)` | shift by positions; boundary fill |
+| `row_number()` | one-based position of each row, an Int |
 
 `scale`, `standardize` and `rescale` return `None` for every element when the
 divisor is zero or undefined. `rescale` defaults to `(0.0, 1.0)` and permits

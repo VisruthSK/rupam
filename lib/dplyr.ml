@@ -342,6 +342,11 @@ module type TABLES = sig
     -> R.expr
 
   val builtin : Prelude.row -> R.expr list -> R.expr option
+  val order_by : (string * C.direction) list -> R.expr
+  val order_name : (string * C.direction) list -> string option
+  val nests_ordered_windows : bool
+  val drop : R.expr -> string list -> R.expr
+  val with_orders : R.expr -> (string * C.direction) list list -> R.expr
 
   val pivot_wider
     :  R.expr
@@ -523,7 +528,46 @@ let finite checking =
     "rp_not_finite"
 ;;
 
+let order_columns =
+  List.map (fun ((x : C.expr), direction) ->
+    match x.node with
+    | Column n -> n, direction
+    | _ -> invalid_arg "The checker allows only columns in order_by")
+;;
+
+let native_order = function
+  | [ ((x : C.expr), C.Ascending) ] -> not (T.is_optional x.typ)
+  | _ -> false
+;;
+
 module Make (Tables : TABLES) = struct
+  let ordering = function
+    | [ ((x : C.expr), _) ] as order when native_order order ->
+      (match x.node with
+       | Column n -> R.Name n
+       | _ -> invalid_arg "The checker allows only columns in order_by")
+    | order -> Tables.order_by (order_columns order)
+  ;;
+
+  let orders exprs =
+    let found = ref [] in
+    List.iter
+      (fun e ->
+         ignore
+           (C.exists
+              (fun e ->
+                 (match e.node with
+                  | Window ((Position | Shift _), (_ :: _ as order))
+                    when not (native_order order) ->
+                    let order = order_columns order in
+                    if not (List.mem order !found) then found := order :: !found
+                  | _ -> ());
+                 false)
+              e))
+      exprs;
+    List.rev !found
+  ;;
+
   let rec expression checking names (e : C.expr) : R.expr =
     let go = expression checking names in
     match e.node with
@@ -588,6 +632,36 @@ module Make (Tables : TABLES) = struct
     | Count -> double (R.qualified "dplyr" "n" [])
     | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
       vector_reduction ~checked:(Host.checked names) r policy x (go x)
+    | Window (Rank, order) ->
+      let x, direction = List.hd order in
+      let rank = R.call "min_rank" [ go x ] in
+      let rank =
+        if direction = C.Descending
+        then R.call "min_rank" [ R.Negate (R.call "as.integer" [ rank ]) ]
+        else rank
+      in
+      double
+        (if T.is_optional x.typ
+         then
+           R.qualified
+             "dplyr"
+             "coalesce"
+             [ R.Positional rank
+             ; R.Positional
+                 (R.Binary
+                    (Add, R.call "sum" [ R.Not (R.call "is.na" [ go x ]) ], R.Number "1"))
+             ]
+         else rank)
+    | Window (Position, order) ->
+      double (R.call "row_number" (if order = [] then [] else [ ordering order ]))
+    | Window (Shift { positions; input; default }, order) ->
+      R.Call
+        ( R.Name (if positions < 0 then "lead" else "lag")
+        , [ R.Positional (go input)
+          ; R.Named ("n", R.Number (string_of_int (abs positions)))
+          ]
+          @ Option.to_list (Option.map (fun d -> R.Named ("default", go d)) default)
+          @ if order = [] then [] else [ R.Named ("order_by", ordering order) ] )
     | Reduce (r, decision, x) ->
       let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
       reduction
@@ -717,7 +791,7 @@ module Make (Tables : TABLES) = struct
            keys)
     | Take n -> R.Call (R.Name "slice_head", [ R.Named ("n", R.Number (string_of_int n)) ])
     | Distinct _ -> R.call "distinct" []
-    | Assert_key _ | Assert_present _ | Assert_total _ ->
+    | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ ->
       invalid_arg "the session checks an assertion and never pipes it"
     | Pivot_longer { columns; names_to; values_to; _ } ->
       R.qualified
@@ -766,6 +840,7 @@ module Make (Tables : TABLES) = struct
     | Assert_key _
     | Assert_present _
     | Assert_total _
+    | Assert_cutoff _
     | Pivot_longer _
     | Pivot_wider _ -> []
   ;;
@@ -789,6 +864,23 @@ module Make (Tables : TABLES) = struct
       ]
     | Assert_present columns ->
       [ absent input columns (R.call "rp_missing_key" [ R.strings columns ]) ]
+    | Assert_cutoff { place; count; columns } ->
+      let edge =
+        R.pipe
+          input
+          (R.call
+             "filter"
+             [ R.Binary
+                 ( In_set
+                 , R.Name place
+                 , R.call
+                     "c"
+                     [ R.Number (string_of_int count)
+                     ; R.Number (string_of_int (count + 1))
+                     ] )
+             ])
+      in
+      [ repeated edge columns (R.call "rp_cutoff_tied" [ R.strings columns ]) ]
     | Assert_total columns ->
       [ repeated input columns (R.call "rp_order_tied" [ R.strings columns ]) ]
     | Pivot_wider { ids; names_from; levels; _ } ->
@@ -814,7 +906,61 @@ module Make (Tables : TABLES) = struct
     | Pivot_longer _ -> []
   ;;
 
-  let stage names input (s : C.stage) =
+  let step_expressions : C.step -> C.expr list = function
+    | Filter x | Mutate { value = x; _ } -> [ x ]
+    | Summarize { measures; _ } -> List.map snd measures
+    | Arrange keys -> List.map fst keys
+    | Select _
+    | Rename _
+    | Take _
+    | Distinct _
+    | Assert_key _
+    | Assert_present _
+    | Assert_total _
+    | Assert_cutoff _
+    | Pivot_longer _
+    | Pivot_wider _ -> []
+  ;;
+
+  let separated (s : C.stage) =
+    let windows = ref [] in
+    let rec separate (e : C.expr) =
+      match e.node with
+      | Window ((Shift _ | Position), _ :: _) ->
+        let e = C.map (C.rewrite separate) e in
+        let name = Printf.sprintf ".window%d" (List.length !windows + 1) in
+        windows := (name, e) :: !windows;
+        { e with node = Column name }
+      | _ -> e
+    in
+    let inside (e : C.expr) =
+      match e.node with
+      | Window _ -> C.map (C.rewrite separate) e
+      | _ -> C.rewrite separate e
+    in
+    let step : C.step =
+      match s.step with
+      | Mutate m -> Mutate { m with value = inside m.value }
+      | Filter x -> Filter (C.rewrite separate x)
+      | Arrange keys -> Arrange (List.map (fun (x, d) -> C.rewrite separate x, d) keys)
+      | Summarize m ->
+        Summarize
+          { m with
+            measures = List.map (fun (n, x) -> n, C.rewrite separate x) m.measures
+          }
+      | step -> step
+    in
+    List.rev !windows, { s with step }
+  ;;
+
+  let single_stage names input (s : C.stage) =
+    let orders = orders (step_expressions s.step) in
+    let input = if orders = [] then input else Tables.with_orders input orders in
+    let restored output =
+      match s.step, List.filter_map Tables.order_name orders with
+      | Summarize _, _ | _, [] -> output
+      | _, added -> Tables.drop output added
+    in
     let checking, gathered =
       if not (Host.checked names)
       then Unchecked, []
@@ -825,7 +971,7 @@ module Make (Tables : TABLES) = struct
     let located e = R.Located (s.at, e) in
     let output =
       match checking, s.step with
-      | _, (Assert_key _ | Assert_present _ | Assert_total _) -> input
+      | _, (Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _) -> input
       | _, Pivot_wider { ids; names_from; values_from; levels } ->
         located (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels)
       | _, Summarize { by; measures } ->
@@ -865,7 +1011,30 @@ module Make (Tables : TABLES) = struct
       | Gathered _ -> table_checks input s.step
       | Unchecked | Wrapped -> []
     in
-    output, sites @ tables
+    restored output, sites @ tables
+  ;;
+
+  let stage names input (s : C.stage) =
+    if Tables.nests_ordered_windows
+    then single_stage names input s
+    else (
+      let windows, step = separated s in
+      let input, checks =
+        List.fold_left
+          (fun (input, checks) (name, value) ->
+             let step = C.Mutate { name; value; by = grouping s.step } in
+             let output, found = single_stage names input { s with step } in
+             output, checks @ found)
+          (input, [])
+          windows
+      in
+      let output, found = single_stage names input step in
+      let output =
+        match windows, s.step with
+        | [], _ | _, Summarize _ -> output
+        | _ -> Tables.drop output (List.map fst windows)
+      in
+      output, checks @ found)
   ;;
 
   let rec render names (t : C.table) =
@@ -985,6 +1154,25 @@ let arrow_type t =
 ;;
 
 module Tibbles = struct
+  let order_by order =
+    let place =
+      R.Call
+        ( R.Name "order"
+        , List.map (fun (n, _) -> R.Positional (R.Name n)) order
+          @ [ R.Named
+                ( "decreasing"
+                , R.call "c" (List.map (fun (_, d) -> R.Logical (d = C.Descending)) order)
+                )
+            ; R.Named ("method", R.String "radix")
+            ] )
+    in
+    R.call "order" [ place ]
+  ;;
+
+  let with_orders input _ = input
+  let order_name _ = None
+  let nests_ordered_windows = true
+  let drop table names = R.pipe table (R.call "select" [ R.Negate (all_of names) ])
   let adapters = Adapters.dplyr
   let inline_helpers = false
   let dialect = Regex.Icu
@@ -1117,6 +1305,10 @@ end
 let pl name = R.Dollar (R.Namespaced ("polars", "pl"), name)
 let meth e name arguments = R.Call (R.Dollar (e, name), arguments)
 
+let descending order =
+  R.call "c" (List.map (fun (_, d) -> R.Logical (d = C.Descending)) order)
+;;
+
 let polars_type t =
   match T.scalar t with
   | Int | Float -> pl "Float64"
@@ -1126,6 +1318,39 @@ let polars_type t =
 ;;
 
 module Tidypolars = struct
+  let order_column order =
+    ".order_"
+    ^ String.concat
+        "_"
+        (List.map (fun (n, d) -> if d = C.Descending then "desc_" ^ n else n) order)
+  ;;
+
+  let order_by order = R.Name (order_column order)
+  let order_name order = Some (order_column order)
+  let nests_ordered_windows = false
+  let frame e = R.qualified "polars" "as_polars_lf" [ R.Positional e ]
+
+  let drop table names =
+    meth (frame table) "drop" (List.map (fun n -> R.Positional (R.String n)) names)
+  ;;
+
+  let with_orders input orders =
+    let place order =
+      let rows = R.Call (pl "int_range", [ R.Positional (R.Call (pl "len", [])) ]) in
+      let sorted =
+        meth
+          rows
+          "sort_by"
+          (List.map (fun (n, _) -> R.Positional (R.String n)) order
+           @ [ R.Named ("descending", descending order)
+             ; R.Named ("nulls_last", R.Logical true)
+             ])
+      in
+      R.Named (order_column order, meth sorted "arg_sort" [])
+    in
+    meth (frame input) "with_columns" (List.map place orders)
+  ;;
+
   let adapters = Adapters.dplyr ^ Adapters.tidypolars
   let inline_helpers = true
   let dialect = Regex.Rust
