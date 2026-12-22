@@ -91,9 +91,9 @@ results are compared. A pending case is specified but not yet implemented.
 | C223 | Extracted helper argument promotion | `extracted(a, b) := a * b` called with `a: Int?` and `b: Float` | accepted: the `Int` argument promotes to `Float` as a numeric function argument, as `a * b` does inline | active |
 | C224 | Extracted helper with a date parameter | `extracted(m2) := m2 + days(-315)` called with a `Date` | accepted: a parameter added to a `Duration` is `Date` or `Duration`, settled at each call, so the call is typed as the inlined `m2 + days(-315)` | active |
 | C225 | Date and period instances of one helper | `back(d) := d - months(1)` called with a `Date` and with a `Period` | the `Date` call clamps to the end of the month and the `Period` call subtracts months, on the reference and every dialect | active |
-| C361 | Extraction keeps Int arithmetic | `extracted(d, c, b) := d * c * b` called with two Int arguments whose product is outside the Int range and a Float | arithmetic-overflow, as when the product is written inline | active |
-| C364 | A shared helper checks Int arithmetic | `square(x) := x * x` called on one Int whose square is outside the Int range | arithmetic-overflow on every target, as when the product is written inline | active |
-| C366 | A helper passed as a value checks Int arithmetic | `map(xs, square)` where `square(x) := x * x` and a square is outside the Int range | arithmetic-overflow on every target | active |
+| C391 | Extraction keeps Int arithmetic | `extracted(d, c, b) := d * c * b` called with two Int arguments whose product is outside the Int range and a Float | arithmetic-overflow, as when the product is written inline | active |
+| C394 | A shared helper checks Int arithmetic | `square(x) := x * x` called on one Int whose square is outside the Int range | arithmetic-overflow on every target, as when the product is written inline | active |
+| C396 | A helper passed as a value checks Int arithmetic | `map(xs, square)` where `square(x) := x * x` and a square is outside the Int range | arithmetic-overflow on every target | active |
 
 ### [Contextual requirements](types.md#contextual-requirements)
 
@@ -107,6 +107,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C101 | Helper passed through a higher-order helper | pass contextual `mean_by` through a higher-order forwarding helper | deferred expression, group scope and policy requirements preserved; a parameter used both as a single value and reduced rejected with `shape-conflict` | active |
 | C124 | Contextual helper through a higher-order helper | `center(x) := x - mean(x); apply(f, x) := f(x)` then `mutate(z := apply(center, value), by = group)` | same result as `mutate(z := value - mean(value), by = group)` | active |
 | C291 | Helper drops a column its argument reads | helper selects `region` and `revenue`, then averages the substituted `revenue - cost` | `unknown-name` for `cost` | active |
+| C335 | A helper that names a reduction, inside a verb | `center(x) := { middle := mean(x); x - middle }` in `mutate(..., by = group)` | the same values as `x - mean(x)`: a name inside the helper is evaluated per group | active |
 
 ### [Value types](types.md#value-types)
 
@@ -129,6 +130,17 @@ results are compared. A pending case is specified but not yet implemented.
 | C37 | Vectors of different lengths | `[1, 2, 3] + [1, 2]` | type error: lifted vectors differ in length; no recycling | active |
 | C63 | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
 | C165 | Lifting over vectors | `square([1, 2, 3])` and `[1, 2] + [3, 4]` | `([1, 4, 9], [4, 6])`: functions and operators lift over vectors | active |
+| C336 | A scalar library function as a value | `map([1, 0, -1], positive)` | `[1, None, None]` | active |
+| C337 | A scalar helper that converts its argument, as a value | `half(x) := x / 2; map([1, 2], half)` | `[0.5, 1.0]`: only a helper that reduces its argument cannot be passed as a value | active |
+| C338 | A helper that branches, over a vector | `size(x) := if (x < 0) -x else x; size([1, -2])` | `[1, 2]`: the body uses only scalar operations, so the function lifts element by element | active |
+| C345 | A fallback over a vector | `coalesce([1, None], 0)` | `[1, 0]`, with no missing item left: `coalesce` and `??` lift over a vector | active |
+| C346 | A condition over a vector | `x := [1.0, 5.0]; if (x > 2.0) x else 0.0` | `[0.0, 5.0]`: the condition chooses at each element and evaluates only the chosen branch there | active |
+| C347 | A guard does not refine a reduction's input | `d \|> mutate(a := if (some(value)) mean(value) else 0.0)` over a column that can be missing | `missing-policy-required`: `mean` also reads the rows where the guard is false | active |
+| C355 | Match over a vector | a `match` on ranges, applied to a number and to a vector | chooses at each element | active |
+| C356 | Match over a vector with missing items | `match` with a `None` arm and `match?`, over `[1, None]` | the `None` arm answers for the missing item; `match?` leaves it missing | active |
+| C357 | Match over several vectors | `match x, y` where one subject is a vector and the other a vector or a number | the subjects lift together | active |
+| C358 | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
+| C359 | One vector kept where another is present | `match? y { _ => x }` centred and squared, with and without missing items | only complete pairs are read; no policy is needed when nothing is missing | active |
 
 ### [Optional values](types.md#optional-values)
 
@@ -141,6 +153,9 @@ results are compared. A pending case is specified but not yet implemented.
 | C166 | Optional vectors and optional items | `Some([1, 2, 3])` and `[1, None]` | `([Int]?, [Int?])`: a whole vector or None, and a vector whose items may be None | active |
 | C167 | Annotated optional vector | `xs: [Int]? := None` and `ys: [Int]? := [1, 2]`, then `xs` | both accepted; `xs : [Int]?`, a vector or None | active |
 | C241 | Present argument to an optional parameter | `f(x: Float?) := x ?? 0.0` called with `1.0`, `Some(2.0)` and `None` | `(1.0, 2.0, 0.0)`: a present argument meets an optional parameter | active |
+| C339 | `match?` on a helper's parameter | `size(x) := match? x { v => if (v < 0) -v else v }` over a column that can be missing | `None` where the input is missing; over a required column the result stays required | active |
+| C352 | The right side of `and` where the left is missing | `between(x: Int?) := x > 0 and x < 9`, applied to `None` and `3`, and `v > 0 or v < -2` over `[None, 6]` | `(None, TRUE)` and `[None, TRUE]`: a comparison that is missing does not prove its input present | active |
+| C353 | A double negation in a filter | `filter(not (not (id > 3)))` | the rows where `id > 3`; generated R must not print `!!`, which unquotes | active |
 
 ### [Numbers](types.md#numbers)
 
@@ -154,8 +169,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C50 | Approximate comparison is symmetric | `1.0 ~= 1.000000001` in both operand orders; `0.0 == -0.0` | TRUE in both approximate comparisons; exact TRUE for zero | active |
 | C111 | Integer sum overflow in any order | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range | active |
 | C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
-| C358 | Negative zero from Int arithmetic | `Float(v * -1)` where `v` is the Int `0` | `[0.0]` on every target: an Int has no negative zero | only python-polars |
-| C365 | A double negation in a filter | `filter(not (not flag))` on a Bool column | the rows where `flag` is TRUE, on every target; R must not read the two signs as its unquoting operator | active |
+| C343 | A product over a vector | `prod([2, 3, -4])` | `-24.0`, a `Float` even for `Int` input | active |
+| C344 | A product too large for a Float | `prod([1e200, 1e200])` | `arithmetic-overflow`: a nonfinite result fails | active |
+| C354 | Overflow behind a Bool or Int result | `d \|> filter(x * x > 1.0)` or `mutate(big := x * x > 1.0)` in a session, where a row holds `1e300`; `filter(c < 2 and c * 9007199254740991 > 5)`, where `c` is 3 in some row | `arithmetic-overflow` for the first two, as `mutate(y := x * x)` gives, but both targets keep the row; no error for the third, whose guard excludes that row, but both targets report one | pending |
+| C372 | An overflow before a missing-value check | `mutate(w := Int(round(reading)) * 9007199254740991)`, then `mean(w)` with `missing = error`, where one row overflows and another is missing | arithmetic-overflow, from the earlier step | active |
+| C388 | Negative zero from Int arithmetic | `Float(v * -1)` where `v` is the Int `0` | `[0.0]` on every target: an Int has no negative zero | only python-polars |
 
 ### [Refinement-aware exhaustiveness](types.md#refinement-aware-exhaustiveness)
 
@@ -167,6 +185,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C194 | Earlier arm bounds a later one | `match v { ..<1.0 => 0.0, _ => log(v) }` called with `-3.0` | the arm after an unguarded half-line arm knows `v >= 1`, so `log` needs no proof: `0.0` | active |
 | C196 | Bound makes a range match exhaustive | `filter(x >= 0) \|> mutate(b := match x { 0..<2 => 1, 2.. => 2 })` | the known bound makes the range match exhaustive | active |
 | C197 | Unbounded range match | `mutate(b := match x { 0..<2 => 1, 2.. => 2 })` with no bound on `x` | negative values are uncovered: `nonexhaustive-match` | active |
+| C360 | Bare patterns cover a present value | `match` on a `Bool?` with arms `TRUE`, `FALSE` and `None`, and on an `Int?` with ranges and `None` | exhaustive: a literal or range covers the present value | active |
 
 ### [Sign, interval and presence refinements](types.md#sign-interval-and-presence-refinements)
 
@@ -197,7 +216,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C193 | Group count is positive | `summarize(s := sqrt(-n()), by = x)` | `n()` is at least 1 in a group, so the operand is negative: `refinement-required` | active |
 | C195 | Bound variable carries a requirement | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` | active |
 | C236 | Comparison shorthand in a refinement | `type Negative = Float < 0`; `f(x: Negative) := x`; `f(1.0)` | `refinement-required`: `< 0` is `in ..<0` | active |
-| C360 | Zero times a column is zero | `1.0 / (0 * id)` over an Int column `id` | refinement-required: the divisor is exactly 0 | active |
+| C390 | Zero times a column is zero | `1.0 / (0 * id)` over an Int column `id` | refinement-required: the divisor is exactly 0 | active |
 
 ### [Conversions](types.md#conversions)
 
@@ -207,11 +226,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C49 | Conversion out of the Int range | `Int(round(1e100))` | conversion-range error, not wrap or None | active |
 | C272 | Generated code never captures a user's name | bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string | every expression sees the user's binding, and an interpolated path inserts its text unquoted | active |
 | C284 | Printing rounds floats to 4 significant digits; interpolation keeps every digit | Print ordinary floats, the largest finite Float, and a variant containing a Float | `(0.3, "0.30000000000000004", 0.3333, 1.798e+308, Boxed(1.235))` | active |
-| C350 | Explicit conversions | `Int` of each rounding, of a Bool and of an Int; `Float` of an Int and a Bool; `String` of a number and a Bool | whole values become Int, a Bool becomes 0 or 1, and String gives the display format | active |
-| C351 | Whole columns convert | a rounded column, its sum with a whole number, and a Bool, converted in a later `mutate` | the checker remembers that the column is whole; missing stays missing | active |
-| C352 | A column out of the Int range | `Int(round(reading * 1e20))` over a column | conversion-range error when the session evaluates it | active |
-| C362 | Text of number columns | a Float column, its product with `1e-5`, and an Int column, each written as text in a `mutate` | the display format on every target | active |
-| C363 | Converting a missing single value | `Int(round(parse_float_or_none("B")))`, and `Float` and `String` of `parse_int_or_none("B")` | `None` for each: a conversion keeps a missing value missing | active |
+| C380 | Explicit conversions | `Int` of each rounding, of a Bool and of an Int; `Float` of an Int and a Bool; `String` of a number and a Bool | whole values become Int, a Bool becomes 0 or 1, and String gives the display format | active |
+| C381 | Whole columns convert | a rounded column, its sum with a whole number, and a Bool, converted in a later `mutate` | the checker remembers that the column is whole; missing stays missing | active |
+| C382 | A column out of the Int range | `Int(round(reading * 1e20))` over a column | conversion-range error when the session evaluates it | active |
+| C392 | Text of number columns | a Float column, its product with `1e-5`, and an Int column, each written as text in a `mutate` | the display format on every target | active |
+| C393 | Converting a missing single value | `Int(round(parse_float_or_none("B")))`, and `Float` and `String` of `parse_int_or_none("B")` | `None` for each: a conversion keeps a missing value missing | active |
 
 ### [Records and rows](types.md#records-and-rows)
 
@@ -247,6 +266,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C33 | Datetimes in different zones | `DateTime<"UTC">` compared with `DateTime<"Europe/Paris">` | type error | pending |
 | C274 | Time values | `t"09:30"` and `t"23:59:59"` compared, sorted, taken apart with `hour`, `minute` and `second`, and interpolated | `t"09:30:00"`, `t"23:59:59"`, `TRUE`, `TRUE`, `23`, `59`, `59`, `"at 09:30:00"`, `[t"09:30:00", t"23:59:59"]` | active |
 | C276 | Time column | `s \|> mutate(start := t"09:30")` | a table with a `Time` column `start` on every dialect; alpha.2 rejects it with `unsupported-column-type` | pending |
+| C348 | A stored date beside a column | `start := d"2024-01-31"`, then `mutate(due := start + days(id), next := start + years(1), y := year(start))` | a stored date behaves in a table as the literal does | active |
 
 ### [Constants](types.md#constants)
 
@@ -296,6 +316,16 @@ results are compared. A pending case is specified but not yet implemented.
 | C104 | Keeping a missing group | `summarize(m := mean(x), by = region, missing = skip, group_missing = keep)` with `(None,1),(None,None),(A,3)` | missing-region group retained with mean 1; A mean 3 | active |
 | C105 | Skipping a missing group | grouped mutate with required x, missing grouping key and `group_missing = skip` | group-dependent result optional and excluded row None; row count unchanged | active |
 | C206 | Grouping by a column named c | `mutate(g := mean(a), by = c, missing = keep)` grouped by a column named `c` | the session's checks never collide with a grouping column: each group's mean, missing where the group has a missing `a` | active |
+
+### [Results](missing.md#results)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C340 | A reduction beside the vector it reads | `x - median(x)` and `median(abs(x - median(x)))` over `[1.0, 2.0, 4.0]` | `[-1.0, 0.0, 2.0]`, whose entries are all present, so the outer `median` needs no policy | active |
+| C341 | A reduction beside a different vector | `x - median(y)` | `[Float?]`: `y` may be empty while `x` is not | active |
+| C342 | Products per group | `prod(x, missing = skip)` per group, with a group that has no present value | a `Float` product per group, and `None` where no value is present | active |
+| C349 | Counting a Bool vector with a missing item | `mean([TRUE, None], missing = skip)` and `sum([TRUE, None], missing = keep)` | `(1.0, None)`: a missing Bool stays missing when it is counted | active |
+| C351 | Averaging integers with a missing item | `mean([1, None], missing = skip)` | `1.0`: converting a missing Int to Float leaves it missing | active |
 
 ## Tables
 
@@ -405,7 +435,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C267 | Absolute path | `absolute(p"data/sales.csv")` in a project at `C:/work/survey` | `"C:/work/survey/data/sales.csv"`: `/` separators, symbolic links not followed, the file need not exist | pending |
 | C268 | Input that cannot be found | `read_csv(p"conformance/data/sale.csv")` | `unreadable-input` naming the path as written, the resolved path, the root, and the closest existing name `sales.csv` | active |
 | C269 | Root is the project, not the working directory | a program in `analysis/` of a project reading `p"data/sales.csv"` | reads `data/sales.csv` under the directory holding `rupam.toml`: in the REPL and `rupam run` from any directory, and in the generated script run from inside the project | pending |
-| C359 | Declared text is read exactly | a CSV column declared `String` that holds `1.5` and `nan` | the exact text `nan`, not a missing value | pending |
+| C389 | Declared text is read exactly | a CSV column declared `String` that holds `1.5` and `nan` | the exact text `nan`, not a missing value | pending |
 
 ### [Order](tables.md#order)
 
@@ -447,6 +477,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C138 | Distinct count with missing values | `n_distinct([1, 2, None, None])` under `keep` and `skip` | 3 and 2, both `Int` | active |
 | C139 | First and last with missing values | `first`/`last` of `[None, 10, 20]` and `[10, 20, None]` under `keep` and `skip` | first: `None`/10 under keep, 10/10 under skip; last: 20/`None` under keep, 20/20 under skip | active |
 | C157 | Count and proportion of a condition | `summarize(count := sum(cost > 0.0), proportion := mean(cost > 0.0), missing = skip)` | `Int` count and `Float` proportion of `TRUE` | active |
+| C350 | A statistic defined from others | `mad([1.0, 2.0, 4.0])`, rounded | `1.48`, the scaled median absolute deviation; no compiler rule names `mad` | active |
 
 ### [Transforms](stdlib.md#transforms)
 
@@ -479,11 +510,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C155 | Date parsing | `parse_date("04/07/2026", "DD/MM/YYYY")`, `parse_date_or_none("2026-07-04x", "YYYY-MM-DD")` | `d"2026-07-04"`, `None` | active |
 | C287 | Text that is not a date is an error during checking | `parse_date("2026-02-30", "YYYY-MM-DD")` | `parse-failure` during checking, on every target | active |
 | C288 | Invalid text becomes None only on request | `parse_date(x, "YYYY-MM-DD", invalid = none)` and `parse_date_or_none(x, "YYYY-MM-DD")` over valid and invalid text, one handled with `match` | the date where the text is valid, and `None` or the fallback where it is not | active |
-| C353 | Number and Bool parsers | `parse_int`, `parse_float` and `parse_bool` on constants, and their `_or_none` aliases on text that does not parse | the values; `None` for a fraction, a space, a value outside the Int range, an infinite value and lowercase `true` | active |
-| C354 | Parsing number and Bool columns | the `_or_none` parsers over text columns with invalid text and a missing value | invalid text and missing text are both missing in the result | active |
-| C355 | Invalid number text in a column | `parse_int(whole_text)` where a row holds `x` | parse-failure when the session evaluates it | active |
-| C356 | Invalid constant number text | `parse_int("12.5")` | parse-failure during checking | active |
-| C357 | Valid number text in a column | `parse_int`, `parse_float` and `parse_bool` over rows that all parse | the values, and missing text stays missing | active |
+| C383 | Number and Bool parsers | `parse_int`, `parse_float` and `parse_bool` on constants, and their `_or_none` aliases on text that does not parse | the values; `None` for a fraction, a space, a value outside the Int range, an infinite value and lowercase `true` | active |
+| C384 | Parsing number and Bool columns | the `_or_none` parsers over text columns with invalid text and a missing value | invalid text and missing text are both missing in the result | active |
+| C385 | Invalid number text in a column | `parse_int(whole_text)` where a row holds `x` | parse-failure when the session evaluates it | active |
+| C386 | Invalid constant number text | `parse_int("12.5")` | parse-failure during checking | active |
+| C387 | Valid number text in a column | `parse_int`, `parse_float` and `parse_bool` over rows that all parse | the values, and missing text stays missing | active |
 
 ### [Missing values](stdlib.md#missing-values)
 

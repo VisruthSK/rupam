@@ -1,15 +1,16 @@
 id = "C352"
 status = "active"
-title = "A column out of the Int range"
-section = "types.md#conversions"
-program = '''`Int(round(reading * 1e20))` over a column'''
-expected = '''conversion-range error when the session evaluates it'''
+title = "The right side of `and` where the left is missing"
+section = "types.md#optional-values"
+program = '''`between(x: Int?) := x > 0 and x < 9`, applied to `None` and `3`, and `v > 0 or v < -2` over `[None, 6]`'''
+expected = '''`(None, TRUE)` and `[None, TRUE]`: a comparison that is missing does not prove its input present'''
 
 [run]
 source = '''
-r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
-t := r |> mutate(whole := Int(round(reading * 1e20)))
+between(x: Int?) := x > 0 and x < 9
+v := [None, 6]
+(between(None), between(3), v > 0 or v < -2)
 '''
 
 [expect]
-diagnostic = "conversion-range"
+value = '''(None, TRUE, [None, TRUE])'''

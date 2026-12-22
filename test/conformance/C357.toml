@@ -1,17 +1,15 @@
 id = "C357"
 status = "active"
-title = "Valid number text in a column"
-section = "stdlib.md#parsing"
-program = '''`parse_int`, `parse_float` and `parse_bool` over rows that all parse'''
-expected = '''the values, and missing text stays missing'''
+title = "Match over several vectors"
+section = "types.md#shapes-and-lifting"
+program = '''`match x, y` where one subject is a vector and the other a vector or a number'''
+expected = '''the subjects lift together'''
 
 [run]
 source = '''
-r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
-t := r |> filter(coalesce(flag, "") |> str_detect("^(TRUE|FALSE)$")) |> mutate(whole := parse_int(whole_text), decimal := parse_float(decimal_text), flag := parse_bool(flag)) |> select(whole, decimal, flag)
+rate(a, b) := match a, b { None, _ => 0.0, _, None => 0.0, a, b => a / b }
+(rate([1.0, None], [2.0, 3.0]), rate([1.0, None], 2.0), match [1, 2], 5 { _, 5 => 9, _, _ => 0 })
 '''
 
 [expect]
-value = '''whole,decimal,flag
-12,1500.0,TRUE
-7,0.5,FALSE'''
+value = '''([0.5, 0.0], [0.5, 0.0], [9, 9])'''

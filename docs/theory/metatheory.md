@@ -66,6 +66,8 @@ these roles and requirements remain outside the checked calculus.
 | `PolicyDemand.resolve_sound`, `DischargesPolicy.resolve`, `PolicyDemand.resolve_failure_iff` | A policy stays fixed once captured. An unresolved policy takes the first applicable source, and fails when none is available. [Missing values](../spec/missing.md#scope) |
 | `Term.profile_inline`, `Term.extraction_preserves_decisions`, `Term.profile_pointwise_perm` | A helper's latent policy requirements, instantiated at a call and supplied by the call site, give the same decisions as its body written inline, including through nested helpers. Swapping operands permutes the requirements. [Types](../spec/types.md#contextual-requirements) |
 | `Group.completeCoalesce_when_present`, `Group.completeCoalesce_when_missing`, `Group.coalesce_preserves_rows` | A grouped coalesce demands its fallback only where needed, with the full group available to a demanded reduction. Grouped mutation preserves alignment. [Types](../spec/types.md#shapes-and-lifting) · [Tables](../spec/tables.md#verbs) |
+| `divide_by_nonzero`, `nonzero_ne_zero` | Dividing by `nonzero(d)` equals dividing under the guard `d != 0`, and never divides by zero. The library's `scale`, `standardize` and `rescale` rely on it. [Standard library](../spec/stdlib.md#transforms) |
+| `reduceSkip_isSome`, `reduceSkip_present`, `reduceSkip_append`, `countPresent_pos` | For an associative combine function under `skip`, a reduction is missing exactly when no value is present, and it can be computed in parts. [Missing values](../spec/missing.md#results) |
 
 Run `lake build` in `formal/` to check the proofs. From the repository root,
 `python formal/check.py` (Python 3.11+) also runs the Lean versions of C52,

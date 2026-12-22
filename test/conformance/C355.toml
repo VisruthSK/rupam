@@ -1,15 +1,15 @@
 id = "C355"
 status = "active"
-title = "Invalid number text in a column"
-section = "stdlib.md#parsing"
-program = '''`parse_int(whole_text)` where a row holds `x`'''
-expected = '''parse-failure when the session evaluates it'''
+title = "Match over a vector"
+section = "types.md#shapes-and-lifting"
+program = '''a `match` on ranges, applied to a number and to a vector'''
+expected = '''chooses at each element'''
 
 [run]
 source = '''
-r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
-t := r |> mutate(whole := parse_int(whole_text))
+sign_of(x) := match x { ..<0 => "neg", 0.. => "pos" }
+(sign_of(3), sign_of([1, -2]))
 '''
 
 [expect]
-diagnostic = "parse-failure"
+value = '''("pos", ["pos", "neg"])'''

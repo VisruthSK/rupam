@@ -1,16 +1,19 @@
 id = "C359"
-status = "pending"
-title = "Declared text is read exactly"
-section = "tables.md#reading-and-writing"
-program = '''a CSV column declared `String` that holds `1.5` and `nan`'''
-expected = '''the exact text `nan`, not a missing value'''
+status = "active"
+title = "One vector kept where another is present"
+section = "types.md#shapes-and-lifting"
+program = '''`match? y { _ => x }` centred and squared, with and without missing items'''
+expected = '''only complete pairs are read; no policy is needed when nothing is missing'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/declared_text.csv", schema = {code: String})
+spread(x, y) := {
+  a := match? y { _ => x }
+  p := a - mean(a)
+  sum(p * p)
+}
+(spread([1.0, 3.0], [1.0, 2.0]), spread([1.0, 3.0, 9.0], [1.0, 2.0, None], missing = skip))
 '''
 
 [expect]
-value = '''code
-1.5
-nan'''
+value = '''(2.0, 2.0)'''

@@ -266,7 +266,7 @@ let measure columns =
      | _ ->
        [ ( 4
          , let* c = G.oneof_list numbers in
-           let* r = pick [ Sum; Mean; Min; Max; Median ] in
+           let* r = pick [ Sum; Product; Mean; Min; Max; Median ] in
            let scalar = if r = Sum || r = Min || r = Max then c.scalar else Float in
            G.return (make (Reduce (r, Some (column_of c))) scalar true) )
        ])

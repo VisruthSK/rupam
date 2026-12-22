@@ -1,14 +1,18 @@
 id = "C360"
 status = "active"
-title = "Zero times a column is zero"
-section = "types.md#sign-interval-and-presence-refinements"
-program = '''`1.0 / (0 * id)` over an Int column `id`'''
-expected = '''refinement-required: the divisor is exactly 0'''
+title = "Bare patterns cover a present value"
+section = "types.md#refinement-aware-exhaustiveness"
+program = '''`match` on a `Bool?` with arms `TRUE`, `FALSE` and `None`, and on an `Int?` with ranges and `None`'''
+expected = '''exhaustive: a literal or range covers the present value'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/sales.csv") |> mutate(r := 1.0 / (0 * id))
+flags := [TRUE, FALSE, None]
+steps := [-2, 3, None]
+( match flags { TRUE => 1, FALSE => 2, None => 3 }
+, match steps { ..<0 => "down", 0.. => "up", None => "unknown" }
+)
 '''
 
 [expect]
-diagnostic = "refinement-required"
+value = '''([1, 2, 3], ["down", "up", "unknown"])'''

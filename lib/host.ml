@@ -156,7 +156,9 @@ let float e = T.scalar e.C.typ = Float
 let integer e = T.scalar e.C.typ = Int
 
 let reduction_kind names (r : Prelude.reduction) e =
-  if r = Sum && names.checked && integer e then "int_sum" else Prelude.reduction_name r
+  if r = Fold Add && names.checked && integer e
+  then "int_sum"
+  else Prelude.reduction_name r
 ;;
 
 let number_format e spec =
@@ -169,7 +171,7 @@ let risky =
     match e.node with
     | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e
     | Builtin ((Exp | Log | Log2 | Log10 | Sqrt), _) -> true
-    | Reduce (Sum, _, _) -> float e
+    | Reduce (Fold (Add | Multiply), _, _) -> float e
     | Reduce ((Mean | Var | Sd), _, _) -> true
     | _ -> false)
 ;;
