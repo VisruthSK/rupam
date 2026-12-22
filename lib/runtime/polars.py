@@ -174,9 +174,7 @@ def rp_assert_key(columns):
 
 def rp_assert_present(columns):
     return rp_asserted(
-        lambda frame: frame.select(
-            pl.any_horizontal(pl.col(columns).is_null().any())
-        ),
+        lambda frame: frame.select(pl.any_horizontal(pl.col(columns).is_null().any())),
         [
             rp_error(
                 "missing-under-error",
