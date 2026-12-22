@@ -7,6 +7,7 @@ type format =
 type physical =
   | Supported of Types.base
   | Beyond_int_range
+  | Beyond_whole_seconds
   | Empty
   | Unsupported of string
 

@@ -265,8 +265,11 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C33 | Datetimes in different zones | `DateTime<"UTC">` compared with `DateTime<"Europe/Paris">` | type error | pending |
 | C274 | Time values | `t"09:30"` and `t"23:59:59"` compared, sorted, taken apart with `hour`, `minute` and `second`, and interpolated | `t"09:30:00"`, `t"23:59:59"`, `TRUE`, `TRUE`, `23`, `59`, `59`, `"at 09:30:00"`, `[t"09:30:00", t"23:59:59"]` | active |
-| C276 | Time column | `s \|> mutate(start := t"09:30")` | a table with a `Time` column `start` on every dialect; alpha.2 rejects it with `unsupported-column-type` | pending |
+| C276 | Time column | `s \|> mutate(start := t"09:30")` | a table with a `Time` column `start` on every dialect | active |
 | C348 | A stored date beside a column | `start := d"2024-01-31"`, then `mutate(due := start + days(id), next := start + years(1), y := year(start))` | a stored date behaves in a table as the literal does | active |
+| C397 | Time columns from a file | a CSV with `09:30:00`, `8:05:00` and a missing time | the columns are `Time?`; both spellings are read | active |
+| C398 | Time columns in verbs | `mutate`, `if`, `summarise` and `arrange` over `Time` columns | times compare in clock order, `hour` takes them apart, and `min` and `max` are `Time` | active |
+| C399 | Fractional seconds in a time column | a CSV with `09:30:15.250` | `unsupported-column-type` naming the column; nothing is rounded | active |
 
 ### [Constants](types.md#constants)
 
@@ -485,6 +488,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C139 | First and last with missing values | `first`/`last` of `[None, 10, 20]` and `[10, 20, None]` under `keep` and `skip` | first: `None`/10 under keep, 10/10 under skip; last: 20/`None` under keep, 20/20 under skip | active |
 | C157 | Count and proportion of a condition | `summarize(count := sum(cost > 0.0), proportion := mean(cost > 0.0), missing = skip)` | `Int` count and `Float` proportion of `TRUE` | active |
 | C350 | A statistic defined from others | `mad([1.0, 2.0, 4.0])`, rounded | `1.48`, the scaled median absolute deviation; no compiler rule names `mad` | active |
+| C402 | min and max of dates and text | `min` and `max` over a `String` column and dates, by group | text compares by code point, so `Zed` comes before `ann`; dates compare in calendar order; a group with no present value gives `None` | active |
 
 ### [Transforms](stdlib.md#transforms)
 

@@ -57,6 +57,7 @@ let cell t = function
       (match Types.scalar t with
        | Bool -> Display.bool (String.lowercase_ascii text = "true")
        | Date -> Option.fold ~none:text ~some:Calendar.to_iso (int_of_string_opt text)
+       | Time -> Option.fold ~none:text ~some:Time_of_day.to_iso (int_of_string_opt text)
        | _ -> text)
 ;;
 

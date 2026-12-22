@@ -12,6 +12,7 @@ type value =
   | Float of float
   | Text of string
   | Date of int
+  | Time of int
 
 external value : t -> int -> int -> value = "rupam_arrow_value"
 
