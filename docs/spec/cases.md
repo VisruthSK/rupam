@@ -111,6 +111,13 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C252 | Regex value | `p := r"^[A-Z]{3}\d+$"` | `p : Regex`, usable wherever a pattern is | active |
 
+### [Constraints](types.md#constraints)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C305 | Comparison in a helper | `earlier(a, b) := a < b` used on numbers, strings and dates | accepted: a comparison needs a comparable type, not a number | active |
+| C306 | Mixed types in a comparison helper | `earlier(a, b) := a < b`; `earlier("a", 1)` | `type-mismatch`: both sides share one comparable type | active |
+
 ### [Shapes and lifting](types.md#shapes-and-lifting)
 
 | ID | Case | Program | Expected | Status |
