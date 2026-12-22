@@ -1,0 +1,14 @@
+id = "C265"
+status = "pending"
+title = "Unicode escape"
+section = "syntax.md#literals"
+program = '''`"caf\u{e9}"`'''
+expected = '''the string `café`'''
+
+[run]
+source = '''
+"caf\u{e9}"
+'''
+
+[expect]
+value = '''"café"'''
