@@ -1,22 +1,47 @@
-let keywords =
-  [ "and"
-  ; "or"
-  ; "not"
-  ; "TRUE"
-  ; "FALSE"
-  ; "None"
-  ; "in"
-  ; "let"
-  ; "contract"
-  ; "as"
-  ; "fn"
-  ; "if"
-  ; "else"
-  ; "type"
-  ; "match"
-  ; "import"
-  ]
+type keyword =
+  | And
+  | Or
+  | Not
+  | True_literal
+  | False_literal
+  | None_literal
+  | In
+  | Let
+  | Contract
+  | As
+  | Fn
+  | If
+  | Else
+  | Type
+  | Match
+  | Import
+  | Set
+  | End
+[@@deriving enumerate]
+
+let spelling = function
+  | And -> "and"
+  | Or -> "or"
+  | Not -> "not"
+  | True_literal -> "TRUE"
+  | False_literal -> "FALSE"
+  | None_literal -> "None"
+  | In -> "in"
+  | Let -> "let"
+  | Contract -> "contract"
+  | As -> "as"
+  | Fn -> "fn"
+  | If -> "if"
+  | Else -> "else"
+  | Type -> "type"
+  | Match -> "match"
+  | Import -> "import"
+  | Set -> "set"
+  | End -> "end"
 ;;
+
+let keywords = List.map (fun k -> spelling k, k) all_of_keyword
+let keyword name = List.assoc_opt name keywords
 
 let valid s =
   let rec scan i =
@@ -36,5 +61,5 @@ let valid s =
 let backtick name = "`" ^ String.concat "``" (String.split_on_char '`' name) ^ "`"
 
 let quote name =
-  if valid name && not (List.mem name keywords) then name else backtick name
+  if valid name && not (List.mem_assoc name keywords) then name else backtick name
 ;;

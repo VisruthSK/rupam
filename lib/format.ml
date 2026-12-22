@@ -1,6 +1,7 @@
 open Syntax
 
 let comma f xs = String.concat ", " (List.map f xs)
+let names ns = String.concat ", " (List.map Identifier.quote ns)
 
 let label_text = function
   | Plain name -> Identifier.quote name
@@ -33,11 +34,11 @@ let rec annotation = function
     "{"
     ^ String.concat
         ", "
-        (List.map (fun (n, t) -> n ^ ": " ^ annotation t) fs
-         @ Option.to_list (Option.map (fun n -> ".." ^ n) tail))
+        (List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ annotation t) fs
+         @ Option.to_list (Option.map (fun n -> ".." ^ Identifier.quote n) tail))
     ^ "}"
-  | Named (n, []) -> n
-  | Named (n, ts) -> n ^ "<" ^ comma annotation ts ^ ">"
+  | Named (n, []) -> Identifier.quote n
+  | Named (n, ts) -> Identifier.quote n ^ "<" ^ comma annotation ts ^ ">"
   | Optional t -> annotation t ^ "?"
   | Refined (t, Excludes l) -> annotation t ^ " != " ^ literal_text l
   | Refined (t, Within range) -> annotation t ^ " in " ^ range_text range
@@ -52,15 +53,15 @@ let rec annotation = function
 ;;
 
 let rec pattern = function
-  | Precord ns -> "{" ^ String.concat ", " ns ^ "}"
+  | Precord ns -> "{" ^ names ns ^ "}"
   | Wildcard -> "_"
-  | Bind n | Tag (n, []) -> n
+  | Bind n | Tag (n, []) -> Identifier.quote n
   | Pliteral l -> literal_text l
-  | Tag (n, ps) -> n ^ "(" ^ comma pattern ps ^ ")"
+  | Tag (n, ps) -> Identifier.quote n ^ "(" ^ comma pattern ps ^ ")"
   | Ptuple ps -> "(" ^ comma pattern ps ^ ")"
   | Prange range -> range_text range
   | Palt ps -> String.concat " | " (List.map pattern ps)
-  | Pas (n, p) -> n ^ " @ " ^ pattern p
+  | Pas (n, p) -> Identifier.quote n ^ " @ " ^ pattern p
 ;;
 
 let binary_level : binary -> int = function
@@ -258,7 +259,8 @@ let printer pool =
           (value, fun () -> Identifier.quote n ^ " := " ^ expr value) :: items rest
         | Set (setting, value, rest) ->
           ( { x with span = fst x.span, fst x.span }
-          , fun () -> "set " ^ setting ^ " = " ^ value )
+          , fun () -> "set " ^ Identifier.quote setting ^ " = " ^ Identifier.quote value
+          )
           :: items rest
         | _ -> [ (x, fun () -> expr x) ]
       in
@@ -300,37 +302,46 @@ let printer pool =
         | Lambda _ -> "(" ^ expr body ^ ")"
         | _ -> expr body
       in
-      "fn(" ^ String.concat ", " ps ^ ") " ^ body
+      "fn(" ^ names ps ^ ") " ^ body
   in
   let declaration = function
-    | Import (n, alias) -> "import " ^ n ^ if n = alias then "" else " as " ^ alias
+    | Import (n, alias) ->
+      "import "
+      ^ Identifier.quote n
+      ^ if n = alias then "" else " as " ^ Identifier.quote alias
     | Alias (n, ps, t) ->
       "type "
-      ^ n
-      ^ (if ps = [] then "" else "<" ^ String.concat ", " ps ^ ">")
+      ^ Identifier.quote n
+      ^ (if ps = [] then "" else "<" ^ names ps ^ ">")
       ^ " = "
       ^ annotation t
     | Type (n, ps, vs) ->
       "type "
-      ^ n
-      ^ (if ps = [] then "" else "<" ^ String.concat ", " ps ^ ">")
+      ^ Identifier.quote n
+      ^ (if ps = [] then "" else "<" ^ names ps ^ ">")
       ^ " = "
       ^ String.concat
           " "
           (List.map
              (fun (tag, fs) ->
                 "| "
-                ^ tag
+                ^ Identifier.quote tag
                 ^
                 if fs = []
                 then ""
-                else "(" ^ comma (fun (n, t) -> n ^ ": " ^ annotation t) fs ^ ")")
+                else
+                  "("
+                  ^ comma (fun (n, t) -> Identifier.quote n ^ ": " ^ annotation t) fs
+                  ^ ")")
              vs)
-    | Contract (path, name) -> Printf.sprintf "import contract %S as %s" path name
-    | Setting (name, value) -> "set " ^ name ^ " = " ^ value
+    | Contract (path, name) ->
+      Printf.sprintf "import contract %S as %s" path (Identifier.quote name)
+    | Setting (name, value) ->
+      "set " ^ Identifier.quote name ^ " = " ^ Identifier.quote value
     | Let (name, ps, body) ->
       let parameter (p : parameter) =
-        p.name ^ Option.fold ~none:"" ~some:(fun a -> ": " ^ annotation a) p.annotation
+        Identifier.quote p.name
+        ^ Option.fold ~none:"" ~some:(fun a -> ": " ^ annotation a) p.annotation
       in
       let params =
         Option.fold ~none:"" ~some:(fun ps -> "(" ^ comma parameter ps ^ ")") ps

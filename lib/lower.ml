@@ -213,7 +213,7 @@ let rec expr env (e : C.expr) : C.expr =
       fail
         e.span
         Column_required
-        (Prelude.name (Reduction r)
+        (Prelude.reduction_name r
          ^ " reduces a single value here, because the expression it reads does not \
             depend on any column");
     seal { e with node = Reduce (r, d, x) }

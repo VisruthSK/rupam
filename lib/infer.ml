@@ -128,7 +128,7 @@ let reduction_in ~present (e : C.expr) =
   !found
 ;;
 
-let reduces_here (r, at) = at, Prelude.name (Reduction r) ^ " reduces here"
+let reduces_here (r, at) = at, Prelude.reduction_name r ^ " reduces here"
 
 let empty_rows span inside =
   Diagnostic.fail
