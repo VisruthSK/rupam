@@ -1,0 +1,18 @@
+id = "C299"
+status = "active"
+title = "Rounding a column to digits"
+section = "stdlib.md#numbers"
+program = '''`mutate(x := round(x / 3, 2))` over a column'''
+expected = '''each value rounded to two decimals on every dialect'''
+
+[run]
+source = '''
+p := read_csv("conformance/data/pairs.csv")
+t := p |> mutate(x := round(x / 3, 2))
+'''
+
+[expect]
+value = '''x,y
+0.0,5
+1.0,0
+0.67,2'''

@@ -322,8 +322,8 @@ let%expect_test
     range : (Column<Number>) -> Number?; reduces v per group (max, min)
     gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
     shift : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
-    3:26  unordered-slice
-      first and last need a row order. arrange the table, or establish one with assert_key
+    2:15  unordered-slice
+      first needs an order, and this table's rows have none. arrange the table first
     accepted
     |}]
 ;;

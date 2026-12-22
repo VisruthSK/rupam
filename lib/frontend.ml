@@ -28,8 +28,25 @@ let pieces parse =
     | (Text_piece _ | Slot _) as piece -> piece)
 ;;
 
+let placeholders =
+  List.map (function
+    | Syntax.Hole { at; source; spec } ->
+      let value : Syntax.expr = { form = Name (Bare, String.trim source); span = at } in
+      Syntax.Slot { value; format = spec; echo = None }
+    | (Text_piece _ | Slot _) as piece -> piece)
+;;
+
+let name_template = function
+  | ( (Some (Syntax.Configures (Plain "names")) as label)
+    , ({ Syntax.form = Interpolate pieces; _ } as template) ) ->
+    label, { template with form = Syntax.Interpolate (placeholders pieces) }
+  | argument -> argument
+;;
+
 let rec desugar parse (x : Syntax.expr) =
   match x.form with
+  | Call (({ form = Name (Bare, "across"); _ } as across), args) ->
+    desugared parse { x with form = Call (across, List.map name_template args) }
   | Pipe (piped, ({ form = Call (f, args); _ } as call))
     when List.exists (fun (_, a) -> hole a) args ->
     let rec fill = function

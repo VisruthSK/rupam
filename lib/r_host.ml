@@ -306,6 +306,8 @@ let structural (t : T.t) =
   | Generic | Listed -> true
 ;;
 
+let byte_order = {|invisible(Sys.setlocale("LC_COLLATE", "C"))|}
+
 module Make (Tables : Dplyr.TABLES) = struct
   module D = Dplyr.Make (Tables)
 
@@ -481,7 +483,7 @@ module Make (Tables : Dplyr.TABLES) = struct
         ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
     | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
       Dplyr.vector_reduction ~checked:(Host.checked names) r policy x (go x)
-    | Column _ | Reduce _ | Count ->
+    | Column _ | Reduce _ | Window _ | Count ->
       Diagnostic.fail
         ~span:e.span
         Column_required
@@ -668,7 +670,11 @@ module Make (Tables : Dplyr.TABLES) = struct
     in
     let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
     let code = fst (R.program body) in
-    R.program (R.Verbatim (Preamble.used adapters code) :: body)
+    let setup = [ R.Verbatim (Preamble.used adapters code) ] in
+    let setup =
+      if C.orders_text items then setup @ [ R.Verbatim byte_order ] else setup
+    in
+    R.program (setup @ body)
   ;;
 
   let result names (t : C.table) ~path =

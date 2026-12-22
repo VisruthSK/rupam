@@ -99,6 +99,7 @@ type joining =
 type verb =
   | Filter of expr * policy option
   | Mutate of (string * expr) list * string list * policy option
+  | Across of string list * string * string list * policy option
   | Select of string list
   | Rename of (string * string) list
   | Arrange of (string * bool) list
@@ -256,6 +257,7 @@ let verb_name v =
   | Filter _ -> "filter"
   | Mutate (_, [], _) -> "mutate"
   | Mutate _ -> "grouped mutate"
+  | Across _ -> "across"
   | Select _ -> "select"
   | Rename _ -> "rename"
   | Arrange _ -> "arrange"
@@ -273,6 +275,7 @@ let verb_names =
   [ "filter"
   ; "mutate"
   ; "grouped mutate"
+  ; "across"
   ; "select"
   ; "rename"
   ; "arrange"
@@ -297,6 +300,9 @@ let verb = function
   | Filter (p, policy) -> "filter" ^ arguments (expression p :: options policy)
   | Mutate (bindings, by, policy) ->
     "mutate" ^ arguments (List.map binding bindings @ options ~by policy)
+  | Across (columns, f, by, policy) ->
+    let across = Printf.sprintf "across([%s], %s)" (String.concat ", " columns) f in
+    "mutate" ^ arguments (across :: options ~by policy)
   | Select columns -> "select" ^ arguments columns
   | Rename pairs -> "rename" ^ arguments (List.map (fun (n, o) -> n ^ " := " ^ o) pairs)
   | Arrange keys ->
@@ -380,6 +386,8 @@ let ordering p =
          order
        | Sorted keys, Mutate (bindings, _, _) ->
          if mentions keys (List.map fst bindings) then Unordered else order
+       | Sorted keys, Across (columns, _, _, _) ->
+         if mentions keys columns then Unordered else order
        | Sorted keys, Select columns ->
          if List.for_all (fun k -> List.mem k columns) keys then order else Unordered
        | Sorted keys, Rename pairs ->
@@ -461,6 +469,7 @@ let helper_name = "extracted"
 let expression_sites = function
   | Filter (p, _) -> [ p ]
   | Mutate (bindings, _, _) | Summarize (bindings, _, _) -> List.map snd bindings
+  | Across _
   | Select _
   | Rename _
   | Arrange _
@@ -609,6 +618,11 @@ let shrink_verb = function
       (Seq.map
          (fun rows -> Join { j with right = { j.right with rows } })
          (removals j.right.rows))
+  | Across (columns, f, by, policy) ->
+    Seq.filter_map
+      (fun columns ->
+         if columns = [] then None else Some (Across (columns, f, by, policy)))
+      (removals columns)
   | Select _
   | Rename _
   | Arrange _

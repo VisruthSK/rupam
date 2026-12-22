@@ -1,0 +1,17 @@
+id = "C315"
+status = "active"
+title = "Sorted output with ties"
+section = "tables.md#order"
+program = '''`arrange(d)` where two rows share `d`'''
+expected = '''sorted by `d`; tied rows compare as a set'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/repeated_match.csv") |> arrange(d)
+'''
+
+[expect]
+value = '''d,a
+1,"y"
+1,"x"
+2,"z"'''
