@@ -5,6 +5,9 @@ type context =
   ; empty : Types.presence_var
   ; expr : Syntax.expr -> TransformIR.expr
   ; lambda : Syntax.span -> string list -> Syntax.expr -> Types.t list -> TransformIR.expr
+  ; locals : (TransformIR.id * TransformIR.expr) list
+  ; reduced : bool ref
+  ; defined : (string * Scope.defined) list
   ; constant : TransformIR.expr -> TransformIR.constant option
   }
 

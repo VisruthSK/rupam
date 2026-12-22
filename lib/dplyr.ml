@@ -473,7 +473,7 @@ let reduction
   let missing =
     match (r : Prelude.reduction) with
     | Mean | Median | Var | Sd | Distinct | Count -> R.Na_real
-    | Sum | Min | Max | First | Last -> missing_like input
+    | Fold _ | First | Last -> missing_like input
   in
   let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) missing value in
   let value =
@@ -482,7 +482,7 @@ let reduction
     | Median -> present (R.Namespaced ("stats", "median"))
     | Var -> present (R.Namespaced ("stats", "var"))
     | Sd -> present (R.Namespaced ("stats", "sd"))
-    | Sum when Host.integer input ->
+    | Fold Add when Host.integer input ->
       unless_empty
         (match checking with
          | Wrapped -> R.call "rp_int_sum" [ x ]
@@ -497,9 +497,9 @@ let reduction
                      ] )))
              "rp_overflow";
            present (R.Name "sum"))
-    | Sum -> unless_empty (present (R.Name "sum"))
-    | Min -> unless_empty (present (R.Name "min"))
-    | Max -> unless_empty (present (R.Name "max"))
+    | Fold Add -> unless_empty (present (R.Name "sum"))
+    | Fold Least -> unless_empty (present (R.Name "min"))
+    | Fold Greatest -> unless_empty (present (R.Name "max"))
     | Distinct -> double (distinct x ~drop_missing)
     | First | Last ->
       R.qualified

@@ -19,7 +19,7 @@ let reduction ~checked r decision input =
       (match (r : Prelude.reduction) with
        | Distinct -> policy <> Keep
        | First | Last -> policy = Skip
-       | Sum | Mean | Median | Var | Sd | Min | Max | Count -> true)
+       | Fold _ | Mean | Median | Var | Sd | Count -> true)
   ; missing_if_any = policy = Keep && not (Prelude.missing_is_value r)
   }
 ;;

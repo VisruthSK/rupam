@@ -42,6 +42,7 @@ let rec static_length (x : C.expr) =
   match (C.inlined x).node with
   | List xs -> Some (List.length xs)
   | Each ((_, first) :: _, _) -> static_length first
+  | Let (_, _, body) -> static_length body
   | _ -> None
 ;;
 
@@ -59,6 +60,16 @@ let each span bound (body : C.expr) =
            the shorter one"
           (String.concat " and " (List.map string_of_int lengths))));
   make span (T.vector body.typ) (Each (bound, body))
+;;
+
+(* The bindings around a loop over elements, and the loop. *)
+let rec outside (e : C.expr) =
+  match e.node with
+  | Let (id, v, body) ->
+    (match outside body with
+     | lets, ({ C.node = Each _; _ } as loop) -> (id, v) :: lets, loop
+     | _ -> [], e)
+  | _ -> [], e
 ;;
 
 type operand =
@@ -250,7 +261,7 @@ and guarded (e : C.expr) c a b =
 and lift env (e : C.expr) operands (build : C.expr list -> C.node) =
   let over_vector o = o.vectors && is_list o.value.typ in
   let over_absence o = o.strict && scalar o.value && T.is_optional o.value.typ in
-  let bind test name retype =
+  let bind test name retype operands =
     let bound, operands =
       List.split
         (List.map
@@ -273,13 +284,29 @@ and lift env (e : C.expr) operands (build : C.expr list -> C.node) =
   let values = List.map (fun o -> o.value) in
   if List.exists over_vector operands
   then (
-    let bound, elements = bind over_vector "element" list_element in
+    (* A reduction runs once, outside the loop over elements. *)
+    let once o =
+      if over_vector o
+      then (
+        let lets, value = outside o.value in
+        lets, { o with value })
+      else if o.strict && scalar o.value && C.reduces o.value && C.columns o.value = []
+      then (
+        let id = fresh_id env "reduced" in
+        [ id, o.value ], { o with value = { o.value with node = Variable id } })
+      else [], o
+    in
+    let lets, operands = List.split (List.map once operands) in
+    let bound, elements = bind over_vector "element" list_element operands in
     let elements = List.map (fun o -> { o with vectors = false }) elements in
     let body = lift env { e with typ = list_element e.typ } elements build in
-    seal { (each e.span bound body) with typ = e.typ })
-  else if C.shape e = Scalar && List.exists over_absence operands
+    List.fold_right
+      (fun (id, v) (body : C.expr) -> { body with node = C.Let (id, v, body) })
+      (List.concat lets)
+      (seal { (each e.span bound body) with typ = e.typ }))
+  else if C.shape e = Scalar && T.is_optional e.typ && List.exists over_absence operands
   then (
-    let bound, operands = bind over_absence "v" T.present in
+    let bound, operands = bind over_absence "v" T.present operands in
     sealed
       e.span
       (T.optional e.typ)

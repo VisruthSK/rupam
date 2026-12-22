@@ -19,6 +19,11 @@ type helper =
   ; shared : bool
   }
 
+type defined =
+  { base : T.base
+  ; present : bool
+  }
+
 type template =
   { params : string list
   ; tables : string list
@@ -48,6 +53,7 @@ and binding =
 and env =
   { names : (string * binding) list
   ; library : (string * helper) list
+  ; defined : (string * defined) list
   ; inputs : inputs
   ; types : (string * T.scheme) list
   ; refined : (string * Interval.t) list
@@ -84,9 +90,10 @@ let offline =
   }
 ;;
 
-let empty ?(inputs = offline) ~library ~directory ~strict () =
+let empty ?(inputs = offline) ~library ~defined ~directory ~strict () =
   { names = []
   ; library
+  ; defined
   ; inputs
   ; types = []
   ; refined = []

@@ -76,6 +76,67 @@ let pointwise ?(shaped = []) span level (operands : T.t list) base : T.t =
   }
 ;;
 
+(* The variables whose entries an expression reads one by one. *)
+let rec entries locals (e : C.expr) =
+  let all = List.concat_map (entries locals) in
+  if T.shape_now e.typ.shape = Some Scalar
+  then []
+  else (
+    match e.node with
+    | Variable id ->
+      id.stamp
+      :: Option.fold
+           ~none:[]
+           ~some:(fun (_, v) -> entries locals v)
+           (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
+    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> entries locals x
+    | Binary (_, a, b) -> all [ a; b ]
+    | If (c, a, b) -> all [ c; a; b ]
+    | Builtin
+        ( ( Size
+          | Reverse
+          | Sorted
+          | Deduplicate
+          | Map_each
+          | Retain
+          | Accumulate
+          | Sequence )
+        , _ ) -> []
+    | Builtin (_, xs) -> all xs
+    | _ -> [])
+;;
+
+let rec presence_beside locals read level (e : C.expr) =
+  let go = presence_beside locals read level in
+  if T.presence_now e.typ.presence = Some false
+  then e.typ.presence
+  else (
+    match e.node with
+    | Reduce ((Fold _ | Mean | Median | First | Last), _, x)
+      when List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
+      x.typ.presence
+    | Variable id ->
+      (match List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals with
+       | Some (_, v) -> go v
+       | None -> e.typ.presence)
+    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> go x
+    | Let (id, v, body) -> presence_beside ((id, v) :: locals) read level body
+    | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
+      T.join_presence level [ go a; go b ]
+    | _ -> e.typ.presence)
+;;
+
+(* An entry of [x] shows that [x] is not empty, so [median(x)] has a value
+   beside it. *)
+let beside locals level operands =
+  match List.concat_map (fun (e, _) -> entries locals e) operands with
+  | [] -> List.map snd operands
+  | read ->
+    List.map
+      (fun (e, (t : T.t)) -> { t with presence = presence_beside locals read level e })
+      operands
+;;
+
 let closest name candidates =
   List.filter (( <> ) name) candidates
   |> List.map (fun n -> Distance.between n name, n)

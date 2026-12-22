@@ -29,7 +29,7 @@ type row =
   | Deduplicate
   | Map_each
   | Retain
-  | Fold
+  | Accumulate
   | Sequence
   | Year_of
   | Month_of
@@ -49,14 +49,18 @@ type row =
   | Parse_date_or_none
 [@@deriving sexp_of]
 
+type combine =
+  | Add
+  | Least
+  | Greatest
+[@@deriving sexp_of, enumerate]
+
 type reduction =
-  | Sum
+  | Fold of combine
   | Mean
   | Median
   | Var
   | Sd
-  | Min
-  | Max
   | Distinct
   | First
   | Last
@@ -99,7 +103,7 @@ let rows =
   ; "unique", Deduplicate
   ; "map", Map_each
   ; "keep", Retain
-  ; "reduce", Fold
+  ; "reduce", Accumulate
   ; "seq", Sequence
   ; "year", Year_of
   ; "month", Month_of
@@ -119,13 +123,13 @@ let rows =
 ;;
 
 let reduction_name = function
-  | Sum -> "sum"
+  | Fold Add -> "sum"
   | Mean -> "mean"
   | Median -> "median"
   | Var -> "var"
   | Sd -> "sd"
-  | Min -> "min"
-  | Max -> "max"
+  | Fold Least -> "min"
+  | Fold Greatest -> "max"
   | Distinct -> "n_distinct"
   | First -> "first"
   | Last -> "last"
@@ -136,12 +140,12 @@ let reductions = List.map (fun r -> reduction_name r, r) all_of_reduction
 
 let missing_is_value = function
   | Distinct | First | Last -> true
-  | Sum | Mean | Median | Var | Sd | Min | Max | Count -> false
+  | Fold _ | Mean | Median | Var | Sd | Count -> false
 ;;
 
 let positional = function
   | First | Last -> true
-  | Sum | Mean | Median | Var | Sd | Min | Max | Distinct | Count -> false
+  | Fold _ | Mean | Median | Var | Sd | Distinct | Count -> false
 ;;
 
 let scalar = ("coalesce", Coalesce) :: List.map (fun (n, r) -> n, Row r) rows

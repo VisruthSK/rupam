@@ -293,8 +293,7 @@ let%expect_test "a reduction of a present column is present where its rows exist
       2:16  mean reduces here
     pooled summary: 2:85  missing-policy-required
       sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
-    vector: 3:6  missing-policy-required
-      mean reads a vector that can hold None. Say what to do with them: missing = skip, keep or error
+    vector: accepted
     two present values: 2:71  missing-policy-required
       sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
     |}]
