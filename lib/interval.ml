@@ -480,8 +480,6 @@ let modulo a b =
   | _ -> top ~integral
 ;;
 
-let equal a b = a = b
-
 let number value =
   let value = value +. 0.0 in
   if Float.is_integer value && Float.abs value < 1e16

@@ -316,30 +316,6 @@ let read_surface ?(file = "") source =
   items, List.rev !comments
 ;;
 
-let valid_prefix source =
-  let buf = Lexing.from_string source in
-  let rec boundaries depth acc =
-    match Lexer.token buf with
-    | EOF -> acc
-    | LP | LB | LC -> boundaries (depth + 1) acc
-    | RP | RB | RC -> boundaries (max 0 (depth - 1)) acc
-    | (PIPE | END | SEMI) when depth = 0 ->
-      boundaries depth (Lexing.lexeme_start buf :: acc)
-    | _ -> boundaries depth acc
-    | exception Diagnostic.Error _ -> acc
-  in
-  List.find_map
-    (fun stop ->
-       let text = String.trim (String.sub source 0 stop) in
-       try
-         match parse (Lexing.from_string text) with
-         | [] -> None
-         | ds -> Some (text, ds)
-       with
-       | Diagnostic.Error _ -> None)
-    (boundaries 0 [])
-;;
-
 let table_draft source =
   match read source with
   | [ { Syntax.declaration = Evaluate expr; _ } ] -> None, expr

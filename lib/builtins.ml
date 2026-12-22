@@ -89,7 +89,17 @@ let reduction_presence ctx (input : T.t) =
   T.join_presence ctx.level [ input.presence; empty ]
 ;;
 
-let standardizers = [ "center"; "scale"; "standardize"; "rescale" ]
+type standardizer =
+  | Center
+  | Scale
+  | Standardize
+  | Rescale
+
+let standardizer_names =
+  [ "center", Center; "scale", Scale; "standardize", Standardize; "rescale", Rescale ]
+;;
+
+let standardizers = List.map fst standardizer_names
 
 let standardize ~in_table span n args =
   let node form : Syntax.expr = { form; span } in
@@ -103,20 +113,21 @@ let standardize ~in_table span n args =
     | _ -> fail span Wrong_arguments (n ^ " takes one column or vector and missing =")
   in
   let reduce f = node (Call (name f, (None, x) :: policy)) in
+  let kind = List.assoc n standardizer_names in
   let locals, divisor =
-    match n with
-    | "center" -> [ "·mean", reduce "mean" ], None
-    | "scale" -> [ "·sd", reduce "sd" ], Some (name "·sd")
-    | "standardize" -> [ "·mean", reduce "mean"; "·sd", reduce "sd" ], Some (name "·sd")
-    | _ ->
+    match kind with
+    | Center -> [ "·mean", reduce "mean" ], None
+    | Scale -> [ "·sd", reduce "sd" ], Some (name "·sd")
+    | Standardize -> [ "·mean", reduce "mean"; "·sd", reduce "sd" ], Some (name "·sd")
+    | Rescale ->
       ( [ "·min", reduce "min"; "·max", reduce "max" ]
       , Some (binary Sub (name "·max") (name "·min")) )
   in
   let shifted v =
-    match n with
-    | "scale" -> v
-    | "rescale" -> binary Sub v (name "·min")
-    | _ -> binary Sub v (name "·mean")
+    match kind with
+    | Scale -> v
+    | Rescale -> binary Sub v (name "·min")
+    | Center | Standardize -> binary Sub v (name "·mean")
   in
   let value v =
     match divisor with

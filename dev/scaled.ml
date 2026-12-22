@@ -13,7 +13,6 @@ type kind =
   | Flag
 
 let base = { width = 16; bindings = 16; depth = 16 }
-let name s = Printf.sprintf "w%d-b%d-d%d" s.width s.bindings s.depth
 
 let kind i =
   match i mod 4 with

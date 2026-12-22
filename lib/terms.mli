@@ -18,7 +18,6 @@ val did_you_mean : string option -> string
 val column : int -> Diagnostic.span -> Types.row -> string -> Types.t
 val constant : Diagnostic.span -> Syntax.literal -> TransformIR.constant
 val constant_base : int -> TransformIR.constant -> Types.base
-val policy_of : ?span:Diagnostic.span -> TransformIR.policy option -> TransformIR.policy
 val policy : Syntax.expr -> TransformIR.policy
 
 type setting =

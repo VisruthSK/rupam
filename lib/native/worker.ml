@@ -15,8 +15,7 @@ type reply =
 [@@deriving of_yojson]
 
 type t =
-  { language : Target.language
-  ; pid : int
+  { pid : int
   ; requests : out_channel
   ; replies : in_channel
   ; mutable revision : int
@@ -142,8 +141,7 @@ let start (runtime : Runtime.t) (language : Target.language) =
   in
   Unix.close input;
   Unix.close output;
-  { language
-  ; pid
+  { pid
   ; requests = Unix.out_channel_of_descr requests
   ; replies = Unix.in_channel_of_descr replies
   ; revision = 0
@@ -191,8 +189,6 @@ let host_error message =
      | first :: _ -> first
      | [] -> message)
 ;;
-
-let language w = w.language
 
 let request w script =
   Work.record Worker_requests;

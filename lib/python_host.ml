@@ -122,16 +122,11 @@ let days n =
   P.Call (P.Attribute (P.Name "datetime", "timedelta"), [ P.Keyword ("days", n) ])
 ;;
 
-let rec unlocated = function
-  | P.Located (_, e) -> unlocated e
-  | e -> e
-;;
-
 let literal e =
-  match unlocated e with
+  match P.unlocated e with
   | P.Int s -> int_of_string_opt s
   | P.Unary (Negate, e) ->
-    (match unlocated e with
+    (match P.unlocated e with
      | P.Int s -> Option.map Int.neg (int_of_string_opt s)
      | _ -> None)
   | _ -> None
@@ -144,10 +139,10 @@ let sign e =
     | Some f when f < 0. -> -1
     | _ -> 0
   in
-  match unlocated e with
+  match P.unlocated e with
   | P.Int s | P.Float s -> of_text s
   | P.Unary (Negate, e) ->
-    (match unlocated e with
+    (match P.unlocated e with
      | P.Int s | P.Float s -> -of_text s
      | _ -> 0)
   | _ -> 0

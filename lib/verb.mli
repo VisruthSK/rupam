@@ -53,6 +53,5 @@ val all : t list
 val outputs : output list
 val declaration : t -> declaration
 val output : output -> declaration
-val name : t -> string
 val names : string list
 val find : string -> t option

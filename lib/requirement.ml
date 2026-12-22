@@ -60,7 +60,7 @@ let remember ledger (id : C.id) value =
   | sources -> ledger.locals := (id.stamp, sources) :: !(ledger.locals)
 ;;
 
-let raise ledger r =
+let record ledger r =
   let r = { r with stamp = ledger.fresh () } in
   ledger.pending := r :: !(ledger.pending);
   C.Pending r.stamp
@@ -72,18 +72,18 @@ let decided policy (reduced : T.t) =
 
 let reduction ledger origin reduction missing (v : C.expr) =
   let depends = depends ledger v in
-  let raise kind =
-    raise
+  let record kind =
+    record
       ledger
       { stamp = 0; kind; reduced = v.typ; depends; origin; reduction; via = None }
   in
   let policy =
     match missing with
     | Some p -> decided p v.typ
-    | None -> raise Policy
+    | None -> record Policy
   in
-  if Prelude.positional reduction then ignore (raise Order);
-  if defining ledger && depends <> [] then ignore (raise Group);
+  if Prelude.positional reduction then ignore (record Order);
+  if defining ledger && depends <> [] then ignore (record Group);
   policy
 ;;
 
@@ -102,7 +102,7 @@ let instantiate ledger ~via ~parameters ~arguments ~copy ~missing requirements =
         (fun (p, v) -> if List.exists (same p) r.depends then depends ledger v else [])
         (List.combine parameters arguments)
     in
-    raise
+    record
       ledger
       { r with
         reduced = copy r.reduced
@@ -138,8 +138,6 @@ let raised_since ledger mark kind =
   since !(ledger.pending)
 ;;
 
-let fail span code message = Diagnostic.fail ~span code message
-
 let policy_message ?helper reduction =
   let name = Prelude.name (Reduction reduction) in
   (match helper with
@@ -160,13 +158,14 @@ let decide r =
       Missing_policy_required
       (policy_message ~helper r.reduction)
   | None when T.shape_now r.reduced.shape = Some Vector ->
-    fail
-      r.origin
+    Diagnostic.fail
+      ~span:r.origin
       Missing_policy_required
       (Prelude.name (Reduction r.reduction)
        ^ " reads a vector that can hold None. Say what to do with them: missing = skip, \
           keep or error")
-  | None -> fail r.origin Missing_policy_required (policy_message r.reduction)
+  | None ->
+    Diagnostic.fail ~span:r.origin Missing_policy_required (policy_message r.reduction)
 ;;
 
 let close ledger (e : C.expr) =

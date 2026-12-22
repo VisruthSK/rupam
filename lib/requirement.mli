@@ -18,7 +18,6 @@ type mark
 
 val ledger : ?parameters:TransformIR.id list -> stamp:(unit -> int) -> unit -> ledger
 val outside : ledger -> ledger
-val defining : ledger -> bool
 val raised : ledger -> t list
 val remember : ledger -> TransformIR.id -> TransformIR.expr -> unit
 
