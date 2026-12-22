@@ -1,0 +1,15 @@
+id = "C293"
+status = "active"
+title = "Across name collision"
+section = "tables.md#selectors-and-across"
+program = '''`mutate(across(score_a, (mean, sd), names = "score_b"))`'''
+expected = '''`duplicate-name`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/across.csv")
+t := s |> mutate(across(score_a, (mean, sd), names = "score_b"))
+'''
+
+[expect]
+diagnostic = "duplicate-name"

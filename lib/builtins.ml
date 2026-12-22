@@ -94,6 +94,93 @@ let reduction_presence ctx (input : T.t) =
   T.join_presence ctx.level [ input.presence; empty ]
 ;;
 
+type window =
+  | Lag
+  | Lead
+  | Row_number
+
+let windows = [ "lag", Lag; "lead", Lead; "row_number", Row_number ]
+let window_names = List.map fst windows
+let window n = List.assoc_opt n windows
+
+let ordering ctx (x : Syntax.expr) =
+  let key : Syntax.expr -> C.expr * C.direction = function
+    | { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
+      ctx.expr x, Descending
+    | x -> ctx.expr x, Ascending
+  in
+  match x.form with
+  | List keys -> List.map key keys
+  | _ -> [ key x ]
+;;
+
+let windowed ctx span name kind args =
+  let accepted =
+    match kind with
+    | Lag | Lead -> [ "n"; "default"; "order_by" ]
+    | Row_number -> [ "order_by" ]
+  in
+  let named, given =
+    List.partition_map
+      (function
+        | None, x -> Right x
+        | Some (Configures (Plain label)), x when List.mem label accepted ->
+          Left (label, x)
+        | Some (Configures label | Defines label), _ ->
+          fail span Unknown_option (name ^ " takes no argument named " ^ label_name label))
+      args
+  in
+  let option label = List.assoc_opt label named in
+  let order = Option.fold ~none:[] ~some:(ordering ctx) (option "order_by") in
+  match kind, given with
+  | Row_number, [] ->
+    if not ctx.in_table
+    then fail span Column_required "row_number() numbers the rows of a table";
+    make span (T.column (T.single Int)) (Window (Position, order))
+  | (Lag | Lead), [ x ] ->
+    let input = ctx.expr x in
+    let column (v : C.expr) =
+      try T.parts ~at:span ~allowed:[ T.Column ] v.typ with
+      | T.Shapes _ | T.Mismatch ->
+        fail span Column_required (name ^ " shifts the rows of a column")
+    in
+    let n =
+      match option "n" with
+      | None -> 1
+      | Some x ->
+        (match ctx.constant (ctx.expr x) with
+         | Some (Int n | Number n) when Integer.compare n Integer.zero >= 0 ->
+           Integer.to_int n
+         | _ ->
+           fail x.span Wrong_arguments ("n = in " ^ name ^ " is a whole number, 0 or more"))
+    in
+    let positions = if kind = Lag then n else -n in
+    let input, default =
+      match option "default" with
+      | None -> input, None
+      | Some d ->
+        let default = ctx.expr d in
+        ignore (column input);
+        let input, default, _ = common span input default in
+        (try ignore (T.parts ~at:d.span ~allowed:[ T.Scalar ] default.typ) with
+         | T.Shapes _ | T.Mismatch ->
+           fail d.span Scalar_required ("default = in " ^ name ^ " is one value"));
+        input, Some default
+    in
+    let parts = column input in
+    let presence =
+      match default with
+      | None -> T.known_presence true
+      | Some d -> T.join_presence ctx.level [ parts.presence; d.typ.presence ]
+    in
+    make
+      span
+      { parts with shape = T.known_shape Column; presence }
+      (Window (Shift { positions; input; default }, order))
+  | Row_number, _ -> fail span Wrong_arguments "row_number takes no column"
+  | (Lag | Lead), _ -> fail span Wrong_arguments (name ^ " takes one column")
+;;
+
 type standardizer =
   | Center
   | Scale

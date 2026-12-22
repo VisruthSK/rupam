@@ -1,6 +1,16 @@
 id = "C157"
-status = "pending"
+status = "active"
 title = "Count and proportion of a condition"
 section = "stdlib.md#reductions"
-program = '''`summarize(count := sum(body_mass > 4000), proportion := mean(body_mass > 4000), missing = skip)`'''
+program = '''`summarize(count := sum(cost > 0.0), proportion := mean(cost > 0.0), missing = skip)`'''
 expected = '''`Int` count and `Float` proportion of `TRUE`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> summarize(count := sum(cost > 0.0), proportion := mean(cost > 0.0), missing = skip)
+'''
+
+[expect]
+value = '''count,proportion
+2,0.6666666666666666'''

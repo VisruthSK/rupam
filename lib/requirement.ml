@@ -23,8 +23,6 @@ type ledger =
   ; fresh : unit -> int
   }
 
-type mark = t list
-
 let ledger ?parameters ~stamp () =
   { parameters; locals = ref []; pending = ref []; fresh = stamp }
 ;;
@@ -125,17 +123,6 @@ let instantiate ledger ~via ~parameters ~arguments ~copy ~missing requirements =
       requirements
   in
   discharge decisions
-;;
-
-let mark ledger = !(ledger.pending)
-
-let raised_since ledger mark kind =
-  let rec since = function
-    | rs when rs == mark -> false
-    | r :: rest -> r.kind = kind || since rest
-    | [] -> false
-  in
-  since !(ledger.pending)
 ;;
 
 let policy_message ?helper reduction =

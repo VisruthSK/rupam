@@ -1,6 +1,14 @@
 id = "C94"
-status = "pending"
-title = "Unsupported syntax is rejected"
+status = "active"
+title = "Formulas are rejected"
 section = "syntax.md#grammar"
-program = '''source with unsupported formula or module import'''
-expected = '''unsupported-feature or parse error, not silent acceptance'''
+program = '''`f := y ~ x`'''
+expected = '''`unsupported-feature`, not silent acceptance'''
+
+[run]
+source = '''
+f := y ~ x
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

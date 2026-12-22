@@ -257,8 +257,8 @@ let explanation = function
     "`assert_key` found a missing or repeated key. Every key component must be present \
      and each combination unique."
   | Unordered_slice ->
-    "A positional operation needs a total row order. `arrange` by columns that include a \
-     key, or establish one with `assert_key`."
+    "A positional operation needs a total row order: no two rows may tie. `arrange` by \
+     enough columns to tell every row apart."
   | Group_missing_without_by -> "`group_missing` applies to grouped verbs. Add `by =`."
   | Nonexhaustive_match ->
     "Every `match` covers every possible value. Add the missing case or `_`."
