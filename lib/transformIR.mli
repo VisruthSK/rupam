@@ -241,6 +241,7 @@ val substitute : id -> expr -> expr -> expr
 val replace : (id * expr) list -> expr -> expr
 val mentions : id list -> expr -> bool
 val tabular : item list -> bool
+val orders_text : item list -> bool
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t
 val column_id : table -> string -> column_id option
