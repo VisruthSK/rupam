@@ -14,10 +14,10 @@ checked operations are errors, not silent fallback values.
 - Numeric domain requirements are established by sound refinements or accepted
   full-snapshot proofs. Only selected guarded computations consume guarded
   operands. `Int` arithmetic is exact in the Int range, ±(2^53 − 1).
-- Guarantees are established during development. The checker and the
-  interactive session run every check while the analyst writes the program.
-  Exported scripts run none of them and carry almost no overhead. This is the
-  design, not a gap: what an exported script does with data that would have
+- Guarantees are established by static checking and checked execution, while the
+  analyst writes the program.
+  Target programs run no checks and carry almost no overhead. This is the
+  design, not a gap: what a target program does with data that would have
   failed a check is whatever the host does.
 - `==` and `!=` use exact equality for equatable values, including Float;
   `~=` is symmetric approximate numerical comparison. Relational keys use
@@ -72,9 +72,9 @@ checked operations are errors, not silent fallback values.
 - All sources and relevant dependencies are locked; changed inputs require
   reanalysis, relocking and recompilation. Contract and schema obligations
   are checked before relying on their properties.
-- Compiled code contains no checks. Every obligation is discharged during
-  development; one Rupam cannot discharge blocks a strict export. Rupam
-  verifies inputs before export. A standalone script assumes the supplied
+- Target programs contain no checks. Every obligation is discharged before code
+  generation; one Rupam cannot discharge blocks strict code generation. Rupam
+  verifies inputs first. A target program assumes the supplied
   inputs are the locked snapshot ([Runtime](runtime.md#adapters)).
 - A numerical proof discharges an obligation only if it holds for every
   execution the locked environment permits, including any accumulation order

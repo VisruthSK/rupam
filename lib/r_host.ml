@@ -32,9 +32,9 @@ let reserved =
       "Filter Reduce abs all all_of any anyNA as_tibble attr cast cat ceiling character \
        collect desc distinct double endsWith exp factor filter floor format formatC \
        grepl group_by identical integer item lapply length log log10 log2 logical max \
-       mean min mutate nchar pmax pmin print rename replace rev round select seq seq_len \
-       sign slice_head sort sqrt startsWith stop structure sum summarise trunc ungroup \
-       unique vapply"
+       mean min mutate nchar pmax pmin print prod rename replace rev round select seq \
+       seq_len sign slice_head sort sqrt startsWith stop structure sum summarise trunc \
+       ungroup unique vapply"
 ;;
 
 let names ?digits root = Host.names ?digits root reserved
@@ -219,25 +219,46 @@ let strict body =
           | Constant _ | Variable _ | Unary _ | Convert _ -> false
           | Binary ((And | Or), _, _) -> true
           | Binary _ -> false
-          | Builtin
-              ( ( Abs
-                | Sign
-                | Sqrt
-                | Exp
-                | Log
-                | Log2
-                | Log10
-                | Floor
-                | Ceiling
-                | Trunc
-                | Round
-                | Round_digits
-                | Lower
-                | Upper
-                | Trim )
-              , _ ) -> false
+          | Builtin ((Lower | Upper | Trim), _) -> false
+          | Builtin (row, _) -> not (Prelude.arithmetic row)
           | _ -> true)
        body)
+;;
+
+(* R stores Int and Float alike, so converting an element leaves it as it is. *)
+let rec only_converts (id : C.id) (e : C.expr) =
+  match e.node with
+  | Variable v -> v.stamp = id.stamp
+  | Convert x -> only_converts id x
+  | Lift ([ (v, x) ], body) -> only_converts id x && only_converts v body
+  | _ -> false
+;;
+
+(* Arithmetic that R runs on whole vectors. A session checks each element. *)
+let vectorised names bound body =
+  let numeric (t : T.t) =
+    match T.scalar t with
+    | Int | Float -> true
+    | _ -> false
+  in
+  let rec arithmetic (e : C.expr) =
+    numeric e.typ
+    &&
+    match e.node with
+    | Constant _ | Variable _ -> true
+    | Unary (Negate, x) | Convert x -> arithmetic x
+    | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) -> arithmetic a && arithmetic b
+    | Builtin (row, xs) -> Prelude.arithmetic row && List.for_all arithmetic xs
+    | Lift (bound, body) ->
+      List.for_all (fun (_, x) -> arithmetic x) bound && arithmetic body
+    | _ -> false
+  in
+  let simple (_, (xs : C.expr)) =
+    match xs.node with
+    | Variable _ -> true
+    | _ -> false
+  in
+  (not (Host.checked names)) && List.for_all simple bound && arithmetic body
 ;;
 
 let conjunction = function
@@ -246,7 +267,7 @@ let conjunction = function
     Some (List.fold_left (fun a b -> R.Binary (R.Both_scalar, a, b)) first rest)
 ;;
 
-let builtin (row : Prelude.row) ~types ~result args =
+let builtin (row : Prelude.row) ~checked ~types ~result args =
   let typ i = List.nth types i in
   match Dplyr.scalars row args with
   | Some e -> e
@@ -256,6 +277,8 @@ let builtin (row : Prelude.row) ~types ~result args =
      | Pmax, [ a; b ] -> R.call "max" [ a; b ]
      | Present, [ a ] -> R.Not (absent (typ 0) a)
      | Absent, [ a ] -> absent (typ 0) a
+     | Parse (Primitive_text kind, invalid), [ a ] ->
+       Dplyr.primitive_value ~checked kind invalid a
      | Size, [ a ] -> Dplyr.double (R.call "length" [ a ])
      | Reverse, [ a ] -> R.call "rev" [ a ]
      | Sorted, [ a ] ->
@@ -272,7 +295,7 @@ let builtin (row : Prelude.row) ~types ~result args =
          (fun prototype -> R.call "vapply" [ a; f; prototype ])
          (R.call "lapply" [ a; f ])
      | Retain, [ a; f ] -> R.call "Filter" [ f; a ]
-     | Fold, [ a; init; f ] -> R.call "Reduce" [ f; a; init ]
+     | Accumulate, [ a; init; f ] -> R.call "Reduce" [ f; a; init ]
      | Sequence, [ a; b; s ] -> stepped a b s
      | _ -> invalid_arg "Wrong arguments to a builtin")
 ;;
@@ -324,21 +347,28 @@ module Make (Tables : Dplyr.TABLES) = struct
        | Some (Row row), Arrow (params, result) ->
          let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
          R.Function
-           (ps, builtin row ~types:params ~result (List.map (fun p -> R.Name p) ps))
+           ( ps
+           , builtin
+               row
+               ~checked:(Host.checked names)
+               ~types:params
+               ~result
+               (List.map (fun p -> R.Name p) ps) )
        | _ -> R.Name name)
     | Variable id -> name id
     | Absolute_path location -> Dplyr.file_path names location
-    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+    | Builtin (Parse (Date_text, invalid), [ s; { node = Constant (Picture p); _ } ]) ->
       let text = go s in
       let day = Dplyr.parse_date text p in
-      if Host.checked names
-      then R.call "rp_date" [ R.call "rp_parsed" [ text; day ] ]
-      else day
-    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
-      dated names (Dplyr.parse_date (go s) p)
+      dated
+        names
+        (match invalid with
+         | Fails -> Dplyr.parsed_value ~checked:(Host.checked names) Date_text text day
+         | Is_missing -> day)
     | Builtin (row, args) ->
       builtin
         row
+        ~checked:(Host.checked names)
         ~types:(List.map (fun (a : C.expr) -> a.typ) args)
         ~result:e.typ
         (List.map go (Host.patterns Icu row args))
@@ -365,7 +395,11 @@ module Make (Tables : Dplyr.TABLES) = struct
        | Some v when T.repr (T.scalar e.typ) = Date -> dated names v
        | Some v -> v
        | None -> R.Binary (operator op, go a, go b))
-    | Convert x -> go x
+    | Convert x ->
+      (match T.repr (T.scalar x.typ), T.repr (T.scalar e.typ) with
+       | Bool, _ -> Dplyr.double (go x)
+       | Float, Int when Host.checked names -> R.call "rp_whole" [ go x ]
+       | _ -> go x)
     | Lift (bound, body)
       when strict body
            && List.for_all
@@ -385,6 +419,9 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.Block
         ( List.map (fun (id, x) -> Host.name names id, go x) bound
         , R.If (test, none e.typ, go body) )
+    | Each ([ (id, xs) ], body) when only_converts id body -> go xs
+    | Each (bound, body) when vectorised names bound body ->
+      go (List.fold_left (fun body (id, xs) -> C.replace [ id, xs ] body) body bound)
     | Each (bound, body) ->
       let f = R.Function (List.map (fun (id, _) -> Host.name names id) bound, go body) in
       (match List.map (fun (_, x) -> go x) bound with
@@ -399,16 +436,19 @@ module Make (Tables : Dplyr.TABLES) = struct
            (R.call (if Host.checked names then "rp_each" else "Map") (f :: vectors)))
     | If (c, a, b) -> R.If (go c, go a, go b)
     | Coalesce (a, _) when not (T.is_optional a.typ) -> go a
-    | Coalesce (a, b) when Option.is_some (T.vector_element a.typ) ->
-      let value = go a in
-      R.call "replace" [ value; absent a.typ value; go b ]
     | Coalesce (a, b) ->
       let value = go a in
       R.If (absent a.typ value, go b, value)
     | Require x | Guarded (_, x) -> go x
     | Match (subject, arms) -> match_ names subject arms
-    | Lambda (ids, body) -> R.Function (List.map (Host.name names) ids, go body)
+    | Lambda (ids, body) ->
+      (match C.called ids body with
+       | Some helper when not (Host.checked names && C.integer_arithmetic body) ->
+         go { e with node = Variable helper }
+       | _ -> R.Function (List.map (Host.name names) ids, go body))
     | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
+    | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body
+      -> go body
     | Call { helper; args; body = None; _ } ->
       R.Call
         ( go { e with node = Variable helper }

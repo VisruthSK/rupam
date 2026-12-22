@@ -10,9 +10,14 @@ type use =
   ; allowed : shape list
   }
 
+type width =
+  | Exact
+  | Binary64
+
 type value =
   | Shape of shape
   | Presence of bool
+  | Width of width
 
 type index = state ref
 
@@ -71,13 +76,19 @@ let now i =
 let shape_now s =
   match now s with
   | Some (Shape k) -> Some k
-  | Some (Presence _) | None -> None
+  | Some (Presence _ | Width _) | None -> None
 ;;
 
 let presence_now p =
   match now p with
   | Some (Presence b) -> Some b
-  | Some (Shape _) | None -> None
+  | Some (Shape _ | Width _) | None -> None
+;;
+
+let width_now w =
+  match now w with
+  | Some (Width w) -> Some w
+  | Some (Shape _ | Presence _) | None -> None
 ;;
 
 let stamps = Atomic.make 0
@@ -96,6 +107,8 @@ let fresh_shape ?(allowed = every) level =
 let known_shape k = known (Shape k)
 let fresh_presence level = free level [ Presence false; Presence true ]
 let known_presence b = known (Presence b)
+let fresh_width level = free level [ Width Exact; Width Binary64 ]
+let known_width w = known (Width w)
 
 let uses i =
   match !(root i) with
@@ -117,13 +130,14 @@ let shapes s =
   List.filter_map
     (function
       | Shape k -> Some k
-      | Presence _ -> None)
+      | Presence _ | Width _ -> None)
     (domain s)
 ;;
 
 let bottom = function
   | Shape _ -> Shape Scalar
   | Presence _ -> Presence false
+  | Width _ -> Width Exact
 ;;
 
 let is_bottom v = v = bottom v
@@ -266,6 +280,7 @@ let restrict ?at allowed s =
 ;;
 
 let set_presence p b = narrow p [ Presence b ] []
+let set_width i w = narrow i [ Width w ] []
 let join into from = attach (Join { into; from })
 let at_most lower upper = join upper [ upper; lower ]
 let select into ~by ~column ~other = attach (Select { into; by; column; other })

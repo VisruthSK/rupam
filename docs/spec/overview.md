@@ -11,14 +11,29 @@ Require an explicit decision only where different choices change analytical
 meaning or a necessary property cannot be established. Handle edge cases
 without imposing ceremony, warnings or redundant work on ordinary analysis.
 Prefer small, composable, predictable rules and useful analytical diagnostics.
-Generated code should be readable native code, not a defensive runtime.
+Target programs should be readable native code, not a defensive runtime.
+
+## Phases
+
+| Phase | When | What happens |
+| --- | --- | --- |
+| **Static checking** | at compile time | Rupam checks a *source program* and proves what it can. Nothing runs. A failure is a *static error*. |
+| **Checked execution** | at run time, in a session | The REPL, the viewer and other sessions run the program on real data with *dynamic checks* for what static checking left open. A failure is a *dynamic error*. |
+| **Unchecked execution** | at run time, outside Rupam | The *target program*, the R or Python that *code generation* produces, runs without Rupam. |
+
+Code generation *erases* every dynamic check, so a target program assumes data
+like the data it was developed on. The *static semantics* say which source
+programs are accepted; the *dynamic semantics* say what an accepted program
+computes. Both kinds of execution have the same dynamic semantics on data that
+passes the dynamic checks. The *runtime library* is the set of `rp_*` functions
+that generated code may call.
 
 ## Rules
 
 1. Types and constraints are inferred. Annotations are optional and checked.
 2. Strict programs share portable semantics; numerical rounding, clock values
    and random streams have the documented limits in [Dialects](dialects.md).
-3. The REPL runs compiled code. A locked preview and script agree for the
+3. The REPL runs generated code. A locked preview and target program agree for the
    same dialect, effect inputs and environment.
 4. Values are immutable. Functions are pure; top-level effects execute in source order. A live viewer draft runs automatically only when its evaluation is pure.
 5. Static and locked-analysis proofs emit no redundant checks. Complete pure

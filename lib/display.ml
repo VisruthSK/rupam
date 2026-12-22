@@ -1,3 +1,45 @@
+let largest_exact_power = 22
+let largest_exact_half = 0x1p52
+
+let nearest_even below remainder =
+  if remainder > 0. || (remainder = 0. && Float.rem below 2. = 1.)
+  then below +. 1.
+  else below
+;;
+
+let scaled magnitude places =
+  if places >= 0
+  then (
+    let power = 10. ** Float.of_int places in
+    let below = Float.floor (magnitude *. power) in
+    nearest_even below (Float.fma magnitude power (-.(below +. 0.5))))
+  else (
+    let power = 10. ** Float.of_int (-places) in
+    let below = Float.floor (magnitude /. power) in
+    nearest_even below (-.Float.fma (below +. 0.5) power (-.magnitude)))
+;;
+
+let scientific significant x =
+  let approximate = Printf.sprintf "%.*e" (significant - 1) x in
+  let exponent =
+    match String.split_on_char 'e' (Printf.sprintf "%.16e" x) with
+    | [ _; exponent ] -> int_of_string exponent
+    | _ -> max_int
+  in
+  let places = significant - 1 - exponent in
+  if x = 0. || exponent = max_int || abs places > largest_exact_power
+  then approximate
+  else (
+    let digits = Printf.sprintf "%.0f" (scaled (Float.abs x) places) in
+    let exponent = exponent + String.length digits - significant in
+    Printf.sprintf
+      "%s%c.%se%d"
+      (if Float.sign_bit x then "-" else "")
+      digits.[0]
+      (String.sub digits 1 (significant - 1))
+      exponent)
+;;
+
 let digits significant x =
   let text =
     if significant = 17
@@ -9,7 +51,7 @@ let digits significant x =
         else shortest (precision + 1)
       in
       shortest 0)
-    else Printf.sprintf "%.*e" (significant - 1) x
+    else scientific significant x
   in
   let negative = String.starts_with ~prefix:"-" text in
   let mantissa, exponent =
@@ -55,7 +97,21 @@ let digits significant x =
 
 let float = digits 17
 let default_digits = 4
-let rounded ~digits value = Printf.sprintf "%.*f" digits value
+
+let rounded ~digits value =
+  let magnitude = Float.abs value in
+  if
+    digits > largest_exact_power
+    || not (magnitude *. (10. ** Float.of_int digits) < largest_exact_half)
+  then Printf.sprintf "%.*f" digits value
+  else (
+    let text = Printf.sprintf "%0*.0f" (digits + 1) (scaled magnitude digits) in
+    let whole = String.length text - digits in
+    (if Float.sign_bit value then "-" else "")
+    ^ String.sub text 0 whole
+    ^ if digits = 0 then "" else "." ^ String.sub text whole digits)
+;;
+
 let bool b = if b then "TRUE" else "FALSE"
 
 let width text =

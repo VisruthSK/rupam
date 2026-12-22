@@ -7,9 +7,11 @@ type condition =
   | Int_sum of TransformIR.expr
   | Finite of TransformIR.expr
   | Date_range of TransformIR.expr
+  | Whole_range of TransformIR.expr
   | Parsed of
       { text : TransformIR.expr
-      ; date : TransformIR.expr
+      ; value : TransformIR.expr
+      ; expected : Prelude.parsed
       }
   | Condition_present of TransformIR.expr
   | Values_present of TransformIR.expr

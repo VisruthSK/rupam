@@ -1,0 +1,17 @@
+id = "C387"
+status = "active"
+title = "Valid number text in a column"
+section = "stdlib.md#parsing"
+program = '''`parse_int`, `parse_float` and `parse_bool` over rows that all parse'''
+expected = '''the values, and missing text stays missing'''
+
+[run]
+source = '''
+r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
+t := r |> filter(coalesce(flag, "") |> str_detect(r"^(TRUE|FALSE)$")) |> mutate(whole := parse_int(whole_text), decimal := parse_float(decimal_text), flag := parse_bool(flag)) |> select(whole, decimal, flag)
+'''
+
+[expect]
+value = '''whole,decimal,flag
+12,1500.0,TRUE
+7,0.5,FALSE'''

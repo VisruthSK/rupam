@@ -13,7 +13,7 @@ let show source =
   match
     let env, _ =
       Elaborate.program
-        (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+        (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
         (Frontend.parse (Lexing.from_string program))
     in
     List.iter
@@ -271,7 +271,7 @@ let explain source =
   | items ->
     (match
        Elaborate.program
-         (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+         (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
          items
      with
      | _ -> print_endline "accepted"

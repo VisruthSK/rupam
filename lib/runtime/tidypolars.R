@@ -1,5 +1,9 @@
 suppressPackageStartupMessages(library(tidypolars))
 
+rp_product <- function(x) {
+  x$product()
+}
+
 rp_checks <- function(data, checks, sources) {
   inherited <- unlist(
     lapply(sources, function(source) attr(source, "rp_checks")),

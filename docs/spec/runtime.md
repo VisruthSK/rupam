@@ -21,14 +21,14 @@ not establish them.
 
 ## Adapters
 
-Generated R and Python are readable, idiomatic host code that computes
+Target programs are readable, idiomatic R and Python that compute
 values: conversions, missingness, guarded evaluation and order. They contain
-no checks of any kind. The same lowering with checks runs inside Rupam's
-session during development, where every guarantee is established. Rupam verifies and locks during development. Standalone code
+no checks of any kind. The same lowering with dynamic checks is what checked execution
+runs during development. Rupam verifies and locks during development. A target program
 performs no input hashing, lock, contract, environment or snapshot verification.
-Supply the locked snapshot and backend when running a native export. Changed
-inputs need a fresh Rupam check, lock and export. A format whose standalone reader cannot reproduce canonical ingestion is
-exported through a canonical typed input artifact or rejected. Helpers are
+Supply the locked snapshot and backend when running a target program. Changed
+inputs need fresh static checking, a new lock and code generation. A format whose standalone reader cannot reproduce canonical ingestion is
+read through a canonical typed input artifact or rejected. Runtime library functions are
 emitted only when used; lowering goes through the host ASTs and printers;
 process boundaries return structured errors.
 

@@ -115,7 +115,7 @@ let helper env name (params : Syntax.parameter list) body =
     C.exists
       (fun x ->
          match x.node with
-         | Convert _ -> T.generic 0 x.typ
+         | Convert inner -> T.generic 0 x.typ || T.generic 0 inner.typ
          | Text pieces ->
            List.exists
              (function
@@ -125,8 +125,12 @@ let helper env name (params : Syntax.parameter list) body =
          | Construct (_, fields) ->
            List.exists (fun (field : C.expr) -> T.generic 0 field.typ) fields
          | Binary ((Equal | Not_equal), a, _) -> T.generic 0 a.typ
+         | If (c, a, b) ->
+           (* The branches may be whole vectors that one condition picks from. *)
+           let tested = entries [] c in
+           List.exists (fun id -> not (List.mem id tested)) (entries [] a @ entries [] b)
          | _ -> false)
-      body
+      (Helper.host_promoted body)
   in
   let shifts_generically =
     List.exists
@@ -144,6 +148,7 @@ let helper env name (params : Syntax.parameter list) body =
     && (not needs_specialization)
     && (not shifts_generically)
     && Infer.contextual ctx = []
+    && Infer.constants ctx = []
   in
   let helper =
     { id
@@ -152,6 +157,7 @@ let helper env name (params : Syntax.parameter list) body =
     ; body
     ; requirements
     ; requires
+    ; constants = Infer.constants ctx
     ; obligations = Infer.obligations ctx
     ; empty = Infer.scope ctx
     ; shared
@@ -344,6 +350,62 @@ let program env declarations =
     declarations
 ;;
 
+let defined (h : helper) : Scope.defined =
+  let copy = T.instantiation 1 h.scheme in
+  let params, result = Helper.signature h copy in
+  List.iter (fun p -> T.unify p (T.column (T.single Float))) params;
+  T.unify (Helper.scope copy h) (T.single Bool);
+  { base = T.repr result.base; present = T.presence_now result.presence = Some false }
+;;
+
+let library =
+  let rec unplaced (x : Syntax.expr) =
+    { (Syntax.map unplaced x) with span = Lexing.dummy_pos, Lexing.dummy_pos }
+  in
+  let define (env : Scope.env) (i : Syntax.item) =
+    match i.declaration with
+    | Let (name, Some params, body) ->
+      let h =
+        match lookup (fst (helper env name params (unplaced body))) name with
+        | Some (Helper h) -> { h with shared = false }
+        | _ -> invalid_arg "Elaborate.library: a helper binds its name"
+      in
+      (match Prelude.find name with
+       | Some _ -> { env with defined = (name, defined h) :: env.defined }
+       | None -> { env with library = (name, h) :: env.library })
+    | _ -> invalid_arg "Elaborate.library: the library defines functions"
+  in
+  lazy
+    (let env = Scope.empty ~library:[] ~defined:[] ~directory:"." ~strict:true () in
+     (* A program's stamps count up from 0, so these never meet them. *)
+     env.supply := -0x4000_0000;
+     let env =
+       List.fold_left define env (Frontend.read ~file:"library.rp" Standard.source)
+     in
+     List.rev env.library, env.defined)
+;;
+
+let environment ?inputs ~directory ~strict () =
+  let library, defined = Lazy.force library in
+  Scope.empty ?inputs ~library ~defined ~directory ~strict ()
+;;
+
+let definition name policy =
+  let items = Frontend.read ~file:"library.rp" Standard.source in
+  List.find_map
+    (fun (i : Syntax.item) ->
+       match i.declaration with
+       | Let (n, Some [ p ], body) when n = name ->
+         let env = environment ~directory:"." ~strict:true () in
+         let id = fresh_id env p.name in
+         let scheme = T.mono (T.vector (T.optional (T.single Float))) in
+         let env = bind env p.name (Value { id; scheme }) in
+         let ctx = Infer.context { env with missing = Some policy } in
+         Some (id, finish env ctx (Infer.expr ctx body))
+       | _ -> None)
+    items
+;;
+
 let builtins () =
   Source.names
   @ List.map
@@ -355,4 +417,5 @@ let builtins () =
               argument is optional"
            | b -> T.display (Builtins.typ 1 b) ))
       Prelude.all
+  @ List.map (fun (n, h) -> n, Scope.signature h) (fst (Lazy.force library))
 ;;

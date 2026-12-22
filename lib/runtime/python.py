@@ -38,14 +38,26 @@ def rp_date_range_error():
     ) from None
 
 
-def rp_unparsed():
-    raise RupamError("parse-failure", "Text is not a date in the given format")
+def rp_unparsed(expected):
+    raise RupamError("parse-failure", f"Text is not {expected}")
 
 
-def rp_parsed(date):
-    if date is None:
-        rp_unparsed()
-    return date
+def rp_parsed(value, expected):
+    if value is None:
+        rp_unparsed(expected)
+    return value
+
+
+def rp_beyond_int():
+    raise RupamError(
+        "conversion-range", "Int() was given a value outside the Int range"
+    )
+
+
+def rp_whole(x):
+    if abs(x) >= 2**53:
+        rp_beyond_int()
+    return int(x)
 
 
 def rp_add_days(date, delta):
@@ -254,17 +266,21 @@ def rp_vreduce(kind, policy, xs):
         return None
     if kind == "int_sum":
         rp_int(sum(map(abs, present)))
-    if kind in ("sum", "int_sum"):
         return sum(present)
+    if kind == "sum":
+        return rp_real(sum(present))
+    if kind == "prod":
+        return rp_real(math.prod(map(float, present)))
     if kind in ("min", "max"):
         return min(present) if kind == "min" else max(present)
     floats = [float(v) for v in present]
     mean = sum(floats) / len(floats)
     if kind == "mean":
-        return mean
+        return rp_real(mean)
     if kind == "median":
         s = sorted(floats)
         n = len(s)
         return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
-    variance = sum((v - mean) ** 2 for v in floats) / (len(floats) - 1)
+    variance = sum((v - mean) * (v - mean) for v in floats) / (len(floats) - 1)
+    rp_real(variance)
     return variance if kind == "var" else math.sqrt(variance)

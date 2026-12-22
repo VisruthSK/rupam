@@ -677,6 +677,36 @@ let rec substitute (id : id) (value : expr) (e : expr) : expr =
   | _ -> map (substitute id value) e
 ;;
 
+let rec integer_arithmetic e =
+  exists
+    (fun e ->
+       match e.node with
+       | Binary ((Add | Sub | Mul), _, _) -> Types.scalar e.typ = Int
+       | Call { inline = Some body; _ } -> integer_arithmetic body
+       | _ -> false)
+    e
+;;
+
+let called ids body =
+  match body.node with
+  | Call { helper; args; body = None; _ }
+    when List.length ids = List.length args
+         && List.for_all2
+              (fun (id : id) arg ->
+                 match arg.node with
+                 | Variable v -> v.stamp = id.stamp
+                 | _ -> false)
+              ids
+              args -> Some helper
+  | _ -> None
+;;
+
+let rec unnamed (e : expr) =
+  match e.node with
+  | Let (id, value, body) -> substitute id value (unnamed body)
+  | _ -> e
+;;
+
 let rec replace (bindings : (id * expr) list) (e : expr) : expr =
   match e.node with
   | Variable v ->

@@ -21,10 +21,14 @@ let shape_failure span (earlier : T.use) (later : T.use) =
     | allowed when not (List.mem T.Scalar allowed) -> "as a column or vector to reduce"
     | _ -> "element by element"
   in
-  let here = if later.at = (Lexing.dummy_pos, Lexing.dummy_pos) then span else later.at in
+  let located (u : T.use) = u.at <> (Lexing.dummy_pos, Lexing.dummy_pos) in
+  let here = if located later then later.at else span in
   Diagnostic.fail
     ~span:here
-    ~related:[ earlier.at, "and " ^ described earlier ^ " here" ]
+    ~related:
+      (if located earlier
+       then [ earlier.at, "and " ^ described earlier ^ " here" ]
+       else [])
     code
     (match code with
      | Shape_conflict ->
@@ -70,6 +74,76 @@ let pointwise ?(shaped = []) span level (operands : T.t list) base : T.t =
   ; presence = T.join_presence level (List.map (fun (t : T.t) -> t.presence) operands)
   ; base
   }
+;;
+
+(* The variables whose entries an expression reads one by one. *)
+let rec entries locals (e : C.expr) =
+  let all = List.concat_map (entries locals) in
+  if T.shape_now e.typ.shape = Some Scalar
+  then []
+  else (
+    match e.node with
+    | Variable id ->
+      id.stamp
+      :: Option.fold
+           ~none:[]
+           ~some:(fun (_, v) -> entries locals v)
+           (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
+    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> entries locals x
+    | Binary (_, a, b) -> all [ a; b ]
+    | If (c, a, b) -> all [ c; a; b ]
+    | Builtin
+        ( ( Size
+          | Reverse
+          | Sorted
+          | Deduplicate
+          | Map_each
+          | Retain
+          | Accumulate
+          | Sequence )
+        , _ ) -> []
+    | Builtin (_, xs) -> all xs
+    | _ -> [])
+;;
+
+(* The presence of [e] when it differs from its type's, because a reduction in it
+   reads one of the variables in [read]. *)
+let rec found_beside locals read level (e : C.expr) =
+  let go = found_beside locals read level in
+  if T.presence_now e.typ.presence = Some false
+  then None
+  else (
+    match e.node with
+    | Reduce ((Fold _ | Mean | Median | First | Last), _, x)
+      when List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
+      Some x.typ.presence
+    | Variable id ->
+      Option.bind
+        (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
+        (fun (_, v) -> go v)
+    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> go x
+    | Let (id, v, body) -> found_beside ((id, v) :: locals) read level body
+    | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
+      (match go a, go b with
+       | None, None -> None
+       | pa, pb ->
+         let either p (x : C.expr) = Option.value p ~default:x.typ.presence in
+         Some (T.join_presence level [ either pa a; either pb b ]))
+    | _ -> None)
+;;
+
+(* An entry of [x] shows that [x] is not empty, so [median(x)] has a value
+   beside it. *)
+let beside locals level operands =
+  match List.concat_map (fun (e, _) -> entries locals e) operands with
+  | [] -> List.map snd operands
+  | read ->
+    List.map
+      (fun (e, (t : T.t)) ->
+         { t with
+           presence = Option.value (found_beside locals read level e) ~default:t.presence
+         })
+      operands
 ;;
 
 let closest name candidates =
@@ -184,6 +258,7 @@ let policy (x : Syntax.expr) =
 ;;
 
 let with_base (x : C.expr) base = { (T.parts x.typ) with base }
+let converted (x : C.expr) base = { x with node = Convert x; typ = with_base x base }
 
 let to_float (x : C.expr) =
   let p = T.parts x.typ in
@@ -196,35 +271,59 @@ let to_float (x : C.expr) =
     { x with node = Constant (Float (Integer.to_float i)); typ = with_base x T.Float }
   | (Int | Var _), _ ->
     expect_base x.span (T.fresh_base ~kind:Number max_int) p.base;
-    { x with node = Convert x; typ = with_base x T.Float }
+    converted x T.Float
   | _ ->
     expect_base x.span T.Float p.base;
     x
 ;;
 
-let rec literal (x : C.expr) =
+let rec undetermined (x : C.expr) =
   match x.node with
-  | Constant (Number _) -> true
-  | Unary (Negate, x) -> literal x
+  | Constant (Number _) | Absent -> true
+  | Unary (Negate, x) -> undetermined x
+  | Binary ((Add | Sub | Mul | Mod), a, b) -> undetermined a && undetermined b
   | _ -> false
 ;;
 
-let promote span (x : C.expr) target =
-  expect_base span (T.fresh_base ~kind:Number max_int) target;
-  { x with node = Convert x; typ = with_base x target }
+let widened (x : C.expr) base =
+  if T.same_width (T.parts x.typ).base base then x else converted x base
 ;;
+
+let number span base = expect_base span (T.fresh_base ~kind:Number max_int) base
 
 let common ?allowed span (a : C.expr) (b : C.expr) =
   let ea = (T.parts ?allowed a.typ).base
   and eb = (T.parts ?allowed b.typ).base in
+  let settled = not (undetermined a || undetermined b) in
+  let widen () =
+    let base = T.widest max_int [ ea; eb ] in
+    widened a base, widened b base, base
+  in
   match T.repr ea, T.repr eb with
   | Int, Float -> to_float a, b, T.Float
   | Float, Int -> a, to_float b, T.Float
-  | Int, Var { contents = Unbound _ } when not (literal b) -> promote span a eb, b, eb
-  | Var { contents = Unbound _ }, Int when not (literal a) -> a, promote span b ea, ea
+  | (Int | Float), Var _ when settled ->
+    number span eb;
+    widen ()
+  | Var _, (Int | Float) when settled ->
+    number span ea;
+    widen ()
+  | Var _, Var _
+    when settled && T.has_width ea && T.has_width eb && not (T.same_width ea eb) ->
+    widen ()
   | _ ->
     expect_base span ea eb;
     a, b, ea
+;;
+
+(* One value on its own type's terms: it cannot be a whole vector. *)
+let single_valued (t : T.t) =
+  T.shape_now t.shape = Some Scalar
+  &&
+  match T.repr t.base with
+  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period -> true
+  | Var { contents = Unbound { kind; _ } } -> kind <> Any && kind <> Comparable
+  | _ -> false
 ;;
 
 let vector_operator : Syntax.binary -> bool = function

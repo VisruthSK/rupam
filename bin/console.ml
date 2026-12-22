@@ -82,6 +82,35 @@ let failure = Color.of_rgb 255 95 87
 let missing = Color.of_rgb 218 137 145
 let typed = Color.of_rgb 232 225 215
 let style ?bold ?dim fg = Style.make ?bold ?dim ~fg ()
+
+let type_texts color shown =
+  let length = String.length shown in
+  let constant = "constant" in
+  let plain first last parts =
+    if last > first
+    then (color, String.sub shown first (last - first)) :: parts
+    else parts
+  in
+  let marks_constant i =
+    i + String.length constant < length
+    && String.sub shown i (String.length constant + 1) = constant ^ " "
+    && i > 0
+    && (shown.[i - 1] = '(' || shown.[i - 1] = ' ')
+  in
+  let rec split first i parts =
+    if i >= length
+    then List.rev (plain first length parts)
+    else if shown.[i] = '?'
+    then split (i + 1) (i + 1) ((missing, "?") :: plain first i parts)
+    else if marks_constant i
+    then (
+      let next = i + String.length constant in
+      split next next ((missing, constant) :: plain first i parts))
+    else split first (i + 1) parts
+  in
+  List.map (fun (color, part) -> text ~style:(style color) part) (split 0 0 [])
+;;
+
 let prompt = "rupam \xe2\x9d\xaf "
 let continuation = "    \xe2\x80\xa6 "
 let full = { width = pct 100; height = auto }
@@ -134,11 +163,10 @@ let output_line line =
            && line.[i + 1] = ' ' ->
       box
         ~flex_direction:Row
-        [ (let value = String.sub line 0 (i - 1) in
-           if value = "None" then text ~style:(style missing) value else text value)
-        ; text ~style:(style subtle) " : "
-        ; text ~style:(style typed) (String.sub line (i + 2) (String.length line - i - 2))
-        ]
+        ((let value = String.sub line 0 (i - 1) in
+          if value = "None" then text ~style:(style missing) value else text value)
+         :: text ~style:(style subtle) " : "
+         :: type_texts typed (String.sub line (i + 2) (String.length line - i - 2)))
     | _ ->
       (match Astring.String.cuts ~sep:"None" line with
        | [ _ ] -> text line

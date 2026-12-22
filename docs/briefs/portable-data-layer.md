@@ -273,7 +273,7 @@ Keep alpha.2 and alpha.3 unchanged. At alpha.4:
 3. Prototype Apache Parquet with minimal features and reference Zstd. Measure full and selective inspection, then replace the current reader if the gates pass.
 4. Prototype IPC readers and cache writer. Preserve specialised range reads. Replace Talon IPC or use an upstream format-only adapter where necessary.
 5. Evaluate `csveee` against the fused scanner. Adopt it if the raw-input and diagnostic contracts hold; otherwise port the small scanner. Integrate the bounded native read scheduler only as needed.
-6. Integrate snapshot/cache publication and verify that exported scripts retain the specified semantics. Remove superseded production code and dependencies once replacements pass the native and browser gates. Keep independent fixtures or a test-only oracle, not two production readers.
+6. Integrate snapshot/cache publication and verify that target programs retain the specified semantics. Remove superseded production code and dependencies once replacements pass the native and browser gates. Keep independent fixtures or a test-only oracle, not two production readers.
 7. Run the complete portability, conformance and resource gates before removing the final Talon production paths. A replacement that passes native tests but fails browser requirements needs a portable alternative or explicit scope decision; do not defer the problem to alpha.5. Leave full DuckDB-Wasm execution, playground UI and Session integration in alpha.5.
 
 If any full library fails, narrow the replacement to maintained format components or retain the relevant checked Talon module temporarily. Do not carry a permanent dual production stack simply to declare a migration complete.

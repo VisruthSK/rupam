@@ -5,7 +5,7 @@ let run source =
   match
     let env, items =
       Elaborate.program
-        (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+        (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
         (Frontend.parse (Lexing.from_string source))
     in
     let values, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
@@ -55,7 +55,7 @@ let%expect_test "date arithmetic stops at the reference calendar bounds" =
 let explain source =
   match
     Elaborate.program
-      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
       (Frontend.parse (Lexing.from_string source))
   with
   | _ -> print_endline "accepted"
@@ -63,7 +63,7 @@ let explain source =
 ;;
 
 let elaborations source =
-  let env = Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true () in
+  let env = Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true () in
   ignore (Elaborate.program env (Frontend.parse (Lexing.from_string source)));
   !(env.elaborated)
 ;;
@@ -140,7 +140,7 @@ let%expect_test "reductions and table parameters are typed at definition" =
   run "broken(x) := x + unknown_name";
   [%expect
     {|
-    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+    center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     active_mean : (data: Table) -> Table
     unknown-name
     |}]
@@ -229,9 +229,9 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
-    scaled : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
-    spread : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing
+    center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+    scaled : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+    spread : (Column<Number>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing
     pooled:
       v
       2.0
@@ -293,8 +293,7 @@ let%expect_test "a reduction of a present column is present where its rows exist
       2:16  mean reduces here
     pooled summary: 2:85  missing-policy-required
       sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
-    vector: 3:6  missing-policy-required
-      mean reads a vector that can hold None. Say what to do with them: missing = skip, keep or error
+    vector: accepted
     two present values: 2:71  missing-policy-required
       sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
     |}]
@@ -320,8 +319,8 @@ let%expect_test
     {|
     opening : (Column<a>) -> a?; reduces v per group (first); needs row order (first)
     range : (Column<Number>) -> Number?; reduces v per group (max, min)
-    gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
-    shift : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
+    gap : (Column<Number>, Column<Number>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
+    shift : (Column<Number>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
     2:15  unordered-slice
       first needs an order, and this table's rows have none. arrange the table first
     accepted
@@ -343,7 +342,7 @@ let%expect_test "a higher-order helper passes its function's requirements throug
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+    center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     apply : ((a) -> b, a) -> b
     z:
       z
@@ -352,7 +351,7 @@ let%expect_test "a higher-order helper passes its function's requirements throug
       0.0
     column-required
     2:8  column-required
-      center reduces x, so it needs a column or a vector, not a single value. center : (Column<Float>) -> Column<Float>
+      center reduces x, so it needs a column or a vector, not a single value. center : (Column<Number>) -> Column<Float>
     |}]
 ;;
 
@@ -460,7 +459,7 @@ let%expect_test "higher-order helpers keep group scope" =
       "A",1.0
       "A",3.0
       "B",5.0
-    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+    center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     square : (Number) -> Number
     apply : ((a) -> b, a) -> b
     z:

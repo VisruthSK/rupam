@@ -1,0 +1,15 @@
+id = "C379"
+status = "active"
+title = "An invalid constant given to a helper"
+section = "types.md#constants"
+program = '''`day("2026-07-04", "YYYY-mm-DD")` where `day(x, f) := parse_date(x, f)`'''
+expected = '''the diagnostic that `parse_date` reports for that format, at the argument'''
+
+[run]
+source = '''
+day(x, f) := parse_date(x, f)
+day("2026-07-04", "YYYY-mm-DD")
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

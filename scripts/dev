@@ -493,12 +493,12 @@ sync_venv() {
 unit() {
   sync_venv
   suite dependencies "$venv_bin/python" dev/declared.py "$root"
-  choose_jobs 512
+  choose_jobs 2048
   with_venv suite unit dune build -j "$jobs" @default @runtest @fmt
 }
 
 integration() {
-  choose_jobs 1024
+  choose_jobs 2048
   with_venv suite integration dune build -j "$jobs" @integration
 }
 

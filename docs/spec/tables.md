@@ -142,7 +142,7 @@ join. The compiler uses alignment facts internally for expression evaluation.
 
 Names, ranges (`region:cost`), exclusions (`-cost`), `starts_with(s)`,
 `ends_with(s)`, `contains(s)`, `matches(r"...")` and `where(is_number)` resolve
-against the schema during checking. Positive selections preserve the stated
+against the schema statically. Positive selections preserve the stated
 order; predicate selections preserve schema order. An initial exclusion
 starts from all columns. `is_number` tests the built-in numeric constraint.
 
@@ -362,7 +362,7 @@ write_csv(summary, "summary.csv")
   CSV and TSV, `Float`).
 - Without `schema =` the schema is inferred and the table is marked inferred.
   Inference examines the full locked source, not only a sample. Inferred
-  tables may be explored; strict export/run and external writes require an
+  tables may be explored; strict `compile`, `run` and external writes require an
   established schema. An explicit lock can commit a fully discovered source
   schema, with its parsing rules and exact snapshot; otherwise supply a schema
   or contract. `rupam schema` prints a reusable schema declaration.
