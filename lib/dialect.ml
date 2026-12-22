@@ -46,7 +46,7 @@ let rec table ~checked (t : C.table) =
   in
   let kept (s : C.stage) =
     match s.step with
-    | Assert_key _ | Assert_present _ | Assert_total _ -> checked
+    | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ -> checked
     | _ -> true
   in
   { t with source; stages_rev = List.filter kept t.stages_rev }

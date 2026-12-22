@@ -1,6 +1,14 @@
 id = "C71"
-status = "pending"
-title = "Lag needs a total order"
+status = "active"
+title = "Lag over tied rows"
 section = "tables.md#order"
-program = '''sort tied date then lag; sort by date and unique visit_id then lag'''
-expected = '''first fails totality obligation; second succeeds'''
+program = '''`arrange(month)` with tied months, then `lag`'''
+expected = '''`unordered-slice` when the data is checked'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/visits.csv") |> arrange(month) |> mutate(previous := lag(id))
+'''
+
+[expect]
+diagnostic = "unordered-slice"

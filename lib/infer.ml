@@ -772,6 +772,8 @@ and named_call ctx span f n args =
   | None, _, Some helper, _ -> safe ctx span n helper args
   | None, _, None, Some kind ->
     expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n kind args)
+  | None, None, None, None when Builtins.window n <> None ->
+    Builtins.windowed (builtins ctx) span n (Option.get (Builtins.window n)) args
   | None, Some b, None, None ->
     let b, args = invalid_text b args in
     let missing, values = arguments ctx span n args in

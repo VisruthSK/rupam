@@ -70,6 +70,7 @@ and node =
   | Builtin of Prelude.row * expr list
   | Absolute_path of string
   | Reduce of Prelude.reduction * decision * expr
+  | Window of window * (expr * direction) list
   | Count
   | Unary of Syntax.unary * expr
   | Binary of Syntax.binary * expr * expr
@@ -97,6 +98,15 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+
+and window =
+  | Shift of
+      { positions : int
+      ; input : expr
+      ; default : expr option
+      }
+  | Position
+  | Rank
 
 and call =
   { helper : id
@@ -210,6 +220,11 @@ and step =
   | Assert_key of string list
   | Assert_present of string list
   | Assert_total of string list
+  | Assert_cutoff of
+      { place : string
+      ; count : int
+      ; columns : string list
+      }
 
 type item =
   | Define of id * expr

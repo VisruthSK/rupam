@@ -88,6 +88,7 @@ and node =
   | Builtin of Prelude.row * expr list
   | Absolute_path of string
   | Reduce of Prelude.reduction * decision * expr
+  | Window of window * (expr * direction) list
   | Count
   | Unary of Syntax.unary * expr
   | Binary of Syntax.binary * expr * expr
@@ -115,6 +116,15 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+
+and window =
+  | Shift of
+      { positions : int
+      ; input : expr
+      ; default : expr option
+      }
+  | Position
+  | Rank
 
 and call =
   { helper : id
@@ -228,6 +238,11 @@ and step =
   | Assert_key of string list
   | Assert_present of string list
   | Assert_total of string list
+  | Assert_cutoff of
+      { place : string
+      ; count : int
+      ; columns : string list
+      }
 [@@deriving sexp_of]
 
 type item =
@@ -374,6 +389,12 @@ let rec exists f e =
     any (x :: List.concat_map (fun (a : arm) -> a.body :: Option.to_list a.guard) arms)
   | Apply (g, xs) -> any (g :: xs)
   | Call c -> any (c.args @ Option.to_list c.body)
+  | Window (window, order) ->
+    any
+      ((match window with
+        | Shift { input; default; _ } -> input :: Option.to_list default
+        | Position | Rank -> [])
+       @ List.map fst order)
   | Record fs -> any (List.map snd fs)
   | Text pieces ->
     any
@@ -401,7 +422,8 @@ and exists_table f t =
           | Pivot_wider _
           | Assert_key _
           | Assert_present _
-          | Assert_total _ -> false)
+          | Assert_total _
+          | Assert_cutoff _ -> false)
        (stages t)
 ;;
 
@@ -421,7 +443,7 @@ let columns e =
 let reduces =
   exists (fun e ->
     match e.node with
-    | Reduce _ | Count -> true
+    | Reduce _ | Window _ | Count -> true
     | _ -> false)
 ;;
 
@@ -490,7 +512,8 @@ let rec map_table f t =
       | Pivot_wider _
       | Assert_key _
       | Assert_present _
-      | Assert_total _ ) as s -> s
+      | Assert_total _
+      | Assert_cutoff _ ) as s -> s
   in
   let source =
     match t.source with
@@ -516,6 +539,13 @@ let map f e =
       node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
+    | Window (window, order) ->
+      Window
+        ( (match window with
+           | Shift s ->
+             Shift { s with input = f s.input; default = Option.map f s.default }
+           | (Position | Rank) as w -> w)
+        , List.map (fun (x, d) -> f x, d) order )
     | Unary (op, x) -> Unary (op, f x)
     | Binary (op, a, b) -> Binary (op, f a, f b)
     | Convert x -> Convert (f x)

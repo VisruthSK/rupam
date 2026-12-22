@@ -1,0 +1,16 @@
+id = "C326"
+status = "active"
+title = "Slice keeps ties by default"
+section = "tables.md#order"
+program = '''`slice_max(score, n = 1)` with scores `[1, 2, 2]`'''
+expected = '''both rows tied at the cutoff'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/scores_cut.csv") |> slice_max(score, n = 1)
+'''
+
+[expect]
+value = '''score,id
+2,2
+2,3'''
