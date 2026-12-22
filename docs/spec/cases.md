@@ -132,7 +132,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C338 | A helper that branches, over a vector | `size(x) := if (x < 0) -x else x; size([1, -2])` | `[1, 2]`: the body uses only scalar operations, so the function lifts element by element | active |
 | C345 | A fallback over a vector | `coalesce([1, None], 0)` | `[1, 0]`, with no missing item left: `coalesce` and `??` lift over a vector | active |
 | C346 | A condition over a vector | `x := [1.0, 5.0]; if (x > 2.0) x else 0.0` | `[0.0, 5.0]`: the condition chooses at each element and evaluates only the chosen branch there | active |
-| C347 | A guard does not refine a reduction's input | `d \|> mutate(a := if (some(x)) mean(x) else 0.0)` over a column that can be missing | `missing-policy-required`: `mean` also reads the rows where the guard is false | active |
+| C347 | A guard does not refine a reduction's input | `d \|> mutate(a := if (some(value)) mean(value) else 0.0)` over a column that can be missing | `missing-policy-required`: `mean` also reads the rows where the guard is false | active |
 
 ### [Optional values](types.md#optional-values)
 

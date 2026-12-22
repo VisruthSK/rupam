@@ -2,13 +2,12 @@ id = "C347"
 status = "active"
 title = "A guard does not refine a reduction's input"
 section = "types.md#shapes-and-lifting"
-program = '''`d |> mutate(a := if (some(x)) mean(x) else 0.0)` over a column that can be missing'''
+program = '''`d |> mutate(a := if (some(value)) mean(value) else 0.0)` over a column that can be missing'''
 expected = '''`missing-policy-required`: `mean` also reads the rows where the guard is false'''
 
 [run]
 source = '''
-d := table(x = [1.0, None, 3.0])
-d |> mutate(a := if (some(x)) mean(x) else 0.0)
+t := read_csv("conformance/data/visits.csv") |> mutate(a := if (some(value)) mean(value) else 0.0)
 '''
 
 [expect]
