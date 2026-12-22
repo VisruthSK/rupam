@@ -17,7 +17,7 @@ module R_tables (Tables : Dplyr.TABLES) = struct
   module Host = R_host.Make (Tables)
 
   let names = R_host.names
-  let preamble = Adapters.r ^ Tables.adapters
+  let preamble = Adapters.r ^ Tables.adapters ^ "\n" ^ R_host.byte_order ^ "\n"
   let script = Host.script
   let render statements = fst (R_syntax.program statements)
   let statements names items = render (Host.statements names items)
