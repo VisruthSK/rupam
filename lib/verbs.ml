@@ -30,11 +30,6 @@ let column span (t : C.table) name = Terms.column 1 span (C.row t) name
 
 let storable span (value : C.expr) =
   match T.scalar value.typ with
-  | Time ->
-    fail
-      span
-      Unsupported_column_type
-      "A Time cannot be a column yet; Time columns arrive with DateTime"
   | Regex -> fail span Unsupported_column_type "A Regex cannot be a column"
   | _ when T.vector_element value.typ <> None ->
     fail

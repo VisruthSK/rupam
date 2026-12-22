@@ -37,7 +37,7 @@ let missing typ =
   match T.repr (T.scalar typ) with
   | Int | Float -> R.Na_real
   | String | Path | Regex -> missing_text
-  | Date -> R.call "as.Date" [ R.Na ]
+  | Date -> R.call "as.Date" [ missing_text ]
   | Time -> clock R.Na_real
   | _ -> R.Na
 ;;
@@ -242,11 +242,9 @@ let dates (row : Prelude.row) args =
   | Wday, [ a ] -> Some (double (weekday a))
   | (Year_of | Month_of | Day_of | Yday), _ ->
     Some (double (lubridate (Prelude.row_name row) args))
-  | Hour_of, [ a ] -> Some (R.Binary (Integer_divide, double a, R.Number "3600"))
-  | Minute_of, [ a ] ->
-    Some
-      (R.Binary (Modulo, R.Binary (Integer_divide, double a, R.Number "60"), R.Number "60"))
-  | Second_of, [ a ] -> Some (R.Binary (Modulo, double a, R.Number "60"))
+  | Hour_of, [ a ] -> Some (double (lubridate "hour" [ a ]))
+  | Minute_of, [ a ] -> Some (double (lubridate "minute" [ a ]))
+  | Second_of, [ a ] -> Some (double (lubridate "second" [ a ]))
   | Floor_year, [ a ] ->
     Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
@@ -355,6 +353,7 @@ module type TABLES = sig
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
   val product : R.expr -> R.expr
+  val time_extreme : R.expr -> R.expr
   val captured_date : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
@@ -426,24 +425,6 @@ let primitive_value ~checked = primitive ~inline:false ~session:false (alone che
 let present checking v = wrapped checking "rp_present" [ v ] v
 let complete checking v = wrapped checking "rp_complete" [ v ] v
 
-let missing_like (e : C.expr) =
-  match Types.repr (Types.scalar e.typ) with
-  | Int | Float -> R.Na_real
-  | String | Path | Regex -> R.Na_character
-  | Date -> R.call "as.Date" [ R.Na ]
-  | Time -> clock R.Na_real
-  | Bool
-  | Duration
-  | Period
-  | Tuple _
-  | Record _
-  | Table _
-  | Variant _
-  | Arrow _
-  | Nested _
-  | Var _ -> R.Na
-;;
-
 let n_distinct x ~drop_missing =
   R.qualified
     "dplyr"
@@ -459,6 +440,7 @@ let reduction
       ?(choose = if_else)
       ?(distinct = n_distinct)
       ?(product = product)
+      ?(time_extreme = clock)
       checking
       ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
       source
@@ -468,7 +450,7 @@ let reduction
   let missing =
     match (r : Prelude.reduction) with
     | Mean | Median | Var | Sd | Distinct | Count -> R.Na_real
-    | Fold _ | First | Last -> missing_like input
+    | Fold _ | First | Last -> missing input.typ
   in
   let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) missing value in
   let value =
@@ -484,8 +466,12 @@ let reduction
          | Unchecked -> present (R.Name "sum"))
     | Fold Add -> unless_empty (present (R.Name "sum"))
     | Fold Multiply -> unless_empty (product x)
-    | Fold Least -> unless_empty (present (R.Name "min"))
-    | Fold Greatest -> unless_empty (present (R.Name "max"))
+    | Fold ((Least | Greatest) as extreme) ->
+      let value = present (R.Name (if extreme = Least then "min" else "max")) in
+      unless_empty
+        (match T.repr (T.scalar input.typ) with
+         | Time -> time_extreme value
+         | _ -> value)
     | Distinct -> double (distinct x ~drop_missing)
     | First | Last ->
       R.qualified
@@ -552,12 +538,14 @@ module Make (Tables : TABLES) = struct
     | Variable { stamp = 0; name } -> R.Name name
     | Variable id ->
       let value = R.Dollar (R.Name ".env", Host.name names id) in
-      if T.shape_now e.typ.shape = Some Scalar && T.repr e.typ.base = Date
+      if
+        T.shape_now e.typ.shape = Some Scalar
+        && List.mem (T.repr e.typ.base) [ T.Date; T.Time ]
       then Tables.captured_date value
       else value
     | Constant c -> constant c
     | Absent -> missing e.typ
-    | If (c, a, b) when T.repr (T.scalar e.typ) = Date ->
+    | If (c, a, b) when List.mem (T.repr (T.scalar e.typ)) [ T.Date; T.Time ] ->
       Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (go a) (go b)
     | If (c, a, b) when C.shape c = Scalar -> Tables.choose (go c) (go a) (go b)
     | If (c, a, b) -> if_else (go c) (go a) (go b)
@@ -645,9 +633,13 @@ module Make (Tables : TABLES) = struct
     | Reduce (r, decision, x) ->
       let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
       reduction
-        ~choose:Tables.choose
+        ~choose:
+          (match T.repr (T.scalar plan.input.typ) with
+           | Date | Time -> Tables.choose_dates ~scalar:true
+           | _ -> Tables.choose)
         ~distinct:Tables.distinct
         ~product:Tables.product
+        ~time_extreme:Tables.time_extreme
         checking
         plan
         (expression checking names plan.input)
@@ -1169,6 +1161,17 @@ module Make (Tables : TABLES) = struct
   ;;
 end
 
+let read_time text =
+  clock
+    (R.qualified
+       "lubridate"
+       "fast_strptime"
+       [ R.Positional text
+       ; R.Positional (R.strings [ "%H:%M:%OS"; "%H:%M" ])
+       ; R.Named ("lt", R.Logical false)
+       ])
+;;
+
 let arrow_type t =
   R.qualified
     "arrow"
@@ -1177,7 +1180,7 @@ let arrow_type t =
      | Float -> "float64"
      | Bool -> "boolean"
      | Date -> "date32"
-     | _ -> "utf8")
+     | Time | _ -> "utf8")
     []
 ;;
 
@@ -1251,7 +1254,20 @@ module Tibbles = struct
       | [] -> scan
       | conversions -> R.pipe scan (R.Call (R.Name "mutate", conversions))
     in
-    R.pipe converted (R.call "collect" [])
+    let collected = R.pipe converted (R.call "collect" []) in
+    let times =
+      if f.format = Parquet
+      then []
+      else List.filter (fun (_, t) -> T.scalar t = T.Time) f.columns
+    in
+    if times = []
+    then collected
+    else
+      R.pipe
+        collected
+        (R.Call
+           ( R.Name "mutate"
+           , List.map (fun (n, _) -> R.Named (n, read_time (R.Name n))) times ))
   ;;
 
   let write table ~path ~ints =
@@ -1273,6 +1289,7 @@ module Tibbles = struct
 
   let choose c a b = R.If (c, a, b)
   let product = product
+  let time_extreme = clock
   let captured_date = Fun.id
 
   let distinct x ~drop_missing =
@@ -1346,6 +1363,7 @@ let polars_type t =
   | Int | Float -> pl "Float64"
   | Bool -> pl "Boolean"
   | Date -> pl "Date"
+  | Time -> pl "Time"
   | _ -> pl "String"
 ;;
 
@@ -1474,6 +1492,7 @@ module Tidypolars = struct
   (* A Date from outside the table stays an R value, which tidypolars cannot
      combine with a column. coalesce makes it a column expression. *)
   let captured_date value = R.qualified "dplyr" "coalesce" [ R.Positional value ]
+  let time_extreme = Fun.id
 
   let choose_dates ~scalar:_ c a b =
     R.qualified
