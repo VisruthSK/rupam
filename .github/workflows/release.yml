@@ -97,6 +97,9 @@ jobs:
             install -m 755 _build/default/bin/rupam_cli.exe "dist/$name/rupam"
             strip "dist/$name/rupam"
           fi
+          reported=$("dist/$name/rupam" --version | tr -d '\r')
+          echo "$reported"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then grep -qwF -e "${GITHUB_REF_NAME#v}" <<<"$reported"; fi
           cp LICENSE LICENSE.exception README.md "dist/$name/"
           cd dist
           if [ "$RUNNER_OS" = Windows ]; then
@@ -124,7 +127,11 @@ jobs:
           merge-multiple: true
       - run: |
           prerelease=$([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease || true)
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+          draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$draft" = true ]; then
+            gh release delete "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --repo "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" --generate-notes $prerelease
         env:
           GH_TOKEN: ${{ github.token }}

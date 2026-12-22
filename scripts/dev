@@ -140,9 +140,9 @@ scripts/dev prune [--dry-run]   remove each local branch whose remote branch is 
                                 closed pull request; say why any other is kept
 scripts/dev release VERSION [--dry-run]
                                 release origin/main as VERSION, such as 0.0.0-alpha.3: refuse unless its milestone
-                                is finished and every check on the commit passed, then tag it, wait for the
-                                published release, run the downloaded binary and close the milestone; run it
-                                again to finish a release that was interrupted
+                                is finished and every check on the commit passed, then tag it, wait for the draft
+                                release, check its archives and run its binary, and only then publish it and close
+                                the milestone; run it again to finish a release that was interrupted
 scripts/dev edit [--check]      apply raw old/new blocks from stdin (@@@ FILE path, <<<< old ==== new >>>>);
                                 with --check, print the diff instead of writing
 scripts/dev data                download the NYC taxi trips of January 2024 and the zone lookup, checked against
@@ -298,12 +298,14 @@ wait_for_release() {
 
 verify_release() {
   local tag=$1 commit=$2 platform archive directory assets reported
-  assets=$(gh release view "$tag" --json isDraft,assets --jq 'select(.isDraft | not) | .assets[].name')
+  [ "$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)" = "$commit" ] ||
+    refuse_release "the tag $tag on GitHub no longer points at $commit"
+  assets=$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')
   while read -r platform; do
     case "$platform" in windows-*) archive=zip ;; *) archive=tar.gz ;; esac
     grep -qx "rupam-$tag-$platform.$archive" <<<"$assets" ||
       refuse_release "the release has no archive for $platform"
-  done < <(git show "$commit:.github/workflows/release.yml" | sed -n 's/^ *platform: //p' | tr -d '\r')
+  done < <(git grep -h -E '^ +platform: ' "$commit" -- .github/workflows/release.yml | sed 's/.*platform: //' | tr -d '\r')
   platform=$(release_platform)
   directory=$(mktemp -d)
   gh release download "$tag" --pattern "rupam-$tag-$platform.*" --dir "$directory"
@@ -314,7 +316,7 @@ verify_release() {
   reported=$("$directory/rupam-$tag-$platform/rupam" --version | tr -d '\r')
   rm -rf "$directory"
   grep -qwF -e "${tag#v}" <<<"$reported" ||
-    refuse_release "the published $platform binary reports: $reported"
+    refuse_release "the $platform binary reports: $reported"
   echo "verified every archive; the $platform binary reports ${tag#v}"
 }
 
@@ -356,6 +358,10 @@ release() {
   fi
   wait_for_release "$tag" "$commit"
   verify_release "$tag" "$commit"
+  if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then
+    gh release edit "$tag" --draft=false >/dev/null
+    echo "published $tag"
+  fi
   close_milestone "$version"
   gh release view "$tag" --json url --jq .url
 }
