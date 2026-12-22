@@ -1,4 +1,4 @@
-id = "C422"
+id = "C462"
 status = "active"
 title = "A cumulative sum needs an order"
 section = "stdlib.md#transforms"

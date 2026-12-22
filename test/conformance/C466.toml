@@ -1,4 +1,4 @@
-id = "C426"
+id = "C466"
 status = "active"
 title = "An unknown row leaves the fraction undefined under keep"
 section = "contracts.md#validation"

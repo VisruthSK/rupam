@@ -1,4 +1,4 @@
-id = "C407"
+id = "C447"
 status = "active"
 title = "Table from records with missing fields and bindings"
 section = "tables.md#reshaping-and-combining"

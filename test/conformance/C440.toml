@@ -1,4 +1,4 @@
-id = "C400"
+id = "C440"
 status = "active"
 title = "Duplicate pivot cell without a reduction"
 section = "tables.md#reshaping-and-combining"

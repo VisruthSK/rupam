@@ -1,4 +1,4 @@
-id = "C428"
+id = "C468"
 status = "active"
 title = "A check that can be missing needs a policy"
 section = "contracts.md#validation"

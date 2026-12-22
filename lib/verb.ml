@@ -226,7 +226,7 @@ let declaration = function
       [ Option Cols; Option Names_to; Option Values_to ]
   | Pivot_wider ->
     declare
-      ~cases:[ "C171"; "C74"; "C400"; "C401" ]
+      ~cases:[ "C171"; "C74"; "C440"; "C441" ]
       "pivot_wider"
       "names_from = k, values_from = v, levels = [..], values_fn = reduction"
       [ Option Names_from
@@ -239,27 +239,27 @@ let declaration = function
       ]
   | Validate ->
     declare
-      ~cases:[ "C109"; "C425"; "C426"; "C427"; "C428" ]
+      ~cases:[ "C109"; "C465"; "C466"; "C467"; "C468" ]
       "validate"
       "condition, ..., warn_above = fraction, stop_above = fraction, missing = skip | \
        keep | error"
       [ Option Warn_above; Option Stop_above; Option Missing ]
   | Expand ->
     declare
-      ~cases:[ "C409"; "C410"; "C411" ]
+      ~cases:[ "C449"; "C450"; "C451" ]
       ~labels:Domains
       "expand"
       "columns, nesting(a, b), name = values, by = key"
       grouped
   | Complete ->
     declare
-      ~cases:[ "C80"; "C412"; "C413"; "C414" ]
+      ~cases:[ "C80"; "C452"; "C453"; "C454" ]
       ~labels:Domains
       "complete"
       "columns, name = values, fill = {name = value}, explicit = new_only | all, by = key"
       (Option Fill :: Option Explicit :: grouped)
   | Join kind -> join kind
-  | Bind_rows -> declare ~cases:[ "C78"; "C404"; "C405" ] "bind_rows" "other, ..." []
+  | Bind_rows -> declare ~cases:[ "C78"; "C444"; "C445" ] "bind_rows" "other, ..." []
 ;;
 
 let output = function

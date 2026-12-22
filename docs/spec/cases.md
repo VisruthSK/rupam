@@ -371,7 +371,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C302 | Join that rejects missing keys | `left_join` with `missing = error` over a missing key | `missing-under-error` | active |
 | C303 | Join takes no keep policy | `left_join` with `missing = keep` | `wrong-arguments`: a missing key never matches | active |
 | C304 | Join under a file default | `set missing = skip`, then `inner_join` on an optional key | the join takes the lexical default | active |
-| C406 | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
+| C446 | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
 
 ### [Reshaping and combining](tables.md#reshaping-and-combining)
 
@@ -387,23 +387,23 @@ results are compared. A pending case is specified but not yet implemented.
 | C171 | Pivot wider | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell | one row per id; the absent cell is `None` | active |
 | C208 | Duplicate pivot cell at run time | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key | the run fails with `duplicate-pivot-cell` | active |
 | C209 | Unlisted pivot level | `pivot_wider(names_from = k, values_from = v, levels = [a])` where a key is not a level | the run fails with `pivot-shape` | active |
-| C400 | Duplicate pivot cell without a reduction | the same pivot without `values_fn` | `duplicate-pivot-cell` | active |
-| C401 | Filling absent pivot cells | `values_fill = 0` where one cell is absent and another holds `None` | only the absent cell is filled | active |
-| C402 | Pivot id columns | `id_cols =` naming some of the remaining columns, and naming none | one row per id combination; one row without ids | active |
-| C403 | Pivot reduction over missing values | `values_fn = sum` over a value column that can be missing, with no policy | `missing-policy-required` | active |
-| C404 | Row bind promotes Int to Float | bind a table whose `v` is `Int` with two whose `v` is `Float` | `v` is `Float`; every row of every table, with no key and no order | active |
-| C405 | Row bind of incompatible columns | bind a table whose `v` is `Int` with one whose `v` is `String` | `type-mismatch` that names the column | active |
-| C407 | Table from records with missing fields and bindings | records whose fields hold `None`, a date, a binding and a field order of their own | fields match by name, a field that holds `None` is optional | active |
-| C408 | Records with different fields | `Table([{a = 1}, {b = 2}])` | `type-mismatch` that lists the first record's fields | active |
-| C409 | Expand crosses the values of columns | `expand(site, month)` on two sites and two months | all four combinations, unique on both columns | active |
-| C410 | Nesting keeps observed combinations together | `expand(nesting(site, month), year = [2020, 2021])` | each observed pair with each year | active |
-| C411 | Expand over missing values | `expand(g, m, missing = skip)` where both columns can be missing | missing values leave each domain, and the output is present | active |
-| C412 | Complete inside groups with fill | `complete(month = 1..3, by = site, fill = {cases = 0})` | each site has three months, and new cells hold 0 | active |
-| C413 | Complete fills existing gaps on request | `complete(k, fill = {v = 0}, explicit = all)` where a retained cell is None | the retained None becomes 0 and the column is present | active |
-| C414 | Complete retains rows its domains skip | `complete(m = 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
-| C415 | A domain that can be missing needs a policy | `expand(g, m)` where `g` can be missing | `missing-policy-required` | active |
-| C416 | A supplied domain reads a binding named like a column | `complete(k = [^k, 1], fill = {v = n})` beside a binding `k` | the binding supplies the value | active |
-| C417 | A pivot fill reads a binding | `pivot_wider(..., values_fill = n)` | absent cells hold the binding's value | active |
+| C440 | Duplicate pivot cell without a reduction | the same pivot without `values_fn` | `duplicate-pivot-cell` | active |
+| C441 | Filling absent pivot cells | `values_fill = 0` where one cell is absent and another holds `None` | only the absent cell is filled | active |
+| C442 | Pivot id columns | `id_cols =` naming some of the remaining columns, and naming none | one row per id combination; one row without ids | active |
+| C443 | Pivot reduction over missing values | `values_fn = sum` over a value column that can be missing, with no policy | `missing-policy-required` | active |
+| C444 | Row bind promotes Int to Float | bind a table whose `v` is `Int` with two whose `v` is `Float` | `v` is `Float`; every row of every table, with no key and no order | active |
+| C445 | Row bind of incompatible columns | bind a table whose `v` is `Int` with one whose `v` is `String` | `type-mismatch` that names the column | active |
+| C447 | Table from records with missing fields and bindings | records whose fields hold `None`, a date, a binding and a field order of their own | fields match by name, a field that holds `None` is optional | active |
+| C448 | Records with different fields | `Table([{a = 1}, {b = 2}])` | `type-mismatch` that lists the first record's fields | active |
+| C449 | Expand crosses the values of columns | `expand(site, month)` on two sites and two months | all four combinations, unique on both columns | active |
+| C450 | Nesting keeps observed combinations together | `expand(nesting(site, month), year = [2020, 2021])` | each observed pair with each year | active |
+| C451 | Expand over missing values | `expand(g, m, missing = skip)` where both columns can be missing | missing values leave each domain, and the output is present | active |
+| C452 | Complete inside groups with fill | `complete(month = 1..3, by = site, fill = {cases = 0})` | each site has three months, and new cells hold 0 | active |
+| C453 | Complete fills existing gaps on request | `complete(k, fill = {v = 0}, explicit = all)` where a retained cell is None | the retained None becomes 0 and the column is present | active |
+| C454 | Complete retains rows its domains skip | `complete(m = 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
+| C455 | A domain that can be missing needs a policy | `expand(g, m)` where `g` can be missing | `missing-policy-required` | active |
+| C456 | A supplied domain reads a binding named like a column | `complete(k = [^k, 1], fill = {v = n})` beside a binding `k` | the binding supplies the value | active |
+| C457 | A pivot fill reads a binding | `pivot_wider(..., values_fill = n)` | absent cells hold the binding's value | active |
 
 ### [Reading and writing](tables.md#reading-and-writing)
 
@@ -472,13 +472,13 @@ results are compared. A pending case is specified but not yet implemented.
 | C320 | Lag ordered by a column that can be missing | `lag(id, order_by = value)` where one `value` is missing | the row with a missing `value` comes last | active |
 | C322 | Lag in a helper | `change(x, when) := x - lag(x, order_by = when)` used per patient | the helper reads its columns in the given order | active |
 | C333 | Lag of a lag | `lag(lag(id, order_by = month), order_by = month)` per patient | the id two rows earlier; `None` for the first two | active |
-| C418 | Rank with each way to break ties | `rank(x)` with `ties = average`, `min`, `max` and `dense` on `[3, 1, 3, 7]` | average is Float, the rest are Int | active |
-| C419 | Rank under a missing policy | `rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks the present rows, keep leaves the whole column missing | active |
-| C420 | Cumulative sums under a missing policy | `cumsum(x, order_by = id)` under `skip` and `keep` where one `x` is missing | skip continues past the gap, keep stays missing from it on | active |
-| C421 | Cumulative mean within groups | `cummean(y, order_by = desc(o))` with `by = g` | each group averages from its own last row back, in the original rows | active |
-| C422 | A cumulative sum needs an order | `cumsum(x)` on rows with no order | `unordered-slice` | active |
-| C423 | A cumulative sum of Int is checked | `cumsum(x, order_by = id)` past the largest Int | `arithmetic-overflow` | active |
-| C424 | Rank text by its bytes | `rank(s)` on `["b", "B", "é", "a"]` | uppercase first, accented letters last | active |
+| C458 | Rank with each way to break ties | `rank(x)` with `ties = average`, `min`, `max` and `dense` on `[3, 1, 3, 7]` | average is Float, the rest are Int | active |
+| C459 | Rank under a missing policy | `rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks the present rows, keep leaves the whole column missing | active |
+| C460 | Cumulative sums under a missing policy | `cumsum(x, order_by = id)` under `skip` and `keep` where one `x` is missing | skip continues past the gap, keep stays missing from it on | active |
+| C461 | Cumulative mean within groups | `cummean(y, order_by = desc(o))` with `by = g` | each group averages from its own last row back, in the original rows | active |
+| C462 | A cumulative sum needs an order | `cumsum(x)` on rows with no order | `unordered-slice` | active |
+| C463 | A cumulative sum of Int is checked | `cumsum(x, order_by = id)` past the largest Int | `arithmetic-overflow` | active |
+| C464 | Rank text by its bytes | `rank(s)` on `["b", "B", "é", "a"]` | uppercase first, accented letters last | active |
 
 ### [Numbers](stdlib.md#numbers)
 
@@ -559,10 +559,10 @@ results are compared. A pending case is specified but not yet implemented.
 | C21 | Contract range is not enforced | `range: [0, 100]` with a value of 101 | no failure | pending |
 | C82 | NaN in a required contract column | required contracted float with NaN; conditional assertion `not active or population > 0` | requiredness fails after normalisation; no unconditional positive refinement | pending |
 | C109 | Validation fractions with missing predicates | validate predicates `[TRUE,FALSE,None,None]`, `[None,None]`, empty under skip | counts 1/1/2 and fraction 0.5; all unknown and empty yield undefined fraction, thresholds not applied | active |
-| C425 | Each check has its own failure fraction | `validate(id > 1, id > 2, stop_above = 0.4)` on ids 1 to 4 | `validation-failed` for `id > 2` alone | active |
-| C426 | An unknown row leaves the fraction undefined under keep | `validate(ok, missing = keep, stop_above = 0)` where two rows are missing | the rows pass through and no threshold applies | active |
-| C427 | An unknown row fails before the thresholds under error | `validate(ok, missing = error, stop_above = 0)` where two rows are missing | `missing-under-error` | active |
-| C428 | A check that can be missing needs a policy | `validate(ok)` where `ok` is a `Bool?` | `optional-condition` | active |
+| C465 | Each check has its own failure fraction | `validate(id > 1, id > 2, stop_above = 0.4)` on ids 1 to 4 | `validation-failed` for `id > 2` alone | active |
+| C466 | An unknown row leaves the fraction undefined under keep | `validate(ok, missing = keep, stop_above = 0)` where two rows are missing | the rows pass through and no threshold applies | active |
+| C467 | An unknown row fails before the thresholds under error | `validate(ok, missing = error, stop_above = 0)` where two rows are missing | `missing-under-error` | active |
+| C468 | A check that can be missing needs a policy | `validate(ok)` where `ok` is a `Bool?` | `optional-condition` | active |
 
 ## Dialects
 

@@ -1,4 +1,4 @@
-id = "C406"
+id = "C446"
 status = "active"
 title = "Lookup by a column that is not a key"
 section = "tables.md#keys-and-joins"

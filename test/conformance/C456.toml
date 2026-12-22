@@ -1,4 +1,4 @@
-id = "C416"
+id = "C456"
 status = "active"
 title = "A supplied domain reads a binding named like a column"
 section = "tables.md#reshaping-and-combining"

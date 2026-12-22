@@ -1,4 +1,4 @@
-id = "C423"
+id = "C463"
 status = "active"
 title = "A cumulative sum of Int is checked"
 section = "stdlib.md#transforms"
