@@ -173,7 +173,7 @@ let columnar =
   C.exists (fun e ->
     match e.node with
     | Reduce (_, _, x) when C.shape x = Scalar -> false
-    | Column _ | Reduce _ | Count -> true
+    | Column _ | Reduce _ | Window _ | Count -> true
     | _ -> false)
 ;;
 
@@ -218,6 +218,14 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
     | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
       dated (parse_date (go s) (P.Str (Date_format.strftime p)))
     | Absolute_path _ -> P.Call (pl "lit", [ P.Positional (scalar e) ])
+    | Builtin (Round_digits, [ x; digits ]) ->
+      if columnar digits
+      then
+        Diagnostic.fail
+          ~span:digits.span
+          Dialect_capability
+          "Polars rounds a whole column to one number of digits";
+      builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x -> cast (go x) "Float64"
@@ -292,6 +300,55 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         , [ P.Positional (P.List (List.map part pieces))
           ; P.Keyword ("separator", P.Str "")
           ] )
+    | Window (window, order) ->
+      let position = P.Call (pl "int_range", [ P.Positional length ]) in
+      let sorted x =
+        P.meth
+          x
+          "sort_by"
+          [ P.Positional (P.List (List.map (fun (x, _) -> go x) order))
+          ; P.Keyword
+              ( "descending"
+              , P.List (List.map (fun (_, d) -> P.Bool (d = C.Descending)) order) )
+          ; P.Keyword ("nulls_last", P.Bool true)
+          ]
+      in
+      let places () = P.meth (sorted position) "arg_sort" [] in
+      (match window with
+       | Rank ->
+         let x, direction = List.hd order in
+         let place =
+           P.meth
+             (go x)
+             "rank"
+             [ P.Positional (P.Str "min")
+             ; P.Keyword ("descending", P.Bool (direction = C.Descending))
+             ]
+         in
+         cast
+           (if T.is_optional x.typ
+            then
+              P.meth
+                place
+                "fill_null"
+                [ P.Positional (P.Binary (Add, P.meth (go x) "count" [], P.Int "1")) ]
+            else place)
+           "Int64"
+       | Position ->
+         let start = if order = [] then position else places () in
+         cast (P.Binary (Add, start, P.Int "1")) "Int64"
+       | Shift { positions; input; default } ->
+         let shift x =
+           P.meth
+             x
+             "shift"
+             (P.Positional (P.Int (string_of_int positions))
+              :: Option.to_list
+                   (Option.map (fun d -> P.Keyword ("fill_value", go d)) default))
+         in
+         if order = []
+         then shift (go input)
+         else P.meth (shift (sorted (go input))) "gather" [ P.Positional (places ()) ])
     | Reduce (r, decision, x) ->
       reduce ~deferred ~checked ~scalar (Dialect.reduction ~checked r decision x)
     | Let (id, v, body) -> go (C.substitute id v body)
@@ -413,7 +470,21 @@ let step ~checked ~scalar span : C.step -> P.link list =
         "pipe"
         [ P.Positional (P.Name "rp_assert_present"); P.Positional (P.names columns) ]
     ]
-  | Pivot_longer { ids; columns; names_to; values_to } ->
+  | Assert_cutoff { place; count; columns } ->
+    [ at
+        "pipe"
+        [ P.Positional (P.Name "rp_assert_cutoff")
+        ; P.Positional (P.Str place)
+        ; P.Positional (P.Int (string_of_int count))
+        ; P.Positional (P.names columns)
+        ]
+    ]
+  | Assert_total columns ->
+    [ at
+        "pipe"
+        [ P.Positional (P.Name "rp_assert_total"); P.Positional (P.names columns) ]
+    ]
+  | Pivot_longer { ids; columns; names_to; values_to; _ } ->
     [ at
         "unpivot"
         [ P.Positional (P.names columns)
@@ -513,6 +584,8 @@ let staged ~checked ~scalar (s : C.stage) =
   | Distinct _
   | Assert_key _
   | Assert_present _
+  | Assert_total _
+  | Assert_cutoff _
   | Pivot_longer _
   | Pivot_wider _ -> P.call "rp_unchecked" [ apply ]
 ;;

@@ -29,6 +29,19 @@ val fallback
   -> TransformIR.expr
   -> TransformIR.expr
 
+type window
+
+val window : string -> window option
+val window_names : string list
+
+val windowed
+  :  context
+  -> Syntax.span
+  -> string
+  -> window
+  -> (Syntax.argument option * Syntax.expr) list
+  -> TransformIR.expr
+
 type standardizer
 
 val standardizer : string -> standardizer option

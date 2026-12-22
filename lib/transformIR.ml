@@ -88,6 +88,7 @@ and node =
   | Builtin of Prelude.row * expr list
   | Absolute_path of string
   | Reduce of Prelude.reduction * decision * expr
+  | Window of window * (expr * direction) list
   | Count
   | Unary of Syntax.unary * expr
   | Binary of Syntax.binary * expr * expr
@@ -115,6 +116,15 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+
+and window =
+  | Shift of
+      { positions : int
+      ; input : expr
+      ; default : expr option
+      }
+  | Position
+  | Rank
 
 and call =
   { helper : id
@@ -152,10 +162,16 @@ and table =
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : (column_id * direction) list option
+  ; order : order option
   ; restricted : string list
   ; refinements : (string * (Interval.t[@sexp.opaque])) list
   ; relations : (string * combination * string * (Interval.t[@sexp.opaque])) list
+  }
+
+and order =
+  { sorted : (column_id * direction) list
+  ; whole : bool
+  ; total : bool
   }
 
 and source =
@@ -211,6 +227,7 @@ and step =
       ; columns : string list
       ; names_to : string
       ; values_to : string
+      ; promotes : bool
       }
   | Pivot_wider of
       { ids : string list
@@ -220,6 +237,12 @@ and step =
       }
   | Assert_key of string list
   | Assert_present of string list
+  | Assert_total of string list
+  | Assert_cutoff of
+      { place : string
+      ; count : int
+      ; columns : string list
+      }
 [@@deriving sexp_of]
 
 type item =
@@ -292,18 +315,51 @@ let constant_text = function
   | Picture p -> Date_format.picture p
 ;;
 
-let project_order table columns =
+let unique table columns =
+  List.exists (List.for_all (fun c -> List.mem c columns)) table.keys
+;;
+
+let sorted_by table =
+  Option.map
+    (fun order -> List.map (fun (id, _) -> column_name table id) order.sorted)
+    table.order
+;;
+
+type totality =
+  | Unordered
+  | Total
+  | Unproved of string list
+  | Unprovable
+
+let totality ?(by = []) table =
+  match table.order, sorted_by table with
+  | None, _ | _, None -> Unordered
+  | Some { total = true; _ }, _ -> Total
+  | Some { whole; _ }, Some sorted ->
+    let columns = by @ List.filter (fun c -> not (List.mem c by)) sorted in
+    if unique table columns then Total else if whole then Unproved columns else Unprovable
+;;
+
+let keep_order table keep =
   Option.map
     (fun order ->
        let rec prefix = function
          | [] -> []
          | (id, direction) :: rest ->
-           (match List.find_index (( = ) id) columns with
+           (match keep id with
             | None -> []
             | Some id -> (id, direction) :: prefix rest)
        in
-       prefix order)
+       let sorted = prefix order.sorted in
+       { sorted
+       ; whole = order.whole && List.compare_lengths sorted order.sorted = 0
+       ; total = totality table = Total
+       })
     table.order
+;;
+
+let project_order table columns =
+  keep_order table (fun id -> List.find_index (( = ) id) columns)
 ;;
 
 let row table = { Types.fields = table.schema; rest = table.rest }
@@ -333,6 +389,12 @@ let rec exists f e =
     any (x :: List.concat_map (fun (a : arm) -> a.body :: Option.to_list a.guard) arms)
   | Apply (g, xs) -> any (g :: xs)
   | Call c -> any (c.args @ Option.to_list c.body)
+  | Window (window, order) ->
+    any
+      ((match window with
+        | Shift { input; default; _ } -> input :: Option.to_list default
+        | Position | Rank -> [])
+       @ List.map fst order)
   | Record fs -> any (List.map snd fs)
   | Text pieces ->
     any
@@ -359,7 +421,9 @@ and exists_table f t =
           | Pivot_longer _
           | Pivot_wider _
           | Assert_key _
-          | Assert_present _ -> false)
+          | Assert_present _
+          | Assert_total _
+          | Assert_cutoff _ -> false)
        (stages t)
 ;;
 
@@ -379,7 +443,7 @@ let columns e =
 let reduces =
   exists (fun e ->
     match e.node with
-    | Reduce _ | Count -> true
+    | Reduce _ | Window _ | Count -> true
     | _ -> false)
 ;;
 
@@ -447,7 +511,9 @@ let rec map_table f t =
       | Pivot_longer _
       | Pivot_wider _
       | Assert_key _
-      | Assert_present _ ) as s -> s
+      | Assert_present _
+      | Assert_total _
+      | Assert_cutoff _ ) as s -> s
   in
   let source =
     match t.source with
@@ -473,6 +539,13 @@ let map f e =
       node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
+    | Window (window, order) ->
+      Window
+        ( (match window with
+           | Shift s ->
+             Shift { s with input = f s.input; default = Option.map f s.default }
+           | (Position | Rank) as w -> w)
+        , List.map (fun (x, d) -> f x, d) order )
     | Unary (op, x) -> Unary (op, f x)
     | Binary (op, a, b) -> Binary (op, f a, f b)
     | Convert x -> Convert (f x)
@@ -609,16 +682,38 @@ let mentions ids =
     | _ -> false)
 ;;
 
-let tabular items =
+let any_expression f items =
   List.exists
     (function
-      | Define (_, e) | Show e | Write (e, _) ->
-        exists
-          (fun e ->
-             match e.node with
-             | Table _ -> true
-             | _ -> false)
-          e
+      | Define (_, e) | Show e | Write (e, _) -> exists f e
       | Variant _ -> false)
     items
+;;
+
+let tabular =
+  any_expression (fun e ->
+    match e.node with
+    | Table _ -> true
+    | _ -> false)
+;;
+
+let rec bounds_text = function
+  | Between (low, high) ->
+    List.exists
+      (function
+        | Some ((Text _ : constant), _) -> true
+        | _ -> false)
+      [ low; high ]
+  | Present p | Named (_, p) -> bounds_text p
+  | Tag (_, ps) | Elements ps | Either ps -> List.exists bounds_text ps
+  | Wildcard | Bind _ | Equals _ | Missing | Fields _ -> false
+;;
+
+let orders_text =
+  any_expression (fun e ->
+    match e.node with
+    | Binary ((Less | Less_equal | Greater | Greater_equal), a, _) ->
+      Types.repr (Types.scalar a.typ) = String
+    | Match (_, arms) -> List.exists (fun arm -> bounds_text arm.pattern) arms
+    | _ -> false)
 ;;

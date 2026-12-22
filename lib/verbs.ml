@@ -9,7 +9,6 @@ type rows =
 type context =
   { expression :
       ?missing:C.policy
-      -> ?ordered:bool
       -> ?earlier:(string * C.expr) list
       -> rows:rows
       -> C.table
@@ -37,6 +36,12 @@ let storable span (value : C.expr) =
       Unsupported_column_type
       "A Time cannot be a column yet; Time columns arrive with DateTime"
   | Regex -> fail span Unsupported_column_type "A Regex cannot be a column"
+  | _ when T.vector_element value.typ <> None ->
+    fail
+      span
+      Row_domain_mismatch
+      "A vector does not line up with a table's rows. Join a table that holds the \
+       values, or compute them from this table's columns"
   | _ -> T.element value.typ
 ;;
 
@@ -62,15 +67,7 @@ let column_names (x : Syntax.expr) =
   | _ -> [ column_name x ]
 ;;
 
-let unique (t : C.table) columns =
-  List.exists (List.for_all (fun c -> List.mem c columns)) t.keys
-;;
-
-let total (t : C.table) =
-  match t.order with
-  | Some sorted -> unique t (List.map (fun (id, _) -> C.column_name t id) sorted)
-  | None -> false
-;;
+let unique = C.unique
 
 let rec prefix keep = function
   | c :: rest when keep c -> c :: prefix keep rest
@@ -80,8 +77,58 @@ let rec prefix keep = function
 let restrict keep (t : C.table) =
   { t with
     keys = List.filter (List.for_all keep) t.keys
-  ; order = Option.map (prefix (fun (id, _) -> keep (C.column_name t id))) t.order
+  ; order = C.keep_order t (fun id -> if keep (C.column_name t id) then Some id else None)
   }
+;;
+
+let positional_reduction e =
+  let found = ref None in
+  ignore
+    (C.exists
+       (fun e ->
+          match e.node with
+          | Reduce (r, _, x) when Prelude.positional r && C.shape x = Columnar ->
+            found := Some (e.span, Prelude.reduction_name r);
+            true
+          | Window (window, []) ->
+            let name =
+              match window with
+              | Position | Rank -> "row_number"
+              | Shift { positions; _ } -> if positions < 0 then "lead" else "lag"
+            in
+            found := Some (e.span, name);
+            true
+          | _ -> false)
+       e);
+  !found
+;;
+
+let with_total_order ?(by = []) span verb (entry : C.table) (t : C.table) =
+  match C.totality ~by entry with
+  | Total -> t
+  | Unproved columns ->
+    let added = List.length t.stages_rev - List.length entry.stages_rev in
+    let later = List.filteri (fun i _ -> i < added) t.stages_rev in
+    let check : C.stage = { step = Assert_total columns; at = span } in
+    let order =
+      if by = []
+      then Option.map (fun (o : C.order) -> { o with total = true }) t.order
+      else t.order
+    in
+    { t with stages_rev = later @ (check :: entry.stages_rev); order }
+  | Unordered ->
+    fail
+      span
+      Unordered_slice
+      (verb ^ " needs an order, and this table's rows have none. arrange the table first")
+  | Unprovable ->
+    fail
+      span
+      Unordered_slice
+      (verb
+       ^ " needs rows whose order is fully decided, and a column the table was sorted by \
+          is gone, so ties cannot be ruled out. Use it before that column is removed or \
+          replaced, or arrange again")
 ;;
 
 let private_ (t : C.table) e =
@@ -217,8 +264,22 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
      | Literal (Int n) ->
        (match int_of_string_opt n with
         | Some k when k >= 0 -> k
-        | _ -> fail x.span Wrong_arguments "slice_head needs a nonnegative n")
-     | _ -> fail x.span Wrong_arguments "slice_head takes n = count")
+        | _ -> fail x.span Wrong_arguments (verb ^ " needs a nonnegative n"))
+     | _ -> fail x.span Wrong_arguments (verb ^ " takes n = count"))
+  | Ties ->
+    (match x.form with
+     | Name (_, "keep") -> Keep_ties
+     | Name (_, "drop") -> Drop_ties
+     | _ -> fail x.span Wrong_arguments "ties is keep or drop")
+  | Order_by ->
+    let key : Syntax.expr -> string * C.direction = function
+      | { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
+        column_name x, Descending
+      | x -> column_name x, Ascending
+    in
+    (match x.form with
+     | List keys -> List.map key keys
+     | _ -> [ key x ])
   | Cols -> column_names x
   | Levels -> column_names x
   | Names_to -> column_name x
@@ -232,76 +293,282 @@ let get : type a. given -> a Verb.option_ -> a option =
   Option.map (read g.verb option) (List.assoc_opt (Verb.label option) g.options)
 ;;
 
-let select context span (t : C.table) (arguments : arguments) =
+let resolve (t : C.table) (x : Syntax.expr) =
+  let n = column_name x in
+  ignore (column x.span t n);
+  n
+;;
+
+let range span fields first last =
+  let rec from = function
+    | [] -> fail span Invalid_selector "The range starts at a column that does not exist"
+    | n :: rest -> if n = first then through (n :: rest) else from rest
+  and through = function
+    | [] -> fail span Invalid_selector "The range ends before its start"
+    | n :: rest -> if n = last then [ n ] else n :: through rest
+  in
+  from fields
+;;
+
+let matching context (t : C.table) (x : Syntax.expr) =
   let fields = C.names t in
-  let resolve x =
-    let n = column_name x in
-    ignore (column x.span t n);
-    n
+  match x.form with
+  | Call ({ form = Name (Bare, f); _ }, [ (None, ({ form = argument; span } as given)) ])
+    ->
+    (match Verb.selector f, argument with
+     | Some ((Starts_with | Ends_with | Contains) as selector), _ ->
+       let text =
+         match context.constant given with
+         | Some (Text text) -> text
+         | Some _ ->
+           fail span Invalid_selector (Verb.selector_name selector ^ "() takes text")
+         | None ->
+           Diagnostic.needs_constant
+             span
+             ~what:("The text of " ^ Verb.selector_name selector ^ "()")
+             ~written:"a string"
+       in
+       let keep =
+         match selector with
+         | Starts_with -> String.starts_with ~prefix:text
+         | Ends_with -> String.ends_with ~suffix:text
+         | _ -> fun n -> Astring.String.is_infix ~affix:text n
+       in
+       Some (List.filter keep fields)
+     | Some Matches, _ ->
+       (match context.constant given with
+        | Some (Regex pattern) -> Some (List.filter (Regex.search pattern) fields)
+        | Some (Text pattern) ->
+          Some (List.filter (Regex.search (Terms.regex span pattern)) fields)
+        | Some _ ->
+          fail span Invalid_selector "matches() takes a pattern, as r\"...\" or a string"
+        | None ->
+          Diagnostic.needs_constant
+            span
+            ~what:"The pattern of matches()"
+            ~written:"r\"...\" or a string")
+     | Some Where, Name (Bare, "is_number") ->
+       Some (List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields)
+     | (Some Where | None), _ -> None)
+  | _ -> None
+;;
+
+let once names =
+  List.rev
+    (List.fold_left (fun seen n -> if List.mem n seen then seen else n :: seen) [] names)
+;;
+
+let selected ?(hidden = []) context span (t : C.table) (selectors : Syntax.expr list) =
+  let implicit = List.filter (fun n -> not (List.mem n hidden)) in
+  let excluded, included =
+    List.partition_map
+      (fun (x : Syntax.expr) ->
+         match x.form with
+         | Unary (Negate, x) -> Left (resolve t x)
+         | _ -> Right x)
+      selectors
   in
-  let range first last =
-    let rec from = function
-      | [] ->
-        fail span Invalid_selector "The range starts at a column that does not exist"
-      | n :: rest -> if n = first then through (n :: rest) else from rest
-    and through = function
-      | [] -> fail span Invalid_selector "The range ends before its start"
-      | n :: rest -> if n = last then [ n ] else n :: through rest
-    in
-    from fields
+  let expand (x : Syntax.expr) =
+    match x.form with
+    | Range (a, b) -> implicit (range span (C.names t) (resolve t a) (resolve t b))
+    | _ ->
+      (match matching context t x with
+       | Some names -> implicit names
+       | None -> [ resolve t x ])
   in
-  let selection = function
-    | { form = Call ({ form = Name (Bare, f); _ }, [ (None, { form = argument; span }) ])
-      ; _
-      } ->
-      (match Verb.selector f, argument with
-       | Some ((Starts_with | Ends_with | Contains) as selector), _ ->
-         let text =
-           match context.constant { form = argument; span } with
-           | Some (Text text) -> text
-           | Some _ ->
-             fail span Invalid_selector (Verb.selector_name selector ^ "() takes text")
-           | None ->
-             Diagnostic.needs_constant
-               span
-               ~what:("The text of " ^ Verb.selector_name selector ^ "()")
-               ~written:"a string"
-         in
-         let keep =
-           match selector with
-           | Starts_with -> String.starts_with ~prefix:text
-           | Ends_with -> String.ends_with ~suffix:text
-           | _ -> fun n -> Astring.String.is_infix ~affix:text n
-         in
-         Some (List.filter keep fields)
-       | Some Matches, _ ->
-         (match context.constant { form = argument; span } with
-          | Some (Regex pattern) -> Some (List.filter (Regex.search pattern) fields)
-          | Some (Text pattern) ->
-            Some (List.filter (Regex.search (Terms.regex span pattern)) fields)
-          | Some _ ->
-            fail
-              span
-              Invalid_selector
-              "matches() takes a pattern, as r\"...\" or a string"
-          | None ->
-            Diagnostic.needs_constant
-              span
-              ~what:"The pattern of matches()"
-              ~written:"r\"...\" or a string")
-       | Some Where, Name (Bare, "is_number") ->
-         Some (List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields)
-       | (Some Where | None), _ -> None)
-    | _ -> None
+  (if included = [] && excluded <> []
+   then implicit (C.names t)
+   else List.concat_map expand included)
+  |> List.filter (fun n -> not (List.mem n excluded))
+  |> once
+;;
+
+type application =
+  { called : string option
+  ; apply : Syntax.expr -> Syntax.expr
+  }
+
+let application (f : Syntax.expr) =
+  let at form : Syntax.expr = { form; span = f.span } in
+  match f.form with
+  | Name ((Bare | Lexical), called) ->
+    { called = Some called; apply = (fun x -> at (Call (f, [ None, x ]))) }
+  | Lambda ([ parameter ], body) ->
+    { called = None; apply = (fun x -> at (Local (parameter, x, body))) }
+  | _ ->
+    fail
+      f.span
+      Wrong_arguments
+      "across applies a function of one column, such as mean or fn(x) x - mean(x)"
+;;
+
+let output_name (names : Syntax.expr) column called =
+  let malformed () =
+    fail
+      names.span
+      Wrong_arguments
+      "names = is a string in which {col} is the column and {fn} the function, such as \
+       \"{col}_{fn}\""
   in
-  let expand = function
-    | None, ({ form = Range (a, b); _ } : Syntax.expr) -> range (resolve a) (resolve b)
-    | None, x ->
-      (match selection x with
-       | Some names -> names
-       | None -> [ resolve x ])
-    | Some _, x -> [ resolve x ]
+  match names.form with
+  | Literal (Text name) -> name
+  | Interpolate pieces ->
+    String.concat
+      ""
+      (List.map
+         (function
+           | Text_piece text -> text
+           | Slot { value = { form = Name (Bare, "col"); _ }; format = None; echo = None }
+             -> column
+           | Slot { value = { form = Name (Bare, "fn"); _ }; format = None; echo = None }
+             ->
+             (match called with
+              | Some name -> name
+              | None ->
+                fail
+                  names.span
+                  Wrong_arguments
+                  "{fn} has no name for an anonymous function. Bind the function to a \
+                   name, or leave {fn} out of names =")
+           | Slot _ | Hole _ -> malformed ())
+         pieces)
+  | _ -> malformed ()
+;;
+
+type expansion =
+  | Replaces
+  | Summarizes
+
+let across context span (t : C.table) expansion ~hidden (arguments : arguments) =
+  let names, positional =
+    List.partition_map
+      (function
+        | Some (Configures (Plain "names")), x -> Left x
+        | None, x -> Right x
+        | Some label, (x : Syntax.expr) ->
+          fail
+            x.span
+            Unknown_option
+            ("across takes no option named " ^ label_name (argument_label label)))
+      arguments
   in
+  let several (x : Syntax.expr) =
+    match x.form with
+    | Tuple xs | List xs -> xs
+    | _ -> [ x ]
+  in
+  let selectors, functions =
+    match positional with
+    | [ selectors; functions ] ->
+      several selectors, List.map application (several functions)
+    | _ ->
+      fail
+        span
+        Wrong_arguments
+        "across takes the columns and the functions to apply, as in \
+         across(starts_with(\"score_\"), mean)"
+  in
+  let name column { called; _ } =
+    match names, expansion, functions, called with
+    | [ names ], _, _, _ -> output_name names column called
+    | [], Replaces, [ _ ], _ -> column
+    | [], _, _, Some called -> column ^ "_" ^ called
+    | [], _, _, None ->
+      fail
+        span
+        Wrong_arguments
+        "across needs names = to name what an anonymous function computes, as in names = \
+         \"{col}_scaled\""
+    | _ :: _ :: _, _, _, _ -> fail span Wrong_arguments "names is given twice"
+  in
+  let outputs =
+    List.concat_map
+      (fun column ->
+         List.map
+           (fun f ->
+              name column f, f.apply { Syntax.form = Name (Column, column); span }, column)
+           functions)
+      (selected ~hidden context span t selectors)
+  in
+  List.iter
+    (fun (name, _, column) ->
+       if name <> column && expansion = Replaces && List.mem_assoc name t.schema
+       then fail span Duplicate_name ("across would replace the existing column " ^ name))
+    outputs;
+  if not (distinct (List.map (fun (name, _, _) -> name) outputs))
+  then
+    fail
+      span
+      Duplicate_name
+      "across gives two results the same name. Put {col} and {fn} in names =";
+  List.map (fun (name, x, _) -> name, x) outputs
+;;
+
+let outputs context t expansion ~verb ~hidden = function
+  | Some label, (x : Syntax.expr) -> [ label_name (argument_label label), x ]
+  | None, { form = Call ({ form = Name (Bare, "across"); _ }, arguments); span } ->
+    across context span t expansion ~hidden arguments
+  | None, x -> fail x.span Wrong_arguments (verb ^ " needs named columns, or across")
+;;
+
+let rec unused taken name =
+  if List.mem name taken then unused taken (name ^ "_") else name
+;;
+
+let copied span (t : C.table) name copy =
+  let typ = typ t name in
+  let refinements =
+    Option.fold ~none:[] ~some:(fun i -> [ copy, i ]) (List.assoc_opt name t.refinements)
+  in
+  add
+    span
+    (Mutate { name = copy; value = make span (T.column typ) (Column name); by = [] })
+    { t with
+      schema = t.schema @ [ copy, typ ]
+    ; restricted = (if List.mem name t.restricted then [ copy ] else []) @ t.restricted
+    ; refinements = t.refinements @ refinements
+    }
+;;
+
+let with_local_orders ?(by = []) (t : C.table) e =
+  let orders = ref [] in
+  ignore
+    (C.exists
+       (fun e ->
+          (match e.node with
+           | Window ((Position | Shift _), (_ :: _ as order)) ->
+             orders := (e.span, order) :: !orders
+           | _ -> ());
+          false)
+       e);
+  List.fold_left
+    (fun (t : C.table) (span, order) ->
+       let names =
+         List.map
+           (fun ((x : C.expr), _) ->
+              match x.node with
+              | Column n -> n
+              | _ ->
+                fail
+                  x.span
+                  Invalid_selector
+                  "order_by = takes a column, desc(column) or a vector of them. Compute \
+                   a new column in mutate first")
+           order
+       in
+       let columns = by @ List.filter (fun n -> not (List.mem n by)) names in
+       if unique t columns then t else add span (Assert_total columns) t)
+    t
+    (List.rev !orders)
+;;
+
+let ordered_for reading ?by entry t =
+  match reading with
+  | None -> t
+  | Some (span, name) -> with_total_order ?by span name entry t
+;;
+
+let select context span (t : C.table) (arguments : arguments) =
   let excluded, included =
     List.partition
       (function
@@ -309,30 +576,39 @@ let select context span (t : C.table) (arguments : arguments) =
         | _ -> false)
       arguments
   in
-  let removed =
-    List.map
-      (function
-        | _, { form = Unary (Negate, x); _ } -> resolve x
-        | _ -> assert false)
-      excluded
+  let excluded = List.map snd excluded in
+  let kept names = List.map (fun n -> n, n) names in
+  let chosen =
+    if included = []
+    then kept (selected context span t excluded)
+    else
+      List.concat_map
+        (function
+          | None, x -> kept (selected context span t (x :: excluded))
+          | Some fresh, x -> [ label_name (argument_label fresh), resolve t x ])
+        included
+      |> once
   in
-  let selected =
-    (if included = [] && removed <> [] then fields else List.concat_map expand included)
-    |> List.filter (fun n -> not (List.mem n removed))
+  if not (distinct (List.map fst chosen))
+  then fail span Duplicate_name "Two selected columns have the same name";
+  let (t, _), chosen =
+    List.fold_left_map
+      (fun ((t : C.table), used) (output, source) ->
+         if List.mem source used
+         then (
+           let copy = unused (C.names t) output in
+           (copied span t source copy, used), (output, copy))
+         else (t, source :: used), (output, source))
+      (t, [])
+      chosen
   in
-  if not (distinct selected) then fail span Duplicate_name "A column is selected twice";
-  let changes =
-    List.filter_map
-      (function
-        | Some fresh, x -> Some (label_name (argument_label fresh), resolve x)
-        | None, _ -> None)
-      included
-  in
+  let selected = List.map snd chosen in
+  let changes = List.filter (fun (output, source) -> output <> source) chosen in
   let kept =
     let order =
       match t.order with
-      | (None | Some []) as order -> order
-      | Some (_ :: _) ->
+      | (None | Some { sorted = []; _ }) as order -> order
+      | Some { sorted = _ :: _; _ } ->
         C.project_order t (List.map (fun n -> Option.get (C.column_id t n)) selected)
     in
     { t with
@@ -352,8 +628,6 @@ let select context span (t : C.table) (arguments : arguments) =
   then kept
   else (
     let result = rename_columns changes (add span (Rename changes) kept) in
-    if not (distinct (C.names result))
-    then fail span Duplicate_name "Two selected columns have the same name";
     result)
 ;;
 
@@ -429,19 +703,20 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
   let policy = group_policy context span t ~missing ~group_missing keys in
   let t = apply_group_policy span policy t keys in
   let rows = if keys = [] then Possibly_empty else Nonempty in
+  let measure earlier (name, (x : Syntax.expr)) =
+    let value = context.expression ?missing ~earlier ~rows t x in
+    (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
+     | T.Shapes _ | T.Mismatch ->
+       fail x.span Scalar_required "A summary needs one value per group");
+    name, value
+  in
   let measures =
     List.rev
       (List.fold_left
-         (fun earlier -> function
-            | Some label, (x : Syntax.expr) ->
-              let value =
-                context.expression ?missing ~ordered:(t.order <> None) ~earlier ~rows t x
-              in
-              (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
-               | T.Shapes _ | T.Mismatch ->
-                 fail x.span Scalar_required "A summary needs one value per group");
-              (label_name (argument_label label), value) :: earlier
-            | None, x -> fail x.span Wrong_arguments "summarize needs named summaries")
+         (fun earlier argument ->
+            outputs context t Summarizes ~verb:"summarize" ~hidden:keys argument
+            |> List.map (measure earlier)
+            |> fun computed -> List.rev_append computed earlier)
          []
          measures)
   in
@@ -458,19 +733,24 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
   in
   let names = List.map fst measures in
   let shadowing = List.filter (fun n -> List.mem_assoc n t.schema) names in
-  let rec fresh n =
-    if List.mem_assoc n t.schema || List.mem n names then fresh (n ^ "_") else n
-  in
-  let hidden = List.map (fun n -> n, fresh n) shadowing in
+  let hidden = List.map (fun n -> n, unused (C.names t @ names) n) shadowing in
   let computed =
     List.map (fun (n, v) -> Option.value (List.assoc_opt n hidden) ~default:n, v) measures
   in
+  let t =
+    ordered_for
+      (List.find_map (fun (_, v) -> positional_reduction v) computed)
+      ~by:keys
+      t
+      t
+  in
+  let t = List.fold_left (fun t (_, v) -> with_local_orders ~by:keys t v) t computed in
   let t = add span (Summarize { by = keys; measures = computed }) t in
   let t = if hidden = [] then t else add span (Rename hidden) t in
   { t with
     schema
   ; keys = [ keys ]
-  ; order = (if keys = [] then Some [] else None)
+  ; order = (if keys = [] then Some { sorted = []; whole = true; total = true } else None)
   ; restricted
   ; refinements = List.filter (fun (n, _) -> List.mem n keys) t.refinements
   ; relations =
@@ -492,20 +772,93 @@ let computed_refinement name facts (value : C.expr) =
   else []
 ;;
 
+let assign context span (t : C.table) ~by name (value : C.expr) =
+  let stored = storable span value in
+  let exists = List.mem_assoc name t.schema in
+  let t = if exists then restrict (fun c -> c <> name) t else t in
+  let schema =
+    if exists
+    then List.map (fun (n, typ) -> n, if n = name then stored else typ) t.schema
+    else t.schema @ [ name, stored ]
+  in
+  let restricted =
+    List.filter (( <> ) name) t.restricted @ if private_ t value then [ name ] else []
+  in
+  let refinements =
+    List.remove_assoc name t.refinements
+    @ computed_refinement name (context.facts t) value
+  in
+  let relations = List.filter (fun (x, _, y, _) -> x <> name && y <> name) t.relations in
+  add
+    span
+    (Mutate { name; value; by })
+    { t with schema; restricted; refinements; relations }
+;;
+
+type mutation =
+  { result : C.table
+  ; reading : (Syntax.span * string) option
+  ; assigned : string list
+  ; copies : (string * string) list
+  }
+
+let current m name = Option.value (List.assoc_opt name m.copies) ~default:name
+
+let preserve span m name =
+  if List.mem_assoc name m.copies || not (List.mem_assoc name m.result.schema)
+  then m
+  else (
+    let copy = ".entry_" ^ name in
+    { m with result = copied span m.result name copy; copies = (name, copy) :: m.copies })
+;;
+
+let redirected name copy =
+  C.rewrite (fun e ->
+    match e.node with
+    | Column n when n = name -> { e with node = Column copy }
+    | _ -> e)
+;;
+
+let rec install context keys m = function
+  | [] -> m
+  | (name, span, value) :: rest ->
+    if List.mem name m.assigned
+    then fail span Duplicate_name ("mutate repeats the column " ^ name);
+    let needed =
+      List.mem name keys
+      || List.exists (fun (_, _, later) -> List.mem name (C.columns later)) rest
+    in
+    let m = if needed then preserve span m name else m in
+    let rest =
+      match List.assoc_opt name m.copies with
+      | Some copy -> List.map (fun (n, s, v) -> n, s, redirected name copy v) rest
+      | None -> rest
+    in
+    let result =
+      assign context span m.result ~by:(List.map (current m) keys) name value
+    in
+    install context keys { m with result; assigned = name :: m.assigned } rest
+;;
+
+let without span (t : C.table) = function
+  | [] -> t
+  | dropped ->
+    let kept n = not (List.mem n dropped) in
+    let names = List.filter kept (C.names t) in
+    let visible = restrict kept t in
+    add
+      span
+      (Select names)
+      { visible with
+        schema = List.map (fun n -> n, typ t n) names
+      ; restricted = List.filter kept visible.restricted
+      ; refinements = List.filter (fun (n, _) -> kept n) visible.refinements
+      }
+;;
+
 let mutate context span (t : C.table) g =
   let missing = get g Missing in
   let group_missing = get g Group_missing in
-  ignore
-    (List.fold_left
-       (fun seen -> function
-          | Some label, (x : Syntax.expr) ->
-            let name = label_name (argument_label label) in
-            if List.mem name seen
-            then fail x.span Duplicate_name ("mutate repeats the column " ^ name);
-            name :: seen
-          | _ -> seen)
-       []
-       g.rest);
   let keys = grouping span t g in
   let policy = group_policy context span t ~missing ~group_missing keys in
   let t =
@@ -513,80 +866,167 @@ let mutate context span (t : C.table) g =
     | Some Fail -> apply_group_policy span policy t keys
     | _ -> t
   in
-  let reassigned =
-    List.exists
-      (function
-        | Some label, _ -> List.mem (label_name (argument_label label)) keys
-        | None, _ -> false)
+  let compute m (name, (x : Syntax.expr)) =
+    let t = m.result in
+    let value = context.expression ?missing ~rows:Nonempty t x in
+    let value =
+      if policy = Some Skip && C.reduces value
+      then (
+        let typ = T.optional (T.element value.typ) in
+        make
+          value.span
+          (T.column typ)
+          (If (present span t (List.map (current m) keys), value, make span typ Absent)))
+      else value
+    in
+    name, x.span, value
+  in
+  let m =
+    List.fold_left
+      (fun m argument ->
+         let hidden = keys @ List.map snd m.copies in
+         outputs context m.result Replaces ~verb:"mutate" ~hidden argument
+         |> List.map (compute m)
+         |> fun computed ->
+         let reading =
+           match m.reading with
+           | Some _ as found -> found
+           | None -> List.find_map (fun (_, _, v) -> positional_reduction v) computed
+         in
+         let by = List.map (current m) keys in
+         let result =
+           List.fold_left (fun t (_, _, v) -> with_local_orders ~by t v) m.result computed
+         in
+         install context keys { m with reading; result } computed)
+      { result = t; reading = None; assigned = []; copies = [] }
       g.rest
   in
-  let entry = if reassigned then List.map (fun k -> k, ".entry_" ^ k) keys else [] in
-  let t =
-    List.fold_left
-      (fun (t : C.table) (k, copy) ->
-         let typ = typ t k in
-         add
-           span
-           (Mutate { name = copy; value = make span (T.column typ) (Column k); by = [] })
-           { t with schema = t.schema @ [ copy, typ ] })
-      t
-      entry
+  let m = { m with result = ordered_for m.reading ~by:keys t m.result } in
+  without span m.result (List.map snd m.copies)
+;;
+
+let place = ".place"
+let earlier_place = ".row"
+
+let position context span t ~by name window order =
+  let order =
+    List.map (fun (n, d) -> make span (T.column (typ t n)) (Column n), d) order
   in
-  let keys = List.map (fun k -> Option.value (List.assoc_opt k entry) ~default:k) keys in
-  let t =
-    List.fold_left
-      (fun (t : C.table) -> function
-         | None, (x : Syntax.expr) ->
-           fail x.span Wrong_arguments "mutate needs named columns"
-         | Some label, x ->
-           let name = label_name (argument_label label) in
-           let value =
-             context.expression ?missing ~ordered:(t.order <> None) ~rows:Nonempty t x
-           in
-           let value =
-             if policy = Some Skip && C.reduces value
-             then
-               make
-                 value.span
-                 (T.column (T.optional (T.element value.typ)))
-                 (If
-                    ( present span t keys
-                    , value
-                    , make span (T.optional (T.element value.typ)) Absent ))
-             else value
-           in
-           let stored = storable x.span value in
-           let exists = List.mem_assoc name t.schema in
-           let t = if exists then restrict (fun c -> c <> name) t else t in
-           let schema =
-             if exists
-             then List.map (fun (n, typ) -> n, if n = name then stored else typ) t.schema
-             else t.schema @ [ name, stored ]
-           in
-           let restricted =
-             List.filter (( <> ) name) t.restricted
-             @ if private_ t value then [ name ] else []
-           in
-           let refinements =
-             List.remove_assoc name t.refinements
-             @ computed_refinement name (context.facts t) value
-           in
-           let relations =
-             List.filter (fun (x, _, y, _) -> x <> name && y <> name) t.relations
-           in
-           add
-             x.span
-             (Mutate { name; value; by = keys })
-             { t with schema; restricted; refinements; relations })
-      t
-      g.rest
+  let number = make span (T.column (T.single Int)) (Window (window, order)) in
+  assign context span t ~by name number
+;;
+
+let first_places span t n =
+  let column = make span (T.column (T.single Int)) (Column place) in
+  let count = make span (T.single Int) (Constant (Int (Integer.of_int n))) in
+  let within : C.node = Binary (Less_equal, column, count) in
+  add span (Filter (make span (T.column (T.single Bool)) within)) t
+;;
+
+let slice_head context span (t : C.table) g =
+  let n =
+    match get g N, g.rest with
+    | Some n, [] -> n
+    | _ -> fail span Wrong_arguments "slice_head takes n = count"
   in
-  if entry = []
-  then t
-  else (
-    let copies = List.map snd entry in
-    let names = List.filter (fun n -> not (List.mem n copies)) (C.names t) in
-    add span (Select names) { t with schema = List.map (fun n -> n, typ t n) names })
+  let keys = grouping span t g in
+  let policy =
+    group_policy
+      context
+      span
+      t
+      ~missing:(get g Missing)
+      ~group_missing:(get g Group_missing)
+      keys
+  in
+  let t = with_total_order ~by:keys span "slice_head" t t in
+  match keys with
+  | [] -> add span (Take n) t
+  | _ ->
+    let t = apply_group_policy span policy t keys in
+    let t = position context span t ~by:keys place Position [] in
+    without span (first_places span t n) [ place ]
+;;
+
+let extreme context span (t : C.table) g direction =
+  let n, x =
+    match get g N, positional g with
+    | Some n, [ x ] -> n, resolve t x
+    | _ -> fail span Wrong_arguments (g.verb ^ " takes one column and n = count")
+  in
+  let missing = get g Missing in
+  let keys = grouping span t g in
+  let groups =
+    group_policy context span t ~missing ~group_missing:(get g Group_missing) keys
+  in
+  let policy =
+    match T.is_optional (typ t x), missing, context.missing with
+    | false, _, _ -> None
+    | true, Some p, _ | true, None, Some p -> Some p
+    | true, None, None ->
+      fail
+        span
+        Missing_policy_required
+        (Printf.sprintf
+           "%s orders rows by %s, which can be missing. Say what to do with those rows: \
+            missing = skip leaves them out, keep puts them last, error stops the run"
+           g.verb
+           x)
+  in
+  let secret = List.mem x t.restricted in
+  let t = apply_group_policy span groups t keys in
+  let t = apply_group_policy span policy t [ x ] in
+  let t, added =
+    match Option.value (get g Ties) ~default:Verb.Keep_ties, get g Order_by with
+    | Keep_ties, Some _ ->
+      fail
+        span
+        Wrong_arguments
+        "order_by = decides between tied rows, so it needs ties = drop"
+    | Keep_ties, None ->
+      position context span t ~by:keys place Rank [ x, direction ], [ place ]
+    | Drop_ties, breakers ->
+      let breakers = Option.value breakers ~default:[] in
+      List.iter (fun (n, _) -> ignore (column span t n)) breakers;
+      let deciding = keys @ (x :: List.map fst breakers) in
+      let undecided, t, last, added =
+        match C.totality ~by:keys t with
+        | Total ->
+          ( None
+          , position context span t ~by:[] earlier_place Position []
+          , [ earlier_place, C.Ascending ]
+          , [ earlier_place ] )
+        | Unproved columns ->
+          ( Some (deciding @ columns)
+          , position context span t ~by:[] earlier_place Position []
+          , [ earlier_place, C.Ascending ]
+          , [ earlier_place ] )
+        | Unordered | Unprovable -> Some deciding, t, [], []
+      in
+      let order = ((x, direction) :: breakers) @ last in
+      let entry = t in
+      let t = position context span t ~by:keys place Position order in
+      let t =
+        match undecided with
+        | Some columns when not (unique entry columns) ->
+          let columns = List.sort_uniq compare columns in
+          add span (Assert_cutoff { place; count = n; columns }) t
+        | _ -> t
+      in
+      t, place :: added
+  in
+  let t = without span (first_places span t n) added in
+  let t =
+    match keys with
+    | [] ->
+      let sorted = [ Option.get (C.column_id t x), direction ] in
+      add
+        span
+        (Arrange [ make span (T.column (typ t x)) (Column x), direction ])
+        { t with order = Some { sorted; whole = true; total = false } }
+    | _ -> { t with order = None }
+  in
+  if secret then everything t else t
 ;;
 
 let filter context span (t : C.table) g =
@@ -633,6 +1073,8 @@ let filter context span (t : C.table) g =
     let known = context.facts t in
     let facts = if decides_every_row then Fact.assume known condition true else known in
     let refined = Fact.present_columns facts in
+    let t = ordered_for (positional_reduction predicate) t t in
+    let t = with_local_orders t predicate in
     let t = add span (Filter predicate) t in
     let t =
       { t with
@@ -668,7 +1110,12 @@ let arrange context span (t : C.table) g =
     |> prefix Option.is_some
     |> List.map Option.get
   in
-  let t = add span (Arrange keys) { t with order = Some sorted } in
+  let t = ordered_for (List.find_map (fun (x, _) -> positional_reduction x) keys) t t in
+  let t = List.fold_left (fun t (x, _) -> with_local_orders t x) t keys in
+  let order : C.order =
+    { sorted; whole = List.compare_lengths sorted keys = 0; total = false }
+  in
+  let t = add span (Arrange keys) { t with order = Some order } in
   if List.exists (fun (x, _) -> private_ t x) keys then everything t else t
 ;;
 
@@ -750,7 +1197,10 @@ let pivot span (t : C.table) wider g =
     if not (distinct (List.map fst schema))
     then fail span Pivot_shape "The pivot repeats a column name";
     let hidden = List.exists (fun c -> List.mem c t.restricted) columns in
-    let t = add span (Pivot_longer { ids; columns; names_to; values_to }) t in
+    let promotes =
+      element.base = Float && List.exists (fun typ -> T.repr (T.scalar typ) = Int) types
+    in
+    let t = add span (Pivot_longer { ids; columns; names_to; values_to; promotes }) t in
     { t with
       schema
     ; keys = []
@@ -922,20 +1372,9 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
       (existing span t (List.map column_name (positional g)))
       [ Some (Defines (Plain "n")), at (Call (at (Name (Bare, "n")), [])) ]
   | Arrange -> arrange context span t g
-  | Slice_head ->
-    let n =
-      match get g N, g.rest with
-      | Some n, [] -> n
-      | _ -> fail span Wrong_arguments "slice_head takes n = count"
-    in
-    if not (total t)
-    then
-      fail
-        span
-        Unordered_slice
-        "slice_head needs a total order: arrange by columns that include a key of the \
-         table, or establish one with assert_key";
-    add span (Take n) t
+  | Slice_head -> slice_head context span t g
+  | Slice_min -> extreme context span t g Ascending
+  | Slice_max -> extreme context span t g Descending
   | Distinct ->
     let missing = get g Missing in
     let group_missing = get g Group_missing in

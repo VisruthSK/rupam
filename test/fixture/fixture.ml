@@ -197,7 +197,11 @@ let on_session session source =
     }
 ;;
 
-let unordered source =
+type ordering =
+  | Total
+  | Sorted_by of string list
+
+let ordering source =
   match
     Elaborate.program
       (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
@@ -208,9 +212,13 @@ let unordered source =
      | ( Define (_, { node = Table t; _ })
        | Show { node = Table t; _ }
        | Write ({ node = Table t; _ }, _) )
-       :: _ -> t.order = None
-     | _ -> false)
-  | exception _ -> false
+       :: _ ->
+       (match TransformIR.totality t, TransformIR.sorted_by t with
+        | Total, _ -> Total
+        | (Unordered | Unproved _ | Unprovable), sorted ->
+          Sorted_by (Option.value sorted ~default:[]))
+     | _ -> Total)
+  | exception _ -> Total
 ;;
 
 let refinements source =
@@ -247,14 +255,45 @@ let contains text part =
   from 0
 ;;
 
-let rows_as_bag text =
-  match String.split_on_char '\n' text with
-  | header :: rows -> header :: List.sort compare rows
-  | [] -> []
+let split_row row =
+  let rec cells cell quoted = function
+    | [] -> [ List.rev cell ]
+    | '\\' :: c :: rest when quoted -> cells (c :: '\\' :: cell) quoted rest
+    | '"' :: rest -> cells ('"' :: cell) (not quoted) rest
+    | ',' :: rest when not quoted -> List.rev cell :: cells [] quoted rest
+    | c :: rest -> cells (c :: cell) quoted rest
+  in
+  List.map
+    (fun cs -> String.of_seq (List.to_seq cs))
+    (cells [] false (List.of_seq (String.to_seq row)))
 ;;
 
-let same ~unordered expected actual =
-  if unordered then rows_as_bag expected = rows_as_bag actual else expected = actual
+let tie_blocks sorted text =
+  match String.split_on_char '\n' text with
+  | [] -> []
+  | header :: rows ->
+    let names = split_row header in
+    let key row =
+      List.filter_map
+        (fun (name, cell) -> if List.mem name sorted then Some cell else None)
+        (List.combine names (split_row row))
+    in
+    let blocks =
+      List.fold_left
+        (fun blocks row ->
+           match blocks with
+           | (k, rows) :: rest when k = key row -> (k, row :: rows) :: rest
+           | _ -> (key row, [ row ]) :: blocks)
+        []
+        rows
+    in
+    [ header ] :: List.rev_map (fun (_, rows) -> List.sort compare rows) blocks
+;;
+
+let same ordering expected actual =
+  match ordering with
+  | Total -> expected = actual
+  | Sorted_by sorted -> tie_blocks sorted expected = tie_blocks sorted actual
 ;;
 
 let parquet_cell typ = function
@@ -344,7 +383,7 @@ and judge ?session ~run fixture =
       | None -> run source
       | Some session -> on_session session source
     in
-    let unordered = expect.value <> None && unordered source in
+    let ordering = if expect.value = None then Total else ordering source in
     let compare ?(equal = String.equal) what expected actual =
       match expected with
       | Some e when not (Option.fold ~none:false ~some:(equal e) actual) ->
@@ -366,7 +405,7 @@ and judge ?session ~run fixture =
        List.filter_map
          Fun.id
          [ compare "type" expect.typ outcome.typ
-         ; compare ~equal:(same ~unordered) "value" expect.value outcome.value
+         ; compare ~equal:(same ordering) "value" expect.value outcome.value
          ; compare "diagnostic" expect.diagnostic outcome.diagnostic
          ; (match expect.message, outcome.message with
             | Some part, Some actual when contains actual part -> None
