@@ -1,6 +1,6 @@
 id = "C250"
 status = "active"
-title = "Pattern validated during checking"
+title = "Pattern validated statically"
 section = "stdlib.md#regex"
 program = '''`filter(str_detect(region, "(?=N)"))`'''
 expected = '''`syntax-error` before anything runs: lookaround is not in the regex dialect'''

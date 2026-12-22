@@ -241,7 +241,7 @@ from observation order. Vectors have an intrinsic position order.
   must be a vector receives one whole, because its most general instance
   already matches.
   Lifted vectors must have equal lengths: a mismatch is a type error when
-  both lengths are known statically and a runtime `length-mismatch` error
+  both lengths are known statically and a dynamic `length-mismatch` error
   otherwise.
 - Reduction and transform constraints propagate through calls and higher-order
   functions, separately for each parameter. A consumed collection is the
@@ -582,9 +582,9 @@ follows a value through bindings, columns and later stages, and through
 `+`, `-`, `*`, `%`, negation and `abs` of whole values. An `Int` converted to
 `Float` and a whole constant such as `2.0` are whole.
 
-A whole value outside the Int range is a `conversion-range` error, reported
-during checking when the value is a [constant](#constants) and otherwise when
-a session evaluates it. `Int` does not read text: that is what the
+A whole value outside the Int range is a `conversion-range` error: a static
+error when the value is a [constant](#constants) and a dynamic error
+otherwise. `Int` does not read text: that is what the
 [parsers](stdlib.md#parsing) do. A helper parameter that `Int(x)` converts
 needs a type annotation unless its use already makes it a number.
 
@@ -661,13 +661,36 @@ type Usd = new Float deriving (comparable)
 A constant is a value known while Rupam checks the program: a literal; a name
 bound at top level to a constant; a string or path whose interpolated pieces
 are constants without format specs; or a number whose value the checker knows
-exactly. A function parameter, a branch of `if` or `match`, and a value
+exactly. A branch of `if` or `match` and a value
 computed from data are not constants. A regex pattern (`str_detect`,
 `matches()`), the text of `starts_with()`, `ends_with()` and `contains()`, a
 `parse_date` format, a `floor_date` unit, the path a reader, a writer or
 `absolute` takes, and each interpolated piece of a path must be constants;
 anything else there is `needs-constant`. For the same reason `str_detect`,
 `parse_date`, `floor_date` and `absolute` cannot be passed as function values.
+
+A helper parameter used as a pattern, a `parse_date` format, a `floor_date`
+unit or the whole path of `absolute` is a *constant parameter*. Its type is
+marked `constant` in the signature, which is a property of the parameter, like
+`?`, and not another type:
+
+```rupam
+has(x, p) := str_detect(x, p)
+```
+
+```text
+has : (String, constant Regex) -> Bool
+```
+
+Each call must give a constant parameter a constant, and the call is where that
+constant is checked: `has(name, r"^A")` is accepted, `has(name, other)` is
+`needs-constant` at `other`, and `has(name, "[")` is the error that
+`str_detect(name, "[")` reports. A helper that passes its own parameter on to a
+constant parameter has a constant parameter too. A helper with a constant
+parameter cannot be passed as a value, like `str_detect`; write
+`fn(x) has(x, r"^A")`. The parameters of a function inside an expression are not
+constant parameters. The path a reader or a writer takes, a piece of a path, and
+the text of a selector still need a constant where they are written.
 
 ## Effects
 

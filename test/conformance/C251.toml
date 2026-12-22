@@ -1,6 +1,6 @@
 id = "C251"
 status = "active"
-title = "Regex literal validated during checking"
+title = "Regex literal validated statically"
 section = "syntax.md#literals"
 program = '''`select(matches(r"[z-a]"))`'''
 expected = '''`syntax-error`: the class range runs backwards'''

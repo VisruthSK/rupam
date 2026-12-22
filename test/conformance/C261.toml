@@ -1,9 +1,9 @@
 id = "C261"
 status = "active"
-title = "Path interpolation computed during checking"
+title = "Path interpolation computed statically"
 section = "syntax.md#literals"
 program = '''`name := "sales"; read_csv(p"conformance/data/{name}.csv")`'''
-expected = '''the sales table: the interpolated piece is known during checking, so the input is resolved and locked'''
+expected = '''the sales table: the interpolated piece is known statically, so the input is resolved and locked'''
 
 [run]
 source = '''

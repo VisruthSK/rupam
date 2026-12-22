@@ -1,6 +1,6 @@
 id = "C275"
 status = "active"
-title = "Time literal validated during checking"
+title = "Time literal validated statically"
 section = "syntax.md#literals"
 program = '''`t"24:00"`, `t"9:30"`'''
 expected = '''`syntax-error`: a time is `hh:mm` or `hh:mm:ss` from `00:00` to `23:59:59`'''

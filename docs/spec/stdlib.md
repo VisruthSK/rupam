@@ -45,7 +45,7 @@ or `Int64` is exact: `[MAX, 1, -MAX]` overflows in every order. Counts are
 available; if an intermediate overflow can be avoided by a
 semantics-preserving stable algorithm, prefer it. Nonfinite final results are
 errors. Native floating rounding and algorithm limitations remain documented;
-development checks report a nonfinite intermediate result rather than accept a
+dynamic checks report a nonfinite intermediate result rather than accept a
 wrong one, and fixtures must distinguish this limitation from integer
 exactness. `first` and `last` are positional; `n_distinct` is `n(distinct(x))` (see
 [Missing values](missing.md#results)). Exact relational equivalence, not
@@ -111,9 +111,9 @@ failures, not arithmetic overflow.
 
 `parse_int`, `parse_float`, `parse_bool`, `parse_date(s, format)`,
 `parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T`.
-Text that is not a value of that type is a `parse-failure` error. The error is
-reported during checking when the text is a [constant](types.md#constants),
-and otherwise when a session evaluates it. Missing input stays missing.
+Text that is not a value of that type is a `parse-failure` error. It is a
+static error when the text is a [constant](types.md#constants),
+and a dynamic error otherwise. Missing input stays missing.
 
 `invalid = none` makes any parser return `T?`, with `None` for text that does
 not parse, to handle with `match` or `??`. Each parser has an alias that does
@@ -165,7 +165,7 @@ and `* + ? {m,n}` with lazy forms. Each explicit repetition count is at most
 1000. A quantified expression may expand to at most 1000 atoms, counting all
 alternatives and nested repetitions. For an unbounded repetition the minimum
 count is used, with at least one copy counted. No backreferences or lookaround.
-Patterns are validated during checking. `str_detect` and `matches()` take a `Regex`
+Patterns are validated statically. `str_detect` and `matches()` take a `Regex`
 (`r"..."`) or a `String` [constant](types.md#constants). Match leftmost-first,
 nonoverlapping; dot excludes newline, anchors match the string boundaries, and
 shorthand classes use ASCII digit/word/whitespace definitions on every target.
@@ -198,7 +198,7 @@ month and `DD` a two-digit day, each written exactly once, and every other
 character matches itself, as in `"DD/MM/YYYY"`. Any other run of `Y`, `M` or
 `D` is an error, and so are the lowercase letters `y`, `m`, `d`, `h` and `s`:
 ISO 8601 writes dates in uppercase and times in lowercase, so `mm` is
-minutes. The format is checked during checking and consumes the whole string.
+minutes. The format is checked statically and consumes the whole string.
 Text that does not match, or names no real date such as `2026-02-30`, is a
 [parse failure](#parsing). A real date outside the supported range is a
 capability error even with `invalid = none`.

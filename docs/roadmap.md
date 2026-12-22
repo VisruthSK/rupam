@@ -70,7 +70,7 @@ Windows.
    Still open: contract bounds as intervals (C147, waits for contract
    validation in alpha.3 item 4); discharging pending domain obligations
    from ingestion evidence and the lock (C27, with the evidence work); a
-   development check in the session that names the violated domain, which
+   dynamic check that names the violated domain, which
    needs guarded evaluation (alpha.3 item 6) so that it never fails on rows
    a guard excludes; and the formal semantics of the refinement rules, part of the
    Refinements row of full formal verification (Before 1.0.0).
@@ -132,7 +132,7 @@ Windows.
    reductions, variants, `~=`, `parse_date`, number formats, and r-dplyr's
    reads, writes and pivots all lower to native R. python-polars reads,
    pivots, dates, Kleene logic, sequences and vector reductions lower to
-   native Polars and Python. `rp_` helpers remain only for session checks and
+   native Polars and Python. The runtime library remains only for dynamic checks and
    for printing values in Rupam's own text form.
 
 ## 0.0.0-alpha.3: the full grammar
@@ -148,7 +148,7 @@ Windows.
 3. **The data analysts actually have**: `DateTime` with zones (C33, C34,
    C95), stored as a UTC instant with the zone name in the type, never an
    offset. Zones are `"UTC"` or IANA names; a fixed offset such as
-   `"+05:30"` is an error during checking. Full `Time` support in tables: `Time` columns read
+   `"+05:30"` is a static error. Full `Time` support in tables: `Time` columns read
    from files and made by `mutate` and `summarise` on every dialect, which
    alpha.2 rejects with `unsupported-column-type`; explicit conversions with wholeness from `floor`,
    `ceiling`, `trunc` and `round` (C40, C49, C64); strings and regex;
@@ -171,13 +171,13 @@ Windows.
 6. **Guarded evaluation in Core**: active rows and the enclosing group
    represented together, with their Core semantics fixed before the interface
    is written (C110, C119, C121, C123; fixes C11 on dplyr). With it, the
-   development checks name the violated requirement of `/`, `%`, `sqrt`,
+   dynamic checks name the violated requirement of `/`, `%`, `sqrt`,
    `log` and `^` and suggest a filter or safe helper, instead of reporting a
    non-finite result, without failing on rows a guard excludes. Until then a
-   session check on a column also covers rows that `if` or `match` does not
+   dynamic check on a column also covers rows that `if` or `match` does not
    select: in `if (n == 1) d + days(1) else d`, a row with another `n` and the
    date 9999-12-31 is reported as out of range. `Int` overflow, date ranges and
-   `parse_date` are all affected. Exported code is not.
+   `parse_date` are all affected. Unchecked execution is not.
 7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
    combines columns from different stages or filters is rejected at the call.
@@ -213,11 +213,11 @@ Windows.
 13. **Numeric interpolation**. Redesign the grammar after `::` and define
     portable rendering and allocation limits for width, precision and
     multibyte padding across the reference evaluator, Python and R.
-14. **Fewer runtime helpers in exported code**
-    ([rule](spec/dialects.md#dialect-modules)). Remove each `rp_*` helper the
+14. **A smaller runtime library in target programs**
+    ([rule](spec/dialects.md#dialect-modules)). Remove each `rp_*` function the
     compiler can resolve from types: expand `rp_equal` into native
     comparisons of known fields, print computed values without `rp_show`, and
-    export one named function for each type a helper is used with, so a
+    generate one named function for each type a helper is used with, so a
     helper such as `render(x) := "<{x}>"` keeps its name.
 15. **The remaining parsers**: `parse_int`, `parse_float`, `parse_bool`,
     `parse_datetime` and `parse_enum`, each an error on invalid text with an
@@ -339,7 +339,7 @@ before and after.
    schema discovery accepted by lock, obligations discharged by locked
    evidence, and presence from evidence. Pending domain obligations over
    data, such as an unproven divisor, are listed by the session, discharged
-   by that evidence, recorded by `:lock`, and block a strict export while
+   by that evidence, recorded by `:lock`, and block strict code generation while
    unresolved (C27).
 3. **Exhaustiveness from evidence** (C158, C159).
 4. **Complete semantic source maps**: generated R, Python and SQL, host

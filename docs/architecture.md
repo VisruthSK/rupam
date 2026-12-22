@@ -33,7 +33,7 @@ columns by name. Each table carries its ordered schema, keys and order.
 
 A program is a list of items: definitions, type declarations, values to show
 and tables to write. A table definition is an ordinary definition, so a
-compiled script and a REPL session both bind each table once and refer to it
+target program and a REPL session both bind each table once and refer to it
 by name.
 
 ## Elaborate
@@ -64,8 +64,7 @@ The judgment is split by stage:
 
 A host lowers scalar core to its language and owns printing, worker startup and
 source maps. A dialect lowers table core to its library. `Dialect` makes the
-decisions every dialect shares (missing-policy forms, unchecked checks
-removed), and `Dplyr` and `Polars` render them. `R_host` with `Dplyr` and
+decisions every dialect shares (missing-policy forms, check erasure), and `Dplyr` and `Polars` render them. `R_host` with `Dplyr` and
 `Python_host` with `Polars` each turn items into a script. The REPL sends
 the same statements to a persistent worker, so each binding is evaluated once
 and later items refer to it by name.

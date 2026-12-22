@@ -3,7 +3,7 @@ status = "active"
 title = "Pattern must be a constant"
 section = "types.md#constants"
 program = '''`fn(p) str_detect("abc", p)`'''
-expected = '''`needs-constant`: a function parameter is not a constant, so the pattern cannot be validated during checking'''
+expected = '''`needs-constant`: a function parameter is not a constant, so the pattern cannot be validated statically'''
 
 [run]
 source = '''
