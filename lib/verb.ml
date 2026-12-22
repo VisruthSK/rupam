@@ -9,6 +9,8 @@ type t =
   | Count
   | Arrange
   | Slice_head
+  | Slice_min
+  | Slice_max
   | Distinct
   | Assert_key
   | Pivot_longer
@@ -19,6 +21,10 @@ type output =
   | Print
   | Write_parquet
 
+type ties =
+  | Keep_ties
+  | Drop_ties
+
 type _ option_ =
   | Missing : C.policy option_
   | Group_missing : C.policy option_
@@ -27,6 +33,8 @@ type _ option_ =
   | Relationship : C.relationship option_
   | Unmatched : bool option_
   | N : int option_
+  | Ties : ties option_
+  | Order_by : (string * C.direction) list option_
   | Cols : string list option_
   | Names_to : string option_
   | Values_to : string option_
@@ -55,6 +63,8 @@ let label : type a. a option_ -> string = function
   | Relationship -> "relationship"
   | Unmatched -> "unmatched"
   | N -> "n"
+  | Ties -> "ties"
+  | Order_by -> "order_by"
   | Cols -> "cols"
   | Names_to -> "names_to"
   | Values_to -> "values_to"
@@ -137,6 +147,14 @@ let join kind =
     [ Option Join_by; Option Missing; Option Relationship; Option Unmatched ]
 ;;
 
+let extreme ~cases name which =
+  declare
+    ~cases
+    name
+    ("column, n = rows with the " ^ which ^ " values, ties = keep | drop, by = key")
+    (Option N :: Option Ties :: Option Order_by :: grouped)
+;;
+
 let declaration = function
   | Filter ->
     declare
@@ -171,8 +189,11 @@ let declaration = function
     declare
       ~cases:[ "C18"; "C19" ]
       "slice_head"
-      "n = rows of an arranged table"
-      [ Option N ]
+      "n = rows of an arranged table, by = key"
+      (Option N :: grouped)
+  | Slice_min ->
+    extreme ~cases:[ "C108"; "C323"; "C325"; "C329"; "C330" ] "slice_min" "smallest"
+  | Slice_max -> extreme ~cases:[ "C326"; "C327"; "C328"; "C332" ] "slice_max" "largest"
   | Count -> declare ~cases:[ "C169" ] "count" "columns to count rows by" policies
   | Distinct ->
     declare ~cases:[ "C17"; "C70" ] ~labels:Column_names "distinct" "columns" policies
@@ -206,6 +227,8 @@ let all =
   ; Summarize
   ; Arrange
   ; Slice_head
+  ; Slice_min
+  ; Slice_max
   ; Count
   ; Distinct
   ; Assert_key

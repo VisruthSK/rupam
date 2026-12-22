@@ -162,6 +162,27 @@ def rp_assert_present(frame, columns):
     return frame
 
 
+def rp_assert_cutoff(frame, place, count, columns):
+    edge = frame.filter(pl.col(place).is_in([count, count + 1]))
+    if edge.select(pl.struct(columns).is_duplicated().any()).collect().item():
+        raise RupamError(
+            "unordered-slice",
+            f"Rows tie on {', '.join(columns)} where the slice ends, so which to keep is "
+            "not decided. Break the tie with order_by =, or keep them all with ties = keep",
+        )
+    return frame
+
+
+def rp_assert_total(frame, columns):
+    if frame.select(pl.struct(columns).is_duplicated().any()).collect().item():
+        raise RupamError(
+            "unordered-slice",
+            f"Some rows tie on {', '.join(columns)}, so their order is not decided. "
+            "Add columns to the sort until no two rows tie",
+        )
+    return frame
+
+
 def rp_present(series):
     if series.null_count() > 0:
         raise RupamError(

@@ -1,6 +1,16 @@
 id = "C108"
-status = "pending"
-title = "Slice with ties dropped"
+status = "active"
+title = "Slice with ties dropped, tie inside"
 section = "tables.md#order"
-program = '''`slice_min(score, n = 2, ties = drop)` with scores `[1,1,2]` then with `[1,2,2]`'''
-expected = '''first succeeds with sorted tied output; second needs cutoff tie-breaker'''
+program = '''`slice_min(score, n = 2, ties = drop)` with scores `[1, 1, 2]`'''
+expected = '''accepted: the tie does not cross the cutoff'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/scores_low.csv") |> slice_min(score, n = 2, ties = drop) |> select(score)
+'''
+
+[expect]
+value = '''score
+1
+1'''

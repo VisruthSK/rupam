@@ -1,0 +1,16 @@
+id = "C314"
+status = "active"
+title = "Order survives removing its sort column"
+section = "tables.md#order"
+program = '''`assert_key(a) |> arrange(a) |> select(d) |> slice_head(n = 2)`'''
+expected = '''accepted: the order was proved before `a` was removed'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/repeated_match.csv") |> assert_key(a) |> arrange(a) |> select(d) |> slice_head(n = 2)
+'''
+
+[expect]
+value = '''d
+1
+1'''
