@@ -36,15 +36,15 @@ let%expect_test "the types derived from the library's definitions" =
     (scope ()).library;
   [%expect
     {|
-    mad : (Column<Float>) -> Float?; reduces x per group (median); needs missing = when x can be missing
+    mad : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     positive : (Number) -> Number?
     nonnegative : (Number) -> Number?
     nonzero : (Number) -> Number?
-    ratio : (Number, Number2) -> Float?
+    ratio : (Number, Number) -> Float?
     years : (Int) -> Period
-    center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+    center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     scale : (Column<Number>) -> Float?; reduces x per group (sd); needs missing = when x can be missing
-    standardize : (Column<Float>) -> Float?; reduces x per group (mean, sd); needs missing = when x can be missing
+    standardize : (Column<Number>) -> Float?; reduces x per group (mean, sd); needs missing = when x can be missing
     rescale : (Column<Number>) -> Float?; reduces x per group (max, min); needs missing = when x can be missing
     |}]
 ;;
@@ -76,7 +76,7 @@ let%expect_test "a mistake in a library call is reported at the call" =
     {|
     missing-policy-required: standardize reduces a column that can be missing, through mean. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
       2: mean reduces the column here
-    column-required: standardize reduces x, so it needs a column or a vector, not a single value. standardize : (Column<Float>) -> Float?
+    column-required: standardize reduces x, so it needs a column or a vector, not a single value. standardize : (Column<Number>) -> Float?
     wrong-arguments: positive takes 1 argument
     type-mismatch: Expected Number, found String
     wrong-arguments: ratio takes 2 arguments
@@ -140,9 +140,9 @@ lost := mad_of([1.0, 2.0, 4.0])|};
     {|
     kept : Table<{a: Float?}> where a in 0..
     type-mismatch: Expected Column<Float>, found Column<Float?>
-    mad_of : (Column<Float>) -> Float?; reduces x per group (median); needs missing = when x can be missing
+    mad_of : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     column : Table<{a: Float}>
-    mad_of : (Column<Float>) -> Float?; reduces x per group (median); needs missing = when x can be missing
+    mad_of : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     lost : Float?
     |}]
 ;;
