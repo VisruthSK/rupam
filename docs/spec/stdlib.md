@@ -78,7 +78,9 @@ positive Int bucket count; distribute observations into buckets differing
 in size by at most one, larger buckets first. Distinct values establish the
 rank order directly; only ties require meaningful observation order, not
 arbitrary physical row positions. Positional transforms accept
-operation-local `order_by =` (see [Tables](tables.md#order)).
+operation-local `order_by =` for columns (see [Tables](tables.md#order)).
+On vectors, `rank` returns ranks in input order and `cumsum` and `cummean`
+use the vector's own order.
 
 For centering, scaling, ranking and rescaling, `skip` computes using present
 observations, preserving missing positions; `keep` produces missing

@@ -313,6 +313,7 @@ val add_stage : Syntax.span -> step -> table -> table
 val row : table -> Types.row
 val exists : (expr -> bool) -> expr -> bool
 val columns : expr -> string list
+val reads_rows : expr -> bool
 val reduces : expr -> bool
 val inlined : expr -> expr
 val sources : table -> string list

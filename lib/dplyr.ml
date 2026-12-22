@@ -345,6 +345,7 @@ let summarise arguments = R.Call (R.Name "summarise", arguments)
 type domain =
   | Observed of string list
   | Supplied of string * R.expr
+  | Computed of string * R.expr
 
 type grid =
   { within : string list
@@ -375,6 +376,16 @@ module type TABLES = sig
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
   val add_days : R.expr -> R.expr -> R.expr
+
+  val computed
+    :  R.expr
+    -> by:string list
+    -> string
+    -> T.t
+    -> C.expr
+    -> (C.expr -> R.expr)
+    -> R.expr
+
   val summarise : R.expr -> by:string list -> R.argument list -> R.expr
 
   val join
@@ -531,9 +542,33 @@ let vector_reduction ~checked r policy x value =
     value
 ;;
 
-(* A running total over rows in order. R's own makes everything after a missing value
-   missing. *)
-let running ~average ~skips x =
+let ranking (ties : C.ties) (input : C.expr) decision x =
+  let rank =
+    match ties with
+    | Min_ties -> R.call "min_rank" [ x ]
+    | Dense_ties -> R.call "dense_rank" [ x ]
+    | Average_ties | Max_ties ->
+      (* Base R would order text by the locale. *)
+      let ordered =
+        if T.repr (T.scalar input.typ) = String then R.call "min_rank" [ x ] else x
+      in
+      R.Call
+        ( R.Name "rank"
+        , [ R.Positional ordered
+          ; R.Named ("na.last", R.String "keep")
+          ; R.Named
+              ("ties.method", R.String (if ties = Max_ties then "max" else "average"))
+          ] )
+  in
+  let rank = double rank in
+  if C.decided decision = Keep && T.is_optional input.typ
+  then (
+    let missing = R.call "is.na" [ x ] in
+    if_else (R.Binary (Either, missing, R.call "any" [ missing ])) R.Na_real rank)
+  else rank
+;;
+
+let running ?(vector = false) ~average ~skips x =
   let missing = R.call "is.na" [ x ] in
   let zeroed =
     R.qualified "dplyr" "coalesce" [ R.Positional x; R.Positional (R.Number "0") ]
@@ -548,6 +583,8 @@ let running ~average ~skips x =
         , total
         , if skips
           then R.call "cumsum" [ R.call "as.numeric" [ R.Not missing ] ]
+          else if vector
+          then R.call "seq_along" [ x ]
           else R.call "row_number" [] )
   in
   if skips then if_else missing R.Na_real value else value
@@ -564,6 +601,8 @@ let native_order = function
   | [ ((x : C.expr), C.Ascending) ] -> not (T.is_optional x.typ)
   | _ -> false
 ;;
+
+let rows_name = "rp_rows"
 
 module Make (Tables : TABLES) = struct
   let ordering = function
@@ -683,30 +722,7 @@ module Make (Tables : TABLES) = struct
              ]
          else rank)
     | Window (Ranking { ties; input; decision }, _) ->
-      let x = go input in
-      let rank =
-        match ties with
-        | Min_ties -> R.call "min_rank" [ x ]
-        | Dense_ties -> R.call "dense_rank" [ x ]
-        | Average_ties | Max_ties ->
-          (* Base R would order text by the locale. *)
-          let ordered =
-            if T.repr (T.scalar input.typ) = String then R.call "min_rank" [ x ] else x
-          in
-          R.Call
-            ( R.Name "rank"
-            , [ R.Positional ordered
-              ; R.Named ("na.last", R.String "keep")
-              ; R.Named
-                  ("ties.method", R.String (if ties = Max_ties then "max" else "average"))
-              ] )
-      in
-      let rank = double rank in
-      if C.decided decision = Keep && T.is_optional input.typ
-      then (
-        let missing = R.call "is.na" [ x ] in
-        if_else (R.Binary (Either, missing, R.call "any" [ missing ])) R.Na_real rank)
-      else rank
+      ranking ties input decision (go input)
     | Window (Running { average; input; decision }, order) ->
       let x = go input in
       let apply =
@@ -858,6 +874,14 @@ module Make (Tables : TABLES) = struct
         List.map
           (function
             | C.Observed names -> Observed names
+            | Supplied { name; values; holds } when C.reads_rows values ->
+              let render x =
+                if C.reads_rows x then expression Unchecked names x else scalar x
+              in
+              let computed =
+                Tables.computed (R.Name rows_name) ~by:g.within name holds values render
+              in
+              Computed (name, R.pipe computed (R.call "distinct" []))
             | Supplied { name; values; _ } -> Supplied (name, scalar values))
           g.domains
     }
@@ -1403,7 +1427,6 @@ let arrow_type t =
 ;;
 
 (* Combinations written as joins, for a table named [rows]. *)
-let rows_name = "rp_rows"
 let missing_matches = R.Named ("na_matches", R.String "na")
 
 let combinations ~rows (grid : grid) =
@@ -1422,21 +1445,27 @@ let combinations ~rows (grid : grid) =
     R.pipe (rows [ R.Named (name, values) ]) (R.call "distinct" [])
   in
   let cross other = R.Call (R.Name "cross_join", [ R.Positional other ]) in
-  let join input = function
-    | Observed names when grid.within <> [] ->
+  let combine input other =
+    if grid.within = []
+    then R.pipe input (cross other)
+    else
       R.pipe
         input
         (R.Call
            ( R.Name "inner_join"
-           , [ R.Positional (read names)
+           , [ R.Positional other
              ; R.Named ("by", R.strings grid.within)
              ; missing_matches
              ; R.Named ("relationship", R.String "many-to-many")
              ] ))
-    | Observed names -> R.pipe input (cross (read names))
+  in
+  let join input = function
+    | Observed names -> combine input (read names)
+    | Computed (_, other) -> combine input other
     | Supplied (name, values) -> R.pipe input (cross (supplied name values))
   in
   match grid.domains with
+  | Computed (_, other) :: rest when grid.within = [] -> List.fold_left join other rest
   | Observed names :: rest -> List.fold_left join (read names) rest
   | Supplied (name, values) :: rest when grid.within = [] ->
     List.fold_left join (supplied name values) rest
@@ -1448,7 +1477,7 @@ let grid_names (grid : grid) =
   @ List.concat_map
       (function
         | Observed names -> names
-        | Supplied (name, _) -> [ name ])
+        | Supplied (name, _) | Computed (name, _) -> [ name ])
       grid.domains
 ;;
 
@@ -1605,6 +1634,35 @@ module Tibbles = struct
   let add_days = add_days
   let summarise input ~by measures = R.pipe input (summarise (measures @ by_columns by))
 
+  let computed input ~by name holds values render =
+    let result =
+      match (C.inlined values).node with
+      | Sequence (first, last) ->
+        let first = render first
+        and last = render last in
+        R.If
+          ( R.Binary (Less_equal, first, last)
+          , double (R.Binary (Range, first, last))
+          , R.call "numeric" [] )
+      | List items -> R.call "c" (List.map render items)
+      | _ ->
+        Diagnostic.fail
+          ~span:values.span
+          Unsupported_feature
+          "A computed dplyr domain needs a range or list"
+    in
+    let result =
+      if by <> []
+      then result
+      else
+        R.If
+          ( R.Binary (Greater, R.qualified "dplyr" "n" [], R.Number "0")
+          , result
+          , R.Index (missing holds, R.Number "0") )
+    in
+    R.pipe input (R.qualified "dplyr" "reframe" (R.Named (name, result) :: by_columns by))
+  ;;
+
   let join left right ~key ~kind ~relationship ~columns:_ =
     R.Call
       ( R.Name (C.join_name kind ^ "_join")
@@ -1647,6 +1705,7 @@ module Tibbles = struct
       (function
         | Observed [ name ] -> grid.present && argument name
         | Observed _ -> false
+        | Computed _ -> true
         | Supplied (name, _) -> argument name)
       grid.domains
   ;;
@@ -1670,6 +1729,7 @@ module Tibbles = struct
            then R.qualified "tidyr" "drop_na" [ R.Positional nesting ]
            else nesting)
       | Supplied (name, values) -> R.Named (name, values)
+      | Computed _ -> assert false
     in
     let combined input =
       R.pipe input (R.qualified "tidyr" verb (List.map domain grid.domains @ options))
@@ -1990,6 +2050,52 @@ module Tidypolars = struct
                    ] )))
            (summarise measures))
         (R.call "ungroup" [])
+  ;;
+
+  let computed input ~by name holds values render =
+    let rec fresh n = if List.mem n by || n = name then fresh (n ^ "_") else n in
+    let column n = R.Call (pl "col", [ R.Positional (R.String n) ]) in
+    let fields, build =
+      match (C.inlined values).node with
+      | Sequence (first, last) ->
+        ( [ first; last ]
+        , (function
+            | [ a; b ] ->
+              R.Call
+                ( pl "int_ranges"
+                , [ R.Positional a; R.Positional (R.Binary (Add, b, R.Number "1")) ] )
+            | _ -> assert false) )
+      | List items ->
+        items, fun xs -> R.Call (pl "concat_list", List.map (fun x -> R.Positional x) xs)
+      | _ ->
+        Diagnostic.fail
+          ~span:values.span
+          Unsupported_feature
+          "A computed Polars domain needs a range or list"
+    in
+    let names = List.mapi (fun i _ -> fresh (".domain" ^ string_of_int i)) fields in
+    let measures = List.map2 (fun n x -> R.Named (n, render x)) names fields in
+    let count = fresh ".rows" in
+    let summary =
+      if by <> []
+      then summarise input ~by measures
+      else
+        R.pipe
+          (summarise input ~by (R.Named (count, R.qualified "dplyr" "n" []) :: measures))
+          (R.call "filter" [ R.Binary (Greater, R.Name count, R.Number "0") ])
+    in
+    let keys = List.map (fun n -> R.Positional (column n)) by in
+    let selected =
+      meth
+        (frame summary)
+        "select"
+        (keys @ [ R.Named (name, build (List.map column names)) ])
+    in
+    let expanded = meth selected "explode" [ R.Positional (R.String name) ] in
+    meth
+      expanded
+      "with_columns"
+      [ R.Named (name, meth (column name) "cast" [ R.Positional (polars_type holds) ]) ]
   ;;
 
   let add_days x n = R.Binary (Add, x, lubridate "ddays" [ n ])

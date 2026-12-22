@@ -1,0 +1,15 @@
+status = "active"
+title = "An empty table has no observed range"
+section = "tables.md#reshaping-and-combining"
+program = '''Expand a range on an empty input'''
+expected = '''No combinations are generated'''
+
+[run]
+source = '''
+t := Table([{year = 2020}]) |> filter(year > 2020)
+result := t |> expand(year = min(year)..max(year))
+'''
+
+[expect]
+type = '''Table<{year: Int}>'''
+value = '''year'''

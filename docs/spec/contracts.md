@@ -85,7 +85,8 @@ distinct enum domains is explicit. No additional data-dict keys are needed.
   aggregates and keys. Do not expose restricted values in error excerpts,
   profiles, previews or output files. This is accidental-disclosure protection,
   not a formal information-flow or confidentiality guarantee. Restricted
-  aggregates remain restricted by default. An explicit audited release policy
+  aggregates remain restricted by default. A `validate` report may show check
+  counts and failure fractions for restricted inputs. An explicit audited release policy
   for approved aggregates is deferred; no implicit declassification based on
   group size or aggregation.
 

@@ -440,10 +440,13 @@ results are compared. A pending case is specified but not yet implemented.
 | complete-fills-absent-rows | Complete fills absent rows | complete January and March cases to months `1..3` | February row created with None; fill changes only new cells by default | active |
 | complete-fills-existing-gaps | Complete fills existing gaps on request | `complete(k, fill = {v = 0}, explicit = all)` where a retained cell is None | the retained None becomes 0 and the column is present | active |
 | complete-inside-groups | Complete inside groups with fill | `complete(month = 1..3, by = site, fill = {cases = 0})` | each site has three months, and new cells hold 0 | active |
+| complete-observed-range | Complete a range within each group | Fill gaps between the first and last year at each site | Only the first site has a gap | active |
 | complete-retains-skipped-rows | Complete retains rows its domains skip | `complete(m = 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
+| complete-widens-bound-integers | Complete widens a bound integer vector | Complete Float doses from integer lengths | The domain matches the existing dose and adds the second dose | active |
 | duplicate-pivot-cell | Duplicate pivot cell | `pivot_wider` duplicate id/level cell; explicit `values_fn = sum` | error without aggregation; sum with aggregation | active |
 | duplicate-pivot-without-reduction | Duplicate pivot cell without a reduction | the same pivot without `values_fn` | `duplicate-pivot-cell` | active |
 | expand-crosses-columns | Expand crosses the values of columns | `expand(site, month)` on two sites and two months | all four combinations, unique on both columns | active |
+| expand-empty-observed-range | An empty table has no observed range | Expand a range on an empty input | No combinations are generated | active |
 | expand-over-enum-levels | Expand over enum levels | `expand` over known enum with an unobserved level and year `2025..2026` | complete Cartesian product, including unobserved level | pending |
 | expand-over-missing | Expand over missing values | `expand(g, m, missing = skip)` where both columns can be missing | missing values leave each domain, and the output is present | active |
 | nesting-keeps-observed-combinations | Nesting keeps observed combinations together | `expand(nesting(site, month), year = [2020, 2021])` | each observed pair with each year | active |
@@ -539,6 +542,11 @@ results are compared. A pending case is specified but not yet implemented.
 | row-numbers | Row numbers | `row_number(order_by = [month, desc(id)])` over the table and `row_number(order_by = month)` per patient | positions from 1 in the given order | active |
 | standardize-missing-values | Standardize with missing values | `standardize([2.0,None,4.0], missing = skip)` | `[-0.70710678,None,0.70710678]` | active |
 | standardize-reads-whole-column | Standardize reads the whole column | `standardize(revenue)` | whole-column; `Float?` | active |
+| vector-prefix-means | Running means use vector order | Average successive prefixes of an integer vector | Each result is a Float | active |
+| vector-prefix-sums | Running sums preserve missing positions in vectors | Sum a vector with a gap | The accumulator resumes after the gap | active |
+| vector-rank-missing-error | Rank rejects a missing vector element under error | Rank a vector containing None with missing = error | The missing element stops the run | active |
+| vector-ranks | Ranks share ties in a vector | Rank three observations with a tie | Tied values receive their average rank | active |
+| vector-sum-overflow | A vector prefix sum checks integer overflow | Accumulate past the largest Int | The checked sum fails | active |
 
 ### [Numbers](stdlib.md#numbers)
 

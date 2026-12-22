@@ -170,9 +170,9 @@ let windowed ctx span name kind ~missing args =
   let read (x : Syntax.expr) =
     let input = ctx.expr x in
     let parts =
-      try T.parts ~at:span ~allowed:[ T.Column ] input.typ with
-      | T.Shapes _ | T.Mismatch ->
-        fail span Column_required (name ^ " reads a column of a table")
+      try T.parts ~at:span ~allowed:T.collection input.typ with
+      | T.Shapes (earlier, later) -> shape_failure span earlier later
+      | T.Mismatch -> fail span Column_required (name ^ " reads a column or vector")
     in
     input, parts
   in
@@ -195,6 +195,8 @@ let windowed ctx span name kind ~missing args =
       (Window (Ranking { ties; input; decision }, []))
   | Cumulative { average }, [ x ] ->
     let input, parts = read x in
+    if order <> []
+    then Terms.constrain span (fun () -> T.restrict ~at:span [ T.Column ] input.typ.shape);
     expect_base x.span (T.fresh_base ~kind:Number ctx.level) parts.base;
     let decision =
       Requirement.transform ctx.ledger span ~name ~positional:(order = []) missing input
@@ -204,7 +206,8 @@ let windowed ctx span name kind ~missing args =
       span
       { parts with base = (T.parts input.typ).base }
       (Window (Running { average; input; decision }, order))
-  | (Rank | Cumulative _), _ -> fail span Wrong_arguments (name ^ " takes one column")
+  | (Rank | Cumulative _), _ ->
+    fail span Wrong_arguments (name ^ " takes one column or vector")
   | Row_number, [] ->
     if not ctx.in_table
     then fail span Column_required "row_number() numbers the rows of a table";

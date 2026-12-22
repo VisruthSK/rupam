@@ -556,6 +556,13 @@ let columns e =
   List.rev !found
 ;;
 
+let reads_rows =
+  exists (fun e ->
+    match e.node with
+    | Column _ | Count -> true
+    | _ -> false)
+;;
+
 let reduces =
   exists (fun e ->
     match e.node with

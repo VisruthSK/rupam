@@ -1,0 +1,14 @@
+status = "active"
+title = "Running sums preserve missing positions in vectors"
+section = "stdlib.md#transforms"
+program = '''Sum a vector with a gap'''
+expected = '''The accumulator resumes after the gap'''
+
+[run]
+source = '''
+cumsum([1, None, 3], missing = skip)
+'''
+
+[expect]
+type = "[Int?]"
+value = '''[1, None, 4]'''

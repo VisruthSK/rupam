@@ -1,0 +1,13 @@
+status = "active"
+title = "Rank rejects a missing vector element under error"
+section = "stdlib.md#transforms"
+program = '''Rank a vector containing None with missing = error'''
+expected = '''The missing element stops the run'''
+
+[run]
+source = '''
+rank([3, None, 1], missing = error)
+'''
+
+[expect]
+diagnostic = "missing-under-error"

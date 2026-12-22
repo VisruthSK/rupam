@@ -86,7 +86,8 @@ let positional_reduction e =
           | Reduce (r, _, x) when Prelude.positional r && C.shape x = Columnar ->
             found := Some (e.span, Prelude.reduction_name r);
             true
-          | Window (((Position | Rank | Shift _ | Running _) as window), []) ->
+          | Window (((Position | Rank | Shift _ | Running _) as window), [])
+            when C.shape e = Columnar ->
             let name =
               match window with
               | Position | Rank | Ranking _ -> "row_number"
@@ -1320,12 +1321,6 @@ let validate context span (t : C.table) g =
      | () -> ()
      | exception T.Mismatch ->
        fail x.span Type_mismatch "validate checks conditions, which are TRUE or FALSE");
-    if private_ t value
-    then
-      fail
-        x.span
-        Restricted_output
-        "This check would report on a restricted column, and validate shows its counts";
     if T.is_optional value.typ && missing = None
     then
       fail
@@ -1377,14 +1372,14 @@ let domain context (t : C.table) (label, (x : Syntax.expr)) =
   | None, _ -> Observed [ observed x ]
   | Some argument, _ ->
     let name = label_name (argument_label argument) in
-    let values = context.expression ~rows:Possibly_empty t x in
-    if C.columns values <> [] || C.reduces values
-    then
-      fail
-        x.span
-        Row_domain_mismatch
-        "Values for a domain do not read the table's columns. Name the column to use the \
-         values it holds";
+    let values = context.expression ~rows:Nonempty t x in
+    let values =
+      match T.field 1 (C.row t) name, T.vector_element values.typ with
+      | Some stored, Some element
+        when T.repr (T.scalar stored) = Float && T.repr (T.scalar element) = Int ->
+        Terms.to_float values
+      | _ -> values
+    in
     let element =
       match T.vector_element values.typ with
       | Some element -> element
@@ -1430,13 +1425,14 @@ let grid context span (t : C.table) g =
     then apply_group_policy span policy t (within @ observed)
     else t
   in
-  ( t
-  , { C.among = C.names t; within; domains; present = policy = Some Skip }
-  , within @ observed )
+  let grid = { C.among = C.names t; within; domains; present = policy = Some Skip } in
+  t, grid, within @ observed
 ;;
 
-let hiding (t : C.table) columns (result : C.table) =
-  if List.exists (fun c -> List.mem c t.restricted) columns
+let hiding (t : C.table) grid columns (result : C.table) =
+  if
+    List.exists (fun c -> List.mem c t.restricted) columns
+    || List.exists (private_ t) (C.grid_expressions grid)
   then everything result
   else
     { result with
@@ -1460,7 +1456,7 @@ let expand context span (t : C.table) g =
   in
   let schema = List.map (fun n -> n, holds n) columns in
   let expanded = reshaped (add span (Expand grid) t) observed schema ~hidden:[] in
-  hiding t observed { expanded with keys = [ columns ]; relations = [] }
+  hiding t grid observed { expanded with keys = [ columns ]; relations = [] }
 ;;
 
 let complete context span (t : C.table) g =
@@ -1540,6 +1536,7 @@ let complete context span (t : C.table) g =
   in
   hiding
     t
+    grid
     observed
     { completed with keys = (if kept then [ columns ] else []); relations = [] }
 ;;

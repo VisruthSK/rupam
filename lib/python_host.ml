@@ -668,6 +668,23 @@ and node names (e : C.expr) : P.expr =
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
+  | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
+    when C.shape e = Scalar ->
+    let values = go input in
+    let values =
+      if Host.checked names
+      then (
+        match w with
+        | Running _ ->
+          P.call
+            "rp_prefix_input"
+            [ values; P.Bool (C.decided decision = Fail); P.Bool (Host.integer input) ]
+        | Ranking _ when C.decided decision = Fail ->
+          P.call "rp_present_vector" [ values ]
+        | _ -> values)
+      else values
+    in
+    Polars.vector_window e input values
   | Reduce (r, decision, x) when C.shape x = Scalar && not (Host.checked names) ->
     vector_reduction (Dialect.reduction ~checked:false r decision x) (go x)
   | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->

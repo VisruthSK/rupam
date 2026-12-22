@@ -413,6 +413,25 @@ and reduce
 ;;
 
 (* One condition a session verifies, as a frame-wide flag, and what a failure raises. *)
+let vector_window (e : C.expr) (input : C.expr) values =
+  let column = { input with node = Column "x"; typ = T.column input.typ } in
+  let window = C.map (fun _ -> column) { e with typ = T.column e.typ } in
+  let frame =
+    P.Call
+      ( pl "DataFrame"
+      , [ P.Positional (P.Dict [ P.Str "x", values ])
+        ; P.Keyword ("schema", P.Dict [ P.Str "x", pl (dtype input.typ) ])
+        ] )
+  in
+  let result = expression ~checked:false ~scalar:(fun _ -> assert false) window in
+  P.Chain
+    ( frame
+    , [ P.link "select" [ P.Positional result ]
+      ; P.link "to_series" []
+      ; P.link "to_list" []
+      ] )
+;;
+
 let flag ~scalar (c : Checks.t) =
   let go = expression ~checked:true ~scalar in
   let on x name = P.meth x name [] in
@@ -467,7 +486,7 @@ let after e links =
   | e -> P.Chain (e, links)
 ;;
 
-let combinations ~scalar (grid : C.grid) =
+let combinations ~checked ~scalar (grid : C.grid) =
   let unique = P.link "unique" [ P.Keyword ("maintain_order", P.Bool true) ] in
   let read names =
     P.Chain
@@ -477,13 +496,57 @@ let combinations ~scalar (grid : C.grid) =
         @ [ unique ] )
   in
   let supplied name holds values =
-    P.Chain
-      ( P.Call
-          ( pl "LazyFrame"
-          , [ P.Positional (P.Dict [ P.Str name, scalar values ])
-            ; P.Keyword ("schema", P.Dict [ P.Str name, pl (dtype holds) ])
-            ] )
-      , [ unique ] )
+    if C.reads_rows values
+    then (
+      let go = expression ~checked ~scalar in
+      let result =
+        match (C.inlined values).node with
+        | Sequence (first, last) ->
+          P.Call
+            (pl "int_ranges", positional [ go first; P.Binary (Add, go last, P.Int "1") ])
+        | List items -> P.Call (pl "concat_list", positional (List.map go items))
+        | _ ->
+          Diagnostic.fail
+            ~span:values.span
+            Unsupported_feature
+            "A computed Polars domain needs a range or list"
+      in
+      let result =
+        if grid.within = []
+        then choose (P.Binary (Greater, length, P.Int "0")) result P.Null
+        else result
+      in
+      let expressions = [ P.Positional (alias name result) ] in
+      let aggregate =
+        if grid.within = []
+        then [ P.link "select" expressions ]
+        else
+          [ P.link
+              "group_by"
+              [ P.Positional (P.names grid.within)
+              ; P.Keyword ("maintain_order", P.Bool true)
+              ]
+          ; P.link "agg" expressions
+          ]
+      in
+      P.Chain
+        ( P.Name rows
+        , aggregate
+          @ [ P.link
+                "explode"
+                [ P.Positional (P.Str name); P.Keyword ("empty_as_null", P.Bool false) ]
+            ; P.link "drop_nulls" [ P.Positional (P.Str name) ]
+            ; P.link "with_columns" [ P.Positional (cast (col name) (dtype holds)) ]
+            ; unique
+            ] ))
+    else
+      P.Chain
+        ( P.Call
+            ( pl "LazyFrame"
+            , [ P.Positional (P.Dict [ P.Str name, scalar values ])
+              ; P.Keyword ("schema", P.Dict [ P.Str name, pl (dtype holds) ])
+              ] )
+        , [ unique ] )
   in
   let join (domain : C.domain) =
     match domain with
@@ -496,6 +559,13 @@ let combinations ~scalar (grid : C.grid) =
         ]
     | Observed names ->
       P.link "join" [ P.Positional (read names); P.Keyword ("how", P.Str "cross") ]
+    | Supplied { name; holds; values } when grid.within <> [] && C.reads_rows values ->
+      P.link
+        "join"
+        [ P.Positional (supplied name holds values)
+        ; P.Keyword ("on", P.names grid.within)
+        ; P.Keyword ("nulls_equal", P.Bool true)
+        ]
     | Supplied { name; holds; values } ->
       P.link
         "join"
@@ -560,12 +630,13 @@ let step ~checked ~scalar span : C.step -> P.link list =
         ]
     ]
   | Expand grid ->
-    [ at "pipe" [ P.Positional (P.Lambda ([ rows ], combinations ~scalar grid)) ] ]
+    [ at "pipe" [ P.Positional (P.Lambda ([ rows ], combinations ~checked ~scalar grid)) ]
+    ]
   | Complete { grid; fill; everywhere } ->
     let columns = P.names (C.grid_columns grid) in
     let absent =
       after
-        (combinations ~scalar grid)
+        (combinations ~checked ~scalar grid)
         [ P.link
             "join"
             [ P.Positional (P.Name rows)

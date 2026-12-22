@@ -66,8 +66,8 @@ produces an unordered table; it establishes a schema, not key uniqueness.
   static facts. Each check has its own counts and fraction, and the thresholds
   apply to each. A session prints one line per check beside the result, such as
   `warning: age > 0 failed 2 of 9 rows (0.22), above 0.1`; the value is still the
-  table. A check on a restricted column is `restricted-output`, because its counts
-  would reveal the column. Generated scripts leave `validate` out.
+  table. Checks may read restricted columns and report their counts. The
+  columns remain restricted in the result. Generated scripts leave `validate` out.
 - Duplicate schema or output names are errors. A repeated selection of the
   same column is deduplicated in first-selection order unless explicitly
   renamed. Zero-column tables retain their row count. A selector that matches
@@ -294,8 +294,13 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
   columns, or specified domains (`year = 2020..2026`). Known enums supply all
   declared values. `nesting(a, b)` supplies only observed combinations as one domain
   in a product. The result has only domain columns and grouping uniqueness.
-  Specified values cannot read the table's columns, cannot be missing and must
-  have the column's type. A name that is not a column adds one in `expand`; in
+  A supplied domain can use reductions on the input columns, such as
+  `year = min(year)..max(year)`. Evaluate it separately in each `by =` group.
+  On empty input, a domain that reads the rows contributes no combinations.
+  An independent domain such as `year = 2020..2026` still supplies those years
+  when ungrouped. Supplied values cannot be missing and must
+  have the column's type. Int vectors widen to Float for a Float column,
+  including vectors supplied through bindings. A new name adds a column in `expand`; in
   `complete` it is an error. No column may appear in two domains.
 - `complete(a, b, fill = {cases = 0}, explicit = new_only)` retains all input
   rows and adds combinations from `expand` that have no matching row. New

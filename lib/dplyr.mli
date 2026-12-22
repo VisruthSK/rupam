@@ -38,6 +38,15 @@ val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val format_number : R_syntax.expr -> string -> R_syntax.expr
 val format_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
 
+val ranking
+  :  TransformIR.ties
+  -> TransformIR.expr
+  -> TransformIR.decision
+  -> R_syntax.expr
+  -> R_syntax.expr
+
+val running : ?vector:bool -> average:bool -> skips:bool -> R_syntax.expr -> R_syntax.expr
+
 val vector_reduction
   :  checked:bool
   -> Prelude.reduction
@@ -52,6 +61,7 @@ val file_path : Host.names -> string -> R_syntax.expr
 type domain =
   | Observed of string list
   | Supplied of string * R_syntax.expr
+  | Computed of string * R_syntax.expr
 
 (** The combinations [expand] and [complete] span. [present] leaves out missing
     values, and [masks] says a supplied value reads a binding that shares its
@@ -93,6 +103,15 @@ module type TABLES = sig
 
   val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+
+  val computed
+    :  R_syntax.expr
+    -> by:string list
+    -> string
+    -> Types.t
+    -> TransformIR.expr
+    -> (TransformIR.expr -> R_syntax.expr)
+    -> R_syntax.expr
 
   val summarise
     :  R_syntax.expr

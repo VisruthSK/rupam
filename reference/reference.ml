@@ -517,6 +517,17 @@ let rec eval env ?rows (e : C.expr) =
     (match rows with
      | Some { group; _ } -> Int (Integer.of_int (Array.length group))
      | None -> invalid_arg "n() outside a table")
+  | Window ((Ranking { input; _ } | Running { input; _ }), []) when C.shape e = Scalar ->
+    let xs =
+      match here input with
+      | List xs -> Array.of_list xs
+      | _ -> invalid_arg "A vector transform needs a vector"
+    in
+    let frame = { columns = [ "x", xs ]; rows = Array.length xs } in
+    let group = Array.init frame.rows Fun.id in
+    let column = { input with node = Column "x"; typ = T.column input.typ } in
+    let window = C.map (fun _ -> column) { e with typ = T.column e.typ } in
+    List (List.init frame.rows (fun row -> eval env ~rows:{ frame; group; row } window))
   | Window (window, order) ->
     (match rows with
      | None -> invalid_arg "A window outside a table"
@@ -1283,8 +1294,15 @@ and expand env frame (grid : C.grid) =
          let values =
            match (domain : C.domain) with
            | Observed names -> kept (once (List.map (read names) mine))
+           | Supplied { values; _ } when mine = [] && C.reads_rows values -> []
            | Supplied { values; _ } ->
-             (match eval env values with
+             let rows =
+               match mine with
+               | row :: _ when C.reads_rows values ->
+                 Some { frame; group = Array.of_list mine; row }
+               | _ -> None
+             in
+             (match eval env ?rows values with
               | List vs -> once (List.map (fun v -> [ v ]) vs)
               | _ -> invalid_arg "A domain is a vector")
          in

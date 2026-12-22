@@ -241,6 +241,27 @@ def rp_slice(x, a, b):
     return x[a - 1 : b]
 
 
+def rp_present_vector(xs):
+    if None in xs:
+        raise RupamError(
+            "missing-under-error", "A reduction met a missing value and missing = error"
+        )
+    return xs
+
+
+def rp_prefix_input(xs, required, integer):
+    if required:
+        rp_present_vector(xs)
+    if integer:
+        rp_int(sum(abs(x) for x in xs if x is not None))
+    else:
+        total = 0.0
+        for x in xs:
+            if x is not None:
+                total = rp_real(total + x)
+    return xs
+
+
 def rp_vreduce(kind, policy, xs):
     present = [v for v in xs if v is not None]
     if policy == "error" and len(present) < len(xs):
