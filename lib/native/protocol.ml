@@ -163,11 +163,28 @@ let diagnostic (d : Diagnostic.t) =
 
 let typ t = `String (Types.display t)
 
+let ordering : Page.ordering -> Yojson.Safe.t = function
+  | Unordered -> `Null
+  | Ordered keys ->
+    `List
+      (List.map
+         (fun (column, (direction : TransformIR.direction)) ->
+            `Assoc
+              [ "column", `String column
+              ; ( "direction"
+                , `String
+                    (match direction with
+                     | Ascending -> "asc"
+                     | Descending -> "desc") )
+              ])
+         keys)
+;;
+
 let page (p : Page.t) =
   `Assoc
     [ "total", `Int p.total
     ; "offset", `Int p.offset
-    ; "ordering", `String p.ordering
+    ; "ordering", ordering p.ordering
     ; ( "columns"
       , `List
           (List.map

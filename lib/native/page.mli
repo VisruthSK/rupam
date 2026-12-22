@@ -4,11 +4,15 @@ type column =
   ; cells : string option array
   }
 
+type ordering =
+  | Unordered
+  | Ordered of (string * TransformIR.direction) list
+
 type t =
   { columns : column list
   ; offset : int
   ; total : int
-  ; ordering : string
+  ; ordering : ordering
   ; width : int
   }
 
@@ -23,7 +27,7 @@ type part =
 val of_arrow
   :  ?columns:string list
   -> Arrow_result.t
-  -> ordering:string
+  -> ordering:ordering
   -> offset:int
   -> limit:int
   -> (string * Types.t) list
