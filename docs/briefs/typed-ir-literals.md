@@ -66,8 +66,11 @@ twelve checks on that commit had passed.
   position. The public projection now remaps the visible order prefix.
 - Subtracting one day from `d"0001-01-01"` reached a Python overflow.
   Python now reports `dialect-capability` for a scalar outside years
-  0001–9999. R and the reference can return `d"0000-12-31"`. The reference
-  rejects month shifts outside years 0000–9999 before clamping the day.
+  0001–9999. The author then limited dates to 0001-01-01 through 9999-12-31
+  in every dialect (C286). `Calendar` holds the range; sessions check parsed
+  and computed dates, and exported code stays unchecked. The limit exists
+  only because of Python's `datetime.date` and should be investigated and
+  lifted (`docs/spec/future.md`, "Wider date range").
 - A month shift past the Polars range, such as
   `d"2026-03-14" + months(9999999)`, was a Python `host-failure`. The scalar
   shift now computes the month itself and reports `dialect-capability`.
@@ -94,6 +97,5 @@ argument. The expected result is `("hi", "^a", "2026-03-14")` on all targets.
 ## Remaining scope
 
 The portable numeric formatting grammar and allocation limits belong to
-alpha.3. PR #55 is closed. Year zero remains available in Polars columns
-and unavailable as a Python standard-library date. Recheck CI on the
+alpha.3. PR #55 is closed. Recheck CI on the
 actual merge tip whenever the stack moves.

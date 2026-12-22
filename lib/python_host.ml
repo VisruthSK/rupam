@@ -370,11 +370,6 @@ let constant : C.constant -> P.expr = function
   | Bool b -> P.Bool b
   | Date d ->
     let y, m, day = Calendar.ymd d in
-    if y = 0
-    then
-      Diagnostic.fail
-        Dialect_capability
-        "Python scalar dates require a year from 1 to 9999";
     P.Call
       ( P.Attribute (P.Name "datetime", "date")
       , List.map (fun n -> P.Positional (P.Int (string_of_int n))) [ y; m; day ] )

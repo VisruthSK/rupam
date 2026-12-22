@@ -67,6 +67,14 @@ numerical behaviour is never assumed identical.
 - webR: browser execution of the `r-dplyr` dialect, subject to Arrow, file
   I/O, package availability and numeric conformance.
 
+## Wider date range
+
+Dates are limited to years 0001 through 9999 only because Python scalars are
+`datetime.date` values. Polars columns and R dates hold earlier and later
+years. Investigate lifting the limit, for example with another Python scalar
+representation, including year 0000, negative years and how years outside
+four digits are written and parsed.
+
 ## Notebook
 
 A reactive notebook (`rupam notebook`) in the spirit of marimo, specified in

@@ -34,7 +34,7 @@ def rp_date_range_error():
     if "rp_date_range_exit" in globals():
         raise SystemExit(rp_date_range_exit)
     raise RupamError(
-        "dialect-capability", "Python scalar dates require a year from 1 to 9999"
+        "dialect-capability", "Dates are limited to 0001-01-01 to 9999-12-31"
     ) from None
 
 

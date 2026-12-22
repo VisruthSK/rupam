@@ -452,6 +452,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C205 | Conditional between dates | `mutate(due := if (flag) d"2009-11-13" else d"2027-01-23")` | a conditional between Date values: `due : Date`, chosen row by row | active |
 | C270 | Date format checked during checking | `parse_date("Jan 2026", "MMM YYYY")`, `"dd/mm/yyyy"`, a format without `DD`, or a format that is not a literal | `wrong-arguments`: a date format names `YYYY`, `MM` and `DD` once each and is written as a string | active |
 | C271 | Date format with literal characters | `parse_date("2026%07%04", "YYYY%MM%DD")`, `parse_date("2026-02-30", "YYYY-MM-DD")` | `d"2026-07-04"`, `None`: characters other than the fields match themselves, and impossible dates are `None` | active |
+| C286 | Dates outside years 0001 to 9999 are capability errors | `d"9999-12-31" + days(1)` | `dialect-capability`: dates run from 0001-01-01 to 9999-12-31 | active |
 
 ### [Vectors](stdlib.md#vectors)
 

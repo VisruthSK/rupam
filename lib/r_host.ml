@@ -296,6 +296,7 @@ let operator : Syntax.binary -> R.operator = function
 ;;
 
 let checked names v = if Host.checked names then R.call "rp_finite" [ v ] else v
+let dated names v = if Host.checked names then R.call "rp_date" [ v ] else v
 
 let structural (t : T.t) =
   T.shape_now t.shape = Some Vector
@@ -326,7 +327,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Variable id -> name id
     | Absolute_path location -> Dplyr.file_path names location
     | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
-      Dplyr.parse_date (go s) p
+      dated names (Dplyr.parse_date (go s) p)
     | Builtin (row, args) ->
       builtin
         row
@@ -343,16 +344,19 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Binary (Not_equal, a, b) when structural a.typ ->
       R.Not (R.call "rp_equal" [ go a; go b ])
     | Binary (op, a, b) ->
-      Option.value
-        (Dplyr.date_arithmetic
+      (match
+         Dplyr.date_arithmetic
            ~add_months:Dplyr.add_months
            ~add_days:Dplyr.add_days
            op
            a.typ
            b.typ
            (go a)
-           (go b))
-        ~default:(R.Binary (operator op, go a, go b))
+           (go b)
+       with
+       | Some v when T.repr (T.scalar e.typ) = Date -> dated names v
+       | Some v -> v
+       | None -> R.Binary (operator op, go a, go b))
     | Convert x -> go x
     | Lift (bound, body)
       when strict body

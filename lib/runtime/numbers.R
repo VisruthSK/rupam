@@ -20,6 +20,22 @@ rp_int <- function(x) {
   x
 }
 
+rp_date_range <- function() {
+  rp_fail(
+    "dialect-capability",
+    "Dates are limited to 0001-01-01 to 9999-12-31"
+  )
+}
+
+rp_date <- function(x) {
+  first <- as.Date("0001-01-01")
+  last <- as.Date("9999-12-31")
+  if (any(x < first | x > last, na.rm = TRUE)) {
+    rp_date_range()
+  }
+  x
+}
+
 rp_int_sum <- function(x) {
   rp_int(sum(abs(x), na.rm = TRUE))
   sum(x, na.rm = TRUE)

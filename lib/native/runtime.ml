@@ -58,9 +58,7 @@ let with_script runtime language script f =
        match f argv with
        | Unix.WEXITED 0 -> ()
        | Unix.WEXITED code when language = Python && code = date_range_exit ->
-         Diagnostic.fail
-           Dialect_capability
-           "Python scalar dates require a year from 1 to 9999"
+         Diagnostic.fail Dialect_capability ("Dates are limited to " ^ Calendar.range)
        | _ -> Diagnostic.fail Host_failure (argv.(0) ^ " exited with an error"))
 ;;
 

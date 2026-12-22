@@ -116,8 +116,12 @@ let constant span = function
   | Bool b -> Bool b
   | Date s ->
     (match Date_format.of_iso s with
-     | Some d -> Date d
-     | None -> fail span Syntax_error ("Invalid date " ^ s ^ "; write d\"YYYY-MM-DD\""))
+     | Some d when Calendar.in_range d -> Date d
+     | Some _ | None ->
+       fail
+         span
+         Syntax_error
+         ("Invalid date " ^ s ^ "; write d\"YYYY-MM-DD\" from " ^ Calendar.range))
   | Time s ->
     (match Time_of_day.of_iso s with
      | Some t -> Time t

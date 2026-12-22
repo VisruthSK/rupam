@@ -392,6 +392,20 @@ let int_range checking =
     "rp_overflow"
 ;;
 
+let date_range checking =
+  let bound text = R.call "as.Date" [ R.String text ] in
+  checked
+    checking
+    "rp_date"
+    (fun v ->
+       any_of
+         (R.Binary
+            ( Either
+            , R.Binary (Less, v, bound "0001-01-01")
+            , R.Binary (Greater, v, bound "9999-12-31") )))
+    "rp_date_range"
+;;
+
 let present checking =
   checked checking "rp_present" (fun v -> any_of (R.call "is.na" [ v ])) "rp_missing"
 ;;
@@ -530,7 +544,7 @@ module Make (Tables : TABLES) = struct
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
     | Absolute_path location -> file_path names location
     | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
-      parse_date (go s) p
+      date_range checking (parse_date (go s) p)
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
@@ -541,16 +555,19 @@ module Make (Tables : TABLES) = struct
     | Binary (((Add | Sub | Mul) as op), a, b) when Host.integer a && Host.integer b ->
       int_range checking (R.Binary (operator op, go a, go b))
     | Binary (op, a, b) ->
-      Option.value
-        (date_arithmetic
+      (match
+         date_arithmetic
            ~add_months:Tables.add_months
            ~add_days:Tables.add_days
            op
            a.typ
            b.typ
            (go a)
-           (go b))
-        ~default:(R.Binary (operator op, go a, go b))
+           (go b)
+       with
+       | Some v when T.repr (T.scalar e.typ) = Date -> date_range checking v
+       | Some v -> v
+       | None -> R.Binary (operator op, go a, go b))
     | Require x -> present checking (go x)
     | Count -> double (R.qualified "dplyr" "n" [])
     | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->

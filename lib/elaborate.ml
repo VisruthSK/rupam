@@ -124,6 +124,7 @@ let helper env name (params : Syntax.parameter list) body =
              pieces
          | Construct (_, fields) ->
            List.exists (fun (field : C.expr) -> T.generic 0 field.typ) fields
+         | Binary ((Equal | Not_equal), a, _) -> T.generic 0 a.typ
          | _ -> false)
       body
   in

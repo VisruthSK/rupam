@@ -209,6 +209,12 @@ Windows.
 13. **Numeric interpolation**. Redesign the grammar after `::` and define
     portable rendering and allocation limits for width, precision and
     multibyte padding across the reference evaluator, Python and R.
+14. **Fewer runtime helpers in exported code**
+    ([rule](spec/dialects.md#dialect-modules)). Remove each `rp_*` helper the
+    compiler can resolve from types: expand `rp_equal` into native
+    comparisons of known fields, print constants without `rp_quote` and
+    `rp_float`, and export one named function for each type a helper is
+    used with, so a helper such as `render(x) := "<{x}>"` keeps its name.
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 

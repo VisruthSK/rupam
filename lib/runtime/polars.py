@@ -73,6 +73,12 @@ def rp_int_column(series):
     return series.cast(pl.Int64)
 
 
+def rp_date_column(series):
+    if not series.dt.year().is_between(datetime.MINYEAR, datetime.MAXYEAR).all():
+        rp_date_range_error()
+    return series
+
+
 def rp_finite(series):
     if (series.is_infinite() | series.is_nan()).any():
         raise RupamError(

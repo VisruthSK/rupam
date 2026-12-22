@@ -144,8 +144,8 @@ let binary e (op : Syntax.binary) a b =
   | Greater, a, b -> Bool (compare_values a b > 0)
   | Less_equal, a, b -> Bool (compare_values a b <= 0)
   | Greater_equal, a, b -> Bool (compare_values a b >= 0)
-  | Add, Date d, Duration n | Add, Duration n, Date d -> Date (d + n)
-  | Sub, Date d, Duration n -> Date (d - n)
+  | Add, Date d, Duration n | Add, Duration n, Date d -> Date (Calendar.checked (d + n))
+  | Sub, Date d, Duration n -> Date (Calendar.checked (d - n))
   | Add, Date d, Period m -> Date (Calendar.add_months d m)
   | Sub, Date d, Period m -> Date (Calendar.add_months d (-m))
   | Sub, Date a, Date b -> Int (Integer.of_int (a - b))
@@ -344,7 +344,10 @@ let builtin e call (row : Prelude.row) args =
   | Months, [ n ] -> Period (Integer.to_int (integer n))
   | Years, [ n ] -> Period (12 * Integer.to_int (integer n))
   | Parse_date, [ s; Picture picture ] ->
-    Option.fold ~none:Missing ~some:(fun d -> Date d) (Date_format.read picture (text s))
+    Option.fold
+      ~none:Missing
+      ~some:(fun d -> Date (Calendar.checked d))
+      (Date_format.read picture (text s))
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 

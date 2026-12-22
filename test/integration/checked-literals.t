@@ -52,19 +52,19 @@ The same helper uses each argument's concrete interpolation rules.
   reference
   ("hi", "^a", "2026-03-14", "11:22:00")
 
-Year zero is a calendar date, outside Python's scalar range.
+Dates are limited to the years Python scalars can hold.
 
   $ printf 'd"0000-01-01"\n' > zero.rp
   $ rupam compile --target python-polars zero.rp
-  dialect-capability
-    Python scalar dates require a year from 1 to 9999
+  zero.rp:1:1  syntax-error
+    Invalid date 0000-01-01; write d"YYYY-MM-DD" from 0001-01-01 to 9999-12-31
   [123]
   $ printf 'parse_date("0000-01-01", "YYYY-MM-DD")\n' > zero.rp
   $ rupam run --target r-dplyr zero.rp
   d"0000-01-01"
   $ rupam run --target python-polars zero.rp
   dialect-capability
-    Python scalar dates require a year from 1 to 9999
+    Dates are limited to 0001-01-01 to 9999-12-31
   [123]
   $ printf 'parse_date("0000-02-30", "YYYY-MM-DD")\n' > invalid-date.rp
   $ rupam run --target python-polars invalid-date.rp
@@ -74,11 +74,11 @@ Year zero is a calendar date, outside Python's scalar range.
   >   rupam run --target python-polars boundary.rp 2>&1 || test $? = 123
   > done
   dialect-capability
-    Python scalar dates require a year from 1 to 9999
+    Dates are limited to 0001-01-01 to 9999-12-31
   dialect-capability
-    Python scalar dates require a year from 1 to 9999
+    Dates are limited to 0001-01-01 to 9999-12-31
   dialect-capability
-    Python scalar dates require a year from 1 to 9999
+    Dates are limited to 0001-01-01 to 9999-12-31
 
 The session reports the capability error without advancing the revision.
 
@@ -86,17 +86,29 @@ The session reports the capability error without advancing the revision.
   > {"jsonrpc":"2.0","id":1,"method":"submit","params":{"revision":0,"source":"parse_date(\"0000-01-01\", \"YYYY-MM-DD\")"}}
   > {"jsonrpc":"2.0","id":2,"method":"submit","params":{"revision":0,"source":"1.0 / 3.0"}}
   > JSON
-  {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Python scalar dates require a year from 1 to 9999","data":{"category":"diagnostic","code":"dialect-capability","message":"Python scalar dates require a year from 1 to 9999"}}}
+  {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Dates are limited to 0001-01-01 to 9999-12-31","data":{"category":"diagnostic","code":"dialect-capability","message":"Dates are limited to 0001-01-01 to 9999-12-31"}}}
   {"jsonrpc":"2.0","id":2,"result":{"revision":1,"value":[{"kind":"value","value":"0.3333333333333333","type":"Float"}]}}
 
 Column dates stay in the backend through interpolation.
 
   $ printf 'date\n0000-01-01\ninvalid\n' > dates.csv
+  $ for target in r-tidypolars python-polars; do
+  >   for change in 'parse_date(date, \"YYYY-MM-DD\")' 'd\"9999-12-31\" + days(length(date))' 'd\"0001-01-01\" - months(length(date))'; do
+  >     printf '{"jsonrpc":"2.0","id":1,"method":"submit","params":{"revision":0,"source":"dates := read_csv(\\"dates.csv\\") |> mutate(day := %s)"}}\n' "$change" | rupam session --target $target | grep -o '"code":"[^"]*"'
+  >   done
+  > done
+  "code":"dialect-capability"
+  "code":"type-mismatch"
+  "code":"type-mismatch"
+  "code":"dialect-capability"
+  "code":"type-mismatch"
+  "code":"type-mismatch"
+  $ printf 'date\n0001-01-01\ninvalid\n' > dates.csv
   $ cat > dates.rp <<'RP'
   > dates := read_csv("dates.csv") |> mutate(day := parse_date(date, "YYYY-MM-DD"), label := "{day}") |> select(label)
   > RP
   $ rupam-dev eval "$(cat dates.rp)"
   reference
   label
-  "0000-01-01"
+  "0001-01-01"
   None

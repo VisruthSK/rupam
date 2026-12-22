@@ -62,9 +62,17 @@ The host language owns worker startup, host syntax printing and source mapping. 
 Each target is one module satisfying a single `BACKEND` signature: its
 reserved names, worker preamble, script generation, statement and result
 lowering, and table rendering. The session selects the module once per
-target; no other code dispatches on the target. Runtime helpers exist only
-where the host has no direct equivalent (for example `rp_seq`); everything
-else lowers to native host functions. The viewer compiles Rupam expressions through the same selected dialect as the REPL and script compiler.
+target; no other code dispatches on the target.
+
+Generated code avoids `rp_*` runtime helpers wherever possible. The compiler
+knows every type, so it resolves type-dependent behavior while compiling and
+emits native host code: equality on numbers is the host's `==`, and a constant
+is written out as text instead of being formatted when the script runs. A
+runtime helper is a last resort, allowed only where the host has no direct
+equivalent (for example `rp_seq`), and a script carries only the helpers it
+calls. Sessions may use more helpers, for checks that exported code omits.
+
+The viewer compiles Rupam expressions through the same selected dialect as the REPL and script compiler.
 The manifest is derived from the TransformIR, lock and capability table.
 
 ## Lowering
