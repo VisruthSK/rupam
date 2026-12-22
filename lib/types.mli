@@ -33,6 +33,8 @@ and base =
   | String
   | Path
   | Date
+  | Time
+  | Regex
   | Duration
   | Period
   | Tuple of t list

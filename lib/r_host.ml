@@ -34,10 +34,10 @@ let reserved =
        grepl group_by identical integer item lapply length log log10 log2 logical max \
        mean min mutate nchar pmax pmin print rename replace rev round select seq seq_len \
        sign slice_head sort sqrt startsWith stop structure sum summarise trunc ungroup \
-       unique vapply"
+       unique vapply ROOT"
 ;;
 
-let names () = Host.names reserved
+let names root = Host.names root reserved
 let is_null a = R.call "is.null" [ a ]
 
 type representation =
@@ -51,14 +51,16 @@ and atom =
   | Logical
   | Character
   | Day
+  | Clock
 
 let representation (t : T.t) =
   match T.scalar t with
   | Int | Float -> Atomic Real
   | Duration | Period -> Atomic Whole
   | Bool -> Atomic Logical
-  | String | Path -> Atomic Character
+  | String | Path | Regex -> Atomic Character
   | Date -> Atomic Day
+  | Time -> Atomic Clock
   | Var _ -> Generic
   | Tuple _ | Record _ | Table _ | Variant _ | Arrow _ | Nested _ -> Listed
 ;;
@@ -87,10 +89,11 @@ let empty = function
   | Logical -> R.call "logical" []
   | Character -> R.call "character" []
   | Day -> R.call "as.Date" [ R.call "character" [] ]
+  | Clock -> Dplyr.clock (R.call "double" [])
 ;;
 
 let prototype = function
-  | Real | Day -> R.call "double" [ R.Number "1" ]
+  | Real | Day | Clock -> R.call "double" [ R.Number "1" ]
   | Whole -> R.call "integer" [ R.Number "1" ]
   | Logical -> R.call "logical" [ R.Number "1" ]
   | Character -> R.call "character" [ R.Number "1" ]
@@ -99,6 +102,7 @@ let prototype = function
 let simplified result each listed =
   match representation result with
   | Atomic Day -> R.call "as.Date" [ each (prototype Day) ]
+  | Atomic Clock -> Dplyr.clock (each (prototype Clock))
   | Atomic atom -> each (prototype atom)
   | Generic | Listed -> listed
 ;;
@@ -110,6 +114,7 @@ let converted result listed =
   | Atomic Logical -> R.call "as.logical" [ listed ]
   | Atomic Character -> R.call "as.character" [ listed ]
   | Atomic Day -> R.call "as.Date" [ R.call "as.numeric" [ listed ] ]
+  | Atomic Clock -> Dplyr.clock (R.call "as.numeric" [ listed ])
   | Generic | Listed -> listed
 ;;
 
@@ -243,37 +248,14 @@ let conjunction = function
 
 let builtin (row : Prelude.row) ~types ~result args =
   let typ i = List.nth types i in
-  match Dplyr.dates row args with
+  match Dplyr.scalars row args with
   | Some e -> e
   | None ->
     (match row, args with
-     | Abs, [ a ] -> R.call "abs" [ a ]
-     | Sign, [ a ] -> R.call "sign" [ a ]
-     | Sqrt, [ a ] -> R.call "sqrt" [ a ]
-     | Exp, [ a ] -> R.call "exp" [ a ]
-     | Log, [ a ] -> R.call "log" [ a ]
-     | Log2, [ a ] -> R.call "log2" [ a ]
-     | Log10, [ a ] -> R.call "log10" [ a ]
-     | Floor, [ a ] -> R.call "floor" [ a ]
-     | Ceiling, [ a ] -> R.call "ceiling" [ a ]
-     | Trunc, [ a ] -> R.call "trunc" [ a ]
-     | Round, [ a ] -> R.call "round" [ a ]
-     | Round_digits, [ a; d ] -> R.call "round" [ a; R.call "as.integer" [ d ] ]
      | Pmin, [ a; b ] -> R.call "min" [ a; b ]
      | Pmax, [ a; b ] -> R.call "max" [ a; b ]
      | Present, [ a ] -> R.Not (absent (typ 0) a)
      | Absent, [ a ] -> absent (typ 0) a
-     | Length, [ a ] ->
-       Dplyr.double
-         (R.Call (R.Name "nchar", [ R.Positional a; R.Named ("type", R.String "chars") ]))
-     | Lower, [ a ] -> R.qualified "stringr" "str_to_lower" [ R.Positional a ]
-     | Upper, [ a ] -> R.qualified "stringr" "str_to_upper" [ R.Positional a ]
-     | Trim, [ a ] -> R.qualified "stringr" "str_trim" [ R.Positional a ]
-     | Starts, [ a; b ] -> R.call "startsWith" [ a; b ]
-     | Ends, [ a; b ] -> R.call "endsWith" [ a; b ]
-     | Detect, [ a; b ] ->
-       R.qualified "stringr" "str_detect" [ R.Positional a; R.Positional b ]
-     | Absolute, [ a ] -> R.call "rp_absolute" [ a ]
      | Size, [ a ] -> Dplyr.double (R.call "length" [ a ])
      | Reverse, [ a ] -> R.call "rev" [ a ]
      | Sorted, [ a ] ->
@@ -315,14 +297,6 @@ let operator : Syntax.binary -> R.operator = function
 
 let checked names v = if Host.checked names then R.call "rp_finite" [ v ] else v
 
-let constant : C.constant -> R.expr = function
-  | Int i | Number i -> Dplyr.integer i
-  | Float f -> R.Number (R.number f)
-  | Text s | Path s -> R.String s
-  | Bool b -> R.Logical b
-  | Date d -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
-;;
-
 module Make (Tables : Dplyr.TABLES) = struct
   module D = Dplyr.Make (Tables)
 
@@ -332,7 +306,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     let go = value names in
     let name id = R.Name (Host.name names id) in
     match e.node with
-    | Constant c -> constant c
+    | Constant c -> Dplyr.constant c
     | Absent -> none e.typ
     | Variable { stamp = 0; name } ->
       (match Prelude.find name, T.repr e.typ.base with
@@ -342,6 +316,8 @@ module Make (Tables : Dplyr.TABLES) = struct
            (ps, builtin row ~types:params ~result (List.map (fun p -> R.Name p) ps))
        | _ -> R.Name name)
     | Variable id -> name id
+    | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
+      Dplyr.file_path names location
     | Builtin (row, args) ->
       builtin
         row
@@ -450,7 +426,7 @@ module Make (Tables : Dplyr.TABLES) = struct
            [ R.call
                "vapply"
                [ go set
-               ; R.Function ([ "item" ], R.call "identical" [ R.Name "item"; go x ])
+               ; R.Function ([ "rp_item" ], R.call "identical" [ R.Name "rp_item"; go x ])
                ; R.Logical true
                ]
            ])
@@ -461,13 +437,16 @@ module Make (Tables : Dplyr.TABLES) = struct
            (function
              | C.Fixed s -> R.String s
              | Shown (x, Some spec) ->
-               Dplyr.format_number (go x) (Host.number_format x spec)
+               (match Host.date_picture x spec with
+                | Some picture -> Dplyr.format_date (go x) picture
+                | None -> Dplyr.format_number (go x) (Host.number_format x spec))
              | Shown (x, None) ->
                (match T.repr (T.scalar x.typ) with
-                | String -> go x
+                | String | Path -> go x
                 | Int -> Dplyr.integer_text (go x)
                 | Float -> R.call "rp_float" [ go x ]
                 | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
+                | Time -> R.call "rp_clock" [ go x ]
                 | _ -> R.call "rp_dynamic" [ go x ]))
            pieces)
     | Table t -> D.table names t
@@ -498,17 +477,18 @@ module Make (Tables : Dplyr.TABLES) = struct
       | Present p ->
         let tests, bound = pattern ~typ path p in
         R.Not (absent typ path) :: tests, bound
-      | Equals c -> [ R.call "isTRUE" [ R.Binary (Equal, path, constant c) ] ], []
+      | Equals c -> [ R.call "isTRUE" [ R.Binary (Equal, path, Dplyr.constant c) ] ], []
       | Between (low, high) ->
         ( Option.to_list
             (Option.map
                (fun (l, closed) ->
-                  R.Binary ((if closed then Less_equal else Less), constant l, path))
+                  R.Binary ((if closed then Less_equal else Less), Dplyr.constant l, path))
                low)
           @ Option.to_list
               (Option.map
                  (fun (h, closed) ->
-                    R.Binary ((if closed then Less_equal else Less), path, constant h))
+                    R.Binary
+                      ((if closed then Less_equal else Less), path, Dplyr.constant h))
                  high)
         , [] )
       | Tag (tag, ps) ->
@@ -541,7 +521,7 @@ module Make (Tables : Dplyr.TABLES) = struct
       in
       List.concat tests, List.concat bound
     in
-    let subject_name = "subject" in
+    let subject_name = "rp_subject" in
     let branch (arm : C.arm) rest =
       let tests, bound = pattern ~typ:subject.typ (R.Name subject_name) arm.pattern in
       let bind body =
@@ -600,11 +580,41 @@ module Make (Tables : Dplyr.TABLES) = struct
 
   let statements names items = List.filter_map (statement names) items
 
-  let script items =
-    let body = statements (names ()) items in
+  let here_root =
+    R.Verbatim
+      (Printf.sprintf
+         "ROOT <- (function() {\n\
+         \  directory <- getwd()\n\
+         \  repeat {\n\
+         \    if (any(file.exists(file.path(directory, c(%s)))) ||\n\
+         \      any(endsWith(list.files(directory), %S))) {\n\
+         \      return(directory)\n\
+         \    }\n\
+         \    parent <- dirname(directory)\n\
+         \    if (parent == directory) {\n\
+         \      return(getwd())\n\
+         \    }\n\
+         \    directory <- parent\n\
+         \  }\n\
+          })()"
+         (String.concat ", " (List.map (Printf.sprintf "%S") Location.here_markers))
+         Location.here_suffix)
+  ;;
+
+  let script root items =
+    let names = names root in
+    let body = statements names items in
+    let body =
+      match Host.uses_root names, Host.root names with
+      | true, Project ->
+        R.Expression (R.qualified "here" "i_am" [ R.Positional (R.String "rupam.toml") ])
+        :: body
+      | true, Here -> here_root :: body
+      | _ -> body
+    in
     let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
     let code = fst (R.program body) in
-    R.program (R.Verbatim (Preamble.used adapters code) :: statements (names ()) items)
+    R.program (R.Verbatim (Preamble.used adapters code) :: body)
   ;;
 
   let result names (t : C.table) ~path =

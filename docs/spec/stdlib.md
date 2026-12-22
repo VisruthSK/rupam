@@ -141,7 +141,7 @@ ordering is UTF-8 byte order.
 
 ## Paths
 
-`absolute(p)` takes a `Path` and returns the `String` it resolves to
+`absolute(p)` takes a constant `Path` and returns the `String` it resolves to
 ([Reading and writing](tables.md#reading-and-writing)).
 
 ## Regex
@@ -151,11 +151,12 @@ negations, `^ $`, groups, non-capturing groups, named groups, alternation,
 and `* + ? {m,n}` with lazy forms. Each explicit repetition count is at most
 1000. A quantified expression may expand to at most 1000 atoms, counting all
 alternatives and nested repetitions. For an unbounded repetition the minimum
-count is used, with at least one copy counted. No backreferences or lookaround. Patterns
-are validated during checking. Match leftmost-first, nonoverlapping; dot
-excludes newline, anchors match the string boundaries, and shorthand classes
-use ASCII digit/word/whitespace definitions in both dialects. Unicode text
-is otherwise matched by code point. Unmatched extraction is `None`, not an
+count is used, with at least one copy counted. No backreferences or lookaround.
+Patterns are validated during checking. `str_detect` and `matches()` take a `Regex`
+(`r"..."`) or a `String` [constant](types.md#constants). Match leftmost-first,
+nonoverlapping; dot excludes newline, anchors match the string boundaries, and
+shorthand classes use ASCII digit/word/whitespace definitions on every target.
+Unicode text is otherwise matched by code point. Unmatched extraction is `None`, not an
 empty string; all-match functions return empty vectors when no match exists.
 A dialect without a matching lowering rejects the construct rather than
 inheriting conflicting regex semantics.
@@ -173,8 +174,13 @@ start of the given calendar/time unit in the value's zone. Unsupported date
 ranges or timestamp precision are capability errors, not silent truncation.
 See [Types](types.md#dates-and-times) for arithmetic and DST rules.
 `floor_date` units are `"year"`, `"month"` and `"week"` (weeks start on
-Monday); the unit is a literal. `parse_date(s, format)` reads `%Y`, `%m` and
-`%d` fields and literal characters, consuming the whole string.
+Monday); the unit is a [constant](types.md#constants). `parse_date(s, format)`
+takes a constant format in ISO 8601 notation: `YYYY` is a four-digit year, `MM` a two-digit
+month and `DD` a two-digit day, each written exactly once, and every other
+character matches itself, as in `"DD/MM/YYYY"`. Any other run of `Y`, `M` or
+`D` is an error, and so are the lowercase letters `y`, `m`, `d`, `h` and `s`:
+ISO 8601 writes dates in uppercase and times in lowercase, so `mm` is
+minutes. The format is checked during checking and consumes the whole string; text that does not match, or names no real date, is `None`.
 
 ## Vectors
 

@@ -312,7 +312,7 @@ let reference source =
            (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
            (Frontend.read source))
     in
-    let env, shown = Reference.run [] items in
+    let env, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
     match List.rev items with
     | TransformIR.Define (id, _) :: _ ->
       Option.get (Reference.rows (List.assoc id.stamp env))

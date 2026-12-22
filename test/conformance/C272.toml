@@ -1,0 +1,29 @@
+id = "C272"
+status = "active"
+title = "Generated code never captures a user's name"
+section = "types.md#conversions"
+program = '''bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string'''
+expected = '''every expression sees the user's binding, and an interpolated path inserts its text unquoted'''
+
+[run]
+source = '''
+subject := 5
+v := 3
+step := 1
+i := 10
+item := [9]
+reduced_values := 7
+fallback_value := 4
+data := p"data/{v}.csv"
+( match 1 { 1 => subject, _ => 0 }
+, seq(1, v, step)
+, seq(i, 12, step)
+, item in [[1, 2], [3]]
+, sum([1, 2]) + reduced_values
+, year(parse_date("x", "YYYY-MM-DD") ?? d"2026-01-01") + fallback_value
+, "read {data}"
+)
+'''
+
+[expect]
+value = '''(5, [1, 2, 3], [10, 11, 12], FALSE, 10, 2030, "read data/3.csv")'''

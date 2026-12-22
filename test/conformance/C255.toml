@@ -1,9 +1,9 @@
 id = "C255"
 status = "active"
-title = "Pattern must be a literal"
-section = "stdlib.md#regex"
+title = "Pattern must be a constant"
+section = "types.md#constants"
 program = '''`fn(p) str_detect("abc", p)`'''
-expected = '''`wrong-arguments`: a pattern that is not written in the program cannot be validated during checking'''
+expected = '''`needs-constant`: a function parameter is not a constant, so the pattern cannot be validated during checking'''
 
 [run]
 source = '''
@@ -11,4 +11,4 @@ f := fn(p) str_detect("abc", p)
 '''
 
 [expect]
-diagnostic = "wrong-arguments"
+diagnostic = "needs-constant"

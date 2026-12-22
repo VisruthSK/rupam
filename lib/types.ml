@@ -35,6 +35,8 @@ and base =
   | String
   | Path
   | Date
+  | Time
+  | Regex
   | Duration
   | Period
   | Tuple of t list
@@ -98,10 +100,8 @@ let rec repr = function
   | b -> b
 ;;
 
-let stamps = Atomic.make 0
-
 let fresh_base ?(kind = Any) level =
-  Var (ref (Unbound { level; kind; stamp = Atomic.fetch_and_add stamps 1 }))
+  Var (ref (Unbound { level; kind; stamp = S.stamp () }))
 ;;
 
 let single base = { base; shape = known_shape Scalar; presence = known_presence false }
@@ -177,7 +177,7 @@ and iter_base ~types ~shapes ~presences b =
     List.iter (fun (_, t) -> go t) row.fields;
     Option.iter (iter_base ~types ~shapes ~presences) row.rest
   | Arrow (args, result) -> List.iter go (result :: args)
-  | Int | Float | Bool | String | Path | Date | Duration | Period -> ()
+  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period -> ()
 ;;
 
 let rec resolve t = { t with base = resolve_base t.base }
@@ -190,7 +190,8 @@ and resolve_base b =
   | Record row -> Record (resolve_row row)
   | Table row -> Table (resolve_row row)
   | Arrow (args, result) -> Arrow (List.map resolve args, resolve result)
-  | (Int | Float | Bool | String | Path | Date | Duration | Period | Var _) as b -> b
+  | (Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _)
+    as b -> b
 
 and resolve_row row =
   let rec flatten fields = function
@@ -276,6 +277,8 @@ let printer () =
     | String -> "String"
     | Path -> "Path"
     | Date -> "Date"
+    | Time -> "Time"
+    | Regex -> "Regex"
     | Duration -> "Duration"
     | Period -> "Period"
     | Nested t -> show t
@@ -394,6 +397,8 @@ and unify_base ?at a b =
   | String, String
   | Path, Path
   | Date, Date
+  | Time, Time
+  | Regex, Regex
   | Duration, Duration
   | Period, Period -> ()
   | Nested x, Nested y -> unify x y
@@ -507,7 +512,8 @@ let instantiation level { quantified; indices; _ } =
       | Record row -> Record (copy_row row)
       | Table row -> Table (copy_row row)
       | Arrow (args, result) -> Arrow (List.map copy args, copy result)
-      | (Int | Float | Bool | String | Path | Date | Duration | Period) as b -> b
+      | (Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period) as
+        b -> b
     and copy_row { fields; rest } =
       { fields = List.map (fun (n, t) -> n, copy t) fields
       ; rest = Option.map copy_base rest

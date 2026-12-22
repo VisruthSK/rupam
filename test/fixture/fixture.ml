@@ -66,7 +66,7 @@ let evaluate source =
         (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
         declarations
     in
-    let env, shown = Reference.run [] items in
+    let env, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
     match List.rev declarations, List.rev items with
     | { declaration = Let (name, Some _, _); _ } :: _, _ ->
       ( (match Scope.lookup scope name with
@@ -271,6 +271,8 @@ let parquet_cell typ = function
      | Float -> Display.float (float_of_string text)
      | String | Path | Variant _ -> Display.quote text
      | Date -> Printf.sprintf {|d"%s"|} text
+     | Time -> Printf.sprintf {|t"%s"|} text
+     | Regex -> Printf.sprintf {|r"%s"|} text
      | Int | Duration | Period | Tuple _ | Record _ | Table _ | Arrow _ | Nested _ | Var _
        -> text)
 ;;
@@ -300,9 +302,8 @@ let on_script (target : Target.t) source =
     let printed =
       Runtime.output
         (Runtime.resolve Project.standalone target.language)
-        ~root:(Sys.getcwd ())
         target.language
-        (fst (B.script (elaborated completed)))
+        (fst (B.script (Resolved (Sys.getcwd ())) (elaborated completed)))
     in
     match schema with
     | Some schema ->

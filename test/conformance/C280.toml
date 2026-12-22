@@ -1,0 +1,14 @@
+id = "C280"
+status = "active"
+title = "A branch is not a constant"
+section = "types.md#constants"
+program = '''`floor_date(d"2026-07-04", if (TRUE) "year" else "month")`'''
+expected = '''`needs-constant`: a branch of `if` is not a constant, even when its condition is'''
+
+[run]
+source = '''
+floor_date(d"2026-07-04", if (TRUE) "year" else "month")
+'''
+
+[expect]
+diagnostic = "needs-constant"

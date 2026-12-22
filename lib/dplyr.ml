@@ -20,12 +20,23 @@ let if_else c a b =
 
 let all_of names = R.call "all_of" [ R.strings names ]
 let missing_text = R.call "as.character" [ R.Na ]
+let clock seconds = R.qualified "hms" "as_hms" [ R.Positional seconds ]
+
+let constant : C.constant -> R.expr = function
+  | Int i | Number i -> integer i
+  | Float f -> R.Number (R.number f)
+  | Text s | Path s | Regex s -> R.String s
+  | Bool b -> R.Logical b
+  | Date d -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
+  | Time t -> clock (R.Number (string_of_int t))
+;;
 
 let missing typ =
   match T.repr (T.scalar typ) with
   | Int | Float -> R.Na_real
-  | String -> missing_text
+  | String | Path | Regex -> missing_text
   | Date -> R.call "as.Date" [ R.Na ]
+  | Time -> clock R.Na_real
   | _ -> R.Na
 ;;
 
@@ -66,6 +77,21 @@ let weekday a =
 let format_spec =
   Re.compile
     (Re.Perl.re {|^(?:(.)?([<>^=]))?([-+ ])?(0)?([0-9]+)?(,)?(?:\.([0-9]+))?([dfeg%])$|})
+;;
+
+let format_date value picture =
+  let pattern =
+    List.map
+      (function
+        | Date_format.Field Year -> "%1$04d"
+        | Field Month -> "%2$02d"
+        | Field Day -> "%3$02d"
+        | Literal "%" -> "%%"
+        | Literal text -> text)
+      (Date_format.pieces picture)
+    |> String.concat ""
+  in
+  R.call "rp_date_text" [ value; R.String pattern ]
 ;;
 
 let format_number v spec =
@@ -170,6 +196,9 @@ let date_pattern format =
     | '%' :: ('m' | 'd') :: rest ->
       Buffer.add_string buffer "[0-9]{2}";
       go rest
+    | '%' :: '%' :: rest ->
+      Buffer.add_char buffer '%';
+      go rest
     | c :: rest ->
       Buffer.add_string buffer (regex_literal (String.make 1 c));
       go rest
@@ -191,14 +220,7 @@ let parse_date s f =
                missing_text)
         ; R.Named ("format", f)
         ] )
-  | _ ->
-    let parsed = R.Call (R.Name "as.Date", [ R.Positional s; R.Named ("format", f) ]) in
-    R.Call
-      ( R.Name "as.Date"
-      , [ R.Positional
-            (if_else (R.Binary (Equal, R.call "format" [ parsed; f ], s)) s missing_text)
-        ; R.Named ("format", f)
-        ] )
+  | _ -> invalid_arg "parse_date's format is a checked literal"
 ;;
 
 let dates (row : Prelude.row) args =
@@ -208,6 +230,11 @@ let dates (row : Prelude.row) args =
   | Day_of, [ a ] -> Some (double (lubridate "day" [ a ]))
   | Wday, [ a ] -> Some (double (weekday a))
   | Yday, [ a ] -> Some (double (lubridate "yday" [ a ]))
+  | Hour_of, [ a ] -> Some (R.Binary (Integer_divide, double a, R.Number "3600"))
+  | Minute_of, [ a ] ->
+    Some
+      (R.Binary (Modulo, R.Binary (Integer_divide, double a, R.Number "60"), R.Number "60"))
+  | Second_of, [ a ] -> Some (R.Binary (Modulo, double a, R.Number "60"))
   | Floor_year, [ a ] ->
     Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
@@ -246,39 +273,55 @@ let date_arithmetic ~add_months ~add_days (op : Syntax.binary) ta tb a b =
   | _ -> None
 ;;
 
-let builtin (row : Prelude.row) args =
+let scalars (row : Prelude.row) args =
   match dates row args with
-  | Some e -> e
+  | Some e -> Some e
   | None ->
     (match row, args with
-     | Abs, [ x ] -> R.call "abs" [ x ]
-     | Sign, [ x ] -> R.call "sign" [ x ]
-     | Sqrt, [ x ] -> R.call "sqrt" [ x ]
-     | Exp, [ x ] -> R.call "exp" [ x ]
-     | Log, [ x ] -> R.call "log" [ x ]
-     | Log2, [ x ] -> R.call "log2" [ x ]
-     | Log10, [ x ] -> R.call "log10" [ x ]
-     | Floor, [ x ] -> R.call "floor" [ x ]
-     | Ceiling, [ x ] -> R.call "ceiling" [ x ]
-     | Trunc, [ x ] -> R.call "trunc" [ x ]
-     | Round, [ x ] -> R.call "round" [ x ]
-     | Round_digits, [ x; d ] -> R.call "round" [ x; R.call "as.integer" [ d ] ]
-     | Pmin, [ a; b ] -> R.call "pmin" [ a; b ]
-     | Pmax, [ a; b ] -> R.call "pmax" [ a; b ]
-     | Present, [ x ] -> R.Not (R.call "is.na" [ x ])
-     | Absent, [ x ] -> R.call "is.na" [ x ]
+     | Abs, [ x ] -> Some (R.call "abs" [ x ])
+     | Sign, [ x ] -> Some (R.call "sign" [ x ])
+     | Sqrt, [ x ] -> Some (R.call "sqrt" [ x ])
+     | Exp, [ x ] -> Some (R.call "exp" [ x ])
+     | Log, [ x ] -> Some (R.call "log" [ x ])
+     | Log2, [ x ] -> Some (R.call "log2" [ x ])
+     | Log10, [ x ] -> Some (R.call "log10" [ x ])
+     | Floor, [ x ] -> Some (R.call "floor" [ x ])
+     | Ceiling, [ x ] -> Some (R.call "ceiling" [ x ])
+     | Trunc, [ x ] -> Some (R.call "trunc" [ x ])
+     | Round, [ x ] -> Some (R.call "round" [ x ])
+     | Round_digits, [ x; d ] -> Some (R.call "round" [ x; R.call "as.integer" [ d ] ])
      | Length, [ x ] ->
-       double
-         (R.Call (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ]))
-     | Lower, [ x ] -> R.qualified "stringr" "str_to_lower" [ R.Positional x ]
-     | Upper, [ x ] -> R.qualified "stringr" "str_to_upper" [ R.Positional x ]
-     | Trim, [ x ] -> R.qualified "stringr" "str_trim" [ R.Positional x ]
-     | Starts, [ x; p ] -> R.call "startsWith" [ x; p ]
-     | Ends, [ x; p ] -> R.call "endsWith" [ x; p ]
+       Some
+         (double
+            (R.Call
+               (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ])))
+     | Lower, [ x ] -> Some (R.qualified "stringr" "str_to_lower" [ R.Positional x ])
+     | Upper, [ x ] -> Some (R.qualified "stringr" "str_to_upper" [ R.Positional x ])
+     | Trim, [ x ] -> Some (R.qualified "stringr" "str_trim" [ R.Positional x ])
+     | Starts, [ x; p ] -> Some (R.call "startsWith" [ x; p ])
+     | Ends, [ x; p ] -> Some (R.call "endsWith" [ x; p ])
      | Detect, [ x; p ] ->
-       R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional p ]
-     | Absolute, [ x ] -> R.call "rp_absolute" [ x ]
-     | _ -> invalid_arg "Wrong arguments to a builtin")
+       Some (R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional p ])
+     | _ -> None)
+;;
+
+let builtin (row : Prelude.row) args =
+  match scalars row args, row, args with
+  | Some e, _, _ -> e
+  | None, Pmin, [ a; b ] -> R.call "pmin" [ a; b ]
+  | None, Pmax, [ a; b ] -> R.call "pmax" [ a; b ]
+  | None, Present, [ x ] -> R.Not (R.call "is.na" [ x ])
+  | None, Absent, [ x ] -> R.call "is.na" [ x ]
+  | None, _, _ -> invalid_arg "Wrong arguments to a builtin"
+;;
+
+let here location = R.qualified "here" "here" [ R.Positional (R.String location) ]
+
+let file_path names location =
+  match Host.file names location, Host.root names with
+  | Fixed s, _ -> R.String s
+  | Under_root s, Project -> here s
+  | Under_root s, (Here | Resolved _) -> R.call "file.path" [ R.Name "ROOT"; R.String s ]
 ;;
 
 let integer_columns (t : C.table) =
@@ -294,7 +337,7 @@ module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
   val dialect : Regex.dialect
-  val read : C.file -> R.expr
+  val read : C.file -> path:R.expr -> R.expr
   val write : R.expr -> path:R.expr -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
@@ -378,8 +421,9 @@ let complete checking =
 let missing_like (e : C.expr) =
   match Types.repr (Types.scalar e.typ) with
   | Int | Float -> R.Na_real
-  | String | Path -> R.Na_character
+  | String | Path | Regex -> R.Na_character
   | Date -> R.call "as.Date" [ R.Na ]
+  | Time -> clock R.Na_real
   | Bool
   | Duration
   | Period
@@ -473,11 +517,7 @@ module Make (Tables : TABLES) = struct
     | Column n -> R.Name n
     | Variable { stamp = 0; name } -> R.Name name
     | Variable id -> R.Dollar (R.Name ".env", Host.name names id)
-    | Constant (Int i | Number i) -> integer i
-    | Constant (Float f) -> R.Number (R.number f)
-    | Constant (Bool b) -> R.Logical b
-    | Constant (Text s | Path s) -> R.String s
-    | Constant (Date d) -> R.call "as.Date" [ R.String (Calendar.to_iso d) ]
+    | Constant c -> constant c
     | Absent -> missing e.typ
     | If (c, a, b) when T.repr (T.scalar e.typ) = Date ->
       Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (go a) (go b)
@@ -502,6 +542,8 @@ module Make (Tables : TABLES) = struct
       Tables.choose selected (expression checking names value) R.Na
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
+    | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
+      file_path names location
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
@@ -592,6 +634,7 @@ module Make (Tables : TABLES) = struct
       | Shown (x, format) ->
         let v = go x in
         (match format, T.repr (T.scalar x.typ) with
+         | Some spec, Date -> format_date v (Option.get (Host.date_picture x spec))
          | Some spec, _ -> format_number v (Host.number_format x spec)
          | None, String -> v
          | None, Int -> integer_text v
@@ -758,7 +801,7 @@ module Make (Tables : TABLES) = struct
         let summarised =
           located (Tables.summarise input ~by (List.map measure measures))
         in
-        (match deferred_counts measures with
+        (match deferred with
          | [] -> summarised
          | counts ->
            R.pipe
@@ -790,7 +833,8 @@ module Make (Tables : TABLES) = struct
     let gathering = Host.checked names in
     let base, checks, sources =
       match t.source with
-      | Read f | Load { file = f; _ } -> Tables.read f, [], []
+      | Read f | Load { file = f; _ } ->
+        Tables.read f ~path:(file_path names f.location), [], []
       | Bound id ->
         let name = R.Name (Host.name names id) in
         name, [], if gathering then [ name ] else []
@@ -823,14 +867,8 @@ module Make (Tables : TABLES) = struct
             | _ -> [ unmatched left_table right_table; unmatched right_table left_table ])
           else []
         in
-        let limited =
-          match relationship with
-          | Some ((One_to_one | Many_to_one | One_to_many) as r) when Host.checked names
-            -> Some r
-          | Some _ | None -> None
-        in
         let cardinality =
-          match limited with
+          match relationship with
           | Some r when gathering ->
             let repeated_matches rows other =
               repeated
@@ -853,7 +891,8 @@ module Make (Tables : TABLES) = struct
                ; repeated_matches left_table right_table
                ]
              | Many_to_one -> [ repeated_matches right_table left_table ]
-             | One_to_many | Many_to_many -> [ repeated_matches left_table right_table ])
+             | One_to_many -> [ repeated_matches left_table right_table ]
+             | Many_to_many -> [])
           | Some _ | None -> []
         in
         let columns =
@@ -887,7 +926,7 @@ module Make (Tables : TABLES) = struct
 
   let write names t ~path =
     let ints = integer_columns t in
-    let path = R.call "rp_path" [ R.String path ] in
+    let path = file_path names path in
     if Host.checked names
     then R.call "rp_write" [ table names t; path; R.strings ints ]
     else Tables.write (table names t) ~path ~ints
@@ -911,8 +950,8 @@ module Tibbles = struct
   let inline_helpers = false
   let dialect = Regex.Icu
 
-  let read (f : C.file) =
-    let path = R.Positional (R.call "rp_path" [ R.String f.location ]) in
+  let read (f : C.file) ~path =
+    let path = R.Positional path in
     let scan =
       match f.format with
       | Parquet ->
@@ -1052,16 +1091,14 @@ module Tidypolars = struct
   let inline_helpers = true
   let dialect = Regex.Rust
 
-  let read (f : C.file) =
+  let read (f : C.file) ~path =
     let schema = List.map (fun (n, t) -> R.Named (n, polars_type t)) f.columns in
     let scan =
       match f.format with
       | Parquet ->
         meth
           (meth
-             (R.Call
-                ( pl "scan_parquet"
-                , [ R.Positional (R.call "rp_path" [ R.String f.location ]) ] ))
+             (R.Call (pl "scan_parquet", [ R.Positional path ]))
              "select"
              [ R.Positional (R.strings (List.map fst f.columns)) ])
           "cast"
@@ -1069,7 +1106,7 @@ module Tidypolars = struct
       | Csv | Tsv ->
         R.Call
           ( pl "scan_csv"
-          , [ R.Positional (R.call "rp_path" [ R.String f.location ])
+          , [ R.Positional path
             ; R.Named ("schema", R.Call (R.Name "list", schema))
             ; R.Named ("has_header", R.Logical false)
             ; R.Named ("skip_rows", R.Number "1L")

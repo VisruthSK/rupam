@@ -1,9 +1,9 @@
 id = "C262"
 status = "active"
 title = "Path piece that depends on data"
-section = "syntax.md#literals"
+section = "types.md#constants"
 program = '''`s |> mutate(out := absolute(p"out/{region}.csv"))`'''
-expected = '''error: an interpolated piece of a path must be computable during checking, without reading data'''
+expected = '''`needs-constant`: a piece that depends on data is not a constant'''
 
 [run]
 source = '''
@@ -12,4 +12,4 @@ t := s |> mutate(out := absolute(p"out/{region}.csv"))
 '''
 
 [expect]
-diagnostic = "wrong-arguments"
+diagnostic = "needs-constant"

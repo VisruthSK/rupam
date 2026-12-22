@@ -16,6 +16,7 @@ type code =
   | Type_mismatch
   | Infinite_type
   | Wrong_arguments
+  | Needs_constant
   | Not_a_function
   | Not_a_value
   | Not_a_table
@@ -74,6 +75,18 @@ let fail ?span ?(related = []) code message =
   raise (Error { code; span; message; related })
 ;;
 
+let needs_constant span ~what ~written =
+  fail
+    ~span
+    Needs_constant
+    (Printf.sprintf
+       "%s must be known while Rupam checks the program. Write it as %s, directly or \
+        through a name bound to one; a function parameter or a value computed from data \
+        is known only when the program runs"
+       what
+       written)
+;;
+
 let of_exn = function
   | Error d -> d
   | Sys_error message -> { code = Unreadable_input; span = None; message; related = [] }
@@ -104,6 +117,7 @@ let name = function
   | Type_mismatch -> "type-mismatch"
   | Infinite_type -> "infinite-type"
   | Wrong_arguments -> "wrong-arguments"
+  | Needs_constant -> "needs-constant"
   | Not_a_function -> "not-a-function"
   | Not_a_value -> "not-a-value"
   | Not_a_table -> "not-a-table"
@@ -180,6 +194,11 @@ let explanation = function
   | Infinite_type ->
     "A value would need to contain itself, for example a function applied to itself."
   | Wrong_arguments -> "The call has the wrong number, order or names of arguments."
+  | Needs_constant ->
+    "A regex pattern, a parse_date format, a floor_date unit, a file path and each piece \
+     of a path must be known while Rupam checks the program: a literal, a name bound to \
+     one, an interpolation of such values, or a number Rupam knows exactly. A function \
+     parameter or a value computed from data is known only when the program runs."
   | Not_a_function -> "Only functions can be called."
   | Not_a_value ->
     "A function was used where a value is required. Call it with arguments."

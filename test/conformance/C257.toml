@@ -1,5 +1,5 @@
 id = "C257"
-status = "pending"
+status = "active"
 title = "Time literal"
 section = "syntax.md#literals"
 program = '''`t"09:30"`'''

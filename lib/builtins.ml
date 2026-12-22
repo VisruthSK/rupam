@@ -10,6 +10,7 @@ type context =
   ; empty : T.presence_var
   ; expr : Syntax.expr -> C.expr
   ; lambda : Syntax.span -> string list -> Syntax.expr -> T.t list -> C.expr
+  ; constant : C.expr -> C.constant option
   }
 
 let fail = Scope.fail
@@ -36,9 +37,11 @@ let signature level (row : Prelude.row) =
   | Present | Absent -> [ T.optional (T.fresh_element level) ], bool
   | Length -> [ string ], int
   | Lower | Upper | Trim -> [ string ], string
-  | Starts | Ends | Detect -> [ string; string ], bool
+  | Starts | Ends -> [ string; string ], bool
+  | Detect -> [ string; T.fresh level ], bool
   | Absolute -> [ T.single Path ], string
   | Year_of | Month_of | Day_of | Wday | Yday -> [ date ], int
+  | Hour_of | Minute_of | Second_of -> [ T.single Time ], int
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration
   | Months | Years -> [ int ], T.single Period
@@ -161,6 +164,14 @@ let fallback level span (v : C.expr) (alternative : C.expr) =
   make span (pointwise ~shaped:[ pv ] span level [ pa ] t) (Coalesce (v, alternative))
 ;;
 
+let constant_argument : Prelude.row -> (string * string) option = function
+  | Floor_month -> Some ("floor_date's unit", "\"year\", \"month\" or \"week\"")
+  | Absolute -> Some ("absolute()'s path", "p\"...\"")
+  | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
+  | Parse_date -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | _ -> None
+;;
+
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
   let element (xs : C.expr) =
     Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)
@@ -185,32 +196,52 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     in
     chain values
   | Row row, values ->
+    let known (v : C.expr) ~what ~written =
+      match ctx.constant v with
+      | Some c -> c
+      | None -> Diagnostic.needs_constant v.span ~what ~written
+    in
+    let text (v : C.expr) typ text = { v with node = Constant (Text text); typ } in
     let row, values =
       match row, values with
       | Round, [ _; _ ] -> Prelude.Round_digits, values
-      | Floor_month, [ x; { node = Constant (Text unit); _ } ] ->
-        ( (match unit with
-           | "year" -> Prelude.Floor_year
-           | "month" -> Floor_month
-           | "week" -> Floor_week
-           | _ ->
-             fail
-               span
-               Wrong_arguments
-               "floor_date takes unit \"year\", \"month\" or \"week\"")
-        , [ x ] )
-      | Floor_month, [ _; _ ] ->
-        fail span Wrong_arguments "floor_date needs a literal unit"
-      | Detect, [ x; pattern ] ->
-        (match C.inlined pattern with
-         | { node = Constant (Text text); _ } as literal ->
-           ignore (Terms.regex pattern.span text);
-           row, [ x; literal ]
+      | Floor_month, [ x; unit ] ->
+        (match
+           known unit ~what:"floor_date's unit" ~written:"\"year\", \"month\" or \"week\""
+         with
+         | Text "year" -> Prelude.Floor_year, [ x ]
+         | Text "month" -> Floor_month, [ x ]
+         | Text "week" -> Floor_week, [ x ]
          | _ ->
            fail
-             pattern.span
+             unit.span
              Wrong_arguments
-             "str_detect needs its pattern written as a string, so it can be checked")
+             "floor_date takes unit \"year\", \"month\" or \"week\"")
+      | Absolute, [ path ] ->
+        (match known path ~what:"absolute()'s path" ~written:"p\"...\"" with
+         | Path s | Text s ->
+           row, [ { path with node = Constant (Path s); typ = T.single Path } ]
+         | _ -> row, values)
+      | Detect, [ x; pattern ] ->
+        (match
+           known pattern ~what:"str_detect's pattern" ~written:"r\"...\" or a string"
+         with
+         | Text s | Regex s ->
+           ignore (Terms.regex pattern.span s);
+           row, [ x; text pattern (T.single String) s ]
+         | _ -> row, values)
+      | Parse_date, [ x; format ] ->
+        (match
+           known
+             format
+             ~what:"parse_date's format"
+             ~written:"a string such as \"YYYY-MM-DD\""
+         with
+         | Text s ->
+           (match Date_format.parse s with
+            | Ok _ -> row, [ x; text format (T.single String) s ]
+            | Error problem -> fail format.span Wrong_arguments problem)
+         | _ -> row, values)
       | row, _ -> row, values
     in
     let params, result = signature ctx.level row in

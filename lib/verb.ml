@@ -85,8 +85,7 @@ type selector =
   | Contains
   | Matches
   | Where
-
-type predicate = Is_number
+[@@deriving enumerate]
 
 let selector_name = function
   | Starts_with -> "starts_with"
@@ -96,16 +95,7 @@ let selector_name = function
   | Where -> "where"
 ;;
 
-let selector name =
-  List.find_opt
-    (fun s -> selector_name s = name)
-    [ Starts_with; Ends_with; Contains; Matches; Where ]
-;;
-
-let predicate = function
-  | "is_number" -> Some Is_number
-  | _ -> None
-;;
+let selector name = List.find_opt (fun s -> selector_name s = name) all_of_selector
 
 let canonical d (argument : Syntax.argument) : Syntax.argument =
   match argument with

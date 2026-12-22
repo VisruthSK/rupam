@@ -17,13 +17,14 @@ let slot parse ({ at = start, _; source } : Syntax.hole) =
   in
   let format, source =
     match String.rindex_opt source ':' with
-    | Some i
-      when String.for_all
-             (fun c -> String.contains "<>^=+- 0123456789,.dfeg%" c)
-             (String.sub source (i + 1) (String.length source - i - 1)) ->
-      ( Some (String.sub source (i + 1) (String.length source - i - 1))
-      , String.sub source 0 i )
-    | _ -> None, source
+    | Some i ->
+      let spec = String.sub source (i + 1) (String.length source - i - 1) in
+      if
+        String.for_all (fun c -> String.contains "<>^=+- 0123456789,.dfeg%" c) spec
+        || Date_format.looks_like spec
+      then Some spec, String.sub source 0 i
+      else None, source
+    | None -> None, source
   in
   let value = parse { start with pos_cnum = start.pos_cnum + 1 } source in
   Syntax.Slot { value; format; echo }
@@ -100,6 +101,7 @@ let rec items ?(comment = ignore) ?(surface = false) lexbuf =
     | TEMPLATE _
     | PATH _
     | DATE _
+    | TIME _
     | REGEX _
     | TRUE
     | FALSE

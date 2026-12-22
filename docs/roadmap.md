@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 183 of 267 cases are active.
+boundary (see Before 1.0.0). Today 198 of 280 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -108,11 +108,20 @@ Windows.
    cases are written once, in [pull request 48](https://github.com/VisruthSK/rupam/pull/48): each
    fixture carries its title and the spec section it tests, and
    `docs/spec/cases.md` is generated from the fixtures.
-7. **Reread and simplify** the whole workspace, in [pull request 44](https://github.com/VisruthSK/rupam/pull/44) and the
-   pull requests stacked on it: every library module, the lexer and the unit tests behind an
+7. **Reread and simplify** the whole workspace, done in
+   [pull request 44](https://github.com/VisruthSK/rupam/pull/44) and the
+   pull requests stacked on it, through
+   [53](https://github.com/VisruthSK/rupam/pull/53): every library module, the lexer and the unit tests behind an
    `.mli` (executables have dune's implicit empty one), dead entry points
    removed, values used only inside their module hidden, and name-keyed
-   dispatch replaced by variants.
+   dispatch replaced by variants. The spec's regex dialect
+   ([pull request 50](https://github.com/VisruthSK/rupam/pull/50)), path
+   literals and the string escape set
+   ([pull requests 51](https://github.com/VisruthSK/rupam/pull/51) and
+   [52](https://github.com/VisruthSK/rupam/pull/52)), ISO 8601 date
+   formats for `parse_date`, `Time` values written `t"09:30"` (C257, C274,
+   C275), and `Regex` as a value usable wherever a pattern is (C252, C277,
+   C278) landed with it.
 8. **tidypolars as R's default dialect**, done in pull requests
    [29](https://github.com/VisruthSK/rupam/pull/29) and
    [31](https://github.com/VisruthSK/rupam/pull/31): `r-tidypolars` emits the dplyr
@@ -136,8 +145,12 @@ Windows.
 2. **B2T2 in full**: every program in the
    [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs on
    every target, and [the datasheet](b2t2.md) records each as supported.
-3. **The data analysts actually have**: `DateTime` and `Time` with zones
-   (C33, C34, C95); explicit conversions with wholeness from `floor`,
+3. **The data analysts actually have**: `DateTime` with zones (C33, C34,
+   C95), stored as a UTC instant with the zone name in the type, never an
+   offset. Zones are `"UTC"` or IANA names; a fixed offset such as
+   `"+05:30"` is an error during checking. Full `Time` support in tables: `Time` columns read
+   from files and made by `mutate` and `summarise` on every dialect, which
+   alpha.2 rejects with `unsupported-column-type`; explicit conversions with wholeness from `floor`,
    `ceiling`, `trunc` and `round` (C40, C49, C64); strings and regex;
    categorical columns as data-discovered enums.
 4. **data-dict, exemplary**: contracts imported, validated and locked from a
@@ -188,6 +201,11 @@ Windows.
     [12](https://github.com/VisruthSK/rupam/pull/12). Missing policies are
     proved, including through nested helpers; group scope, order and general
     extraction equivalence remain ([metatheory](theory/metatheory.md)).
+12. **Constant parameters**: a helper parameter used where a
+    [constant](spec/types.md#constants) is required (a regex pattern, a
+    `parse_date` format, a `floor_date` unit, a path) becomes a latent
+    requirement that each call discharges with a constant, so helpers can
+    take a `Regex`. Until then such a parameter is `needs-constant` (C255).
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 
@@ -322,8 +340,8 @@ before and after.
    extension.
 5. **Diagnostics for people coming from R and OCaml**: every diagnostic
    reviewed, with mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`,
-   `<-`, C131) and OCaml habits (`let ... in` where a block is meant, `fun`,
-   `|>` precedence, `;;`).
+   `<-`, C131), OCaml habits (`let ... in` where a block is meant, `fun`,
+   `|>` precedence, `;;`) and Windows paths (C263).
 
 ## 0.1.0: complete Rupam
 

@@ -1,2 +1,2 @@
 (cram
- (deps %{bin:rupam} %{bin:rupam-dev} ../../examples/penguins.csv))
+ (deps %{bin:rupam} %{bin:rupam-dev} .here ../../examples/penguins.csv))

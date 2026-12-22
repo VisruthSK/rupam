@@ -19,6 +19,7 @@ type context =
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
+  ; constant : Syntax.expr -> C.constant option
   }
 
 type arguments = (Syntax.argument option * Syntax.expr) list
@@ -27,6 +28,17 @@ let fail = Scope.fail
 let make = Terms.make
 let distinct xs = List.length xs = List.length (List.sort_uniq compare xs)
 let column span (t : C.table) name = Terms.column 1 span (C.row t) name
+
+let storable span (value : C.expr) =
+  match T.scalar value.typ with
+  | Time ->
+    fail
+      span
+      Unsupported_column_type
+      "A Time cannot be a column yet; Time columns arrive with DateTime"
+  | Regex -> fail span Unsupported_column_type "A Regex cannot be a column"
+  | _ -> T.element value.typ
+;;
 
 let typ (t : C.table) name =
   match T.field 1 (C.row t) name with
@@ -222,7 +234,7 @@ let get : type a. given -> a Verb.option_ -> a option =
   Option.map (read g.verb option) (List.assoc_opt (Verb.label option) g.options)
 ;;
 
-let select span (t : C.table) (arguments : arguments) =
+let select context span (t : C.table) (arguments : arguments) =
   let fields = C.names t in
   let resolve x =
     let n = column_name x in
@@ -245,17 +257,42 @@ let select span (t : C.table) (arguments : arguments) =
       ; _
       } ->
       (match Verb.selector f, argument with
-       | Some Starts_with, Literal (Text prefix) ->
-         Some (List.filter (String.starts_with ~prefix) fields)
-       | Some Ends_with, Literal (Text suffix) ->
-         Some (List.filter (String.ends_with ~suffix) fields)
-       | Some Contains, Literal (Text part) ->
-         Some (List.filter (fun n -> Astring.String.is_infix ~affix:part n) fields)
-       | Some Matches, Literal (Regex pattern) ->
-         Some (List.filter (Regex.search (Terms.regex span pattern)) fields)
-       | Some Where, Name (Bare, p) when Verb.predicate p = Some Is_number ->
+       | Some ((Starts_with | Ends_with | Contains) as selector), _ ->
+         let text =
+           match context.constant { form = argument; span } with
+           | Some (Text text) -> text
+           | Some _ ->
+             fail span Invalid_selector (Verb.selector_name selector ^ "() takes text")
+           | None ->
+             Diagnostic.needs_constant
+               span
+               ~what:("The text of " ^ Verb.selector_name selector ^ "()")
+               ~written:"a string"
+         in
+         let keep =
+           match selector with
+           | Starts_with -> String.starts_with ~prefix:text
+           | Ends_with -> String.ends_with ~suffix:text
+           | _ -> fun n -> Astring.String.is_infix ~affix:text n
+         in
+         Some (List.filter keep fields)
+       | Some Matches, _ ->
+         (match context.constant { form = argument; span } with
+          | Some (Regex pattern | Text pattern) ->
+            Some (List.filter (Regex.search (Terms.regex span pattern)) fields)
+          | Some _ ->
+            fail
+              span
+              Invalid_selector
+              "matches() takes a pattern, as r\"...\" or a string"
+          | None ->
+            Diagnostic.needs_constant
+              span
+              ~what:"The pattern of matches()"
+              ~written:"r\"...\" or a string")
+       | Some Where, Name (Bare, "is_number") ->
          Some (List.filter (fun n -> T.numeric (T.scalar (typ t n))) fields)
-       | (Some (Starts_with | Ends_with | Contains | Matches | Where) | None), _ -> None)
+       | (Some Where | None), _ -> None)
     | _ -> None
   in
   let expand = function
@@ -408,7 +445,7 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
   in
   let schema =
     List.map (fun k -> k, typ t k) keys
-    @ List.map (fun (n, (v : C.expr)) -> n, T.element v.typ) measures
+    @ List.map (fun (n, (v : C.expr)) -> n, storable v.span v) measures
   in
   if not (distinct (List.map fst schema))
   then fail span Duplicate_name "A summary repeats a column name";
@@ -516,15 +553,13 @@ let mutate context span (t : C.table) g =
                     , make span (T.optional (T.element value.typ)) Absent ))
              else value
            in
+           let stored = storable x.span value in
            let exists = List.mem_assoc name t.schema in
            let t = if exists then restrict (fun c -> c <> name) t else t in
            let schema =
              if exists
-             then
-               List.map
-                 (fun (n, typ) -> n, if n = name then T.element value.typ else typ)
-                 t.schema
-             else t.schema @ [ name, T.element value.typ ]
+             then List.map (fun (n, typ) -> n, if n = name then stored else typ) t.schema
+             else t.schema @ [ name, stored ]
            in
            let restricted =
              List.filter (( <> ) name) t.restricted
@@ -837,7 +872,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
   match verb with
   | Filter -> filter context span t g
   | Mutate -> mutate context span t g
-  | Select -> select span t g.rest
+  | Select -> select context span t g.rest
   | Rename -> rename span t g.rest
   | Summarize -> summarize context span t g
   | Count ->
@@ -871,7 +906,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
     let missing = get g Missing in
     let group_missing = get g Group_missing in
     let rest = g.rest in
-    let projected = if rest = [] then t else select span t rest in
+    let projected = if rest = [] then t else select context span t rest in
     let columns = C.names projected in
     let policy = group_policy context span projected ~missing ~group_missing columns in
     let projected = apply_group_policy span policy projected columns in

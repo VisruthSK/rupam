@@ -36,6 +36,9 @@ type row =
   | Day_of
   | Wday
   | Yday
+  | Hour_of
+  | Minute_of
+  | Second_of
   | Floor_year
   | Floor_month
   | Floor_week
@@ -102,6 +105,9 @@ let rows =
   ; "day", Day_of
   ; "wday", Wday
   ; "yday", Yday
+  ; "hour", Hour_of
+  ; "minute", Minute_of
+  ; "second", Second_of
   ; "floor_date", Floor_month
   ; "days", Days
   ; "months", Months
