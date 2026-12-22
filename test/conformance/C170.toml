@@ -1,6 +1,8 @@
 id = "C170"
 status = "active"
-case = '''`pivot_longer(cols = [x, y], names_to := k, values_to := v)`'''
+title = "Pivot longer"
+section = "tables.md#reshaping-and-combining"
+program = '''`pivot_longer(cols = [x, y], names_to := k, values_to := v)`'''
 expected = '''one row per cell: the column name in `k`, its value in `v`'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C36"
 status = "active"
-case = '''`1..0`; `1..5 \|> rev()`; `1:3` outside a selector'''
+title = "Empty and reversed ranges"
+section = "syntax.md#ranges-and-indexing"
+program = '''`1..0`; `1..5 |> rev()`; `1:3` outside a selector'''
 expected = '''empty vector; `[5, 4, 3, 2, 1]`; `r-range` with fix `1..3`'''
 
 [run]

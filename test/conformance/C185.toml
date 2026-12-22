@@ -1,6 +1,8 @@
 id = "C185"
 status = "active"
-case = '''`(-8.0) ^ 0.5`'''
+title = "Fractional power of a negative"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`(-8.0) ^ 0.5`'''
 expected = '''`refinement-required`: a negative base with a fractional exponent'''
 
 [run]

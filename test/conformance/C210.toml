@@ -1,6 +1,8 @@
 id = "C210"
 status = "active"
-case = '''`filter(x > 0, missing = error)` with a missing `x`'''
+title = "Filter with missing as error"
+section = "missing.md"
+program = '''`filter(x > 0, missing = error)` with a missing `x`'''
 expected = '''the run fails with `missing-under-error`'''
 
 [run]

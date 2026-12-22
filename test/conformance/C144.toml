@@ -1,4 +1,6 @@
 id = "C144"
 status = "pending"
-case = '''`:target python-polars` after a `write` in an R session'''
+title = "Changing target after a write"
+section = "session.md#language-and-dialect"
+program = '''`:target python-polars` after a `write` in an R session'''
 expected = '''no rewrite of the file; R-specific evidence discarded; values re-established only on demand'''

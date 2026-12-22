@@ -1,6 +1,8 @@
 id = "C58"
 status = "active"
-case = '''`standardize([2.0,None,4.0], missing = skip)`'''
+title = "Standardize with missing values"
+section = "stdlib.md#transforms"
+program = '''`standardize([2.0,None,4.0], missing = skip)`'''
 expected = '''`[-0.70710678,None,0.70710678]`'''
 
 [run]

@@ -23,7 +23,8 @@ between them.
 | [Projects](projects.md) | `rupam.toml`, environments, locks, command line |
 | [Performance](performance.md) | interactive cost, native execution and compiler optimisation |
 | [Guarantees](guarantees.md) | properties every rupam program has |
-| [Conformance](conformance.md) | required test cases |
+| [Conformance](conformance.md) | how results are compared and what else is tested |
+| [Conformance cases](cases.md) | the required cases, generated from the fixtures |
 | [Development](development.md) | build, stage dumps, diagnostic catalogue, tests, tracing, dependencies |
 | [Future](future.md) | deferred features |
 

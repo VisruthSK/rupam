@@ -1,4 +1,6 @@
 id = "C69"
 status = "pending"
-case = '''replace key by constant, then join without relationship; rename key without replacing'''
+title = "Keys through mutate and rename"
+section = "tables.md#keys-and-joins"
+program = '''replace key by constant, then join without relationship; rename key without replacing'''
 expected = '''first loses key, second preserves it'''

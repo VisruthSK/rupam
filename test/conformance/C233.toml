@@ -1,6 +1,8 @@
 id = "C233"
 status = "active"
-case = '''`names(c: Table<{customer_id: Int, name: String}>) := c |> select(name)` called on a read'''
+title = "Annotated table parameter"
+section = "types.md#records-and-rows"
+program = '''`names(c: Table<{customer_id: Int, name: String}>) := c |> select(name)` called on a read'''
 expected = '''the annotated table parameter is the same table as an unannotated one: the result is the selected table on every target'''
 
 [run]

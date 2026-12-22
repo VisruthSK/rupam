@@ -1,6 +1,8 @@
 id = "C07"
 status = "active"
-case = '''`filter(cost > 0.0)`'''
+title = "Optional filter condition needs a policy"
+section = "missing.md"
+program = '''`filter(cost > 0.0)`'''
 expected = '''type error naming `cost`; accepted with `missing = skip`'''
 
 [run]

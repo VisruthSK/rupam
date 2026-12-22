@@ -1,6 +1,8 @@
 id = "C248"
 status = "active"
-case = '''`select(contains("e"))`'''
+title = "Select by substring"
+section = "tables.md#selectors-and-across"
+program = '''`select(contains("e"))`'''
 expected = '''the columns whose names contain `e`, in schema order'''
 
 [run]

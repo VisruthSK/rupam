@@ -1,4 +1,6 @@
 id = "C149"
 status = "pending"
-case = '''`as_enum(island)` over values Torgersen, Biscoe, Dream, `None`'''
+title = "Enum from data"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(island)` over values Torgersen, Biscoe, Dream, `None`'''
 expected = '''enum levels Biscoe, Dream, Torgersen; `None` kept; provisional until `:lock`'''

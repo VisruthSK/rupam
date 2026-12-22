@@ -1,6 +1,8 @@
 id = "C226"
 status = "active"
-case = '''`{ set missing = skip; sum(xs) }` with xs `[1, None, 3]`'''
+title = "Setting inside a block"
+section = "syntax.md#settings"
+program = '''`{ set missing = skip; sum(xs) }` with xs `[1, None, 3]`'''
 expected = '''the block's setting is the lexical default inside the block: 4'''
 
 [run]

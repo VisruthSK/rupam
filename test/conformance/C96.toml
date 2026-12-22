@@ -1,4 +1,6 @@
 id = "C96"
 status = "pending"
-case = '''a proved key, bounds, promotion or overflow obligation in deterministic locked analysis'''
+title = "Proved obligations emit no checks"
+section = "dialects.md#generated-scripts"
+program = '''a proved key, bounds, promotion or overflow obligation in deterministic locked analysis'''
 expected = '''no redundant assertion or lock verification in emitted analysis'''

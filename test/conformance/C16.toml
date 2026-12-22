@@ -1,6 +1,8 @@
 id = "C16"
 status = "active"
-case = '''join with a duplicated non-key column'''
+title = "Join with a duplicated non-key column"
+section = "tables.md#keys-and-joins"
+program = '''join with a duplicated non-key column'''
 expected = '''type error'''
 
 [run]

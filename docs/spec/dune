@@ -1,0 +1,14 @@
+(rule
+ (deps
+  README.md
+  (glob_files *.md)
+  (glob_files ../../test/conformance/*.toml))
+ (action
+  (with-stdout-to
+   cases.md.generated
+   (run %{exe:../../test/case/cases.exe} ../../test/conformance .))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff cases.md cases.md.generated)))

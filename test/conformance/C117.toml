@@ -1,4 +1,6 @@
 id = "C117"
 status = "pending"
-case = '''R proves an obligation through floating reduction, Python not evaluated'''
+title = "Proofs do not cross targets"
+section = "session.md#evidence-and-locking"
+program = '''R proves an obligation through floating reduction, Python not evaluated'''
 expected = '''R proof cannot discharge Python obligation'''

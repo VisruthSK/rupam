@@ -1,4 +1,6 @@
 id = "C95"
 status = "pending"
-case = '''nominal Usd used in `log` without explicit unwrapping'''
+title = "Newtype needs unwrapping"
+section = "types.md#newtypes"
+program = '''nominal Usd used in `log` without explicit unwrapping'''
 expected = '''type error; explicit base conversion works with positive refinement'''

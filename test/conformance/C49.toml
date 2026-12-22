@@ -1,4 +1,6 @@
 id = "C49"
 status = "pending"
-case = '''`Int(round(1e100))`'''
+title = "Conversion out of the Int range"
+section = "types.md#conversions"
+program = '''`Int(round(1e100))`'''
 expected = '''conversion-range error, not wrap or None'''

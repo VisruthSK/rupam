@@ -1,6 +1,8 @@
 id = "C167"
 status = "active"
-case = '''`xs: [Int]? := None` and `ys: [Int]? := [1, 2]`, then `xs`'''
+title = "Annotated optional vector"
+section = "types.md#optional-values"
+program = '''`xs: [Int]? := None` and `ys: [Int]? := [1, 2]`, then `xs`'''
 expected = '''both accepted; `xs : [Int]?`, a vector or None'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C11"
 status = "active"
-case = '''`standardize(revenue)`'''
+title = "Standardize reads the whole column"
+section = "stdlib.md#transforms"
+program = '''`standardize(revenue)`'''
 expected = '''whole-column; `Float?`'''
 
 [run]

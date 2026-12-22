@@ -1,7 +1,9 @@
 id = "C187"
 status = "active"
-case = '''`inverse(x) := 1.0 / x`; `inverse(4.0)`'''
-expected = '''a call inside the domain is accepted'''
+title = "Call inside the domain"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`inverse(x) := 1.0 / x`; `inverse(4.0)`'''
+expected = '''a call inside the domain is accepted: `0.25`'''
 
 [run]
 source = '''

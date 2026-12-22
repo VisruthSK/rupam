@@ -1,6 +1,8 @@
 id = "C33"
 status = "pending"
-case = '''`DateTime<"UTC">` compared with `DateTime<"Europe/Paris">`'''
+title = "Datetimes in different zones"
+section = "types.md#dates-and-times"
+program = '''`DateTime<"UTC">` compared with `DateTime<"Europe/Paris">`'''
 expected = '''type error'''
 
 [run]

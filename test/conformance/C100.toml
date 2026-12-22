@@ -1,6 +1,8 @@
 id = "C100"
 status = "active"
-case = '''`set missing = skip; avg(x) := mean(x)` called in a verb with `missing = keep`, x `[1,None,3]`'''
+title = "Lexical policy against a verb policy"
+section = "types.md#contextual-requirements"
+program = '''`set missing = skip; avg(x) := mean(x)` called in a verb with `missing = keep`, x `[1,None,3]`'''
 expected = '''lexical skip yields 2.0; helper with no lexical policy inherits propagate and yields None'''
 
 [run]

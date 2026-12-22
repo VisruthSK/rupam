@@ -1,6 +1,8 @@
 id = "C156"
 status = "active"
-case = '''date column with a missing value: `mutate(later := when + months(1), gap := when - d"2026-01-01")`'''
+title = "Date column with missing values"
+section = "stdlib.md#dates-and-times"
+program = '''date column with a missing value: `mutate(later := when + months(1), gap := when - d"2026-01-01")`'''
 expected = '''per-row clamped dates and day counts; missing stays `None`'''
 
 [run]

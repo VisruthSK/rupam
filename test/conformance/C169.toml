@@ -1,6 +1,8 @@
 id = "C169"
 status = "active"
-case = '''`count(region)`'''
+title = "Count"
+section = "tables.md#verbs"
+program = '''`count(region)`'''
 expected = '''one row per region with its row count `n : Int`'''
 
 [run]

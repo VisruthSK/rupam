@@ -198,7 +198,9 @@ tests and `rupam-dev` use it; it is never a target and is not linked into
 `scripts/dev conformance [ID...]` runs the fixtures
 in `test/conformance/`, all or the ones named, on the reference evaluator;
 with `--targets`, or `--target NAME` for some, it runs them on the dialects.
-A fixture contains source, public inputs, targets and
+A fixture is the one place its case is written: its title, the spec section
+it tests (`tables.md#keys-and-joins`), the program and expected outcome as
+[Conformance cases](cases.md) lists them, then source, public inputs, targets,
 the expected logical type, value or diagnostic code, and a status:
 
 | Status | Outcome |
@@ -250,7 +252,9 @@ logical type, value or diagnostic it produced. The correct outcome goes under
 values are never written. Given a failure directory from `scripts/dev property`
 instead of a file, it also copies the failure's data into
 `test/conformance/data`, so a shrunk counterexample becomes a pending fixture
-in one step.
+in one step. A captured case has no title, section, program or expected
+outcome until they are written; [Conformance cases](cases.md) lists it as not
+yet described, and it cannot be active without them.
 
 ## Tracing
 

@@ -1,6 +1,8 @@
 id = "C242"
 status = "active"
-case = '''`summarize(total := sum(revenue), count := n(), average := total / count, spread := max(revenue) - average, by = region)`'''
+title = "Later summaries see earlier ones"
+section = "tables.md#verbs"
+program = '''`summarize(total := sum(revenue), count := n(), average := total / count, spread := max(revenue) - average, by = region)`'''
 expected = '''later summaries see earlier ones as group values: North 400.0, 2, 200.0, 100.0'''
 
 [run]

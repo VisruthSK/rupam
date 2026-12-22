@@ -1,4 +1,6 @@
 id = "C65"
 status = "pending"
-case = '''required CustomerId joined to optional CustomerId with `missing = skip`; differing sign refinements'''
+title = "Optional and required keys of one type"
+section = "tables.md#keys-and-joins"
+program = '''required CustomerId joined to optional CustomerId with `missing = skip`; differing sign refinements'''
 expected = '''compatible keys; missing never matches; Int/Float key pair rejected'''

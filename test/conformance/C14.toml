@@ -1,6 +1,8 @@
 id = "C14"
 status = "active"
-case = '''`summarize(n := n())` on an empty table'''
+title = "Count of an empty table"
+section = "tables.md#verbs"
+program = '''`summarize(n := n())` on an empty table'''
 expected = '''one row, `n = 0`; with `by =`, zero rows'''
 
 [run]

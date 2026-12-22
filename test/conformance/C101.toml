@@ -1,7 +1,9 @@
 id = "C101"
 status = "active"
-case = '''pass contextual `mean_by` through a higher-order forwarding helper'''
-expected = '''deferred expression, group scope and policy requirements preserved; mixed incompatible value/column role rejected with annotation or split-parameter diagnostic'''
+title = "Helper passed through a higher-order helper"
+section = "types.md#contextual-requirements"
+program = '''pass contextual `mean_by` through a higher-order forwarding helper'''
+expected = '''deferred expression, group scope and policy requirements preserved; a parameter used both as a single value and reduced rejected with `shape-conflict`'''
 
 [run]
 source = '''

@@ -1,6 +1,8 @@
 id = "C175"
 status = "active"
-case = '''`semi_join` with a missing key'''
+title = "Semi join"
+section = "tables.md#keys-and-joins"
+program = '''`semi_join` with a missing key'''
 expected = '''left rows with a match, left columns only'''
 
 [run]

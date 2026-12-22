@@ -1,6 +1,8 @@
 id = "C105"
 status = "active"
-case = '''grouped mutate with required x, missing grouping key and `group_missing = skip`'''
+title = "Skipping a missing group"
+section = "missing.md#scope"
+program = '''grouped mutate with required x, missing grouping key and `group_missing = skip`'''
 expected = '''group-dependent result optional and excluded row None; row count unchanged'''
 
 [run]

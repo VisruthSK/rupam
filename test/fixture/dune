@@ -1,3 +1,10 @@
 (library
  (name rupam_fixture)
- (libraries rupam rupam_native reference toml astring threads.posix))
+ (libraries
+  rupam
+  rupam_native
+  rupam_case
+  reference
+  toml
+  astring
+  threads.posix))

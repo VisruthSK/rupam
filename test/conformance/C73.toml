@@ -1,4 +1,6 @@
 id = "C73"
 status = "pending"
-case = '''filter after total ordering, project away sort column, then lag'''
+title = "Order survives filter and select"
+section = "tables.md#order"
+program = '''filter after total ordering, project away sort column, then lag'''
 expected = '''order witness preserved; no redundant sorting'''

@@ -1,6 +1,8 @@
 id = "C70"
 status = "active"
-case = '''`distinct(id)` with rows `(1,40),(1,41)`'''
+title = "Distinct keeps only its columns"
+section = "tables.md#verbs"
+program = '''`distinct(id)` with rows `(1,40),(1,41)`'''
 expected = '''only id column, one row containing 1'''
 
 [run]

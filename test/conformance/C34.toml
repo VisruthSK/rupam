@@ -1,4 +1,6 @@
 id = "C34"
 status = "pending"
-case = '''`PatientId` joined against `HospitalId`'''
+title = "Joining different key types"
+section = "types.md#newtypes"
+program = '''`PatientId` joined against `HospitalId`'''
 expected = '''type error'''

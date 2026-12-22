@@ -1,6 +1,8 @@
 id = "C188"
 status = "active"
-case = '''`type Probability = Float in 0..1`; `p(x: Probability) := x`; `p(1.5)`'''
+title = "Refined alias"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`type Probability = Float in 0..1`; `p(x: Probability) := x`; `p(1.5)`'''
 expected = '''`refinement-required` naming the alias's interval'''
 
 [run]

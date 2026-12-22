@@ -1,6 +1,8 @@
 id = "C238"
 status = "active"
-case = '''`sub(a, b) := a - b`; `g := 10 |> sub(_, _)`; `g(3)`'''
+title = "Pipe into holes"
+section = "syntax.md#grammar"
+program = '''`sub(a, b) := a - b`; `g := 10 |> sub(_, _)`; `g(3)`'''
 expected = '''`7`: the piped value fills the first hole and the call is a function of the rest'''
 
 [run]

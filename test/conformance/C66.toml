@@ -1,6 +1,8 @@
 id = "C66"
 status = "active"
-case = '''`relationship = one_to_one` with duplicate matching keys'''
+title = "One-to-one relationship with duplicates"
+section = "tables.md#keys-and-joins"
+program = '''`relationship = one_to_one` with duplicate matching keys'''
 expected = '''cardinality error before output'''
 
 [run]

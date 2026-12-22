@@ -1,6 +1,8 @@
 id = "C32"
 status = "active"
-case = '''`d"2026-01-31" + months(1)`'''
+title = "Month arithmetic clamps"
+section = "stdlib.md#dates-and-times"
+program = '''`d"2026-01-31" + months(1)`'''
 expected = '''`d"2026-02-28"`'''
 
 [run]

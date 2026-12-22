@@ -1,6 +1,8 @@
 id = "C67"
 status = "active"
-case = '''left join with unmatched left order, `unmatched = error`'''
+title = "Coverage of a left join"
+section = "tables.md#keys-and-joins"
+program = '''left join with unmatched left order, `unmatched = error`'''
 expected = '''coverage error; unrelated unused right rows alone do not fail'''
 
 [run]

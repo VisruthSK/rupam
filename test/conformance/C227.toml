@@ -1,6 +1,8 @@
 id = "C227"
 status = "active"
-case = '''`sum(xs)` after a block that ends with `set missing = skip` in it, xs `[1, None, 3]`'''
+title = "Setting ends with its block"
+section = "syntax.md#settings"
+program = '''`sum(xs)` after a block that ends with `set missing = skip` in it, xs `[1, None, 3]`'''
 expected = '''the block's setting expired at its closing brace: `missing-policy-required`'''
 
 [run]

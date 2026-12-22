@@ -1,6 +1,8 @@
 id = "C193"
 status = "active"
-case = '''`summarize(s := sqrt(-n()), by = x)`'''
+title = "Group count is positive"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`summarize(s := sqrt(-n()), by = x)`'''
 expected = '''`n()` is at least 1 in a group, so the operand is negative: `refinement-required`'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C172"
 status = "active"
-case = '''`inner_join` with a missing key and unmatched rows'''
+title = "Inner join"
+section = "tables.md#keys-and-joins"
+program = '''`inner_join` with a missing key and unmatched rows'''
 expected = '''only matched rows; a missing key never matches'''
 
 [run]

@@ -1,6 +1,8 @@
 id = "C103"
 status = "active"
-case = '''`` mutate(`missing` := none(x), `by` := region, by = region) ``'''
+title = "Quoted reserved column names"
+section = "tables.md#column-names"
+program = '''`` mutate(`missing` := none(x), `by` := region, by = region) ``'''
 expected = '''output columns named missing and by; grouping uses input region; duplicate decoded output names rejected; formatter preserves required quotes'''
 
 [run]

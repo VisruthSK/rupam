@@ -1,4 +1,4 @@
-type status =
+type status = Rupam_case.Case.status =
   | Active
   | Pending
   | Dialect of Rupam.Target.t list

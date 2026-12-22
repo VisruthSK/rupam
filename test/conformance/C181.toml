@@ -1,6 +1,8 @@
 id = "C181"
 status = "active"
-case = '''`filter(x % 2 == 1) |> mutate(q := 6 / x, next := x + 1, r := x % 2)`'''
+title = "Residue classes"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`filter(x % 2 == 1) |> mutate(q := 6 / x, next := x + 1, r := x % 2)`'''
 expected = '''odd `x` is nonzero, so the division needs no proof; `next` is even and `r` is 1'''
 
 [run]

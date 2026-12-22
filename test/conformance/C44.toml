@@ -1,6 +1,8 @@
 id = "C44"
 status = "active"
-case = '''maximum Int plus one; literal `9_007_199_254_740_992`'''
+title = "Int overflow and out-of-range literals"
+section = "types.md#numbers"
+program = '''maximum Int plus one; literal `9_007_199_254_740_992`'''
 expected = '''overflow; out-of-range literal error'''
 
 [run]

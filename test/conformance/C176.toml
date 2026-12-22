@@ -1,6 +1,8 @@
 id = "C176"
 status = "active"
-case = '''`anti_join` with a missing key'''
+title = "Anti join"
+section = "tables.md#keys-and-joins"
+program = '''`anti_join` with a missing key'''
 expected = '''left rows without a match, including the row whose key is missing'''
 
 [run]

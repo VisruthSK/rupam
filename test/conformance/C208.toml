@@ -1,6 +1,8 @@
 id = "C208"
 status = "active"
-case = '''`pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key'''
+title = "Duplicate pivot cell at run time"
+section = "tables.md#reshaping-and-combining"
+program = '''`pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key'''
 expected = '''the run fails with `duplicate-pivot-cell`'''
 
 [run]

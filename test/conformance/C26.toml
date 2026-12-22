@@ -1,6 +1,8 @@
 id = "C26"
 status = "active"
-case = '''user function with `match` lifted over a column'''
+title = "Match lifted over a column"
+section = "dialects.md#lowering"
+program = '''user function with `match` lifted over a column'''
 expected = '''native code, no callback'''
 
 [run]

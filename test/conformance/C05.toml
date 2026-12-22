@@ -1,6 +1,8 @@
 id = "C05"
 status = "active"
-case = '''`mutate(a := revenue + 1.0, b := a * 2.0)`'''
+title = "Later mutate arguments see earlier ones"
+section = "tables.md#verbs"
+program = '''`mutate(a := revenue + 1.0, b := a * 2.0)`'''
 expected = '''`b` uses the new `a`'''
 
 [run]
