@@ -1,0 +1,17 @@
+status = "active"
+title = "Lexical policy against a verb policy"
+section = "types.md#contextual-requirements"
+program = '''`set missing = skip; avg(x) := mean(x)` called in a verb with `missing = keep`, x `[1,None,3]`'''
+expected = '''lexical skip yields 2.0; helper with no lexical policy inherits propagate and yields None'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/ints.csv")
+set missing = skip
+avg(x) := mean(x)
+t := s |> summarize(m := avg(x), missing = keep)
+'''
+
+[expect]
+value = '''m
+2.0'''

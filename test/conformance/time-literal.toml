@@ -1,0 +1,13 @@
+status = "active"
+title = "Time literal"
+section = "syntax.md#literals"
+program = '''`t"09:30"`'''
+expected = '''a value of type `Time`'''
+
+[run]
+source = '''
+t"09:30"
+'''
+
+[expect]
+type = "Time"

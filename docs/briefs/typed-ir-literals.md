@@ -64,13 +64,13 @@ twelve checks on that commit had passed.
   display nested dates, times, patterns and ordinary tuples.
 - Removing a restricted column before a sort key shifted the key's
   position. The public projection now remaps the visible order prefix.
-- Subtracting one day from `d"0001-01-01"` reached a Python overflow.
-  Python now reports `dialect-capability` for a scalar outside years
-  0001–9999. The author then limited dates to 0001-01-01 through 9999-12-31
-  in every dialect (C286). `Calendar` holds the range; sessions check parsed
-  and computed dates, and target programs stay unchecked. The limit exists
-  only because of Python's `datetime.date` and should be investigated and
-  lifted (`docs/spec/future.md`, "Wider date range").
+- Subtracting one day from `d"0001-01-01"` reached a Python overflow. Python
+  now reports `dialect-capability` for a scalar outside years 0001–9999. The
+  author then limited dates to 0001-01-01 through 9999-12-31 in every dialect
+  (`date-year-range`). `Calendar` holds the range; sessions check parsed and
+  computed dates, and target programs stay unchecked. The limit exists only
+  because of Python's `datetime.date` and should be investigated and lifted
+  (`docs/spec/future.md`, "Wider date range").
 - A month shift past the Polars range, such as
   `d"2026-03-14" + months(9999999)`, was a Python `host-failure`. The scalar
   shift now computes the month itself and reports `dialect-capability`.
@@ -79,15 +79,15 @@ twelve checks on that commit had passed.
   the host. The base branch has the same bug. `rp_equal` now compares these
   values by structure, and `in` uses it for composite elements. Scalars keep
   the native `==`. The reference compares record fields by name, as Python
-  already did (C285).
+  already did (`structural-equality`).
 
 ## Reproduction and verification
 
 Run `scripts/dev check` from the stack tip. The focused cases are in
 `test/integration/checked-literals.t`, `restricted.t`, `variant.t` and
-`test/unit/core_test.ml`, and conformance case C285. The table test uses a disposable marker in the
-cram sandbox. Keep reproductions of the old deletion bug in a scratch
-directory.
+`test/unit/core_test.ml`, and conformance case `structural-equality`. The table
+test uses a disposable marker in the cram sandbox. Keep reproductions of the
+old deletion bug in a scratch directory.
 
 For a manual differential check, run
 `scripts/dev eval 'render(x) := "{x}"` with a second line calling

@@ -1,0 +1,17 @@
+status = "active"
+title = "Relationship constrains matches only"
+section = "tables.md#keys-and-joins"
+program = '''`full_join(r, by = d, relationship = one_to_many)` where an unmatched left key repeats'''
+expected = '''accepted: the relationship constrains matching rows only'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/repeated_unmatched.csv") |> full_join(read_csv("conformance/data/single_match.csv"), by = d, relationship = one_to_many)
+'''
+
+[expect]
+value = '''d,a,j
+-3,"x",None
+-3,"y",None
+1,"z",10
+2,None,20'''

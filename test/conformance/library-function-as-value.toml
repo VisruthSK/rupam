@@ -1,0 +1,14 @@
+status = "active"
+title = "A scalar library function as a value"
+section = "types.md#shapes-and-lifting"
+program = '''`map([1, 0, -1], positive)`'''
+expected = '''`[1, None, None]`'''
+
+[run]
+source = '''
+map([1, 0, -1], positive)
+'''
+
+[expect]
+type = "[Int?]"
+value = '''[1, None, None]'''

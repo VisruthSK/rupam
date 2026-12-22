@@ -1,6 +1,0 @@
-id = "C112"
-status = "pending"
-title = "Empty strings and missing values in CSV"
-section = "tables.md#reading-and-writing"
-program = '''write/read required empty string and optional None to CSV'''
-expected = '''quoted empty string stays present; unquoted empty remains missing'''

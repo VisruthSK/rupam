@@ -1,0 +1,5 @@
+status = "pending"
+title = "Contract range is not enforced"
+section = "contracts.md#validation"
+program = '''`range: [0, 100]` with a value of 101'''
+expected = '''no failure'''

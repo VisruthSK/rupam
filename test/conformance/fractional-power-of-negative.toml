@@ -1,0 +1,14 @@
+status = "active"
+title = "Fractional power of a negative"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`(-8.0) ^ 0.5`'''
+expected = '''`refinement-required`: a negative base with a fractional exponent'''
+
+[run]
+source = '''
+bad := (-8.0) ^ 0.5
+'''
+
+[expect]
+diagnostic = "refinement-required"
+message = "base -8..-8, exponent 0.5..0.5"

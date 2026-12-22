@@ -131,12 +131,13 @@ let join kind =
   in
   let cases =
     match kind with
-    | Left -> [ "C15"; "C16"; "C67" ]
-    | Inner -> [ "C172" ]
-    | Right -> [ "C173" ]
-    | Full -> [ "C174" ]
-    | Semi -> [ "C175" ]
-    | Anti -> [ "C176" ]
+    | Left ->
+      [ "left-join-missing-keys"; "join-duplicated-non-key"; "left-join-coverage" ]
+    | Inner -> [ "inner-join" ]
+    | Right -> [ "right-join" ]
+    | Full -> [ "full-join" ]
+    | Semi -> [ "semi-join" ]
+    | Anti -> [ "anti-join" ]
   in
   declare
     ~cases
@@ -158,56 +159,98 @@ let extreme ~cases name which =
 let declaration = function
   | Filter ->
     declare
-      ~cases:[ "C07"; "C13"; "C14" ]
+      ~cases:
+        [ "optional-filter-needs-policy"; "sum-all-missing-group"; "count-empty-table" ]
       "filter"
       "condition, missing = skip | keep | error"
       [ Option Missing ]
   | Select ->
     declare
-      ~cases:[ "C08"; "C09"; "C130" ]
+      ~cases:[ "select-column-range"; "unknown-column-suggestions"; "unknown-column-fix" ]
       ~labels:Column_names
       "select"
       "columns to keep, in order"
       []
   | Mutate ->
     declare
-      ~cases:[ "C02"; "C03"; "C04"; "C05"; "C06"; "C10" ]
+      ~cases:
+        [ "scalar-helper-over-column"
+        ; "lifting-keeps-column-optional"
+        ; "coalesce-removes-missingness"
+        ; "later-mutate-sees-earlier"
+        ; "mutate-replaces-in-place"
+        ; "binding-and-column-share-name"
+        ]
       ~labels:Column_names
       "mutate"
       "name := value, ..., by = key"
       grouped
-  | Rename -> declare ~cases:[ "C168" ] ~labels:Column_names "rename" "new := old" []
+  | Rename ->
+    declare ~cases:[ "rename-columns" ] ~labels:Column_names "rename" "new := old" []
   | Summarize ->
     declare
-      ~cases:[ "C13"; "C14"; "C59"; "C104" ]
+      ~cases:
+        [ "sum-all-missing-group"
+        ; "count-empty-table"
+        ; "helper-inherits-missing-policy"
+        ; "keeping-missing-group"
+        ]
       ~labels:Column_names
       "summarize"
       "name := reduction, ..., by = key"
       grouped
-  | Arrange -> declare ~cases:[ "C18"; "C38" ] "arrange" "key, desc(key)" []
+  | Arrange ->
+    declare
+      ~cases:[ "sort-then-head"; "text-order-by-bytes" ]
+      "arrange"
+      "key, desc(key)"
+      []
   | Slice_head ->
     declare
-      ~cases:[ "C18"; "C19" ]
+      ~cases:[ "sort-then-head"; "head-unordered-table" ]
       "slice_head"
       "n = rows of an arranged table, by = key"
       (Option N :: grouped)
   | Slice_min ->
-    extreme ~cases:[ "C108"; "C323"; "C325"; "C329"; "C330" ] "slice_min" "smallest"
-  | Slice_max -> extreme ~cases:[ "C326"; "C327"; "C328"; "C332" ] "slice_max" "largest"
-  | Count -> declare ~cases:[ "C169" ] "count" "columns to count rows by" policies
+    extreme
+      ~cases:
+        [ "slice-drops-ties-inside"
+        ; "slice-drops-ties-at-cutoff"
+        ; "slice-tie-breaker"
+        ; "slice-keeps-missing"
+        ; "slice-missing-needs-policy"
+        ]
+      "slice_min"
+      "smallest"
+  | Slice_max ->
+    extreme
+      ~cases:
+        [ "slice-keeps-ties"
+        ; "slice-by-group"
+        ; "slice-skips-missing"
+        ; "slice-text-descending"
+        ]
+      "slice_max"
+      "largest"
+  | Count -> declare ~cases:[ "count-rows" ] "count" "columns to count rows by" policies
   | Distinct ->
-    declare ~cases:[ "C17"; "C70" ] ~labels:Column_names "distinct" "columns" policies
+    declare
+      ~cases:[ "distinct-keeps-one-missing-row"; "distinct-keeps-only-columns" ]
+      ~labels:Column_names
+      "distinct"
+      "columns"
+      policies
   | Assert_key ->
-    declare ~cases:[ "C18" ] "assert_key" "columns that identify each row" []
+    declare ~cases:[ "sort-then-head" ] "assert_key" "columns that identify each row" []
   | Pivot_longer ->
     declare
-      ~cases:[ "C170" ]
+      ~cases:[ "pivot-longer" ]
       "pivot_longer"
       "cols = (a, b), names_to := k, values_to := v"
       [ Option Cols; Option Names_to; Option Values_to ]
   | Pivot_wider ->
     declare
-      ~cases:[ "C171" ]
+      ~cases:[ "pivot-wider" ]
       "pivot_wider"
       "names_from = k, values_from = v, levels = [..]"
       [ Option Names_from; Option Values_from; Option Levels ]

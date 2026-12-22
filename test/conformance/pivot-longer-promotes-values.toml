@@ -1,0 +1,22 @@
+status = "active"
+title = "Pivot longer promotes values"
+section = "tables.md#reshaping-and-combining"
+program = '''`pivot_longer` over integer and float measurements'''
+expected = '''common Float with exact checked promotion'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> select(region, revenue, id) |> pivot_longer(cols = [revenue, id], names_to := measure, values_to := value)
+'''
+
+[expect]
+value = '''region,measure,value
+"North","revenue",100.0
+"North","id",1.0
+"South","revenue",200.0
+"South","id",2.0
+"North","revenue",300.0
+"North","id",3.0
+"East","revenue",50.0
+"East","id",4.0'''

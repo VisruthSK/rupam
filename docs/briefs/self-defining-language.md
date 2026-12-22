@@ -105,9 +105,9 @@ To cut this down, in order of payoff:
    Then the special cases in `Builtins.apply` go too.
 4. **The standardizers first.** Deleting `Builtins.standardize` (about 50
    lines) is the cheapest pilot for the whole approach.
-5. **Derived verbs after typed table functions.** `count` is
-   `summarize(n = n(), by = ...)`; `distinct` and `slice_head` are similar
-   compositions. Once table functions are typed (C137, which replaces
+5. **Derived verbs after typed table functions.** `count` is `summarize(n =
+   n(), by = ...)`; `distinct` and `slice_head` are similar compositions. Once
+   table functions are typed (`table-annotation-column-order`, which replaces
    `Template`), define such verbs in Rupam. Their arms in `Verbs`, `Dplyr` and
    `Polars` then disappear, and `Template` with them.
 
@@ -138,11 +138,12 @@ what they lose:
 
 The spec says a function of scalar operations lifts over vectors and that
 `match?` propagates `None`, so both gaps were in the checker. Both are now
-closed (C338, C339): `if`, comparisons, `and`, `or`, `not` and `coalesce` lift
-over vectors, and `match?` carries its subject's presence into the result.
-`match` and `match?` also lift over vectors, alone or with several subjects
-(C355 to C359). A vector of tuples, records or variants cannot be taken apart
-by a pattern yet; `map` with a `match` inside does that.
+closed (`branching-helper-over-vector`, `match-on-helper-parameter`): `if`,
+comparisons, `and`, `or`, `not` and `coalesce` lift over vectors, and `match?`
+carries its subject's presence into the result. `match` and `match?` also lift
+over vectors, alone or with several subjects (`match-over-vector`,
+`match-several-vectors`). A vector of tuples, records or variants cannot be
+taken apart by a pattern yet; `map` with a `match` inside does that.
 
 A definition of `mad` as `median(abs(x - median(x)))` works on columns and on
 complete vectors.
@@ -185,8 +186,9 @@ The author settled these on 2026-12-22:
    presence rule follows (`reduceSkip_isSome`).
 2. `median`, `quantile` and `n_distinct` stay externs.
 3. `var` stays an extern, and `sd(x)` is `sqrt(var(x))`.
-4. A reduction is present beside the vector it reads (C340). It stays optional
-   beside a different vector, which may be the only empty one (C341).
+4. A reduction is present beside the vector it reads
+   (`reduction-beside-its-vector`). It stays optional beside a different
+   vector, which may be the only empty one (`reduction-beside-another-vector`).
 5. Definitions must not slow the compiler or the generated code.
 6. The combine functions are a closed set (`Prelude.combine`: add, multiply,
    least and greatest), and the fold is internal. It has no surface syntax, and
@@ -234,11 +236,11 @@ each function used to have its own arm. `years(n)` is now
 library, and left the generated code unchanged apart from where `years`
 multiplies.
 
-`abs`, `sign`, `pmin` and `pmax` could be definitions now that C338 and C339 pass, but
-each backend would still name the native operation, so moving them would delete
-only a signature and an evaluation rule. The functions that remain differ
-between hosts in more than their name, such as `round`, `str_length` and
-`wday`.
+`abs`, `sign`, `pmin` and `pmax` could be definitions now that
+`branching-helper-over-vector` and `match-on-helper-parameter` pass, but each
+backend would still name the native operation, so moving them would delete only
+a signature and an evaluation rule. The functions that remain differ between
+hosts in more than their name, such as `round`, `str_length` and `wday`.
 
 ## Adding a function
 

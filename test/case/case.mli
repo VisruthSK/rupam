@@ -24,4 +24,3 @@ type t =
 val of_document : file:string -> Toml.Types.table -> t
 val load : string -> t
 val all : string -> t list
-val number : t -> int

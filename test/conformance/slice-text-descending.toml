@@ -1,0 +1,15 @@
+status = "active"
+title = "Slice by text, descending"
+section = "tables.md#order"
+program = '''`slice_max(name, n = 2)` over mixed case text'''
+expected = '''byte order in every dialect'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/mixed_case.csv") |> slice_max(name, n = 2)
+'''
+
+[expect]
+value = '''name
+"{c}"
+"a"'''

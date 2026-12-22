@@ -1,0 +1,15 @@
+status = "active"
+title = "Join on an optional key without a policy"
+section = "tables.md#keys-and-joins"
+program = '''`left_join` on an optional key with no `missing =`'''
+expected = '''`missing-policy-required`'''
+
+[run]
+source = '''
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+t := o |> left_join(c, by = customer_id, relationship = many_to_one)
+'''
+
+[expect]
+diagnostic = "missing-policy-required"

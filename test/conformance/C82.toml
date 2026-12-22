@@ -1,6 +1,0 @@
-id = "C82"
-status = "pending"
-title = "NaN in a required contract column"
-section = "contracts.md#validation"
-program = '''required contracted float with NaN; conditional assertion `not active or population > 0`'''
-expected = '''requiredness fails after normalisation; no unconditional positive refinement'''

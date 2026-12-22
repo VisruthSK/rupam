@@ -520,7 +520,7 @@ let capture ~directory ~id source =
     then (
       if (load path).source <> None then failwith (path ^ " already has a program");
       String.trim (In_channel.with_open_text path In_channel.input_all) ^ "\n")
-    else "id = " ^ quote id ^ "\nstatus = \"pending\"\n"
+    else "status = \"pending\"\n"
   in
   if Astring.String.is_infix ~affix:delimiter source
   then failwith ("a fixture program cannot contain " ^ delimiter);

@@ -1,0 +1,18 @@
+status = "active"
+title = "Mutate replaces a column in place"
+section = "tables.md#verbs"
+program = '''`mutate(revenue := revenue + 1.0)`'''
+expected = '''`revenue` replaced in place'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(revenue := revenue + 1.0) |> select(id, region, revenue)
+'''
+
+[expect]
+value = '''id,region,revenue
+1,"North",101.0
+2,"South",201.0
+3,"North",301.0
+4,"East",51.0'''

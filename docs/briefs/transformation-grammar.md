@@ -27,12 +27,12 @@ Read first: `docs/spec/tables.md` (all of it), `docs/spec/missing.md`,
 
 | Step | Grammar | Cases |
 |---|---|---|
-| 1. Order | ordered windows: `lag` and `lead` with `order_by`, cumulative sums, `row_number`, rank; `slice_min` and `slice_max` with tie semantics; order witnesses carried through `filter` and projections | C71, C72, C73, C108, C121 |
-| 2. Selectors | `across` with `starts_with`, `where(is_number)` and others: static expansion, collisions rejected, zero matches a no-op, the grouping column excluded | C77, C106 |
-| 3. Reshaping | `pivot_wider` with duplicate cells and `values_fn`, enum-derived levels, discovered levels committed by lock; `pivot_longer` with numeric promotion | C74, C75, C76, C115 |
-| 4. Combining | `bind_rows` by name with missing cells; `expand` and `complete` over observed, enum and range domains, with `fill` | C78, C80, C81 |
-| 5. Tables as values | `Table([...])` literals; `lookup` on a key returning an optional row; helpers over table parameters that keep column order | C79, C126, C137 |
-| 6. Validation | `validate` counts and thresholds (experimental) | C109 |
+| 1. Order | ordered windows: `lag` and `lead` with `order_by`, cumulative sums, `row_number`, rank; `slice_min` and `slice_max` with tie semantics; order witnesses carried through `filter` and projections | `lag-over-tied-rows`, `lag-ordered-within-groups`, `order-survives-filter-and-select`, `slice-drops-ties-inside`, `lag-within-entry-groups` |
+| 2. Selectors | `across` with `starts_with`, `where(is_number)` and others: static expansion, collisions rejected, zero matches a no-op, the grouping column excluded | `across-with-selector`, `across-within-groups` |
+| 3. Reshaping | `pivot_wider` with duplicate cells and `values_fn`, enum-derived levels, discovered levels committed by lock; `pivot_longer` with numeric promotion | `duplicate-pivot-cell`, `pivot-levels-from-enum`, `pivot-longer-promotes-values`, `discovered-pivot-levels` |
+| 4. Combining | `bind_rows` by name with missing cells; `expand` and `complete` over observed, enum and range domains, with `fill` | `bind-different-columns`, `complete-fills-absent-rows`, `expand-over-enum-levels` |
+| 5. Tables as values | `Table([...])` literals; `lookup` on a key returning an optional row; helpers over table parameters that keep column order | `table-from-records`, `lookup-by-key`, `table-annotation-column-order` |
+| 6. Validation | `validate` counts and thresholds (experimental) | `validation-fractions` |
 
 ## Handoff
 
@@ -85,8 +85,9 @@ session, or it reaches target programs.
 - **Order is a requirement, like a missing policy.** A positional operation
   (`lag`, `slice_min`, `first`) demands a total order within its group. An
   `arrange` on a key, a `by =` group and a unique column discharge it. The
-  order witness survives `filter` and projections (C73). The smaller checker
-  already plans `Order` as a requirement kind, so this step completes it.
+  order witness survives `filter` and projections
+  (`order-survives-filter-and-select`). The smaller checker already plans
+  `Order` as a requirement kind, so this step completes it.
 - **The order witness also serves the conformance runner.** Today a table
   records only the sort columns still visible, so after `arrange(a, b)`
   drops `b` it reads as sorted by `a` with ties, though the spec keeps the
@@ -96,7 +97,7 @@ session, or it reaches target programs.
   asks, and add a case with genuine ties.
 - **Static schemas.** `across` and pivots expand statically from schemas,
   enums or locked levels. Levels discovered at run time are provisional
-  until a lock commits them (C115).
+  until a lock commits them (`discovered-pivot-levels`).
 - **Native lowering.** Each verb lowers to the idiomatic dplyr or Polars
   form: `dplyr::lag` and `pl.col().shift().over()`, `tidyr::complete` and a
   cross join plus a left join, `bind_rows` and `pl.concat(how =

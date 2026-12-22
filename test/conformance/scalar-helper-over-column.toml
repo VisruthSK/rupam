@@ -1,0 +1,19 @@
+status = "active"
+title = "Scalar helper lifted over a column"
+section = "types.md#shapes-and-lifting"
+program = '''`mutate(s := square(revenue))`'''
+expected = '''element-wise; `s : Float`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+square(x) := x * x
+t := s |> mutate(sq := square(revenue)) |> select(id, sq)
+'''
+
+[expect]
+value = '''id,sq
+1,10000.0
+2,40000.0
+3,90000.0
+4,2500.0'''

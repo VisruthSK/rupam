@@ -1,0 +1,18 @@
+status = "active"
+title = "Select by regular expression"
+section = "tables.md#selectors-and-across"
+program = '''`select(matches(r"^c[a-z]+$"))`'''
+expected = '''the columns whose names match the regular expression, in schema order'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> select(matches(r"^c[a-z]+$"))
+'''
+
+[expect]
+value = '''cost
+60.0
+None
+250.0
+-5.0'''

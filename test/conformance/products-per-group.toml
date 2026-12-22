@@ -1,0 +1,16 @@
+status = "active"
+title = "Products per group"
+section = "missing.md#results"
+program = '''`prod(x, missing = skip)` per group, with a group that has no present value'''
+expected = '''a `Float` product per group, and `None` where no value is present'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/groups2.csv")
+t := s |> mutate(y := x * -2) |> summarize(p := prod(y, missing = skip), by = g, group_missing = keep)
+'''
+
+[expect]
+value = '''g,p
+None,-2.0
+"A",-6.0'''

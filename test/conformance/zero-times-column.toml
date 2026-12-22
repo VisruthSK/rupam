@@ -1,0 +1,13 @@
+status = "active"
+title = "Zero times a column is zero"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`1.0 / (0 * id)` over an Int column `id`'''
+expected = '''refinement-required: the divisor is exactly 0'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/sales.csv") |> mutate(r := 1.0 / (0 * id))
+'''
+
+[expect]
+diagnostic = "refinement-required"

@@ -1,0 +1,14 @@
+status = "active"
+title = "Path piece that depends on data"
+section = "types.md#constants"
+program = '''`s |> mutate(out := absolute(p"out/{region}.csv"))`'''
+expected = '''`needs-constant`: a piece that depends on data is not a constant'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(out := absolute(p"out/{region}.csv"))
+'''
+
+[expect]
+diagnostic = "needs-constant"

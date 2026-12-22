@@ -1,0 +1,15 @@
+status = "active"
+title = "Helper instantiated at two types"
+section = "types.md#inference"
+program = '''`inc(x) := x + 1; (inc(2), inc(2.5))`'''
+expected = '''`(3, 3.5) : (Int, Float)`'''
+
+[run]
+source = '''
+inc(x) := x + 1
+(inc(2), inc(2.5))
+'''
+
+[expect]
+type = "(Int, Float)"
+value = "(3, 3.5)"

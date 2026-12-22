@@ -1,0 +1,13 @@
+status = "active"
+title = "Converting a missing single value"
+section = "types.md#conversions"
+program = '''`Int(round(parse_float_or_none("B")))`, and `Float` and `String` of `parse_int_or_none("B")`'''
+expected = '''`None` for each: a conversion keeps a missing value missing'''
+
+[run]
+source = '''
+(Int(round(parse_float_or_none("B"))), Float(parse_int_or_none("B")), String(parse_int_or_none("B")))
+'''
+
+[expect]
+value = '''(None, None, None)'''

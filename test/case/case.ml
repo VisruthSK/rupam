@@ -38,6 +38,22 @@ let section file text =
   { chapter; heading }
 ;;
 
+let named file =
+  let id = Filename.remove_extension (Filename.basename file) in
+  let word text =
+    text <> ""
+    && String.for_all
+         (function
+           | 'a' .. 'z' | '0' .. '9' -> true
+           | _ -> false)
+         text
+  in
+  let words = String.split_on_char '-' id in
+  if not (List.for_all word words && List.length words >= 2 && List.length words <= 5)
+  then invalid file "a case is named with two to five lowercase words joined by hyphens";
+  id
+;;
+
 let of_document ~file document =
   let get path = Toml.Lenses.get document path in
   let given name =
@@ -50,17 +66,7 @@ let of_document ~file document =
     | Some text -> text
     | None -> invalid file ("a case needs a nonempty " ^ name)
   in
-  let id = required "id" in
-  if
-    not
-      (String.length id > 1
-       && id.[0] = 'C'
-       && String.for_all
-            (function
-              | '0' .. '9' -> true
-              | _ -> false)
-            (String.sub id 1 (String.length id - 1)))
-  then invalid file ("id " ^ id ^ " is not C followed by digits");
+  let id = named file in
   let status : status =
     match required "status" with
     | "active" -> Active
@@ -102,15 +108,10 @@ let load file =
   | `Error (message, _) -> invalid file message
 ;;
 
-let number case = int_of_string (String.sub case.id 1 (String.length case.id - 1))
-
 let all directory =
   Sys.readdir directory
   |> Array.to_list
   |> List.filter (fun f -> Filename.check_suffix f ".toml")
-  |> List.map (fun f ->
-    let case = load (Filename.concat directory f) in
-    if case.id ^ ".toml" <> f then invalid f ("the file holds case " ^ case.id);
-    case)
-  |> List.sort (fun a b -> compare (number a) (number b))
+  |> List.sort String.compare
+  |> List.map (fun f -> load (Filename.concat directory f))
 ;;

@@ -1,0 +1,15 @@
+status = "active"
+title = "Slice by group"
+section = "tables.md#order"
+program = '''`slice_max(month, n = 1, by = patient)`'''
+expected = '''the last visit of each patient, unordered'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/visits.csv") |> slice_max(month, n = 1, by = patient) |> select(patient, month, id)
+'''
+
+[expect]
+value = '''patient,month,id
+"a",3,2
+"b",2,4'''

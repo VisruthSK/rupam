@@ -1,0 +1,16 @@
+status = "active"
+title = "A stored date beside a column"
+section = "types.md#dates-and-times"
+program = '''`start := d"2024-01-31"`, then `mutate(due := start + days(id), next := start + years(1), y := year(start))`'''
+expected = '''a stored date behaves in a table as the literal does'''
+
+[run]
+source = '''
+start := d"2024-01-31"
+t := read_csv("conformance/data/visits.csv") |> filter(id <= 2) |> mutate(due := start + days(id), next := start + years(1), y := year(start)) |> arrange(id) |> select(id, due, next, y)
+'''
+
+[expect]
+value = '''id,due,next,y
+1,d"2024-02-01",d"2025-01-31",2024
+2,d"2024-02-02",d"2025-01-31",2024'''

@@ -1,0 +1,19 @@
+status = "active"
+title = "Selector text through a binding"
+section = "types.md#constants"
+program = '''`prefix := "re"`, then `select(starts_with(prefix))`'''
+expected = '''the columns starting with `re`: `starts_with`, `ends_with` and `contains` take a constant, as `matches` does'''
+
+[run]
+source = '''
+prefix := "re"
+s := read_csv("conformance/data/sales.csv")
+t := s |> select(starts_with(prefix))
+'''
+
+[expect]
+value = '''region,revenue
+"North",100.0
+"South",200.0
+"North",300.0
+"East",50.0'''

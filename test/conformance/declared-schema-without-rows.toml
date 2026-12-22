@@ -1,0 +1,13 @@
+status = "active"
+title = "Declared schema with no rows"
+section = "tables.md#reading-and-writing"
+program = '''`read_csv(..., schema = {id: Int, when: Date})` on a file with a header and no rows'''
+expected = '''accepted: with no values every column parses as declared; an empty `{id: Int, when: Date}` table'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/header_only.csv", schema = {id: Int, when: Date})
+'''
+
+[expect]
+value = '''id,when'''
