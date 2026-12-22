@@ -13,20 +13,20 @@ def rp_inherited(frame):
     return getattr(frame, "_rp_checks", [])
 
 
-def rp_check_input(apply, witness):
+def rp_checked(apply, by, conditions):
+    names = [f".check{i}" for i in range(len(conditions))]
+    flags = [flag.alias(name) for (flag, _), name in zip(conditions, names)]
+    failures = [failure for _, failure in conditions]
+
     def stage(frame, checks):
         frame = frame.cache()
-        checks.append(witness(frame).select(pl.all().null_count()))
+        flagged = (
+            frame.group_by(by).agg(flags).select(pl.col(names).any())
+            if by
+            else frame.select(flags)
+        )
+        checks.append((flagged, failures))
         return apply(frame)
-
-    return stage
-
-
-def rp_check_output(apply, witness):
-    def stage(frame, checks):
-        frame = apply(frame).cache()
-        checks.append(witness(frame).select(pl.all().null_count()))
-        return frame
 
     return stage
 
@@ -43,20 +43,34 @@ def rp_staged(frame, stages):
     return frame
 
 
-def rp_joined(left, right, join):
+def rp_joined(left, right, key, covered, relationship, join):
+    checks = rp_inherited(left) + rp_inherited(right)
+    if covered or relationship:
+        left, right = left.cache(), right.cache()
+        checks += rp_covered(left, right, key, covered) if covered else []
+        checks += rp_relationship(left, right, key, relationship)
     frame = join(left, right)
-    frame._rp_checks = rp_inherited(left) + rp_inherited(right)
+    frame._rp_checks = checks
     return frame
+
+
+def rp_raise(flagged, failures):
+    for broken, failure in zip(flagged.row(0), failures):
+        if broken:
+            failure()
 
 
 def rp_collect(frame):
     checks = rp_inherited(frame)
     try:
-        return pl.collect_all([frame, *checks])[0]
+        data, *flagged = pl.collect_all([frame, *(flags for flags, _ in checks)])
     except Exception:
-        for check in checks:
-            check.collect()
+        for flags, failures in checks:
+            rp_raise(flags.collect(), failures)
         raise
+    for flags, (_, failures) in zip(flagged, checks):
+        rp_raise(flags, failures)
+    return data
 
 
 def rp_result(frame, path):
@@ -67,155 +81,146 @@ def rp_result(frame, path):
     return data.height
 
 
-def rp_int_column(series):
-    if (series.abs() >= 2**53).any():
-        raise RupamError("arithmetic-overflow", "Arithmetic overflow: Int out of range")
-    return series.cast(pl.Int64)
+def rp_overflow():
+    raise RupamError("arithmetic-overflow", "Arithmetic overflow: Int out of range")
 
 
-def rp_whole_column(series):
-    if (series.abs() >= 2**53).any():
-        rp_beyond_int()
-    return series.cast(pl.Int64)
+def rp_not_finite():
+    raise RupamError(
+        "arithmetic-overflow", "Arithmetic overflow: a result is not finite"
+    )
 
 
-def rp_parsed_column(columns, expected):
-    text, values = columns
-    if (text.is_not_null() & values.is_null()).any():
-        rp_unparsed(expected)
-    return values
+def rp_condition_missing():
+    raise RupamError(
+        "missing-under-error", "A condition is missing and missing = error"
+    )
 
 
-def rp_date_column(series):
-    if not series.dt.year().is_between(datetime.MINYEAR, datetime.MAXYEAR).all():
-        rp_date_range_error()
-    return series
+def rp_value_missing():
+    raise RupamError(
+        "missing-under-error", "A reduction met a missing value and missing = error"
+    )
 
 
-def rp_finite(series):
-    if (series.is_infinite() | series.is_nan()).any():
-        raise RupamError(
-            "arithmetic-overflow", "Arithmetic overflow: a result is not finite"
-        )
-    return series
+def rp_error(code, message):
+    def failure():
+        raise RupamError(code, message)
+
+    return failure
 
 
 def rp_covered(left, right, key, kind):
     sides = {"left": [(left, right)], "right": [(right, left)]}.get(
         kind, [(left, right), (right, left)]
     )
-    for rows, other in sides:
-        if (
-            rows.join(other, on=key, how="anti", nulls_equal=False)
-            .select(pl.len())
-            .collect()
-            .item()
-        ):
-            raise RupamError(
-                "join-keys",
-                f"{kind}_join with unmatched = error found rows with no match on {key}",
-            )
-    return left
+    failure = rp_error(
+        "join-keys",
+        f"{kind}_join with unmatched = error found rows with no match on {key}",
+    )
+    return [
+        (
+            rows.join(other, on=key, how="anti", nulls_equal=False).select(
+                pl.len() > 0
+            ),
+            [failure],
+        )
+        for rows, other in sides
+    ]
 
 
 def rp_relationship(left, right, key, relationship):
-    def repeats(rows, other):
-        return (
-            rows.join(other.select(key).unique(), on=key, how="semi", nulls_equal=False)
-            .select(pl.col(key).is_duplicated().any())
-            .collect()
-            .item()
-        )
-
-    once_per_left = relationship in ("one_to_one", "many_to_one")
-    once_per_right = relationship in ("one_to_one", "one_to_many")
-    if (once_per_left and repeats(right, left)) or (
-        once_per_right and repeats(left, right)
-    ):
-        raise RupamError(
-            "join-relationship",
-            f"Rows match more than once on {key}, which relationship = {relationship} does not allow",
-        )
-    return left
-
-
-def rp_assert_key(frame, columns):
-    if (
-        frame.select(pl.any_horizontal(pl.col(columns).is_null().any()))
-        .collect()
-        .item()
-    ):
-        raise RupamError(
-            "not-a-key", f"{', '.join(columns)} is not a key: some rows are missing it"
-        )
-    if frame.select(pl.struct(columns).is_duplicated().any()).collect().item():
-        raise RupamError(
-            "not-a-key", f"{', '.join(columns)} is not a key: some rows repeat it"
-        )
-    return frame
-
-
-def rp_assert_present(frame, columns):
-    if (
-        frame.select(pl.any_horizontal(pl.col(columns).is_null().any()))
-        .collect()
-        .item()
-    ):
-        raise RupamError(
-            "missing-under-error",
-            f"Some rows are missing {', '.join(columns)} and missing = error",
-        )
-    return frame
-
-
-def rp_assert_cutoff(frame, place, count, columns):
-    edge = frame.filter(pl.col(place).is_in([count, count + 1]))
-    if edge.select(pl.struct(columns).is_duplicated().any()).collect().item():
-        raise RupamError(
-            "unordered-slice",
-            f"Rows tie on {', '.join(columns)} where the slice ends, so which to keep is "
-            "not decided. Break the tie with order_by =, or keep them all with ties = keep",
-        )
-    return frame
-
-
-def rp_assert_total(frame, columns):
-    if frame.select(pl.struct(columns).is_duplicated().any()).collect().item():
-        raise RupamError(
-            "unordered-slice",
-            f"Some rows tie on {', '.join(columns)}, so their order is not decided. "
-            "Add columns to the sort until no two rows tie",
-        )
-    return frame
-
-
-def rp_present(series):
-    if series.null_count() > 0:
-        raise RupamError(
-            "missing-under-error", "A condition is missing and missing = error"
-        )
-    return series
-
-
-def rp_complete(series):
-    if series.null_count() > 0:
-        raise RupamError(
-            "missing-under-error", "A reduction met a missing value and missing = error"
-        )
-    return series
-
-
-def rp_pivot_keys(data, ids, key, labels):
-    unexpected, repeated = (
-        data.select(
-            (pl.col(key).is_null() | ~pl.col(key).is_in(labels)).any(),
-            pl.struct([*ids, key]).is_duplicated().any(),
-        )
-        .collect()
-        .row(0)
+    failure = rp_error(
+        "join-relationship",
+        f"Rows match more than once on {key}, which relationship = {relationship} does not allow",
     )
-    if unexpected:
-        raise RupamError("pivot-shape", "A pivot key is not one of the levels")
-    if repeated:
-        raise RupamError("duplicate-pivot-cell", "Two rows produce the same pivot cell")
-    return data
+
+    def once(rows, other):
+        matched = rows.join(
+            other.select(key).unique(), on=key, how="semi", nulls_equal=False
+        )
+        return matched.select(pl.col(key).is_duplicated().any()), [failure]
+
+    checks = []
+    if relationship in ("one_to_one", "many_to_one"):
+        checks.append(once(right, left))
+    if relationship in ("one_to_one", "one_to_many"):
+        checks.append(once(left, right))
+    return checks
+
+
+def rp_asserted(flags, failures, apply=lambda frame: frame):
+    def stage(frame, checks):
+        frame = frame.cache()
+        checks.append((flags(frame), failures))
+        return apply(frame)
+
+    return stage
+
+
+def rp_assert_key(columns):
+    named = ", ".join(columns)
+    return rp_asserted(
+        lambda frame: frame.select(
+            missing=pl.any_horizontal(pl.col(columns).is_null().any()),
+            repeated=pl.struct(columns).is_duplicated().any(),
+        ),
+        [
+            rp_error("not-a-key", f"{named} is not a key: some rows are missing it"),
+            rp_error("not-a-key", f"{named} is not a key: some rows repeat it"),
+        ],
+    )
+
+
+def rp_assert_present(columns):
+    return rp_asserted(
+        lambda frame: frame.select(pl.any_horizontal(pl.col(columns).is_null().any())),
+        [
+            rp_error(
+                "missing-under-error",
+                f"Some rows are missing {', '.join(columns)} and missing = error",
+            )
+        ],
+    )
+
+
+def rp_assert_cutoff(place, count, columns):
+    return rp_asserted(
+        lambda frame: frame.filter(pl.col(place).is_in([count, count + 1])).select(
+            pl.struct(columns).is_duplicated().any()
+        ),
+        [
+            rp_error(
+                "unordered-slice",
+                f"Rows tie on {', '.join(columns)} where the slice ends, so which to keep is "
+                "not decided. Break the tie with order_by =, or keep them all with ties = keep",
+            )
+        ],
+    )
+
+
+def rp_assert_total(columns):
+    return rp_asserted(
+        lambda frame: frame.select(pl.struct(columns).is_duplicated().any()),
+        [
+            rp_error(
+                "unordered-slice",
+                f"Some rows tie on {', '.join(columns)}, so their order is not decided. "
+                "Add columns to the sort until no two rows tie",
+            )
+        ],
+    )
+
+
+def rp_pivot_keys(apply, ids, key, labels):
+    return rp_asserted(
+        lambda frame: frame.select(
+            unexpected=(pl.col(key).is_null() | ~pl.col(key).is_in(labels)).any(),
+            repeated=pl.struct([*ids, key]).is_duplicated().any(),
+        ),
+        [
+            rp_error("pivot-shape", "A pivot key is not one of the levels"),
+            rp_error("duplicate-pivot-cell", "Two rows produce the same pivot cell"),
+        ],
+        apply,
+    )

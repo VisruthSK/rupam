@@ -9,6 +9,10 @@ rp_checks <- function(data, checks, sources) {
     lapply(sources, function(source) attr(source, "rp_checks")),
     recursive = FALSE
   )
+  # A LazyFrame is an environment, so an attribute set on it reaches its source too.
+  if (is.environment(data)) {
+    data <- data$clone()
+  }
   attr(data, "rp_checks") <- c(inherited, checks)
   data
 }
