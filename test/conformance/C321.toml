@@ -1,0 +1,14 @@
+id = "C321"
+status = "active"
+title = "Lag on an unordered table"
+section = "tables.md#order"
+program = '''`lag(value)` with no `arrange` and no `order_by`'''
+expected = '''`unordered-slice`'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/visits.csv") |> mutate(previous := lag(value))
+'''
+
+[expect]
+diagnostic = "unordered-slice"

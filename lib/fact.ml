@@ -204,6 +204,7 @@ let rec interval t (e : C.expr) =
     | Convert a -> Interval.to_float (interval t a)
     | Count ->
       Interval.above ~integral:true ~closed:true (if t.nonempty then 1.0 else 0.0)
+    | Window ((Position | Rank), _) -> Interval.above ~integral:true ~closed:true 1.0
     | If (c, a, b) ->
       let branch truth (x : C.expr) =
         match (C.inlined x).node with

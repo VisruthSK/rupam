@@ -113,6 +113,11 @@ not fixed by the lock) is reported and blocks a strict export rather than
 becoming a runtime check. Use a small adapter only where native semantics
 differ in value; emit it only when used.
 
+For now Rupam assumes an en-US locale wherever a host's behavior depends on
+one. This is temporary and ends by 0.6.0 (see the [roadmap](../roadmap.md)).
+Text order is already independent of the locale: a generated R script that
+orders text sets `LC_COLLATE` to `C`, which is byte order.
+
 | Adapter category | Required behavior |
 | --- | --- |
 | numeric representation | R stores `Int` and `Float` as doubles, Polars as `Int64` and `Float64`; Rupam's types keep them distinct, and `Int` columns cross Arrow and Parquet boundaries as `int64` |

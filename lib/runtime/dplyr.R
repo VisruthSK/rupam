@@ -54,6 +54,30 @@ rp_missing_key <- function(columns) {
   )
 }
 
+rp_cutoff_tied <- function(columns) {
+  rp_fail(
+    "unordered-slice",
+    paste0(
+      "Rows tie on ",
+      paste(columns, collapse = ", "),
+      " where the slice ends, so which to keep is not decided. ",
+      "Break the tie with order_by =, or keep them all with ties = keep"
+    )
+  )
+}
+
+rp_order_tied <- function(columns) {
+  rp_fail(
+    "unordered-slice",
+    paste0(
+      "Some rows tie on ",
+      paste(columns, collapse = ", "),
+      ", so their order is not decided. ",
+      "Add columns to the sort until no two rows tie"
+    )
+  )
+}
+
 rp_key_repeated <- function(columns) {
   rp_fail(
     "not-a-key",

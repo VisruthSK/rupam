@@ -111,6 +111,22 @@ let compare_values a b =
   | a, b -> compare a b
 ;;
 
+let compare_rows keys i j =
+  List.fold_left
+    (fun c (value, direction) ->
+       if c <> 0
+       then c
+       else (
+         match value i, value j with
+         | Missing, Missing -> 0
+         | Missing, _ -> 1
+         | _, Missing -> -1
+         | a, b ->
+           if direction = C.Descending then compare_values b a else compare_values a b))
+    0
+    keys
+;;
+
 let rec equal_values a b =
   match a, b with
   | Tuple a, Tuple b | List a, List b -> List.equal equal_values a b
@@ -465,6 +481,27 @@ let rec eval env ?rows (e : C.expr) =
     (match rows with
      | Some { group; _ } -> Int (Integer.of_int (Array.length group))
      | None -> invalid_arg "n() outside a table")
+  | Window (window, order) ->
+    (match rows with
+     | None -> invalid_arg "A window outside a table"
+     | Some ({ group; row; _ } as at) ->
+       let value x row = eval env ~rows:{ at with row } x in
+       let keys = List.map (fun (x, d) -> value x, d) order in
+       let sorted = Array.copy group in
+       Array.stable_sort (compare_rows keys) sorted;
+       let place = Option.get (Array.find_index (( = ) row) sorted) in
+       (match window with
+        | Position -> Int (Integer.of_int (place + 1))
+        | Rank ->
+          let first =
+            Option.get (Array.find_index (fun i -> compare_rows keys i row = 0) sorted)
+          in
+          Int (Integer.of_int (first + 1))
+        | Shift { positions; input; default } ->
+          let source = place - positions in
+          if source >= 0 && source < Array.length sorted
+          then value input sorted.(source)
+          else Option.fold ~none:Missing ~some:here default))
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
     (match rows with
@@ -909,24 +946,9 @@ and stage env frame (step : C.step) =
     in
     { rows = List.length groups; columns = keyed @ measured }
   | Arrange keys ->
-    let keys = List.map (fun (x, d) -> column x, d) keys in
+    let keys = List.map (fun (x, d) -> Array.get (column x), d) keys in
     let order = Array.copy all in
-    Array.stable_sort
-      (fun i j ->
-         List.fold_left
-           (fun c (vs, d) ->
-              if c <> 0
-              then c
-              else (
-                match vs.(i), vs.(j) with
-                | Missing, Missing -> 0
-                | Missing, _ -> 1
-                | _, Missing -> -1
-                | a, b ->
-                  if d = C.Descending then compare_values b a else compare_values a b))
-           0
-           keys)
-      order;
+    Array.stable_sort (compare_rows keys) order;
     subset order
   | Take n -> subset (Array.sub all 0 (min n frame.rows))
   | Distinct names ->
@@ -978,6 +1000,34 @@ and stage env frame (step : C.step) =
         Missing_under_error
         (Printf.sprintf
            "Some rows are missing %s and missing = error"
+           (String.concat ", " names));
+    frame
+  | Assert_cutoff { place; count; columns } ->
+    let edge i =
+      match (List.assoc place frame.columns).(i) with
+      | Int p -> List.mem (Integer.to_int p) [ count; count + 1 ]
+      | _ -> false
+    in
+    if
+      List.exists
+        (fun (_, rows) -> List.length (List.filter edge (Array.to_list rows)) > 1)
+        (groups columns)
+    then
+      Diagnostic.fail
+        Unordered_slice
+        (Printf.sprintf
+           "Rows tie on %s where the slice ends, so which to keep is not decided. Break \
+            the tie with order_by =, or keep them all with ties = keep"
+           (String.concat ", " columns));
+    frame
+  | Assert_total names ->
+    if List.exists (fun (_, rows) -> Array.length rows > 1) (groups names)
+    then
+      Diagnostic.fail
+        Unordered_slice
+        (Printf.sprintf
+           "Some rows tie on %s, so their order is not decided. Add columns to the sort \
+            until no two rows tie"
            (String.concat ", " names));
     frame
   | Pivot_longer { ids; columns; names_to; values_to; promotes } ->

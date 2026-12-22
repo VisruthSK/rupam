@@ -406,7 +406,7 @@ General partial-order data structures are not needed for these verbs.
   direction. Ties carry no implied physical order. A key contained in the
   sort key combination proves totality; other uniqueness may be established on locked
   data. Do not create hidden tie-breakers or automatically sort tables.
-- `lag`, `lead`, cumulative functions, `first`, `last`, `slice_head` and
+- `lag`, `lead`, `row_number`, cumulative functions, `first`, `last`, `slice_head` and
   `ntile` require total order for positional decisions (unless their input
   is an intrinsically ordered vector). `ntile` uses value order first; only
   ties need a total observation order. A sorted input with unresolved ties is insufficient;
@@ -424,6 +424,10 @@ General partial-order data structures are not needed for these verbs.
   selection values require a
   policy: `skip` excludes them, `keep` sorts them last as one tie block,
   `error` rejects them. Results are sorted by the selection order. `n` is a nonnegative Int.
+- `slice_head`, `slice_min` and `slice_max` take `by =`, which applies the
+  slice within each group and keeps every column. Missing group keys follow
+  the same policy as grouped `mutate`. A grouped `slice_head` keeps the
+  established order; a grouped `slice_min` or `slice_max` establishes none.
 - Filtering, projection, renaming, row-preserving mutation and head slicing
   preserve established observation order. Removing or changing sort columns
   retains the sequence but not the claim it is sorted by their new values;

@@ -111,6 +111,13 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C252 | Regex value | `p := r"^[A-Z]{3}\d+$"` | `p : Regex`, usable wherever a pattern is | active |
 
+### [Constraints](types.md#constraints)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C305 | Comparison in a helper | `earlier(a, b) := a < b` used on numbers, strings and dates | accepted: a comparison needs a comparable type, not a number | active |
+| C306 | Mixed types in a comparison helper | `earlier(a, b) := a < b`; `earlier("a", 1)` | `type-mismatch`: both sides share one comparable type | active |
+
 ### [Shapes and lifting](types.md#shapes-and-lifting)
 
 | ID | Case | Program | Expected | Status |
@@ -313,13 +320,20 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | C08 | Selection by column range | `select(region:cost)` | inclusive range in schema order | active |
-| C77 | Across with a selector | `across(starts_with("score_"), standardize)` | statically expanded columns; zero matches is a no-op; collisions rejected | pending |
-| C106 | Across within groups | `mutate(across(where(is_number), standardize), by = year)` | implicit selection excludes year; generated expressions read entry snapshot; later arguments see outputs | pending |
+| C77 | Across with a selector | `mutate(across(starts_with("score_"), rescale))` | one checked expression per selected column, each keeping its name | active |
+| C106 | Across within groups | `mutate(across(where(is_number), fn(x) x - mean(x)), total := score_a + score_b, by = year)` | the implicit selection excludes `year`; later arguments see the outputs | active |
 | C113 | Selecting no columns | select no columns from a three-row table | zero columns, three rows, n() = 3 | only r-dplyr |
 | C247 | Select by suffix | `select(ends_with("st"))` | the columns whose names end with `st`, in schema order | active |
 | C248 | Select by substring | `select(contains("e"))` | the columns whose names contain `e`, in schema order | active |
 | C249 | Select by regular expression | `select(matches(r"^c[a-z]+$"))` | the columns whose names match the regular expression, in schema order | active |
 | C278 | Regex bound to a name in matches() | `first := r"^x$"`, then `s \|> select(matches(first))` | the column `x` only: the name stands for its pattern, not a column | active |
+| C292 | Across with no matching column | `mutate(across(starts_with("missing_"), mean))` | a no-op | active |
+| C293 | Across name collision | `mutate(across(score_a, (mean, sd), names = "score_b"))` | `duplicate-name` | active |
+| C294 | Across reads the entry stage | `mutate(across([score_a, score_b], fn(x) x + score_a))` | both results read `score_a` as it was before the call | active |
+| C295 | Across with several functions | `summarize(across(starts_with("score_"), (mean, max)), by = year)` | columns named `{col}_{fn}`, in column then function order | active |
+| C296 | Across with a name template | `summarize(across([score_a, score_b], fn(x) max(x) - min(x), names = "{col}_range"), by = year)` | the template names the results of an anonymous function | active |
+| C297 | Across names the function | `mutate(across([score_a], (mean, max), names = "{fn}_of_{col}"))` | columns `mean_of_score_a` and `max_of_score_a` | active |
+| C298 | Repeated selection | `select(score_a, year:score_b, copy := score_a)` | `score_a` once, where it was first selected, and a renamed copy | active |
 
 ### [Keys and joins](tables.md#keys-and-joins)
 
@@ -388,11 +402,27 @@ results are compared. A pending case is specified but not yet implemented.
 | C18 | Sort then take the head | `arrange(desc(v), id) \|> slice_head(n = 5)` with unique `id` | five largest, ties by `id` | active |
 | C19 | Head of an unordered table | `slice_head(n = 5)` on an unordered table | type error | active |
 | C38 | String order is byte order | `arrange(name)` on mixed-case strings | byte order | active |
-| C71 | Lag needs a total order | sort tied date then lag; sort by date and unique visit_id then lag | first fails totality obligation; second succeeds | pending |
-| C72 | Lag ordered within groups | local `order_by = date` with unique `(patient_id,date)` and `by = patient_id` | lag computed within each group, results realign to original rows | pending |
-| C73 | Order survives filter and select | filter after total ordering, project away sort column, then lag | order witness preserved; no redundant sorting | pending |
-| C108 | Slice with ties dropped | `slice_min(score, n = 2, ties = drop)` with scores `[1,1,2]` then with `[1,2,2]` | first succeeds with sorted tied output; second needs cutoff tie-breaker | pending |
-| C121 | Lag within entry groups | `mutate(group := id, previous := lag(value, order_by = month), by = group)` with unique `id` | `lag` is ordered within the entry groups; uniqueness of the new `group` does not discharge the ordering requirement | pending |
+| C71 | Lag over tied rows | `arrange(month)` with tied months, then `lag` | `unordered-slice` when the data is checked | active |
+| C72 | Lag ordered within groups | local `order_by = month` with unique `(patient, month)` and `by = patient` | `lag` computed within each group, results in the original rows | active |
+| C73 | Order survives filter and select | filter after a total order, remove the sort column, then `lag` | the order still holds; nothing is sorted again | active |
+| C108 | Slice with ties dropped, tie inside | `slice_min(score, n = 2, ties = drop)` with scores `[1, 1, 2]` | accepted: the tie does not cross the cutoff | active |
+| C121 | Lag within entry groups | `mutate(patient := id, previous := lag(value, order_by = month), by = patient)` with unique `id` and tied months | `unordered-slice`: ties are judged in the groups as of entry, so the new unique `patient` does not hide them | active |
+| C311 | Head of a sorted table without ties | `arrange(a) \|> slice_head(n = 2)` where nothing proves `a` unique | accepted: the session checks the data and finds no ties | active |
+| C312 | Head of a sorted table with ties | `arrange(d) \|> slice_head(n = 1)` where two rows share `d` | `unordered-slice` when the data is checked | active |
+| C313 | First within groups | `arrange(a) \|> summarize(f := first(a, missing = keep), by = d)` | accepted: only rows of one group must not tie | active |
+| C314 | Order survives removing its sort column | `assert_key(a) \|> arrange(a) \|> select(d) \|> slice_head(n = 2)` | accepted: the order was proved before `a` was removed | active |
+| C315 | Sorted output with ties | `arrange(d)` where two rows share `d` | sorted by `d`; tied rows compare as a set | active |
+| C316 | Lag over a total order | `arrange(month, id)` with unique `id`, then `lag` | `lag` follows the sorted rows | active |
+| C321 | Lag on an unordered table | `lag(value)` with no `arrange` and no `order_by` | `unordered-slice` | active |
+| C323 | Slice with ties dropped, tie at the cutoff | `slice_min(score, n = 2, ties = drop)` with scores `[1, 2, 2]` | `unordered-slice`: which tied row to keep is not decided | active |
+| C325 | Slice with a tie-breaker | `slice_min(score, n = 2, ties = drop, order_by = desc(id))` with scores `[1, 2, 2]` | `order_by` decides between the tied rows | active |
+| C326 | Slice keeps ties by default | `slice_max(score, n = 1)` with scores `[1, 2, 2]` | both rows tied at the cutoff | active |
+| C327 | Slice by group | `slice_max(month, n = 1, by = patient)` | the last visit of each patient, unordered | active |
+| C328 | Slice on missing values, skipped | `slice_max(value, n = 5, missing = skip)` with one missing value | the row with a missing value is left out | active |
+| C329 | Slice on missing values, kept | `slice_min(value, n = 5, missing = keep)` with one missing value | missing values come last | active |
+| C330 | Slice on missing values without a policy | `slice_min(value, n = 1)` over a column that can be missing | `missing-policy-required` | active |
+| C331 | Head within groups | `arrange(month, id) \|> slice_head(n = 1, by = patient)` | the first row of each patient, in the order of the table | active |
+| C332 | Slice by text, descending | `slice_max(name, n = 2)` over mixed case text | byte order in every dialect | active |
 
 ## Standard library
 
@@ -412,6 +442,12 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C11 | Standardize reads the whole column | `standardize(revenue)` | whole-column; `Float?` | active |
 | C58 | Standardize with missing values | `standardize([2.0,None,4.0], missing = skip)` | `[-0.70710678,None,0.70710678]` | active |
+| C317 | Lead, offset and default | `lead(value, n = 2, default = 0, order_by = desc(month))` per patient | descending order; rows past the end take the default, missing values stay missing | active |
+| C318 | Row numbers | `row_number(order_by = [month, desc(id)])` over the table and `row_number(order_by = month)` per patient | positions from 1 in the given order | active |
+| C319 | Lag inside an expression | `value - lag(value, order_by = month)` per patient, and `lag` in a `filter` | the change since the previous row; `None` for the first | active |
+| C320 | Lag ordered by a column that can be missing | `lag(id, order_by = value)` where one `value` is missing | the row with a missing `value` comes last | active |
+| C322 | Lag in a helper | `change(x, when) := x - lag(x, order_by = when)` used per patient | the helper reads its columns in the given order | active |
+| C333 | Lag of a lag | `lag(lag(id, order_by = month), order_by = month)` per patient | the id two rows earlier; `None` for the first two | active |
 
 ### [Numbers](stdlib.md#numbers)
 
@@ -422,6 +458,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C191 | Safe ratio and positive | `mutate(r := ratio(y, x), p := positive(x))` | `ratio` is `None` for a zero divisor and `positive` for a nonpositive value; `p in 1..` | active |
 | C192 | Safe helpers have no requirement | `fine(x) := ratio(1.0, x)`; `fine(0.0)` | safe helpers have no domain requirement: `None` | active |
 | C207 | Parallel minimum and maximum | `mutate(lo := pmin(a, b), hi := pmax(a, b))` with `b : Int?` | element-wise and lifted over presence: missing where `b` is missing, with no missing policy | active |
+| C299 | Rounding a column to digits | `mutate(x := round(x / 3, 2))` over a column | each value rounded to two decimals on every dialect | active |
 
 ### [Parsing](stdlib.md#parsing)
 
@@ -655,4 +692,5 @@ results are compared. A pending case is specified but not yet implemented.
 | C219 | Pivot check before join check | `pivot_wider` that produces a duplicate cell, followed by a join with `unmatched = error` | duplicate-pivot-cell: the pivot's check fails first, even though the join's coverage check reads the failed pivot | active |
 | C220 | Filter check under an empty join | `filter(..., missing = error)` on a missing condition, followed by `semi_join` with an empty table | missing-under-error: the filter's check runs even though the join's result is empty | active |
 | C221 | Check covers every row of its stage | `mutate` that overflows `Int` in a row a later `filter` drops | arithmetic-overflow: a check covers every row of its stage, whatever later stages keep | active |
+| C324 | Text order does not depend on the locale | `name < "a"` and `"B" <= "{b}"` over mixed case and punctuation | byte order in every dialect: upper case, then `_`, then lower case, then `{` | active |
 | C334 | Comparison of computed numbers in mutate | `mutate(low := 1.0 * -1.5 <= -2.5, big := customer_id * 2.0 > 2.0)` | Bool columns; only a Float result is checked to be finite | active |

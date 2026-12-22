@@ -70,6 +70,7 @@ and node =
   | Builtin of Prelude.row * expr list
   | Absolute_path of string
   | Reduce of Prelude.reduction * decision * expr
+  | Window of window * (expr * direction) list
   | Count
   | Unary of Syntax.unary * expr
   | Binary of Syntax.binary * expr * expr
@@ -97,6 +98,15 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+
+and window =
+  | Shift of
+      { positions : int
+      ; input : expr
+      ; default : expr option
+      }
+  | Position
+  | Rank
 
 and call =
   { helper : id
@@ -134,10 +144,16 @@ and table =
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : (column_id * direction) list option
+  ; order : order option
   ; restricted : string list
   ; refinements : (string * Interval.t) list
   ; relations : (string * combination * string * Interval.t) list
+  }
+
+and order =
+  { sorted : (column_id * direction) list
+  ; whole : bool
+  ; total : bool
   }
 
 and source =
@@ -203,6 +219,12 @@ and step =
       }
   | Assert_key of string list
   | Assert_present of string list
+  | Assert_total of string list
+  | Assert_cutoff of
+      { place : string
+      ; count : int
+      ; columns : string list
+      }
 
 type item =
   | Define of id * expr
@@ -242,9 +264,21 @@ val substitute : id -> expr -> expr -> expr
 val replace : (id * expr) list -> expr -> expr
 val mentions : id list -> expr -> bool
 val tabular : item list -> bool
+val orders_text : item list -> bool
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t
 val column_id : table -> string -> column_id option
 val column_name : table -> column_id -> string
 val constant_text : constant -> string
-val project_order : table -> column_id list -> (column_id * direction) list option
+val project_order : table -> column_id list -> order option
+val keep_order : table -> (column_id -> column_id option) -> order option
+val unique : table -> string list -> bool
+val sorted_by : table -> string list option
+
+type totality =
+  | Unordered
+  | Total
+  | Unproved of string list
+  | Unprovable
+
+val totality : ?by:string list -> table -> totality
