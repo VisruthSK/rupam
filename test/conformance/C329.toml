@@ -1,0 +1,19 @@
+id = "C329"
+status = "active"
+title = "Slice on missing values, kept"
+section = "tables.md#order"
+program = '''`slice_min(value, n = 5, missing = keep)` with one missing value'''
+expected = '''missing values come last'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/visits.csv") |> slice_min(value, n = 5, missing = keep) |> select(id)
+'''
+
+[expect]
+value = '''id
+1
+4
+5
+2
+3'''

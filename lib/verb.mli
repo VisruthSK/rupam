@@ -7,6 +7,8 @@ type t =
   | Count
   | Arrange
   | Slice_head
+  | Slice_min
+  | Slice_max
   | Distinct
   | Assert_key
   | Pivot_longer
@@ -17,6 +19,10 @@ type output =
   | Print
   | Write_parquet
 
+type ties =
+  | Keep_ties
+  | Drop_ties
+
 type _ option_ =
   | Missing : TransformIR.policy option_
   | Group_missing : TransformIR.policy option_
@@ -25,6 +31,8 @@ type _ option_ =
   | Relationship : TransformIR.relationship option_
   | Unmatched : bool option_
   | N : int option_
+  | Ties : ties option_
+  | Order_by : (string * TransformIR.direction) list option_
   | Cols : string list option_
   | Names_to : string option_
   | Values_to : string option_

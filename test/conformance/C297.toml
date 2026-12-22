@@ -1,0 +1,19 @@
+id = "C297"
+status = "active"
+title = "Across names the function"
+section = "tables.md#selectors-and-across"
+program = '''`mutate(across([score_a], (mean, max), names = "{fn}_of_{col}"))`'''
+expected = '''columns `mean_of_score_a` and `max_of_score_a`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/across.csv")
+t := s |> mutate(across([score_a], (mean, max), names = "{fn}_of_{col}")) |> select(mean_of_score_a, max_of_score_a)
+'''
+
+[expect]
+value = '''mean_of_score_a,max_of_score_a
+3.0,6.0
+3.0,6.0
+3.0,6.0
+3.0,6.0'''

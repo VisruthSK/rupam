@@ -254,7 +254,7 @@ let ordering (table : TransformIR.table) =
   in
   match table.order with
   | None -> Page.Unordered
-  | Some keys -> Page.Ordered (visible_prefix keys)
+  | Some { sorted; _ } -> Page.Ordered (visible_prefix sorted)
 ;;
 
 let materialize h ~ordering (table : TransformIR.table) =
