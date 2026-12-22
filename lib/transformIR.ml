@@ -610,16 +610,38 @@ let mentions ids =
     | _ -> false)
 ;;
 
-let tabular items =
+let any_expression f items =
   List.exists
     (function
-      | Define (_, e) | Show e | Write (e, _) ->
-        exists
-          (fun e ->
-             match e.node with
-             | Table _ -> true
-             | _ -> false)
-          e
+      | Define (_, e) | Show e | Write (e, _) -> exists f e
       | Variant _ -> false)
     items
+;;
+
+let tabular =
+  any_expression (fun e ->
+    match e.node with
+    | Table _ -> true
+    | _ -> false)
+;;
+
+let rec bounds_text = function
+  | Between (low, high) ->
+    List.exists
+      (function
+        | Some ((Text _ : constant), _) -> true
+        | _ -> false)
+      [ low; high ]
+  | Present p | Named (_, p) -> bounds_text p
+  | Tag (_, ps) | Elements ps | Either ps -> List.exists bounds_text ps
+  | Wildcard | Bind _ | Equals _ | Missing | Fields _ -> false
+;;
+
+let orders_text =
+  any_expression (fun e ->
+    match e.node with
+    | Binary ((Less | Less_equal | Greater | Greater_equal), a, _) ->
+      Types.repr (Types.scalar a.typ) = String
+    | Match (_, arms) -> List.exists (fun arm -> bounds_text arm.pattern) arms
+    | _ -> false)
 ;;
