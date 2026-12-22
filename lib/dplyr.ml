@@ -685,7 +685,7 @@ module Make (Tables : TABLES) = struct
 
   let value checking names e =
     let v = expression checking names e in
-    if Host.risky e then finite checking v else v
+    if Host.risky e && Host.float e then finite checking v else v
   ;;
 
   let deferred_counts measures =
@@ -717,7 +717,8 @@ module Make (Tables : TABLES) = struct
            keys)
     | Take n -> R.Call (R.Name "slice_head", [ R.Named ("n", R.Number (string_of_int n)) ])
     | Distinct _ -> R.call "distinct" []
-    | Assert_key _ -> invalid_arg "assert_key is checked by the session and never piped"
+    | Assert_key _ | Assert_present _ ->
+      invalid_arg "the session checks an assertion and never pipes it"
     | Pivot_longer { columns; names_to; values_to; _ } ->
       R.qualified
         "tidyr"
@@ -763,23 +764,30 @@ module Make (Tables : TABLES) = struct
     | Take _
     | Distinct _
     | Assert_key _
+    | Assert_present _
     | Pivot_longer _
     | Pivot_wider _ -> []
+  ;;
+
+  let absent input columns failure =
+    flagged
+      input
+      (List.fold_left
+         (fun a c -> R.Binary (Either, a, R.call "is.na" [ R.Name c ]))
+         (R.call "is.na" [ R.Name (List.hd columns) ])
+         (List.tl columns)
+       |> any_of)
+      failure
   ;;
 
   let table_checks input : C.step -> R.expr list = function
     | Assert_key columns ->
       let keys = R.strings columns in
-      [ flagged
-          input
-          (List.fold_left
-             (fun a c -> R.Binary (Either, a, R.call "is.na" [ R.Name c ]))
-             (R.call "is.na" [ R.Name (List.hd columns) ])
-             (List.tl columns)
-           |> any_of)
-          (R.call "rp_key_missing" [ keys ])
+      [ absent input columns (R.call "rp_key_missing" [ keys ])
       ; repeated input columns (R.call "rp_key_repeated" [ keys ])
       ]
+    | Assert_present columns ->
+      [ absent input columns (R.call "rp_missing_key" [ R.strings columns ]) ]
     | Pivot_wider { ids; names_from; levels; _ } ->
       let key = R.Name names_from in
       [ flagged
@@ -814,7 +822,7 @@ module Make (Tables : TABLES) = struct
     let located e = R.Located (s.at, e) in
     let output =
       match checking, s.step with
-      | _, Assert_key _ -> input
+      | _, (Assert_key _ | Assert_present _) -> input
       | _, Pivot_wider { ids; names_from; values_from; levels } ->
         located (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels)
       | _, Summarize { by; measures } ->

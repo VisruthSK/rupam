@@ -202,6 +202,7 @@ and step =
       ; levels : string list
       }
   | Assert_key of string list
+  | Assert_present of string list
 
 type item =
   | Define of id * expr

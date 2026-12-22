@@ -1,0 +1,14 @@
+id = "C307"
+status = "active"
+title = "Summary that rejects a missing group"
+section = "missing.md"
+program = '''`summarize(n := n(), by = customer_id, missing = error)` over a missing key'''
+expected = '''`missing-under-error`, not a result without those rows'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/orders.csv") |> summarize(n := n(), by = customer_id, missing = error)
+'''
+
+[expect]
+diagnostic = "missing-under-error"
