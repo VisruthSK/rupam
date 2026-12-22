@@ -19,6 +19,7 @@ type t =
   ; relations : relation list
   ; present : subject list
   ; helpers : C.id -> (C.id list * C.expr) option
+  ; known : C.id -> Interval.t option
   ; nonempty : bool
   }
 
@@ -40,6 +41,7 @@ let empty =
   ; relations = []
   ; present = []
   ; helpers = (fun _ -> None)
+  ; known = (fun _ -> None)
   ; nonempty = false
   }
 ;;
@@ -86,7 +88,13 @@ let present_columns t =
 ;;
 
 let interval_of t subject =
-  List.find_map (fun (s, i) -> if same s subject then Some i else None) t.intervals
+  match
+    ( List.find_map (fun (s, i) -> if same s subject then Some i else None) t.intervals
+    , subject )
+  with
+  | Some i, _ -> Some i
+  | None, Variable id -> t.known id
+  | None, Column _ -> None
 ;;
 
 let without subject entries = List.filter (fun (s, _) -> not (same s subject)) entries
@@ -585,6 +593,15 @@ and prove helpers parameters body =
 ;;
 
 let restrict = learn
+
+let with_known known t =
+  { t with
+    known =
+      (fun id ->
+        Option.bind (known id) (fun i ->
+          interval_of (learn empty (Variable id) i) (Variable id)))
+  }
+;;
 
 type obligation =
   | Within of C.expr * Interval.t

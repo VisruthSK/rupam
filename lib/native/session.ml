@@ -507,7 +507,7 @@ let verify t items =
           materialize
             h
             ~ordering:Page.Unordered
-            { table with source = Bound id; stages = [] }
+            { table with source = Bound id; stages_rev = [] }
         in
         Arrow_result.close r.arrow;
         remove r.file

@@ -12,6 +12,7 @@ val with_helpers
   -> t
   -> t
 
+val with_known : (TransformIR.id -> Interval.t option) -> t -> t
 val numeric : Types.t -> bool
 val same : subject -> subject -> bool
 val subject_of : TransformIR.expr -> subject option

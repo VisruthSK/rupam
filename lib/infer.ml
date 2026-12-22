@@ -27,10 +27,9 @@ let helpers_of env (id : C.id) =
 ;;
 
 let known_facts env facts =
-  List.fold_left
-    (fun facts (id, interval) -> Fact.restrict facts (Variable id) interval)
+  Fact.with_known
+    (fun (id : C.id) -> Scope.Stamps.find_opt id.stamp env.known)
     (Fact.with_helpers (helpers_of env) facts)
-    env.known
 ;;
 
 let context ?parameters ?(facts = Fact.empty) env =
@@ -449,7 +448,7 @@ and name ctx span reference n =
       Some (make (T.instantiate ctx.level scheme) (Variable id))
     | Some (Inline v) -> Some v
     | Some (Table_value { id; table }) ->
-      Some (table_value span { table with source = Bound id; stages = [] })
+      Some (table_value span { table with source = Bound id; stages_rev = [] })
     | Some (Helper h) when h.shared ->
       Some (make (T.instantiate ctx.level h.scheme) (Variable h.id))
     | Some (Helper h) -> Some (passed ctx span n h)
@@ -1145,7 +1144,7 @@ and table ctx (x : Syntax.expr) : C.table =
       | _ -> T.closed []
     in
     { source = Bound id
-    ; stages = []
+    ; stages_rev = []
     ; schema = row.fields
     ; rest = row.rest
     ; keys = []

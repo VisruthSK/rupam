@@ -77,7 +77,7 @@ let private_ (t : C.table) e =
 ;;
 
 let everything (t : C.table) = { t with restricted = C.names t }
-let add span step (t : C.table) = { t with stages = t.stages @ [ { C.step; at = span } ] }
+let add = C.add_stage
 
 let renamed changes n =
   match List.find_opt (fun (_, old) -> old = n) changes with
@@ -827,7 +827,7 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
     left.restricted @ List.filter (fun n -> List.mem_assoc n schema) right.restricted
   in
   { source = Join { left; right; key; kind; relationship; covered }
-  ; stages = []
+  ; stages_rev = []
   ; schema
   ; rest = None
   ; keys
