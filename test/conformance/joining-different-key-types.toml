@@ -1,0 +1,5 @@
+status = "pending"
+title = "Joining different key types"
+section = "types.md#newtypes"
+program = '''`PatientId` joined against `HospitalId`'''
+expected = '''type error'''

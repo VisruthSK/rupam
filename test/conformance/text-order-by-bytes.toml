@@ -1,0 +1,18 @@
+status = "active"
+title = "String order is byte order"
+section = "tables.md#order"
+program = '''`arrange(name)` on mixed-case strings'''
+expected = '''byte order'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/names.csv")
+t := s |> arrange(name)
+'''
+
+[expect]
+value = '''name
+"A"
+"B"
+"a"
+"b"'''

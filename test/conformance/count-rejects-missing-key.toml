@@ -1,0 +1,13 @@
+status = "active"
+title = "Count that rejects a missing key"
+section = "missing.md"
+program = '''`count(customer_id, missing = error)` over a missing key'''
+expected = '''`missing-under-error`'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/orders.csv") |> count(customer_id, missing = error)
+'''
+
+[expect]
+diagnostic = "missing-under-error"

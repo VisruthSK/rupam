@@ -1,0 +1,16 @@
+status = "active"
+title = "Distinct keeps only its columns"
+section = "tables.md#verbs"
+program = '''`distinct(id)` with rows `(1,40),(1,41)`'''
+expected = '''only id column, one row containing 1'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/dups.csv")
+t := s |> distinct(id)
+'''
+
+[expect]
+value = '''id
+1
+2'''

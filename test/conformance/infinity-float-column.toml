@@ -1,0 +1,5 @@
+status = "pending"
+title = "Infinity in a float column"
+section = "tables.md#reading-and-writing"
+program = '''source file with infinity in a float column'''
+expected = '''read fails'''

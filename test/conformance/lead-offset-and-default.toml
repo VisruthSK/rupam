@@ -1,0 +1,18 @@
+status = "active"
+title = "Lead, offset and default"
+section = "stdlib.md#transforms"
+program = '''`lead(value, n = 2, default = 0, order_by = desc(month))` per patient'''
+expected = '''descending order; rows past the end take the default, missing values stay missing'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/visits.csv") |> mutate(later := lead(value, n = 2, default = 0, order_by = desc(month)), by = patient) |> arrange(id) |> select(id, later)
+'''
+
+[expect]
+value = '''id,later
+1,0
+2,None
+3,0
+4,0
+5,0'''

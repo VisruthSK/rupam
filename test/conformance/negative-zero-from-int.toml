@@ -1,0 +1,15 @@
+status = "dialect"
+title = "Negative zero from Int arithmetic"
+section = "types.md#numbers"
+dialects = ["python-polars"]
+reason = "R stores an Int as a double and keeps the sign of a zero product."
+program = '''`Float(v * -1)` where `v` is the Int `0`'''
+expected = '''`[0.0]` on every target: an Int has no negative zero'''
+
+[run]
+source = '''
+map([0], fn(v: Int) Float(v * -1))
+'''
+
+[expect]
+value = "[0.0]"

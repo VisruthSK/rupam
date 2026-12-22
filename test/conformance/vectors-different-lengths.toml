@@ -1,0 +1,13 @@
+status = "active"
+title = "Vectors of different lengths"
+section = "types.md#shapes-and-lifting"
+program = '''`[1, 2, 3] + [1, 2]`'''
+expected = '''type error: lifted vectors differ in length; no recycling'''
+
+[run]
+source = '''
+[1, 2, 3] + [1, 2]
+'''
+
+[expect]
+diagnostic = "type-mismatch"

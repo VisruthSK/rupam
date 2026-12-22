@@ -1,0 +1,17 @@
+status = "active"
+title = "Time columns from a file"
+section = "types.md#dates-and-times"
+program = '''a CSV with `09:30:00`, `8:05:00` and a missing time'''
+expected = '''the columns are `Time?`; both spellings are read'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/shifts.csv")
+'''
+
+[expect]
+value = '''name,start,stop
+"Ann",t"09:30:00",t"17:00:00"
+"Bob",t"08:05:00",None
+"Cy",t"23:59:59",t"23:59:59"
+"Dee",None,t"12:00:00"'''

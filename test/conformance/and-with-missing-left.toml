@@ -1,0 +1,15 @@
+status = "active"
+title = "The right side of `and` where the left is missing"
+section = "types.md#optional-values"
+program = '''`between(x: Int?) := x > 0 and x < 9`, applied to `None` and `3`, and `v > 0 or v < -2` over `[None, 6]`'''
+expected = '''`(None, TRUE)` and `[None, TRUE]`: a comparison that is missing does not prove its input present'''
+
+[run]
+source = '''
+between(x: Int?) := x > 0 and x < 9
+v := [None, 6]
+(between(None), between(3), v > 0 or v < -2)
+'''
+
+[expect]
+value = '''(None, TRUE, [None, TRUE])'''

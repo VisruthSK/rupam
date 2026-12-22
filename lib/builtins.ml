@@ -81,14 +81,19 @@ let signature level (row : Prelude.row) =
     [ n; n; n ], T.vector n
 ;;
 
+let folded : Prelude.combine -> T.kind = function
+  | Add | Multiply -> Number
+  | Least | Greatest -> Comparable
+;;
+
 let typ level : Prelude.builtin -> T.t =
   let arrow args result = T.single (Arrow (args, result)) in
   function
   | Row row ->
     let args, result = signature level row in
     arrow args result
-  | Reduction (Fold (Add | Least | Greatest)) ->
-    let a = T.fresh ~kind:Number level in
+  | Reduction (Fold ((Add | Least | Greatest) as fold)) ->
+    let a = T.fresh ~kind:(folded fold) level in
     arrow [ T.optional a ] (T.optional a)
   | Reduction (Fold Multiply | Mean | Median | Var | Sd) ->
     arrow [ T.optional (T.fresh ~kind:Number level) ] (T.optional (T.single Float))
@@ -441,8 +446,8 @@ and reduction ctx span n r missing (v : C.expr) =
   let one_present base = { (T.single base) with presence = reduction_presence ctx pv } in
   let v, result =
     match r with
-    | Fold (Add | Least | Greatest) ->
-      expect_base span (T.fresh_base ~kind:Number ctx.level) value;
+    | Fold ((Add | Least | Greatest) as fold) ->
+      expect_base span (T.fresh_base ~kind:(folded fold) ctx.level) value;
       v, one_present value
     | Mean | Sd ->
       let { Scope.base; present } = List.assoc (Prelude.reduction_name r) ctx.defined in

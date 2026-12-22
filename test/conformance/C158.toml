@@ -1,6 +1,0 @@
-id = "C158"
-status = "pending"
-title = "Overlapping range patterns"
-section = "types.md#refinement-aware-exhaustiveness"
-program = '''`match x { ..3500 => "small", 3500.. => "large" }`'''
-expected = '''`overlapping-patterns` naming `3500`'''

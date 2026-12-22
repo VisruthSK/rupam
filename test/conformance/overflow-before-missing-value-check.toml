@@ -1,0 +1,14 @@
+status = "active"
+title = "An overflow before a missing-value check"
+section = "types.md#numbers"
+program = '''`mutate(w := Int(round(reading)) * 9007199254740991)`, then `mean(w)` with `missing = error`, where one row overflows and another is missing'''
+expected = '''arithmetic-overflow, from the earlier step'''
+
+[run]
+source = '''
+r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
+t := r |> mutate(w := Int(round(reading)) * 9007199254740991) |> summarize(m := mean(w), missing = error)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

@@ -329,6 +329,117 @@ let structural (t : T.t) =
   | Generic | Listed -> true
 ;;
 
+let concatenated pieces =
+  let rec joined = function
+    | R.String a :: R.String b :: rest -> joined (R.String (a ^ b) :: rest)
+    | piece :: rest -> piece :: joined rest
+    | [] -> []
+  in
+  match joined pieces with
+  | [ (R.String _ as text) ] -> text
+  | pieces -> R.call "paste0" pieces
+;;
+
+let separated first last pieces =
+  let rec commas = function
+    | piece :: (_ :: _ as rest) -> piece @ (R.String ", " :: commas rest)
+    | [ piece ] -> piece
+    | [] -> []
+  in
+  (R.String first :: commas pieces) @ [ R.String last ]
+;;
+
+let named_once name v body =
+  match R.unlocated v with
+  | R.Name _ -> body v
+  | _ -> R.Call (R.Function ([ name ], body (R.Name name)), [ R.Positional v ])
+;;
+
+let rec pieces digits (shape : Host.display) v =
+  let around first last = [ R.String first; v; R.String last ] in
+  match shape with
+  | Integer -> [ Dplyr.integer_text v ]
+  | Floating -> [ R.call "rp_float" [ v; digits ] ]
+  | Quoted -> [ R.call "rp_quote" [ v ] ]
+  | Boolean -> [ R.If (v, R.String "TRUE", R.String "FALSE") ]
+  | Date -> [ R.String "d\""; R.call "rp_date_text" [ v ]; R.String "\"" ]
+  | Time -> [ R.String "t\""; R.call "as.character" [ v ]; R.String "\"" ]
+  | Regex -> around "r\"" "\""
+  | Duration -> around "days(" ")"
+  | Period -> around "months(" ")"
+  | Function -> [ R.String "<function>" ]
+  | Dynamic | Option Dynamic -> [ R.call "rp_dynamic" [ v; digits ] ]
+  | Option inner ->
+    let missing =
+      match inner with
+      | List _ | Tuple _ | Record _ | Function -> is_null v
+      | _ -> R.call "is.na" [ v ]
+    in
+    [ R.If (missing, R.String "None", concatenated (pieces digits inner v)) ]
+  | List element ->
+    let items =
+      R.call
+        "vapply"
+        [ v
+        ; R.Function ([ "item" ], written digits element (R.Name "item"))
+        ; R.String ""
+        ]
+    in
+    [ R.String "["
+    ; R.Call (R.Name "paste", [ R.Positional items; R.Named ("collapse", R.String ", ") ])
+    ; R.String "]"
+    ]
+  | Tuple elements ->
+    separated
+      "("
+      ")"
+      (List.mapi
+         (fun i element ->
+            pieces digits element (R.Element (v, R.Number (string_of_int (i + 1)))))
+         elements)
+  | Record fields ->
+    separated
+      "{"
+      "}"
+      (List.map
+         (fun (name, field) ->
+            R.String (name ^ " = ") :: pieces digits field (R.Element (v, R.String name)))
+         fields)
+
+and written digits shape v =
+  match shape with
+  | Host.Option _ | Tuple _ | Record _ ->
+    named_once "value" v (fun v -> concatenated (pieces digits shape v))
+  | _ -> concatenated (pieces digits shape v)
+;;
+
+let rec equal (t : T.t) a b =
+  let fields parts =
+    match
+      List.map (fun (t, key) -> equal t (R.Element (a, key)) (R.Element (b, key))) parts
+    with
+    | [] -> R.Logical true
+    | first :: rest ->
+      List.fold_left (fun both part -> R.Binary (Both_scalar, both, part)) first rest
+  in
+  let plain = T.shape_now t.shape <> Some Vector && not (T.is_optional t) in
+  match T.repr t.base with
+  | Nested t when plain -> equal t a b
+  | Tuple parts when plain ->
+    fields (List.mapi (fun i t -> t, R.Number (string_of_int (i + 1))) parts)
+  | Record row when plain && (T.resolve_row row).rest = None ->
+    fields (List.map (fun (n, t) -> t, R.String n) (T.resolve_row row).fields)
+  | _ when plain && not (structural t) -> R.Binary (Equal, a, b)
+  | _ -> R.call "rp_equal" [ a; b ]
+;;
+
+let equal t a b =
+  match T.repr t.T.base with
+  | Tuple _ | Record _ ->
+    named_once "left" a (fun a -> named_once "right" b (fun b -> equal t a b))
+  | _ -> equal t a b
+;;
+
 let byte_order = {|invisible(Sys.setlocale("LC_COLLATE", "C"))|}
 
 module Make (Tables : Dplyr.TABLES) = struct
@@ -378,9 +489,8 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Binary (((Add | Sub | Mul) as op), a, b)
       when Host.checked names && Host.integer a && Host.integer b ->
       R.call "rp_int" [ R.Binary (operator op, go a, go b) ]
-    | Binary (Equal, a, b) when structural a.typ -> R.call "rp_equal" [ go a; go b ]
-    | Binary (Not_equal, a, b) when structural a.typ ->
-      R.Not (R.call "rp_equal" [ go a; go b ])
+    | Binary (Equal, a, b) when structural a.typ -> equal a.typ (go a) (go b)
+    | Binary (Not_equal, a, b) when structural a.typ -> R.Not (equal a.typ (go a) (go b))
     | Binary (op, a, b) ->
       (match
          Dplyr.date_arithmetic
@@ -627,35 +737,7 @@ module Make (Tables : Dplyr.TABLES) = struct
                with
                | Some text, _ -> R.String text
                | None, shape ->
-                 (match shape with
-                  | Integer -> Dplyr.integer_text v
-                  | Floating ->
-                    R.call "rp_float" [ v; R.Number (string_of_int (Host.digits names)) ]
-                  | Quoted -> R.call "rp_quote" [ v ]
-                  | Boolean -> R.If (v, R.String "TRUE", R.String "FALSE")
-                  | Date ->
-                    R.call
-                      "paste0"
-                      [ R.String "d\""; R.call "rp_date_text" [ v ]; R.String "\"" ]
-                  | Time ->
-                    R.call
-                      "paste0"
-                      [ R.String "t\""; R.call "as.character" [ v ]; R.String "\"" ]
-                  | Regex -> R.call "paste0" [ R.String "r\""; v; R.String "\"" ]
-                  | ( Duration
-                    | Period
-                    | Function
-                    | Dynamic
-                    | List _
-                    | Option _
-                    | Tuple _
-                    | Record _ ) as shape ->
-                    R.call
-                      "rp_show"
-                      [ v
-                      ; R.String (Yojson.Basic.to_string (Host.descriptor shape))
-                      ; R.Number (string_of_int (Host.digits names))
-                      ]))
+                 written (R.Number (string_of_int (Host.digits names))) shape v)
           ; R.Positional (R.String "\n")
           ; R.Named ("sep", R.String "")
           ] )

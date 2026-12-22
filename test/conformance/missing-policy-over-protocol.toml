@@ -1,0 +1,5 @@
+status = "pending"
+title = "Missing-policy decision over the protocol"
+section = "agent-interface.md#diagnostics-as-data"
+program = '''`filter(cost > 0.0)` with optional `cost` through the session protocol'''
+expected = '''`optional-condition` with a decision whose options are `missing = skip` and `missing = keep`, each with its schema consequence'''

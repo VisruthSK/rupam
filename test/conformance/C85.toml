@@ -1,6 +1,0 @@
-id = "C85"
-status = "pending"
-title = "Values derived from a restricted column"
-section = "agent-interface.md#data-exposure"
-program = '''restricted column renamed, copied, aggregated'''
-expected = '''derived restricted values omitted from viewer, diagnostics and output'''

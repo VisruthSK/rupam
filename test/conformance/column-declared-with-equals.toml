@@ -1,0 +1,15 @@
+status = "active"
+title = "Column declared with ="
+section = "tables.md#column-names"
+program = '''`mutate(r = x + 1)` declares a column with `=`'''
+expected = '''`wrong-arguments` naming `:=`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(r = revenue + 1.0)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"
+message = ":="

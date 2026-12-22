@@ -16,7 +16,7 @@ private def renderOption (render : α → String) : Option α → String
 private def tuple (cells : List String) : String :=
   "(" ++ String.intercalate ", " cells ++ ")"
 
-private def c52 : Outcome String := do
+private def kleeneLogic : Outcome String := do
   let missing := boolLit none
   let falsity := boolLit (some false)
   let truth := boolLit (some true)
@@ -25,7 +25,7 @@ private def c52 : Outcome String := do
   let values ← exprs.mapM (·.eval ())
   pure (tuple (values.map (renderOption (fun b => if b then "TRUE" else "FALSE"))))
 
-private def c56 : Outcome String := do
+private def sumsEmptyAndMissingVectors : Outcome String := do
   let inputs := [[], [none, none], [some (integer 0), some (integer 0)]]
   let values ← inputs.mapM (sumInt .skip)
   pure (tuple (values.map (renderOption (fun n => toString n.val))))
@@ -46,7 +46,7 @@ private def quote (text : String) : String := "\"" ++ text ++ "\""
 private def renderTable (header : List String) (rows : List (List String)) : String :=
   String.intercalate "\n" ((header :: rows).map (String.intercalate ","))
 
-private def c119 : Outcome String := do
+private def reductionInsideConditional : Outcome String := do
   let group : Group ⟨0, 2⟩ := ⟨[0, 1], by decide⟩
   let scope := EvaluationScope.group group
   let g := ["A", "A"]
@@ -61,7 +61,7 @@ private def c119 : Outcome String := do
       [quote label, renderFloat value, renderBool bit, renderOption renderFloat r]
   pure (renderTable ["g", "x", "flag", "r"] rows)
 
-private def c123 : Outcome String := do
+private def reductionInsideCoalesce : Outcome String := do
   let x : Vector (Option Float) 3 := #v[none, some 5.0, some 2.0]
   let y : Vector Float 3 := #v[1.0, 3.0, 7.0]
   let groupA : Group ⟨1, 3⟩ := ⟨[0, 1], by decide⟩
@@ -93,7 +93,7 @@ private def centerHelper :
       if values.isEmpty then .error .missingValue else .ok (values.sum / values.length.toFloat))
       (.variable .first)))
 
-private def c124 : Outcome String := do
+private def contextualHigherOrderHelper : Outcome String := do
   let cells : Vector Float 3 := #v[1.0, 3.0, 5.0]
   let groupA : Group ⟨2, 3⟩ := ⟨[0, 1], by decide⟩
   let groupB : Group ⟨2, 3⟩ := ⟨[2], by decide⟩
@@ -113,7 +113,7 @@ private def c124 : Outcome String := do
     fun ((label, value), z) => [quote label, renderFloat value, renderFloat z]
   pure (renderTable ["group", "value", "z"] rows)
 
--- C110 exercises both paths with the same overflowing group.
+-- inactive-branch-overflow exercises both paths with the same overflowing group.
 private def group : Group ⟨0, 2⟩ := ⟨[0, 1], by decide⟩
 
 private def groupSum (rows : List (Row ⟨0, 2⟩)) : Outcome (Option RInt) :=
@@ -124,14 +124,14 @@ example : guardedReduction group (fun _ => false) groupSum = .ok [] := rfl
 example : guardedReduction group (fun row => row.val = 0) groupSum =
     .error .arithmeticOverflow := rfl
 
--- C111: the magnitudes sum past the Int range, so the sum overflows in any order.
+-- int-sum-overflow-any-order: the magnitudes sum past the Int range, so the sum overflows in any order.
 example : sumInt .skip [some (integer intMax), some (integer 1), some (integer (-intMax))] =
     .error .arithmeticOverflow := rfl
 
 example : sumInt .keep [some (integer 2), none] = .ok none := rfl
 example : sumInt .error [some (integer 2), none] = .error .missingValue := rfl
 
--- C100's two helpers share a caller but differ in lexical capture.
+-- lexical-policy-against-verb-policy's two helpers share a caller but differ in lexical capture.
 private def caller : PolicyContext := { verb := some .keep }
 
 example : (PolicyDemand.capture none (some .skip)).resolve caller = .ok .skip := rfl
@@ -300,8 +300,12 @@ example :
     forwardedSum.run context (sumEnvironment context) = .error (.collection .group) := rfl
 
 def main : IO Unit := do
-  for (id, result) in [("C52", c52), ("C56", c56), ("C119", c119), ("C123", c123),
-      ("C124", c124)] do
+  for (id, result) in [
+      ("kleene-logic", kleeneLogic),
+      ("sums-empty-and-missing-vectors", sumsEmptyAndMissingVectors),
+      ("reduction-inside-conditional", reductionInsideConditional),
+      ("reduction-inside-coalesce", reductionInsideCoalesce),
+      ("contextual-higher-order-helper", contextualHigherOrderHelper)] do
     match result with
     | .ok value => IO.println (Lean.Json.arr #[.str id, .str value]).compress
     | .error failure => throw (IO.userError s!"{id}: {repr failure}")

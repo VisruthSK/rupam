@@ -1,0 +1,18 @@
+status = "active"
+title = "Renaming a key column"
+section = "tables.md#keys-and-joins"
+program = '''rename the right key, then join on the new name without a relationship'''
+expected = '''the key survives the rename, so no relationship is needed'''
+
+[run]
+source = '''
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv") |> assert_key(customer_id) |> rename(id := customer_id)
+t := o |> left_join(c, by = (customer_id == id), missing = skip)
+'''
+
+[expect]
+value = '''order,customer_id,amount,name
+10,1,5.0,"Ann"
+11,None,7.0,None
+12,3,9.0,None'''

@@ -611,6 +611,28 @@ let replace_nth n replacement e =
 
 let helper_name = "extracted"
 
+let rec undetermined e =
+  match e.form with
+  | Column n -> [ n, e ]
+  | Coalesce (a, b) | If (_, a, b) -> undetermined a @ undetermined b
+  | _ -> []
+;;
+
+let parameter sub name =
+  let converted =
+    List.concat_map
+      (fun e ->
+         match e.form with
+         | Call (("Int" | "Float" | "String"), [ x ]) -> undetermined x
+         | _ -> [])
+      (subexpressions sub)
+  in
+  match List.assoc_opt name converted with
+  | Some column ->
+    name ^ ": " ^ scalar_name column.result ^ if column.nullable then "?" else ""
+  | None -> name
+;;
+
 let expression_sites = function
   | Filter (p, _) | Validate (p, _, _) -> [ p ]
   | Mutate (bindings, _, _) | Summarize (bindings, _, _) -> List.map snd bindings
@@ -678,7 +700,7 @@ let extractions p =
                               Printf.sprintf
                                 "%s(%s) := %s"
                                 helper_name
-                                (String.concat ", " parameters)
+                                (String.concat ", " (List.map (parameter sub) parameters))
                                 (expression sub)
                             in
                             [ ( definition

@@ -1,0 +1,13 @@
+status = "active"
+title = "Unknown module import"
+section = "syntax.md#grammar"
+program = '''`import dplyr`'''
+expected = '''`unknown-module`, not silent acceptance'''
+
+[run]
+source = '''
+import dplyr
+'''
+
+[expect]
+diagnostic = "unknown-module"

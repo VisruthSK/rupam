@@ -1,0 +1,13 @@
+status = "active"
+title = "Escaped braces"
+section = "syntax.md#literals"
+program = '''`"a\{b\}"`'''
+expected = '''the string `a{b}`, with no interpolation'''
+
+[run]
+source = '''
+"a\{b\}"
+'''
+
+[expect]
+value = '''"a{b}"'''

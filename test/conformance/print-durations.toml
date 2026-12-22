@@ -1,0 +1,14 @@
+status = "active"
+title = "Durations inside a tuple"
+section = "types.md#value-types"
+program = '''days and months inside a tuple'''
+expected = '''each prints as the call that makes it'''
+
+[run]
+source = '''
+n := length([1, 2])
+v := (days(n), months(n))
+'''
+
+[expect]
+value = '''(days(2), months(2))'''

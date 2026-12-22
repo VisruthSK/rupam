@@ -1,0 +1,13 @@
+status = "active"
+title = "Map and reduce"
+section = "stdlib.md#vectors"
+program = '''`map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)`'''
+expected = '''`[2,4,6]`; 6; ordinary host higher-order lowering permitted'''
+
+[run]
+source = '''
+(map([1, 2, 3], fn(x) x * 2), reduce([1, 2, 3], 0, fn(a, x) a + x))
+'''
+
+[expect]
+value = '''([2, 4, 6], 6)'''

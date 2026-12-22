@@ -1,0 +1,19 @@
+status = "active"
+title = "Complete retains rows its domains skip"
+section = "tables.md#reshaping-and-combining"
+program = '''`complete(m = 1..2, by = g, missing = skip)` where a row has no `g`'''
+expected = '''the row stays, and no combination is made from it'''
+
+[run]
+source = '''
+gaps := Table([{g = None, m = 1}, {g = "b", m = None}, {g = "b", m = 2}])
+result := gaps |> complete(m = 1..2, by = g, missing = skip)
+'''
+
+[expect]
+type = '''Table<{g: String?, m: Int?}>'''
+value = '''g,m
+None,1
+"b",None
+"b",1
+"b",2'''

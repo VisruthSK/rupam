@@ -1,6 +1,0 @@
-id = "C88"
-status = "pending"
-title = "Inferred CSV schema in strict mode"
-section = "dialects.md#strict-mode"
-program = '''inferred CSV in strict REPL; strict standalone export'''
-expected = '''exploration succeeds; export needs explicit schema or explicit full-snapshot schema commitment'''

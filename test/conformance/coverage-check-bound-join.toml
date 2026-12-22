@@ -1,0 +1,16 @@
+status = "active"
+title = "Coverage check in a bound join"
+section = "guarantees.md#execution"
+program = '''left join with an unmatched left row and `unmatched = error` bound as `j`, then `j |> select(customer_id)`'''
+expected = '''join-keys: a coverage check in a bound table still runs when a later table reads it'''
+
+[run]
+source = '''
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+j := o |> left_join(c, by = customer_id, missing = skip, relationship = many_to_one, unmatched = error)
+t := j |> select(customer_id)
+'''
+
+[expect]
+diagnostic = "join-keys"

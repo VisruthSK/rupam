@@ -1,0 +1,14 @@
+status = "active"
+title = "Square root of a negative"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`sqrt(-4.0)`'''
+expected = '''`refinement-required`: the operand is known to be negative'''
+
+[run]
+source = '''
+bad := sqrt(-4.0)
+'''
+
+[expect]
+diagnostic = "refinement-required"
+message = "needs 0.., but its operand is -4..-4"

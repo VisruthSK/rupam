@@ -1,6 +1,6 @@
 A contract is validated against its whole source before any value is shown.
 A required column with a missing value fails and binds nothing; a value
-outside a documented range passes (C20, C21).
+outside a documented range passes (required-contract-column-missing, contract-range-not-enforced).
 
   $ python -c "import polars as pl; pl.DataFrame({'id': [1, 2, 3], 'score': [5.0, None, 101.0]}).write_parquet('t.parquet')"
   $ cat > data-dict.yaml <<'YAML'

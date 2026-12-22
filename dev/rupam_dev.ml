@@ -373,8 +373,9 @@ let show path keys =
     match c.typ with
     | Supported t ->
       let t = Types.single t in
-      Types.display (if c.nullable then Types.optional t else t)
+      Types.display (if c.missing = Never then t else Types.optional t)
     | Beyond_int_range -> "BIGINT"
+    | Beyond_whole_seconds -> "TIME"
     | Empty -> "no values"
     | Unsupported raw -> raw
   in

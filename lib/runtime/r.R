@@ -135,10 +135,6 @@ rp_format <- function(v, shape, digits = 17) {
   )
 }
 
-rp_show <- function(v, shape, digits) {
-  rp_format(v, jsonlite::fromJSON(shape, simplifyVector = FALSE), digits)
-}
-
 rp_equal <- function(a, b) {
   if (is.null(a) || is.null(b)) {
     return(is.null(a) && is.null(b))

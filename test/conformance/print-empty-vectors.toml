@@ -1,0 +1,14 @@
+status = "active"
+title = "Empty vectors inside a tuple"
+section = "types.md#value-types"
+program = '''an empty `[Int]` beside a number and inside a record'''
+expected = '''an empty vector prints as `[]`'''
+
+[run]
+source = '''
+empty: [Int] := []
+v := (empty, 1, {a = empty})
+'''
+
+[expect]
+value = '''([], 1, {a = []})'''

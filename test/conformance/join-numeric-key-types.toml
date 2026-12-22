@@ -1,0 +1,15 @@
+status = "active"
+title = "Join keys of different numeric types"
+section = "tables.md#keys-and-joins"
+program = '''`Int` key joined to a `Float` key'''
+expected = '''`join-keys`: keys are never promoted'''
+
+[run]
+source = '''
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv") |> mutate(customer_id := customer_id * 1.0) |> assert_key(customer_id)
+t := o |> left_join(c, by = customer_id, missing = skip)
+'''
+
+[expect]
+diagnostic = "join-keys"

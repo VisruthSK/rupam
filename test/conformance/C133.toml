@@ -1,6 +1,0 @@
-id = "C133"
-status = "pending"
-title = "Write without its effect"
-section = "agent-interface.md#effects"
-program = '''evaluate `write_csv` without passing its effect set'''
-expected = '''rejected; nothing written'''

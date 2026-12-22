@@ -20,7 +20,13 @@ def main() -> None:
     if run.returncode:
         raise SystemExit(run.stdout + run.stderr)
     cases = [json.loads(line) for line in run.stdout.splitlines()]
-    if sorted(case for case, _ in cases) != ["C119", "C123", "C124", "C52", "C56"]:
+    if sorted(case for case, _ in cases) != [
+        "contextual-higher-order-helper",
+        "kleene-logic",
+        "reduction-inside-coalesce",
+        "reduction-inside-conditional",
+        "sums-empty-and-missing-vectors",
+    ]:
         raise SystemExit(f"Unexpected Lean fixtures: {cases}")
     for case, value in cases:
         with (fixtures / f"{case}.toml").open("rb") as file:

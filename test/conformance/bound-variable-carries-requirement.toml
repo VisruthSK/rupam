@@ -1,0 +1,15 @@
+status = "active"
+title = "Bound variable carries a requirement"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`match v { n => log(n) }` called with `-1.0`'''
+expected = '''the bound variable carries the subject's requirement to the call: `refinement-required`'''
+
+[run]
+source = '''
+f(v) := match v { n => log(n) }
+bad := f(-1.0)
+'''
+
+[expect]
+diagnostic = "refinement-required"
+message = "needs 0<.., but its operand is -1..-1"

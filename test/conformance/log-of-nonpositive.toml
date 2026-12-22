@@ -1,0 +1,14 @@
+status = "active"
+title = "Log of a nonpositive"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`log(0.0)`'''
+expected = '''`refinement-required`: the operand is known not to be positive'''
+
+[run]
+source = '''
+bad := log(0.0)
+'''
+
+[expect]
+diagnostic = "refinement-required"
+message = "needs 0<.., but its operand is 0..0"

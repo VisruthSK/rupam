@@ -1,0 +1,17 @@
+status = "active"
+title = "Optional match"
+section = "syntax.md#patterns"
+program = '''`match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]`'''
+expected = '''`["A", None, "B"]`, type `String?`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/scores.csv")
+t := s |> mutate(g := match? score { 90.. => "A", ..<90 => "B" }) |> select(score, g)
+'''
+
+[expect]
+value = '''score,g
+95,"A"
+None,None
+10,"B"'''

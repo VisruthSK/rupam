@@ -1,0 +1,5 @@
+status = "pending"
+title = "Missing value in a required contract column"
+section = "contracts.md#validation"
+program = '''contracted source with `None` in a required column'''
+expected = '''validation fails before output'''

@@ -1,0 +1,18 @@
+status = "active"
+title = "Later mutate arguments see earlier ones"
+section = "tables.md#verbs"
+program = '''`mutate(a := revenue + 1.0, b := a * 2.0)`'''
+expected = '''`b` uses the new `a`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(a := revenue + 1.0, b := a * 2.0) |> select(id, b)
+'''
+
+[expect]
+value = '''id,b
+1,202.0
+2,402.0
+3,602.0
+4,102.0'''

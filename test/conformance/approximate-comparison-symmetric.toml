@@ -1,0 +1,13 @@
+status = "active"
+title = "Approximate comparison is symmetric"
+section = "types.md#numbers"
+program = '''`1.0 ~= 1.000000001` in both operand orders; `0.0 == -0.0`'''
+expected = '''TRUE in both approximate comparisons; exact TRUE for zero'''
+
+[run]
+source = '''
+(1.0 ~= 1.000000001, 1.000000001 ~= 1.0, 0.0 == -0.0)
+'''
+
+[expect]
+value = '''(TRUE, TRUE, TRUE)'''
