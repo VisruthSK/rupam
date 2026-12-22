@@ -6,7 +6,7 @@ Joins use named keys, keep unmatched rows and reject colliding columns.
   > orders := load(shop.orders)
   > lefts := orders |> select(customer_id, cost)
   > rights := orders |> select(cost, region)
-  > joined := lefts |> left_join(rights, by = cost, relationship = many_to_one) |> arrange(customer_id)
+  > joined := lefts |> left_join(rights, by = cost, missing = skip, relationship = many_to_one) |> arrange(customer_id)
   > write_parquet(joined, "joined.parquet")
   > RP
   $ rupam compile --target python-polars join.rp > join.py && python join.py && rupam-dev show joined.parquet

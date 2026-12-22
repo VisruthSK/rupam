@@ -43,6 +43,17 @@ rp_key_missing <- function(columns) {
   )
 }
 
+rp_missing_key <- function(columns) {
+  rp_fail(
+    "missing-under-error",
+    paste0(
+      "Some rows are missing ",
+      paste(columns, collapse = ", "),
+      " and missing = error"
+    )
+  )
+}
+
 rp_key_repeated <- function(columns) {
   rp_fail(
     "not-a-key",

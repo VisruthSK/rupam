@@ -9,7 +9,7 @@ expected = '''every right row kept; left columns optional'''
 source = '''
 o := read_csv("conformance/data/orders.csv")
 c := read_csv("conformance/data/customers.csv")
-t := o |> right_join(c, by = customer_id, relationship = many_to_one) |> select(customer_id, order, name)
+t := o |> right_join(c, by = customer_id, missing = skip, relationship = many_to_one) |> select(customer_id, order, name)
 '''
 
 [expect]

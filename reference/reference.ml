@@ -968,6 +968,18 @@ and stage env frame (step : C.step) =
          Hashtbl.add seen key ())
       all;
     frame
+  | Assert_present names ->
+    if
+      List.exists
+        (fun n -> Array.exists (( = ) Missing) (List.assoc n frame.columns))
+        names
+    then
+      Diagnostic.fail
+        Missing_under_error
+        (Printf.sprintf
+           "Some rows are missing %s and missing = error"
+           (String.concat ", " names));
+    frame
   | Pivot_longer { ids; columns; names_to; values_to } ->
     let ids = List.map (fun n -> n, List.assoc n frame.columns) ids in
     let width = List.length columns in
