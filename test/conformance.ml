@@ -98,7 +98,13 @@ let on_targets fixtures =
       fixtures
   in
   let results =
-    List.map (fun (target, f) -> target, f, Fixture.on_target target f) runs
+    List.concat_map
+      (fun target ->
+         Fixture.on_targets
+           target
+           (List.filter_map (fun (t, f) -> if t = target then Some f else None) runs)
+         |> List.map (fun (f, result) -> target, f, result))
+      targets
   in
   let count wanted =
     List.length

@@ -64,20 +64,18 @@ let discard r =
   remove r.file
 ;;
 
+let initial ~(project : Project.t) ~directory =
+  { number = 0
+  ; env = Scope.empty ~inputs:Native.inputs ~directory ~strict:project.strict.value ()
+  ; accepted = []
+  }
+;;
+
 let create ~project ~directory =
   { directory
   ; project
   ; path = None
-  ; current =
-      { number = 0
-      ; env =
-          Scope.empty
-            ~inputs:Native.inputs
-            ~directory
-            ~strict:project.Project.strict.value
-            ()
-      ; accepted = []
-      }
+  ; current = initial ~project ~directory
   ; past = []
   ; future = []
   ; host = None
@@ -104,6 +102,25 @@ let close t =
 let stop t =
   close t;
   t.host <- None
+;;
+
+let fresh t =
+  List.iter (fun (_, r) -> discard r) t.results;
+  t.results <- [];
+  t.current <- initial ~project:t.project ~directory:t.directory;
+  t.past <- [];
+  t.future <- [];
+  t.path <- None;
+  t.saved <- None;
+  t.counter <- 0;
+  Option.iter
+    (fun h ->
+       Worker.clear h.worker;
+       Hashtbl.reset h.established;
+       Hashtbl.reset h.validated;
+       let module B = (val Backend.of_target h.target) in
+       Worker.send h.worker B.preamble)
+    t.host
 ;;
 
 let session_target target =
@@ -670,3 +687,7 @@ let lock t =
 ;;
 
 let unsaved t = t.saved <> Some t.current.number
+
+module Dev = struct
+  let reset = fresh
+end

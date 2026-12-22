@@ -2,7 +2,7 @@ open Ppx_yojson_conv_lib.Yojson_conv.Primitives
 
 type request =
   { revision : int
-  ; script : string
+  ; script : string option [@yojson.option]
   }
 [@@deriving yojson_of]
 
@@ -39,8 +39,11 @@ for line in sys.stdin:
     request = json.loads(line)
     output = io.StringIO()
     try:
-        with contextlib.redirect_stdout(output):
-            exec(request["script"], session)
+        if "script" in request:
+            with contextlib.redirect_stdout(output):
+                exec(request["script"], session)
+        else:
+            session.clear()
         reply = {"output": output.getvalue()}
     except Exception as exc:
         reply = {"error": str(exc)}
@@ -60,13 +63,35 @@ for (locale in c("C.UTF-8", ".UTF-8", "UTF-8")) {
   suppressWarnings(Sys.setlocale("LC_CTYPE", locale))
 }
 session <- new.env(parent = globalenv())
+functions <- new.env(parent = emptyenv())
+scoped <- function(script) {
+  scope <- list2env(as.list(functions, all.names = TRUE), new.env(parent = session))
+  tryCatch(
+    capture.output(eval(parse(text = script), envir = scope)),
+    finally = for (name in ls(scope, all.names = TRUE)) {
+      value <- get(name, envir = scope)
+      assign(name, value, envir = session)
+      if (is.function(value)) {
+        assign(name, value, envir = functions)
+      } else if (exists(name, envir = functions, inherits = FALSE)) {
+        rm(list = name, envir = functions)
+      }
+    }
+  )
+}
 input <- file("stdin", "r")
 repeat {
   line <- readLines(input, n = 1L, warn = FALSE)
   if (!length(line)) break
   request <- jsonlite::fromJSON(line)
   reply <- tryCatch({
-    output <- capture.output(eval(parse(text = request$script), envir = session))
+    output <- if (is.null(request$script)) {
+      session <- new.env(parent = globalenv())
+      functions <- new.env(parent = emptyenv())
+      character()
+    } else {
+      scoped(request$script)
+    }
     list(output = paste(c(output, ""), collapse = "\n"))
   }, error = function(e) {
     cause <- e
@@ -196,7 +221,8 @@ let receive w revision =
   reply
 ;;
 
-let send w script = w.pending <- w.pending @ [ request w script ]
+let send w script = w.pending <- w.pending @ [ request w (Some script) ]
+let clear w = w.pending <- w.pending @ [ request w None ]
 
 let evaluate w script =
   let pending = w.pending in
@@ -207,7 +233,7 @@ let evaluate w script =
        | Some message -> Diagnostic.fail Host_failure (host_error message)
        | None -> ())
     pending;
-  let reply = receive w (request w script) in
+  let reply = receive w (request w (Some script)) in
   match reply.error, reply.output with
   | Some message, _ ->
     Diagnostic.fail
