@@ -269,8 +269,6 @@ def rp_vreduce(kind, policy, xs):
         s = sorted(floats)
         n = len(s)
         return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
-    variance = sum((v - mean) * (v - mean) for v in floats) / (
-        len(floats) - 1
-    )
+    variance = sum((v - mean) * (v - mean) for v in floats) / (len(floats) - 1)
     rp_real(variance)
     return variance if kind == "var" else math.sqrt(variance)
