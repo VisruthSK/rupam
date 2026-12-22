@@ -1,4 +1,4 @@
-id = "C361"
+id = "C391"
 status = "pending"
 title = "Extraction keeps Int arithmetic"
 section = "types.md#inference-core"

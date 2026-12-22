@@ -1,4 +1,4 @@
-id = "C352"
+id = "C382"
 status = "active"
 title = "A column out of the Int range"
 section = "types.md#conversions"
