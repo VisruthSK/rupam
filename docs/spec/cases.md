@@ -652,3 +652,4 @@ results are compared. A pending case is specified but not yet implemented.
 | C219 | Pivot check before join check | `pivot_wider` that produces a duplicate cell, followed by a join with `unmatched = error` | duplicate-pivot-cell: the pivot's check fails first, even though the join's coverage check reads the failed pivot | active |
 | C220 | Filter check under an empty join | `filter(..., missing = error)` on a missing condition, followed by `semi_join` with an empty table | missing-under-error: the filter's check runs even though the join's result is empty | active |
 | C221 | Check covers every row of its stage | `mutate` that overflows `Int` in a row a later `filter` drops | arithmetic-overflow: a check covers every row of its stage, whatever later stages keep | active |
+| C334 | Comparison of computed numbers in mutate | `mutate(low := 1.0 * -1.5 <= -2.5, big := customer_id * 2.0 > 2.0)` | Bool columns; only a Float result is checked to be finite | active |
