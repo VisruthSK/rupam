@@ -125,6 +125,10 @@ let helper env name (params : Syntax.parameter list) body =
          | Construct (_, fields) ->
            List.exists (fun (field : C.expr) -> T.generic 0 field.typ) fields
          | Binary ((Equal | Not_equal), a, _) -> T.generic 0 a.typ
+         | If (c, a, b) ->
+           (* The branches may be whole vectors that one condition picks from. *)
+           let tested = entries [] c in
+           List.exists (fun id -> not (List.mem id tested)) (entries [] a @ entries [] b)
          | _ -> false)
       body
   in

@@ -82,7 +82,7 @@ let operands (e : C.expr) =
   let one vectors strict value = { value; vectors; strict } in
   match e.node with
   | Binary (op, a, b) ->
-    let vectors = vector_operator op
+    let vectors = vector_operator op || is_list e.typ
     and strict = op <> And && op <> Or in
     Some
       ( [ one vectors strict a; one vectors strict b ]
@@ -91,7 +91,7 @@ let operands (e : C.expr) =
         | _ -> assert false )
   | Unary (op, x) ->
     Some
-      ( [ one (op = Negate) true x ]
+      ( [ one true true x ]
       , function
         | [ x ] -> C.Unary (op, x)
         | _ -> assert false )
@@ -138,11 +138,27 @@ let operands (e : C.expr) =
   | If (c, a, b) ->
     let vector = T.shape_now c.typ.shape = Some Vector in
     Some
-      ( [ one vector (not vector) c ]
+      ( [ one vector (not vector) c; one vector false a; one vector false b ]
       , function
-        | [ c ] -> C.If (c, a, b)
+        | [ c; a; b ] -> C.If (c, a, b)
+        | _ -> assert false )
+  | Coalesce (a, b) ->
+    Some
+      ( [ one true false a; one true false b ]
+      , function
+        | [ a; b ] -> C.Coalesce (a, b)
         | _ -> assert false )
   | _ -> None
+;;
+
+let without_missing (arms : C.arm list) =
+  List.filter_map
+    (fun (arm : C.arm) ->
+       match arm.pattern with
+       | Missing -> None
+       | Present pattern -> Some { arm with pattern }
+       | _ -> Some arm)
+    arms
 ;;
 
 let rec expr env (e : C.expr) : C.expr =
@@ -151,7 +167,7 @@ let rec expr env (e : C.expr) : C.expr =
   | Constant _ | Absent | Variable _ | Column _ | Count -> seal e
   | Table t -> seal { e with node = Table (C.map_table go t) }
   | Convert x when T.repr (element_base x.typ) = T.repr (element_base e.typ) -> go x
-  | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ ->
+  | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ | Coalesce _ ->
     let e = C.map go e in
     (match e.node with
      | If (c, a, b) when (not (is_list c.typ)) && C.shape c = Columnar -> guarded e c a b
@@ -161,6 +177,11 @@ let rec expr env (e : C.expr) : C.expr =
         | None -> seal e))
   | Match (subject, arms) ->
     let subject = go subject in
+    let arms =
+      if T.presence_now subject.typ.presence = Some false
+      then without_missing arms
+      else arms
+    in
     let columnar =
       C.shape subject = Columnar
       ||
@@ -438,7 +459,7 @@ let helper env (h : helper) =
        match T.repr param.base with
        | Arrow _ -> ()
        | Var _ when T.shape_now param.shape = None && T.presence_now param.presence = None
-         -> ()
+         -> if not absence then T.set_presence param.presence true
        | _ ->
          if T.shape_now param.shape = None then T.restrict [ T.Scalar ] param.shape;
          if T.presence_now param.presence = None

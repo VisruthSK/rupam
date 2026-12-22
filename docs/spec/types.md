@@ -236,6 +236,11 @@ from observation order. Vectors have an intrinsic position order.
   result has the join of its operands' shapes. A function whose parameter
   must be a vector receives one whole, because its most general instance
   already matches.
+  `==` and `!=` lift when one side is known to be a single number, string,
+  Bool, date or time: `[1, 2] == 2` is `[FALSE, TRUE]`. Between two vectors
+  they compare the whole vectors and return one `Bool`. `if` with a vector
+  condition chooses at each element; `if` with a scalar condition returns
+  either branch whole.
   Lifted vectors must have equal lengths: a mismatch is a type error when
   both lengths are known statically and a runtime `length-mismatch` error
   otherwise.

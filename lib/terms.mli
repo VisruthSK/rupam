@@ -13,6 +13,8 @@ val pointwise
   -> Types.base
   -> Types.t
 
+val entries : (TransformIR.id * TransformIR.expr) list -> TransformIR.expr -> int list
+
 val beside
   :  (TransformIR.id * TransformIR.expr) list
   -> int
@@ -42,6 +44,7 @@ val common
   -> TransformIR.expr
   -> TransformIR.expr * TransformIR.expr * Types.base
 
+val single_valued : Types.t -> bool
 val vector_operator : Syntax.binary -> bool
 
 val annotation

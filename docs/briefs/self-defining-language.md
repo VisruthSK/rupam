@@ -1,7 +1,7 @@
 # A self-defining statistical language (experiment)
 
-**Status:** Pilot and [fold primitive](#the-fold-primitive) built; the row
-builtins are next, blocked on two checker gaps (C338, C339). High
+**Status:** Pilot and [fold primitive](#the-fold-primitive) built, and the
+two checker gaps that blocked the row builtins closed. High
 priority: step 10 of `0.0.0-alpha.3`, after the smaller
 checker and alongside the Typed Core and kernel work, before the alpha.4
 interface. If any part does not work (primitives that do not suffice, facts
@@ -133,12 +133,13 @@ what they lose:
 | Definition | Compared with the built-in rule |
 |---|---|
 | `mean(x)` as `sum(x) / sum(some(x))` | Same type everywhere tried: `Float` in a group, `Float?` without `by =` or on optional input |
-| `abs(x)` as `if (x < 0) -x else x` | Same type and the same `0..` fact on a required column. Rejected on an optional column and on a vector |
+| `abs(x)` as `if (x < 0) -x else x` | Same type and the same `0..` fact on a required column. Rejected then on an optional column and on a vector |
 | `pmin(a, b)` as `if (a < b) a else b` | Same type on a required column, and also accepts text and dates. It branches the same way as `abs`, so it has the same two gaps |
 
 The spec says a function of scalar operations lifts over vectors and that
-`match?` propagates `None`, so both gaps are in the checker (C338, C339,
-pending). Row builtins cannot move to the library until they are closed.
+`match?` propagates `None`, so both gaps were in the checker. Both are now
+closed (C338, C339): `if`, comparisons, `and`, `or`, `not` and `coalesce` lift
+over vectors, and `match?` carries its subject's presence into the result.
 
 A definition of `mad` as `median(abs(x - median(x)))` works on columns and on
 complete vectors.

@@ -240,6 +240,46 @@ let strict body =
        body)
 ;;
 
+(* Arithmetic that R runs on whole vectors. A session checks each element. *)
+let vectorised names bound body =
+  let numeric (t : T.t) =
+    match T.scalar t with
+    | Int | Float -> true
+    | _ -> false
+  in
+  let rec arithmetic (e : C.expr) =
+    numeric e.typ
+    &&
+    match e.node with
+    | Constant _ | Variable _ -> true
+    | Unary (Negate, x) | Convert x -> arithmetic x
+    | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) -> arithmetic a && arithmetic b
+    | Builtin
+        ( ( Abs
+          | Sign
+          | Sqrt
+          | Exp
+          | Log
+          | Log2
+          | Log10
+          | Floor
+          | Ceiling
+          | Trunc
+          | Round
+          | Round_digits )
+        , xs ) -> List.for_all arithmetic xs
+    | Lift (bound, body) ->
+      List.for_all (fun (_, x) -> arithmetic x) bound && arithmetic body
+    | _ -> false
+  in
+  let simple (_, (xs : C.expr)) =
+    match xs.node with
+    | Variable _ -> true
+    | _ -> false
+  in
+  (not (Host.checked names)) && List.for_all simple bound && arithmetic body
+;;
+
 let conjunction = function
   | [] -> None
   | first :: rest ->
@@ -387,6 +427,8 @@ module Make (Tables : Dplyr.TABLES) = struct
         , R.If (test, none e.typ, go body) )
     | Each ([ (id, xs) ], { node = Convert { node = Variable v; _ }; _ })
       when v.stamp = id.stamp -> go xs
+    | Each (bound, body) when vectorised names bound body ->
+      go (List.fold_left (fun body (id, xs) -> C.replace [ id, xs ] body) body bound)
     | Each (bound, body) ->
       let f = R.Function (List.map (fun (id, _) -> Host.name names id) bound, go body) in
       (match List.map (fun (_, x) -> go x) bound with
@@ -401,9 +443,6 @@ module Make (Tables : Dplyr.TABLES) = struct
            (R.call (if Host.checked names then "rp_each" else "Map") (f :: vectors)))
     | If (c, a, b) -> R.If (go c, go a, go b)
     | Coalesce (a, _) when not (T.is_optional a.typ) -> go a
-    | Coalesce (a, b) when Option.is_some (T.vector_element a.typ) ->
-      let value = go a in
-      R.call "replace" [ value; absent a.typ value; go b ]
     | Coalesce (a, b) ->
       let value = go a in
       R.If (absent a.typ value, go b, value)

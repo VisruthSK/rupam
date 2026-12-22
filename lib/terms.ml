@@ -291,6 +291,16 @@ let common ?allowed span (a : C.expr) (b : C.expr) =
     a, b, ea
 ;;
 
+(* One value on its own type's terms: it cannot be a whole vector. *)
+let single_valued (t : T.t) =
+  T.shape_now t.shape = Some Scalar
+  &&
+  match T.repr t.base with
+  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period -> true
+  | Var { contents = Unbound { kind; _ } } -> kind <> Any && kind <> Comparable
+  | _ -> false
+;;
+
 let vector_operator : Syntax.binary -> bool = function
   | Add | Sub | Mul | Div | Mod | Power -> true
   | _ -> false

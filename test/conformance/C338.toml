@@ -1,5 +1,5 @@
 id = "C338"
-status = "pending"
+status = "active"
 title = "A helper that branches, over a vector"
 section = "types.md#shapes-and-lifting"
 program = '''`size(x) := if (x < 0) -x else x; size([1, -2])`'''

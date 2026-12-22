@@ -4,11 +4,20 @@ module C = TransformIR
 open Scope
 open Terms
 
+(* What a guard has refined, as it was before. A reduction reads rows that the
+   guard did not select. *)
+type whole =
+  { rows : T.row option
+  ; unassumed : Fact.t
+  ; refined : (string * binding * binding) list
+  }
+
 type ctx =
   { env : env
   ; level : int
   ; columns : T.row option
   ; facts : Fact.t
+  ; whole : whole option
   ; parameters : C.id list
   ; obligations : Fact.obligation list ref
   ; locals : (C.id * C.expr) list
@@ -41,6 +50,7 @@ let context ?parameters ?(facts = Fact.empty) env =
   { env
   ; level = 1
   ; columns = None
+  ; whole = None
   ; facts = known_facts env facts
   ; parameters = Option.value parameters ~default:[]
   ; obligations = ref []
@@ -95,6 +105,22 @@ let beside_reductions ctx operands =
   if ctx.columns = None && !(ctx.reduced)
   then beside ctx.locals ctx.level operands
   else List.map snd operands
+;;
+
+let unguarded ctx =
+  match ctx.whole with
+  | None -> ctx
+  | Some { rows; unassumed; refined } ->
+    let env =
+      List.fold_left
+        (fun env (name, inside, before) ->
+           match lookup env name with
+           | Some current when current == inside -> bind env name before
+           | _ -> env)
+        ctx.env
+        refined
+    in
+    { ctx with env; columns = rows; facts = unassumed; whole = None }
 ;;
 
 let row_shapes = [ T.Scalar; T.Column ]
@@ -260,7 +286,7 @@ and node ctx (x : Syntax.expr) : C.expr =
     chain ctx span (here first) (List.map (fun (op, x) -> op, here x) links)
   | If (c, a, b) ->
     let c = here c in
-    let pc = parts ~allowed:row_shapes c.span c.typ in
+    let pc = parts c.span c.typ in
     expect_base c.span T.Bool pc.base;
     let a, b, t =
       common span (expr (refine ctx c true) a) (expr (refine ctx c false) b)
@@ -314,7 +340,25 @@ and node ctx (x : Syntax.expr) : C.expr =
   | Match (subject, arms) -> match_ ctx span (here subject) arms
   | Match_present (subject, arms) ->
     let subject = here subject in
-    match_ ctx span subject (present_arms span subject arms)
+    (match T.presence_now subject.typ.presence, subject.typ with
+     | Some false, _ -> match_ ctx span subject arms
+     | Some true, _ -> match_ ctx span subject (present_arms span arms)
+     | None, typ ->
+       let view = { subject with typ = T.present typ } in
+       let present = match_ ctx span view arms in
+       let presence = typ.presence in
+       let none = make { present.typ with presence } Absent in
+       let arms =
+         match present.node with
+         | Match (_, arms) ->
+           List.map (fun (a : C.arm) -> { a with pattern = Present a.pattern }) arms
+         | _ -> assert false
+       in
+       make
+         { present.typ with
+           presence = T.join_presence ctx.level [ presence; present.typ.presence ]
+         }
+         (Match (subject, { pattern = Missing; guard = None; body = none } :: arms)))
   | Fallback (a, b) -> Builtins.fallback ctx.level span (here a) (here b)
   | Sequence r ->
     let a = bound ctx Add (here r.first) r.first_edge.closed in
@@ -591,6 +635,11 @@ and require ctx span (v : C.expr) required =
 
 and refine ctx condition truth =
   let facts = Fact.assume ctx.facts condition truth in
+  let whole =
+    Option.value
+      ctx.whole
+      ~default:{ rows = ctx.columns; unassumed = ctx.facts; refined = [] }
+  in
   List.fold_left
     (fun ctx (x : C.expr) ->
        match x.node, ctx.columns with
@@ -600,14 +649,20 @@ and refine ctx condition truth =
          in
          { ctx with columns = Some { row with fields } }
        | Variable id, _ ->
-         { ctx with env = bind ctx.env id.name (Inline { x with typ = T.present x.typ }) }
+         let inside = Inline { x with typ = T.present x.typ } in
+         let whole =
+           match ctx.whole, lookup ctx.env id.name with
+           | Some whole, Some before ->
+             Some { whole with refined = (id.name, inside, before) :: whole.refined }
+           | whole, _ -> whole
+         in
+         { ctx with env = bind ctx.env id.name inside; whole }
        | _ -> ctx)
-    { ctx with facts }
+    { ctx with facts; whole = Some whole }
     (established ctx condition truth)
 
 and unary ctx span op (v : C.expr) =
-  let allowed = if op = Negate then T.every else row_shapes in
-  let p = parts ~allowed span v.typ in
+  let p = parts span v.typ in
   let value =
     match op with
     | Not ->
@@ -621,7 +676,12 @@ and unary ctx span op (v : C.expr) =
 
 and binary ctx span op (a : C.expr) (b : C.expr) =
   let level = ctx.level in
-  let allowed = if vector_operator op then T.every else row_shapes in
+  let allowed =
+    match op with
+    | And | Or -> T.every
+    | _ when vector_operator op || single_valued a.typ || single_valued b.typ -> T.every
+    | _ -> row_shapes
+  in
   let pa = parts ~allowed a.span a.typ
   and pb = parts ~allowed b.span b.typ in
   let number t = expect_base span (T.fresh_base ~kind:Number level) t in
@@ -779,12 +839,18 @@ and named_call ctx span f n args =
   let helper (h : helper) =
     let missing, syntax = arguments ctx span n args in
     takes span n (List.length h.parameters) syntax;
-    helper_call ctx span n h (List.map (expr ctx) syntax) ~missing
+    let read (t : T.t) = expr (if T.allows t.shape Scalar then ctx else unguarded ctx) in
+    helper_call ctx span n h (List.map2 read (Scope.parameter_types h) syntax) ~missing
   in
   match lookup ctx.env n, Prelude.find n, List.assoc_opt n ctx.env.library with
   | None, None, Some h -> helper (Helper.at span h)
   | None, None, None when Builtins.window n <> None ->
-    Builtins.windowed (builtins ctx) span n (Option.get (Builtins.window n)) args
+    Builtins.windowed
+      (builtins (unguarded ctx))
+      span
+      n
+      (Option.get (Builtins.window n))
+      args
   | None, Some b, _ ->
     let b, args = invalid_text b args in
     let missing, values = arguments ctx span n args in
@@ -793,7 +859,12 @@ and named_call ctx span f n args =
       | Row Absolute -> List.map path_literal values
       | _ -> values
     in
-    obligate ctx span (Builtins.apply (builtins ctx) span n b ~missing values)
+    let read =
+      match b with
+      | Reduction _ -> unguarded ctx
+      | Row _ | Coalesce -> ctx
+    in
+    obligate ctx span (Builtins.apply (builtins read) span n b ~missing values)
   | Some (Helper h), _, _ -> helper h
   | Some (Table_function template), _, _ -> expand ctx span n template args
   | Some (Constructor { scheme; arity }), _, _ ->
@@ -973,17 +1044,14 @@ and position ctx (x : C.expr) =
   demand ctx ~reason:Position x p.presence;
   x
 
-and present_arms span (subject : C.expr) arms =
-  if not (T.is_optional subject.typ)
-  then arms
-  else
-    { Syntax.pattern = Pliteral Absent
-    ; guard = None
-    ; body = { Syntax.form = Literal Absent; span }
-    }
-    :: List.map
-         (fun (a : Syntax.arm) -> { a with pattern = Tag ("Some", [ a.pattern ]) })
-         arms
+and present_arms span arms =
+  { Syntax.pattern = Pliteral Absent
+  ; guard = None
+  ; body = { Syntax.form = Literal Absent; span }
+  }
+  :: List.map
+       (fun (a : Syntax.arm) -> { a with pattern = Tag ("Some", [ a.pattern ]) })
+       arms
 
 and foreign ctx span m f args =
   let values = List.map (fun (_, a) -> expr ctx a) args in
@@ -1271,6 +1339,7 @@ and stage_context ctx : Verbs.context =
           { ctx with
             env
           ; columns = Some (C.row table)
+          ; whole = None
           ; facts =
               Fact.with_rows
                 ~nonempty:(rows = Nonempty)

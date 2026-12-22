@@ -1,5 +1,5 @@
 id = "C339"
-status = "pending"
+status = "active"
 title = "`match?` on a helper's parameter"
 section = "types.md#optional-values"
 program = '''`size(x) := match? x { v => if (v < 0) -v else v }` over a column that can be missing'''

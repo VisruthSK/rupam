@@ -67,7 +67,7 @@ missing := rescale([1.0, None], missing = skip)|};
 let%expect_test "a mistake in a library call is reported at the call" =
   show {|d |> mutate(z := standardize(m))|};
   show {|standardize(1.0)|};
-  show {|positive([1, 2])|};
+  show {|positive(1, 2)|};
   show {|positive("a")|};
   show {|ratio(1)|};
   [%expect
@@ -75,7 +75,7 @@ let%expect_test "a mistake in a library call is reported at the call" =
     missing-policy-required: standardize reduces a column that can be missing, through mean. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
       2: mean reduces the column here
     column-required: standardize reduces x, so it needs a column or a vector, not a single value. standardize : (Column<Float>) -> Float?
-    type-mismatch: These values do not have compatible types
+    wrong-arguments: positive takes 1 argument
     type-mismatch: Expected Number, found String
     wrong-arguments: ratio takes 2 arguments
     |}]

@@ -129,7 +129,10 @@ results are compared. A pending case is specified but not yet implemented.
 | C165 | Lifting over vectors | `square([1, 2, 3])` and `[1, 2] + [3, 4]` | `([1, 4, 9], [4, 6])`: functions and operators lift over vectors | active |
 | C336 | A scalar library function as a value | `map([1, 0, -1], positive)` | `[1, None, None]` | active |
 | C337 | A scalar helper that converts its argument, as a value | `half(x) := x / 2; map([1, 2], half)` | `[0.5, 1.0]`: only a helper that reduces its argument cannot be passed as a value | active |
-| C338 | A helper that branches, over a vector | `size(x) := if (x < 0) -x else x; size([1, -2])` | `[1, 2]`: the body uses only scalar operations, so the function lifts element by element | pending |
+| C338 | A helper that branches, over a vector | `size(x) := if (x < 0) -x else x; size([1, -2])` | `[1, 2]`: the body uses only scalar operations, so the function lifts element by element | active |
+| C345 | A fallback over a vector | `coalesce([1, None], 0)` | `[1, 0]`, with no missing item left: `coalesce` and `??` lift over a vector | active |
+| C346 | A condition over a vector | `x := [1.0, 5.0]; if (x > 2.0) x else 0.0` | `[0.0, 5.0]`: the condition chooses at each element and evaluates only the chosen branch there | active |
+| C347 | A guard does not refine a reduction's input | `d \|> mutate(a := if (some(x)) mean(x) else 0.0)` over a column that can be missing | `missing-policy-required`: `mean` also reads the rows where the guard is false | active |
 
 ### [Optional values](types.md#optional-values)
 
@@ -142,7 +145,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C166 | Optional vectors and optional items | `Some([1, 2, 3])` and `[1, None]` | `([Int]?, [Int?])`: a whole vector or None, and a vector whose items may be None | active |
 | C167 | Annotated optional vector | `xs: [Int]? := None` and `ys: [Int]? := [1, 2]`, then `xs` | both accepted; `xs : [Int]?`, a vector or None | active |
 | C241 | Present argument to an optional parameter | `f(x: Float?) := x ?? 0.0` called with `1.0`, `Some(2.0)` and `None` | `(1.0, 2.0, 0.0)`: a present argument meets an optional parameter | active |
-| C339 | `match?` on a helper's parameter | `size(x) := match? x { v => if (v < 0) -v else v }` over a column that can be missing | `None` where the input is missing; over a required column the result stays required | pending |
+| C339 | `match?` on a helper's parameter | `size(x) := match? x { v => if (v < 0) -v else v }` over a column that can be missing | `None` where the input is missing; over a required column the result stays required | active |
 
 ### [Numbers](types.md#numbers)
 
