@@ -5,7 +5,7 @@ let run source =
   match
     let env, items =
       Elaborate.program
-        (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+        (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
         (Frontend.parse (Lexing.from_string source))
     in
     let values, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
@@ -55,7 +55,7 @@ let%expect_test "date arithmetic stops at the reference calendar bounds" =
 let explain source =
   match
     Elaborate.program
-      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
       (Frontend.parse (Lexing.from_string source))
   with
   | _ -> print_endline "accepted"
@@ -63,7 +63,7 @@ let explain source =
 ;;
 
 let elaborations source =
-  let env = Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true () in
+  let env = Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true () in
   ignore (Elaborate.program env (Frontend.parse (Lexing.from_string source)));
   !(env.elaborated)
 ;;
@@ -293,8 +293,7 @@ let%expect_test "a reduction of a present column is present where its rows exist
       2:16  mean reduces here
     pooled summary: 2:85  missing-policy-required
       sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
-    vector: 3:6  missing-policy-required
-      mean reads a vector that can hold None. Say what to do with them: missing = skip, keep or error
+    vector: accepted
     two present values: 2:71  missing-policy-required
       sum reads a column that can be missing. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
     |}]

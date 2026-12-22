@@ -55,7 +55,9 @@ The judgment is split by stage:
 - `Solve` holds the shape and presence indices under `Types`.
 - `Helper` instantiates helpers.
 - `Lower` turns solved Core into the Core the dialects read.
-- `Elaborate` handles declarations and helper definitions.
+- `Elaborate` handles declarations and helper definitions. It also checks
+  `lib/library.rp`, the standard-library functions written in Rupam, once per
+  process. A call to one is an ordinary helper call.
 
 `Verb` declares each table verb once, with its options and their kinds, and
 `Prelude` each builtin.

@@ -64,7 +64,7 @@ let inspect text =
       let env =
         List.fold_left
           (fun env d -> fst (Elaborate.item env d))
-          (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:false ())
+          (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:false ())
           ds
       in
       symbols

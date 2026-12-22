@@ -32,6 +32,7 @@ type policy =
 
 type reduction =
   | Sum
+  | Product
   | Mean
   | Min
   | Max

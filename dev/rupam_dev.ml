@@ -30,7 +30,11 @@ let elaborate_buffer directory buf =
   let project = Project.load directory in
   snd
     (Elaborate.program
-       (Scope.empty ~inputs:Native.inputs ~directory ~strict:project.strict.value ())
+       (Elaborate.environment
+          ~inputs:Native.inputs
+          ~directory
+          ~strict:project.strict.value
+          ())
        (Frontend.parse buf))
 ;;
 

@@ -6,7 +6,10 @@ let parse source = Frontend.read source
 let csv = "scaled.csv"
 
 let elaborate ?(inputs = Scaled.inputs Scaled.base) items =
-  snd (Elaborate.program (Scope.empty ~inputs ~directory:"." ~strict:true ()) items)
+  snd
+    (Elaborate.program
+       (Elaborate.environment ~inputs ~directory:"." ~strict:true ())
+       items)
 ;;
 
 let axis name sizes shape stage =
@@ -18,6 +21,18 @@ let checking name sizes shape =
     let items = parse (Scaled.source ~file:csv s) in
     let inputs = Scaled.inputs s in
     Staged.stage (fun () -> elaborate ~inputs items))
+;;
+
+let calls f n =
+  parse
+    ("t := read_csv(\"input.csv\")\nw := t |> mutate("
+     ^ String.concat ", " (List.init n (fun i -> Printf.sprintf "c%d := %s" i f))
+     ^ ", missing = skip)")
+;;
+
+let calling f =
+  axis ("check calls of " ^ f) [ 16; 64 ] (calls f) (fun items ->
+    Staged.stage (fun () -> elaborate ~inputs:Shapes.inputs items))
 ;;
 
 let compiler () =
@@ -33,6 +48,12 @@ let compiler () =
   ; checking "check width" [ 16; 64; 256; 1024 ] (fun n -> { Scaled.base with width = n })
   ; checking "check bindings" [ 16; 64; 256 ] bindings
   ; checking "check depth" [ 16; 64; 256 ] (fun n -> { Scaled.base with depth = n })
+  ; calling "mean(y)"
+  ; calling "nonzero(y)"
+  ; calling "standardize(y)"
+  ; Test.make
+      ~name:"check the library"
+      (Staged.stage (fun () -> elaborate (parse Standard.source)))
   ; Test.make ~name:"format bindings 64" (Staged.stage (fun () -> Format.program syntax))
   ]
   @ List.map

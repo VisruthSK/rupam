@@ -12,6 +12,14 @@ let flag presence = { (T.single Bool) with presence }
 let scope copy (h : helper) = copy (flag h.empty)
 let retype copy = C.rewrite (fun (e : C.expr) -> { e with typ = copy e.typ })
 
+let at span (h : helper) =
+  { h with
+    body = C.rewrite (fun (e : C.expr) -> { e with span }) h.body
+  ; requirements =
+      List.map (fun (r : Requirement.t) -> { r with origin = span }) h.requirements
+  }
+;;
+
 let freshen env e =
   match C.binders e with
   | [] -> e

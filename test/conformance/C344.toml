@@ -1,0 +1,12 @@
+id = "C344"
+status = "active"
+title = "A product too large for a Float"
+section = "types.md#numbers"
+program = '''`prod([1e200, 1e200])`'''
+expected = '''`arithmetic-overflow`: a nonfinite result fails'''
+
+[run]
+source = '''prod([1e200, 1e200])'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

@@ -1,0 +1,15 @@
+id = "C351"
+status = "active"
+title = "Averaging integers with a missing item"
+section = "missing.md#results"
+program = '''`mean([1, None], missing = skip)`'''
+expected = '''`1.0`: converting a missing Int to Float leaves it missing'''
+
+[run]
+source = '''
+x := [1, None]
+(mean(x, missing = skip), mean(x, missing = keep), median(x, missing = skip))
+'''
+
+[expect]
+value = '''(1.0, None, 1.0)'''
