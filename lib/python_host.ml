@@ -107,6 +107,83 @@ let math2 name a b =
 
 let as_float e = P.call "float" [ e ]
 let is_none e = P.Binary (Is, e, P.Null)
+
+let concatenated pieces =
+  let rec joined = function
+    | P.Str a :: P.Str b :: rest -> joined (P.Str (a ^ b) :: rest)
+    | piece :: rest -> piece :: joined rest
+    | [] -> []
+  in
+  match joined pieces with
+  | [] -> P.Str ""
+  | first :: rest ->
+    List.fold_left (fun text piece -> P.Binary (Add, text, piece)) first rest
+;;
+
+let separated first last pieces =
+  let rec commas = function
+    | piece :: (_ :: _ as rest) -> piece @ (P.Str ", " :: commas rest)
+    | [ piece ] -> piece
+    | [] -> []
+  in
+  (P.Str first :: commas pieces) @ [ P.Str last ]
+;;
+
+let rec pieces digits (shape : Host.display) v =
+  let around first text last = [ P.Str first; text; P.Str last ] in
+  match shape with
+  | Integer -> [ P.call "str" [ v ] ]
+  | Floating -> [ P.call "rp_float" [ v; digits ] ]
+  | Quoted -> [ P.call "rp_quote" [ v ] ]
+  | Boolean -> [ P.If (v, P.Str "TRUE", P.Str "FALSE") ]
+  | Date -> around "d\"" (P.meth v "isoformat" []) "\""
+  | Time -> around "t\"" (P.meth v "isoformat" []) "\""
+  | Regex -> around "r\"" v "\""
+  | Duration -> around "days(" (P.call "str" [ P.Attribute (v, "days") ]) ")"
+  | Period -> around "months(" (P.call "str" [ v ]) ")"
+  | Function -> [ P.Str "<function>" ]
+  | Dynamic | Option Dynamic -> [ P.call "rp_dynamic" [ v; digits ] ]
+  | Option inner ->
+    [ P.If (is_none v, P.Str "None", concatenated (pieces digits inner v)) ]
+  | List element ->
+    around
+      "["
+      (P.meth
+         (P.Str ", ")
+         "join"
+         [ P.Positional
+             (P.call
+                "map"
+                [ P.Lambda ([ "item" ], written digits element (P.Name "item")); v ])
+         ])
+      "]"
+  | Tuple elements ->
+    separated
+      "("
+      ")"
+      (List.mapi
+         (fun i element ->
+            pieces digits element (P.Subscript (v, P.Int (string_of_int i))))
+         elements)
+  | Record fields ->
+    separated
+      "{"
+      "}"
+      (List.map
+         (fun (name, field) ->
+            P.Str (name ^ " = ") :: pieces digits field (P.Subscript (v, P.Str name)))
+         fields)
+
+and written digits shape v =
+  match shape, P.unlocated v with
+  | (Host.Option _ | Tuple _ | Record _), P.Name _ -> concatenated (pieces digits shape v)
+  | (Option _ | Tuple _ | Record _), _ ->
+    P.Call
+      ( P.Lambda ([ "value" ], concatenated (pieces digits shape (P.Name "value")))
+      , [ P.Positional v ] )
+  | _ -> concatenated (pieces digits shape v)
+;;
+
 let pl name = P.Attribute (P.Name "pl", name)
 let scalar_date e = P.call "rp_scalar_date" [ e ]
 let add_months date months = P.call "rp_add_months" [ date; months ]
@@ -709,37 +786,7 @@ let statement names : C.item -> P.statement option = function
                with
                | Some text, _ -> P.Str text
                | None, shape ->
-                 (match shape with
-                  | Integer -> P.call "str" [ v ]
-                  | Floating ->
-                    P.call "rp_float" [ v; P.Int (string_of_int (Host.digits names)) ]
-                  | Quoted -> P.call "rp_quote" [ v ]
-                  | Boolean -> P.If (v, P.Str "TRUE", P.Str "FALSE")
-                  | Date ->
-                    P.Binary
-                      ( Add
-                      , P.Binary (Add, P.Str "d\"", P.meth v "isoformat" [])
-                      , P.Str "\"" )
-                  | Time ->
-                    P.Binary
-                      ( Add
-                      , P.Binary (Add, P.Str "t\"", P.meth v "isoformat" [])
-                      , P.Str "\"" )
-                  | Regex -> P.Binary (Add, P.Binary (Add, P.Str "r\"", v), P.Str "\"")
-                  | ( Duration
-                    | Period
-                    | Function
-                    | Dynamic
-                    | List _
-                    | Option _
-                    | Tuple _
-                    | Record _ ) as shape ->
-                    P.call
-                      "rp_show"
-                      [ v
-                      ; P.Str (Yojson.Basic.to_string (Host.descriptor shape))
-                      ; P.Int (string_of_int (Host.digits names))
-                      ]))
+                 written (P.Int (string_of_int (Host.digits names))) shape v)
             ]))
   | Write ({ node = Table t; _ }, path) ->
     Some
