@@ -613,7 +613,7 @@ let step state =
     match List.filter (fun c -> not c.optional) (keys columns) with
     | [] -> []
     | candidates ->
-      [ ( 1
+      [ ( 2
         , let* chosen = subset candidates in
           let names =
             List.map (fun c -> c.name) (List.filteri (fun i _ -> i < 2) chosen)

@@ -149,18 +149,10 @@ let conditions ~stops e =
           if C.decided decision = Fail && T.is_optional input.typ
           then note inside (Values_present input);
           (match e.node with
-           | Window (Running { average; _ }, _) ->
-             if Host.integer input
-             then note inside (Int_sum input)
-             else (
-               let total =
-                 { e with
-                   C.typ = { input.typ with shape = T.known_shape Scalar }
-                 ; node = Reduce (Sum, Decided Skip, input)
-                 }
-               in
-               ignore average;
-               note inside (Finite total))
+           | Window (Running _, _) when Host.integer input -> note inside (Int_sum input)
+           | Window (Running _, _) ->
+             let typ = { input.typ with shape = T.known_shape Scalar } in
+             note inside (Finite { e with typ; node = Reduce (Sum, Decided Skip, input) })
            | _ -> ());
           false
         | Window _ ->

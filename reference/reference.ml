@@ -536,7 +536,9 @@ let rec eval env ?rows (e : C.expr) =
            | _ -> ());
           let read = List.filteri (fun i _ -> i <= place) xs in
           absent_under e decision ~mine ~read (fun () ->
-            aggregate e (if average then Mean else Sum) Skip (Array.of_list read))
+            let total = aggregate e Sum Skip (Array.of_list read) in
+            let present = List.length (List.filter (( <> ) Missing) read) in
+            if average then Float (number total /. float_of_int present) else total)
         | Shift { positions; input; default } ->
           let source = place - positions in
           if source >= 0 && source < Array.length sorted
