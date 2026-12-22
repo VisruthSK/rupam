@@ -544,9 +544,11 @@ let%expect_test "verb options are read against each verb's declaration" =
     ; sales ^ "t := s |> slice_head(n = -1)"
     ; groups ^ "t := g |> count(g)"
     ; groups ^ "t := g |> count(g, group_missing = keep)"
-    ; orders ^ "t := o |> left_join(c, by = customer_id, unmatched = maybe)"
-    ; orders ^ "t := o |> semi_join(c, by = customer_id, unmatched = error)"
-    ; orders ^ "t := o |> left_join(c, by = customer_id, how = left)"
+    ; orders
+      ^ "t := o |> left_join(c, by = customer_id, missing = skip, unmatched = maybe)"
+    ; orders
+      ^ "t := o |> semi_join(c, by = customer_id, missing = skip, unmatched = error)"
+    ; orders ^ "t := o |> left_join(c, by = customer_id, missing = skip, how = left)"
     ];
   [%expect
     {|
@@ -567,13 +569,13 @@ let%expect_test "verb options are read against each verb's declaration" =
       The grouping key g can be missing. Say what to do with those rows: group_missing = skip leaves them out, keep makes missing a group, error stops the run
     t := g |> count(g, group_missing = keep)
       accepted
-    t := o |> left_join(c, by = customer_id, unmatched = maybe)
-      3:54  wrong-arguments
+    t := o |> left_join(c, by = customer_id, missing = skip, unmatched = maybe)
+      3:70  wrong-arguments
       unmatched is allow or error
-    t := o |> semi_join(c, by = customer_id, unmatched = error)
+    t := o |> semi_join(c, by = customer_id, missing = skip, unmatched = error)
       3:6  wrong-arguments
       unmatched = error is not available on semi_join
-    t := o |> left_join(c, by = customer_id, how = left)
+    t := o |> left_join(c, by = customer_id, missing = skip, how = left)
       3:6  unknown-option
       left_join takes no option named how
     |}]

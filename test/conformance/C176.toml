@@ -9,7 +9,7 @@ expected = '''left rows without a match, including the row whose key is missing'
 source = '''
 o := read_csv("conformance/data/orders.csv")
 c := read_csv("conformance/data/customers.csv")
-t := o |> anti_join(c, by = customer_id) |> select(order)
+t := o |> anti_join(c, by = customer_id, missing = skip) |> select(order)
 '''
 
 [expect]

@@ -138,6 +138,11 @@ scripts/dev worktree NAME [BASE]  new branch NAME in .worktrees/NAME, with the i
 scripts/dev prune [--dry-run]   remove each local branch whose remote branch is gone, with its worktree, when the
                                 worktree has no local changes and the commits are on a remote or in a merged or
                                 closed pull request; say why any other is kept
+scripts/dev release VERSION [--dry-run]
+                                release origin/main as VERSION, such as 0.0.0-alpha.3: refuse unless its milestone
+                                is finished and every check on the commit passed, then tag it, wait for the draft
+                                release, check its archives and run its binary, and only then publish it and close
+                                the milestone; run it again to finish a release that was interrupted
 scripts/dev edit [--check]      apply raw old/new blocks from stdin (@@@ FILE path, <<<< old ==== new >>>>);
                                 with --check, print the diff instead of writing
 scripts/dev data                download the NYC taxi trips of January 2024 and the zone lookup, checked against
@@ -226,6 +231,139 @@ with_venv() {
 rupam_fmt() {
   dune build dev/fmt/rupam_fmt.exe
   git ls-files -z '*.rp' | xargs -0 "$build/default/dev/fmt/rupam_fmt.exe" ${1:+--check}
+}
+
+refuse_release() {
+  echo "scripts/dev release: $1" >&2
+  exit 1
+}
+
+release_platform() {
+  local machine
+  case "$(uname -m)" in
+    arm64 | aarch64) machine=arm64 ;;
+    *) machine=x86_64 ;;
+  esac
+  case "$(uname -s)" in
+    Darwin) echo "macos-$machine" ;;
+    Linux) echo "linux-$machine" ;;
+    *) echo "windows-$machine" ;;
+  esac
+}
+
+require_milestone() {
+  local version=$1 counts open closed
+  counts=$(gh api --paginate "repos/{owner}/{repo}/milestones?state=all&per_page=100" \
+    --jq ".[] | select(.title == \"$version\") | \"\(.open_issues) \(.closed_issues)\"")
+  [ -n "$counts" ] || refuse_release "there is no milestone named $version"
+  read -r open closed <<<"$counts"
+  [ "$open" = 0 ] || refuse_release "milestone $version still has $open open issues or pull requests"
+  [ "$closed" != 0 ] || refuse_release "milestone $version is empty"
+}
+
+require_new_release() {
+  local tag=$1 commit=$2 released newest
+  released=$(git tag --points-at "$commit" --list 'v*' | grep -vxF "$tag" | tr '\n' ' ' || true)
+  [ -z "$released" ] || refuse_release "$commit is already released as $released"
+  newest=$({ git tag --list 'v*'; echo "$tag"; } | tr - '~' | sort -V | tail -n 1 | tr '~' -)
+  [ "$newest" = "$tag" ] || refuse_release "$tag is older than $newest"
+}
+
+require_checks() {
+  local commit=$1 workflow passed unfinished
+  for workflow in CI Format; do
+    passed=$(gh run list --workflow "$workflow" --commit "$commit" --json conclusion \
+      --jq '[.[] | select(.conclusion == "success")] | length')
+    [ "$passed" != 0 ] || refuse_release "$workflow has not passed on $commit"
+  done
+  unfinished=$(gh run list --commit "$commit" --limit 100 --json name,status,conclusion \
+    --jq '[.[] | select(.name != "Release" and .conclusion != "success" and .conclusion != "skipped")
+      | "\(.name) (\(if .conclusion == "" then .status else .conclusion end))"] | unique | join(", ")')
+  [ -z "$unfinished" ] || refuse_release "not every check on $commit passed: $unfinished"
+}
+
+wait_for_release() {
+  local tag=$1 commit=$2 run=
+  for _ in $(seq 1 30); do
+    run=$(gh run list --workflow Release --branch "$tag" --commit "$commit" --limit 1 \
+      --json databaseId --jq '.[].databaseId')
+    [ -z "$run" ] || break
+    sleep 4
+  done
+  [ -n "$run" ] || refuse_release "the Release workflow did not start for $tag"
+  echo "waiting for the Release workflow, run $run"
+  gh run watch "$run" --exit-status >/dev/null ||
+    refuse_release "the Release workflow failed; read it with gh run view $run --log-failed and retry it with gh run rerun $run --failed"
+}
+
+verify_release() {
+  local tag=$1 commit=$2 platform archive directory assets reported
+  [ "$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)" = "$commit" ] ||
+    refuse_release "the tag $tag on GitHub no longer points at $commit"
+  assets=$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')
+  while read -r platform; do
+    case "$platform" in windows-*) archive=zip ;; *) archive=tar.gz ;; esac
+    grep -qx "rupam-$tag-$platform.$archive" <<<"$assets" ||
+      refuse_release "the release has no archive for $platform"
+  done < <(git grep -h -E '^ +platform: ' "$commit" -- .github/workflows/release.yml | sed 's/.*platform: //' | tr -d '\r')
+  platform=$(release_platform)
+  directory=$(mktemp -d)
+  gh release download "$tag" --pattern "rupam-$tag-$platform.*" --dir "$directory"
+  case "$platform" in
+    windows-*) unzip -q "$directory/rupam-$tag-$platform.zip" -d "$directory" ;;
+    *) tar -xzf "$directory/rupam-$tag-$platform.tar.gz" -C "$directory" ;;
+  esac
+  reported=$("$directory/rupam-$tag-$platform/rupam" --version | tr -d '\r')
+  rm -rf "$directory"
+  grep -qwF -e "${tag#v}" <<<"$reported" ||
+    refuse_release "the $platform binary reports: $reported"
+  echo "verified every archive; the $platform binary reports ${tag#v}"
+}
+
+close_milestone() {
+  local version=$1 number
+  number=$(gh api --paginate "repos/{owner}/{repo}/milestones?state=open&per_page=100" \
+    --jq ".[] | select(.title == \"$version\") | .number")
+  [ -z "$number" ] || gh api --method PATCH "repos/{owner}/{repo}/milestones/$number" -f state=closed --silent
+}
+
+release() {
+  local version=${1:-} dry=false tag commit remote
+  case "${2:-}" in
+    "") ;;
+    --dry-run) dry=true ;;
+    *) refuse_release "unknown option $2; usage: scripts/dev release VERSION [--dry-run]" ;;
+  esac
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] ||
+    refuse_release "VERSION is a version such as 0.0.0-alpha.3 or 0.1.0"
+  tag=v$version
+  git fetch --quiet --tags origin main
+  remote=$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)
+  commit=${remote:-$(git rev-parse FETCH_HEAD)}
+  git merge-base --is-ancestor "$commit" FETCH_HEAD || refuse_release "$tag is not on main"
+  require_milestone "$version"
+  require_checks "$commit"
+  [ -n "$remote" ] || require_new_release "$tag" "$commit"
+  echo "$tag is ready at $(git log -1 --format='%h %s' "$commit")"
+  if $dry; then
+    return
+  fi
+  if [ -z "$remote" ]; then
+    git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null ||
+      git tag --annotate "$tag" --message "$tag" "$commit"
+    [ "$(git rev-parse "$tag^{commit}")" = "$commit" ] ||
+      refuse_release "a local tag $tag points at another commit; delete it with git tag -d $tag"
+    git push --quiet origin "refs/tags/$tag"
+    echo "pushed $tag"
+  fi
+  wait_for_release "$tag" "$commit"
+  verify_release "$tag" "$commit"
+  if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then
+    gh release edit "$tag" --draft=false >/dev/null
+    echo "published $tag"
+  fi
+  close_milestone "$version"
+  gh release view "$tag" --json url --jq .url
 }
 
 prune() {
@@ -505,6 +643,7 @@ case "${1:-}" in
   build) shift; build_install "$@" ;;
   worktree) shift; worktree "$@" ;;
   prune) shift; prune "$@" ;;
+  release) shift; release "$@" ;;
   edit) shift; python3 dev/edit.py "$@" ;;
   data)
     shift

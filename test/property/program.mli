@@ -91,6 +91,7 @@ type joining =
   { kind : join
   ; right : table
   ; key : string
+  ; missing : policy option
   ; relationship : relationship
   ; coverage : coverage
   }

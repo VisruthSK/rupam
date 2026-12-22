@@ -9,7 +9,7 @@ expected = '''coverage error; unrelated unused right rows alone do not fail'''
 source = '''
 o := read_csv("conformance/data/orders.csv")
 c := read_csv("conformance/data/customers.csv")
-t := o |> left_join(c, by = customer_id, relationship = many_to_one, unmatched = error)
+t := o |> left_join(c, by = customer_id, missing = skip, relationship = many_to_one, unmatched = error)
 '''
 
 [expect]

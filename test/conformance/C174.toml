@@ -9,7 +9,7 @@ expected = '''every row of both tables; the key coalesced; a missing key never m
 source = '''
 o := read_csv("conformance/data/orders.csv")
 c := read_csv("conformance/data/customers.csv")
-t := o |> full_join(c, by = customer_id, relationship = many_to_one) |> select(order, customer_id, name)
+t := o |> full_join(c, by = customer_id, missing = skip, relationship = many_to_one) |> select(order, customer_id, name)
 '''
 
 [expect]

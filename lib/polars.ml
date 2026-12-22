@@ -408,6 +408,11 @@ let step ~checked ~scalar span : C.step -> P.link list =
   | Assert_key columns ->
     [ at "pipe" [ P.Positional (P.Name "rp_assert_key"); P.Positional (P.names columns) ]
     ]
+  | Assert_present columns ->
+    [ at
+        "pipe"
+        [ P.Positional (P.Name "rp_assert_present"); P.Positional (P.names columns) ]
+    ]
   | Pivot_longer { ids; columns; names_to; values_to; _ } ->
     [ at
         "unpivot"
@@ -507,6 +512,7 @@ let staged ~checked ~scalar (s : C.stage) =
   | Take _
   | Distinct _
   | Assert_key _
+  | Assert_present _
   | Pivot_longer _
   | Pivot_wider _ -> P.call "rp_unchecked" [ apply ]
 ;;
