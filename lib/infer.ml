@@ -24,6 +24,7 @@ type ctx =
   ; missing : C.policy option
   ; ledger : Requirement.ledger
   ; contextual : C.id list ref
+  ; constants : (C.id * Prelude.row) list ref
   ; reduced : bool ref
   ; empty : T.presence_var
   ; enclosing : T.presence_var
@@ -64,6 +65,7 @@ let context ?parameters ?(facts = Fact.empty) env =
           !(env.supply))
         ()
   ; contextual = ref []
+  ; constants = ref []
   ; reduced = ref false
   ; empty = scope
   ; enclosing = scope
@@ -74,6 +76,21 @@ let requirements ctx = Requirement.raised ctx.ledger
 let obligations ctx = List.rev !(ctx.obligations)
 let facts ctx = ctx.facts
 let contextual ctx = !(ctx.contextual)
+let constants ctx = !(ctx.constants)
+
+let promised ctx row (v : C.expr) =
+  let same (a : C.id) (b : C.id) = a.stamp = b.stamp in
+  match v.node with
+  | Variable id when List.exists (same id) ctx.parameters ->
+    constrain v.span (fun () ->
+      T.restrict ~at:v.span [ T.Scalar ] v.typ.shape;
+      T.set_presence v.typ.presence false);
+    if not (List.exists (fun (known, _) -> same id known) !(ctx.constants))
+    then ctx.constants := (id, row) :: !(ctx.constants);
+    true
+  | _ -> false
+;;
+
 let scope ctx = ctx.empty
 let close ctx e = Requirement.close ctx.ledger e
 let surely_present t = T.presence_now t.T.presence = Some false
@@ -493,6 +510,13 @@ and name ctx span reference n =
       Some (table_value span { table with source = Bound id; stages_rev = [] })
     | Some (Helper h) when h.shared ->
       Some (make (T.instantiate ctx.level h.scheme) (Variable h.id))
+    | Some (Helper { constants = _ :: _; _ }) ->
+      fail
+        span
+        Needs_constant
+        (n
+         ^ " takes a constant, so it can be called but not passed as a value. Pass a \
+            function that calls it with the constant")
     | Some (Helper h) -> Some (passed ctx span n h)
     | Some (Constructor { scheme; arity = 0 }) ->
       Some (make (T.instantiate ctx.level scheme) (Construct (n, [])))
@@ -957,6 +981,7 @@ and apply_syntax ctx span f args =
   apply ctx span callee (List.map (fun (_, a) -> expr ctx a) args)
 
 and helper_call ctx span n (h : helper) values ~missing =
+  let values = List.map2 (constant_passed ctx h) h.parameters values in
   let copy = T.instantiation ctx.level h.scheme in
   let params, result = Helper.signature h copy in
   let arguments =
@@ -990,6 +1015,21 @@ and helper_call ctx span n (h : helper) values ~missing =
     enter_helper ctx span copy h;
     make span result (Call { helper = h.id; args = values; body = None; inline = None }))
   else instance ctx span n h copy values ~missing
+
+and constant_passed ctx h p (v : C.expr) =
+  match Scope.constant_role h p with
+  | None -> v
+  | Some row ->
+    let constant c base = { v with node = Constant c; typ = T.single base } in
+    (match constant_value ctx v, row with
+     | Some (Text s), Detect -> constant (Regex (Terms.regex v.span s)) T.Regex
+     | Some (Text s), Absolute -> constant (Path s) T.Path
+     | Some c, _ -> { v with node = Constant c }
+     | None, _ when promised ctx row v -> v
+     | None, _ ->
+       (match Builtins.constant_argument row with
+        | Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
+        | None -> invalid_arg "Infer.constant_passed: a row without a constant"))
 
 and expand ctx span n (template : template) args =
   let given_missing, syntax = arguments ctx span n args in
@@ -1099,6 +1139,7 @@ and instance ctx span name (h : helper) copy values ~missing =
   in
   if h.requirements <> [] then ctx.reduced := true;
   let body = discharge (Helper.body ctx.env h copy values) in
+  let body = if h.constants = [] then body else Builtins.settle (builtins ctx) body in
   make
     span
     body.typ
@@ -1400,6 +1441,7 @@ and builtins ctx : Builtins.context =
   ; reduced = ctx.reduced
   ; defined = ctx.env.defined
   ; constant = constant_value ctx
+  ; promised = promised ctx
   }
 
 and stage_context ctx : Verbs.context =

@@ -1,0 +1,15 @@
+id = "C379"
+status = "active"
+title = "An invalid constant given to a helper"
+section = "types.md#constants"
+program = '''`has("abc", "[")`'''
+expected = '''the diagnostic that `str_detect("abc", "[")` reports, at the argument'''
+
+[run]
+source = '''
+has(x, p) := str_detect(x, p)
+has("abc", "[")
+'''
+
+[expect]
+diagnostic = "syntax-error"

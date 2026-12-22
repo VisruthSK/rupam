@@ -1,5 +1,5 @@
 id = "C378"
-status = "pending"
+status = "active"
 title = "Constant formats and units"
 section = "types.md#constants"
 program = '''helpers that take a `parse_date` format and a `floor_date` unit'''

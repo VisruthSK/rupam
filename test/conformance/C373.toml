@@ -1,5 +1,5 @@
 id = "C373"
-status = "pending"
+status = "active"
 title = "A constant parameter"
 section = "types.md#constants"
 program = '''`has(x, p) := str_detect(x, p)` called with a regex and with a string'''

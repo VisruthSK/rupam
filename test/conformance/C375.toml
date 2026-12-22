@@ -1,5 +1,5 @@
 id = "C375"
-status = "pending"
+status = "active"
 title = "A constant parameter given data"
 section = "types.md#constants"
 program = '''`has(name, other)` where `other` is a column'''

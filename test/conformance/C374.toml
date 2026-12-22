@@ -1,5 +1,5 @@
 id = "C374"
-status = "pending"
+status = "active"
 title = "The signature of a constant parameter"
 section = "types.md#constants"
 program = '''`has(x, p) := str_detect(x, p)`'''

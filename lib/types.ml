@@ -284,7 +284,8 @@ let default_numbers t =
   | _ -> default t
 ;;
 
-let printer () =
+let printer ?(constant = []) () =
+  let marks = ref constant in
   let names = ref [] in
   let name v kind =
     match List.assq_opt v !names with
@@ -340,7 +341,15 @@ let printer () =
       let collections = fst (indices result) in
       let parameters = List.concat_map (fun a -> snd (indices a)) args in
       let inner = collections @ columns, parameters @ visible in
-      let args = List.map (render inner) args in
+      let marked = !marks in
+      marks := [];
+      let args =
+        List.mapi
+          (fun i arg ->
+             (if List.nth_opt marked i = Some true then "constant " else "")
+             ^ render inner arg)
+          args
+      in
       "(" ^ String.concat ", " args ^ ") -> " ^ render inner result
     | Var ({ contents = Unbound { kind; _ } } as v) -> name v kind
     | Var _ -> assert false
@@ -357,7 +366,7 @@ let printer () =
   render ([], []), render_base ([], [])
 ;;
 
-let display t = fst (printer ()) t
+let display ?constant t = fst (printer ?constant ()) t
 let display_base b = snd (printer ()) b
 
 let numeric t =

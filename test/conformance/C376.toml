@@ -1,14 +1,14 @@
 id = "C376"
-status = "pending"
+status = "active"
 title = "A constant passed through two helpers"
 section = "types.md#constants"
-program = '''`starts_a(x, p) := has(x, p)` over a column'''
-expected = '''the inner requirement becomes the outer one, and the call discharges both'''
+program = '''`starts_a(x, p) := has(x, p)`'''
+expected = '''the inner requirement becomes the outer one: `(String, constant Regex) -> Bool`'''
 
 [run]
 source = '''
 has(x, p) := str_detect(x, p)
-outer(x, p) := has(x, p)
+starts_a(x, p) := has(x, p)
 '''
 
 [expect]

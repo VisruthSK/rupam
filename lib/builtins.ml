@@ -14,6 +14,7 @@ type context =
   ; reduced : bool ref
   ; defined : (string * Scope.defined) list
   ; constant : C.expr -> C.constant option
+  ; promised : Prelude.row -> C.expr -> bool
   }
 
 let fail = Scope.fail
@@ -238,6 +239,81 @@ let parsed_constant span picture text =
          (Date_format.picture picture))
 ;;
 
+let specialized ctx (row : Prelude.row) (values : C.expr list) =
+  let known (v : C.expr) =
+    match ctx.constant v, constant_argument row with
+    | Some c, _ -> Some c
+    | None, _ when ctx.promised row v -> None
+    | None, Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
+    | None, None -> invalid_arg "Builtins.specialized: no constant argument"
+  in
+  match row, values with
+  | Floor_month, [ x; unit ] ->
+    (match known unit with
+     | None -> row, values
+     | Some (Text "year") -> Prelude.Floor_year, [ x ]
+     | Some (Text "month") -> Floor_month, [ x ]
+     | Some (Text "week") -> Floor_week, [ x ]
+     | Some _ ->
+       fail
+         unit.span
+         Wrong_arguments
+         "floor_date takes unit \"year\", \"month\" or \"week\"")
+  | Absolute, [ path ] ->
+    (match known path with
+     | Some (Path s | Text s) ->
+       row, [ { path with node = Constant (Path s); typ = T.single Path } ]
+     | Some _ | None -> row, values)
+  | Detect, [ x; pattern ] ->
+    let parsed r =
+      row, [ x; { pattern with node = Constant (Regex r); typ = T.single Regex } ]
+    in
+    (match known pattern with
+     | None -> row, values
+     | Some (Text s) -> parsed (Terms.regex pattern.span s)
+     | Some (Regex r) -> parsed r
+     | Some _ ->
+       fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
+  | Parse (Date_text, invalid), [ x; format ] ->
+    (match known format with
+     | Some (Text s) ->
+       (match Date_format.parse s with
+        | Ok picture ->
+          if invalid = Fails
+          then
+            Option.iter
+              (fun (c : C.constant) ->
+                 match c with
+                 | Text text -> parsed_constant x.span picture text
+                 | _ -> ())
+              (ctx.constant x);
+          ( row
+          , [ x
+            ; { format with node = Constant (Picture picture); typ = T.single String }
+            ] )
+        | Error problem -> fail format.span Wrong_arguments problem)
+     | Some _ | None -> row, values)
+  | _ -> row, values
+;;
+
+let settle ctx =
+  let unsettled (row : Prelude.row) (values : C.expr list) =
+    match row, values with
+    | Detect, [ _; { node = Constant (Regex _); _ } ]
+    | Parse (Date_text, _), [ _; { node = Constant (Picture _); _ } ] -> false
+    | (Detect | Parse (Date_text, _) | Floor_month), [ _; _ ] | Absolute, [ _ ] -> true
+    | _ -> false
+  in
+  C.rewrite (fun (e : C.expr) ->
+    match e.node with
+    | Builtin (row, values) when unsettled row values ->
+      (match specialized ctx row values with
+       | Absolute, [ { node = Constant (Path s); _ } ] ->
+         { e with node = Absolute_path s }
+       | row, values -> { e with node = Builtin (row, values) })
+    | _ -> e)
+;;
+
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
   let element (xs : C.expr) =
     Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)
@@ -262,66 +338,21 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     in
     chain values
   | Row row, values ->
-    let known (v : C.expr) =
-      match ctx.constant v, constant_argument row with
-      | Some c, _ -> c
-      | None, Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
-      | None, None -> invalid_arg "Builtins.apply: no constant argument"
-    in
     let row, values =
       match row, values with
       | Round, [ _; _ ] -> Prelude.Round_digits, values
-      | Floor_month, [ x; unit ] ->
-        (match known unit with
-         | Text "year" -> Prelude.Floor_year, [ x ]
-         | Text "month" -> Floor_month, [ x ]
-         | Text "week" -> Floor_week, [ x ]
-         | _ ->
-           fail
-             unit.span
-             Wrong_arguments
-             "floor_date takes unit \"year\", \"month\" or \"week\"")
-      | Absolute, [ path ] ->
-        (match known path with
-         | Path s | Text s ->
-           row, [ { path with node = Constant (Path s); typ = T.single Path } ]
-         | _ -> row, values)
-      | Detect, [ x; pattern ] ->
-        let parsed r =
-          row, [ x; { pattern with node = Constant (Regex r); typ = T.single Regex } ]
-        in
-        (match known pattern with
-         | Text s -> parsed (Terms.regex pattern.span s)
-         | Regex r -> parsed r
-         | _ ->
-           fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
       | Parse (Primitive_text kind, Fails), [ x ] ->
         (match ctx.constant x with
          | Some (Text text) -> parsed_primitive x.span kind text
          | _ -> ());
         row, values
-      | Parse (Date_text, invalid), [ x; format ] ->
-        (match known format with
-         | Text s ->
-           (match Date_format.parse s with
-            | Ok picture ->
-              if invalid = Fails
-              then
-                Option.iter
-                  (fun (c : C.constant) ->
-                     match c with
-                     | Text text -> parsed_constant x.span picture text
-                     | _ -> ())
-                  (ctx.constant x);
-              ( row
-              , [ x
-                ; { format with node = Constant (Picture picture); typ = T.single String }
-                ] )
-            | Error problem -> fail format.span Wrong_arguments problem)
-         | _ -> row, values)
-      | row, _ -> row, values
+      | _ -> specialized ctx row values
     in
-    let params, result = signature ctx.level row in
+    let params, result =
+      match signature ctx.level row, row, values with
+      | (params, result), Floor_month, [ _; _ ] -> params @ [ T.single String ], result
+      | signature, _, _ -> signature
+    in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
     let e = scalar_row ctx span row params result values in

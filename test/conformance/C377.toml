@@ -1,5 +1,5 @@
 id = "C377"
-status = "pending"
+status = "active"
 title = "A helper with a constant parameter as a value"
 section = "types.md#constants"
 program = '''`apply(has, "abc", r"b")`'''

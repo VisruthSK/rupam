@@ -12,6 +12,7 @@ type helper =
   ; body : TransformIR.expr
   ; requirements : Requirement.t list
   ; requires : (TransformIR.id * Interval.t) list
+  ; constants : (TransformIR.id * Prelude.row) list
   ; obligations : Fact.obligation list
   ; empty : Types.presence_var
   ; shared : bool
@@ -92,6 +93,7 @@ val fail : Diagnostic.span -> Diagnostic.code -> string -> 'a
 val bind : env -> string -> binding -> env
 val lookup : env -> string -> binding option
 val helper : env -> TransformIR.id -> helper option
+val constant_role : helper -> parameter -> Prelude.row option
 val signature : helper -> string
 val parameter_types : helper -> Types.t list
 val bindings : env -> (string * binding * string) list
