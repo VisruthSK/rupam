@@ -106,24 +106,30 @@ let rec entries locals (e : C.expr) =
     | _ -> [])
 ;;
 
-let rec presence_beside locals read level (e : C.expr) =
-  let go = presence_beside locals read level in
+(* The presence of [e] when it differs from its type's, because a reduction in it
+   reads one of the variables in [read]. *)
+let rec found_beside locals read level (e : C.expr) =
+  let go = found_beside locals read level in
   if T.presence_now e.typ.presence = Some false
-  then e.typ.presence
+  then None
   else (
     match e.node with
     | Reduce ((Fold _ | Mean | Median | First | Last), _, x)
       when List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
-      x.typ.presence
+      Some x.typ.presence
     | Variable id ->
-      (match List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals with
-       | Some (_, v) -> go v
-       | None -> e.typ.presence)
+      Option.bind
+        (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
+        (fun (_, v) -> go v)
     | Convert x | Unary (_, x) | Call { body = Some x; _ } -> go x
-    | Let (id, v, body) -> presence_beside ((id, v) :: locals) read level body
+    | Let (id, v, body) -> found_beside ((id, v) :: locals) read level body
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
-      T.join_presence level [ go a; go b ]
-    | _ -> e.typ.presence)
+      (match go a, go b with
+       | None, None -> None
+       | pa, pb ->
+         let either p (x : C.expr) = Option.value p ~default:x.typ.presence in
+         Some (T.join_presence level [ either pa a; either pb b ]))
+    | _ -> None)
 ;;
 
 (* An entry of [x] shows that [x] is not empty, so [median(x)] has a value
@@ -133,7 +139,10 @@ let beside locals level operands =
   | [] -> List.map snd operands
   | read ->
     List.map
-      (fun (e, (t : T.t)) -> { t with presence = presence_beside locals read level e })
+      (fun (e, (t : T.t)) ->
+         { t with
+           presence = Option.value (found_beside locals read level e) ~default:t.presence
+         })
       operands
 ;;
 

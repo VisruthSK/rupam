@@ -1,0 +1,15 @@
+id = "C358"
+status = "active"
+title = "Reduction in an arm over a vector"
+section = "types.md#shapes-and-lifting"
+program = '''a `match` arm with a guard that subtracts the mean of its subject'''
+expected = '''the mean reads the whole vector'''
+
+[run]
+source = '''
+x := [3.0, 1.0, 2.0]
+match x { v if v > 1.5 => v - mean(v), _ => 0.0 }
+'''
+
+[expect]
+value = '''[1.0, 0.0, 0.0]'''

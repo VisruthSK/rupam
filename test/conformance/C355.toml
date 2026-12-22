@@ -1,0 +1,15 @@
+id = "C355"
+status = "active"
+title = "Match over a vector"
+section = "types.md#shapes-and-lifting"
+program = '''a `match` on ranges, applied to a number and to a vector'''
+expected = '''chooses at each element'''
+
+[run]
+source = '''
+sign_of(x) := match x { ..<0 => "neg", 0.. => "pos" }
+(sign_of(3), sign_of([1, -2]))
+'''
+
+[expect]
+value = '''("pos", ["pos", "neg"])'''

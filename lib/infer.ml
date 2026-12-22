@@ -1213,7 +1213,15 @@ and restrict_subject facts (subject : C.expr) interval =
 and match_ ctx span (subject : C.expr) syntax_arms =
   let level = ctx.level in
   let result = T.fresh_base level in
-  let ps = parts ~allowed:row_shapes span subject.typ in
+  let ps =
+    match subject.node with
+    | Tuple xs ->
+      (* Several subjects lift together, each seen one element at a time. *)
+      let each = List.map (fun (x : C.expr) -> parts x.span x.typ) xs in
+      let seen = List.map (fun p -> { p with T.shape = T.known_shape T.Scalar }) each in
+      { (T.single (Tuple seen)) with shape = (pointwise span level each result).shape }
+    | _ -> parts span subject.typ
+  in
   let view = { ps with shape = T.known_shape T.Scalar } in
   let shaped (t : T.t) =
     match T.shape_now t.shape, T.shape_now ps.shape with
@@ -1261,7 +1269,7 @@ and match_ ctx span (subject : C.expr) syntax_arms =
            Option.map
              (fun g ->
                 let g = expr inner g in
-                let pg = parts ~allowed:row_shapes g.span g.typ in
+                let pg = parts g.span g.typ in
                 expect_base g.span T.Bool pg.base;
                 demand inner ~reason:Guard g pg.presence;
                 g)

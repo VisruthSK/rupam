@@ -240,7 +240,9 @@ from observation order. Vectors have an intrinsic position order.
   Bool, date or time: `[1, 2] == 2` is `[FALSE, TRUE]`. Between two vectors
   they compare the whole vectors and return one `Bool`. `if` with a vector
   condition chooses at each element; `if` with a scalar condition returns
-  either branch whole.
+  either branch whole. `match` and `match?` choose at each element of a vector
+  or column subject, and several subjects lift together. A name bound to the
+  subject stands for all of it, so a reduction in an arm reads every element.
   Lifted vectors must have equal lengths: a mismatch is a type error when
   both lengths are known statically and a runtime `length-mismatch` error
   otherwise.

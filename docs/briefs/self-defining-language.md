@@ -140,6 +140,9 @@ The spec says a function of scalar operations lifts over vectors and that
 `match?` propagates `None`, so both gaps were in the checker. Both are now
 closed (C338, C339): `if`, comparisons, `and`, `or`, `not` and `coalesce` lift
 over vectors, and `match?` carries its subject's presence into the result.
+`match` and `match?` also lift over vectors, alone or with several subjects
+(C355 to C359). A vector of tuples, records or variants cannot be taken apart
+by a pattern yet; `map` with a `match` inside does that.
 
 A definition of `mad` as `median(abs(x - median(x)))` works on columns and on
 complete vectors.
@@ -185,12 +188,14 @@ The author settled these on 2026-12-22:
 4. A reduction is present beside the vector it reads (C340). It stays optional
    beside a different vector, which may be the only empty one (C341).
 5. Definitions must not slow the compiler or the generated code.
+6. The combine functions are a closed set (`Prelude.combine`: add, multiply,
+   least and greatest), and the fold is internal. It has no surface syntax, and
+   messages and user documentation do not mention it.
 
-The combine functions are a closed set (`Prelude.combine`: add, multiply,
-least and greatest). Each is associative, as `reduceSkip_append` requires, and has a
+Each combine function is associative, as `reduceSkip_append` requires, and has a
 native operation on every target. An arbitrary function would have neither
-guarantee, so the fold has no surface syntax. `reduce(xs, init, f)` remains
-the general fold over a vector.
+guarantee. Float addition and multiplication are associative only up to
+rounding. `reduce(xs, init, f)` remains the general fold over a vector.
 
 ### Definitions with a native operation
 

@@ -133,6 +133,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C345 | A fallback over a vector | `coalesce([1, None], 0)` | `[1, 0]`, with no missing item left: `coalesce` and `??` lift over a vector | active |
 | C346 | A condition over a vector | `x := [1.0, 5.0]; if (x > 2.0) x else 0.0` | `[0.0, 5.0]`: the condition chooses at each element and evaluates only the chosen branch there | active |
 | C347 | A guard does not refine a reduction's input | `d \|> mutate(a := if (some(value)) mean(value) else 0.0)` over a column that can be missing | `missing-policy-required`: `mean` also reads the rows where the guard is false | active |
+| C355 | Match over a vector | a `match` on ranges, applied to a number and to a vector | chooses at each element | active |
+| C356 | Match over a vector with missing items | `match` with a `None` arm and `match?`, over `[1, None]` | the `None` arm answers for the missing item; `match?` leaves it missing | active |
+| C357 | Match over several vectors | `match x, y` where one subject is a vector and the other a vector or a number | the subjects lift together | active |
+| C358 | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
+| C359 | One vector kept where another is present | `match? y { _ => x }` centred and squared, with and without missing items | only complete pairs are read; no policy is needed when nothing is missing | active |
 
 ### [Optional values](types.md#optional-values)
 
@@ -163,7 +168,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
 | C343 | A product over a vector | `prod([2, 3, -4])` | `-24.0`, a `Float` even for `Int` input | active |
 | C344 | A product too large for a Float | `prod([1e200, 1e200])` | `arithmetic-overflow`: a nonfinite result fails | active |
-| C354 | Overflow in a filter's condition | `d \|> filter(x * x > 1.0)` in a session, where a row holds `1e300` | `arithmetic-overflow`, as `mutate(y := x * x)` gives; sessions on both targets keep the row | pending |
+| C354 | Overflow behind a Bool or Int result | `d \|> filter(x * x > 1.0)` or `mutate(big := x * x > 1.0)` in a session, where a row holds `1e300`; `filter(c < 2 and c * 9007199254740991 > 5)`, where `c` is 3 in some row | `arithmetic-overflow` for the first two, as `mutate(y := x * x)` gives, but both targets keep the row; no error for the third, whose guard excludes that row, but both targets report one | pending |
 
 ### [Refinement-aware exhaustiveness](types.md#refinement-aware-exhaustiveness)
 
@@ -175,6 +180,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C194 | Earlier arm bounds a later one | `match v { ..<1.0 => 0.0, _ => log(v) }` called with `-3.0` | the arm after an unguarded half-line arm knows `v >= 1`, so `log` needs no proof: `0.0` | active |
 | C196 | Bound makes a range match exhaustive | `filter(x >= 0) \|> mutate(b := match x { 0..<2 => 1, 2.. => 2 })` | the known bound makes the range match exhaustive | active |
 | C197 | Unbounded range match | `mutate(b := match x { 0..<2 => 1, 2.. => 2 })` with no bound on `x` | negative values are uncovered: `nonexhaustive-match` | active |
+| C360 | Bare patterns cover a present value | `match` on a `Bool?` with arms `TRUE`, `FALSE` and `None`, and on an `Int?` with ranges and `None` | exhaustive: a literal or range covers the present value | active |
 
 ### [Sign, interval and presence refinements](types.md#sign-interval-and-presence-refinements)
 
