@@ -623,7 +623,15 @@ module Make (Tables : TABLES) = struct
         (match format, T.repr (T.scalar x.typ) with
          | Some (Date_picture p), _ -> format_date v p
          | Some (Number_format spec), _ -> format_number v (Host.number_format x spec)
-         | None, String -> v
+         | None, (String | Path | Regex) -> v
+         | None, Date ->
+           R.qualified
+             "stringr"
+             "str_pad"
+             [ R.Positional (R.call "as.character" [ v ])
+             ; R.Positional (R.Number "10")
+             ; R.Named ("pad", R.String "0")
+             ]
          | None, Int -> integer_text v
          | None, Float -> R.call "rp_float" [ v ]
          | None, Bool -> if_else v (R.String "TRUE") (R.String "FALSE")

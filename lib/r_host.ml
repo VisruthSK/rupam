@@ -444,10 +444,11 @@ module Make (Tables : Dplyr.TABLES) = struct
                Dplyr.format_number (go x) (Host.number_format x spec)
              | Shown (x, None) ->
                (match T.repr (T.scalar x.typ) with
-                | String | Path -> go x
+                | String | Path | Regex -> go x
                 | Int -> Dplyr.integer_text (go x)
                 | Float -> R.call "rp_float" [ go x ]
                 | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
+                | Date -> R.call "rp_date_text" [ go x ]
                 | Time -> R.call "rp_clock" [ go x ]
                 | _ -> R.call "rp_dynamic" [ go x ]))
            pieces)

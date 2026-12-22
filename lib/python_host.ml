@@ -108,10 +108,10 @@ let math2 name a b =
 let as_float e = P.call "float" [ e ]
 let is_none e = P.Binary (Is, e, P.Null)
 let pl name = P.Attribute (P.Name "pl", name)
-let polars_value e = P.meth (P.Call (pl "select", [ P.Positional e ])) "item" []
+let scalar_date e = P.call "rp_scalar_date" [ e ]
 
 let add_months date months =
-  polars_value
+  scalar_date
     (P.meth
        (P.Attribute (P.Call (pl "lit", [ P.Positional date ]), "dt"))
        "offset_by"
@@ -328,7 +328,7 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Months, [ n ] -> n
   | Years, [ n ] -> P.Binary (Multiply, n, P.Int "12")
   | Parse_date, [ s; f ] ->
-    polars_value
+    scalar_date
       (Polars.parse_date
          (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
          f)
@@ -377,6 +377,11 @@ let constant : C.constant -> P.expr = function
   | Bool b -> P.Bool b
   | Date d ->
     let y, m, day = Calendar.ymd d in
+    if y = 0
+    then
+      Diagnostic.fail
+        Dialect_capability
+        "Python scalar dates require a year from 1 to 9999";
     P.Call
       ( P.Attribute (P.Name "datetime", "date")
       , List.map (fun n -> P.Positional (P.Int (string_of_int n))) [ y; m; day ] )
@@ -510,11 +515,11 @@ and node names (e : C.expr) : P.expr =
       | Shown (x, Some (Number_format spec)) -> P.call "format" [ go x; P.Str spec ]
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
-         | String | Path -> go x
+         | String | Path | Regex -> go x
          | Int -> P.call "str" [ go x ]
          | Float -> P.call "repr" [ go x ]
          | Bool -> P.If (go x, P.Str "TRUE", P.Str "FALSE")
-         | Time -> P.meth (go x) "isoformat" []
+         | Date | Time -> P.meth (go x) "isoformat" []
          | _ -> P.call "rp_dynamic" [ go x ])
     in
     (match List.map part pieces with

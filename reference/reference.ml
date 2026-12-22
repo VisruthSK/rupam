@@ -603,6 +603,8 @@ let rec eval env ?rows (e : C.expr) =
             (match here x with
              | Missing -> None
              | Text s -> Some s
+             | Date d -> Some (Calendar.to_iso d)
+             | Regex r -> Some (Regex.source r)
              | Time t -> Some (Time_of_day.to_iso t)
              | v -> Some (written Display.float v)))
         pieces

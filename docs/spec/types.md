@@ -559,7 +559,9 @@ escaped and other control characters as `\u{hex}` in lowercase hex. Braces
 are shown as they are, so data such as JSON keeps its shape. A `Path` is shown
 the same way, as the text it was written with. `Date`, `Time` and `Regex`
 values are shown as their literals (`d"2026-07-04"`, `t"09:30:00"`,
-`r"^\d+$"`); interpolating a `Time` inserts the bare `09:30:00`. `fmt` writes text literals
+`r"^\d+$"`). Unformatted interpolation inserts the ISO date `2026-07-04`,
+the time `09:30:00` or the pattern text `^\d+$` without literal delimiters.
+`fmt` writes text literals
 that read back to the same text: the same escapes, plus `\{` and `\}`.
 
 `floor`, `ceiling`, `round` with nonpositive digits, and `trunc` establish

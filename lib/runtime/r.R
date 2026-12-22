@@ -71,7 +71,7 @@ rp_clock <- function(v) {
   sprintf("%02d:%02d:%02d", s %/% 3600, s %/% 60 %% 60, s %% 60)
 }
 
-rp_date_text <- function(v, picture) {
+rp_date_text <- function(v, picture = "%1$04d-%2$02d-%3$02d") {
   parts <- as.POSIXlt(v, tz = "UTC")
   ifelse(
     is.na(v),
@@ -88,7 +88,7 @@ rp_format <- function(v, shape, digits = 17) {
       float = rp_float(v, digits),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
       string = rp_quote(v),
-      date = paste0('d"', rp_date_text(v, "%1$04d-%2$02d-%3$02d"), '"'),
+      date = paste0('d"', rp_date_text(v), '"'),
       time = paste0('t"', rp_clock(v), '"'),
       regex = paste0('r"', v, '"'),
       duration = paste0("days(", v, ")"),

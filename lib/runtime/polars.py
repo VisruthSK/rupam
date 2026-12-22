@@ -1,6 +1,18 @@
 import polars as pl
 
 
+def rp_scalar_date(expr):
+    date = pl.select(expr).to_series()
+    year = date.dt.year().item()
+    if year is not None and not datetime.MINYEAR <= year <= datetime.MAXYEAR:
+        if "rp_date_range_exit" in globals():
+            raise SystemExit(rp_date_range_exit)
+        raise RupamError(
+            "dialect-capability", "Python scalar dates require a year from 1 to 9999"
+        )
+    return date.item()
+
+
 def rp_inherited(frame):
     return getattr(frame, "_rp_checks", [])
 

@@ -217,7 +217,7 @@ let shown_constant : C.constant -> string = function
   | Bool b -> Display.bool b
   | Date d -> Calendar.to_iso d
   | Time t -> Time_of_day.to_iso t
-  | Regex r -> Display.regex_literal (Regex.source r)
+  | Regex r -> Regex.source r
   | Picture p -> Date_format.picture p
 ;;
 
@@ -1084,7 +1084,8 @@ and interpolate ctx span pieces =
       let number = Option.map (fun f -> C.Number_format f) format in
       let format : C.format option =
         match T.repr p.base, format with
-        | (Int | Float), _ | Var _, None | (Bool | String | Path | Time), None -> number
+        | (Int | Float), _ -> number
+        | (Var _ | Bool | String | Path | Date | Time | Regex), None -> None
         | Var _, Some _ ->
           expect_base span (T.fresh_base ~kind:Number ctx.level) p.base;
           number
@@ -1096,11 +1097,7 @@ and interpolate ctx span pieces =
            | Error problem -> fail v.span Bad_interpolation problem)
         | _, Some _ ->
           fail v.span Type_mismatch "A format spec like ::.2f applies to numbers"
-        | t, None ->
-          fail
-            v.span
-            Type_mismatch
-            ("Interpolation shows numbers, text and Bool, not " ^ T.display_base t)
+        | t, None -> fail v.span Type_mismatch ("Cannot interpolate " ^ T.display_base t)
       in
       ( Option.to_list (Option.map (fun e -> C.Fixed e) echo) @ [ C.Shown (v, format) ]
       , [ p ] )
