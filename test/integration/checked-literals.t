@@ -61,14 +61,18 @@ Dates are limited to the years Python scalars can hold.
   [123]
   $ printf 'parse_date("0000-01-01", "YYYY-MM-DD")\n' > zero.rp
   $ rupam run --target r-dplyr zero.rp
-  d"0000-01-01"
+  zero.rp:1:12  dialect-capability
+    0000-01-01 is outside 0001-01-01 to 9999-12-31
+  [123]
   $ rupam run --target python-polars zero.rp
-  dialect-capability
-    Dates are limited to 0001-01-01 to 9999-12-31
+  zero.rp:1:12  dialect-capability
+    0000-01-01 is outside 0001-01-01 to 9999-12-31
   [123]
   $ printf 'parse_date("0000-02-30", "YYYY-MM-DD")\n' > invalid-date.rp
   $ rupam run --target python-polars invalid-date.rp
-  None
+  invalid-date.rp:1:12  parse-failure
+    "0000-02-30" is not a date written YYYY-MM-DD
+  [123]
   $ for expr in 'd"0001-01-01" - days(1)' 'd"9999-12-31" + days(1)' 'd"2026-03-14" + months(9999999)'; do
   >   printf '%s\n' "$expr" > boundary.rp
   >   rupam run --target python-polars boundary.rp 2>&1 || test $? = 123
@@ -86,26 +90,32 @@ The session reports the capability error without advancing the revision.
   > {"jsonrpc":"2.0","id":1,"method":"submit","params":{"revision":0,"source":"parse_date(\"0000-01-01\", \"YYYY-MM-DD\")"}}
   > {"jsonrpc":"2.0","id":2,"method":"submit","params":{"revision":0,"source":"1.0 / 3.0"}}
   > JSON
-  {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Dates are limited to 0001-01-01 to 9999-12-31","data":{"category":"diagnostic","code":"dialect-capability","message":"Dates are limited to 0001-01-01 to 9999-12-31"}}}
+  {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"0000-01-01 is outside 0001-01-01 to 9999-12-31","data":{"category":"diagnostic","code":"dialect-capability","message":"0000-01-01 is outside 0001-01-01 to 9999-12-31","span":{"start":{"line":1,"column":12},"end":{"line":1,"column":24}}}}}
   {"jsonrpc":"2.0","id":2,"result":{"revision":1,"value":[{"kind":"value","value":"0.3333333333333333","type":"Float"}]}}
 
 Column dates stay in the backend through interpolation.
 
   $ printf 'date\n0000-01-01\ninvalid\n' > dates.csv
   $ for target in r-tidypolars python-polars; do
-  >   for change in 'parse_date(date, \"YYYY-MM-DD\")' 'd\"9999-12-31\" + days(length(date))' 'd\"0001-01-01\" - months(length(date))'; do
+  >   for change in 'parse_date(date, \"YYYY-MM-DD\")' 'd\"9999-12-31\" + days(str_length(date))' 'd\"0001-01-01\" - months(str_length(date))'; do
   >     printf '{"jsonrpc":"2.0","id":1,"method":"submit","params":{"revision":0,"source":"dates := read_csv(\\"dates.csv\\") |> mutate(day := %s)"}}\n' "$change" | rupam session --target $target | grep -o '"code":"[^"]*"'
   >   done
   > done
+  "code":"parse-failure"
   "code":"dialect-capability"
-  "code":"type-mismatch"
-  "code":"type-mismatch"
   "code":"dialect-capability"
-  "code":"type-mismatch"
-  "code":"type-mismatch"
+  "code":"parse-failure"
+  "code":"dialect-capability"
+  "code":"dialect-capability"
+  $ printf 'date\ninvalid\n' > dates.csv
+  $ for target in r-tidypolars python-polars; do
+  >   printf '{"jsonrpc":"2.0","id":1,"method":"submit","params":{"revision":0,"source":"dates := read_csv(\\"dates.csv\\") |> mutate(day := parse_date(date, \\"YYYY-MM-DD\\"))"}}\n' | rupam session --target $target | grep -o '"code":"[^"]*"'
+  > done
+  "code":"parse-failure"
+  "code":"parse-failure"
   $ printf 'date\n0001-01-01\ninvalid\n' > dates.csv
   $ cat > dates.rp <<'RP'
-  > dates := read_csv("dates.csv") |> mutate(day := parse_date(date, "YYYY-MM-DD"), label := "{day}") |> select(label)
+  > dates := read_csv("dates.csv") |> mutate(day := parse_date_or_none(date, "YYYY-MM-DD"), label := "{day}") |> select(label)
   > RP
   $ rupam-dev eval "$(cat dates.rp)"
   reference

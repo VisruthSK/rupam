@@ -131,8 +131,11 @@ let point (p : Lexing.position) =
 let diagnostic (d : Diagnostic.t) =
   let category : category =
     match d.code with
-    | Host_failure | Missing_under_error | Arithmetic_overflow | Contract_failure ->
-      Execution
+    | Host_failure
+    | Missing_under_error
+    | Parse_failure
+    | Arithmetic_overflow
+    | Contract_failure -> Execution
     | _ -> Diagnostic
   in
   ( category

@@ -49,6 +49,10 @@ let elements e f =
   P.meth e "map_elements" [ P.Positional f; P.Keyword ("return_dtype", pl "String") ]
 ;;
 
+let parse_date_strictly text format =
+  P.meth (P.Attribute (text, "str")) "to_date" [ P.Positional format ]
+;;
+
 let parse_date text format =
   let parsed =
     P.meth
@@ -198,6 +202,20 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
        | _ -> choose any (go value) P.Null)
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
     | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+      let text = go s
+      and format = P.Str (Date_format.strftime p) in
+      if checked
+      then
+        dated
+          (P.Call
+             ( pl "map_batches"
+             , [ P.Positional (P.List [ text; parse_date text format ])
+               ; P.Positional (P.Name "rp_parsed_column")
+               ; P.Keyword ("return_dtype", pl "Date")
+               ; P.Keyword ("returns_scalar", P.Bool (C.shape e = Scalar))
+               ] ))
+      else parse_date_strictly text format
+    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
       dated (parse_date (go s) (P.Str (Date_format.strftime p)))
     | Absolute_path _ -> P.Call (pl "lit", [ P.Positional (scalar e) ])
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))

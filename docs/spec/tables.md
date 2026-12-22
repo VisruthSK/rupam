@@ -328,6 +328,10 @@ write_csv(summary, "summary.csv")
   not mark a project. Before looking up an input, resolve `.` and `..`
   lexically as in `absolute`. A cancelled component need not exist and
   a symbolic link in that position is never followed.
+- Symbolic links are not supported in paths, because they do not behave the
+  same way on every operating system. Rupam never resolves one: `link/../a.csv`
+  is always the `a.csv` beside `link`. What a program does with a file reached
+  through a link is up to the operating system and is not portable.
 - A generated script applies the same rule from its working directory when it
   runs, so it runs from inside the root. In a project, generated R starts
   with `here::i_am("rupam.toml")` and reads `here::here("data/sales.csv")`.

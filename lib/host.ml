@@ -198,6 +198,34 @@ let nonportable items =
   |> List.sort_uniq compare
 ;;
 
+let inserted_text pieces =
+  List.map
+    (function
+      | C.Shown ({ node = Constant c; _ }, None) -> C.Fixed (C.constant_text c)
+      | piece -> piece)
+    pieces
+;;
+
+let printed_constant ~digits (e : C.expr) =
+  match e.node with
+  | Constant (Float f) -> Some (Display.digits digits f)
+  | Constant (Text s | Path s) -> Some (Display.quote s)
+  | Constant (Date _ as c) -> Some (Display.date_literal (C.constant_text c))
+  | Constant (Time _ as c) -> Some (Display.time_literal (C.constant_text c))
+  | Constant (Regex _ as c) -> Some (Display.regex_literal (C.constant_text c))
+  | Constant ((Int _ | Number _ | Bool _) as c) -> Some (C.constant_text c)
+  | Text pieces ->
+    List.fold_right
+      (fun piece rest ->
+         match piece, rest with
+         | C.Fixed s, Some rest -> Some (s ^ rest)
+         | _ -> None)
+      (inserted_text pieces)
+      (Some "")
+    |> Option.map Display.quote
+  | _ -> None
+;;
+
 let patterns dialect (row : Prelude.row) (args : C.expr list) =
   match row, args with
   | Detect, [ x; ({ node = Constant (Regex r); _ } as pattern) ] ->

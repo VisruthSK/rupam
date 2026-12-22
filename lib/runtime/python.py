@@ -38,6 +38,16 @@ def rp_date_range_error():
     ) from None
 
 
+def rp_unparsed():
+    raise RupamError("parse-failure", "Text is not a date in the given format")
+
+
+def rp_parsed(date):
+    if date is None:
+        rp_unparsed()
+    return date
+
+
 def rp_add_days(date, delta):
     try:
         return date + delta

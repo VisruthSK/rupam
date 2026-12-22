@@ -20,7 +20,7 @@ data := p"data/{v}.csv"
 , seq(i, 12, step)
 , item in [[1, 2], [3]]
 , sum([1, 2]) + reduced_values
-, year(parse_date("x", "YYYY-MM-DD") ?? d"2026-01-01") + fallback_value
+, year(parse_date_or_none("x", "YYYY-MM-DD") ?? d"2026-01-01") + fallback_value
 , "read {data}"
 )
 '''

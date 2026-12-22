@@ -406,6 +406,19 @@ let date_range checking =
     "rp_date_range"
 ;;
 
+let parsed checking text v =
+  match checking with
+  | Unchecked -> v
+  | Wrapped -> R.call "rp_parsed" [ text; v ]
+  | Gathered _ ->
+    let missing x = R.call "is.na" [ x ] in
+    gather
+      checking
+      (any_of (R.Binary (Both, R.Not (missing text), missing v)))
+      "rp_unparsed";
+    v
+;;
+
 let present checking =
   checked checking "rp_present" (fun v -> any_of (R.call "is.na" [ v ])) "rp_missing"
 ;;
@@ -544,6 +557,9 @@ module Make (Tables : TABLES) = struct
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
     | Absolute_path location -> file_path names location
     | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+      let text = go s in
+      date_range checking (parsed checking text (parse_date text p))
+    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
       date_range checking (parse_date (go s) p)
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in

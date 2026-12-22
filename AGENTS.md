@@ -15,6 +15,13 @@ Talk to the author before any real design work: new or changed semantics, langua
 ## Compiler and execution
 
 - One checker, one typed Core, one authoritative definition of each semantic rule. Preserve resolved identities, spans, scopes, row domains, refinements and obligations. Generate native code through typed Core, host ASTs and printers; never re-infer semantics in backends or clients.
+- Rupam checks during development, never in exported code. The analyst
+  develops interactively, and the checker and the session run every check
+  then. Exported scripts run no checks and carry almost no overhead: they
+  assume data like the data they were developed on. This is settled and is the
+  point of the design. Do not report an unchecked exported script as a bug, a
+  gap, an inconsistency or an open question, and do not offer to add runtime
+  checks to one.
 - Preserve specified missingness, alignment, cardinality, ordering, numerical behavior, guarded evaluation and effects across targets. Discharge obligations only with sound evidence; never silently substitute backend defaults.
 - Keep diagnostics structured; distinguish mechanical fixes from analytical decisions. Derive documentation and protocol schemas from authoritative declarations.
 

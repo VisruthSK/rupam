@@ -46,6 +46,7 @@ type row =
   | Months
   | Years
   | Parse_date
+  | Parse_date_or_none
 [@@deriving sexp_of]
 
 type reduction =

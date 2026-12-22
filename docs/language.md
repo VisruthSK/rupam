@@ -183,7 +183,8 @@ wday(d), yday(d)                   # 6 (Monday is 1), 185
 floor_date(d, "month")             # d"2026-07-01"; also "year" and "week"
 d + days(3), d - months(1)         # Duration and Period arithmetic
 d"2026-07-04" - d"2026-07-01"      # 3 (days)
-parse_date("04/07/2026", "DD/MM/YYYY")   # d"2026-07-04" : Date?
+parse_date("04/07/2026", "DD/MM/YYYY")   # d"2026-07-04" : Date
+parse_date_or_none("soon", "DD/MM/YYYY") # None : Date?
 t"09:30"                           # Time, shown t"09:30:00"
 hour(t"23:59:59"), minute(t"23:59:59"), second(t"23:59:59")   # 23, 59, 59
 t"09:30" < t"17:00"                # TRUE
@@ -201,8 +202,17 @@ two-digit month and `DD` the two-digit day, each written once, and every
 other character must appear as written. Rupam checks the picture before
 running anything. A lowercase picture such as `"dd/mm/yyyy"` is an error,
 not a picture that never matches. Text that does not fit the picture, or
-names a day that does not exist such as `"2026-02-30"`, gives `None`. R and
-Python receive the equivalent `%d/%m/%Y`.
+names a day that does not exist such as `"2026-02-30"`, is an error, reported
+before anything runs when the text is written in the program. To handle such
+text yourself, use `parse_date_or_none`, or `parse_date` with
+`invalid = none`, and `match` on the result:
+
+```
+match parse_date_or_none(text, "YYYY-MM-DD") { Some(day) => day, None => d"2000-01-01" }
+```
+
+R and Python receive the equivalent `%d/%m/%Y`. Dates run from 0001-01-01 to
+9999-12-31.
 
 A `Time` is a time of day in whole seconds, written `t"hh:mm"` or
 `t"hh:mm:ss"` on the 24-hour clock from `00:00` to `23:59:59`; `t"24:00"` and

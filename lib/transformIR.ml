@@ -280,6 +280,17 @@ let add_stage at step table = { table with stages_rev = { step; at } :: table.st
 let column_id table name = List.find_index (fun (n, _) -> n = name) table.schema
 let column_name table id = fst (List.nth table.schema id)
 
+let constant_text = function
+  | Int i | Number i -> Integer.to_string i
+  | Float f -> Display.float f
+  | Text s | Path s -> s
+  | Bool b -> Display.bool b
+  | Date d -> Calendar.to_iso d
+  | Time t -> Time_of_day.to_iso t
+  | Regex r -> Regex.source r
+  | Picture p -> Date_format.picture p
+;;
+
 let project_order table columns =
   Option.map
     (fun order ->

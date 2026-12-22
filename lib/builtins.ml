@@ -45,7 +45,8 @@ let signature level (row : Prelude.row) =
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration
   | Months | Years -> [ int ], T.single Period
-  | Parse_date -> [ string; string ], T.optional date
+  | Parse_date -> [ string; string ], date
+  | Parse_date_or_none -> [ string; string ], T.optional date
   | Size -> [ T.vector (T.fresh_element level) ], int
   | Reverse | Sorted | Deduplicate ->
     let a = T.vector (T.fresh_element level) in
@@ -167,8 +168,23 @@ let constant_argument : Prelude.row -> (string * string) option = function
   | Floor_month -> Some ("floor_date's unit", "\"year\", \"month\" or \"week\"")
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
   | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
-  | Parse_date -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | Parse_date | Parse_date_or_none ->
+    Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
   | _ -> None
+;;
+
+let parsed_constant span picture text =
+  match Date_format.read picture text with
+  | Some day when Calendar.in_range day -> ()
+  | Some _ -> fail span Dialect_capability (text ^ " is outside " ^ Calendar.range)
+  | None ->
+    fail
+      span
+      Parse_failure
+      (Printf.sprintf
+         "%s is not a date written %s"
+         (Display.quote text)
+         (Date_format.picture picture))
 ;;
 
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
@@ -228,11 +244,19 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
          | Regex r -> parsed r
          | _ ->
            fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
-      | Parse_date, [ x; format ] ->
+      | (Parse_date | Parse_date_or_none), [ x; format ] ->
         (match known format with
          | Text s ->
            (match Date_format.parse s with
             | Ok picture ->
+              if row = Parse_date
+              then
+                Option.iter
+                  (fun (c : C.constant) ->
+                     match c with
+                     | Text text -> parsed_constant x.span picture text
+                     | _ -> ())
+                  (ctx.constant x);
               ( row
               , [ x
                 ; { format with node = Constant (Picture picture); typ = T.single String }

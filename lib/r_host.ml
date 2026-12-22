@@ -327,6 +327,12 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Variable id -> name id
     | Absolute_path location -> Dplyr.file_path names location
     | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+      let text = go s in
+      let day = Dplyr.parse_date text p in
+      if Host.checked names
+      then R.call "rp_date" [ R.call "rp_parsed" [ text; day ] ]
+      else day
+    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
       dated names (Dplyr.parse_date (go s) p)
     | Builtin (row, args) ->
       builtin
@@ -466,7 +472,7 @@ module Make (Tables : Dplyr.TABLES) = struct
                 | Date -> R.call "rp_date_text" [ go x ]
                 | Time -> R.call "rp_clock" [ go x ]
                 | _ -> R.call "rp_dynamic" [ go x ]))
-           pieces)
+           (Host.inserted_text pieces))
     | Table t -> D.table names t
     | Foreign (m, f, _) ->
       Diagnostic.fail
@@ -571,29 +577,40 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.Call
         ( R.Name "cat"
         , [ R.Positional
-              (match Host.display e.typ with
-               | Integer -> Dplyr.integer_text v
-               | Floating ->
-                 R.call "rp_float" [ v; R.Number (string_of_int (Host.digits names)) ]
-               | Quoted -> R.call "rp_quote" [ v ]
-               | Boolean -> R.If (v, R.String "TRUE", R.String "FALSE")
-               | ( Date
-                 | Time
-                 | Regex
-                 | Duration
-                 | Period
-                 | Function
-                 | Dynamic
-                 | List _
-                 | Option _
-                 | Tuple _
-                 | Record _ ) as shape ->
-                 R.call
-                   "rp_show"
-                   [ v
-                   ; R.String (Yojson.Basic.to_string (Host.descriptor shape))
-                   ; R.Number (string_of_int (Host.digits names))
-                   ])
+              (match
+                 Host.printed_constant ~digits:(Host.digits names) e, Host.display e.typ
+               with
+               | Some text, _ -> R.String text
+               | None, shape ->
+                 (match shape with
+                  | Integer -> Dplyr.integer_text v
+                  | Floating ->
+                    R.call "rp_float" [ v; R.Number (string_of_int (Host.digits names)) ]
+                  | Quoted -> R.call "rp_quote" [ v ]
+                  | Boolean -> R.If (v, R.String "TRUE", R.String "FALSE")
+                  | Date ->
+                    R.call
+                      "paste0"
+                      [ R.String "d\""; R.call "rp_date_text" [ v ]; R.String "\"" ]
+                  | Time ->
+                    R.call
+                      "paste0"
+                      [ R.String "t\""; R.call "as.character" [ v ]; R.String "\"" ]
+                  | Regex -> R.call "paste0" [ R.String "r\""; v; R.String "\"" ]
+                  | ( Duration
+                    | Period
+                    | Function
+                    | Dynamic
+                    | List _
+                    | Option _
+                    | Tuple _
+                    | Record _ ) as shape ->
+                    R.call
+                      "rp_show"
+                      [ v
+                      ; R.String (Yojson.Basic.to_string (Host.descriptor shape))
+                      ; R.Number (string_of_int (Host.digits names))
+                      ]))
           ; R.Positional (R.String "\n")
           ; R.Named ("sep", R.String "")
           ] )

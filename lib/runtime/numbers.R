@@ -36,6 +36,17 @@ rp_date <- function(x) {
   x
 }
 
+rp_unparsed <- function() {
+  rp_fail("parse-failure", "Text is not a date in the given format")
+}
+
+rp_parsed <- function(text, value) {
+  if (any(!is.na(text) & is.na(value))) {
+    rp_unparsed()
+  }
+  value
+}
+
 rp_int_sum <- function(x) {
   rp_int(sum(abs(x), na.rm = TRUE))
   sum(x, na.rm = TRUE)

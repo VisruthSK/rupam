@@ -71,6 +71,9 @@ is written out as text instead of being formatted when the script runs. A
 runtime helper is a last resort, allowed only where the host has no direct
 equivalent (for example `rp_seq`), and a script carries only the helpers it
 calls. Sessions may use more helpers, for checks that exported code omits.
+A session check on a column currently covers every row, including rows that an
+`if` or `match` does not select, so it can report an error exported code would
+not reach.
 
 The viewer compiles Rupam expressions through the same selected dialect as the REPL and script compiler.
 The manifest is derived from the TransformIR, lock and capability table.

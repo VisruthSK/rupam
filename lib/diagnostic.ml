@@ -25,6 +25,7 @@ type code =
   | Refinement_required
   | Missing_policy_required
   | Missing_under_error
+  | Parse_failure
   | Empty_rows
   | Int_range
   | Arithmetic_overflow
@@ -126,6 +127,7 @@ let name = function
   | Refinement_required -> "refinement-required"
   | Missing_policy_required -> "missing-policy-required"
   | Missing_under_error -> "missing-under-error"
+  | Parse_failure -> "parse-failure"
   | Empty_rows -> "empty-rows"
   | Int_range -> "int-range"
   | Arithmetic_overflow -> "arithmetic-overflow"
@@ -216,6 +218,10 @@ let explanation = function
      result missing, `error` stops the run."
   | Missing_under_error ->
     "A missing value reached an operation whose policy is `missing = error`."
+  | Parse_failure ->
+    "Text given to a parser such as `parse_date` is not a value of the type it parses. \
+     Fix the text, or write `invalid = none` (or call `parse_date_or_none`) to turn such \
+     text into `None` and handle it with `match` or `??`."
   | Empty_rows ->
     "A reduction such as `mean` has no value when there are no rows. A `summarize` \
      without `by =` may see none, so its reductions can be missing even over a column \

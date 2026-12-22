@@ -244,4 +244,5 @@ val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t
 val column_id : table -> string -> column_id option
 val column_name : table -> column_id -> string
+val constant_text : constant -> string
 val project_order : table -> column_id list -> (column_id * direction) list option

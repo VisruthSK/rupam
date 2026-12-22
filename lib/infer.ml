@@ -210,17 +210,6 @@ let demand ctx ~reason (x : C.expr) presence =
      | _, _, None, _ -> fail x.span Type_mismatch "Expected Int, found Int?")
 ;;
 
-let shown_constant : C.constant -> string = function
-  | Int i | Number i -> Integer.to_string i
-  | Float f -> Display.float f
-  | Text s | Path s -> s
-  | Bool b -> Display.bool b
-  | Date d -> Calendar.to_iso d
-  | Time t -> Time_of_day.to_iso t
-  | Regex r -> Regex.source r
-  | Picture p -> Date_format.picture p
-;;
-
 let rec expr ctx (x : Syntax.expr) : C.expr =
   match x.form with
   | Literal _ | Name _ | Last -> node ctx x
@@ -741,6 +730,20 @@ and arguments ctx span callee args =
             (callee ^ " takes no argument named " ^ label_name label))
       args )
 
+and invalid_text (b : Prelude.builtin) args : Prelude.builtin * _ =
+  let given, args =
+    List.partition (fun (label, _) -> label = Some (Configures (Plain "invalid"))) args
+  in
+  match b, given with
+  | _, [] -> b, args
+  | Row (Parse_date | Parse_date_or_none), [ (_, { form = Name (Bare, "none"); _ }) ] ->
+    Row Parse_date_or_none, args
+  | Row (Parse_date | Parse_date_or_none), [ (_, { form = Name (Bare, "error"); _ }) ] ->
+    Row Parse_date, args
+  | Row (Parse_date | Parse_date_or_none), (_, (x : Syntax.expr)) :: _ ->
+    fail x.span Wrong_arguments "invalid = takes error or none"
+  | _ -> b, given @ args
+
 and takes span n count given =
   if List.length given <> count
   then
@@ -772,6 +775,7 @@ and named_call ctx span f n args =
   | None, _, None, Some kind ->
     expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n kind args)
   | None, Some b, None, None ->
+    let b, args = invalid_text b args in
     let missing, values = arguments ctx span n args in
     let values =
       match b with
@@ -1022,7 +1026,7 @@ and location ctx (x : Syntax.expr) =
     let e = expr ctx x in
     expect x.span (T.single Path) e.typ;
     (match constant_value ctx e with
-     | Some c -> shown_constant c
+     | Some c -> C.constant_text c
      | None -> Diagnostic.needs_constant e.span ~what:"A file path" ~written:"p\"...\"")
 
 and path ctx pieces =
@@ -1040,7 +1044,7 @@ and path ctx pieces =
          | Slot { value; echo; format = None } ->
            let e = expr ctx value in
            (match constant_value ctx e with
-            | Some c -> Option.value echo ~default:"" ^ shown_constant c
+            | Some c -> Option.value echo ~default:"" ^ C.constant_text c
             | None ->
               Diagnostic.needs_constant
                 e.span
@@ -1056,7 +1060,7 @@ and constant_value ctx (e : C.expr) : C.constant option =
   | Text parts ->
     let piece = function
       | C.Fixed s -> Some s
-      | Shown (x, None) -> Option.map shown_constant (constant_value ctx x)
+      | Shown (x, None) -> Option.map C.constant_text (constant_value ctx x)
       | Shown (_, Some _) -> None
     in
     let rec collect acc = function

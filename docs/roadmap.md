@@ -173,7 +173,11 @@ Windows.
    is written (C110, C119, C121, C123; fixes C11 on dplyr). With it, the
    development checks name the violated requirement of `/`, `%`, `sqrt`,
    `log` and `^` and suggest a filter or safe helper, instead of reporting a
-   non-finite result, without failing on rows a guard excludes.
+   non-finite result, without failing on rows a guard excludes. Until then a
+   session check on a column also covers rows that `if` or `match` does not
+   select: in `if (n == 1) d + days(1) else d`, a row with another `n` and the
+   date 9999-12-31 is reported as out of range. `Int` overflow, date ranges and
+   `parse_date` are all affected. Exported code is not.
 7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
    combines columns from different stages or filters is rejected at the call.
@@ -212,9 +216,12 @@ Windows.
 14. **Fewer runtime helpers in exported code**
     ([rule](spec/dialects.md#dialect-modules)). Remove each `rp_*` helper the
     compiler can resolve from types: expand `rp_equal` into native
-    comparisons of known fields, print constants without `rp_quote` and
-    `rp_float`, and export one named function for each type a helper is
-    used with, so a helper such as `render(x) := "<{x}>"` keeps its name.
+    comparisons of known fields, print computed values without `rp_show`, and
+    export one named function for each type a helper is used with, so a
+    helper such as `render(x) := "<{x}>"` keeps its name.
+15. **The remaining parsers**: `parse_int`, `parse_float`, `parse_bool`,
+    `parse_datetime` and `parse_enum`, each an error on invalid text with an
+    `_or_none` alias, as `parse_date` is now.
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 

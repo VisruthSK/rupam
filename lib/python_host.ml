@@ -320,11 +320,22 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Days, [ n ] -> days n
   | Months, [ n ] -> n
   | Years, [ n ] -> P.Binary (Multiply, n, P.Int "12")
-  | Parse_date, [ s; f ] ->
-    scalar_date
-      (Polars.parse_date
-         (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
-         f)
+  | Parse_date, [ s; f ] when not checked ->
+    P.meth
+      (P.meth
+         (P.Attribute (P.Name "datetime", "datetime"))
+         "strptime"
+         [ P.Positional s; P.Positional f ])
+      "date"
+      []
+  | (Parse_date | Parse_date_or_none), [ s; f ] ->
+    let parsed =
+      scalar_date
+        (Polars.parse_date
+           (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
+           f)
+    in
+    if row = Parse_date then P.call "rp_parsed" [ parsed ] else parsed
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -518,7 +529,7 @@ and node names (e : C.expr) : P.expr =
          | Date | Time -> P.meth (go x) "isoformat" []
          | _ -> P.call "rp_dynamic" [ go x ])
     in
-    (match List.map part pieces with
+    (match List.map part (Host.inserted_text pieces) with
      | [] -> P.Str ""
      | first :: rest -> List.fold_left (fun a b -> P.Binary (Add, a, b)) first rest)
   | Table t -> table names t
@@ -642,29 +653,42 @@ let statement names : C.item -> P.statement option = function
       (P.Expression
          (P.call
             "print"
-            [ (match Host.display e.typ with
-               | Integer -> P.call "str" [ v ]
-               | Floating ->
-                 P.call "rp_float" [ v; P.Int (string_of_int (Host.digits names)) ]
-               | Quoted -> P.call "rp_quote" [ v ]
-               | Boolean -> P.If (v, P.Str "TRUE", P.Str "FALSE")
-               | ( Date
-                 | Time
-                 | Regex
-                 | Duration
-                 | Period
-                 | Function
-                 | Dynamic
-                 | List _
-                 | Option _
-                 | Tuple _
-                 | Record _ ) as shape ->
-                 P.call
-                   "rp_show"
-                   [ v
-                   ; P.Str (Yojson.Basic.to_string (Host.descriptor shape))
-                   ; P.Int (string_of_int (Host.digits names))
-                   ])
+            [ (match
+                 Host.printed_constant ~digits:(Host.digits names) e, Host.display e.typ
+               with
+               | Some text, _ -> P.Str text
+               | None, shape ->
+                 (match shape with
+                  | Integer -> P.call "str" [ v ]
+                  | Floating ->
+                    P.call "rp_float" [ v; P.Int (string_of_int (Host.digits names)) ]
+                  | Quoted -> P.call "rp_quote" [ v ]
+                  | Boolean -> P.If (v, P.Str "TRUE", P.Str "FALSE")
+                  | Date ->
+                    P.Binary
+                      ( Add
+                      , P.Binary (Add, P.Str "d\"", P.meth v "isoformat" [])
+                      , P.Str "\"" )
+                  | Time ->
+                    P.Binary
+                      ( Add
+                      , P.Binary (Add, P.Str "t\"", P.meth v "isoformat" [])
+                      , P.Str "\"" )
+                  | Regex -> P.Binary (Add, P.Binary (Add, P.Str "r\"", v), P.Str "\"")
+                  | ( Duration
+                    | Period
+                    | Function
+                    | Dynamic
+                    | List _
+                    | Option _
+                    | Tuple _
+                    | Record _ ) as shape ->
+                    P.call
+                      "rp_show"
+                      [ v
+                      ; P.Str (Yojson.Basic.to_string (Host.descriptor shape))
+                      ; P.Int (string_of_int (Host.digits names))
+                      ]))
             ]))
   | Write ({ node = Table t; _ }, path) ->
     Some

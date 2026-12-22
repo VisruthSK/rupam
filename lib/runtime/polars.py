@@ -73,6 +73,13 @@ def rp_int_column(series):
     return series.cast(pl.Int64)
 
 
+def rp_parsed_column(columns):
+    text, values = columns
+    if (text.is_not_null() & values.is_null()).any():
+        rp_unparsed()
+    return values
+
+
 def rp_date_column(series):
     if not series.dt.year().is_between(datetime.MINYEAR, datetime.MAXYEAR).all():
         rp_date_range_error()

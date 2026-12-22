@@ -41,6 +41,8 @@ val integer : TransformIR.expr -> bool
 val number_format : TransformIR.expr -> string -> string
 val reduction_kind : names -> Prelude.reduction -> TransformIR.expr -> string
 val risky : TransformIR.expr -> bool
+val inserted_text : TransformIR.piece list -> TransformIR.piece list
+val printed_constant : digits:int -> TransformIR.expr -> string option
 val nonportable : TransformIR.item list -> string list
 
 val patterns

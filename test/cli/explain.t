@@ -13,7 +13,7 @@
          'wrong-arguments', 'needs-constant', 'not-a-function', 'not-a-value',
          'not-a-table', 'optional-condition', 'invalid-policy',
          'refinement-required', 'missing-policy-required',
-         'missing-under-error', 'empty-rows', 'int-range',
+         'missing-under-error', 'parse-failure', 'empty-rows', 'int-range',
          'arithmetic-overflow', 'row-domain-mismatch', 'length-mismatch',
          'shape-conflict', 'column-required', 'scalar-required',
          'duplicate-name', 'invalid-selector', 'unordered-slice', 'not-a-key',
