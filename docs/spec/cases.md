@@ -155,6 +155,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C241 | Present argument to an optional parameter | `f(x: Float?) := x ?? 0.0` called with `1.0`, `Some(2.0)` and `None` | `(1.0, 2.0, 0.0)`: a present argument meets an optional parameter | active |
 | C339 | `match?` on a helper's parameter | `size(x) := match? x { v => if (v < 0) -v else v }` over a column that can be missing | `None` where the input is missing; over a required column the result stays required | active |
 | C352 | The right side of `and` where the left is missing | `between(x: Int?) := x > 0 and x < 9`, applied to `None` and `3`, and `v > 0 or v < -2` over `[None, 6]` | `(None, TRUE)` and `[None, TRUE]`: a comparison that is missing does not prove its input present | active |
+| C353 | A double negation in a filter | `filter(not (not (id > 3)))` | the rows where `id > 3`; generated R must not print `!!`, which unquotes | active |
 
 ### [Numbers](types.md#numbers)
 
@@ -168,12 +169,12 @@ results are compared. A pending case is specified but not yet implemented.
 | C50 | Approximate comparison is symmetric | `1.0 ~= 1.000000001` in both operand orders; `0.0 == -0.0` | TRUE in both approximate comparisons; exact TRUE for zero | active |
 | C111 | Integer sum overflow in any order | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range | active |
 | C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
+| C343 | A product over a vector | `prod([2, 3, -4])` | `-24.0`, a `Float` even for `Int` input | active |
+| C344 | A product too large for a Float | `prod([1e200, 1e200])` | `arithmetic-overflow`: a nonfinite result fails | active |
 | C354 | Overflow behind a Bool or Int result | `filter(x * x > 1.0)` in a session, where a row holds `1e300` | `arithmetic-overflow`, as `mutate(y := x * x)` gives | active |
 | C367 | Overflow at rows a guard excludes | `filter(c < 2 and c * 9007199254740991 > 5)` and `if (b < 10) b + 5 else 0`, where the arithmetic overflows only in rows the guards exclude | the rows and values, with no error | active |
 | C368 | Overflow behind a comparison in a new column | `mutate(big := x * x > 1.0)`, where a row holds `1e300` | `arithmetic-overflow`: the comparison hides no infinite value | active |
 | C369 | Overflow in a group no row asks for | a grouped `if (b < 10) sum(b) else 0`, where the sum overflows only in the group whose rows all take the other branch | the values, with no error; without `by`, some row asks for the sum and it is `arithmetic-overflow` | active |
-| C343 | A product over a vector | `prod([2, 3, -4])` | `-24.0`, a `Float` even for `Int` input | active |
-| C344 | A product too large for a Float | `prod([1e200, 1e200])` | `arithmetic-overflow`: a nonfinite result fails | active |
 | C372 | An overflow before a missing-value check | `mutate(w := Int(round(reading)) * 9007199254740991)`, then `mean(w)` with `missing = error`, where one row overflows and another is missing | arithmetic-overflow, from the earlier step | active |
 | C388 | Negative zero from Int arithmetic | `Float(v * -1)` where `v` is the Int `0` | `[0.0]` on every target: an Int has no negative zero | only python-polars |
 
