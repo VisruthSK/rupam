@@ -24,7 +24,7 @@ let seed =
   | None -> 0
 ;;
 
-let scope () = Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ()
+let scope () = Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ()
 
 let signatures source =
   match Elaborate.program (scope ()) (Frontend.read source) with

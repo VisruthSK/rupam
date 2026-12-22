@@ -10,11 +10,13 @@ let undocumented file names =
 ;;
 
 let%expect_test "every built verb and builtin is in the specification" =
+  let library = (Rupam.Elaborate.environment ~directory:"." ~strict:true ()).library in
   List.iter
     print_endline
     (undocumented "../../docs/spec/tables.md" Rupam.Verb.names
      @ undocumented
          "../../docs/spec/stdlib.md"
-         (List.sort_uniq compare (List.map fst Rupam.Prelude.all)));
+         (List.sort_uniq compare (List.map fst Rupam.Prelude.all @ List.map fst library))
+    );
   [%expect {| |}]
 ;;

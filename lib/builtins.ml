@@ -181,69 +181,6 @@ let windowed ctx span name kind args =
   | (Lag | Lead), _ -> fail span Wrong_arguments (name ^ " takes one column")
 ;;
 
-type standardizer =
-  | Center
-  | Scale
-  | Standardize
-  | Rescale
-
-let standardizer_names =
-  [ "center", Center; "scale", Scale; "standardize", Standardize; "rescale", Rescale ]
-;;
-
-let standardizer n = List.assoc_opt n standardizer_names
-
-let standardize ~in_table span n kind args =
-  let node form : Syntax.expr = { form; span } in
-  let name n = node (Name (Bare, n)) in
-  let binary op a b = node (Binary (op, a, b)) in
-  let policy, x =
-    match
-      List.partition (fun (label, _) -> label = Some (Configures (Plain "missing"))) args
-    with
-    | policy, [ (None, x) ] -> policy, x
-    | _ -> fail span Wrong_arguments (n ^ " takes one column or vector and missing =")
-  in
-  let reduce f = node (Call (name f, (None, x) :: policy)) in
-  let locals, divisor =
-    match kind with
-    | Center -> [ "·mean", reduce "mean" ], None
-    | Scale -> [ "·sd", reduce "sd" ], Some (name "·sd")
-    | Standardize -> [ "·mean", reduce "mean"; "·sd", reduce "sd" ], Some (name "·sd")
-    | Rescale ->
-      ( [ "·min", reduce "min"; "·max", reduce "max" ]
-      , Some (binary Sub (name "·max") (name "·min")) )
-  in
-  let shifted v =
-    match kind with
-    | Scale -> v
-    | Rescale -> binary Sub v (name "·min")
-    | Center | Standardize -> binary Sub v (name "·mean")
-  in
-  let value v =
-    match divisor with
-    | None -> shifted v
-    | Some d ->
-      let nonzero =
-        node
-          (Call
-             ( name "coalesce"
-             , [ None, binary Not_equal d (node (Literal (Float "0.0")))
-               ; None, node (Literal (Bool false))
-               ] ))
-      in
-      node (If (nonzero, binary Div (shifted v) d, node (Literal Absent)))
-  in
-  let body =
-    if in_table
-    then value x
-    else
-      node
-        (Call (name "map", [ None, x; None, node (Lambda ([ "·v" ], value (name "·v"))) ]))
-  in
-  List.fold_right (fun (n, e) body -> node (Local (n, e, body))) locals body
-;;
-
 let fallback level span (v : C.expr) (alternative : C.expr) =
   let pv = parts span v.typ
   and pa = parts span alternative.typ in

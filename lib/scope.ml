@@ -47,6 +47,7 @@ and binding =
 
 and env =
   { names : (string * binding) list
+  ; library : (string * helper) list
   ; inputs : inputs
   ; types : (string * T.scheme) list
   ; refined : (string * Interval.t) list
@@ -83,8 +84,9 @@ let offline =
   }
 ;;
 
-let empty ?(inputs = offline) ~directory ~strict () =
+let empty ?(inputs = offline) ~library ~directory ~strict () =
   { names = []
+  ; library
   ; inputs
   ; types = []
   ; refined = []

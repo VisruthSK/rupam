@@ -21,10 +21,14 @@ let shape_failure span (earlier : T.use) (later : T.use) =
     | allowed when not (List.mem T.Scalar allowed) -> "as a column or vector to reduce"
     | _ -> "element by element"
   in
-  let here = if later.at = (Lexing.dummy_pos, Lexing.dummy_pos) then span else later.at in
+  let located (u : T.use) = u.at <> (Lexing.dummy_pos, Lexing.dummy_pos) in
+  let here = if located later then later.at else span in
   Diagnostic.fail
     ~span:here
-    ~related:[ earlier.at, "and " ^ described earlier ^ " here" ]
+    ~related:
+      (if located earlier
+       then [ earlier.at, "and " ^ described earlier ^ " here" ]
+       else [])
     code
     (match code with
      | Shape_conflict ->

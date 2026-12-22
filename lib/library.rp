@@ -1,0 +1,26 @@
+positive(x) := if (coalesce(x > 0, FALSE)) x else None
+nonnegative(x) := if (coalesce(x >= 0, FALSE)) x else None
+nonzero(x) := if (coalesce(x != 0, FALSE)) x else None
+ratio(a, b) := if (coalesce(b != 0, FALSE)) a / b else None
+
+center(x) := {
+  middle := mean(x)
+  x - middle
+}
+
+scale(x) := {
+  spread := sd(x)
+  x / nonzero(spread)
+}
+
+standardize(x) := {
+  middle := mean(x)
+  spread := sd(x)
+  (x - middle) / nonzero(spread)
+}
+
+rescale(x) := {
+  low := min(x)
+  width := max(x) - low
+  (x - low) / nonzero(width)
+}

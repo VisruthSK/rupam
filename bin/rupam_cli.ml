@@ -60,7 +60,7 @@ let targeted directory target strict action =
 let elaborate (project : Project.t) path ds =
   snd
     (Elaborate.program
-       (Scope.empty
+       (Elaborate.environment
           ~inputs:Native.inputs
           ~directory:(Project.base project (Filename.dirname path))
           ~strict:project.strict.value
