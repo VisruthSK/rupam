@@ -36,6 +36,7 @@ let%expect_test "the types derived from the library's definitions" =
     (scope ()).library;
   [%expect
     {|
+    mad : (Column<Float>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     positive : (Number) -> Number?
     nonnegative : (Number) -> Number?
     nonzero : (Number) -> Number?

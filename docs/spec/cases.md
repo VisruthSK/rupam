@@ -304,6 +304,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C340 | A reduction beside the vector it reads | `x - median(x)` and `median(abs(x - median(x)))` over `[1.0, 2.0, 4.0]` | `[-1.0, 0.0, 2.0]`, whose entries are all present, so the outer `median` needs no policy | active |
 | C341 | A reduction beside a different vector | `x - median(y)` | `[Float?]`: `y` may be empty while `x` is not | active |
 | C342 | Products per group | `prod(x, missing = skip)` per group, with a group that has no present value | a `Float` product per group, and `None` where no value is present | active |
+| C349 | Counting a Bool vector with a missing item | `mean([TRUE, None], missing = skip)` and `sum([TRUE, None], missing = keep)` | `(1.0, None)`: a missing Bool stays missing when it is counted | active |
+| C351 | Averaging integers with a missing item | `mean([1, None], missing = skip)` | `1.0`: converting a missing Int to Float leaves it missing | active |
 
 ## Tables
 
@@ -454,6 +456,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C138 | Distinct count with missing values | `n_distinct([1, 2, None, None])` under `keep` and `skip` | 3 and 2, both `Int` | active |
 | C139 | First and last with missing values | `first`/`last` of `[None, 10, 20]` and `[10, 20, None]` under `keep` and `skip` | first: `None`/10 under keep, 10/10 under skip; last: 20/`None` under keep, 20/20 under skip | active |
 | C157 | Count and proportion of a condition | `summarize(count := sum(cost > 0.0), proportion := mean(cost > 0.0), missing = skip)` | `Int` count and `Float` proportion of `TRUE` | active |
+| C350 | A statistic defined from others | `mad([1.0, 2.0, 4.0])`, rounded | `1.48`, the scaled median absolute deviation; no compiler rule names `mad` | active |
 
 ### [Transforms](stdlib.md#transforms)
 

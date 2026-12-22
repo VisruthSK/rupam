@@ -225,6 +225,15 @@ let strict body =
        body)
 ;;
 
+(* R stores Int and Float alike, so converting an element leaves it as it is. *)
+let rec only_converts (id : C.id) (e : C.expr) =
+  match e.node with
+  | Variable v -> v.stamp = id.stamp
+  | Convert x -> only_converts id x
+  | Lift ([ (v, x) ], body) -> only_converts id x && only_converts v body
+  | _ -> false
+;;
+
 (* Arithmetic that R runs on whole vectors. A session checks each element. *)
 let vectorised names bound body =
   let numeric (t : T.t) =
@@ -397,8 +406,7 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.Block
         ( List.map (fun (id, x) -> Host.name names id, go x) bound
         , R.If (test, none e.typ, go body) )
-    | Each ([ (id, xs) ], { node = Convert { node = Variable v; _ }; _ })
-      when v.stamp = id.stamp -> go xs
+    | Each ([ (id, xs) ], body) when only_converts id body -> go xs
     | Each (bound, body) when vectorised names bound body ->
       go (List.fold_left (fun body (id, xs) -> C.replace [ id, xs ] body) body bound)
     | Each (bound, body) ->

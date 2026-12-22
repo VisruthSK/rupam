@@ -131,14 +131,14 @@ let operands (e : C.expr) =
     Some (shown, fun values -> C.Text (rebuild values pieces))
   | Convert x ->
     Some
-      ( [ one true false x ]
+      ( [ one true true x ]
       , function
         | [ x ] -> C.Convert x
         | _ -> assert false )
   | If (c, a, b) ->
     let vector = T.shape_now c.typ.shape = Some Vector in
     Some
-      ( [ one vector (not vector) c; one vector false a; one vector false b ]
+      ( [ one vector true c; one vector false a; one vector false b ]
       , function
         | [ c; a; b ] -> C.If (c, a, b)
         | _ -> assert false )
