@@ -58,6 +58,9 @@ Talk to the author before any real design work: new or changed semantics, langua
   changes to the specification and to semantics: programs newly accepted or
   rejected, and changed results, diagnostics or generated code.
   Implementation details go in a separate, later section.
+- Never merge a pull request with an open design decision. The author settles
+  each one first, and the pull request and the specification record the answer.
+  List any that remain in the description and keep the pull request a draft.
 
 ## Website
 
