@@ -283,6 +283,36 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
                 [ P.Positional (P.Binary (Add, P.meth (go x) "count" [], P.Int "1")) ]
             else place)
            "Int64"
+       | Ranking { ties; input; decision } ->
+         let x = go input in
+         let method_, kind =
+           match ties with
+           | Average_ties -> "average", "Float64"
+           | Min_ties -> "min", "Int64"
+           | Max_ties -> "max", "Int64"
+           | Dense_ties -> "dense", "Int64"
+         in
+         let ranked = cast (P.meth x "rank" [ P.Positional (P.Str method_) ]) kind in
+         if C.decided decision = Keep && T.is_optional input.typ
+         then choose (P.Binary (Equal, P.meth x "null_count" [], P.Int "0")) ranked P.Null
+         else ranked
+       | Running { average; input; decision } ->
+         let x = go input in
+         let x = if order = [] then x else sorted x in
+         let total = P.meth x "cum_sum" [] in
+         let value =
+           if average then P.Binary (Divide, total, P.meth x "cum_count" []) else total
+         in
+         let value =
+           if C.decided decision = Keep && T.is_optional input.typ
+           then
+             choose
+               (P.Unary (Invert, P.meth (P.meth x "is_null" []) "cum_max" []))
+               value
+               P.Null
+           else value
+         in
+         if order = [] then value else P.meth value "gather" [ P.Positional (places ()) ]
        | Position ->
          let start = if order = [] then position else places () in
          cast (P.Binary (Add, start, P.Int "1")) "Int64"
@@ -386,6 +416,56 @@ let flag ~scalar (c : Checks.t) =
   Option.get (every flags), P.Name failure
 ;;
 
+(* The table a step combines with itself. *)
+let rows = "rp_rows"
+
+let after e links =
+  match e with
+  | P.Chain (base, earlier) -> P.Chain (base, earlier @ links)
+  | e -> P.Chain (e, links)
+;;
+
+let combinations ~scalar (grid : C.grid) =
+  let unique = P.link "unique" [ P.Keyword ("maintain_order", P.Bool true) ] in
+  let read names =
+    P.Chain
+      ( P.Name rows
+      , (P.link "select" [ P.Positional (P.names (grid.within @ names)) ]
+         :: (if grid.present then [ P.link "drop_nulls" [] ] else []))
+        @ [ unique ] )
+  in
+  let supplied name holds values =
+    P.Chain
+      ( P.Call
+          ( pl "LazyFrame"
+          , [ P.Positional (P.Dict [ P.Str name, scalar values ])
+            ; P.Keyword ("schema", P.Dict [ P.Str name, pl (dtype holds) ])
+            ] )
+      , [ unique ] )
+  in
+  let join (domain : C.domain) =
+    match domain with
+    | Observed names when grid.within <> [] ->
+      P.link
+        "join"
+        [ P.Positional (read names)
+        ; P.Keyword ("on", P.names grid.within)
+        ; P.Keyword ("nulls_equal", P.Bool true)
+        ]
+    | Observed names ->
+      P.link "join" [ P.Positional (read names); P.Keyword ("how", P.Str "cross") ]
+    | Supplied { name; holds; values } ->
+      P.link
+        "join"
+        [ P.Positional (supplied name holds values); P.Keyword ("how", P.Str "cross") ]
+  in
+  match grid.domains with
+  | Observed names :: rest -> after (read names) (List.map join rest)
+  | Supplied { name; holds; values } :: rest when grid.within = [] ->
+    after (supplied name holds values) (List.map join rest)
+  | domains -> after (read []) (List.map join domains)
+;;
+
 let step ~checked ~scalar span : C.step -> P.link list =
   let go = expression ~checked ~scalar in
   let at name args = P.link ~span name args in
@@ -425,6 +505,7 @@ let step ~checked ~scalar span : C.step -> P.link list =
     ]
   | Take n -> [ at "head" [ P.Positional (P.Int (string_of_int n)) ] ]
   | Distinct _ -> [ at "unique" [ P.Keyword ("maintain_order", P.Bool true) ] ]
+  | Validate _ -> []
   | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ ->
     invalid_arg "the session checks an assertion and never pipes it"
   | Pivot_longer { ids; columns; names_to; values_to; _ } ->
@@ -436,15 +517,110 @@ let step ~checked ~scalar span : C.step -> P.link list =
         ; P.Keyword ("value_name", P.Str values_to)
         ]
     ]
-  | Pivot_wider { ids; names_from; values_from; levels } ->
-    [ at
+  | Expand grid ->
+    [ at "pipe" [ P.Positional (P.Lambda ([ rows ], combinations ~scalar grid)) ] ]
+  | Complete { grid; fill; everywhere } ->
+    let columns = P.names (C.grid_columns grid) in
+    let absent =
+      after
+        (combinations ~scalar grid)
+        [ P.link
+            "join"
+            [ P.Positional (P.Name rows)
+            ; P.Keyword ("on", columns)
+            ; P.Keyword ("how", P.Str "anti")
+            ; P.Keyword ("nulls_equal", P.Bool true)
+            ]
+        ]
+    in
+    let fill = List.filter (fun (_, (x : C.expr)) -> x.node <> Absent) fill in
+    let filled cells =
+      if cells = [] then [] else [ P.link "with_columns" [ P.Positional (P.List cells) ] ]
+    in
+    let fresh = if everywhere then [] else List.map (fun (n, x) -> alias n (go x)) fill
+    and stale =
+      if everywhere
+      then
+        List.map
+          (fun (n, x) ->
+             P.meth
+               (P.Call (pl "col", [ P.Positional (P.Str n) ]))
+               "fill_null"
+               [ P.Positional (go x) ])
+          fill
+      else []
+    in
+    let whole =
+      P.Call
+        ( pl "concat"
+        , [ P.Positional (P.List [ P.Name rows; after absent (filled fresh) ])
+          ; P.Keyword ("how", P.Str "diagonal_relaxed")
+          ] )
+    in
+    at "pipe" [ P.Positional (P.Lambda ([ rows ], whole)) ] :: filled stale
+  | Pivot_wider { ids; names_from; values_from; levels; fill; discovered = _ } ->
+    (* Polars gives an empty table one row when a pivot has no index. *)
+    let whole = ".row" in
+    let pivoted =
+      at
         "pivot"
         [ P.Positional (P.Str names_from)
         ; P.Keyword ("on_columns", P.names levels)
-        ; P.Keyword ("index", P.names ids)
+        ; P.Keyword ("index", P.names (if ids = [] then [ whole ] else ids))
         ; P.Keyword ("values", P.Str values_from)
         ]
-    ]
+    in
+    let column name = P.Call (pl "col", [ P.Positional name ]) in
+    let around links =
+      if ids <> []
+      then links
+      else
+        (at
+           "with_columns"
+           [ P.Positional (alias whole (P.Call (pl "lit", [ P.Positional (P.Int "0") ])))
+           ]
+         :: links)
+        @ [ at "drop" [ P.Positional (P.Str whole) ] ]
+    in
+    around
+      (match fill with
+       | None -> [ pivoted ]
+       | Some { cell; beside_missing = false } ->
+         [ pivoted
+         ; at
+             "with_columns"
+             [ P.Positional
+                 (P.meth (column (P.names levels)) "fill_null" [ P.Positional (go cell) ])
+             ]
+         ]
+       | Some { cell; beside_missing = true } ->
+         (* A cell holding None is a present struct, so only absent cells are null. *)
+         let opened level =
+           let c = column (P.Str level) in
+           P.meth
+             (P.meth
+                (P.Call (pl "when", [ P.Positional (P.meth c "is_null" []) ]))
+                "then"
+                [ P.Positional (go cell) ])
+             "otherwise"
+             [ P.Positional
+                 (P.meth
+                    (P.Attribute (c, "struct"))
+                    "field"
+                    [ P.Positional (P.Str values_from) ])
+             ]
+           |> fun e -> P.Positional (alias level e)
+         in
+         [ at
+             "with_columns"
+             [ P.Positional
+                 (alias
+                    values_from
+                    (P.Call (pl "struct", [ P.Positional (P.Str values_from) ])))
+             ]
+         ; pivoted
+         ; at "with_columns" (List.map opened levels)
+         ])
 ;;
 
 let file (f : C.file) ~path =
@@ -514,6 +690,13 @@ let staged ~checked ~scalar (s : C.stage) =
   | Mutate { value; by; _ } -> computed ~by [ value ]
   | Summarize { measures; by } -> computed ~by (List.map snd measures)
   | Arrange keys -> computed (List.map fst keys)
+  | Validate checks ->
+    let check (check, x) =
+      P.Tuple [ P.Str (Validation.to_json check); expression ~checked ~scalar x ]
+    in
+    P.call
+      "rp_validate"
+      [ computed (List.map snd checks); P.List (List.map check checks) ]
   | Assert_key columns -> P.call "rp_assert_key" [ P.names columns ]
   | Assert_present columns -> P.call "rp_assert_present" [ P.names columns ]
   | Assert_total columns -> P.call "rp_assert_total" [ P.names columns ]
@@ -523,7 +706,8 @@ let staged ~checked ~scalar (s : C.stage) =
       [ P.Str place; P.Int (string_of_int count); P.names columns ]
   | Pivot_wider { ids; names_from; levels; _ } ->
     P.call "rp_pivot_keys" [ apply (); P.names ids; P.Str names_from; P.names levels ]
-  | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _ -> computed []
+  | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _ | Expand _ | Complete _ ->
+    computed []
 ;;
 
 let rec render ~checked ~scalar ~name ~path (t : C.table) =
@@ -583,6 +767,25 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
               ([ "rp_left"; "rp_right" ], joined (P.Name "rp_left") (P.Name "rp_right"))
           ]
       else joined l r
+    | Rows columns ->
+      let cells (c : C.literal_column) =
+        P.Str c.column, P.List (List.map scalar c.cells)
+      in
+      let kind (c : C.literal_column) = P.Str c.column, pl (dtype c.holds) in
+      P.Call
+        ( pl "LazyFrame"
+        , [ P.Positional (P.Dict (List.map cells columns))
+          ; P.Keyword ("schema", P.Dict (List.map kind columns))
+          ] )
+    | Bind_rows tables ->
+      let bound frames =
+        P.Call
+          ( pl "concat"
+          , [ P.Positional (P.List frames); P.Keyword ("how", P.Str "diagonal_relaxed") ]
+          )
+      in
+      let frames = List.map (render ~checked ~scalar ~name ~path) tables in
+      if checked then P.call "rp_bound" [ P.List frames ] else bound frames
   in
   match checked, C.stages t with
   | false, stages ->

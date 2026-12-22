@@ -1,0 +1,15 @@
+id = "C428"
+status = "active"
+title = "A check that can be missing needs a policy"
+section = "contracts.md#validation"
+program = '''`validate(ok)` where `ok` is a `Bool?`'''
+expected = '''`optional-condition`'''
+
+[run]
+source = '''
+t := Table([{id = 1, ok = TRUE}, {id = 2, ok = FALSE}, {id = 3, ok = None}, {id = 4, ok = None}]) |> assert_key(id)
+t |> validate(ok)
+'''
+
+[expect]
+diagnostic = "optional-condition"

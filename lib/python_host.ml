@@ -533,6 +533,8 @@ and node names (e : C.expr) : P.expr =
      | [] -> P.Str ""
      | first :: rest -> List.fold_left (fun a b -> P.Binary (Add, a, b)) first rest)
   | Table t -> table names t
+  | Lookup t ->
+    P.call "next" [ P.call "iter" [ P.meth (collected names t) "to_dicts" [] ]; P.Null ]
   | Foreign (m, f, _) ->
     Diagnostic.fail
       ~span:e.span
@@ -633,9 +635,8 @@ and match_ names subject arms =
   P.Call
     ( P.Lambda ([ "rp_subject" ], List.fold_right branch arms P.Null)
     , [ P.Positional (go subject) ] )
-;;
 
-let collected names (t : C.table) =
+and collected names (t : C.table) =
   match table names t with
   | frame when Host.checked names -> P.call "rp_collect" [ frame ]
   | P.Chain (base, links) -> P.Chain (base, links @ [ P.link "collect" [] ])

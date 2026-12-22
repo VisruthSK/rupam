@@ -19,9 +19,35 @@ rp_polars <- function(data, ints) {
   ))$cast(polars::pl$Int64))
 }
 
+rp_reports <- new.env()
+
+rp_validate <- function(counts, conditions) {
+  state <- new.env()
+  report <- function(row) {
+    if (is.null(state$told)) {
+      row <- as.numeric(row)
+      found <- lapply(seq_along(conditions), function(i) {
+        list(
+          check = conditions[[i]],
+          passed = row[[3 * i - 2]],
+          failed = row[[3 * i - 1]],
+          unknown = row[[3 * i]]
+        )
+      })
+      rp_reports$found <- c(
+        rp_reports$found,
+        list(list(state = state, found = found))
+      )
+    }
+  }
+  list(counts, report = report)
+}
+
 rp_raise <- function(checks, flags) {
   for (i in seq_along(checks)) {
-    if (isTRUE(any(rev(as.data.frame(flags[[i]]))[[1]], na.rm = TRUE))) {
+    if (!is.null(checks[[i]]$report)) {
+      checks[[i]]$report(as.data.frame(flags[[i]])[1, ])
+    } else if (isTRUE(any(rev(as.data.frame(flags[[i]]))[[1]], na.rm = TRUE))) {
       checks[[i]][[2]]()
     }
   }

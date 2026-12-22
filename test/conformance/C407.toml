@@ -1,0 +1,18 @@
+id = "C407"
+status = "active"
+title = "Table from records with missing fields and bindings"
+section = "tables.md#reshaping-and-combining"
+program = '''records whose fields hold `None`, a date, a binding and a field order of their own'''
+expected = '''fields match by name, a field that holds `None` is optional'''
+
+[run]
+source = '''
+n := 4
+t := Table([{a = 1, d = d"2020-01-02", e = None}, {e = n + 1, d = d"2021-01-02", a = 2}])
+'''
+
+[expect]
+type = '''Table<{a: Int, d: Date, e: Int?}>'''
+value = '''a,d,e
+1,d"2020-01-02",None
+2,d"2021-01-02",5'''

@@ -34,6 +34,27 @@ val vector_reduction
 val integer_columns : TransformIR.table -> string list
 val file_path : Host.names -> string -> R_syntax.expr
 
+type domain =
+  | Observed of string list
+  | Supplied of string * R_syntax.expr
+
+(** The combinations [expand] and [complete] span. [present] leaves out missing
+    values, and [masks] says a supplied value reads a binding that shares its
+    name with a column. *)
+type grid =
+  { within : string list
+  ; domains : domain list
+  ; present : bool
+  ; masks : bool
+  }
+
+(** A value for new cells, written to run among a table's columns or outside. *)
+type filling =
+  { filled : string
+  ; masked : R_syntax.expr
+  ; plain : R_syntax.expr
+  }
+
 module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
@@ -68,6 +89,8 @@ module type TABLES = sig
     -> columns:string list
     -> R_syntax.expr
 
+  val rows : R_syntax.argument list -> R_syntax.expr
+  val bind_rows : R_syntax.expr list -> R_syntax.expr
   val builtin : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
   val order_by : (string * TransformIR.direction) list -> R_syntax.expr
   val order_name : (string * TransformIR.direction) list -> string option
@@ -79,18 +102,49 @@ module type TABLES = sig
     -> (string * TransformIR.direction) list list
     -> R_syntax.expr
 
+  val running
+    :  R_syntax.expr
+    -> name:string
+    -> column:string
+    -> order:string
+    -> by:string list
+    -> average:bool
+    -> keeps:bool
+    -> R_syntax.expr
+
+  val expand : R_syntax.expr -> grid -> R_syntax.expr
+
+  val complete
+    :  R_syntax.expr
+    -> grid
+    -> fill:filling list
+    -> everywhere:bool
+    -> columns:string list
+    -> R_syntax.expr
+
   val pivot_wider
     :  R_syntax.expr
     -> ids:string list
     -> key:string
     -> value:string
     -> levels:string list
+    -> fill:(R_syntax.expr * bool) option
     -> R_syntax.expr
 end
 
 module Make (_ : TABLES) : sig
-  val table : Host.names -> TransformIR.table -> R_syntax.expr
-  val write : Host.names -> TransformIR.table -> path:string -> R_syntax.expr
+  val table
+    :  scalar:(TransformIR.expr -> R_syntax.expr)
+    -> Host.names
+    -> TransformIR.table
+    -> R_syntax.expr
+
+  val write
+    :  scalar:(TransformIR.expr -> R_syntax.expr)
+    -> Host.names
+    -> TransformIR.table
+    -> path:string
+    -> R_syntax.expr
 end
 
 module Tibbles : TABLES

@@ -9,6 +9,7 @@ type outcome =
   ; diagnostic : string option
   ; message : string option
   ; refinements : string option
+  ; validations : string option
   }
 
 type t =
@@ -32,3 +33,6 @@ val on_targets : Rupam.Target.t -> t list -> (t * result) list
 val check : ?session:Rupam_native.Session.t -> t -> result
 val cell : Rupam_native.Arrow_result.value -> string
 val capture : directory:string -> id:string -> string -> outcome
+
+(** Reads inputs as the tools do, and finds a pivot's columns on the reference. *)
+val inputs : Rupam.Scope.inputs

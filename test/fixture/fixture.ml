@@ -12,6 +12,7 @@ type outcome =
   ; diagnostic : string option
   ; message : string option
   ; refinements : string option
+  ; validations : string option
   }
 
 type t =
@@ -44,6 +45,7 @@ let load file =
       ; diagnostic = expected "diagnostic"
       ; message = expected "message"
       ; refinements = expected "refinements"
+      ; validations = expected "validations"
       }
   }
 ;;
@@ -58,15 +60,44 @@ let all directory =
 
 let csv (names, rows) = String.concat "\n" (List.map (String.concat ",") (names :: rows))
 
+(* The reference finds a pivot's columns as a session does, by running what precedes it. *)
+let levels (env : Scope.env) table column =
+  let found = TransformIR.distinct_values table column in
+  let show =
+    TransformIR.Show
+      (Lower.expr env (Infer.table_value (TransformIR.table_span table) found))
+  in
+  let _, shown =
+    Reference.run ~root:env.directory [] (List.rev (show :: env.pending_rev))
+  in
+  match List.map (fun (_, v) -> Reference.rows v) shown with
+  | [ Some (_, rows) ] ->
+    List.concat rows
+    |> List.filter_map (fun cell ->
+      match Yojson.Safe.from_string cell with
+      | `String s -> Some s
+      | _ | (exception Yojson.Json_error _) -> None)
+    |> List.sort String.compare
+  | _ -> invalid_arg "A pivot's levels are one table"
+;;
+
+let inputs = { Native.inputs with levels }
+
+let shown_validations found =
+  if found = []
+  then None
+  else Some (String.concat "\n" (List.map Validation.summary found))
+;;
+
 let evaluate ?(root = Sys.getcwd ()) source =
+  let found = ref [] in
+  let report v = found := v :: !found in
   match
     let declarations = Frontend.parse (Lexing.from_string source) in
     let scope, items =
-      Elaborate.program
-        (Scope.empty ~inputs:Native.inputs ~directory:root ~strict:true ())
-        declarations
+      Elaborate.program (Scope.empty ~inputs ~directory:root ~strict:true ()) declarations
     in
-    let env, shown = Reference.run ~root [] items in
+    let env, shown = Reference.run ~report ~root [] items in
     match List.rev declarations, List.rev items with
     | { declaration = Let (name, Some _, _); _ } :: _, _ ->
       ( (match Scope.lookup scope name with
@@ -90,7 +121,14 @@ let evaluate ?(root = Sys.getcwd ()) source =
              (List.nth_opt (List.rev shown) 0) )
        | Variant _ :: _ | [] -> None, None)
   with
-  | typ, value -> { typ; value; diagnostic = None; message = None; refinements = None }
+  | typ, value ->
+    { typ
+    ; value
+    ; diagnostic = None
+    ; message = None
+    ; refinements = None
+    ; validations = shown_validations (List.rev !found)
+    }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
@@ -98,6 +136,7 @@ let evaluate ?(root = Sys.getcwd ()) source =
     ; diagnostic = Some (Diagnostic.name d.code)
     ; message = Some d.message
     ; refinements = None
+    ; validations = None
     }
 ;;
 
@@ -170,9 +209,15 @@ let on_session session source =
       (None, None)
       events
   in
+  let found = ref [] in
   match
     let items = Frontend.read source in
     let events = Session.submit session items in
+    List.iter
+      (function
+        | Session.Validated checks -> found := List.rev_append checks !found
+        | _ -> ())
+      events;
     match List.rev items with
     | { declaration = Let (name, Some _, _); _ } :: _ ->
       ( (match Scope.lookup (Session.env session) name with
@@ -186,7 +231,14 @@ let on_session session source =
          last_value (Session.submit session (Frontend.read name)))
     | _ -> last_value events
   with
-  | typ, value -> { typ; value; diagnostic = None; message = None; refinements = None }
+  | typ, value ->
+    { typ
+    ; value
+    ; diagnostic = None
+    ; message = None
+    ; refinements = None
+    ; validations = shown_validations (List.rev !found)
+    }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
@@ -194,6 +246,7 @@ let on_session session source =
     ; diagnostic = Some (Diagnostic.name d.code)
     ; message = Some d.message
     ; refinements = None
+    ; validations = None
     }
 ;;
 
@@ -204,7 +257,7 @@ type ordering =
 let ordering source =
   match
     Elaborate.program
-      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Scope.empty ~inputs ~directory:"." ~strict:true ())
       (Frontend.parse (Lexing.from_string source))
   with
   | _, items ->
@@ -224,7 +277,7 @@ let ordering source =
 let refinements source =
   match
     Elaborate.program
-      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Scope.empty ~inputs ~directory:"." ~strict:true ())
       (Frontend.parse (Lexing.from_string source))
   with
   | env, _ ->
@@ -326,7 +379,7 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
   match
     let env, items =
       Elaborate.program
-        (Scope.empty ~inputs:Native.inputs ~directory:root ~strict:true ())
+        (Scope.empty ~inputs ~directory:root ~strict:true ())
         (Frontend.parse (Lexing.from_string source))
     in
     let module B = (val Backend.of_target target) in
@@ -358,7 +411,14 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
     | (Show e | Write (e, _)) :: _ -> printed items (Some (Types.display e.typ))
     | Variant _ :: _ | [] -> printed items None
   with
-  | typ, value -> { typ; value; diagnostic = None; message = None; refinements = None }
+  | typ, value ->
+    { typ
+    ; value
+    ; diagnostic = None
+    ; message = None
+    ; refinements = None
+    ; validations = None
+    }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
@@ -366,6 +426,7 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
     ; diagnostic = Some (Diagnostic.name d.code)
     ; message = Some d.message
     ; refinements = None
+    ; validations = None
     }
 ;;
 
@@ -406,6 +467,7 @@ and judge ?session ~run fixture =
          Fun.id
          [ compare "type" expect.typ outcome.typ
          ; compare ~equal:(same ordering) "value" expect.value outcome.value
+         ; compare "validations" expect.validations outcome.validations
          ; compare "diagnostic" expect.diagnostic outcome.diagnostic
          ; (match expect.message, outcome.message with
             | Some part, Some actual when contains actual part -> None
@@ -464,7 +526,9 @@ let on_compiled target fixture =
   | { value = Some _; diagnostic = None; _ } ->
     judge
       ~run:(on_script target)
-      { fixture with expect = { fixture.expect with refinements = None } }
+      { fixture with
+        expect = { fixture.expect with refinements = None; validations = None }
+      }
   | _ -> Unspecified
 ;;
 

@@ -1,9 +1,7 @@
 # The full transformation grammar
 
-**Status:** In progress; step 1 of `0.0.0-alpha.3`. Selectors, missing join and
-grouping keys, order, ordered windows and slices are in a stack of draft pull
-requests from [59](https://github.com/VisruthSK/rupam/pull/59) up; see
-[Handoff](#handoff). Build the rest on top of that stack.
+**Status:** Built for `0.0.0-alpha.3`, except the two cases that need enums; see
+[Handoff](#handoff).
 
 ## Objective
 
@@ -23,7 +21,7 @@ Read first: `docs/spec/tables.md` (all of it), `docs/spec/missing.md`,
     `summarize`, `count` and `distinct`;
   - the six joins with keys, cardinality and coverage;
   - basic `pivot_longer` and `pivot_wider`.
-- **Missing**, with the cases each step activates:
+- **Built since**, with the cases each step activated:
 
 | Step | Grammar | Cases |
 |---|---|---|
@@ -36,12 +34,8 @@ Read first: `docs/spec/tables.md` (all of it), `docs/spec/missing.md`,
 
 ## Handoff
 
-Done in the stack: `across`, row order as a proof or a check on the data,
-`lag`, `lead` and `row_number` with `order_by =`, `slice_min` and `slice_max`
-with ties, and `by =` on every slice.
-
-Left: `rank`, `cumsum` and `cummean`; steps 3 to 6 of the table above; and the
-property generator, which does not produce `across`, windows or the new slices.
+Every step of the table above is built except C75 and C81, which need enums.
+The property generator produces every verb.
 
 Decided by the author:
 
@@ -53,12 +47,13 @@ Decided by the author:
 - Generated R orders text by its bytes. Everything else assumes an en-US
   locale until 0.6.0.
 
-Ready to use for `bind_rows`: `dplyr::bind_rows`,
-`tidypolars::bind_rows_polars` and `pl.concat(how = "diagonal_relaxed")` all
-fill absent columns and widen `Int` to `Float`, as `tables.md` asks. The
-checker computes the schema and rejects other differences in type. A
-`Bind_rows of table list` source beside `Join` in `TransformIR` is enough, and
-the result has no key and no order. This was sketched and never built.
+- A pivot without `levels =` finds them by running the steps before it, and
+  `rupam lock` commits them under `pivots`. `rupam check` on an unlocked file
+  reports `pending-schema`.
+- One `missing =` on `pivot_wider` covers missing names and the values
+  `values_fn` reads.
+- Each check of `validate` has its own failure fraction. Its report is a note
+  beside the result, and exports leave the step out.
 
 Behavior of tidypolars 0.20 that lowering must avoid:
 

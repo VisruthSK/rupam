@@ -171,6 +171,7 @@ let risky =
     | Builtin ((Exp | Log | Log2 | Log10 | Sqrt), _) -> true
     | Reduce (Sum, _, _) -> float e
     | Reduce ((Mean | Var | Sd), _, _) -> true
+    | Window (Running _, _) -> float e
     | _ -> false)
 ;;
 

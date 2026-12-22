@@ -15,6 +15,7 @@ type context =
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option
   ; constant : Syntax.expr -> TransformIR.constant option
+  ; levels : TransformIR.table -> string -> string list
   }
 
 type arguments = (Syntax.argument option * Syntax.expr) list

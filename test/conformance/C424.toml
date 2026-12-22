@@ -1,0 +1,20 @@
+id = "C424"
+status = "active"
+title = "Rank text by its bytes"
+section = "stdlib.md#transforms"
+program = '''`rank(s)` on `["b", "B", "é", "a"]`'''
+expected = '''uppercase first, accented letters last'''
+
+[run]
+source = '''
+t := Table([{s = "b"}, {s = "B"}, {s = "é"}, {s = "a"}])
+result := t |> mutate(r := rank(s))
+'''
+
+[expect]
+type = '''Table<{s: String, r: Float}>'''
+value = '''s,r
+"b",3.0
+"B",1.0
+"é",4.0
+"a",2.0'''

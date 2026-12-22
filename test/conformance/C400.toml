@@ -1,0 +1,15 @@
+id = "C400"
+status = "active"
+title = "Duplicate pivot cell without a reduction"
+section = "tables.md#reshaping-and-combining"
+program = '''the same pivot without `values_fn`'''
+expected = '''`duplicate-pivot-cell`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/cells.csv")
+t := s |> filter(some(k)) |> pivot_wider(names_from = k, values_from = v, levels = [a, b])
+'''
+
+[expect]
+diagnostic = "duplicate-pivot-cell"

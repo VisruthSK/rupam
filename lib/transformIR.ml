@@ -74,6 +74,21 @@ type relationship =
   | Many_to_many
 [@@deriving sexp_of]
 
+type check =
+  { condition : string
+  ; policy : policy
+  ; warn_above : float option
+  ; stop_above : float option
+  }
+[@@deriving sexp_of]
+
+type ties =
+  | Average_ties
+  | Min_ties
+  | Max_ties
+  | Dense_ties
+[@@deriving sexp_of]
+
 type expr =
   { node : node
   ; typ : Types.t
@@ -116,6 +131,7 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+  | Lookup of table
 
 and window =
   | Shift of
@@ -125,6 +141,16 @@ and window =
       }
   | Position
   | Rank
+  | Ranking of
+      { ties : ties
+      ; input : expr
+      ; decision : decision
+      }
+  | Running of
+      { average : bool
+      ; input : expr
+      ; decision : decision
+      }
 
 and call =
   { helper : id
@@ -183,6 +209,29 @@ and source =
       }
   | Bound of id
   | Join of join
+  | Bind_rows of table list
+  | Rows of literal_column list
+
+and domain =
+  | Observed of string list
+  | Supplied of
+      { name : string
+      ; holds : Types.t
+      ; values : expr
+      }
+
+and grid =
+  { among : string list
+  ; within : string list
+  ; domains : domain list
+  ; present : bool
+  }
+
+and literal_column =
+  { column : string
+  ; holds : Types.t
+  ; cells : expr list
+  }
 
 and file =
   { path : string
@@ -204,6 +253,12 @@ and join =
 and stage =
   { step : step
   ; at : Syntax.span
+  }
+
+(* What an absent pivot cell holds, and whether an observed cell can be missing. *)
+and fill =
+  { cell : expr
+  ; beside_missing : bool
   }
 
 and step =
@@ -234,7 +289,16 @@ and step =
       ; names_from : string
       ; values_from : string
       ; levels : string list
+      ; fill : fill option
+      ; discovered : bool
       }
+  | Expand of grid
+  | Complete of
+      { grid : grid
+      ; fill : (string * expr) list
+      ; everywhere : bool
+      }
+  | Validate of (check * expr) list
   | Assert_key of string list
   | Assert_present of string list
   | Assert_total of string list
@@ -299,8 +363,59 @@ let shape e =
 ;;
 
 let names table = List.map fst table.schema
+
+let grid_columns g =
+  g.within
+  @ List.concat_map
+      (function
+        | Observed names -> names
+        | Supplied { name; _ } -> [ name ])
+      g.domains
+;;
+
+let grid_expressions g =
+  List.filter_map
+    (function
+      | Observed _ -> None
+      | Supplied { values; _ } -> Some values)
+    g.domains
+;;
+
+let map_grid f g =
+  { g with
+    domains =
+      List.map
+        (function
+          | Observed _ as d -> d
+          | Supplied s -> Supplied { s with values = f s.values })
+        g.domains
+  }
+;;
+
 let stages table = List.rev table.stages_rev
 let add_stage at step table = { table with stages_rev = { step; at } :: table.stages_rev }
+
+let table_span table =
+  match table.stages_rev with
+  | { at; _ } :: _ -> at
+  | [] -> Lexing.dummy_pos, Lexing.dummy_pos
+;;
+
+let distinct_values table name =
+  let typ = List.assoc name table.schema in
+  { (add_stage
+       (table_span table)
+       (Distinct [ name ])
+       (add_stage (table_span table) (Select [ name ]) table))
+    with
+    schema = [ name, typ ]
+  ; keys = []
+  ; order = None
+  ; refinements = []
+  ; relations = []
+  }
+;;
+
 let column_id table name = List.find_index (fun (n, _) -> n = name) table.schema
 let column_name table id = fst (List.nth table.schema id)
 
@@ -370,7 +485,7 @@ let rec exists f e =
   let any = List.exists (exists f) in
   match e.node with
   | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count -> false
-  | Table t -> exists_table f t
+  | Table t | Lookup t -> exists_table f t
   | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs ->
     any xs
   | Reduce (_, _, x) | Unary (_, x) | Convert x | Require x | Lambda (_, x) | Field (x, _)
@@ -393,6 +508,7 @@ let rec exists f e =
     any
       ((match window with
         | Shift { input; default; _ } -> input :: Option.to_list default
+        | Ranking { input; _ } | Running { input; _ } -> [ input ]
         | Position | Rank -> [])
        @ List.map fst order)
   | Record fs -> any (List.map snd fs)
@@ -407,6 +523,8 @@ let rec exists f e =
 and exists_table f t =
   (match t.source with
    | Join j -> exists_table f j.left || exists_table f j.right
+   | Bind_rows tables -> List.exists (exists_table f) tables
+   | Rows columns -> List.exists (fun c -> List.exists (exists f) c.cells) columns
    | Read _ | Load _ | Bound _ -> false)
   || List.exists
        (fun s ->
@@ -414,16 +532,14 @@ and exists_table f t =
           | Filter x | Mutate { value = x; _ } -> exists f x
           | Summarize { measures; _ } -> List.exists (fun (_, x) -> exists f x) measures
           | Arrange keys -> List.exists (fun (x, _) -> exists f x) keys
-          | Select _
-          | Rename _
-          | Take _
-          | Distinct _
-          | Pivot_longer _
-          | Pivot_wider _
-          | Assert_key _
-          | Assert_present _
-          | Assert_total _
-          | Assert_cutoff _ -> false)
+          | Pivot_wider { fill = Some { cell; _ }; _ } -> exists f cell
+          | Validate checks -> List.exists (fun (_, x) -> exists f x) checks
+          | Expand grid -> List.exists (exists f) (grid_expressions grid)
+          | Complete { grid; fill; _ } ->
+            List.exists (exists f) (List.map snd fill @ grid_expressions grid)
+          | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _
+          | Pivot_wider { fill = None; _ }
+          | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ -> false)
        (stages t)
 ;;
 
@@ -459,20 +575,24 @@ let rec sources table =
   | Load { contract; file; _ } -> [ contract.path; file.path ]
   | Bound _ -> []
   | Join { left; right; _ } -> sources left @ sources right
+  | Bind_rows tables -> List.concat_map sources tables
+  | Rows _ -> []
 ;;
 
 let rec files table =
   match table.source with
   | Read file -> [ file ]
-  | Load _ | Bound _ -> []
+  | Load _ | Bound _ | Rows _ -> []
   | Join { left; right; _ } -> files left @ files right
+  | Bind_rows tables -> List.concat_map files tables
 ;;
 
 let rec loaded_by table =
   match table.source with
   | Load { contract; _ } -> [ contract ]
-  | Read _ | Bound _ -> []
+  | Read _ | Bound _ | Rows _ -> []
   | Join { left; right; _ } -> loaded_by left @ loaded_by right
+  | Bind_rows tables -> List.concat_map loaded_by tables
 ;;
 
 let contracts table = List.map (fun (c : Contract.t) -> c.path) (loaded_by table)
@@ -484,7 +604,7 @@ let loaded items =
       (exists
          (fun e ->
             (match e.node with
-             | Table t -> found := loaded_by t @ !found
+             | Table t | Lookup t -> found := loaded_by t @ !found
              | _ -> ());
             false)
          e)
@@ -504,12 +624,19 @@ let rec map_table f t =
     | Summarize s ->
       Summarize { s with measures = List.map (fun (n, x) -> n, f x) s.measures }
     | Arrange keys -> Arrange (List.map (fun (x, d) -> f x, d) keys)
+    | Pivot_wider p ->
+      Pivot_wider
+        { p with fill = Option.map (fun fill -> { fill with cell = f fill.cell }) p.fill }
+    | Validate checks -> Validate (List.map (fun (c, x) -> c, f x) checks)
+    | Expand grid -> Expand (map_grid f grid)
+    | Complete c ->
+      Complete
+        { c with grid = map_grid f c.grid; fill = List.map (fun (n, x) -> n, f x) c.fill }
     | ( Select _
       | Rename _
       | Take _
       | Distinct _
       | Pivot_longer _
-      | Pivot_wider _
       | Assert_key _
       | Assert_present _
       | Assert_total _
@@ -518,7 +645,10 @@ let rec map_table f t =
   let source =
     match t.source with
     | Join j -> Join { j with left = map_table f j.left; right = map_table f j.right }
-    | s -> s
+    | Bind_rows tables -> Bind_rows (List.map (map_table f) tables)
+    | Rows columns ->
+      Rows (List.map (fun c -> { c with cells = List.map f c.cells }) columns)
+    | (Read _ | Load _ | Bound _) as s -> s
   in
   let stages_rev =
     List.fold_left (fun rev s -> { s with step = step s.step } :: rev) [] (stages t)
@@ -535,8 +665,14 @@ let map_arms f arms =
 let map f e =
   let node : node =
     match e.node with
-    | (Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Table _) as
-      node -> node
+    | ( Constant _
+      | Absent
+      | Absolute_path _
+      | Variable _
+      | Column _
+      | Count
+      | Table _
+      | Lookup _ ) as node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
     | Window (window, order) ->
@@ -544,6 +680,8 @@ let map f e =
         ( (match window with
            | Shift s ->
              Shift { s with input = f s.input; default = Option.map f s.default }
+           | Ranking r -> Ranking { r with input = f r.input }
+           | Running r -> Running { r with input = f r.input }
            | (Position | Rank) as w -> w)
         , List.map (fun (x, d) -> f x, d) order )
     | Unary (op, x) -> Unary (op, f x)
@@ -602,6 +740,7 @@ let rec rewrite f e =
   let e = map (rewrite f) (f e) in
   match e.node with
   | Table t -> { e with node = Table (map_table (rewrite f) t) }
+  | Lookup t -> { e with node = Lookup (map_table (rewrite f) t) }
   | _ -> e
 ;;
 

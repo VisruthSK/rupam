@@ -1,0 +1,15 @@
+id = "C427"
+status = "active"
+title = "An unknown row fails before the thresholds under error"
+section = "contracts.md#validation"
+program = '''`validate(ok, missing = error, stop_above = 0)` where two rows are missing'''
+expected = '''`missing-under-error`'''
+
+[run]
+source = '''
+t := Table([{id = 1, ok = TRUE}, {id = 2, ok = FALSE}, {id = 3, ok = None}, {id = 4, ok = None}]) |> assert_key(id)
+result := t |> validate(ok, missing = error, stop_above = 0)
+'''
+
+[expect]
+diagnostic = "missing-under-error"

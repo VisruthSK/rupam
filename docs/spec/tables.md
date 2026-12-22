@@ -63,7 +63,11 @@ produces an unordered table; it establishes a schema, not key uniqueness.
   zero failures; report the undefined fraction and counts without applying
   numeric thresholds. A defined fraction warns above `warn_above` and fails
   above `stop_above` (thresholds in [0, 1]). It never filters rows or establishes
-  static facts.
+  static facts. Each check has its own counts and fraction, and the thresholds
+  apply to each. A session prints one line per check beside the result, such as
+  `warning: age > 0 failed 2 of 9 rows (0.22), above 0.1`; the value is still the
+  table. A check on a restricted column is `restricted-output`, because its counts
+  would reveal the column. Generated scripts leave `validate` out.
 - Duplicate schema or output names are errors. A repeated selection of the
   same column is deduplicated in first-selection order unless explicitly
   renamed. Zero-column tables retain their row count. A selector that matches
@@ -278,6 +282,8 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
   missing names and values outside levels are errors (missing names can be
   explicitly excluded with `missing = skip`). Each id/level cell has at most
   one observation unless `values_fn` explicitly supplies a scalar reduction.
+  `missing =` then covers both the missing names and the values the reduction
+  reads, as it covers the keys and the reductions of `summarize`.
   Absent cells are `None` unless a compatible `values_fill` is supplied;
   observed missing cells are unchanged. Output columns follow level order.
   Output is unique on the id combination (required key only if nonoptional).
@@ -288,6 +294,9 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
   columns, or specified domains (`year = 2020..2026`). Known enums supply all
   declared values. `nesting(a, b)` supplies only observed combinations as one domain
   in a product. The result has only domain columns and grouping uniqueness.
+  Specified values cannot read the table's columns, cannot be missing and must
+  have the column's type. A name that is not a column adds one in `expand`; in
+  `complete` it is an error. No column may appear in two domains.
 - `complete(a, b, fill = {cases = 0}, explicit = new_only)` retains all input
   rows and adds combinations from `expand` that have no matching row. New
   non-domain cells are optional unless filled. Fill may target non-domain
@@ -297,7 +306,8 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
   policy; `keep` includes missing as a distinct level and uses exact
   grouping equivalence for completion (not join matching). `skip` excludes
   missing values from generated domains, not from the retained source.
-  Both verbs support local `by =` and return unordered tables.
+  Both verbs support local `by =` and return unordered tables. `complete`
+  keeps the input's column order.
 - Inferred-schema provenance survives transformations, including joins and
   row binding; an explicit source schema, contract, or explicitly committed
   full-snapshot schema clears the corresponding provisional provenance. A

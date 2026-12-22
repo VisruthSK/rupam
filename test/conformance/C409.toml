@@ -1,0 +1,20 @@
+id = "C409"
+status = "active"
+title = "Expand crosses the values of columns"
+section = "tables.md#reshaping-and-combining"
+program = '''`expand(site, month)` on two sites and two months'''
+expected = '''all four combinations, unique on both columns'''
+
+[run]
+source = '''
+visits := Table([{site = "a", month = 1, cases = 5}, {site = "a", month = 3, cases = 7}, {site = "b", month = 1, cases = 2}])
+result := visits |> expand(site, month)
+'''
+
+[expect]
+type = '''Table<{site: String, month: Int}>'''
+value = '''site,month
+"a",1
+"a",3
+"b",1
+"b",3'''

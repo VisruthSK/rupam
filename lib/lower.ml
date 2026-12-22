@@ -134,6 +134,7 @@ let rec expr env (e : C.expr) : C.expr =
   match e.node with
   | Constant _ | Absent | Variable _ | Column _ | Count -> seal e
   | Table t -> seal { e with node = Table (C.map_table go t) }
+  | Lookup t -> seal { e with node = Lookup (C.map_table go t) }
   | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ ->
     let e = C.map go e in
     (match e.node with

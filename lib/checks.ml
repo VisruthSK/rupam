@@ -143,6 +143,26 @@ let conditions ~stops e =
            | Sum | Mean | Var | Sd -> true
            | Median -> true
            | Min | Max | First | Last | Count | Distinct -> false)
+        | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->
+          let inside = whole scope in
+          ignore (through inside input);
+          if C.decided decision = Fail && T.is_optional input.typ
+          then note inside (Values_present input);
+          (match e.node with
+           | Window (Running { average; _ }, _) ->
+             if Host.integer input
+             then note inside (Int_sum input)
+             else (
+               let total =
+                 { e with
+                   C.typ = { input.typ with shape = T.known_shape Scalar }
+                 ; node = Reduce (Sum, Decided Skip, input)
+                 }
+               in
+               ignore average;
+               note inside (Finite total))
+           | _ -> ());
+          false
         | Window _ ->
           C.children e |> List.iter (absorbed (whole scope));
           false

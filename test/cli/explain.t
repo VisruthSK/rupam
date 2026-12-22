@@ -21,7 +21,7 @@
          'join-keys', 'join-collision', 'join-relationship', 'pivot-shape',
          'duplicate-pivot-cell', 'restricted-output', 'unsupported-feature',
          'dialect-capability', 'unreadable-input', 'unsaved-analysis',
-         'unsupported-column-type', 'contract-failure', 'invalid-config',
-         'missing-target', 'stale-lock', 'host-failure', 'r-range' or
-         'internal-error'
+         'unsupported-column-type', 'contract-failure', 'validation-failed',
+         'invalid-config', 'missing-target', 'stale-lock', 'pending-schema',
+         'host-failure', 'r-range' or 'internal-error'
   [124]

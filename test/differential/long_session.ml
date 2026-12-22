@@ -65,7 +65,7 @@ let check_worker language =
          [ Worker.clear; (fun w -> Worker.send w "print(0)") ];
        Worker.clear worker;
        Worker.send worker "x = 42";
-       let output = Worker.evaluate worker "print(x)" in
+       let output, _ = Worker.evaluate worker "print(x)" in
        if not (String.ends_with ~suffix:"42" (String.trim output))
        then failwith ("Worker replies out of sync: " ^ output))
 ;;

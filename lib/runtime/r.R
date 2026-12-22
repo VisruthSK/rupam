@@ -104,7 +104,7 @@ rp_format <- function(v, shape, digits = 17) {
       paste(vapply(v, rp_format, "", shape[[2]], digits), collapse = ", "),
       "]"
     ),
-    option = if (is.null(v) || (length(v) == 1 && is.na(v))) {
+    option = if (is.null(v) || (is.atomic(v) && length(v) == 1 && is.na(v))) {
       "None"
     } else {
       rp_format(v, shape[[2]], digits)
@@ -187,4 +187,8 @@ rp_slice <- function(x, a, b) {
     stop("slice ", a, "..=", b, " is outside 1..", n, call. = FALSE)
   }
   if (a > b) x[0] else x[a:b]
+}
+
+rp_lookup <- function(rows) {
+  if (nrow(rows) == 0) NULL else as.list(rows)
 }

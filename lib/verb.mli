@@ -13,7 +13,11 @@ type t =
   | Assert_key
   | Pivot_longer
   | Pivot_wider
+  | Validate
+  | Expand
+  | Complete
   | Join of TransformIR.join_kind
+  | Bind_rows
 
 type output =
   | Print
@@ -39,12 +43,20 @@ type _ option_ =
   | Names_from : string option_
   | Values_from : string option_
   | Levels : string list option_
+  | Id_cols : string list option_
+  | Values_fn : Syntax.expr option_
+  | Values_fill : Syntax.expr option_
+  | Fill : (string * Syntax.expr) list option_
+  | Explicit : bool option_
+  | Warn_above : float option_
+  | Stop_above : float option_
 
 type any_option = Option : 'a option_ -> any_option
 
 type labels =
   | Options_only
   | Column_names
+  | Domains
 
 type declaration =
   { name : string

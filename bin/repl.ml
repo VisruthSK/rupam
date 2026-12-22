@@ -323,6 +323,7 @@ let present r (event : Session.event) =
   | Value (text, typ) -> Printf.printf "%s : %s\n" text (Types.display typ)
   | Table page -> r.show ~digits:(digits r) page
   | Viewed (subject, result) -> r.view subject result
+  | Validated found -> List.iter (fun v -> print_endline (Validation.summary v)) found
   | Inspection_failed d -> r.fail d
   | Schema (rows, columns) ->
     Printf.printf
@@ -546,7 +547,12 @@ let dispatch r = function
       | Contract, Some (Table_value { table; _ }) ->
         print_endline (Scope.origin env table)
       | _ ->
-        let t = Session.table r.session source in
+        let running =
+          match view with
+          | Preview | Grid -> true
+          | Schema | Contract | Validate | Explain -> false
+        in
+        let t = Session.table ~running r.session source in
         (match view with
          | Schema -> inspect_schema r source
          | Contract -> print_endline (Scope.origin env t)

@@ -12,6 +12,7 @@ type event =
   | Typed of Types.t
   | Histogram of string * Arrow_result.summary
   | Bars of string * Arrow_result.frequencies
+  | Validated of Validation.t list
   | Inspection_failed of Diagnostic.t
 
 val session_target : Target.t -> Target.t
@@ -30,8 +31,16 @@ val revision : t -> int
 val items : t -> TransformIR.item list
 val submit : t -> Syntax.item list -> event list
 val verify : t -> TransformIR.item list -> unit
-val check : t -> Syntax.item -> TransformIR.item list
-val table : t -> string -> TransformIR.table
+
+(** [running] lets the check run the analysis up to a pivot that takes its columns
+    from the data. Without it such a pivot is pending. *)
+val check : ?running:bool -> t -> Syntax.item -> TransformIR.item list
+
+val table : ?running:bool -> t -> string -> TransformIR.table
+
+(** An environment whose pivots find their columns by running the analysis here. *)
+val discovering : ?started:(Worker.t -> unit) -> t -> Scope.env -> Scope.env
+
 val open_draft : t -> draft
 val preview_draft : draft -> string -> result
 val cancel_draft : draft -> unit

@@ -24,7 +24,7 @@ let seed =
   | None -> 0
 ;;
 
-let scope () = Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ()
+let scope () = Scope.empty ~inputs:F.inputs ~directory:"." ~strict:true ()
 
 let signatures source =
   match Elaborate.program (scope ()) (Frontend.read source) with
@@ -200,7 +200,8 @@ let show (o : F.outcome) =
   ^
   match o.diagnostic, o.value with
   | Some d, _ -> d ^ ": " ^ Option.value o.message ~default:""
-  | None, Some v -> String.escaped v
+  | None, Some v ->
+    String.escaped v ^ Option.fold ~none:"" ~some:(( ^ ) "\n") o.validations
   | None, None -> "<nothing>"
 ;;
 
@@ -230,6 +231,7 @@ let relocate (p : Program.program) =
     List.map
       (function
         | Program.Join j -> Program.Join { j with right = move j.right }
+        | Program.Bind_rows other -> Program.Bind_rows (move other)
         | v -> v)
       p.verbs
   in
@@ -280,6 +282,7 @@ let record test (counterexample, report) =
           List.map
             (function
               | Program.Join j -> Program.Join { j with right = move j.right }
+              | Program.Bind_rows other -> Program.Bind_rows (move other)
               | v -> v)
             p.verbs
       }
@@ -313,8 +316,12 @@ let cover (p : Program.program) =
 ;;
 
 let disagreement ~ordering source (expected : F.outcome) =
-  let differs name (actual : F.outcome) =
-    if agree ordering expected actual
+  let differs ?(reported = true) name (actual : F.outcome) =
+    if
+      agree ordering expected actual
+      && ((not reported)
+          || expected.diagnostic <> None
+          || expected.validations = actual.validations)
     then None
     else
       Some
@@ -334,7 +341,7 @@ let disagreement ~ordering source (expected : F.outcome) =
   | None when expected.diagnostic = None ->
     incr scripted;
     if !scripted mod 4 = 0
-    then differs "compiled r-dplyr" (F.on_script Target.r_dplyr source)
+    then differs ~reported:false "compiled r-dplyr" (F.on_script Target.r_dplyr source)
     else None
   | None -> None
 ;;
@@ -547,13 +554,16 @@ let saves_reloads_and_locks (p : Program.program) =
         && (Lock.require ~project ~source:path items = entry
             || fail "the lock it just wrote is stale")
         && (List.for_all
-              (fun table -> List.mem (declared table) entry.schemas)
+              (fun (table : Program.table) ->
+                 table.inline || List.mem (declared table) entry.schemas)
               (Program.tables program)
             || fail "the lock records schemas other than the declared ones")
-        && (write_file input (original ^ original);
-            let changed = stale project path items in
-            write_file input original;
-            changed || fail "the lock accepts a changed input")
+        && (program.input.inline
+            ||
+            (write_file input (original ^ original);
+             let changed = stale project path items in
+             write_file input original;
+             changed || fail "the lock accepts a changed input"))
         && ((not (stale project path items)) || fail "the lock rejects the restored input"))
 ;;
 

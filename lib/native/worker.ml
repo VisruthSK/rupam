@@ -6,11 +6,20 @@ type request =
   }
 [@@deriving yojson_of]
 
+type validation =
+  { check : string
+  ; passed : float
+  ; failed : float
+  ; unknown : float
+  }
+[@@deriving of_yojson]
+
 type reply =
   { revision : int
   ; output : string option [@yojson.option]
   ; error : string option [@yojson.option]
   ; code : string option [@yojson.option]
+  ; validations : validation list [@default []]
   }
 [@@deriving of_yojson]
 
@@ -37,6 +46,8 @@ session = {}
 for line in sys.stdin:
     request = json.loads(line)
     output = io.StringIO()
+    reports = session.get("rp_reports", [])
+    reports.clear()
     try:
         if "script" in request:
             with contextlib.redirect_stdout(output):
@@ -48,6 +59,11 @@ for line in sys.stdin:
         reply = {"error": str(exc)}
         if getattr(exc, "code", None):
             reply["code"] = exc.code
+    told = {id(state): (state, found) for state, found in session.get("rp_reports", [])}
+    if told:
+        reply["validations"] = [each for _, found in told.values() for each in found]
+        for state, _ in told.values():
+            state["told"] = "output" in reply
     try:
         print(json.dumps(dict(reply, revision=request["revision"])), flush=True)
     except OSError:
@@ -83,6 +99,8 @@ repeat {
   line <- readLines(input, n = 1L, warn = FALSE)
   if (!length(line)) break
   request <- jsonlite::fromJSON(line)
+  reports <- get0("rp_reports", envir = session, inherits = FALSE)
+  if (!is.null(reports)) reports$found <- list()
   reply <- tryCatch({
     output <- if (is.null(request$script)) {
       session <- new.env(parent = globalenv())
@@ -97,6 +115,17 @@ repeat {
     while (!is.null(cause) && !is.character(cause$code)) cause <- cause$parent
     c(list(error = conditionMessage(e)), if (!is.null(cause)) list(code = cause$code))
   })
+  reports <- get0("rp_reports", envir = session, inherits = FALSE)
+  told <- list()
+  for (each in if (!is.null(reports)) reports$found) {
+    if (!any(vapply(told, function(seen) identical(seen$state, each$state), NA))) {
+      told <- c(told, list(each))
+    }
+  }
+  if (length(told)) {
+    reply$validations <- unlist(lapply(told, `[[`, "found"), recursive = FALSE)
+    if (is.null(reply$error)) for (each in told) each$state$told <- TRUE
+  }
   reply$revision <- request$revision
   delivered <- tryCatch({
     cat(jsonlite::toJSON(reply, auto_unbox = TRUE), "\n", sep = "")
@@ -214,6 +243,17 @@ let receive w revision =
       raise exn
   in
   if reply.revision <> revision then invalid_arg "Stale backend response";
+  let found =
+    List.map
+      (fun v : Validation.t ->
+         { check = Validation.of_json v.check
+         ; passed = int_of_float v.passed
+         ; failed = int_of_float v.failed
+         ; unknown = int_of_float v.unknown
+         })
+      reply.validations
+  in
+  List.iter Validation.enforce found;
   match reply.error, reply.output with
   | Some message, _ ->
     Diagnostic.fail
@@ -221,7 +261,7 @@ let receive w revision =
        | Some code -> code
        | None -> Host_failure)
       (host_error message)
-  | None, output -> Option.value output ~default:""
+  | None, output -> Option.value output ~default:"", found
 ;;
 
 let submit w script =

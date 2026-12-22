@@ -23,6 +23,7 @@ type table =
   { file : string
   ; columns : column list
   ; rows : value list list
+  ; inline : bool
   }
 
 type policy =
@@ -96,8 +97,44 @@ type joining =
   ; coverage : coverage
   }
 
+type domain =
+  | Observed of string list
+  | Supplied of string * value list
+
+type combining =
+  { domains : domain list
+  ; within : string option
+  ; completes : ((string * expr) list * bool) option
+  ; policy : policy option
+  }
+
+type transform =
+  | Rank of string option
+  | Cumulative_sum
+  | Cumulative_mean
+
+type transforming =
+  { output : string
+  ; transform : transform
+  ; input : string
+  ; order : (string * bool) list
+  ; per : string option
+  ; missing : policy option
+  }
+
+type widening =
+  { names_from : string
+  ; values_from : string
+  ; levels : string list option
+  ; ids : string list option
+  ; reduction : string option
+  ; fill : expr option
+  ; missing : policy option
+  }
+
 type verb =
   | Filter of expr * policy option
+  | Validate of expr * policy option * string option
   | Mutate of (string * expr) list * string list * policy option
   | Across of string list * string * string list * policy option
   | Select of string list
@@ -107,10 +144,13 @@ type verb =
   | Count of string list * policy option
   | Summarize of (string * expr) list * string list * policy option
   | Join of joining
+  | Bind_rows of table
   | Assert_key of string list
   | Head of int
   | Pivot_longer of string list * string * string
-  | Pivot_wider of string * string * string list
+  | Pivot_wider of widening
+  | Combine of combining
+  | Transform of transforming
 
 type program =
   { input : table

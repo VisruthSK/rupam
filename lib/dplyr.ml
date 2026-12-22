@@ -319,6 +319,23 @@ let beyond_int v = R.Binary (Greater, v, R.Number (Integer.to_string Integer.max
 let by_columns by = if by = [] then [] else [ R.Named (".by", all_of by) ]
 let summarise arguments = R.Call (R.Name "summarise", arguments)
 
+type domain =
+  | Observed of string list
+  | Supplied of string * R.expr
+
+type grid =
+  { within : string list
+  ; domains : domain list
+  ; present : bool
+  ; masks : bool
+  }
+
+type filling =
+  { filled : string
+  ; masked : R.expr
+  ; plain : R.expr
+  }
+
 module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
@@ -341,6 +358,8 @@ module type TABLES = sig
     -> columns:string list
     -> R.expr
 
+  val rows : R.argument list -> R.expr
+  val bind_rows : R.expr list -> R.expr
   val builtin : Prelude.row -> R.expr list -> R.expr option
   val order_by : (string * C.direction) list -> R.expr
   val order_name : (string * C.direction) list -> string option
@@ -348,12 +367,33 @@ module type TABLES = sig
   val drop : R.expr -> string list -> R.expr
   val with_orders : R.expr -> (string * C.direction) list list -> R.expr
 
+  val running
+    :  R.expr
+    -> name:string
+    -> column:string
+    -> order:string
+    -> by:string list
+    -> average:bool
+    -> keeps:bool
+    -> R.expr
+
+  val expand : R.expr -> grid -> R.expr
+
+  val complete
+    :  R.expr
+    -> grid
+    -> fill:filling list
+    -> everywhere:bool
+    -> columns:string list
+    -> R.expr
+
   val pivot_wider
     :  R.expr
     -> ids:string list
     -> key:string
     -> value:string
     -> levels:string list
+    -> fill:(R.expr * bool) option
     -> R.expr
 end
 
@@ -446,6 +486,28 @@ let vector_reduction ~checked r policy x value =
     value
 ;;
 
+(* A running total over rows in order. R's own makes everything after a missing value
+   missing. *)
+let running ~average ~skips x =
+  let missing = R.call "is.na" [ x ] in
+  let zeroed =
+    R.qualified "dplyr" "coalesce" [ R.Positional x; R.Positional (R.Number "0") ]
+  in
+  let total = R.call "cumsum" [ (if skips then zeroed else x) ] in
+  let value =
+    if not average
+    then total
+    else
+      R.Binary
+        ( Divide
+        , total
+        , if skips
+          then R.call "cumsum" [ R.call "as.numeric" [ R.Not missing ] ]
+          else R.call "row_number" [] )
+  in
+  if skips then if_else missing R.Na_real value else value
+;;
+
 let order_columns =
   List.map (fun ((x : C.expr), direction) ->
     match x.node with
@@ -475,7 +537,7 @@ module Make (Tables : TABLES) = struct
            (C.exists
               (fun e ->
                  (match e.node with
-                  | Window ((Position | Shift _), (_ :: _ as order))
+                  | Window ((Position | Shift _ | Running _), (_ :: _ as order))
                     when not (native_order order) ->
                     let order = order_columns order in
                     if not (List.mem order !found) then found := order :: !found
@@ -554,6 +616,46 @@ module Make (Tables : TABLES) = struct
                     (Add, R.call "sum" [ R.Not (R.call "is.na" [ go x ]) ], R.Number "1"))
              ]
          else rank)
+    | Window (Ranking { ties; input; decision }, _) ->
+      let x = go input in
+      let rank =
+        match ties with
+        | Min_ties -> R.call "min_rank" [ x ]
+        | Dense_ties -> R.call "dense_rank" [ x ]
+        | Average_ties | Max_ties ->
+          (* Base R would order text by the locale. *)
+          let ordered =
+            if T.repr (T.scalar input.typ) = String then R.call "min_rank" [ x ] else x
+          in
+          R.Call
+            ( R.Name "rank"
+            , [ R.Positional ordered
+              ; R.Named ("na.last", R.String "keep")
+              ; R.Named
+                  ("ties.method", R.String (if ties = Max_ties then "max" else "average"))
+              ] )
+      in
+      let rank = double rank in
+      if C.decided decision = Keep && T.is_optional input.typ
+      then (
+        let missing = R.call "is.na" [ x ] in
+        if_else (R.Binary (Either, missing, R.call "any" [ missing ])) R.Na_real rank)
+      else rank
+    | Window (Running { average; input; decision }, order) ->
+      let x = go input in
+      let apply =
+        running ~average ~skips:(T.is_optional input.typ && C.decided decision <> Keep)
+      in
+      if order = []
+      then apply x
+      else
+        R.qualified
+          "dplyr"
+          "with_order"
+          [ R.Positional (ordering order)
+          ; R.Positional (R.Function ([ "x" ], apply (R.Name "x")))
+          ; R.Positional x
+          ]
     | Window (Position, order) ->
       double (R.call "row_number" (if order = [] then [] else [ ordering order ]))
     | Window (Shift { positions; input; default }, order) ->
@@ -610,7 +712,8 @@ module Make (Tables : TABLES) = struct
     | List _
     | Record _
     | Field _
-    | Table _ ->
+    | Table _
+    | Lookup _ ->
       Diagnostic.fail
         ~span:e.span
         Unsupported_feature
@@ -668,6 +771,25 @@ module Make (Tables : TABLES) = struct
       measures
   ;;
 
+  let domains names ~scalar (g : C.grid) =
+    let shadowed =
+      C.exists (fun e ->
+        match e.node with
+        | Variable id -> List.mem (Host.name names id) g.among
+        | _ -> false)
+    in
+    { within = g.within
+    ; present = g.present
+    ; masks = List.exists shadowed (C.grid_expressions g)
+    ; domains =
+        List.map
+          (function
+            | C.Observed names -> Observed names
+            | Supplied { name; values; _ } -> Supplied (name, scalar values))
+          g.domains
+    }
+  ;;
+
   let step checking names : C.step -> R.expr = function
     | Filter x -> R.call "filter" [ expression checking names x ]
     | Mutate { name; value = v; by } ->
@@ -689,7 +811,7 @@ module Make (Tables : TABLES) = struct
            keys)
     | Take n -> R.Call (R.Name "slice_head", [ R.Named ("n", R.Number (string_of_int n)) ])
     | Distinct _ -> R.call "distinct" []
-    | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ ->
+    | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ | Validate _ ->
       invalid_arg "the session checks an assertion and never pipes it"
     | Pivot_longer { columns; names_to; values_to; _ } ->
       R.qualified
@@ -700,6 +822,7 @@ module Make (Tables : TABLES) = struct
         ; R.Named ("values_to", R.String values_to)
         ]
     | Pivot_wider _ -> invalid_arg "A pivot lowers through Tables.pivot_wider"
+    | Expand _ | Complete _ -> invalid_arg "Combinations lower through combined"
   ;;
 
   let check frame failure = R.call "list" [ frame; R.Function ([], failure) ]
@@ -740,6 +863,9 @@ module Make (Tables : TABLES) = struct
     | Assert_total _
     | Assert_cutoff _
     | Pivot_longer _
+    | Expand _
+    | Complete _
+    | Validate _
     | Pivot_wider _ -> []
   ;;
 
@@ -754,7 +880,27 @@ module Make (Tables : TABLES) = struct
       failure
   ;;
 
-  let table_checks input : C.step -> R.expr list = function
+  let table_checks names input : C.step -> R.expr list = function
+    | Validate checks ->
+      let count i (_, x) =
+        let x = expression Unchecked names x in
+        let total name x =
+          R.Named
+            ( Printf.sprintf ".%s%d" name i
+            , R.Call (R.Name "sum", [ R.Positional x; R.Named ("na.rm", R.Logical true) ])
+            )
+        in
+        [ total "passed" x
+        ; total "failed" (R.Not x)
+        ; total "unknown" (R.call "is.na" [ x ])
+        ]
+      in
+      [ R.call
+          "rp_validate"
+          [ R.pipe input (summarise (List.concat (List.mapi count checks)))
+          ; R.strings (List.map (fun (check, _) -> Validation.to_json check) checks)
+          ]
+      ]
     | Assert_key columns ->
       let keys = R.strings columns in
       [ absent input columns (R.call "rp_key_missing" [ keys ])
@@ -801,7 +947,9 @@ module Make (Tables : TABLES) = struct
     | Arrange _
     | Take _
     | Distinct _
-    | Pivot_longer _ -> []
+    | Pivot_longer _
+    | Expand _
+    | Complete _ -> []
   ;;
 
   let step_expressions : C.step -> C.expr list = function
@@ -818,6 +966,9 @@ module Make (Tables : TABLES) = struct
     | Assert_cutoff _
     | Pivot_longer _
     | Pivot_wider _ -> []
+    | Validate checks -> List.map snd checks
+    | Expand _ -> []
+    | Complete { fill; _ } -> List.map snd fill
   ;;
 
   (* One condition a session verifies, as a flag for each group, and what a failure
@@ -868,18 +1019,29 @@ module Make (Tables : TABLES) = struct
 
   let separated (s : C.stage) =
     let windows = ref [] in
+    let store e =
+      let name = Printf.sprintf ".window%d" (List.length !windows + 1) in
+      windows := (name, e) :: !windows;
+      { e with C.node = Column name }
+    in
+    (* An ordered running total reads a column in Polars, not an expression. *)
+    let stored (e : C.expr) =
+      match e.node with
+      | Window (Running { input = { node = Column _; _ }; _ }, _ :: _) -> e
+      | Window (Running r, (_ :: _ as order)) ->
+        { e with node = Window (Running { r with input = store r.input }, order) }
+      | _ -> e
+    in
     let rec separate (e : C.expr) =
       match e.node with
-      | Window ((Shift _ | Position), _ :: _) ->
-        let e = C.map (C.rewrite separate) e in
-        let name = Printf.sprintf ".window%d" (List.length !windows + 1) in
-        windows := (name, e) :: !windows;
-        { e with node = Column name }
+      | Window ((Shift _ | Position | Running _), _ :: _) ->
+        let e = stored (C.map (C.rewrite separate) e) in
+        store e
       | _ -> e
     in
     let inside (e : C.expr) =
       match e.node with
-      | Window _ -> C.map (C.rewrite separate) e
+      | Window _ -> stored (C.map (C.rewrite separate) e)
       | _ -> C.rewrite separate e
     in
     let step : C.step =
@@ -887,6 +1049,8 @@ module Make (Tables : TABLES) = struct
       | Mutate m -> Mutate { m with value = inside m.value }
       | Filter x -> Filter (C.rewrite separate x)
       | Arrange keys -> Arrange (List.map (fun (x, d) -> C.rewrite separate x, d) keys)
+      | Validate checks ->
+        Validate (List.map (fun (c, x) -> c, C.rewrite separate x) checks)
       | Summarize m ->
         Summarize
           { m with
@@ -897,7 +1061,7 @@ module Make (Tables : TABLES) = struct
     List.rev !windows, { s with step }
   ;;
 
-  let single_stage names input (s : C.stage) =
+  let single_stage ~scalar names input (s : C.stage) =
     let orders = orders (step_expressions s.step) in
     let input = if orders = [] then input else Tables.with_orders input orders in
     let restored output =
@@ -908,9 +1072,53 @@ module Make (Tables : TABLES) = struct
     let located e = R.Located (s.at, e) in
     let output =
       match s.step with
-      | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ -> input
-      | Pivot_wider { ids; names_from; values_from; levels } ->
-        located (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels)
+      | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ | Validate _ ->
+        input
+      | Pivot_wider { ids; names_from; values_from; levels; fill; discovered = _ } ->
+        let fill =
+          Option.map (fun (f : C.fill) -> scalar f.cell, f.beside_missing) fill
+        in
+        located
+          (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels ~fill)
+      | Mutate
+          { name
+          ; value =
+              { node =
+                  Window
+                    ( Running
+                        { average; input = { node = Column column; _ } as x; decision }
+                    , (_ :: _ as order) )
+              ; _
+              }
+          ; by
+          }
+        when not Tables.nests_ordered_windows ->
+        let order =
+          match ordering order with
+          | R.Name order -> order
+          | _ -> invalid_arg "An order is a column in Polars"
+        in
+        let keeps = T.is_optional x.typ && C.decided decision = Keep in
+        located (Tables.running input ~name ~column ~order ~by ~average ~keeps)
+      | Expand grid -> located (Tables.expand input (domains names ~scalar grid))
+      | Complete { grid; fill; everywhere } ->
+        let fill =
+          List.filter_map
+            (fun (n, (x : C.expr)) ->
+               if x.node = Absent
+               then None
+               else
+                 Some
+                   { filled = n; masked = expression Unchecked names x; plain = scalar x })
+            fill
+        in
+        located
+          (Tables.complete
+             input
+             (domains names ~scalar grid)
+             ~fill
+             ~everywhere
+             ~columns:grid.among)
       | Summarize { by; measures } ->
         let deferred = deferred_counts measures in
         let measure (n, x) =
@@ -949,25 +1157,25 @@ module Make (Tables : TABLES) = struct
            flagged input ~by:(grouping s.step) condition failure)
         conditions
     in
-    let tables = if Host.checked names then table_checks input s.step else [] in
+    let tables = if Host.checked names then table_checks names input s.step else [] in
     restored output, sites @ tables
   ;;
 
-  let stage names input (s : C.stage) =
+  let stage ~scalar names input (s : C.stage) =
     if Tables.nests_ordered_windows
-    then single_stage names input s
+    then single_stage ~scalar names input s
     else (
       let windows, step = separated s in
       let input, checks =
         List.fold_left
           (fun (input, checks) (name, value) ->
              let step = C.Mutate { name; value; by = grouping s.step } in
-             let output, found = single_stage names input { s with step } in
+             let output, found = single_stage ~scalar names input { s with step } in
              output, checks @ found)
           (input, [])
           windows
       in
-      let output, found = single_stage names input step in
+      let output, found = single_stage ~scalar names input step in
       let output =
         match windows, s.step with
         | [], _ | _, Summarize _ -> output
@@ -976,7 +1184,7 @@ module Make (Tables : TABLES) = struct
       output, checks @ found)
   ;;
 
-  let rec render names (t : C.table) =
+  let rec render ~scalar names (t : C.table) =
     let gathering = Host.checked names in
     let base, checks, sources =
       match t.source with
@@ -986,8 +1194,8 @@ module Make (Tables : TABLES) = struct
         let name = R.Name (Host.name names id) in
         name, [], if gathering then [ name ] else []
       | Join { left; right; key; kind; relationship; covered } ->
-        let left_table, left_checks, left_sources = render names left
-        and right_table, right_checks, right_sources = render names right in
+        let left_table, left_checks, left_sources = render ~scalar names left
+        and right_table, right_checks, right_sources = render ~scalar names right in
         let unmatched rows other =
           check
             (R.pipe
@@ -1052,11 +1260,21 @@ module Make (Tables : TABLES) = struct
         ( Tables.join left_table right_table ~key ~kind ~relationship ~columns
         , left_checks @ right_checks @ coverage @ cardinality
         , left_sources @ right_sources )
+      | Rows columns ->
+        let column (c : C.literal_column) =
+          R.Named (c.column, R.call "c" (List.map scalar c.cells))
+        in
+        Tables.rows (List.map column columns), [], []
+      | Bind_rows tables ->
+        let rendered = List.map (render ~scalar names) tables in
+        ( Tables.bind_rows (List.map (fun (table, _, _) -> table) rendered)
+        , List.concat_map (fun (_, checks, _) -> checks) rendered
+        , List.concat_map (fun (_, _, sources) -> sources) rendered )
     in
     let output, checks =
       List.fold_left
         (fun (input, checks) s ->
-           let output, found = stage names input s in
+           let output, found = stage ~scalar names input s in
            output, checks @ found)
         (base, checks)
         (C.stages t)
@@ -1064,19 +1282,19 @@ module Make (Tables : TABLES) = struct
     output, checks, sources
   ;;
 
-  let table names t =
-    match render names (Dialect.table ~checked:(Host.checked names) t) with
+  let table ~scalar names t =
+    match render ~scalar names (Dialect.table ~checked:(Host.checked names) t) with
     | output, [], [] -> output
     | output, checks, sources ->
       R.call "rp_checks" [ output; R.call "list" checks; R.call "list" sources ]
   ;;
 
-  let write names t ~path =
+  let write ~scalar names t ~path =
     let ints = integer_columns t in
     let path = file_path names path in
     if Host.checked names
-    then R.call "rp_write" [ table names t; path; R.strings ints ]
-    else Tables.write (table names t) ~path ~ints
+    then R.call "rp_write" [ table ~scalar names t; path; R.strings ints ]
+    else Tables.write (table ~scalar names t) ~path ~ints
   ;;
 end
 
@@ -1090,6 +1308,85 @@ let arrow_type t =
      | Date -> "date32"
      | _ -> "utf8")
     []
+;;
+
+(* Combinations written as joins, for a table named [rows]. *)
+let rows_name = "rp_rows"
+let missing_matches = R.Named ("na_matches", R.String "na")
+
+let combinations ~rows (grid : grid) =
+  let read names =
+    let selected =
+      R.pipe (R.Name rows_name) (R.call "select" [ all_of (grid.within @ names) ])
+    in
+    let present =
+      if grid.present
+      then R.pipe selected (R.qualified "tidyr" "drop_na" [])
+      else selected
+    in
+    R.pipe present (R.call "distinct" [])
+  in
+  let supplied name values =
+    R.pipe (rows [ R.Named (name, values) ]) (R.call "distinct" [])
+  in
+  let cross other = R.Call (R.Name "cross_join", [ R.Positional other ]) in
+  let join input = function
+    | Observed names when grid.within <> [] ->
+      R.pipe
+        input
+        (R.Call
+           ( R.Name "inner_join"
+           , [ R.Positional (read names)
+             ; R.Named ("by", R.strings grid.within)
+             ; missing_matches
+             ; R.Named ("relationship", R.String "many-to-many")
+             ] ))
+    | Observed names -> R.pipe input (cross (read names))
+    | Supplied (name, values) -> R.pipe input (cross (supplied name values))
+  in
+  match grid.domains with
+  | Observed names :: rest -> List.fold_left join (read names) rest
+  | Supplied (name, values) :: rest when grid.within = [] ->
+    List.fold_left join (supplied name values) rest
+  | domains -> List.fold_left join (read []) domains
+;;
+
+let grid_names (grid : grid) =
+  grid.within
+  @ List.concat_map
+      (function
+        | Observed names -> names
+        | Supplied (name, _) -> [ name ])
+      grid.domains
+;;
+
+let of_rows input body = R.pipe input (R.Call (R.Function ([ rows_name ], body), []))
+let expand ~rows input grid = of_rows input (combinations ~rows grid)
+
+let complete ~rows ~bind_rows input grid ~fill ~everywhere =
+  let filling cell fill input =
+    match fill with
+    | [] -> input
+    | _ ->
+      R.pipe
+        input
+        (R.Call (R.Name "mutate", List.map (fun f -> R.Named (f.filled, cell f)) fill))
+  in
+  let absent =
+    R.pipe
+      (combinations ~rows grid)
+      (R.Call
+         ( R.Name "anti_join"
+         , [ R.Positional (R.Name rows_name)
+           ; R.Named ("by", R.strings (grid_names grid))
+           ; missing_matches
+           ] ))
+  in
+  let fresh = if everywhere then absent else filling (fun f -> f.masked) fill absent in
+  of_rows input (bind_rows [ R.Name rows_name; fresh ])
+  |> filling
+       (fun f -> R.call "coalesce" [ R.Name f.filled; f.masked ])
+       (if everywhere then fill else [])
 ;;
 
 module Tibbles = struct
@@ -1109,6 +1406,11 @@ module Tibbles = struct
   ;;
 
   let with_orders input _ = input
+
+  let running _ ~name:_ ~column:_ ~order:_ ~by:_ ~average:_ ~keeps:_ =
+    invalid_arg "dplyr orders a running total itself"
+  ;;
+
   let order_name _ = None
   let nests_ordered_windows = true
   let drop table names = R.pipe table (R.call "select" [ R.Negate (all_of names) ])
@@ -1216,7 +1518,99 @@ module Tibbles = struct
           ] )
   ;;
 
-  let pivot_wider input ~ids ~key ~value ~levels =
+  let rows columns =
+    R.qualified "dplyr" "as_tibble" [ R.Positional (R.Call (R.Name "list", columns)) ]
+  ;;
+
+  let bind_rows tables =
+    R.qualified "dplyr" "bind_rows" (List.map (fun t -> R.Positional t) tables)
+  ;;
+
+  (* tidyr takes a domain's name for its own argument, and R matches [data] from any
+     prefix. *)
+  let taken (grid : grid) =
+    let argument name =
+      String.starts_with ~prefix:name "data"
+      || List.mem name [ "fill"; "explicit"; ".name_repair" ]
+    in
+    List.exists
+      (function
+        | Observed [ name ] -> grid.present && argument name
+        | Observed _ -> false
+        | Supplied (name, _) -> argument name)
+      grid.domains
+  ;;
+
+  (* tidyr evaluates a domain among the table's columns. *)
+  let native verb input (grid : grid) options =
+    let holds name = R.Not (R.call "is.na" [ R.Name name ]) in
+    let domain = function
+      | Observed [ name ] when grid.present ->
+        R.Named (name, R.Index (R.Name name, holds name))
+      | Observed [ name ] -> R.Positional (R.Name name)
+      | Observed names ->
+        let nesting =
+          R.qualified
+            "tidyr"
+            "nesting"
+            (List.map (fun n -> R.Positional (R.Name n)) names)
+        in
+        R.Positional
+          (if grid.present
+           then R.qualified "tidyr" "drop_na" [ R.Positional nesting ]
+           else nesting)
+      | Supplied (name, values) -> R.Named (name, values)
+    in
+    let combined input =
+      R.pipe input (R.qualified "tidyr" verb (List.map domain grid.domains @ options))
+    in
+    if grid.within = []
+    then combined input
+    else
+      R.pipe
+        (combined
+           (R.pipe input (R.call "group_by" (List.map (fun n -> R.Name n) grid.within))))
+        (R.call "ungroup" [])
+  ;;
+
+  let expand input (grid : grid) =
+    if grid.masks || taken grid
+    then expand ~rows input grid
+    else
+      native
+        "expand"
+        (if grid.present && grid.within <> []
+         then
+           R.pipe
+             input
+             (R.qualified
+                "tidyr"
+                "drop_na"
+                (List.map (fun n -> R.Positional (R.Name n)) grid.within))
+         else input)
+        grid
+        []
+  ;;
+
+  let complete input (grid : grid) ~fill ~everywhere ~columns =
+    if grid.masks || taken grid || (grid.present && grid.within <> [])
+    then complete ~rows ~bind_rows input grid ~fill ~everywhere
+    else (
+      let fill =
+        match fill with
+        | [] -> []
+        | _ ->
+          [ R.Named
+              ( "fill"
+              , R.Call
+                  (R.Name "list", List.map (fun f -> R.Named (f.filled, f.plain)) fill) )
+          ; R.Named ("explicit", R.Logical everywhere)
+          ]
+      in
+      R.pipe (native "complete" input grid fill) (R.call "select" [ all_of columns ]))
+  ;;
+
+  let pivot_wider input ~ids ~key ~value ~levels ~fill =
     R.pipe
       (R.pipe
          input
@@ -1233,11 +1627,13 @@ module Tibbles = struct
       (R.qualified
          "tidyr"
          "pivot_wider"
-         [ R.Named ("id_cols", all_of ids)
-         ; R.Named ("names_from", all_of [ key ])
-         ; R.Named ("values_from", all_of [ value ])
-         ; R.Named ("names_expand", R.Logical true)
-         ])
+         ([ R.Named ("id_cols", all_of ids)
+          ; R.Named ("names_from", all_of [ key ])
+          ; R.Named ("values_from", all_of [ value ])
+          ; R.Named ("names_expand", R.Logical true)
+          ]
+          @ Option.to_list
+              (Option.map (fun (cell, _) -> R.Named ("values_fill", cell)) fill)))
   ;;
 end
 
@@ -1288,6 +1684,37 @@ module Tidypolars = struct
       R.Named (order_column order, meth sorted "arg_sort" [])
     in
     meth (frame input) "with_columns" (List.map place orders)
+  ;;
+
+  let running input ~name ~column ~order ~by ~average ~keeps =
+    let x = R.Call (pl "col", [ R.Positional (R.String column) ]) in
+    let total = meth x "cum_sum" [] in
+    let value =
+      if average then R.Binary (Divide, total, meth x "cum_count" []) else total
+    in
+    let value =
+      if keeps
+      then
+        meth
+          (meth
+             (R.Call
+                (pl "when", [ R.Positional (meth (meth x "is_null" []) "cum_max" []) ]))
+             "then"
+             [ R.Positional R.Na ])
+          "otherwise"
+          [ R.Positional value ]
+      else value
+    in
+    let placed =
+      meth
+        value
+        "over"
+        ((match by with
+          | [] -> [ R.Positional (R.Call (pl "lit", [ R.Positional (R.Number "1") ])) ]
+          | _ -> List.map (fun n -> R.Positional (R.String n)) by)
+         @ [ R.Named ("order_by", R.String order) ])
+    in
+    meth (frame input) "with_columns" [ R.Named (name, placed) ]
   ;;
 
   let adapters = Adapters.dplyr ^ Adapters.tidypolars
@@ -1453,14 +1880,92 @@ module Tidypolars = struct
       [ year; month; if_else (R.Binary (Greater, day, limit)) limit day ]
   ;;
 
-  let pivot_wider input ~ids ~key ~value ~levels =
-    meth
-      (R.qualified "polars" "as_polars_lf" [ R.Positional input ])
-      "pivot"
-      [ R.Named ("on", R.String key)
-      ; R.Named ("on_columns", R.strings levels)
-      ; R.Named ("index", R.strings ids)
-      ; R.Named ("values", R.String value)
-      ]
+  let rows columns =
+    frame
+      (R.qualified "dplyr" "as_tibble" [ R.Positional (R.Call (R.Name "list", columns)) ])
+  ;;
+
+  let bind_rows tables =
+    R.qualified
+      "tidypolars"
+      "bind_rows_polars"
+      (List.map (fun t -> R.Positional t) tables)
+  ;;
+
+  let expand input grid = expand ~rows input grid
+
+  let complete input grid ~fill ~everywhere ~columns:_ =
+    complete ~rows ~bind_rows input grid ~fill ~everywhere
+  ;;
+
+  let pivot_wider input ~ids ~key ~value ~levels ~fill =
+    (* Polars reads bare text as a column. *)
+    let literal (cell, boxed) = R.Call (pl "lit", [ R.Positional cell ]), boxed in
+    let fill = Option.map literal fill in
+    let column name = R.Call (pl "col", [ R.Positional name ]) in
+    let frame = R.qualified "polars" "as_polars_lf" [ R.Positional input ] in
+    (* Polars gives an empty table no pivoted columns when a pivot has no index. *)
+    let whole = ".row" in
+    let pivoted frame =
+      let frame =
+        if ids = []
+        then
+          meth
+            frame
+            "with_columns"
+            [ R.Named (whole, R.Call (pl "lit", [ R.Positional (R.Number "0") ])) ]
+        else frame
+      in
+      let wide =
+        meth
+          frame
+          "pivot"
+          [ R.Named ("on", R.String key)
+          ; R.Named ("on_columns", R.strings levels)
+          ; R.Named ("index", R.strings (if ids = [] then [ whole ] else ids))
+          ; R.Named ("values", R.String value)
+          ]
+      in
+      if ids = [] then meth wide "drop" [ R.Positional (R.String whole) ] else wide
+    in
+    match fill with
+    | None -> pivoted frame
+    | Some (cell, false) ->
+      meth
+        (pivoted frame)
+        "with_columns"
+        [ R.Positional
+            (meth (column (R.strings levels)) "fill_null" [ R.Positional cell ])
+        ]
+    | Some (cell, true) ->
+      (* A cell holding None is a present struct, so only absent cells are null. *)
+      let boxed =
+        R.Call (pl "struct", [ R.Positional (R.String value) ])
+        |> fun e -> meth e "alias" [ R.Positional (R.String value) ]
+      in
+      let opened level =
+        let c = column (R.String level) in
+        let present =
+          meth
+            (R.Call (pl "when", [ R.Positional (meth c "is_null" []) ]))
+            "then"
+            [ R.Positional cell ]
+        in
+        R.Named
+          ( level
+          , meth
+              present
+              "otherwise"
+              [ R.Positional
+                  (meth
+                     (R.Dollar (c, "struct"))
+                     "field"
+                     [ R.Positional (R.String value) ])
+              ] )
+      in
+      meth
+        (pivoted (meth frame "with_columns" [ R.Positional boxed ]))
+        "with_columns"
+        (List.map opened levels)
   ;;
 end

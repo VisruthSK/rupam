@@ -53,9 +53,11 @@ type code =
   | Unsaved_analysis
   | Unsupported_column_type
   | Contract_failure
+  | Validation_failed
   | Invalid_config
   | Missing_target
   | Stale_lock
+  | Pending_schema
   | Host_failure
   | R_range
   | Internal_error
@@ -155,9 +157,11 @@ let name = function
   | Unsaved_analysis -> "unsaved-analysis"
   | Unsupported_column_type -> "unsupported-column-type"
   | Contract_failure -> "contract-failure"
+  | Validation_failed -> "validation-failed"
   | Invalid_config -> "invalid-config"
   | Missing_target -> "missing-target"
   | Stale_lock -> "stale-lock"
+  | Pending_schema -> "pending-schema"
   | Host_failure -> "host-failure"
   | R_range -> "r-range"
   | Internal_error -> "internal-error"
@@ -295,6 +299,8 @@ let explanation = function
      reader."
   | Unsupported_column_type ->
     "The file has a column whose physical type Rupam cannot read yet."
+  | Validation_failed ->
+    "More rows failed a check of `validate` than `stop_above =` allows."
   | Contract_failure -> "The data-dict contract could not be loaded or validated."
   | Invalid_config ->
     "A `rupam.toml` key has an invalid value or the file is not valid TOML."
@@ -304,6 +310,9 @@ let explanation = function
   | Stale_lock ->
     "An input, setting or dependency changed since the analysis was locked. Run `rupam \
      lock` and recompile."
+  | Pending_schema ->
+    "The columns of a table depend on data that has not been read. Run the analysis in a \
+     session, or run `rupam lock` to commit them."
   | Host_failure ->
     "The R or Python worker reported an error while running generated code."
   | Internal_error ->

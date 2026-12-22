@@ -475,7 +475,9 @@ module Make (Tables : Dplyr.TABLES) = struct
                 | Time -> R.call "rp_clock" [ go x ]
                 | _ -> R.call "rp_dynamic" [ go x ]))
            (Host.inserted_text pieces))
-    | Table t -> D.table names t
+    | Table t -> D.table ~scalar:(value names) names t
+    | Lookup t ->
+      R.call "rp_lookup" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
@@ -573,7 +575,8 @@ module Make (Tables : Dplyr.TABLES) = struct
 
   let show names (e : C.expr) =
     match e.node with
-    | Table t -> R.call "print" [ R.call "as_tibble" [ D.table names t ] ]
+    | Table t ->
+      R.call "print" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
     | _ ->
       let v = checked names (value names e) in
       R.Call
@@ -630,7 +633,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Show e -> Some (R.Expression (show names e))
     | Write (e, path) ->
       (match e.node with
-       | Table t -> Some (R.Expression (D.write names t ~path))
+       | Table t -> Some (R.Expression (D.write ~scalar:(value names) names t ~path))
        | _ -> None)
   ;;
 
@@ -683,9 +686,12 @@ module Make (Tables : Dplyr.TABLES) = struct
          "cat"
          [ R.call
              "rp_result"
-             [ D.table names t; R.String path; R.strings (Dplyr.integer_columns t) ]
+             [ D.table ~scalar:(value names) names t
+             ; R.String path
+             ; R.strings (Dplyr.integer_columns t)
+             ]
          ])
   ;;
 
-  let table = D.table
+  let table names t = D.table ~scalar:(value names) names t
 end

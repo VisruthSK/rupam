@@ -1,0 +1,17 @@
+id = "C401"
+status = "active"
+title = "Filling absent pivot cells"
+section = "tables.md#reshaping-and-combining"
+program = '''`values_fill = 0` where one cell is absent and another holds `None`'''
+expected = '''only the absent cell is filled'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/cells.csv")
+t := s |> filter(some(k), none(v) or v > 5) |> pivot_wider(names_from = k, values_from = v, levels = [a, b], values_fill = 0)
+'''
+
+[expect]
+value = '''id,a,b
+1,10,None
+2,30,0'''

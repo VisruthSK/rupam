@@ -19,6 +19,7 @@ type context =
   ; missing : C.policy option
   ; group_missing : C.policy option
   ; constant : Syntax.expr -> C.constant option
+  ; levels : C.table -> string -> string list
   }
 
 type arguments = (Syntax.argument option * Syntax.expr) list
@@ -90,10 +91,11 @@ let positional_reduction e =
           | Reduce (r, _, x) when Prelude.positional r && C.shape x = Columnar ->
             found := Some (e.span, Prelude.reduction_name r);
             true
-          | Window (window, []) ->
+          | Window (((Position | Rank | Shift _ | Running _) as window), []) ->
             let name =
               match window with
-              | Position | Rank -> "row_number"
+              | Position | Rank | Ranking _ -> "row_number"
+              | Running { average; _ } -> if average then "cummean" else "cumsum"
               | Shift { positions; _ } -> if positions < 0 then "lead" else "lag"
             in
             found := Some (e.span, name);
@@ -224,6 +226,23 @@ let given span (d : Verb.declaration) (arguments : arguments) =
 
 let positional g = List.map snd g.rest
 
+let share option (x : Syntax.expr) =
+  let limit =
+    match x.form with
+    | Literal (Int text | Float text) -> float_of_string_opt text
+    | _ -> None
+  in
+  match limit with
+  | Some limit when limit >= 0. && limit <= 1. -> limit
+  | _ ->
+    fail
+      x.span
+      Wrong_arguments
+      (Printf.sprintf
+         "%s is a fraction of the rows, from 0 to 1, such as 0.1"
+         (Verb.label option))
+;;
+
 let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
   fun verb option x ->
   match option with
@@ -286,6 +305,20 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
   | Values_to -> column_name x
   | Names_from -> column_name x
   | Values_from -> column_name x
+  | Id_cols -> column_names x
+  | Values_fn -> x
+  | Values_fill -> x
+  | Fill ->
+    (match x.form with
+     | Record fields -> fields
+     | _ -> fail x.span Wrong_arguments "fill takes a record, as in fill = {cases = 0}")
+  | Warn_above -> share option x
+  | Stop_above -> share option x
+  | Explicit ->
+    (match x.form with
+     | Name (_, "new_only") -> false
+     | Name (_, "all") -> true
+     | _ -> fail x.span Wrong_arguments "explicit is new_only or all")
 ;;
 
 let get : type a. given -> a Verb.option_ -> a option =
@@ -388,7 +421,7 @@ type application =
   ; apply : Syntax.expr -> Syntax.expr
   }
 
-let application (f : Syntax.expr) =
+let application ?(taking = "across applies") (f : Syntax.expr) =
   let at form : Syntax.expr = { form; span = f.span } in
   match f.form with
   | Name ((Bare | Lexical), called) ->
@@ -399,7 +432,7 @@ let application (f : Syntax.expr) =
     fail
       f.span
       Wrong_arguments
-      "across applies a function of one column, such as mean or fn(x) x - mean(x)"
+      (taking ^ " a function of one column, such as mean or fn(x) x - mean(x)")
 ;;
 
 let output_name (names : Syntax.expr) column called =
@@ -536,7 +569,7 @@ let with_local_orders ?(by = []) (t : C.table) e =
     (C.exists
        (fun e ->
           (match e.node with
-           | Window ((Position | Shift _), (_ :: _ as order)) ->
+           | Window ((Position | Shift _ | Running _), (_ :: _ as order)) ->
              orders := (e.span, order) :: !orders
            | _ -> ());
           false)
@@ -948,6 +981,8 @@ let slice_head context span (t : C.table) g =
     without span (first_places span t n) [ place ]
 ;;
 
+let policy context g = Option.fold ~none:context.missing ~some:Option.some (get g Missing)
+
 let extreme context span (t : C.table) g direction =
   let n, x =
     match get g N, positional g with
@@ -1039,11 +1074,7 @@ let filter context span (t : C.table) g =
         first
         rest
     in
-    let policy =
-      match get g Missing with
-      | Some p -> Some p
-      | None -> context.missing
-    in
+    let policy = policy context g in
     let predicate = context.expression ?missing:policy ~rows:Nonempty t x in
     let condition = predicate in
     if C.shape predicate <> Columnar
@@ -1136,46 +1167,403 @@ let rename span (t : C.table) arguments =
   result
 ;;
 
-let pivot span (t : C.table) wider g =
-  if g.rest <> [] || List.length g.options <> 3
-  then fail span Pivot_shape "A pivot takes exactly three named arguments";
-  let need : type a. a Verb.option_ -> a = fun o -> Option.get (get g o) in
-  if wider
-  then (
-    let names_from = need Names_from
-    and values_from = need Values_from
-    and levels = need Levels in
-    if levels = [] || not (distinct levels)
-    then fail span Pivot_shape "levels must be distinct and nonempty";
-    if T.scalar (column span t names_from) <> String
-    then fail span Pivot_shape "names_from must be a String column";
-    let value = T.optional (column span t values_from) in
-    let ids = List.filter (fun n -> n <> names_from && n <> values_from) (C.names t) in
-    let schema =
-      List.map (fun n -> n, typ t n) ids @ List.map (fun l -> l, value) levels
+let needed : type a. Diagnostic.span -> given -> a Verb.option_ -> a =
+  fun span g option ->
+  match get g option with
+  | Some x -> x
+  | None ->
+    fail span Pivot_shape (Printf.sprintf "%s needs %s =" g.verb (Verb.label option))
+;;
+
+(* The part of a table that the columns [ids] carry through a reshaping. *)
+let reshaped (t : C.table) ids schema ~hidden =
+  { t with
+    schema
+  ; keys = []
+  ; order = None
+  ; restricted = List.filter (fun n -> List.mem n ids) t.restricted @ hidden
+  ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
+  ; relations =
+      List.filter (fun (x, _, y, _) -> List.mem x ids && List.mem y ids) t.relations
+  }
+;;
+
+let pivot_wider context span (t : C.table) g =
+  if g.rest <> [] then fail span Pivot_shape "pivot_wider takes named arguments only";
+  let names_from = needed span g Names_from
+  and values_from = needed span g Values_from
+  and stated = get g Levels
+  and missing = get g Missing in
+  if stated = Some [] || not (distinct (Option.value stated ~default:[]))
+  then fail span Pivot_shape "levels must be distinct and nonempty";
+  if T.scalar (column span t names_from) <> String
+  then fail span Pivot_shape "names_from must be a String column";
+  if List.mem names_from t.restricted
+  then
+    fail span Restricted_output (names_from ^ " is restricted, so it cannot name columns");
+  ignore (column span t values_from);
+  let levels =
+    match stated with
+    | Some levels -> levels
+    | None ->
+      (match context.levels t names_from with
+       | [] -> fail span Pivot_shape (names_from ^ " holds no values to name columns")
+       | levels -> levels)
+  in
+  let rest = List.filter (fun n -> n <> names_from && n <> values_from) (C.names t) in
+  let ids = Option.value (get g Id_cols) ~default:rest in
+  List.iter (fun n -> ignore (column span t n)) ids;
+  if
+    (not (distinct (ids @ levels))) || List.mem names_from ids || List.mem values_from ids
+  then fail span Pivot_shape "The pivot repeats a column name";
+  let t =
+    if missing = Some C.Skip && T.is_optional (typ t names_from)
+    then apply_group_policy span missing t [ names_from ]
+    else t
+  in
+  let t =
+    match get g Values_fn with
+    | None -> t
+    | Some f ->
+      let value =
+        (application ~taking:"values_fn takes" f).apply
+          { Syntax.form = Name (Column, values_from); span = f.span }
+      in
+      summary
+        context
+        span
+        t
+        ~missing
+        ~group_missing:(Some Keep)
+        (ids @ [ names_from ])
+        [ Some (Defines (Plain values_from)), value ]
+  in
+  let value = typ t values_from in
+  let t, fill, cell =
+    match get g Values_fill with
+    | None -> t, None, T.optional value
+    | Some x ->
+      let given = context.expression ~rows:Possibly_empty t x in
+      if C.shape given = Columnar || C.reduces given
+      then fail x.span Scalar_required "values_fill is a single value, such as 0";
+      let stored = make span (T.column value) (Column values_from) in
+      let widened, fill, base = Terms.common x.span stored given in
+      let t =
+        if widened == stored
+        then t
+        else add span (Mutate { name = values_from; value = widened; by = [] }) t
+      in
+      let present = { value with base } in
+      ( t
+      , Some { C.cell = fill; beside_missing = T.is_optional value }
+      , if T.is_optional given.typ then T.optional present else present )
+  in
+  let schema = List.map (fun n -> n, typ t n) ids @ List.map (fun l -> l, cell) levels in
+  let hidden =
+    if List.mem values_from t.restricted || List.mem names_from t.restricted
+    then levels
+    else []
+  in
+  let t =
+    add
+      span
+      (Pivot_wider
+         { ids; names_from; values_from; levels; fill; discovered = stated = None })
+      t
+  in
+  { (reshaped t ids schema ~hidden) with keys = [ ids ] }
+;;
+
+let pivot_longer span (t : C.table) g =
+  if g.rest <> [] then fail span Pivot_shape "pivot_longer takes named arguments only";
+  let columns = needed span g Cols
+  and names_to = needed span g Names_to
+  and values_to = needed span g Values_to in
+  if columns = [] || not (distinct columns)
+  then fail span Pivot_shape "cols must be distinct and nonempty";
+  let types = List.map (column span t) columns in
+  let element =
+    List.fold_left
+      (fun acc typ ->
+         match T.repr acc, T.scalar typ with
+         | Int, Float | Float, Int -> T.Float
+         | _, scalar ->
+           (try T.unify_base acc scalar with
+            | T.Mismatch -> fail span Pivot_shape "Pivoted columns must share a type");
+           acc)
+      (T.scalar (List.hd types))
+      types
+  in
+  let element = T.single element in
+  let value = if List.exists T.is_optional types then T.optional element else element in
+  let ids = List.filter (fun n -> not (List.mem n columns)) (C.names t) in
+  let schema =
+    List.map (fun n -> n, typ t n) ids @ [ names_to, T.single String; values_to, value ]
+  in
+  if not (distinct (List.map fst schema))
+  then fail span Pivot_shape "The pivot repeats a column name";
+  let hidden =
+    if List.exists (fun c -> List.mem c t.restricted) columns then [ values_to ] else []
+  in
+  let promotes =
+    element.base = Float && List.exists (fun typ -> T.repr (T.scalar typ) = Int) types
+  in
+  let t = add span (Pivot_longer { ids; columns; names_to; values_to; promotes }) t in
+  reshaped t ids schema ~hidden
+;;
+
+let validate context span (t : C.table) g =
+  let given = positional g in
+  if given = [] then fail span Wrong_arguments "validate needs a condition to check";
+  let missing = policy context g in
+  let check (x : Syntax.expr) =
+    let value = context.expression ?missing ~rows:Possibly_empty t x in
+    if C.shape value <> Columnar
+    then
+      fail x.span Row_domain_mismatch "validate needs conditions on this table's columns";
+    (match T.unify_base T.Bool (T.scalar value.typ) with
+     | () -> ()
+     | exception T.Mismatch ->
+       fail x.span Type_mismatch "validate checks conditions, which are TRUE or FALSE");
+    if private_ t value
+    then
+      fail
+        x.span
+        Restricted_output
+        "This check would report on a restricted column, and validate shows its counts";
+    if T.is_optional value.typ && missing = None
+    then
+      fail
+        x.span
+        Optional_condition
+        "This condition is missing where its inputs are missing. Say what those rows do \
+         to the failure fraction: missing = skip leaves them out, missing = keep leaves \
+         it undefined, missing = error stops the run";
+    ( { C.condition = Format.expression x
+      ; policy = Option.value missing ~default:C.Skip
+      ; warn_above = get g Warn_above
+      ; stop_above = get g Stop_above
+      }
+    , value )
+  in
+  let checks = List.map check given in
+  List.fold_left
+    (fun checked (_, x) -> with_local_orders checked x)
+    (List.fold_left
+       (fun checked (_, x) -> ordered_for (positional_reduction x) t checked)
+       t
+       checks)
+    checks
+  |> add span (Validate checks)
+;;
+
+let domain context (t : C.table) (label, (x : Syntax.expr)) =
+  let observed (x : Syntax.expr) =
+    match x.form with
+    | Name ((Bare | Column), n) ->
+      ignore (column x.span t n);
+      n
+    | _ ->
+      fail
+        x.span
+        Wrong_arguments
+        "A domain is a column, nesting(a, b), or name = values, as in year = 2020..2026"
+  in
+  match label, x.form with
+  | None, Call ({ form = Name (Bare, "nesting"); _ }, columns) ->
+    if columns = [] then fail x.span Wrong_arguments "nesting needs a column";
+    C.Observed
+      (List.map
+         (function
+           | None, x -> observed x
+           | Some _, (x : Syntax.expr) ->
+             fail x.span Wrong_arguments "nesting takes columns of the table")
+         columns)
+  | None, _ -> Observed [ observed x ]
+  | Some argument, _ ->
+    let name = label_name (argument_label argument) in
+    let values = context.expression ~rows:Possibly_empty t x in
+    if C.columns values <> [] || C.reduces values
+    then
+      fail
+        x.span
+        Row_domain_mismatch
+        "Values for a domain do not read the table's columns. Name the column to use the \
+         values it holds";
+    let element =
+      match T.vector_element values.typ with
+      | Some element -> element
+      | None ->
+        fail
+          x.span
+          Wrong_arguments
+          (Printf.sprintf "%s = needs a vector of values, such as [1, 2] or 1..3" name)
     in
-    if not (distinct (List.map fst schema))
-    then fail span Pivot_shape "The pivot repeats a column name";
-    let hidden = List.mem values_from t.restricted || List.mem names_from t.restricted in
-    let t = add span (Pivot_wider { ids; names_from; values_from; levels }) t in
-    { t with
-      schema
-    ; keys = []
-    ; order = None
-    ; restricted =
-        (List.filter (fun n -> List.mem n ids) t.restricted
-         @ if hidden then levels else [])
-    ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
-    ; relations =
-        List.filter (fun (x, _, y, _) -> List.mem x ids && List.mem y ids) t.relations
-    })
-  else (
-    let columns = need Cols
-    and names_to = need Names_to
-    and values_to = need Values_to in
-    if columns = [] || not (distinct columns)
-    then fail span Pivot_shape "cols must be distinct and nonempty";
-    let types = List.map (column span t) columns in
+    if T.is_optional element
+    then fail x.span Wrong_arguments "The values you give a domain cannot be missing";
+    ignore (storable x.span { values with typ = element });
+    Supplied { name; holds = element; values }
+;;
+
+(* The combinations a table's domains span, and the table they are read from. *)
+let grid context span (t : C.table) g =
+  let within = grouping span t g in
+  let domains = List.map (domain context t) g.rest in
+  if domains = []
+  then fail span Wrong_arguments (g.verb ^ " needs a column or a domain to combine");
+  let observed =
+    List.concat_map
+      (function
+        | C.Observed names -> names
+        | Supplied _ -> [])
+      domains
+  in
+  let columns = C.grid_columns { among = []; within; domains; present = false } in
+  if not (distinct columns)
+  then fail span Duplicate_name (g.verb ^ " uses a column in two domains");
+  let policy =
+    group_policy
+      context
+      span
+      t
+      ~missing:(get g Missing)
+      ~group_missing:(get g Group_missing)
+      (within @ observed)
+  in
+  let t =
+    if policy = Some C.Fail
+    then apply_group_policy span policy t (within @ observed)
+    else t
+  in
+  ( t
+  , { C.among = C.names t; within; domains; present = policy = Some Skip }
+  , within @ observed )
+;;
+
+let hiding (t : C.table) columns (result : C.table) =
+  if List.exists (fun c -> List.mem c t.restricted) columns
+  then everything result
+  else
+    { result with
+      restricted = List.filter (fun n -> List.mem n t.restricted) (C.names result)
+    }
+;;
+
+let expand context span (t : C.table) g =
+  let t, grid, observed = grid context span t g in
+  let columns = C.grid_columns grid in
+  let holds name =
+    match
+      List.find_map
+        (function
+          | C.Supplied s when s.name = name -> Some s.holds
+          | Supplied _ | Observed _ -> None)
+        grid.domains
+    with
+    | Some typ -> typ
+    | None -> if grid.present then T.present (typ t name) else typ t name
+  in
+  let schema = List.map (fun n -> n, holds n) columns in
+  let expanded = reshaped (add span (Expand grid) t) observed schema ~hidden:[] in
+  hiding t observed { expanded with keys = [ columns ]; relations = [] }
+;;
+
+let complete context span (t : C.table) g =
+  let t, grid, observed = grid context span t g in
+  let columns = C.grid_columns grid in
+  List.iter
+    (function
+      | C.Observed _ -> ()
+      | Supplied { name; holds; values } ->
+        let stored = column values.span t name in
+        (match T.unify_base (T.scalar stored) (T.scalar holds) with
+         | () -> ()
+         | exception T.Mismatch ->
+           fail
+             values.span
+             Type_mismatch
+             (Printf.sprintf "The values for %s do not have the column's type" name)))
+    grid.domains;
+  let everywhere = Option.value (get g Explicit) ~default:false in
+  let given = Option.value (get g Fill) ~default:[] in
+  if not (distinct (List.map fst given))
+  then fail span Duplicate_name "fill names a column twice";
+  let t, fill =
+    List.fold_left
+      (fun (t, fill) (name, (x : Syntax.expr)) ->
+         ignore (column x.span t name);
+         if List.mem name columns
+         then
+           fail
+             x.span
+             Wrong_arguments
+             (Printf.sprintf "%s is a domain, so fill cannot give it a value" name);
+         let value = context.expression ~rows:Possibly_empty t x in
+         if
+           C.shape value = Columnar
+           || C.reduces value
+           || T.vector_element value.typ <> None
+         then fail x.span Scalar_required "A fill is a single value, such as 0";
+         let stored = make x.span (T.column (typ t name)) (Column name) in
+         let widened, value, base = Terms.common x.span stored value in
+         let t =
+           if widened == stored
+           then t
+           else (
+             let typ = { (typ t name) with base } in
+             let t = add span (Mutate { name; value = widened; by = [] }) t in
+             { t with
+               schema =
+                 List.map (fun (n, old) -> n, if n = name then typ else old) t.schema
+             })
+         in
+         t, (name, value) :: fill)
+      (t, [])
+      given
+  in
+  let fill = List.rev fill in
+  let schema =
+    List.map
+      (fun (n, typ) ->
+         ( n
+         , if List.mem n columns
+           then typ
+           else (
+             match List.assoc_opt n fill with
+             | None -> T.optional typ
+             | Some (value : C.expr) ->
+               if T.is_optional value.typ
+               then T.optional typ
+               else if everywhere
+               then T.present typ
+               else typ) ))
+      t.schema
+  in
+  let kept = C.unique t columns in
+  let completed =
+    reshaped (add span (Complete { grid; fill; everywhere }) t) observed schema ~hidden:[]
+  in
+  hiding
+    t
+    observed
+    { completed with keys = (if kept then [ columns ] else []); relations = [] }
+;;
+
+(* Columns of the same name meet at one type; one a table lacks is optional. *)
+let bind_rows context span (t : C.table) g =
+  let others = List.map context.table (positional g) in
+  if others = [] then fail span Wrong_arguments "bind_rows needs a table to add";
+  let tables = t :: others in
+  let names =
+    List.fold_left
+      (fun names (t : C.table) ->
+         names @ List.filter (fun n -> not (List.mem n names)) (C.names t))
+      []
+      tables
+  in
+  let shared name =
+    let found = List.map (fun (t : C.table) -> List.assoc_opt name t.schema) tables in
+    let types = List.filter_map Fun.id found in
     let element =
       List.fold_left
         (fun acc typ ->
@@ -1183,35 +1571,38 @@ let pivot span (t : C.table) wider g =
            | Int, Float | Float, Int -> T.Float
            | _, scalar ->
              (try T.unify_base acc scalar with
-              | T.Mismatch -> fail span Pivot_shape "Pivoted columns must share a type");
+              | T.Mismatch ->
+                fail
+                  span
+                  Type_mismatch
+                  (Printf.sprintf
+                     "The column %s has different types in these tables, so their rows \
+                      do not bind. Convert one, or select it away"
+                     name));
              acc)
         (T.scalar (List.hd types))
         types
     in
-    let element = T.single element in
-    let value = if List.exists T.is_optional types then T.optional element else element in
-    let ids = List.filter (fun n -> not (List.mem n columns)) (C.names t) in
-    let schema =
-      List.map (fun n -> n, typ t n) ids @ [ names_to, T.single String; values_to, value ]
-    in
-    if not (distinct (List.map fst schema))
-    then fail span Pivot_shape "The pivot repeats a column name";
-    let hidden = List.exists (fun c -> List.mem c t.restricted) columns in
-    let promotes =
-      element.base = Float && List.exists (fun typ -> T.repr (T.scalar typ) = Int) types
-    in
-    let t = add span (Pivot_longer { ids; columns; names_to; values_to; promotes }) t in
-    { t with
-      schema
-    ; keys = []
-    ; order = None
-    ; restricted =
-        (List.filter (fun n -> List.mem n ids) t.restricted
-         @ if hidden then [ values_to ] else [])
-    ; refinements = List.filter (fun (n, _) -> List.mem n ids) t.refinements
-    ; relations =
-        List.filter (fun (x, _, y, _) -> List.mem x ids && List.mem y ids) t.relations
-    })
+    let typ = T.single element in
+    ( name
+    , if List.mem None found || List.exists T.is_optional types
+      then T.optional typ
+      else typ )
+  in
+  let schema = List.map shared names in
+  { C.source = Bind_rows tables
+  ; stages_rev = []
+  ; schema
+  ; rest = None
+  ; keys = []
+  ; order = None
+  ; restricted =
+      List.filter
+        (fun n -> List.exists (fun (t : C.table) -> List.mem n t.restricted) tables)
+        names
+  ; refinements = []
+  ; relations = []
+  }
 ;;
 
 let join_key_policy context span g (left : C.table) (right : C.table) key =
@@ -1402,7 +1793,11 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
         t.schema
     in
     add span (Assert_key columns) { t with schema; keys = columns :: t.keys }
-  | Pivot_longer -> pivot span t false g
-  | Pivot_wider -> pivot span t true g
+  | Pivot_longer -> pivot_longer span t g
+  | Pivot_wider -> pivot_wider context span t g
   | Join kind -> join context span kind t g
+  | Bind_rows -> bind_rows context span t g
+  | Validate -> validate context span t g
+  | Expand -> expand context span t g
+  | Complete -> complete context span t g
 ;;

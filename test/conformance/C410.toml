@@ -1,0 +1,22 @@
+id = "C410"
+status = "active"
+title = "Nesting keeps observed combinations together"
+section = "tables.md#reshaping-and-combining"
+program = '''`expand(nesting(site, month), year = [2020, 2021])`'''
+expected = '''each observed pair with each year'''
+
+[run]
+source = '''
+visits := Table([{site = "a", month = 1, cases = 5}, {site = "a", month = 3, cases = 7}, {site = "b", month = 1, cases = 2}])
+result := visits |> expand(nesting(site, month), year = [2020, 2021])
+'''
+
+[expect]
+type = '''Table<{site: String, month: Int, year: Int}>'''
+value = '''site,month,year
+"a",1,2020
+"a",3,2020
+"b",1,2020
+"a",1,2021
+"a",3,2021
+"b",1,2021'''
