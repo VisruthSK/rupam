@@ -1,0 +1,5 @@
+#!/bin/sh
+if grep -iE '^co-authored-by:.*(claude|anthropic)|^claude-session:|generated (with|by) \[?claude|claude\.ai/(code|chat|share)|noreply@anthropic\.com'; then
+  echo "Commits and pull requests carry no AI attribution. Remove the lines above." >&2
+  exit 1
+fi

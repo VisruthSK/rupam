@@ -477,7 +477,7 @@ style() {
     git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" check
     git ls-files -z '*.R' | xargs -0 "$venv_bin/air" format --check
     git ls-files -z '*.R' | xargs -0 "$venv_bin/jarl" check
-    "$venv_bin/shellcheck" scripts/fetch-deps scripts/dev scripts/lock-deps
+    "$venv_bin/shellcheck" scripts/check-attribution scripts/fetch-deps scripts/dev scripts/lock-deps
   else
     git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" format
     git ls-files -z '*.py' | xargs -0 "$venv_bin/ruff" check --fix
