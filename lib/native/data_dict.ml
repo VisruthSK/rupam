@@ -7,28 +7,34 @@ let list key json =
   | value -> J.to_list value
 ;;
 
-let import path =
+let data_dict args =
   let command = "data-dict" in
-  let channel = Unix.open_process_args_in command [| command; "export-spec"; path |] in
-  let result =
-    try Ok (In_channel.input_all channel) with
-    | exn -> Error exn
-  in
-  match Unix.close_process_in channel, result with
-  | Unix.WEXITED 0, Ok text -> Contract.decode path (Json.from_string text)
-  | _, Error exn -> raise exn
+  match Unix.open_process_args_in command (Array.of_list (command :: args)) with
+  | exception Unix.Unix_error (ENOENT, _, _) ->
+    Diagnostic.fail
+      Contract_failure
+      "Reading a data-dict contract needs the data-dict command on PATH"
+  | channel ->
+    let text =
+      try Ok (In_channel.input_all channel) with
+      | exn -> Error exn
+    in
+    let status = Unix.close_process_in channel in
+    (match text with
+     | Ok text -> text, status
+     | Error exn -> raise exn)
+;;
+
+let import path =
+  match data_dict [ "export-spec"; path ] with
+  | text, Unix.WEXITED 0 -> Contract.decode path (Json.from_string text)
   | _ -> Diagnostic.fail Contract_failure "data-dict export-spec failed"
 ;;
 
 let validate path =
   List.iter
     (fun level ->
-       let command = "data-dict" in
-       let channel =
-         Unix.open_process_args_in command [| command; level; "--json"; path |]
-       in
-       let report = In_channel.input_all channel in
-       ignore (Unix.close_process_in channel);
+       let report, _ = data_dict [ level; "--json"; path ] in
        let json =
          try Json.from_string report with
          | Yojson.Json_error _ ->

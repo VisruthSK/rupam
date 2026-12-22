@@ -1,6 +1,7 @@
 type names
 
-val names : Location.root -> string list -> names
+val names : ?digits:int -> Location.root -> string list -> names
+val digits : names -> int
 val checking : names -> names
 val unchecked : names -> names
 val checked : names -> bool
@@ -15,13 +16,33 @@ val file : names -> string -> file
 val uses_root : names -> bool
 val policy_name : names -> TransformIR.policy -> string
 val name : names -> TransformIR.id -> string
-val descriptor : Types.t -> Yojson.Basic.t
+
+type display =
+  | Integer
+  | Floating
+  | Boolean
+  | Quoted
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Function
+  | Dynamic
+  | List of display
+  | Option of display
+  | Tuple of display list
+  | Record of (string * display) list
+
+val display : Types.t -> display
+val descriptor : display -> Yojson.Basic.t
 val float : TransformIR.expr -> bool
 val integer : TransformIR.expr -> bool
 val number_format : TransformIR.expr -> string -> string
-val date_picture : TransformIR.expr -> string -> Date_format.t option
 val reduction_kind : names -> Prelude.reduction -> TransformIR.expr -> string
 val risky : TransformIR.expr -> bool
+val inserted_text : TransformIR.piece list -> TransformIR.piece list
+val printed_constant : digits:int -> TransformIR.expr -> string option
 val nonportable : TransformIR.item list -> string list
 
 val patterns

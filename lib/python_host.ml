@@ -49,7 +49,6 @@ let reserved =
   ; "re"
   ; "statistics"
   ; "sys"
-  ; "ROOT"
   ]
   @ String.split_on_char
       ' '
@@ -77,8 +76,16 @@ let reserved =
        tuple type vars zip"
 ;;
 
-let names root = Host.names root reserved
-let under_root location = P.Binary (Divide, P.Name "ROOT", P.Str location)
+let names ?digits root = Host.names ?digits root reserved
+
+let under_root location =
+  let rec join base = function
+    | ".." :: rest -> join (P.Attribute (base, "parent")) rest
+    | [] | [ "" ] -> base
+    | parts -> P.Binary (Divide, base, P.Str (String.concat "/" parts))
+  in
+  join (P.Name "rp_root") (String.split_on_char '/' location)
+;;
 
 let file_path names location =
   match Host.file names location with
@@ -101,15 +108,8 @@ let math2 name a b =
 let as_float e = P.call "float" [ e ]
 let is_none e = P.Binary (Is, e, P.Null)
 let pl name = P.Attribute (P.Name "pl", name)
-let polars_value e = P.meth (P.Call (pl "select", [ P.Positional e ])) "item" []
-
-let add_months date months =
-  polars_value
-    (P.meth
-       (P.Attribute (P.Call (pl "lit", [ P.Positional date ]), "dt"))
-       "offset_by"
-       [ P.Positional (P.Binary (Add, P.call "str" [ months ], P.Str "mo")) ])
-;;
+let scalar_date e = P.call "rp_scalar_date" [ e ]
+let add_months date months = P.call "rp_add_months" [ date; months ]
 
 let vector_reduction (plan : Dialect.reduction) input =
   let reduce xs =
@@ -320,11 +320,22 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Days, [ n ] -> days n
   | Months, [ n ] -> n
   | Years, [ n ] -> P.Binary (Multiply, n, P.Int "12")
-  | Parse_date, [ s; f ] ->
-    polars_value
-      (Polars.parse_date
-         (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
-         f)
+  | Parse_date, [ s; f ] when not checked ->
+    P.meth
+      (P.meth
+         (P.Attribute (P.Name "datetime", "datetime"))
+         "strptime"
+         [ P.Positional s; P.Positional f ])
+      "date"
+      []
+  | (Parse_date | Parse_date_or_none), [ s; f ] ->
+    let parsed =
+      scalar_date
+        (Polars.parse_date
+           (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
+           f)
+    in
+    if row = Parse_date then P.call "rp_parsed" [ parsed ] else parsed
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -364,7 +375,9 @@ let format_date value picture =
 let constant : C.constant -> P.expr = function
   | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
-  | Text s | Path s | Regex s -> P.Str s
+  | Text s | Path s -> P.Str s
+  | Regex r -> P.Str (Regex.source r)
+  | Picture p -> P.Str (Date_format.strftime p)
   | Bool b -> P.Bool b
   | Date d ->
     let y, m, day = Calendar.ymd d in
@@ -401,8 +414,7 @@ and node names (e : C.expr) : P.expr =
          (ps, builtin ~checked:(Host.checked names) row (List.map (fun p -> P.Name p) ps))
      | _ -> P.Name name)
   | Variable id -> name id
-  | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
-    absolute names location
+  | Absolute_path location -> absolute names location
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)
@@ -432,6 +444,8 @@ and node names (e : C.expr) : P.expr =
     (match op, T.repr (T.scalar a.typ), T.repr (T.scalar b.typ) with
      | Add, Date, Period -> add_months (go a) (go b)
      | Sub, Date, Period -> add_months (go a) (P.Unary (Negate, go b))
+     | Add, Date, Duration -> P.call "rp_add_days" [ go a; go b ]
+     | Sub, Date, Duration -> P.call "rp_add_days" [ go a; P.Unary (Negate, go b) ]
      | Sub, Date, Date -> P.Attribute (P.Binary (Subtract, go a, go b), "days")
      | _ -> P.Binary (operator op, go a, go b))
   | Binary (((Add | Sub | Mul) as op), a, b) ->
@@ -469,7 +483,13 @@ and node names (e : C.expr) : P.expr =
     P.Call
       (go { e with node = Variable helper }, List.map (fun a -> P.Positional (go a)) args)
   | Call _ -> invalid_arg "A helper call reached the Python host before lowering"
-  | Construct (tag, args) -> P.Tuple (P.Str tag :: List.map go args)
+  | Construct (tag, args) ->
+    let shapes =
+      `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
+    in
+    P.call
+      "rp_variant"
+      [ P.Tuple (P.Str tag :: List.map go args); P.Str (Yojson.Basic.to_string shapes) ]
   | Let (id, v, body) ->
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])
   | Tuple xs -> P.Tuple (List.map go xs)
@@ -498,20 +518,18 @@ and node names (e : C.expr) : P.expr =
   | Text pieces ->
     let part = function
       | C.Fixed s -> P.Str s
-      | Shown (x, Some spec) ->
-        (match Host.date_picture x spec with
-         | Some picture -> format_date (go x) picture
-         | None -> P.call "format" [ go x; P.Str spec ])
+      | Shown (x, Some (Date_picture p)) -> format_date (go x) p
+      | Shown (x, Some (Number_format spec)) -> P.call "format" [ go x; P.Str spec ]
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
-         | String | Path -> go x
+         | String | Path | Regex -> go x
          | Int -> P.call "str" [ go x ]
          | Float -> P.call "repr" [ go x ]
          | Bool -> P.If (go x, P.Str "TRUE", P.Str "FALSE")
-         | Time -> P.meth (go x) "isoformat" []
+         | Date | Time -> P.meth (go x) "isoformat" []
          | _ -> P.call "rp_dynamic" [ go x ])
     in
-    (match List.map part pieces with
+    (match List.map part (Host.inserted_text pieces) with
      | [] -> P.Str ""
      | first :: rest -> List.fold_left (fun a b -> P.Binary (Add, a, b)) first rest)
   | Table t -> table names t
@@ -567,7 +585,7 @@ and match_ names subject arms =
       , [] )
     | Tag (tag, ps) ->
       let tests, bound = elements path 1 ps in
-      ( P.call "isinstance" [ path; P.Name "tuple" ]
+      ( P.call "isinstance" [ path; P.Name "rp_variant" ]
         :: P.Binary (Equal, P.Subscript (path, P.Int "0"), P.Str tag)
         :: tests
       , bound )
@@ -630,13 +648,47 @@ let statement names : C.item -> P.statement option = function
   | Show { node = Table t; _ } ->
     Some (P.Expression (P.call "print" [ collected names t ]))
   | Show e ->
+    let v = value names e in
     Some
       (P.Expression
          (P.call
             "print"
-            [ P.call
-                "rp_show"
-                [ value names e; P.Str (Yojson.Basic.to_string (Host.descriptor e.typ)) ]
+            [ (match
+                 Host.printed_constant ~digits:(Host.digits names) e, Host.display e.typ
+               with
+               | Some text, _ -> P.Str text
+               | None, shape ->
+                 (match shape with
+                  | Integer -> P.call "str" [ v ]
+                  | Floating ->
+                    P.call "rp_float" [ v; P.Int (string_of_int (Host.digits names)) ]
+                  | Quoted -> P.call "rp_quote" [ v ]
+                  | Boolean -> P.If (v, P.Str "TRUE", P.Str "FALSE")
+                  | Date ->
+                    P.Binary
+                      ( Add
+                      , P.Binary (Add, P.Str "d\"", P.meth v "isoformat" [])
+                      , P.Str "\"" )
+                  | Time ->
+                    P.Binary
+                      ( Add
+                      , P.Binary (Add, P.Str "t\"", P.meth v "isoformat" [])
+                      , P.Str "\"" )
+                  | Regex -> P.Binary (Add, P.Binary (Add, P.Str "r\"", v), P.Str "\"")
+                  | ( Duration
+                    | Period
+                    | Function
+                    | Dynamic
+                    | List _
+                    | Option _
+                    | Tuple _
+                    | Record _ ) as shape ->
+                    P.call
+                      "rp_show"
+                      [ v
+                      ; P.Str (Yojson.Basic.to_string (Host.descriptor shape))
+                      ; P.Int (string_of_int (Host.digits names))
+                      ]))
             ]))
   | Write ({ node = Table t; _ }, path) ->
     Some
@@ -652,7 +704,7 @@ let statements names items = List.filter_map (statement names) items
 
 let root_search test fallback =
   Printf.sprintf
-    "ROOT = next(\n\
+    "rp_root = next(\n\
     \    (\n\
     \        directory\n\
     \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
@@ -667,7 +719,7 @@ let root_search test fallback =
 let project_root =
   P.Verbatim
     (root_search "(directory / \"rupam.toml\").exists()" "None"
-     ^ "if ROOT is None:\n\
+     ^ "if rp_root is None:\n\
        \    raise FileNotFoundError(\n\
        \        \"No rupam.toml in the working directory or any folder above it: \"\n\
        \        \"run this script from inside its project\"\n\
@@ -685,8 +737,8 @@ let here_root =
        "pathlib.Path.cwd()")
 ;;
 
-let script root items =
-  let names = names root in
+let script ?digits root items =
+  let names = names ?digits root in
   let body = statements names items in
   let body =
     match Host.uses_root names, Host.root names with

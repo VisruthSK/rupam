@@ -38,6 +38,8 @@ let suffix : Target.language -> string = function
   | R -> ".R"
 ;;
 
+let date_range_exit = 78
+
 let with_script runtime language script f =
   let file, channel = Filename.open_temp_file "rupam-" (suffix language) in
   Fun.protect
@@ -45,10 +47,18 @@ let with_script runtime language script f =
     (fun () ->
        Fun.protect
          ~finally:(fun () -> close_out_noerr channel)
-         (fun () -> output_string channel (runtime.prelude ^ script));
+         (fun () ->
+            output_string channel runtime.prelude;
+            (match language with
+             | Python ->
+               Printf.fprintf channel "rp_date_range_exit = %d\n" date_range_exit
+             | R -> ());
+            output_string channel script);
        let argv = Array.append runtime.command [| file |] in
        match f argv with
        | Unix.WEXITED 0 -> ()
+       | Unix.WEXITED code when language = Python && code = date_range_exit ->
+         Diagnostic.fail Dialect_capability ("Dates are limited to " ^ Calendar.range)
        | _ -> Diagnostic.fail Host_failure (argv.(0) ^ " exited with an error"))
 ;;
 

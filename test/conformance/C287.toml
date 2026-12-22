@@ -1,0 +1,14 @@
+id = "C287"
+status = "active"
+title = "Text that is not a date is an error during checking"
+section = "stdlib.md#parsing"
+program = '''`parse_date("2026-02-30", "YYYY-MM-DD")`'''
+expected = '''`parse-failure` during checking, on every target'''
+
+[run]
+source = '''
+parse_date("2026-02-30", "YYYY-MM-DD")
+'''
+
+[expect]
+diagnostic = "parse-failure"

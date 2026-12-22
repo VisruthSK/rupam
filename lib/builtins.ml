@@ -38,14 +38,15 @@ let signature level (row : Prelude.row) =
   | Length -> [ string ], int
   | Lower | Upper | Trim -> [ string ], string
   | Starts | Ends -> [ string; string ], bool
-  | Detect -> [ string; T.fresh level ], bool
+  | Detect -> [ string; T.single Regex ], bool
   | Absolute -> [ T.single Path ], string
   | Year_of | Month_of | Day_of | Wday | Yday -> [ date ], int
   | Hour_of | Minute_of | Second_of -> [ T.single Time ], int
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration
   | Months | Years -> [ int ], T.single Period
-  | Parse_date -> [ string; string ], T.optional date
+  | Parse_date -> [ string; string ], date
+  | Parse_date_or_none -> [ string; string ], T.optional date
   | Size -> [ T.vector (T.fresh_element level) ], int
   | Reverse | Sorted | Deduplicate ->
     let a = T.vector (T.fresh_element level) in
@@ -103,9 +104,9 @@ let standardizer_names =
   [ "center", Center; "scale", Scale; "standardize", Standardize; "rescale", Rescale ]
 ;;
 
-let standardizers = List.map fst standardizer_names
+let standardizer n = List.assoc_opt n standardizer_names
 
-let standardize ~in_table span n args =
+let standardize ~in_table span n kind args =
   let node form : Syntax.expr = { form; span } in
   let name n = node (Name (Bare, n)) in
   let binary op a b = node (Binary (op, a, b)) in
@@ -117,7 +118,6 @@ let standardize ~in_table span n args =
     | _ -> fail span Wrong_arguments (n ^ " takes one column or vector and missing =")
   in
   let reduce f = node (Call (name f, (None, x) :: policy)) in
-  let kind = List.assoc n standardizer_names in
   let locals, divisor =
     match kind with
     | Center -> [ "·mean", reduce "mean" ], None
@@ -168,8 +168,23 @@ let constant_argument : Prelude.row -> (string * string) option = function
   | Floor_month -> Some ("floor_date's unit", "\"year\", \"month\" or \"week\"")
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
   | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
-  | Parse_date -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | Parse_date | Parse_date_or_none ->
+    Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
   | _ -> None
+;;
+
+let parsed_constant span picture text =
+  match Date_format.read picture text with
+  | Some day when Calendar.in_range day -> ()
+  | Some _ -> fail span Dialect_capability (text ^ " is outside " ^ Calendar.range)
+  | None ->
+    fail
+      span
+      Parse_failure
+      (Printf.sprintf
+         "%s is not a date written %s"
+         (Display.quote text)
+         (Date_format.picture picture))
 ;;
 
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
@@ -196,19 +211,17 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     in
     chain values
   | Row row, values ->
-    let known (v : C.expr) ~what ~written =
-      match ctx.constant v with
-      | Some c -> c
-      | None -> Diagnostic.needs_constant v.span ~what ~written
+    let known (v : C.expr) =
+      match ctx.constant v, constant_argument row with
+      | Some c, _ -> c
+      | None, Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
+      | None, None -> invalid_arg "Builtins.apply: no constant argument"
     in
-    let text (v : C.expr) typ text = { v with node = Constant (Text text); typ } in
     let row, values =
       match row, values with
       | Round, [ _; _ ] -> Prelude.Round_digits, values
       | Floor_month, [ x; unit ] ->
-        (match
-           known unit ~what:"floor_date's unit" ~written:"\"year\", \"month\" or \"week\""
-         with
+        (match known unit with
          | Text "year" -> Prelude.Floor_year, [ x ]
          | Text "month" -> Floor_month, [ x ]
          | Text "week" -> Floor_week, [ x ]
@@ -218,28 +231,36 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
              Wrong_arguments
              "floor_date takes unit \"year\", \"month\" or \"week\"")
       | Absolute, [ path ] ->
-        (match known path ~what:"absolute()'s path" ~written:"p\"...\"" with
+        (match known path with
          | Path s | Text s ->
            row, [ { path with node = Constant (Path s); typ = T.single Path } ]
          | _ -> row, values)
       | Detect, [ x; pattern ] ->
-        (match
-           known pattern ~what:"str_detect's pattern" ~written:"r\"...\" or a string"
-         with
-         | Text s | Regex s ->
-           ignore (Terms.regex pattern.span s);
-           row, [ x; text pattern (T.single String) s ]
-         | _ -> row, values)
-      | Parse_date, [ x; format ] ->
-        (match
-           known
-             format
-             ~what:"parse_date's format"
-             ~written:"a string such as \"YYYY-MM-DD\""
-         with
+        let parsed r =
+          row, [ x; { pattern with node = Constant (Regex r); typ = T.single Regex } ]
+        in
+        (match known pattern with
+         | Text s -> parsed (Terms.regex pattern.span s)
+         | Regex r -> parsed r
+         | _ ->
+           fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
+      | (Parse_date | Parse_date_or_none), [ x; format ] ->
+        (match known format with
          | Text s ->
            (match Date_format.parse s with
-            | Ok _ -> row, [ x; text format (T.single String) s ]
+            | Ok picture ->
+              if row = Parse_date
+              then
+                Option.iter
+                  (fun (c : C.constant) ->
+                     match c with
+                     | Text text -> parsed_constant x.span picture text
+                     | _ -> ())
+                  (ctx.constant x);
+              ( row
+              , [ x
+                ; { format with node = Constant (Picture picture); typ = T.single String }
+                ] )
             | Error problem -> fail format.span Wrong_arguments problem)
          | _ -> row, values)
       | row, _ -> row, values
@@ -247,7 +268,10 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     let params, result = signature ctx.level row in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
-    scalar_row ctx span row params result values
+    let e = scalar_row ctx span row params result values in
+    (match row, values with
+     | Absolute, [ { node = Constant (Path s); _ } ] -> { e with node = Absolute_path s }
+     | _ -> e)
   | Reduction Count, [] ->
     if not ctx.in_table then fail span Column_required "n() counts the rows of a table";
     make span (T.single Int) Count

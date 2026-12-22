@@ -30,6 +30,39 @@ def rp_kind(code):
     return rp_kinds.setdefault(code, type(code, (RupamError,), {"code": code}))
 
 
+def rp_date_range_error():
+    if "rp_date_range_exit" in globals():
+        raise SystemExit(rp_date_range_exit)
+    raise RupamError(
+        "dialect-capability", "Dates are limited to 0001-01-01 to 9999-12-31"
+    ) from None
+
+
+def rp_unparsed():
+    raise RupamError("parse-failure", "Text is not a date in the given format")
+
+
+def rp_parsed(date):
+    if date is None:
+        rp_unparsed()
+    return date
+
+
+def rp_add_days(date, delta):
+    try:
+        return date + delta
+    except OverflowError:
+        rp_date_range_error()
+
+
+def rp_add_months(date, months):
+    year, month = divmod(date.year * 12 + date.month - 1 + months, 12)
+    if not datetime.MINYEAR <= year <= datetime.MAXYEAR:
+        rp_date_range_error()
+    last = calendar.monthrange(year, month + 1)[1]
+    return date.replace(year=year, month=month + 1, day=min(date.day, last))
+
+
 def rp_int(x):
     if abs(x) >= 2**53:
         raise RupamError("arithmetic-overflow", "Arithmetic overflow: Int out of range")
@@ -63,36 +96,64 @@ def rp_quote(text):
     return '"' + "".join(map(rp_escape, text)) + '"'
 
 
-def rp_dynamic(v):
+def rp_float(value, digits=17):
+    if digits == 17 or not math.isfinite(value):
+        return repr(value)
+    mantissa, exponent = format(value, f".{digits - 1}e").split("e")
+    mantissa = mantissa.rstrip("0").rstrip(".") if "." in mantissa else mantissa
+    power = int(exponent)
+    if power < -4 or power >= 16:
+        return mantissa + "e" + exponent
+    sign = "-" if mantissa.startswith("-") else ""
+    significant = mantissa.lstrip("-").replace(".", "")
+    point = power + 1
+    if point <= 0:
+        return sign + "0." + "0" * -point + significant
+    whole = significant[:point].ljust(point, "0")
+    return sign + whole + "." + (significant[point:] or "0")
+
+
+class rp_variant(tuple):
+    def __new__(cls, values, shapes):
+        value = super().__new__(cls, values)
+        value.shapes = shapes
+        return value
+
+
+def rp_dynamic(v, digits=17):
     if isinstance(v, bool):
         return "TRUE" if v else "FALSE"
     if isinstance(v, int):
         return str(v)
     if isinstance(v, float):
-        return repr(v)
+        return rp_float(v, digits)
     if isinstance(v, str):
         return rp_quote(v)
     if v is None:
         return "None"
-    if isinstance(v, tuple) and v and isinstance(v[0], str) and v[0][:1].isupper():
+    if isinstance(v, rp_variant):
         tag, args = v[0], v[1:]
-        return tag if not args else tag + "(" + ", ".join(map(rp_dynamic, args)) + ")"
+        if not args:
+            return tag
+        fields = zip(args, json.loads(v.shapes), strict=True)
+        return tag + "(" + ", ".join(rp_format(x, s, digits) for x, s in fields) + ")"
     if isinstance(v, tuple):
-        return "(" + ", ".join(map(rp_dynamic, v)) + ")"
+        return "(" + ", ".join(rp_dynamic(x, digits) for x in v) + ")"
     if isinstance(v, list):
-        return "[" + ", ".join(map(rp_dynamic, v)) + "]"
+        return "[" + ", ".join(rp_dynamic(x, digits) for x in v) + "]"
     if isinstance(v, dict):
-        return "{" + ", ".join(f"{k} = {rp_dynamic(x)}" for k, x in v.items()) + "}"
+        fields = ", ".join(f"{k} = {rp_dynamic(x, digits)}" for k, x in v.items())
+        return "{" + fields + "}"
     if callable(v):
         return "<function>"
     return str(v)
 
 
-def rp_format(v, shape):
+def rp_format(v, shape, digits=17):
     if shape == "int":
         return str(v)
     if shape == "float":
-        return repr(v)
+        return rp_float(v, digits)
     if shape == "bool":
         return "TRUE" if v else "FALSE"
     if shape == "string":
@@ -110,25 +171,29 @@ def rp_format(v, shape):
     if shape == "function":
         return "<function>"
     if isinstance(shape, str):
-        return rp_dynamic(v)
+        return rp_dynamic(v, digits)
     kind = shape[0]
     if kind == "list":
-        return "[" + ", ".join(rp_format(x, shape[1]) for x in v) + "]"
+        return "[" + ", ".join(rp_format(x, shape[1], digits) for x in v) + "]"
     if kind == "option":
-        return "None" if v is None else rp_format(v, shape[1])
+        return "None" if v is None else rp_format(v, shape[1], digits)
     if kind == "tuple":
-        return "(" + ", ".join(rp_format(x, s) for x, s in zip(v, shape[1:])) + ")"
+        return (
+            "(" + ", ".join(rp_format(x, s, digits) for x, s in zip(v, shape[1:])) + ")"
+        )
     if kind == "record":
         return (
             "{"
-            + ", ".join(f"{name} = {rp_format(v[name], s)}" for name, s in shape[1])
+            + ", ".join(
+                f"{name} = {rp_format(v[name], s, digits)}" for name, s in shape[1]
+            )
             + "}"
         )
-    return rp_dynamic(v)
+    return rp_dynamic(v, digits)
 
 
-def rp_show(value, shape):
-    return rp_format(value, json.loads(shape))
+def rp_show(value, shape, digits):
+    return rp_format(value, json.loads(shape), digits)
 
 
 def rp_each(f, *vectors):

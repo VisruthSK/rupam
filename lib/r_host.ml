@@ -34,10 +34,10 @@ let reserved =
        grepl group_by identical integer item lapply length log log10 log2 logical max \
        mean min mutate nchar pmax pmin print rename replace rev round select seq seq_len \
        sign slice_head sort sqrt startsWith stop structure sum summarise trunc ungroup \
-       unique vapply ROOT"
+       unique vapply"
 ;;
 
-let names root = Host.names root reserved
+let names ?digits root = Host.names ?digits root reserved
 let is_null a = R.call "is.null" [ a ]
 
 type representation =
@@ -296,6 +296,15 @@ let operator : Syntax.binary -> R.operator = function
 ;;
 
 let checked names v = if Host.checked names then R.call "rp_finite" [ v ] else v
+let dated names v = if Host.checked names then R.call "rp_date" [ v ] else v
+
+let structural (t : T.t) =
+  T.shape_now t.shape = Some Vector
+  ||
+  match representation t with
+  | Atomic _ -> false
+  | Generic | Listed -> true
+;;
 
 module Make (Tables : Dplyr.TABLES) = struct
   module D = Dplyr.Make (Tables)
@@ -316,8 +325,15 @@ module Make (Tables : Dplyr.TABLES) = struct
            (ps, builtin row ~types:params ~result (List.map (fun p -> R.Name p) ps))
        | _ -> R.Name name)
     | Variable id -> name id
-    | Builtin (Absolute, [ { node = Constant (Path location); _ } ]) ->
-      Dplyr.file_path names location
+    | Absolute_path location -> Dplyr.file_path names location
+    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+      let text = go s in
+      let day = Dplyr.parse_date text p in
+      if Host.checked names
+      then R.call "rp_date" [ R.call "rp_parsed" [ text; day ] ]
+      else day
+    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
+      dated names (Dplyr.parse_date (go s) p)
     | Builtin (row, args) ->
       builtin
         row
@@ -330,17 +346,23 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Binary (((Add | Sub | Mul) as op), a, b)
       when Host.checked names && Host.integer a && Host.integer b ->
       R.call "rp_int" [ R.Binary (operator op, go a, go b) ]
+    | Binary (Equal, a, b) when structural a.typ -> R.call "rp_equal" [ go a; go b ]
+    | Binary (Not_equal, a, b) when structural a.typ ->
+      R.Not (R.call "rp_equal" [ go a; go b ])
     | Binary (op, a, b) ->
-      Option.value
-        (Dplyr.date_arithmetic
+      (match
+         Dplyr.date_arithmetic
            ~add_months:Dplyr.add_months
            ~add_days:Dplyr.add_days
            op
            a.typ
            b.typ
            (go a)
-           (go b))
-        ~default:(R.Binary (operator op, go a, go b))
+           (go b)
+       with
+       | Some v when T.repr (T.scalar e.typ) = Date -> dated names v
+       | Some v -> v
+       | None -> R.Binary (operator op, go a, go b))
     | Convert x -> go x
     | Lift (bound, body)
       when strict body
@@ -391,7 +413,9 @@ module Make (Tables : Dplyr.TABLES) = struct
         , List.map (fun a -> R.Positional (go a)) args )
     | Call _ -> invalid_arg "A helper call reached the R host before lowering"
     | Construct (tag, args) ->
-      let shapes = `List (List.map (fun (a : C.expr) -> Host.descriptor a.typ) args) in
+      let shapes =
+        `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
+      in
       R.Call
         ( R.Name "structure"
         , [ R.Positional (R.call "list" (List.map go args))
@@ -426,7 +450,7 @@ module Make (Tables : Dplyr.TABLES) = struct
            [ R.call
                "vapply"
                [ go set
-               ; R.Function ([ "rp_item" ], R.call "identical" [ R.Name "rp_item"; go x ])
+               ; R.Function ([ "rp_item" ], R.call "rp_equal" [ R.Name "rp_item"; go x ])
                ; R.Logical true
                ]
            ])
@@ -436,19 +460,19 @@ module Make (Tables : Dplyr.TABLES) = struct
         (List.map
            (function
              | C.Fixed s -> R.String s
-             | Shown (x, Some spec) ->
-               (match Host.date_picture x spec with
-                | Some picture -> Dplyr.format_date (go x) picture
-                | None -> Dplyr.format_number (go x) (Host.number_format x spec))
+             | Shown (x, Some (Date_picture p)) -> Dplyr.format_date (go x) p
+             | Shown (x, Some (Number_format spec)) ->
+               Dplyr.format_number (go x) (Host.number_format x spec)
              | Shown (x, None) ->
                (match T.repr (T.scalar x.typ) with
-                | String | Path -> go x
+                | String | Path | Regex -> go x
                 | Int -> Dplyr.integer_text (go x)
                 | Float -> R.call "rp_float" [ go x ]
                 | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
+                | Date -> R.call "rp_date_text" [ go x ]
                 | Time -> R.call "rp_clock" [ go x ]
                 | _ -> R.call "rp_dynamic" [ go x ]))
-           pieces)
+           (Host.inserted_text pieces))
     | Table t -> D.table names t
     | Foreign (m, f, _) ->
       Diagnostic.fail
@@ -549,14 +573,44 @@ module Make (Tables : Dplyr.TABLES) = struct
     match e.node with
     | Table t -> R.call "print" [ R.call "as_tibble" [ D.table names t ] ]
     | _ ->
+      let v = checked names (value names e) in
       R.Call
         ( R.Name "cat"
         , [ R.Positional
-              (R.call
-                 "rp_show"
-                 [ checked names (value names e)
-                 ; R.String (Yojson.Basic.to_string (Host.descriptor e.typ))
-                 ])
+              (match
+                 Host.printed_constant ~digits:(Host.digits names) e, Host.display e.typ
+               with
+               | Some text, _ -> R.String text
+               | None, shape ->
+                 (match shape with
+                  | Integer -> Dplyr.integer_text v
+                  | Floating ->
+                    R.call "rp_float" [ v; R.Number (string_of_int (Host.digits names)) ]
+                  | Quoted -> R.call "rp_quote" [ v ]
+                  | Boolean -> R.If (v, R.String "TRUE", R.String "FALSE")
+                  | Date ->
+                    R.call
+                      "paste0"
+                      [ R.String "d\""; R.call "rp_date_text" [ v ]; R.String "\"" ]
+                  | Time ->
+                    R.call
+                      "paste0"
+                      [ R.String "t\""; R.call "as.character" [ v ]; R.String "\"" ]
+                  | Regex -> R.call "paste0" [ R.String "r\""; v; R.String "\"" ]
+                  | ( Duration
+                    | Period
+                    | Function
+                    | Dynamic
+                    | List _
+                    | Option _
+                    | Tuple _
+                    | Record _ ) as shape ->
+                    R.call
+                      "rp_show"
+                      [ v
+                      ; R.String (Yojson.Basic.to_string (Host.descriptor shape))
+                      ; R.Number (string_of_int (Host.digits names))
+                      ]))
           ; R.Positional (R.String "\n")
           ; R.Named ("sep", R.String "")
           ] )
@@ -583,7 +637,7 @@ module Make (Tables : Dplyr.TABLES) = struct
   let here_root =
     R.Verbatim
       (Printf.sprintf
-         "ROOT <- (function() {\n\
+         "rp_root <- (function() {\n\
          \  directory <- getwd()\n\
          \  repeat {\n\
          \    if (any(file.exists(file.path(directory, c(%s)))) ||\n\
@@ -601,8 +655,8 @@ module Make (Tables : Dplyr.TABLES) = struct
          Location.here_suffix)
   ;;
 
-  let script root items =
-    let names = names root in
+  let script ?digits root items =
+    let names = names ?digits root in
     let body = statements names items in
     let body =
       match Host.uses_root names, Host.root names with

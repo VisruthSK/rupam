@@ -151,6 +151,7 @@ and piece =
 and hole =
   { at : span
   ; source : string
+  ; spec : string option
   }
 
 and slot =

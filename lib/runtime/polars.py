@@ -1,6 +1,14 @@
 import polars as pl
 
 
+def rp_scalar_date(expr):
+    date = pl.select(expr).to_series()
+    year = date.dt.year().item()
+    if year is not None and not datetime.MINYEAR <= year <= datetime.MAXYEAR:
+        rp_date_range_error()
+    return date.item()
+
+
 def rp_inherited(frame):
     return getattr(frame, "_rp_checks", [])
 
@@ -63,6 +71,19 @@ def rp_int_column(series):
     if (series.abs() >= 2**53).any():
         raise RupamError("arithmetic-overflow", "Arithmetic overflow: Int out of range")
     return series.cast(pl.Int64)
+
+
+def rp_parsed_column(columns):
+    text, values = columns
+    if (text.is_not_null() & values.is_null()).any():
+        rp_unparsed()
+    return values
+
+
+def rp_date_column(series):
+    if not series.dt.year().is_between(datetime.MINYEAR, datetime.MAXYEAR).all():
+        rp_date_range_error()
+    return series
 
 
 def rp_finite(series):

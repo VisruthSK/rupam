@@ -70,7 +70,7 @@ let elaborate (project : Project.t) path ds =
 
 let generate (project : Project.t) root items =
   let module B = (val Backend.of_target (Project.require_target project)) in
-  B.script root items
+  B.script ~digits:project.display_digits.value root items
 ;;
 
 let resolved project path : Location.root =
@@ -248,7 +248,7 @@ let session target strict path =
   let directory = Option.fold ~none:(Sys.getcwd ()) ~some:Filename.dirname path in
   guarded (fun () ->
     let project = settings directory target strict in
-    let session = Session.create ~project ~directory in
+    let session = Session.create_exact ~project ~directory in
     Option.iter (Session.load session) path;
     Server.run session stdin stdout;
     Cmd.Exit.ok)

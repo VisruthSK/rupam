@@ -34,6 +34,61 @@ from any directory, and in a generated script run inside the project.
   South | 2.5
   $ cd ../..
 
+Sibling inputs move with the project. Cancelled components are never opened.
+
+  $ mkdir -p A/project A/shared/other/child
+  $ touch A/project/rupam.toml
+  $ printf 'id\n1\n' > A/shared/data.csv
+  $ printf 'wrong\n2\n' > A/shared/other/data.csv
+  $ if ! command -v cygpath >/dev/null; then ln -s other/child A/shared/link; fi
+  $ cat > A/project/read.rp <<'RP'
+  > rows := read_csv(p"../shared/link/../data.csv")
+  > write_parquet(rows |> select(id), "result.parquet")
+  > RP
+  $ cd A/project
+  $ rupam lock --target python-polars read.rp >/dev/null
+  $ rupam compile --target python-polars read.rp > read.py
+  $ rupam lock --target r-dplyr read.rp >/dev/null
+  $ rupam compile --target r-dplyr read.rp > read.R
+  $ cd ../..
+  $ grep -c '"path": "../shared/data.csv"' A/project/rupam.lock
+  4
+  $ cp -R A B
+  $ printf 'id\n3\n' > A/shared/data.csv
+  $ printf 'wrong\n4\n' > B/shared/other/data.csv
+  $ cd B/project
+  $ rupam run --target python-polars read.rp && rupam-dev show result.parquet && rm result.parquet
+  id: Int
+  1
+  $ python read.py && rupam-dev show result.parquet && rm result.parquet
+  id: Int
+  1
+  $ mv ../../A ../../original
+  $ Rscript read.R 2>/dev/null && rupam-dev show result.parquet
+  id: Int
+  1
+  $ root=$(cygpath -m "$PWD" 2>/dev/null || pwd)
+  $ printf 'rows := read_csv(p"%s/../shared/missing/../data.csv")\n' "$root" > absolute.rp
+  $ rupam check absolute.rp
+  $ printf 'id\n5\n' > ../shared/data.csv
+  $ rupam run --target python-polars read.rp 2>&1 | head -1
+  stale-lock
+  $ cd ../..
+
+Absolute strings in standalone scripts must agree with managed execution
+even when the path ascends above the project and the leaf does not exist.
+
+  $ cd project
+  $ printf '(absolute(p"../missing/file"), absolute(p"data/.."), absolute(p"../.."))\n' > absolute.rp
+  $ rupam run --target python-polars absolute.rp > expected
+  $ rupam compile --target python-polars absolute.rp > absolute.py
+  $ python absolute.py > actual && diff -u expected actual
+  $ for target in r-dplyr r-tidypolars; do
+  >   rupam compile --target "$target" absolute.rp > absolute.R &&
+  >   Rscript absolute.R > actual 2>/dev/null && diff -u expected actual || exit 1
+  > done
+  $ cd ..
+
 Outside its project, a generated Python script stops with a plain error.
 
   $ outside=$(mktemp -d) && outside=$(cygpath -m "$outside" 2>/dev/null || echo "$outside")

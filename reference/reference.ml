@@ -10,7 +10,8 @@ type value =
   | Text of string
   | Date of int
   | Time of int
-  | Regex of string
+  | Regex of Regex.t
+  | Picture of Date_format.t
   | Duration of int
   | Period of int
   | Missing
@@ -37,33 +38,38 @@ type rows =
 
 let fail (e : C.expr) code message = Diagnostic.fail ~span:e.span code message
 
-let rec display = function
+let rec written float = function
   | Int n -> Integer.to_string n
-  | Float f -> Display.float f
+  | Float f -> float f
   | Bool b -> Display.bool b
   | Text s -> Display.quote s
   | Missing -> "None"
-  | Date d -> "d\"" ^ Calendar.to_iso d ^ "\""
-  | Time t -> "t\"" ^ Time_of_day.to_iso t ^ "\""
-  | Regex s -> "r\"" ^ s ^ "\""
+  | Date d -> Display.date_literal (Calendar.to_iso d)
+  | Time t -> Display.time_literal (Time_of_day.to_iso t)
+  | Regex r -> Display.regex_literal (Regex.source r)
+  | Picture p -> Date_format.picture p
   | Duration d -> Printf.sprintf "days(%d)" d
   | Period m -> Printf.sprintf "months(%d)" m
-  | Tuple vs -> "(" ^ String.concat ", " (List.map display vs) ^ ")"
-  | List vs -> "[" ^ String.concat ", " (List.map display vs) ^ "]"
+  | Tuple vs -> "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
+  | List vs -> "[" ^ String.concat ", " (List.map (written float) vs) ^ "]"
   | Record fs ->
-    "{" ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ display v) fs) ^ "}"
+    "{"
+    ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ written float v) fs)
+    ^ "}"
   | Variant (n, []) -> n
-  | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map display vs) ^ ")"
+  | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
   | Closure _ | Primitive _ -> "<function>"
   | Frame f -> Printf.sprintf "<table of %d rows>" f.rows
 ;;
+
+let display = written (Display.digits Display.default_digits)
 
 let rows = function
   | Frame f ->
     Some
       ( List.map fst f.columns
       , List.init f.rows (fun i ->
-          List.map (fun (_, column) -> display column.(i)) f.columns) )
+          List.map (fun (_, column) -> written Display.float column.(i)) f.columns) )
   | _ -> None
 ;;
 
@@ -105,6 +111,19 @@ let compare_values a b =
   | a, b -> compare a b
 ;;
 
+let rec equal_values a b =
+  match a, b with
+  | Tuple a, Tuple b | List a, List b -> List.equal equal_values a b
+  | Variant (m, a), Variant (n, b) -> String.equal m n && List.equal equal_values a b
+  | Record a, Record b ->
+    List.compare_lengths a b = 0
+    && List.for_all
+         (fun (name, v) ->
+            Option.fold ~none:false ~some:(equal_values v) (List.assoc_opt name b))
+         a
+  | _ -> compare_values a b = 0
+;;
+
 let binary e (op : Syntax.binary) a b =
   match op, a, b with
   | And, Bool false, _ | And, _, Bool false -> Bool false
@@ -113,8 +132,8 @@ let binary e (op : Syntax.binary) a b =
   | And, Bool a, Bool b -> Bool (a && b)
   | Or, Bool a, Bool b -> Bool (a || b)
   | (And | Or), _, _ -> invalid_arg "Expected Bool operands"
-  | Equal, a, b -> Bool (compare_values a b = 0)
-  | Not_equal, a, b -> Bool (compare_values a b <> 0)
+  | Equal, a, b -> Bool (equal_values a b)
+  | Not_equal, a, b -> Bool (not (equal_values a b))
   | Approx, a, b ->
     let a = number a
     and b = number b in
@@ -125,8 +144,8 @@ let binary e (op : Syntax.binary) a b =
   | Greater, a, b -> Bool (compare_values a b > 0)
   | Less_equal, a, b -> Bool (compare_values a b <= 0)
   | Greater_equal, a, b -> Bool (compare_values a b >= 0)
-  | Add, Date d, Duration n | Add, Duration n, Date d -> Date (d + n)
-  | Sub, Date d, Duration n -> Date (d - n)
+  | Add, Date d, Duration n | Add, Duration n, Date d -> Date (Calendar.checked (d + n))
+  | Sub, Date d, Duration n -> Date (Calendar.checked (d - n))
   | Add, Date d, Period m -> Date (Calendar.add_months d m)
   | Sub, Date d, Period m -> Date (Calendar.add_months d (-m))
   | Sub, Date a, Date b -> Int (Integer.of_int (a - b))
@@ -298,10 +317,7 @@ let builtin e call (row : Prelude.row) args =
   | Trim, [ v ] -> Text (trim_white (text v))
   | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
   | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
-  | Detect, [ v; (Text source | Regex source) ] ->
-    (match Regex.parse source with
-     | Ok pattern -> Bool (Regex.search pattern (text v))
-     | Error problem -> invalid_arg problem)
+  | Detect, [ v; Regex pattern ] -> Bool (Regex.search pattern (text v))
   | Sequence, [ first; last; step ] -> sequence e first last step
   | Year_of, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
@@ -327,14 +343,11 @@ let builtin e call (row : Prelude.row) args =
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
   | Years, [ n ] -> Period (12 * Integer.to_int (integer n))
-  | Parse_date, [ s; f ] ->
-    (match Date_format.parse (text f) with
-     | Ok picture ->
-       Option.fold
-         ~none:Missing
-         ~some:(fun d -> Date d)
-         (Date_format.read picture (text s))
-     | Error problem -> invalid_arg problem)
+  | ((Parse_date | Parse_date_or_none) as row), [ s; Picture picture ] ->
+    (match Date_format.read picture (text s) with
+     | Some d -> Date (Calendar.checked d)
+     | None when row = Parse_date_or_none -> Missing
+     | None -> fail e Parse_failure "Text is not a date in the given format")
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -427,7 +440,8 @@ and constant : C.constant -> value = function
   | Bool b -> Bool b
   | Date d -> Date d
   | Time t -> Time t
-  | Regex s -> Regex s
+  | Regex r -> Regex r
+  | Picture p -> Picture p
 ;;
 
 let rec eval env ?rows (e : C.expr) =
@@ -584,7 +598,7 @@ let rec eval env ?rows (e : C.expr) =
   | Member (x, set) ->
     (match here x, here set with
      | Missing, _ -> Missing
-     | v, List items -> Bool (List.exists (fun i -> compare_values i v = 0) items)
+     | v, List items -> Bool (List.exists (equal_values v) items)
      | _ -> invalid_arg "Expected a list")
   | Foreign (_, "sqrt", [ x ]) -> builtin e (apply e) Sqrt [ here x ]
   | Foreign (m, f, _) ->
@@ -594,25 +608,28 @@ let rec eval env ?rows (e : C.expr) =
       List.map
         (function
           | C.Fixed s -> Some s
-          | Shown (x, Some spec) when T.repr (T.scalar x.typ) = Date ->
-            (match here x, Date_format.parse spec with
-             | Missing, _ -> None
-             | Date d, Ok picture -> Some (Date_format.render picture d)
+          | Shown (x, Some (Date_picture picture)) ->
+            (match here x with
+             | Missing -> None
+             | Date d -> Some (Date_format.render picture d)
              | _ -> fail x Unsupported_feature "A date spec needs a date")
-          | Shown (x, Some _) ->
+          | Shown (x, Some (Number_format _)) ->
             fail x Unsupported_feature "Format specs are not in the reference evaluator"
           | Shown (x, None) ->
             (match here x with
              | Missing -> None
              | Text s -> Some s
+             | Date d -> Some (Calendar.to_iso d)
+             | Regex r -> Some (Regex.source r)
              | Time t -> Some (Time_of_day.to_iso t)
-             | v -> Some (display v)))
+             | v -> Some (written Display.float v)))
         pieces
     in
     if List.mem None parts
     then Missing
     else Text (String.concat "" (List.filter_map Fun.id parts))
   | Table t -> Frame (table env t)
+  | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
 
 and apply e f args =
   match f with
@@ -996,8 +1013,7 @@ let run ~root env items =
   let resolve =
     C.rewrite (fun e ->
       match e.node with
-      | Builtin (Absolute, [ { node = Constant (Path p); _ } ]) ->
-        { e with node = Constant (Text (Location.absolute ~root p)) }
+      | Absolute_path p -> { e with node = Constant (Text (Location.absolute ~root p)) }
       | _ -> e)
   in
   let eval env e = eval env (resolve e) in

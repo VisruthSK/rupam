@@ -109,8 +109,17 @@ failures, not arithmetic overflow.
 ## Parsing
 
 `parse_int`, `parse_float`, `parse_bool`, `parse_date(s, format)`,
-`parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T?`:
-`None` where text does not parse or a value cannot be represented. Numeric
+`parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T`.
+Text that is not a value of that type is a `parse-failure` error. The error is
+reported during checking when the text is a [constant](types.md#constants),
+and otherwise when a session evaluates it. Missing input stays missing.
+
+`invalid = none` makes any parser return `T?`, with `None` for text that does
+not parse, to handle with `match` or `??`. Each parser has an alias that does
+this by default: `parse_date_or_none(s, format)` is
+`parse_date(s, format, invalid = none)`. `invalid = error` is the default.
+
+Numeric
 parsers consume the whole string, respect the Int range and finite-float
 rules, and use locale-independent decimal notation. Boolean text is `TRUE`
 or `FALSE`. Enum parsing matches the declared stored value exactly (parse numeric or
@@ -172,6 +181,11 @@ month/day/year-day. Calendar operations and formatting use the locked zone
 database; `to_zone` preserves the instant. `floor_date` rounds down to the
 start of the given calendar/time unit in the value's zone. Unsupported date
 ranges or timestamp precision are capability errors, not silent truncation.
+Dates run from 0001-01-01 to 9999-12-31 in every dialect. A date literal
+outside that range is a syntax error. Parsing or computing a date outside it
+is a capability error in the reference evaluator and in sessions. This is a
+limitation of Python's `datetime.date`, not a design choice;
+see [Wider date range](future.md#wider-date-range).
 See [Types](types.md#dates-and-times) for arithmetic and DST rules.
 `floor_date` units are `"year"`, `"month"` and `"week"` (weeks start on
 Monday); the unit is a [constant](types.md#constants). `parse_date(s, format)`
@@ -180,7 +194,10 @@ month and `DD` a two-digit day, each written exactly once, and every other
 character matches itself, as in `"DD/MM/YYYY"`. Any other run of `Y`, `M` or
 `D` is an error, and so are the lowercase letters `y`, `m`, `d`, `h` and `s`:
 ISO 8601 writes dates in uppercase and times in lowercase, so `mm` is
-minutes. The format is checked during checking and consumes the whole string; text that does not match, or names no real date, is `None`.
+minutes. The format is checked during checking and consumes the whole string.
+Text that does not match, or names no real date such as `2026-02-30`, is a
+[parse failure](#parsing). A real date outside the supported range is a
+capability error even with `invalid = none`.
 
 ## Vectors
 

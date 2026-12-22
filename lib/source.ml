@@ -146,11 +146,7 @@ let unreadable env span written path names =
 ;;
 
 let read env span reader written schema =
-  let path =
-    if Filename.is_relative written
-    then Filename.concat env.directory written
-    else written
-  in
+  let path = Location.absolute ~root:env.directory written in
   Option.iter (unreadable env span written path) (env.inputs.absent path);
   let expected, _ = List.assoc reader readers in
   let format = Input.format path in
@@ -171,7 +167,10 @@ let read env span reader written schema =
     table_of
       (Read
          { path
-         ; location = Location.relative ~root:env.directory path
+         ; location =
+             (if Location.rooted written
+              then path
+              else Location.relative ~root:env.directory path)
          ; digest = env.inputs.digest path
          ; format
          ; columns

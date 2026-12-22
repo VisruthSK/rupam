@@ -14,6 +14,11 @@ checked operations are errors, not silent fallback values.
 - Numeric domain requirements are established by sound refinements or accepted
   full-snapshot proofs. Only selected guarded computations consume guarded
   operands. `Int` arithmetic is exact in the Int range, ±(2^53 − 1).
+- Guarantees are established during development. The checker and the
+  interactive session run every check while the analyst writes the program.
+  Exported scripts run none of them and carry almost no overhead. This is the
+  design, not a gap: what an exported script does with data that would have
+  failed a check is whatever the host does.
 - `==` and `!=` use exact equality for equatable values, including Float;
   `~=` is symmetric approximate numerical comparison. Relational keys use
   exact equivalence. Binding a constant does not change equality semantics.

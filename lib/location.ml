@@ -64,17 +64,16 @@ let lexical path =
 ;;
 
 let relative ~root path =
-  let rec within root path =
+  let rec from_common root path =
     match root, path with
-    | [], rest -> Some rest
-    | r :: root, p :: path when r = p -> within root path
-    | _ -> None
+    | r :: root, p :: path when r = p -> from_common root path
+    | _ -> List.fold_left (fun rest _ -> ".." :: rest) path root
   in
   let base, prefix = normal (from_cwd root) in
   let volume, parts = normal (from_cwd path) in
-  match if base = volume then within prefix parts else None with
-  | Some rest -> String.concat "/" rest
-  | None -> slashed path
+  if String.equal (String.lowercase_ascii base) (String.lowercase_ascii volume)
+  then String.concat "/" (from_common prefix parts)
+  else volume ^ String.concat "/" parts
 ;;
 
 let absolute ~root path =

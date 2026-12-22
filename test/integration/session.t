@@ -1,3 +1,11 @@
+Session values retain the precision of nested floats.
+
+  $ for target in python-polars r-tidypolars; do
+  >   printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"submit","params":{"revision":0,"source":"(1.0 / 3.0, 0.1 + 0.2)"}}' | rupam session --target "$target"
+  > done
+  {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":[{"kind":"value","value":"(0.3333333333333333, 0.30000000000000004)","type":"(Float, Float)"}]}}
+  {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":[{"kind":"value","value":"(0.3333333333333333, 0.30000000000000004)","type":"(Float, Float)"}]}}
+
 Switching target never replays writes, and :save writes the accepted analysis.
 
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .
@@ -31,9 +39,9 @@ Switching target never replays writes, and :save writes the accepted analysis.
 
 The session protocol reports a page's ordering as its sort keys, or null when unordered.
 
-  $ printf 'import contract "data-dict.yaml" as shop\nsorted := load(shop.orders) |> select(region) |> arrange(desc(region))\nloose := load(shop.orders) |> select(region)\n' > c.rp
-  $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"preview","params":{"source":"sorted","offset":0,"limit":1}}' '{"jsonrpc":"2.0","id":2,"method":"preview","params":{"source":"loose","offset":0,"limit":1}}' | rupam session --target python-polars c.rp
-  {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":[{"column":"region","direction":"desc"}],"columns":[{"name":"region","type":"String","cells":["South"]}]}}}
+  $ printf 'import contract "data-dict.yaml" as shop\nwide := load(shop.orders) |> arrange(desc(region))\nsorted := wide |> select(region)\nprojected := wide |> select(area := region)\nloose := load(shop.orders) |> select(region)\n' > c.rp
+  $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"preview","params":{"source":"projected","offset":0,"limit":1}}' '{"jsonrpc":"2.0","id":2,"method":"preview","params":{"source":"loose","offset":0,"limit":1}}' | rupam session --target python-polars c.rp
+  {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":[{"column":"area","direction":"desc"}],"columns":[{"name":"area","type":"String","cells":["South"]}]}}}
   {"jsonrpc":"2.0","id":2,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":null,"columns":[{"name":"region","type":"String","cells":["North"]}]}}}
 
 Visible directions survive a bound table and a rename. A computed or removed

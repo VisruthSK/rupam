@@ -20,6 +20,33 @@ rp_int <- function(x) {
   x
 }
 
+rp_date_range <- function() {
+  rp_fail(
+    "dialect-capability",
+    "Dates are limited to 0001-01-01 to 9999-12-31"
+  )
+}
+
+rp_date <- function(x) {
+  first <- as.Date("0001-01-01")
+  last <- as.Date("9999-12-31")
+  if (any(x < first | x > last, na.rm = TRUE)) {
+    rp_date_range()
+  }
+  x
+}
+
+rp_unparsed <- function() {
+  rp_fail("parse-failure", "Text is not a date in the given format")
+}
+
+rp_parsed <- function(text, value) {
+  if (any(!is.na(text) & is.na(value))) {
+    rp_unparsed()
+  }
+  value
+}
+
 rp_int_sum <- function(x) {
   rp_int(sum(abs(x), na.rm = TRUE))
   sum(x, na.rm = TRUE)

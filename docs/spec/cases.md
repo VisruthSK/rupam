@@ -17,7 +17,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C93 | Digit separators and rest patterns | `1_00_000`, `1.234_56`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
+| C93 | Digit separators and rest patterns | `1_00_000`, `1.234_56 == 1.23456`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
 | C251 | Regex literal validated during checking | `select(matches(r"[z-a]"))` | `syntax-error`: the class range runs backwards | active |
 | C257 | Time literal | `t"09:30"` | a value of type `Time` | active |
 | C258 | Unknown string escape | `"C:\data"` | `syntax-error` naming the escape problem | active |
@@ -27,7 +27,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C264 | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | active |
 | C265 | Unicode escape | `"caf\u{e9}"` | the string `café` | active |
 | C266 | Escapes outside the set | `"a\bc"`, `"\x41"`, `"\065"` | `syntax-error`: only `\\ \" \' \n \t \r \{ \} \u{hex}` are escapes | active |
-| C273 | Date interpolated with a picture | `"{day:DD/MM/YYYY}"` for years 2026 and 1 | `"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits | active |
+| C273 | Date interpolated with a picture | `"{day::DD/MM/YYYY}"` for years 2026 and 1 | `"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits | active |
 | C275 | Time literal validated during checking | `t"24:00"`, `t"9:30"` | `syntax-error`: a time is `hh:mm` or `hh:mm:ss` from `00:00` to `23:59:59` | active |
 
 ### [Grammar](syntax.md#grammar)
@@ -136,11 +136,12 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C30 | Exact and approximate equality | `x == 0.3`, `x : Float`; `x ~= 0.3` | exact and approximate comparisons respectively; neither changes with binding extraction | active |
 | C42 | Mixed Int and Float promote | `100 * 0.75`; `[1, 2.5]`; `if (TRUE) 1 else 2.5` | `75.0`; `[1.0, 2.5]`; `1.0`, all float elements/results | active |
-| C43 | Largest exact Int promotes to Float | `i := 9_007_199_254_740_991; i * 1.0` | `9007199254740991.0 : Float`; every Int promotes to Float exactly | active |
+| C43 | Largest exact Int promotes to Float | `i := 9_007_199_254_740_991; i * 1.0 - 9_007_199_254_740_990.0` | `1.0 : Float`; every Int promotes to Float exactly | active |
 | C44 | Int overflow and out-of-range literals | maximum Int plus one; literal `9_007_199_254_740_992` | overflow; out-of-range literal error | active |
 | C45 | Float overflow | `1e308 * 1e308` | arithmetic-overflow; never infinity or `None` | active |
 | C50 | Approximate comparison is symmetric | `1.0 ~= 1.000000001` in both operand orders; `0.0 == -0.0` | TRUE in both approximate comparisons; exact TRUE for zero | active |
 | C111 | Integer sum overflow in any order | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range | active |
+| C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
 
 ### [Refinement-aware exhaustiveness](types.md#refinement-aware-exhaustiveness)
 
@@ -190,6 +191,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C40 | Float to Int conversion | `Int(x)` with `x : Float`; `Int(round(x))` | type error; accepted with checked range | pending |
 | C49 | Conversion out of the Int range | `Int(round(1e100))` | conversion-range error, not wrap or None | pending |
 | C272 | Generated code never captures a user's name | bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string | every expression sees the user's binding, and an interpolated path inserts its text unquoted | active |
+| C284 | Printing rounds floats to 4 significant digits; interpolation keeps every digit | Print ordinary floats, the largest finite Float, and a variant containing a Float | `(0.3, "0.30000000000000004", 0.3333, 1.798e+308, Boxed(1.235))` | active |
 
 ### [Records and rows](types.md#records-and-rows)
 
@@ -209,6 +211,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | C149 | Enum from data | `as_enum(island)` over values Torgersen, Biscoe, Dream, `None` | enum levels Biscoe, Dream, Torgersen; `None` kept; provisional until `:lock` | pending |
 | C150 | Enum with many levels | `as_enum(x)` over 51 distinct values | enum of 51 levels with the `many-levels` warning | pending |
+| C283 | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 
 ### [Newtypes](types.md#newtypes)
 
@@ -412,7 +415,9 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C155 | Date parsing | `parse_date("04/07/2026", "DD/MM/YYYY")`, `parse_date("2026-07-04x", "YYYY-MM-DD")` | `d"2026-07-04"`, `None` | active |
+| C155 | Date parsing | `parse_date("04/07/2026", "DD/MM/YYYY")`, `parse_date_or_none("2026-07-04x", "YYYY-MM-DD")` | `d"2026-07-04"`, `None` | active |
+| C287 | Text that is not a date is an error during checking | `parse_date("2026-02-30", "YYYY-MM-DD")` | `parse-failure` during checking, on every target | active |
+| C288 | Invalid text becomes None only on request | `parse_date(x, "YYYY-MM-DD", invalid = none)` and `parse_date_or_none(x, "YYYY-MM-DD")` over valid and invalid text, one handled with `match` | the date where the text is valid, and `None` or the fallback where it is not | active |
 
 ### [Missing values](stdlib.md#missing-values)
 
@@ -448,7 +453,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C156 | Date column with missing values | date column with a missing value: `mutate(later := when + months(1), gap := when - d"2026-01-01")` | per-row clamped dates and day counts; missing stays `None` | active |
 | C205 | Conditional between dates | `mutate(due := if (flag) d"2009-11-13" else d"2027-01-23")` | a conditional between Date values: `due : Date`, chosen row by row | active |
 | C270 | Date format checked during checking | `parse_date("Jan 2026", "MMM YYYY")`, `"dd/mm/yyyy"`, a format without `DD`, or a format that is not a literal | `wrong-arguments`: a date format names `YYYY`, `MM` and `DD` once each and is written as a string | active |
-| C271 | Date format with literal characters | `parse_date("2026%07%04", "YYYY%MM%DD")`, `parse_date("2026-02-30", "YYYY-MM-DD")` | `d"2026-07-04"`, `None`: characters other than the fields match themselves, and impossible dates are `None` | active |
+| C271 | Date format with literal characters | `parse_date("2026%07%04", "YYYY%MM%DD")`, `parse_date_or_none("2026-02-30", "YYYY-MM-DD")` | `d"2026-07-04"`, `None`: characters other than the fields match themselves, and impossible dates are `None` | active |
+| C286 | Dates outside years 0001 to 9999 are capability errors | `d"9999-12-31" + days(1)` | `dialect-capability`: dates run from 0001-01-01 to 9999-12-31 | active |
 
 ### [Vectors](stdlib.md#vectors)
 

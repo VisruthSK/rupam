@@ -68,7 +68,7 @@ let unique (t : C.table) columns =
 
 let total (t : C.table) =
   match t.order with
-  | Some sorted -> unique t (List.map fst sorted)
+  | Some sorted -> unique t (List.map (fun (id, _) -> C.column_name t id) sorted)
   | None -> false
 ;;
 
@@ -80,7 +80,7 @@ let rec prefix keep = function
 let restrict keep (t : C.table) =
   { t with
     keys = List.filter (List.for_all keep) t.keys
-  ; order = Option.map (prefix (fun (name, _) -> keep name)) t.order
+  ; order = Option.map (prefix (fun (id, _) -> keep (C.column_name t id))) t.order
   }
 ;;
 
@@ -102,8 +102,6 @@ let rename_columns changes (t : C.table) =
   { t with
     schema = List.map (fun (n, typ) -> renamed n, typ) t.schema
   ; keys = List.map (List.map renamed) t.keys
-  ; order =
-      Option.map (List.map (fun (name, direction) -> renamed name, direction)) t.order
   ; restricted = List.map renamed t.restricted
   ; refinements = List.map (fun (n, i) -> renamed n, i) t.refinements
   ; relations = List.map (fun (x, c, y, i) -> renamed x, c, renamed y, i) t.relations
@@ -278,7 +276,8 @@ let select context span (t : C.table) (arguments : arguments) =
          Some (List.filter keep fields)
        | Some Matches, _ ->
          (match context.constant { form = argument; span } with
-          | Some (Regex pattern | Text pattern) ->
+          | Some (Regex pattern) -> Some (List.filter (Regex.search pattern) fields)
+          | Some (Text pattern) ->
             Some (List.filter (Regex.search (Terms.regex span pattern)) fields)
           | Some _ ->
             fail
@@ -330,17 +329,23 @@ let select context span (t : C.table) (arguments : arguments) =
       included
   in
   let kept =
-    restrict
-      (fun c -> List.mem c selected)
-      { t with
-        schema = List.map (fun n -> n, typ t n) selected
-      ; restricted = List.filter (fun n -> List.mem n selected) t.restricted
-      ; refinements = List.filter (fun (n, _) -> List.mem n selected) t.refinements
-      ; relations =
-          List.filter
-            (fun (x, _, y, _) -> List.mem x selected && List.mem y selected)
-            t.relations
-      }
+    let order =
+      match t.order with
+      | (None | Some []) as order -> order
+      | Some (_ :: _) ->
+        C.project_order t (List.map (fun n -> Option.get (C.column_id t n)) selected)
+    in
+    { t with
+      schema = List.map (fun n -> n, typ t n) selected
+    ; keys = List.filter (List.for_all (fun c -> List.mem c selected)) t.keys
+    ; order
+    ; restricted = List.filter (fun n -> List.mem n selected) t.restricted
+    ; refinements = List.filter (fun (n, _) -> List.mem n selected) t.refinements
+    ; relations =
+        List.filter
+          (fun (x, _, y, _) -> List.mem x selected && List.mem y selected)
+          t.relations
+    }
   in
   let kept = add span (Select selected) kept in
   if changes = []
@@ -660,7 +665,7 @@ let arrange context span (t : C.table) g =
     List.map
       (fun ((x : C.expr), direction) ->
          match x.node with
-         | Column n -> Some (n, direction)
+         | Column n -> Option.map (fun id -> id, direction) (C.column_id t n)
          | _ -> None)
       keys
     |> prefix Option.is_some

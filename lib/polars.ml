@@ -49,6 +49,10 @@ let elements e f =
   P.meth e "map_elements" [ P.Positional f; P.Keyword ("return_dtype", pl "String") ]
 ;;
 
+let parse_date_strictly text format =
+  P.meth (P.Attribute (text, "str")) "to_date" [ P.Positional format ]
+;;
+
 let parse_date text format =
   let parsed =
     P.meth
@@ -69,16 +73,18 @@ let parse_date text format =
     [ P.Positional parsed ]
 ;;
 
-let narrow ~aggregated e =
+let verified helper dtype ~aggregated e =
   P.meth
     e
     "map_batches"
-    [ P.Positional (P.Name "rp_int_column")
-    ; P.Keyword ("return_dtype", pl "Int64")
+    [ P.Positional (P.Name helper)
+    ; P.Keyword ("return_dtype", pl dtype)
     ; P.Keyword ("returns_scalar", P.Bool aggregated)
     ]
 ;;
 
+let narrow = verified "rp_int_column" "Int64"
+let date_range = verified "rp_date_column" "Date"
 let int_max = P.Int (Integer.to_string Integer.max)
 
 let overflow =
@@ -174,6 +180,9 @@ let columnar =
 let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
   let go = expression ~deferred ~checked ~scalar in
   let narrow x = if deferred then x else narrow ~aggregated:(C.shape e = Scalar) x in
+  let dated x =
+    if checked && not deferred then date_range ~aggregated:(C.shape e = Scalar) x else x
+  in
   let integer = T.repr (T.scalar e.typ) = Int in
   if not (columnar e)
   then
@@ -184,15 +193,31 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
     | If (c, a, b) -> choose (go c) (go a) (go b)
     | Guarded (selects, value) ->
       let any = P.meth (go selects) "any" [] in
-      if checked && T.repr (T.scalar value.typ) = Int
-      then narrow (choose any (expression ~deferred:true ~checked ~scalar value) P.Null)
-      else choose any (go value) P.Null
+      let after check =
+        check (choose any (expression ~deferred:true ~checked ~scalar value) P.Null)
+      in
+      (match T.repr (T.scalar value.typ) with
+       | Int when checked -> after narrow
+       | Date when checked -> after dated
+       | _ -> choose any (go value) P.Null)
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
-    | Builtin (Parse_date, args) ->
-      (match Host.patterns Rust Parse_date args with
-       | [ s; { node = Constant (Text f); _ } ] -> parse_date (go s) (P.Str f)
-       | _ -> invalid_arg "parse_date's format is a checked literal")
-    | Builtin (Absolute, _) -> P.Call (pl "lit", [ P.Positional (scalar e) ])
+    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+      let text = go s
+      and format = P.Str (Date_format.strftime p) in
+      if checked
+      then
+        dated
+          (P.Call
+             ( pl "map_batches"
+             , [ P.Positional (P.List [ text; parse_date text format ])
+               ; P.Positional (P.Name "rp_parsed_column")
+               ; P.Keyword ("return_dtype", pl "Date")
+               ; P.Keyword ("returns_scalar", P.Bool (C.shape e = Scalar))
+               ] ))
+      else parse_date_strictly text format
+    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
+      dated (parse_date (go s) (P.Str (Date_format.strftime p)))
+    | Absolute_path _ -> P.Call (pl "lit", [ P.Positional (scalar e) ])
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x -> cast (go x) "Float64"
@@ -222,13 +247,13 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
           ]
       in
       (match op, T.repr (T.scalar b.typ) with
-       | Add, Period -> offset ""
-       | Sub, Period -> offset "-"
+       | Add, Period -> dated (offset "")
+       | Sub, Period -> dated (offset "-")
        | Sub, Date ->
          cast
            (P.meth (P.Attribute (P.Binary (Subtract, go a, go b), "dt")) "total_days" [])
            "Int64"
-       | _ -> P.Binary (operator op, go a, go b))
+       | _ -> dated (P.Binary (operator op, go a, go b)))
     | Binary (((Add | Sub | Mul) as op), a, b) when integer && checked ->
       narrow (P.Binary (operator op, wide (go a), go b))
     | Binary (op, a, b) -> P.Binary (operator op, go a, go b)
@@ -242,13 +267,12 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
         | Shown (x, format) ->
           let v = go x in
           (match format, T.repr (T.scalar x.typ) with
-           | Some spec, Date ->
-             let picture = Option.get (Host.date_picture x spec) in
+           | Some (Date_picture p), _ ->
              P.meth
                (P.Attribute (v, "dt"))
                "strftime"
-               [ P.Positional (P.Str (Date_format.strftime picture)) ]
-           | Some spec, _ ->
+               [ P.Positional (P.Str (Date_format.strftime p)) ]
+           | Some (Number_format spec), _ ->
              elements v (P.Lambda ([ "v" ], P.call "format" [ P.Name "v"; P.Str spec ]))
            | None, String -> v
            | None, Int -> cast v "String"

@@ -7,13 +7,21 @@ Talk to the author before any real design work: new or changed semantics, langua
 ## OCaml
 
 - Give every library module an explicit `.mli`. Keep APIs small; hide mutable representations and enforce invariants through abstract types and checked constructors.
-- Represent domain concepts, identifiers, states, effects, diagnostics and protocol messages with types, not strings. Match closed variants exhaustively. Parse and validate at boundaries; never derive semantics from diagnostic text, rendered output or ad hoc source scanning.
+- Avoid stringly typed data. Use OCaml types for domain concepts, identifiers, states, effects, diagnostics and protocol messages. Encode invariants in variants, records and abstract types wherever that rules out invalid states or makes the code clearer. Match closed variants exhaustively.
+- Keep strings for text. Parse and validate external representations at the boundary, carry typed values internally and render them at the output boundary. Never derive semantics from diagnostic text, rendered output or ad hoc source scanning.
 - Keep mutation local and resources session-owned. No mutable global session state. Isolate speculative inference; failed, cancelled or superseded work must not corrupt committed state. Bracket resource lifetimes.
 - Prefer maintained libraries and direct implementations over custom infrastructure or speculative abstractions.
 
 ## Compiler and execution
 
 - One checker, one typed Core, one authoritative definition of each semantic rule. Preserve resolved identities, spans, scopes, row domains, refinements and obligations. Generate native code through typed Core, host ASTs and printers; never re-infer semantics in backends or clients.
+- Rupam checks during development, never in exported code. The analyst
+  develops interactively, and the checker and the session run every check
+  then. Exported scripts run no checks and carry almost no overhead: they
+  assume data like the data they were developed on. This is settled and is the
+  point of the design. Do not report an unchecked exported script as a bug, a
+  gap, an inconsistency or an open question, and do not offer to add runtime
+  checks to one.
 - Preserve specified missingness, alignment, cardinality, ordering, numerical behavior, guarded evaluation and effects across targets. Discharge obligations only with sound evidence; never silently substitute backend defaults.
 - Keep diagnostics structured; distinguish mechanical fixes from analytical decisions. Derive documentation and protocol schemas from authoritative declarations.
 

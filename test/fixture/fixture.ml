@@ -58,15 +58,15 @@ let all directory =
 
 let csv (names, rows) = String.concat "\n" (List.map (String.concat ",") (names :: rows))
 
-let evaluate source =
+let evaluate ?(root = Sys.getcwd ()) source =
   match
     let declarations = Frontend.parse (Lexing.from_string source) in
     let scope, items =
       Elaborate.program
-        (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+        (Scope.empty ~inputs:Native.inputs ~directory:root ~strict:true ())
         declarations
     in
-    let env, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
+    let env, shown = Reference.run ~root [] items in
     match List.rev declarations, List.rev items with
     | { declaration = Let (name, Some _, _); _ } :: _, _ ->
       ( (match Scope.lookup scope name with
@@ -108,7 +108,7 @@ let cell = function
   | Int i -> Int64.to_string i
   | Float f -> Display.float f
   | Text s -> Display.quote s
-  | Date d -> Printf.sprintf {|d"%s"|} (Calendar.to_iso d)
+  | Date d -> Display.date_literal (Calendar.to_iso d)
 ;;
 
 let rows session name =
@@ -257,12 +257,6 @@ let same ~unordered expected actual =
   if unordered then rows_as_bag expected = rows_as_bag actual else expected = actual
 ;;
 
-let script_results = Atomic.make 0
-
-let script_result () =
-  Printf.sprintf "rupam-script-result-%d.parquet" (Atomic.fetch_and_add script_results 1)
-;;
-
 let parquet_cell typ = function
   | None -> "None"
   | Some text ->
@@ -270,63 +264,60 @@ let parquet_cell typ = function
      | Bool -> Display.bool (text = "true")
      | Float -> Display.float (float_of_string text)
      | String | Path | Variant _ -> Display.quote text
-     | Date -> Printf.sprintf {|d"%s"|} text
-     | Time -> Printf.sprintf {|t"%s"|} text
-     | Regex -> Printf.sprintf {|r"%s"|} text
+     | Date -> Display.date_literal text
+     | Time -> Display.time_literal text
+     | Regex -> Display.regex_literal text
      | Int | Duration | Period | Tuple _ | Record _ | Table _ | Arrow _ | Nested _ | Var _
        -> text)
 ;;
 
-let elaborated source =
-  snd
-    (Elaborate.program
-       (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
-       (Frontend.parse (Lexing.from_string source)))
+let script_rows schema path =
+  let names, rows =
+    Data_file.query ("SELECT * FROM read_parquet(" ^ Data_file.literal path ^ ")")
+  in
+  let names = Array.to_list names in
+  let types = List.map (fun n -> List.assoc n schema) names in
+  csv
+    ( names
+    , Array.to_list
+        (Array.map (fun row -> List.map2 parquet_cell types (Array.to_list row)) rows) )
 ;;
 
-let on_script (target : Target.t) source =
-  let script_result = script_result () in
+let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
   match
-    let completed, schema, typ =
-      match List.rev (elaborated source) with
-      | TransformIR.Define (id, ({ node = Table t; _ } as e)) :: _ ->
-        ( Printf.sprintf "%s\nwrite_parquet(%s, %S)\n" source id.name script_result
-        , Some t.schema
-        , Some (Types.display e.typ) )
-      | Define (id, e) :: _ ->
-        source ^ "\n" ^ id.name ^ "\n", None, Some (Types.display e.typ)
-      | (Show e | Write (e, _)) :: _ -> source, None, Some (Types.display e.typ)
-      | Variant _ :: _ | [] -> source, None, None
+    let env, items =
+      Elaborate.program
+        (Scope.empty ~inputs:Native.inputs ~directory:root ~strict:true ())
+        (Frontend.parse (Lexing.from_string source))
     in
     let module B = (val Backend.of_target target) in
-    let printed =
+    let run program =
       Runtime.output
         (Runtime.resolve Project.standalone target.language)
         target.language
-        (fst (B.script (Resolved (Sys.getcwd ())) (elaborated completed)))
+        (fst (B.script (Resolved root) program))
     in
-    match schema with
-    | Some schema ->
-      let names, rows =
-        Data_file.query
-          ("SELECT * FROM read_parquet(" ^ Data_file.literal script_result ^ ")")
-      in
-      Sys.remove script_result;
-      let names = Array.to_list names in
-      let types = List.map (fun n -> List.assoc n schema) names in
-      ( typ
-      , Some
-          (csv
-             ( names
-             , Array.to_list
-                 (Array.map
-                    (fun row -> List.map2 parquet_cell types (Array.to_list row))
-                    rows) )) )
-    | None ->
-      ( typ
-      , List.find_opt
-          (fun line -> line <> "")
-          (List.rev_map String.trim (String.split_on_char '\n' printed)) )
+    let printed program typ =
+      let lines = String.split_on_char '\n' (run program) in
+      typ, List.find_opt (fun line -> line <> "") (List.rev_map String.trim lines)
+    in
+    match List.rev items with
+    | TransformIR.Define (id, e) :: _ ->
+      let span = e.span in
+      let subject : Syntax.expr = { form = Name (Bare, id.name); span } in
+      let _, show = Elaborate.item env { declaration = Evaluate subject; span } in
+      let typ = Some (Types.display e.typ) in
+      (match show with
+       | [ Show ({ node = Table t; _ } as visible) ] ->
+         let path = Filename.temp_file "rupam-script-result-" ".parquet" in
+         Fun.protect
+           ~finally:(fun () -> Sys.remove path)
+           (fun () ->
+              ignore (run (items @ [ Write (visible, Location.from_cwd path) ]));
+              typ, Some (script_rows t.schema path))
+       | _ -> printed (items @ show) typ)
+    | (Show e | Write (e, _)) :: _ -> printed items (Some (Types.display e.typ))
+    | Variant _ :: _ | [] -> printed items None
   with
   | typ, value -> { typ; value; diagnostic = None; message = None; refinements = None }
   | exception exn ->
@@ -339,7 +330,8 @@ let on_script (target : Target.t) source =
     }
 ;;
 
-let rec check ?session fixture = judge ?session ~run:evaluate fixture
+let rec check ?session fixture =
+  judge ?session ~run:(fun source -> evaluate source) fixture
 
 and judge ?session ~run fixture =
   match fixture.source, fixture.expect with

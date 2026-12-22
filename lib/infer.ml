@@ -210,16 +210,6 @@ let demand ctx ~reason (x : C.expr) presence =
      | _, _, None, _ -> fail x.span Type_mismatch "Expected Int, found Int?")
 ;;
 
-let shown_constant : C.constant -> string = function
-  | Int i | Number i -> Integer.to_string i
-  | Float f -> Display.float f
-  | Text s | Path s -> s
-  | Bool b -> Display.bool b
-  | Date d -> Calendar.to_iso d
-  | Time t -> Time_of_day.to_iso t
-  | Regex s -> "r\"" ^ s ^ "\""
-;;
-
 let rec expr ctx (x : Syntax.expr) : C.expr =
   match x.form with
   | Literal _ | Name _ | Last -> node ctx x
@@ -740,6 +730,20 @@ and arguments ctx span callee args =
             (callee ^ " takes no argument named " ^ label_name label))
       args )
 
+and invalid_text (b : Prelude.builtin) args : Prelude.builtin * _ =
+  let given, args =
+    List.partition (fun (label, _) -> label = Some (Configures (Plain "invalid"))) args
+  in
+  match b, given with
+  | _, [] -> b, args
+  | Row (Parse_date | Parse_date_or_none), [ (_, { form = Name (Bare, "none"); _ }) ] ->
+    Row Parse_date_or_none, args
+  | Row (Parse_date | Parse_date_or_none), [ (_, { form = Name (Bare, "error"); _ }) ] ->
+    Row Parse_date, args
+  | Row (Parse_date | Parse_date_or_none), (_, (x : Syntax.expr)) :: _ ->
+    fail x.span Wrong_arguments "invalid = takes error or none"
+  | _ -> b, given @ args
+
 and takes span n count given =
   if List.length given <> count
   then
@@ -761,11 +765,17 @@ and call ctx span (f : Syntax.expr) args =
   | _ -> apply_syntax ctx span f args
 
 and named_call ctx span f n args =
-  match lookup ctx.env n, Prelude.find n with
-  | None, _ when List.mem_assoc n safe_helpers -> safe ctx span n args
-  | None, _ when List.mem n Builtins.standardizers ->
-    expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n args)
-  | None, Some b ->
+  match
+    ( lookup ctx.env n
+    , Prelude.find n
+    , List.assoc_opt n safe_helpers
+    , Builtins.standardizer n )
+  with
+  | None, _, Some helper, _ -> safe ctx span n helper args
+  | None, _, None, Some kind ->
+    expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n kind args)
+  | None, Some b, None, None ->
+    let b, args = invalid_text b args in
     let missing, values = arguments ctx span n args in
     let values =
       match b with
@@ -773,12 +783,12 @@ and named_call ctx span f n args =
       | _ -> values
     in
     obligate ctx span (Builtins.apply (builtins ctx) span n b ~missing values)
-  | Some (Helper h), _ ->
+  | Some (Helper h), _, _, _ ->
     let missing, syntax = arguments ctx span n args in
     takes span n (List.length h.parameters) syntax;
     helper_call ctx span n h (List.map (expr ctx) syntax) ~missing
-  | Some (Table_function template), _ -> expand ctx span n template args
-  | Some (Constructor { scheme; arity }), _ ->
+  | Some (Table_function template), _, _, _ -> expand ctx span n template args
+  | Some (Constructor { scheme; arity }), _, _, _ ->
     let values = List.map (fun (_, a) -> expr ctx a) args in
     if List.length values <> arity
     then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" n arity);
@@ -789,8 +799,7 @@ and named_call ctx span f n args =
      | t -> make span t (Construct (n, [])))
   | _ -> apply_syntax ctx span f args
 
-and safe ctx span n args =
-  let helper = List.assoc n safe_helpers in
+and safe ctx span n helper args =
   let _, syntax = arguments ctx span n args in
   takes span n (if helper = Ratio then 2 else 1) syntax;
   let operands = List.map (expr ctx) syntax in
@@ -1017,7 +1026,7 @@ and location ctx (x : Syntax.expr) =
     let e = expr ctx x in
     expect x.span (T.single Path) e.typ;
     (match constant_value ctx e with
-     | Some c -> shown_constant c
+     | Some c -> C.constant_text c
      | None -> Diagnostic.needs_constant e.span ~what:"A file path" ~written:"p\"...\"")
 
 and path ctx pieces =
@@ -1035,7 +1044,7 @@ and path ctx pieces =
          | Slot { value; echo; format = None } ->
            let e = expr ctx value in
            (match constant_value ctx e with
-            | Some c -> Option.value echo ~default:"" ^ shown_constant c
+            | Some c -> Option.value echo ~default:"" ^ C.constant_text c
             | None ->
               Diagnostic.needs_constant
                 e.span
@@ -1051,17 +1060,17 @@ and constant_value ctx (e : C.expr) : C.constant option =
   | Text parts ->
     let piece = function
       | C.Fixed s -> Some s
-      | Shown (x, None) -> Option.map shown_constant (constant_value ctx x)
+      | Shown (x, None) -> Option.map C.constant_text (constant_value ctx x)
       | Shown (_, Some _) -> None
     in
-    List.fold_right
-      (fun part text ->
-         match piece part, text with
-         | Some s, Some rest -> Some (s ^ rest)
-         | _ -> None)
-      parts
-      (Some "")
-    |> Option.map (fun s : C.constant -> Text s)
+    let rec collect acc = function
+      | [] -> Some (Text (String.concat "" (List.rev acc)) : C.constant)
+      | part :: rest ->
+        (match piece part with
+         | Some s -> collect (s :: acc) rest
+         | None -> None)
+    in
+    collect [] parts
   | _ when C.shape e = Columnar -> None
   | _ ->
     (match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
@@ -1076,29 +1085,24 @@ and interpolate ctx span pieces =
     | Slot { value; format; echo } ->
       let v = expr ctx value in
       let p = parts ~allowed:row_shapes v.span v.typ in
-      (match T.repr p.base, format with
-       | (Int | Float), _ | Var _, None | (Bool | String | Path | Time), None -> ()
-       | Var _, Some _ -> expect_base span (T.fresh_base ~kind:Number ctx.level) p.base
-       | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f) ->
-         ()
-       | Date, Some f ->
-         (match Date_format.parse f with
-          | Ok _ -> ()
-          | Error problem when Date_format.looks_like f ->
-            fail v.span Bad_interpolation problem
-          | Error _ ->
-            fail
-              v.span
-              Type_mismatch
-              "A date takes an ISO 8601 picture such as {d:DD/MM/YYYY}, not a number \
-               format")
-       | _, Some _ ->
-         fail v.span Type_mismatch "A format spec like :.2f applies to numbers"
-       | t, None ->
-         fail
-           v.span
-           Type_mismatch
-           ("Interpolation shows numbers, text and Bool, not " ^ T.display_base t));
+      let number = Option.map (fun f -> C.Number_format f) format in
+      let format : C.format option =
+        match T.repr p.base, format with
+        | (Int | Float), _ -> number
+        | (Var _ | Bool | String | Path | Date | Time | Regex), None -> None
+        | Var _, Some _ ->
+          expect_base span (T.fresh_base ~kind:Number ctx.level) p.base;
+          number
+        | String, Some f when not (String.exists (fun c -> String.contains "dfeg%" c) f)
+          -> number
+        | Date, Some f ->
+          (match Date_format.parse f with
+           | Ok picture -> Some (Date_picture picture)
+           | Error problem -> fail v.span Bad_interpolation problem)
+        | _, Some _ ->
+          fail v.span Type_mismatch "A format spec like ::.2f applies to numbers"
+        | t, None -> fail v.span Type_mismatch ("Cannot interpolate " ^ T.display_base t)
+      in
       ( Option.to_list (Option.map (fun e -> C.Fixed e) echo) @ [ C.Shown (v, format) ]
       , [ p ] )
   in

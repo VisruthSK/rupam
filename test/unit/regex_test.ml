@@ -110,6 +110,27 @@ let%expect_test "repetition bounds are checked before lowering" =
     |}]
 ;;
 
+let%expect_test "ambiguous repeats, nullable cycles and unanchored starts" =
+  let long = String.make 100_000 'a' in
+  List.iter
+    (fun (pattern, text) -> print_endline (search pattern text))
+    [ "^(a|aa)*b$", long
+    ; "(a|aa)*b$", long
+    ; "^(a|aa)*b$", long ^ "b"
+    ; "^((|){1000}){1000}$", ""
+    ; "^((a|)*?){2,}é$", "aaé"
+    ; "a{2,3}$", "aaa\n"
+    ];
+  [%expect
+    {|
+    false
+    false
+    true
+    true
+    true
+    false |}]
+;;
+
 let lowered pattern =
   match Rupam.Regex.parse pattern with
   | Ok regex ->

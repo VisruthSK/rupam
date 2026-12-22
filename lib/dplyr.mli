@@ -1,4 +1,5 @@
 val scalars : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+val parse_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
 val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 

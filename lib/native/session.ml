@@ -26,6 +26,7 @@ type result =
 
 type t =
   { directory : string
+  ; digits : int
   ; mutable project : Project.t
   ; mutable path : string option
   ; mutable current : revision
@@ -71,9 +72,10 @@ let initial ~(project : Project.t) ~directory =
   }
 ;;
 
-let create ~project ~directory =
+let create_with_digits digits ~project ~directory =
   let directory = Project.base project directory in
   { directory
+  ; digits
   ; project
   ; path = None
   ; current = initial ~project ~directory
@@ -86,6 +88,11 @@ let create ~project ~directory =
   }
 ;;
 
+let create ~(project : Project.t) ~directory =
+  create_with_digits project.display_digits.value ~project ~directory
+;;
+
+let create_exact = create_with_digits 17
 let env t = t.current.env
 let directory t = t.directory
 let project t = t.project
@@ -105,24 +112,35 @@ let stop t =
   t.host <- None
 ;;
 
-let fresh t =
-  List.iter (fun (_, r) -> discard r) t.results;
-  t.results <- [];
-  t.current <- initial ~project:t.project ~directory:t.directory;
-  t.past <- [];
-  t.future <- [];
-  t.path <- None;
-  t.saved <- None;
-  t.counter <- 0;
-  Option.iter
-    (fun h ->
-       Worker.clear h.worker;
-       Hashtbl.reset h.established;
-       Hashtbl.reset h.validated;
-       let module B = (val Backend.of_target h.target) in
-       Worker.send h.worker B.preamble)
-    t.host
+let fresh_host t worker target =
+  let module B = (val Backend.of_target target) in
+  { worker
+  ; names = Host.checking (B.names ~digits:t.digits (Resolved t.directory))
+  ; established = Hashtbl.create 64
+  ; validated = Hashtbl.create 8
+  ; target
+  }
 ;;
+
+module Dev = struct
+  let reset t =
+    List.iter (fun (_, r) -> discard r) t.results;
+    t.results <- [];
+    t.current <- initial ~project:t.project ~directory:t.directory;
+    t.past <- [];
+    t.future <- [];
+    t.path <- None;
+    t.saved <- None;
+    t.counter <- 0;
+    Option.iter
+      (fun h ->
+         Worker.clear h.worker;
+         t.host <- Some (fresh_host t h.worker h.target);
+         let module B = (val Backend.of_target h.target) in
+         Worker.send h.worker B.preamble)
+      t.host
+  ;;
+end
 
 let session_target target =
   if not (Target.runs_sessions target)
@@ -155,14 +173,7 @@ let host ?(started = fun _ -> ()) t =
       Worker.start (Runtime.resolve t.project target.language) target.language
     in
     let module B = (val Backend.of_target target) in
-    let h =
-      { worker
-      ; names = Host.checking (B.names (Resolved t.directory))
-      ; established = Hashtbl.create 64
-      ; validated = Hashtbl.create 8
-      ; target
-      }
-    in
+    let h = fresh_host t worker target in
     t.host <- Some h;
     started worker;
     Worker.send worker B.preamble;
@@ -170,7 +181,6 @@ let host ?(started = fun _ -> ()) t =
 ;;
 
 let fingerprint (contract : Contract.t) =
-  let directory = Filename.dirname contract.path in
   let state path =
     match Unix.stat path with
     | s -> Printf.sprintf "%s %d %d %h %h" path s.st_size s.st_ino s.st_mtime s.st_ctime
@@ -178,10 +188,7 @@ let fingerprint (contract : Contract.t) =
   in
   let sources =
     List.filter_map
-      (fun (table : Contract.table) ->
-         Option.map
-           (fun parquet -> state (Filename.concat directory parquet))
-           table.parquet)
+      (fun (table : Contract.table) -> Option.map state table.parquet)
       contract.tables
   in
   Digest.string (String.concat "\n" (state contract.path :: sources))
@@ -238,9 +245,12 @@ let commit t revision =
 
 let ordering (table : TransformIR.table) =
   let rec visible_prefix = function
-    | ((name, _) as key) :: rest when not (List.mem name table.restricted) ->
-      key :: visible_prefix rest
-    | _ -> []
+    | [] -> []
+    | (id, direction) :: rest ->
+      let name = TransformIR.column_name table id in
+      if List.mem name table.restricted
+      then []
+      else (name, direction) :: visible_prefix rest
   in
   match table.order with
   | None -> Page.Unordered
@@ -582,7 +592,7 @@ let code t ?(mode = Definition) target source =
     match t.host with
     | Some h when h.target.language = target.language ->
       Host.rooted root (Host.unchecked h.names)
-    | _ -> B.names root
+    | _ -> B.names ~digits:t.project.display_digits.value root
   in
   let items = items t in
   let defined name =
@@ -595,7 +605,12 @@ let code t ?(mode = Definition) target source =
   in
   match mode, defined (String.trim source) with
   | Definition, Some i -> B.statements names [ List.nth items i ]
-  | Full, Some i -> fst (B.script root (List.filteri (fun j _ -> j <= i) items))
+  | Full, Some i ->
+    fst
+      (B.script
+         ~digits:t.project.display_digits.value
+         root
+         (List.filteri (fun j _ -> j <= i) items))
   | (Definition | Full | Expression), _ -> B.table names (table t source)
 ;;
 
@@ -646,7 +661,3 @@ let lock t =
     Lock.establish ~project:t.project ~source (items t)
   | _ -> Diagnostic.fail Unsaved_analysis "Save the analysis with :save before locking it"
 ;;
-
-module Dev = struct
-  let reset = fresh
-end

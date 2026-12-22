@@ -25,6 +25,7 @@ type code =
   | Refinement_required
   | Missing_policy_required
   | Missing_under_error
+  | Parse_failure
   | Empty_rows
   | Int_range
   | Arithmetic_overflow

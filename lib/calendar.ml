@@ -2,8 +2,20 @@ let of_ymd date =
   Option.map (fun t -> fst (Ptime.Span.to_d_ps (Ptime.to_span t))) (Ptime.of_date date)
 ;;
 
+let first_year = 1
+let last_year = 9999
+let first = Option.get (of_ymd (first_year, 1, 1))
+let last = Option.get (of_ymd (last_year, 12, 31))
+let in_range days = first <= days && days <= last
+let range = "0001-01-01 to 9999-12-31"
+let out_of_range () = Diagnostic.fail Dialect_capability ("Dates are limited to " ^ range)
+let checked days = if in_range days then days else out_of_range ()
+
 let ymd days =
-  Ptime.to_date (Option.get (Ptime.of_span (Ptime.Span.of_d_ps (days, 0L) |> Option.get)))
+  Ptime.Span.of_d_ps (checked days, 0L)
+  |> Fun.flip Option.bind Ptime.of_span
+  |> Option.get
+  |> Ptime.to_date
 ;;
 
 let to_iso days =
@@ -14,8 +26,9 @@ let to_iso days =
 let add_months days n =
   let y, m, d = ymd days in
   let total = (y * 12) + (m - 1) + n in
-  let y = Int.div total 12 - if total mod 12 < 0 then 1 else 0 in
-  let m = (((total mod 12) + 12) mod 12) + 1 in
+  if total < first_year * 12 || total >= (last_year + 1) * 12 then out_of_range ();
+  let y = total / 12 in
+  let m = (total mod 12) + 1 in
   let rec clamp d =
     match of_ymd (y, m, d) with
     | Some v -> v

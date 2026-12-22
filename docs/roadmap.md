@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 198 of 280 cases are active.
+boundary (see Before 1.0.0). Today 200 of 282 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -173,7 +173,11 @@ Windows.
    is written (C110, C119, C121, C123; fixes C11 on dplyr). With it, the
    development checks name the violated requirement of `/`, `%`, `sqrt`,
    `log` and `^` and suggest a filter or safe helper, instead of reporting a
-   non-finite result, without failing on rows a guard excludes.
+   non-finite result, without failing on rows a guard excludes. Until then a
+   session check on a column also covers rows that `if` or `match` does not
+   select: in `if (n == 1) d + days(1) else d`, a row with another `n` and the
+   date 9999-12-31 is reported as out of range. `Int` overflow, date ranges and
+   `parse_date` are all affected. Exported code is not.
 7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
    combines columns from different stages or filters is rejected at the call.
@@ -206,6 +210,23 @@ Windows.
     `parse_date` format, a `floor_date` unit, a path) becomes a latent
     requirement that each call discharges with a constant, so helpers can
     take a `Regex`. Until then such a parameter is `needs-constant` (C255).
+13. **Numeric interpolation**. Redesign the grammar after `::` and define
+    portable rendering and allocation limits for width, precision and
+    multibyte padding across the reference evaluator, Python and R.
+14. **Fewer runtime helpers in exported code**
+    ([rule](spec/dialects.md#dialect-modules)). Remove each `rp_*` helper the
+    compiler can resolve from types: expand `rp_equal` into native
+    comparisons of known fields, print computed values without `rp_show`, and
+    export one named function for each type a helper is used with, so a
+    helper such as `render(x) := "<{x}>"` keeps its name.
+15. **The remaining parsers**: `parse_int`, `parse_float`, `parse_bool`,
+    `parse_datetime` and `parse_enum`, each an error on invalid text with an
+    `_or_none` alias, as `parse_date` is now.
+16. **A console that stays responsive**
+    ([brief](briefs/result-architecture.md)): a submitted entry runs without
+    blocking the interface, so finished results still scroll, summarize and
+    complete while it runs; a column summary does not wait for a running
+    preview; and latency budgets for each are tested.
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 

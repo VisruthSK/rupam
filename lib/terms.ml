@@ -116,8 +116,12 @@ let constant span = function
   | Bool b -> Bool b
   | Date s ->
     (match Date_format.of_iso s with
-     | Some d -> Date d
-     | None -> fail span Syntax_error ("Invalid date " ^ s ^ "; write d\"YYYY-MM-DD\""))
+     | Some d when Calendar.in_range d -> Date d
+     | Some _ | None ->
+       fail
+         span
+         Syntax_error
+         ("Invalid date " ^ s ^ "; write d\"YYYY-MM-DD\" from " ^ Calendar.range))
   | Time s ->
     (match Time_of_day.of_iso s with
      | Some t -> Time t
@@ -128,9 +132,7 @@ let constant span = function
          ("Invalid time "
           ^ s
           ^ "; write t\"hh:mm\" or t\"hh:mm:ss\" from 00:00 to 23:59:59"))
-  | Regex s ->
-    ignore (regex span s);
-    Regex s
+  | Regex s -> Regex (regex span s)
   | Absent -> assert false
 ;;
 
@@ -144,6 +146,7 @@ let constant_base level : C.constant -> T.base = function
   | Date _ -> Date
   | Time _ -> Time
   | Regex _ -> Regex
+  | Picture _ -> String
 ;;
 
 let policy_of ?span = function
