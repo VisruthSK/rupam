@@ -453,6 +453,9 @@ Entirely about working with data interactively:
 
 ## Before 1.0.0
 
+- **No assumed locale, by 0.6.0.** Until then Rupam assumes an en-US locale
+  wherever a host's behavior depends on one. Remove the assumption: every
+  result, parse and display is the same in any locale.
 - **The graphics grammar first (GraphIR)**, then **the modelling grammar
   (ModelIR)**, each specified and checked like the transformation grammar,
   lowered natively to each target, and designed with its proofs in mind.

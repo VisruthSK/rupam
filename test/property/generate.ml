@@ -337,6 +337,38 @@ let step state =
               } ) )
       ]
   in
+  let across =
+    match List.filter (fun c -> numeric c.scalar) columns with
+    | [] -> []
+    | numbers ->
+      [ ( 2
+        , let* chosen = subset numbers in
+          let names = List.map (fun c -> c.name) chosen in
+          let groups =
+            List.filter (fun c -> not (List.mem c.name names)) (keys columns)
+          in
+          let* by =
+            match groups with
+            | [] -> G.return []
+            | _ ->
+              G.oneof_weighted
+                [ 1, G.return []; 1, G.map (fun c -> [ c ]) (G.oneof_list groups) ]
+          in
+          let* f = G.oneof_list [ "abs"; "max"; "mean" ] in
+          let applied c =
+            { c with
+              scalar = (if f = "mean" then Float else c.scalar)
+            ; optional = c.optional || f <> "abs"
+            }
+          in
+          let* policy = policy (List.exists (fun c -> c.optional) (by @ chosen)) in
+          G.return
+            ( Across (names, f, List.map (fun c -> c.name) by, policy)
+            , { state with
+                columns = List.fold_left replace columns (List.map applied chosen)
+              } ) )
+      ]
+  in
   let select =
     ( 1
     , let* chosen = subset columns in
@@ -515,7 +547,7 @@ let step state =
   let single =
     List.map
       (fun (w, g) -> w, G.map (fun (v, s) -> [ v ], s) g)
-      ([ filter; mutate; select; rename; arrange ] @ grouped @ grouping @ join)
+      ([ filter; mutate; select; rename; arrange ] @ grouped @ across @ grouping @ join)
   in
   let top =
     match List.filter (fun c -> not c.optional) (keys columns) with

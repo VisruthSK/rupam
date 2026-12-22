@@ -69,6 +69,15 @@ module type TABLES = sig
     -> R_syntax.expr
 
   val builtin : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+  val order_by : (string * TransformIR.direction) list -> R_syntax.expr
+  val order_name : (string * TransformIR.direction) list -> string option
+  val nests_ordered_windows : bool
+  val drop : R_syntax.expr -> string list -> R_syntax.expr
+
+  val with_orders
+    :  R_syntax.expr
+    -> (string * TransformIR.direction) list list
+    -> R_syntax.expr
 
   val pivot_wider
     :  R_syntax.expr

@@ -2,6 +2,7 @@ module S = Solve
 
 type kind =
   | Any
+  | Comparable
   | Number
   | Date_or_duration
   | Date_or_period
@@ -108,7 +109,8 @@ let single base = { base; shape = known_shape Scalar; presence = known_presence 
 
 let fresh ?(kind = Any) level =
   match kind with
-  | Number | Date_or_duration | Date_or_period -> single (fresh_base ~kind level)
+  | Comparable | Number | Date_or_duration | Date_or_period ->
+    single (fresh_base ~kind level)
   | Any ->
     { base = fresh_base level
     ; shape = fresh_shape level
@@ -224,7 +226,7 @@ let default ?(numbers = true) t =
   then
     iter_all t ~shapes:ignore ~presences:ignore ~types:(fun v ->
       match !v with
-      | Unbound { kind = Number; _ } -> v := Link Int
+      | Unbound { kind = Comparable | Number; _ } -> v := Link Int
       | _ -> ());
   let shapes, presences = indices t in
   S.default ~shapes ~presences
@@ -245,6 +247,8 @@ let printer () =
       let same = List.length (List.filter (fun (_, (k, _)) -> k = kind) !names) in
       let n =
         match kind, same with
+        | Comparable, 0 -> "Comparable"
+        | Comparable, n -> "Comparable" ^ string_of_int (n + 1)
         | Number, 0 -> "Number"
         | Number, n -> "Number" ^ string_of_int (n + 1)
         | Date_or_duration, 0 -> "DateOrDuration"
@@ -329,6 +333,35 @@ let occurs_and_adjust var level b =
     ~presences:(S.lower_level level)
 ;;
 
+type meeting =
+  | Narrowed of kind
+  | Only_date
+
+let meet a b =
+  match a, b with
+  | Any, k | k, Any -> Narrowed k
+  | Comparable, Comparable -> Narrowed Comparable
+  | Comparable, Number | Number, Comparable | Number, Number -> Narrowed Number
+  | Date_or_duration, Date_or_duration -> Narrowed Date_or_duration
+  | Date_or_period, Date_or_period -> Narrowed Date_or_period
+  | Comparable, (Date_or_duration | Date_or_period)
+  | (Date_or_duration | Date_or_period), Comparable
+  | Date_or_duration, Date_or_period
+  | Date_or_period, Date_or_duration -> Only_date
+  | Number, (Date_or_duration | Date_or_period)
+  | (Date_or_duration | Date_or_period), Number -> raise Mismatch
+;;
+
+let admits kind t =
+  match kind, t with
+  | Any, _
+  | Comparable, (String | Date | Time)
+  | Date_or_duration, (Date | Duration)
+  | Date_or_period, (Date | Period) -> true
+  | (Comparable | Number), t -> numeric t
+  | (Date_or_duration | Date_or_period), _ -> false
+;;
+
 let rec unify ?at a b =
   let restrict = restrict ?at in
   let values a b =
@@ -371,26 +404,17 @@ and unify_base ?at a b =
       occurs_and_adjust v level t;
       v := Link t
     in
-    (match kind, t with
-     | Number, Var { contents = Unbound { kind = Date_or_duration | Date_or_period; _ } }
-     | ( (Date_or_duration | Date_or_period)
-       , Var { contents = Unbound { kind = Number; _ } } ) -> raise Mismatch
-     | Number, Var ({ contents = Unbound u } as w) ->
-       w := Unbound { u with kind = Number };
-       v := Link t
-     | Number, t when not (numeric t) -> raise Mismatch
-     | (Date_or_duration | Date_or_period), Var ({ contents = Unbound u } as w) ->
-       (match u.kind with
-        | Any ->
+    (match t with
+     | Var ({ contents = Unbound u } as w) ->
+       (match meet kind u.kind with
+        | Narrowed kind ->
           w := Unbound { u with kind };
           link ()
-        | k when k = kind -> link ()
-        | Number | Date_or_duration | Date_or_period ->
+        | Only_date ->
           link ();
           unify_base ?at t Date)
-     | Date_or_duration, (Date | Duration) | Date_or_period, (Date | Period) -> link ()
-     | (Date_or_duration | Date_or_period), _ -> raise Mismatch
-     | _ -> link ())
+     | t when admits kind t -> link ()
+     | _ -> raise Mismatch)
   | Int, Int
   | Float, Float
   | Bool, Bool

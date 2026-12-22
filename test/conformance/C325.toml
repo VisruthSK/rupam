@@ -1,0 +1,16 @@
+id = "C325"
+status = "active"
+title = "Slice with a tie-breaker"
+section = "tables.md#order"
+program = '''`slice_min(score, n = 2, ties = drop, order_by = desc(id))` with scores `[1, 2, 2]`'''
+expected = '''`order_by` decides between the tied rows'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/scores_cut.csv") |> slice_min(score, n = 2, ties = drop, order_by = desc(id))
+'''
+
+[expect]
+value = '''score,id
+1,1
+2,3'''

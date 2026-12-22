@@ -1,9 +1,9 @@
 # The full transformation grammar
 
-**Status:** Not started; step 1 of `0.0.0-alpha.3`, after alpha.2's smaller
-checker and verb table. Build it on `main`
-after pull request 9 (helpers) and the smaller checker land, so new verbs use
-one solver and one requirement mechanism.
+**Status:** In progress; step 1 of `0.0.0-alpha.3`. Selectors, missing join and
+grouping keys, order, ordered windows and slices are in a stack of draft pull
+requests from [59](https://github.com/VisruthSK/rupam/pull/59) up; see
+[Handoff](#handoff). Build the rest on top of that stack.
 
 ## Objective
 
@@ -33,6 +33,46 @@ Read first: `docs/spec/tables.md` (all of it), `docs/spec/missing.md`,
 | 4. Combining | `bind_rows` by name with missing cells; `expand` and `complete` over observed, enum and range domains, with `fill` | C78, C80, C81 |
 | 5. Tables as values | `Table([...])` literals; `lookup` on a key returning an optional row; helpers over table parameters that keep column order | C79, C126, C137 |
 | 6. Validation | `validate` counts and thresholds (experimental) | C109 |
+
+## Handoff
+
+Done in the stack: `across`, row order as a proof or a check on the data,
+`lag`, `lead` and `row_number` with `order_by =`, `slice_min` and `slice_max`
+with ties, and `by =` on every slice.
+
+Left: `rank`, `cumsum` and `cummean`; steps 3 to 6 of the table above; and the
+property generator, which does not produce `across`, windows or the new slices.
+
+Decided by the author:
+
+- A join or grouping key that can be missing needs a policy, and
+  `missing = error` stops in the same way for both.
+- Order the checker cannot prove is accepted and checked on the data. Ties are
+  `unordered-slice`. Exports carry no check.
+- `across` rejects a column name it would create twice.
+- Generated R orders text by its bytes. Everything else assumes an en-US
+  locale until 0.6.0.
+
+Ready to use for `bind_rows`: `dplyr::bind_rows`,
+`tidypolars::bind_rows_polars` and `pl.concat(how = "diagonal_relaxed")` all
+fill absent columns and widen `Int` to `Float`, as `tables.md` asks. The
+checker computes the schema and rejects other differences in type. A
+`Bind_rows of table list` source beside `Join` in `TransformIR` is enough, and
+the result has no key and no order. This was sketched and never built.
+
+Behavior of tidypolars 0.20 that lowering must avoid:
+
+- `lag(order_by = desc(x))` ignores `desc`, and puts missing keys first.
+  Prepared `.order_*` columns replace the sort key.
+- `min_rank(desc(x))` is wrong for text. A second `min_rank` over the negated
+  first one works, but ranks are unsigned, so convert with `as.integer` before
+  negating.
+- `value - lag(value, order_by = x)` is wrong inside groups. An ordered window
+  inside an expression is computed in a `.window*` column of its own first.
+
+A step that only checks data (`Assert_total`, `Assert_present`,
+`Assert_cutoff`) must be dropped in `Dialect.table` when the code is not for a
+session, or it reaches exported scripts.
 
 ## Design rules
 

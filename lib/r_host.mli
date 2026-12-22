@@ -1,4 +1,5 @@
 val names : ?digits:int -> Location.root -> Host.names
+val byte_order : string
 
 module Make (_ : Dplyr.TABLES) : sig
   val statements : Host.names -> TransformIR.item list -> R_syntax.statement list

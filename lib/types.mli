@@ -1,5 +1,6 @@
 type kind =
   | Any
+  | Comparable
   | Number
   | Date_or_duration
   | Date_or_period

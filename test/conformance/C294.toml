@@ -1,0 +1,19 @@
+id = "C294"
+status = "active"
+title = "Across reads the entry stage"
+section = "tables.md#selectors-and-across"
+program = '''`mutate(across([score_a, score_b], fn(x) x + score_a))`'''
+expected = '''both results read `score_a` as it was before the call'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/across.csv")
+t := s |> mutate(across([score_a, score_b], fn(x) x + score_a)) |> select(score_a, score_b)
+'''
+
+[expect]
+value = '''score_a,score_b
+2.0,11.0
+6.0,33.0
+4.0,7.0
+12.0,11.0'''
