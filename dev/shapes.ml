@@ -1,9 +1,9 @@
 open Rupam
 
 let columns : Input.column list =
-  [ { name = "x"; typ = Supported Types.Int; nullable = false }
-  ; { name = "y"; typ = Supported Types.Float; nullable = true }
-  ; { name = "g"; typ = Supported Types.String; nullable = false }
+  [ { name = "x"; typ = Supported Types.Int; missing = Never }
+  ; { name = "y"; typ = Supported Types.Float; missing = Blank }
+  ; { name = "g"; typ = Supported Types.String; missing = Never }
   ]
 ;;
 

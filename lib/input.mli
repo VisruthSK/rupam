@@ -11,10 +11,15 @@ type physical =
   | Empty
   | Unsupported of string
 
+type missing =
+  | Never
+  | Only_nan
+  | Blank
+
 type column =
   { name : string
   ; typ : physical
-  ; nullable : bool
+  ; missing : missing
   }
 
 val format : string -> format

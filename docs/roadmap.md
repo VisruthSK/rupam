@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 324 of 388 cases are active.
+boundary (see Before 1.0.0). Today 333 of 396 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -216,10 +216,10 @@ Windows.
     multibyte padding across the reference evaluator, Python and R.
 14. **A smaller runtime library in target programs**
     ([rule](spec/dialects.md#dialect-modules)). Remove each `rp_*` function the
-    compiler can resolve from types: expand `rp_equal` into native
-    comparisons of known fields, print computed values without `rp_show`, and
-    generate one named function for each type a helper is used with, so a
-    helper such as `render(x) := "<{x}>"` keeps its name.
+    compiler can resolve from types. Values of known types print and compare
+    without `rp_show` and `rp_equal`. Still open: generate one named function
+    for each type a helper is used with, so a helper such as
+    `render(x) := "<{x}>"` keeps its name.
 15. **The remaining parsers**: `parse_int`, `parse_float`, `parse_bool`,
     `parse_datetime` and `parse_enum`, each an error on invalid text with an
     `_or_none` alias, as `parse_date` is now.
