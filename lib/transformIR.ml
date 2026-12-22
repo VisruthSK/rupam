@@ -220,6 +220,7 @@ and step =
       ; levels : string list
       }
   | Assert_key of string list
+  | Assert_present of string list
 [@@deriving sexp_of]
 
 type item =
@@ -358,7 +359,8 @@ and exists_table f t =
           | Distinct _
           | Pivot_longer _
           | Pivot_wider _
-          | Assert_key _ -> false)
+          | Assert_key _
+          | Assert_present _ -> false)
        (stages t)
 ;;
 
@@ -445,7 +447,8 @@ let rec map_table f t =
       | Distinct _
       | Pivot_longer _
       | Pivot_wider _
-      | Assert_key _ ) as s -> s
+      | Assert_key _
+      | Assert_present _ ) as s -> s
   in
   let source =
     match t.source with

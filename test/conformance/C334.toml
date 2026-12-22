@@ -1,0 +1,16 @@
+id = "C334"
+status = "active"
+title = "Comparison of computed numbers in mutate"
+section = "guarantees.md#execution"
+program = '''`mutate(low := 1.0 * -1.5 <= -2.5, big := customer_id * 2.0 > 2.0)`'''
+expected = '''Bool columns; only a Float result is checked to be finite'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/customers.csv") |> mutate(low := (1.0 * (-1.5)) <= (-2.5), big := customer_id * 2.0 > 2.0) |> select(customer_id, low, big)
+'''
+
+[expect]
+value = '''customer_id,low,big
+1,FALSE,FALSE
+2,FALSE,TRUE'''

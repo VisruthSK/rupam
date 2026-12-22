@@ -9,7 +9,7 @@ expected = '''only matched rows; a missing key never matches'''
 source = '''
 o := read_csv("conformance/data/orders.csv")
 c := read_csv("conformance/data/customers.csv")
-t := o |> inner_join(c, by = customer_id, relationship = many_to_one) |> select(order, name)
+t := o |> inner_join(c, by = customer_id, missing = skip, relationship = many_to_one) |> select(order, name)
 '''
 
 [expect]

@@ -134,7 +134,7 @@ let join kind =
     (match relationship with
      | Some r -> "other, by = key, relationship = " ^ r
      | None -> "other, by = key")
-    [ Option Join_by; Option Relationship; Option Unmatched ]
+    [ Option Join_by; Option Missing; Option Relationship; Option Unmatched ]
 ;;
 
 let declaration = function

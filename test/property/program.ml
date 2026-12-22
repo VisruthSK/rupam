@@ -91,6 +91,7 @@ type joining =
   { kind : join
   ; right : table
   ; key : string
+  ; missing : policy option
   ; relationship : relationship
   ; coverage : coverage
   }
@@ -305,10 +306,10 @@ let verb = function
   | Count (keys, policy) -> "count" ^ arguments (keys @ options policy)
   | Summarize (bindings, by, policy) ->
     "summarize" ^ arguments (List.map binding bindings @ options ~by policy)
-  | Join { kind; right; key; relationship; coverage } ->
+  | Join { kind; right; key; missing; relationship; coverage } ->
     join_name kind
     ^ arguments
-        ([ read right; "by = " ^ key ]
+        ((read right :: options ~by:[ key ] missing)
          @ (match kind with
             | Semi | Anti -> []
             | Inner | Left | Right | Full ->

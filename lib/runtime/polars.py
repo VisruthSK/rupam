@@ -149,6 +149,19 @@ def rp_assert_key(frame, columns):
     return frame
 
 
+def rp_assert_present(frame, columns):
+    if (
+        frame.select(pl.any_horizontal(pl.col(columns).is_null().any()))
+        .collect()
+        .item()
+    ):
+        raise RupamError(
+            "missing-under-error",
+            f"Some rows are missing {', '.join(columns)} and missing = error",
+        )
+    return frame
+
+
 def rp_present(series):
     if series.null_count() > 0:
         raise RupamError(
