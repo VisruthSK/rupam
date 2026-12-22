@@ -222,7 +222,8 @@ let rec expr d indent level e =
        pairs;
      Document.text d "}"
    | Lambda (params, body) ->
-     Document.text d ("lambda " ^ String.concat ", " params ^ ": ");
+     let named = if params = [] then "" else " " ^ String.concat ", " params in
+     Document.text d ("lambda" ^ named ^ ": ");
      expr d indent 0 body
    | If (test, yes, no) ->
      expr d indent 2 yes;

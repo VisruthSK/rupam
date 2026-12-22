@@ -1,0 +1,14 @@
+status = "active"
+title = "Overflow behind a comparison in a new column"
+section = "types.md#numbers"
+program = '''`mutate(big := x * x > 1.0)`, where a row holds `1e300`'''
+expected = '''`arithmetic-overflow`: the comparison hides no infinite value'''
+
+[run]
+source = '''
+d := read_csv("conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
+d |> mutate(big := x * x > 1.0)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"
