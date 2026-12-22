@@ -30,6 +30,8 @@ let explain (t : C.table) =
     | Take n -> Printf.sprintf "take the first %d rows" n
     | Distinct _ -> "distinct rows"
     | Assert_key columns -> "check that " ^ String.concat ", " columns ^ " is a key"
+    | Assert_present columns ->
+      "check that " ^ String.concat ", " columns ^ " is never missing"
     | Pivot_longer _ -> "pivot longer"
     | Pivot_wider _ -> "pivot wider"
   in

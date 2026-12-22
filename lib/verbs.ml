@@ -602,10 +602,7 @@ let apply_group_policy span policy (t : C.table) keys =
           t.schema
     }
   | Some Fail ->
-    add
-      span
-      (Filter (make span (T.column (T.single Bool)) (Require (present span t keys))))
-      t
+    add span (Assert_present (List.filter (fun k -> T.is_optional (typ t k)) keys)) t
   | Some Keep | None -> t
 ;;
 
@@ -975,6 +972,37 @@ let pivot span (t : C.table) wider g =
     })
 ;;
 
+let join_key_policy context span g (left : C.table) (right : C.table) key =
+  let explicit = get g Missing in
+  if explicit = Some C.Keep
+  then
+    fail
+      span
+      Wrong_arguments
+      (g.verb
+       ^ " takes missing = skip or missing = error: a missing key never matches, so \
+          there is nothing to keep");
+  let optional t = T.is_optional (typ t key) in
+  if not (optional left || optional right)
+  then left, right
+  else (
+    let require t =
+      if optional t then apply_group_policy span (Some C.Fail) t [ key ] else t
+    in
+    match explicit, context.missing with
+    | Some C.Skip, _ | None, Some Skip -> left, right
+    | Some Fail, _ | None, Some Fail -> require left, require right
+    | Some Keep, _ | None, (Some Keep | None) ->
+      fail
+        span
+        Missing_policy_required
+        (Printf.sprintf
+           "The join key %s can be missing, and a missing key never matches. Say what to \
+            do with those rows: missing = skip leaves them unmatched, missing = error \
+            stops the run"
+           key))
+;;
+
 let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   let verb = g.verb in
   let right =
@@ -1010,6 +1038,7 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   (try T.unify_base (T.scalar lk) (T.scalar rk) with
    | T.Mismatch | Diagnostic.Error _ ->
      fail span Join_keys "The join keys have different types");
+  let left, right = join_key_policy context span g left right key in
   let relationship =
     match declared, kind with
     | Some r, _ -> Some r
