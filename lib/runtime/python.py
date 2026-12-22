@@ -30,6 +30,21 @@ def rp_kind(code):
     return rp_kinds.setdefault(code, type(code, (RupamError,), {"code": code}))
 
 
+def rp_date_range_error():
+    if "rp_date_range_exit" in globals():
+        raise SystemExit(rp_date_range_exit)
+    raise RupamError(
+        "dialect-capability", "Python scalar dates require a year from 1 to 9999"
+    ) from None
+
+
+def rp_add_days(date, delta):
+    try:
+        return date + delta
+    except OverflowError:
+        rp_date_range_error()
+
+
 def rp_int(x):
     if abs(x) >= 2**53:
         raise RupamError("arithmetic-overflow", "Arithmetic overflow: Int out of range")
@@ -80,6 +95,13 @@ def rp_float(value, digits=17):
     return sign + whole + "." + (significant[point:] or "0")
 
 
+class rp_variant(tuple):
+    def __new__(cls, values, shapes):
+        value = super().__new__(cls, values)
+        value.shapes = shapes
+        return value
+
+
 def rp_dynamic(v, digits=17):
     if isinstance(v, bool):
         return "TRUE" if v else "FALSE"
@@ -91,11 +113,12 @@ def rp_dynamic(v, digits=17):
         return rp_quote(v)
     if v is None:
         return "None"
-    if isinstance(v, tuple) and v and isinstance(v[0], str) and v[0][:1].isupper():
+    if isinstance(v, rp_variant):
         tag, args = v[0], v[1:]
         if not args:
             return tag
-        return tag + "(" + ", ".join(rp_dynamic(x, digits) for x in args) + ")"
+        fields = zip(args, json.loads(v.shapes), strict=True)
+        return tag + "(" + ", ".join(rp_format(x, s, digits) for x, s in fields) + ")"
     if isinstance(v, tuple):
         return "(" + ", ".join(rp_dynamic(x, digits) for x in v) + ")"
     if isinstance(v, list):

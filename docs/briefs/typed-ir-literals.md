@@ -46,3 +46,45 @@ the shape of a checked argument.
   remaps the positions; the session resolves their display names from the
   final schema.
 - `Display` provides the date, time and regex literal renderers.
+
+## Review follow-up on #54
+
+The review reproduced the following failures on `0d39be4`, after all
+twelve checks on that commit had passed.
+
+- Running `rupam-dev eval` on a table could overwrite and delete a caller's
+  `rupam-script-result-0.parquet`. The compiled runner now reserves its own
+  temporary file, removes it on every exit and uses the checker's public
+  projection to write the result. It elaborates the program once. All
+  evaluators resolve inputs against the same project or marker directory.
+- A shared `render(x) := "{x}"` quoted text and regex patterns and printed
+  dates as day counts in R. Helpers with type-dependent interpolation or
+  constructor fields now specialize at the call site. Python variants keep
+  tuple indexing and equality and carry the field descriptors needed to
+  display nested dates, times, patterns and ordinary tuples.
+- Removing a restricted column before a sort key shifted the key's
+  position. The public projection now remaps the visible order prefix.
+- Subtracting one day from `d"0001-01-01"` reached a Python overflow.
+  Python now reports `dialect-capability` for a scalar outside years
+  0001–9999. R and the reference can return `d"0000-12-31"`. The reference
+  rejects month shifts outside years 0000–9999 before clamping the day.
+
+## Reproduction and verification
+
+Run `scripts/dev check` from the stack tip. The focused cases are in
+`test/integration/checked-literals.t`, `restricted.t`, `variant.t` and
+`test/unit/core_test.ml`. The table test uses a disposable marker in the
+cram sandbox. Keep reproductions of the old deletion bug in a scratch
+directory.
+
+For a manual differential check, run
+`scripts/dev eval 'render(x) := "{x}"` with a second line calling
+`(render("hi"), render(r"^a"), render(d"2026-03-14"))` in the same source
+argument. The expected result is `("hi", "^a", "2026-03-14")` on all targets.
+
+## Remaining scope
+
+The portable numeric formatting grammar and allocation limits belong to
+alpha.3. PR #55 is closed. Year zero remains available in Polars columns
+and unavailable as a Python standard-library date. Recheck CI on the
+actual merge tip whenever the stack moves.

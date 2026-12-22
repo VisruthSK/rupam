@@ -111,11 +111,19 @@ let helper env name (params : Syntax.parameter list) body =
        @ List.map (fun (r : Requirement.t) -> r.reduced) requirements)
   in
   let id = fresh_id env name in
-  let converts_generically =
+  let needs_specialization =
     C.exists
       (fun x ->
          match x.node with
          | Convert _ -> T.generic 0 x.typ
+         | Text pieces ->
+           List.exists
+             (function
+               | C.Shown (value, _) -> T.generic 0 value.typ
+               | Fixed _ -> false)
+             pieces
+         | Construct (_, fields) ->
+           List.exists (fun (field : C.expr) -> T.generic 0 field.typ) fields
          | _ -> false)
       body
   in
@@ -132,7 +140,7 @@ let helper env name (params : Syntax.parameter list) body =
        (List.exists (fun (r : Requirement.t) -> r.kind = Requirement.Policy) requirements))
     && (not (List.exists mentions_arrow types))
     && scalar_compatible arrow
-    && (not converts_generically)
+    && (not needs_specialization)
     && (not shifts_generically)
     && Infer.contextual ctx = []
   in
@@ -179,6 +187,8 @@ let public span (t : C.table) =
         "Every column is restricted, so there is nothing to show";
     { (C.add_stage span (Select visible) t) with
       schema = List.filter (fun (n, _) -> List.mem n visible) t.schema
+    ; order =
+        C.project_order t (List.map (fun name -> Option.get (C.column_id t name)) visible)
     })
 ;;
 

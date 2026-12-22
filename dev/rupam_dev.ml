@@ -208,7 +208,9 @@ let mcp () =
 ;;
 
 let eval source =
-  let reference = Rupam_fixture.Fixture.evaluate source in
+  let project = { Project.standalone with root = (Project.load ".").root } in
+  let root = Project.base project "." in
+  let reference = Rupam_fixture.Fixture.evaluate ~root source in
   let show (o : Rupam_fixture.Fixture.outcome) =
     match o.value, o.diagnostic with
     | Some v, _ -> v
@@ -222,13 +224,13 @@ let eval source =
        let actual =
          if Target.runs_sessions target
          then (
-           let session = Session.create ~project:Project.standalone ~directory:"." in
+           let session = Session.create ~project ~directory:root in
            Fun.protect
              ~finally:(fun () -> Session.close session)
              (fun () ->
                 Session.set_target session target ~origin:"eval";
                 Rupam_fixture.Fixture.on_session session source))
-         else Rupam_fixture.Fixture.on_script target source
+         else Rupam_fixture.Fixture.on_script ~root target source
        in
        if
          actual.value <> reference.value

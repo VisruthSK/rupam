@@ -38,6 +38,20 @@ let run source =
   | exception exn -> print_endline (Diagnostic.name (Diagnostic.of_exn exn).code)
 ;;
 
+let%expect_test "date arithmetic stops at the reference calendar bounds" =
+  run {|d"0001-01-01" - days(1)|};
+  run {|d"0000-01-01" - months(1)|};
+  run {|d"9999-12-31" + months(1)|};
+  run {|d"9999-12-31" + days(1)|};
+  [%expect
+    {|
+    d"0000-12-31" : Date
+    dialect-capability
+    dialect-capability
+    dialect-capability
+    |}]
+;;
+
 let explain source =
   match
     Elaborate.program

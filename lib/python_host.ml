@@ -445,6 +445,8 @@ and node names (e : C.expr) : P.expr =
     (match op, T.repr (T.scalar a.typ), T.repr (T.scalar b.typ) with
      | Add, Date, Period -> add_months (go a) (go b)
      | Sub, Date, Period -> add_months (go a) (P.Unary (Negate, go b))
+     | Add, Date, Duration -> P.call "rp_add_days" [ go a; go b ]
+     | Sub, Date, Duration -> P.call "rp_add_days" [ go a; P.Unary (Negate, go b) ]
      | Sub, Date, Date -> P.Attribute (P.Binary (Subtract, go a, go b), "days")
      | _ -> P.Binary (operator op, go a, go b))
   | Binary (((Add | Sub | Mul) as op), a, b) ->
@@ -482,7 +484,13 @@ and node names (e : C.expr) : P.expr =
     P.Call
       (go { e with node = Variable helper }, List.map (fun a -> P.Positional (go a)) args)
   | Call _ -> invalid_arg "A helper call reached the Python host before lowering"
-  | Construct (tag, args) -> P.Tuple (P.Str tag :: List.map go args)
+  | Construct (tag, args) ->
+    let shapes =
+      `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
+    in
+    P.call
+      "rp_variant"
+      [ P.Tuple (P.Str tag :: List.map go args); P.Str (Yojson.Basic.to_string shapes) ]
   | Let (id, v, body) ->
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])
   | Tuple xs -> P.Tuple (List.map go xs)
@@ -578,7 +586,7 @@ and match_ names subject arms =
       , [] )
     | Tag (tag, ps) ->
       let tests, bound = elements path 1 ps in
-      ( P.call "isinstance" [ path; P.Name "tuple" ]
+      ( P.call "isinstance" [ path; P.Name "rp_variant" ]
         :: P.Binary (Equal, P.Subscript (path, P.Int "0"), P.Str tag)
         :: tests
       , bound )

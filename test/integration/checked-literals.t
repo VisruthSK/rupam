@@ -12,6 +12,31 @@ The differential runner also executes the compile-only target.
   reference
   (TRUE, TRUE)
 
+Evaluating a table never takes ownership of a caller's output file.
+
+  $ printf 'kept\n' > rupam-script-result-0.parquet
+  $ printf 'id\n1\n' > input.csv
+  $ rupam-dev eval 'rows := read_csv("input.csv")'
+  reference
+  id
+  1
+  $ cat rupam-script-result-0.parquet
+  kept
+
+Project discovery takes precedence over a closer marker in every evaluator.
+
+  $ mkdir -p example/nested
+  $ touch example/rupam.toml example/nested/.here
+  $ printf 'id\n2\n' > example/input.csv
+  $ printf 'id\n3\n' > example/nested/input.csv
+  $ (cd example/nested && rupam-dev eval 'rows := read_csv("input.csv")')
+  reference
+  id
+  2
+  $ (cd example/nested && rupam-dev eval 'absolute("input.csv") == absolute("nested/../input.csv")')
+  reference
+  TRUE
+
 Interpolation inserts the ISO date and raw regex, including in constant paths.
 
   $ rupam-dev eval 'day := d"0001-02-03"
@@ -19,6 +44,13 @@ Interpolation inserts the ISO date and raw regex, including in constant paths.
   > ("Date {day}, pattern {pattern}", p"{day}/{pattern}", day, pattern)'
   reference
   ("Date 0001-02-03, pattern ^a", "0001-02-03/^a", d"0001-02-03", r"^a")
+
+The same helper uses each argument's concrete interpolation rules.
+
+  $ rupam-dev eval 'render(x) := "{x}"
+  > (render("hi"), render(r"^a"), render(d"2026-03-14"), render(t"11:22"))'
+  reference
+  ("hi", "^a", "2026-03-14", "11:22:00")
 
 Year zero is a calendar date, outside Python's scalar range.
 
@@ -37,6 +69,14 @@ Year zero is a calendar date, outside Python's scalar range.
   $ printf 'parse_date("0000-02-30", "YYYY-MM-DD")\n' > invalid-date.rp
   $ rupam run --target python-polars invalid-date.rp
   None
+  $ for expr in 'd"0001-01-01" - days(1)' 'd"9999-12-31" + days(1)'; do
+  >   printf '%s\n' "$expr" > boundary.rp
+  >   rupam run --target python-polars boundary.rp 2>&1 || test $? = 123
+  > done
+  dialect-capability
+    Python scalar dates require a year from 1 to 9999
+  dialect-capability
+    Python scalar dates require a year from 1 to 9999
 
 The session reports the capability error without advancing the revision.
 
