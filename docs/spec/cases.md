@@ -278,13 +278,13 @@ results are compared. A pending case is specified but not yet implemented.
 | C280 | A branch is not a constant | `floor_date(d"2026-07-04", if (TRUE) "year" else "month")` | `needs-constant`: a branch of `if` is not a constant, even when its condition is | active |
 | C281 | Selector text through a binding | `prefix := "re"`, then `select(starts_with(prefix))` | the columns starting with `re`: `starts_with`, `ends_with` and `contains` take a constant, as `matches` does | active |
 | C282 | A builtin that needs a constant is not a function value | `map([p"a.csv"], absolute)` | `needs-constant`: passed as a function, `absolute` would take its path as a parameter | active |
-| C373 | A constant parameter | `has(x, p) := str_detect(x, p)` called with a regex and with a string | each call checks its pattern; the results match the same `str_detect` calls written inline | active |
+| C373 | A constant parameter | `has(x, p) := str_detect(x, p)` called with a regex and with plain text | each call checks its pattern; the results match the same `str_detect` calls written inline | active |
 | C374 | The signature of a constant parameter | `has(x, p) := str_detect(x, p)` | `(String, constant Regex) -> Bool` | active |
 | C375 | A constant parameter given data | `has(name, other)` where `other` is a column | `needs-constant` at the argument | active |
 | C376 | A constant passed through two helpers | `starts_a(x, p) := has(x, p)` | the inner requirement becomes the outer one: `(String, constant Regex) -> Bool` | active |
 | C377 | A helper with a constant parameter as a value | `apply(has, "abc", r"b")` | `needs-constant`: write `fn(x) has(x, r"b")` | active |
 | C378 | Constant formats and units | helpers that take a `parse_date` format and a `floor_date` unit | the date is parsed with the format given at the call and floored to the unit given at the call | active |
-| C379 | An invalid constant given to a helper | `has("abc", "[")` | the diagnostic that `str_detect("abc", "[")` reports, at the argument | active |
+| C379 | An invalid constant given to a helper | `day("2026-07-04", "YYYY-mm-DD")` where `day(x, f) := parse_date(x, f)` | the diagnostic that `parse_date` reports for that format, at the argument | active |
 
 ### [Effects](types.md#effects)
 
@@ -541,10 +541,12 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C250 | Pattern validated statically | `filter(str_detect(region, "(?=N)"))` | `syntax-error` before anything runs: lookaround is not in the regex dialect | active |
-| C253 | Regex dialect on every target | `mutate(digit := str_detect(code, "^\\d$"), one := str_detect(code, "^.$"))` | `\d` is the ASCII digits and `.` one code point on every target: `٣` is not a digit, `é` is one character | active |
-| C254 | End anchor is the end of the string | `[str_detect("a\n", "a$"), str_detect("\n", "^$"), str_detect("a", "a$")]` | `[FALSE, FALSE, TRUE]`: `$` does not match before a final newline | active |
+| C250 | Pattern validated statically | `filter(str_detect(region, r"(?=N)"))` | `syntax-error` before anything runs: lookaround is not in the regex dialect | active |
+| C253 | Regex dialect on every target | `mutate(digit := str_detect(code, r"^\d$"), one := str_detect(code, r"^.$"))` | `\d` is the ASCII digits and `.` one code point on every target: `٣` is not a digit, `é` is one character | active |
+| C254 | End anchor is the end of the string | `[str_detect("a\n", r"a$"), str_detect("\n", r"^$"), str_detect("a", r"a$")]` | `[FALSE, FALSE, TRUE]`: `$` does not match before a final newline | active |
 | C277 | Regex bound to a name in str_detect | `digits := r"^\d+$"`, then `str_detect("2026", digits)` and `str_detect("20x6", digits)` | `(TRUE, FALSE)`: the name stands for its pattern | active |
+| C400 | A plain string matches exactly that text | `str_detect("3x5", "3.5")` and other text with regex punctuation | `"..."` is plain text and `r"..."` is a pattern | active |
+| C401 | Plain text in matches() | `select(matches("a.b"))` over columns `a.b` and `axb` | only the column whose name holds exactly that text | active |
 
 ### [Dates and times](stdlib.md#dates-and-times)
 

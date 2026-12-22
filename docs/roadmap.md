@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 317 of 382 cases are active.
+boundary (see Before 1.0.0). Today 319 of 384 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -205,11 +205,12 @@ Windows.
     [12](https://github.com/VisruthSK/rupam/pull/12). Missing policies are
     proved, including through nested helpers; group scope, order and general
     extraction equivalence remain ([metatheory](theory/metatheory.md)).
-12. **Constant parameters**: a helper parameter used where a
-    [constant](spec/types.md#constants) is required (a regex pattern, a
+12. **Constant parameters**, done in pull request
+    [73](https://github.com/VisruthSK/rupam/pull/73): a helper parameter used
+    where a [constant](spec/types.md#constants) is required (a regex pattern, a
     `parse_date` format, a `floor_date` unit, a path) becomes a latent
     requirement that each call discharges with a constant, so helpers can
-    take a `Regex`. Until then such a parameter is `needs-constant` (C255).
+    take a `Regex` (C373 to C379).
 13. **Numeric interpolation**. Redesign the grammar after `::` and define
     portable rendering and allocation limits for width, precision and
     multibyte padding across the reference evaluator, Python and R.

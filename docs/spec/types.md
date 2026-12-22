@@ -690,9 +690,10 @@ has : (String, constant Regex) -> Bool
 ```
 
 Each call must give a constant parameter a constant, and the call is where that
-constant is checked: `has(name, r"^A")` is accepted, `has(name, other)` is
-`needs-constant` at `other`, and `has(name, "[")` is the error that
-`str_detect(name, "[")` reports. A helper that passes its own parameter on to a
+constant is checked: `has(name, r"^A")` and `has(name, "A")` are accepted, and
+`has(name, other)` is `needs-constant` at `other`. A constant that is not valid
+for its use, such as the format `"YYYY-mm-DD"`, is the error that the call written
+in place reports. A helper that passes its own parameter on to a
 constant parameter has a constant parameter too. A helper with a constant
 parameter cannot be passed as a value, like `str_detect`; write
 `fn(x) has(x, r"^A")`. The parameters of a function inside an expression are not

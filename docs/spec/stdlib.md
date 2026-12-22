@@ -165,8 +165,11 @@ and `* + ? {m,n}` with lazy forms. Each explicit repetition count is at most
 1000. A quantified expression may expand to at most 1000 atoms, counting all
 alternatives and nested repetitions. For an unbounded repetition the minimum
 count is used, with at least one copy counted. No backreferences or lookaround.
-Patterns are validated statically. `str_detect` and `matches()` take a `Regex`
-(`r"..."`) or a `String` [constant](types.md#constants). Match leftmost-first,
+`str_detect` and `matches()` take a [constant](types.md#constants) that is either
+a `Regex` or a `String`. `r"..."` is a pattern, and patterns are validated
+statically. `"..."` is plain text and matches exactly that text anywhere in the
+value, so `str_detect("3x5", "3.5")` is `FALSE` and `str_detect("3x5", r"3.5")` is
+`TRUE`. Match leftmost-first,
 nonoverlapping; dot excludes newline, anchors match the string boundaries, and
 shorthand classes use ASCII digit/word/whitespace definitions on every target.
 Unicode text is otherwise matched by code point. Unmatched extraction is `None`, not an

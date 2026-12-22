@@ -2,14 +2,14 @@ id = "C379"
 status = "active"
 title = "An invalid constant given to a helper"
 section = "types.md#constants"
-program = '''`has("abc", "[")`'''
-expected = '''the diagnostic that `str_detect("abc", "[")` reports, at the argument'''
+program = '''`day("2026-07-04", "YYYY-mm-DD")` where `day(x, f) := parse_date(x, f)`'''
+expected = '''the diagnostic that `parse_date` reports for that format, at the argument'''
 
 [run]
 source = '''
-has(x, p) := str_detect(x, p)
-has("abc", "[")
+day(x, f) := parse_date(x, f)
+day("2026-07-04", "YYYY-mm-DD")
 '''
 
 [expect]
-diagnostic = "syntax-error"
+diagnostic = "wrong-arguments"

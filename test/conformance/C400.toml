@@ -1,0 +1,14 @@
+id = "C400"
+status = "active"
+title = "A plain string matches exactly that text"
+section = "stdlib.md#regex"
+program = '''`str_detect("3x5", "3.5")` and other text with regex punctuation'''
+expected = '''`"..."` is plain text and `r"..."` is a pattern'''
+
+[run]
+source = '''
+[str_detect("two cats", "cat"), str_detect("3x5", "3.5"), str_detect("3x5", r"3.5"), str_detect("f(x)", "("), str_detect("Ann", "^A"), str_detect("a\\d|[b]", "\\d|[")]
+'''
+
+[expect]
+value = "[TRUE, FALSE, TRUE, TRUE, FALSE, TRUE]"

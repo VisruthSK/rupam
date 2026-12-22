@@ -1022,7 +1022,7 @@ and constant_passed ctx h p (v : C.expr) =
   | Some row ->
     let constant c base = { v with node = Constant c; typ = T.single base } in
     (match constant_value ctx v, row with
-     | Some (Text s), Detect -> constant (Regex (Terms.regex v.span s)) T.Regex
+     | Some (Text s), Detect -> constant (Regex (Regex.exactly s)) T.Regex
      | Some (Text s), Absolute -> constant (Path s) T.Path
      | Some c, _ -> { v with node = Constant c }
      | None, _ when promised ctx row v -> v

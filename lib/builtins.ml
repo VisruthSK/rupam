@@ -270,7 +270,7 @@ let specialized ctx (row : Prelude.row) (values : C.expr list) =
     in
     (match known pattern with
      | None -> row, values
-     | Some (Text s) -> parsed (Terms.regex pattern.span s)
+     | Some (Text s) -> parsed (Regex.exactly s)
      | Some (Regex r) -> parsed r
      | Some _ ->
        fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
