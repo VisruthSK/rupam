@@ -45,6 +45,14 @@ def rp_add_days(date, delta):
         rp_date_range_error()
 
 
+def rp_add_months(date, months):
+    year, month = divmod(date.year * 12 + date.month - 1 + months, 12)
+    if not datetime.MINYEAR <= year <= datetime.MAXYEAR:
+        rp_date_range_error()
+    last = calendar.monthrange(year, month + 1)[1]
+    return date.replace(year=year, month=month + 1, day=min(date.day, last))
+
+
 def rp_int(x):
     if abs(x) >= 2**53:
         raise RupamError("arithmetic-overflow", "Arithmetic overflow: Int out of range")

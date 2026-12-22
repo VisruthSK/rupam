@@ -297,6 +297,14 @@ let operator : Syntax.binary -> R.operator = function
 
 let checked names v = if Host.checked names then R.call "rp_finite" [ v ] else v
 
+let structural (t : T.t) =
+  T.shape_now t.shape = Some Vector
+  ||
+  match representation t with
+  | Atomic _ -> false
+  | Generic | Listed -> true
+;;
+
 module Make (Tables : Dplyr.TABLES) = struct
   module D = Dplyr.Make (Tables)
 
@@ -331,6 +339,9 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Binary (((Add | Sub | Mul) as op), a, b)
       when Host.checked names && Host.integer a && Host.integer b ->
       R.call "rp_int" [ R.Binary (operator op, go a, go b) ]
+    | Binary (Equal, a, b) when structural a.typ -> R.call "rp_equal" [ go a; go b ]
+    | Binary (Not_equal, a, b) when structural a.typ ->
+      R.Not (R.call "rp_equal" [ go a; go b ])
     | Binary (op, a, b) ->
       Option.value
         (Dplyr.date_arithmetic
@@ -429,7 +440,7 @@ module Make (Tables : Dplyr.TABLES) = struct
            [ R.call
                "vapply"
                [ go set
-               ; R.Function ([ "rp_item" ], R.call "identical" [ R.Name "rp_item"; go x ])
+               ; R.Function ([ "rp_item" ], R.call "rp_equal" [ R.Name "rp_item"; go x ])
                ; R.Logical true
                ]
            ])

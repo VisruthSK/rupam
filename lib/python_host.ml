@@ -109,14 +109,7 @@ let as_float e = P.call "float" [ e ]
 let is_none e = P.Binary (Is, e, P.Null)
 let pl name = P.Attribute (P.Name "pl", name)
 let scalar_date e = P.call "rp_scalar_date" [ e ]
-
-let add_months date months =
-  scalar_date
-    (P.meth
-       (P.Attribute (P.Call (pl "lit", [ P.Positional date ]), "dt"))
-       "offset_by"
-       [ P.Positional (P.Binary (Add, P.call "str" [ months ], P.Str "mo")) ])
-;;
+let add_months date months = P.call "rp_add_months" [ date; months ]
 
 let vector_reduction (plan : Dialect.reduction) input =
   let reduce xs =

@@ -347,7 +347,8 @@ from observation order. Vectors have an intrinsic position order.
   Negative integer powers are fractional. Domain requirements must be
   established as below; overflow is an arithmetic error.
 - `==` and `!=` always use exact value equality and its negation, including
-  Float and named constants. For scientific comparisons with rounding
+  Float and named constants. Vectors and tuples compare by position, records
+  by field name and variants by constructor and fields, giving one Bool. For scientific comparisons with rounding
   tolerance, use `a ~= b` (also `a ≈ b`), which uses
   `abs(a-b) <= max(atol, rtol * max(abs(a), abs(b)))`, with `atol = 0.0` and
   `rtol = sqrt(eps(Float))` (about `1.49e-8`). This is Julia's symmetric

@@ -111,6 +111,19 @@ let compare_values a b =
   | a, b -> compare a b
 ;;
 
+let rec equal_values a b =
+  match a, b with
+  | Tuple a, Tuple b | List a, List b -> List.equal equal_values a b
+  | Variant (m, a), Variant (n, b) -> String.equal m n && List.equal equal_values a b
+  | Record a, Record b ->
+    List.compare_lengths a b = 0
+    && List.for_all
+         (fun (name, v) ->
+            Option.fold ~none:false ~some:(equal_values v) (List.assoc_opt name b))
+         a
+  | _ -> compare_values a b = 0
+;;
+
 let binary e (op : Syntax.binary) a b =
   match op, a, b with
   | And, Bool false, _ | And, _, Bool false -> Bool false
@@ -119,8 +132,8 @@ let binary e (op : Syntax.binary) a b =
   | And, Bool a, Bool b -> Bool (a && b)
   | Or, Bool a, Bool b -> Bool (a || b)
   | (And | Or), _, _ -> invalid_arg "Expected Bool operands"
-  | Equal, a, b -> Bool (compare_values a b = 0)
-  | Not_equal, a, b -> Bool (compare_values a b <> 0)
+  | Equal, a, b -> Bool (equal_values a b)
+  | Not_equal, a, b -> Bool (not (equal_values a b))
   | Approx, a, b ->
     let a = number a
     and b = number b in
@@ -582,7 +595,7 @@ let rec eval env ?rows (e : C.expr) =
   | Member (x, set) ->
     (match here x, here set with
      | Missing, _ -> Missing
-     | v, List items -> Bool (List.exists (fun i -> compare_values i v = 0) items)
+     | v, List items -> Bool (List.exists (equal_values v) items)
      | _ -> invalid_arg "Expected a list")
   | Foreign (_, "sqrt", [ x ]) -> builtin e (apply e) Sqrt [ here x ]
   | Foreign (m, f, _) ->

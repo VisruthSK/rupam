@@ -141,6 +141,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C45 | Float overflow | `1e308 * 1e308` | arithmetic-overflow; never infinity or `None` | active |
 | C50 | Approximate comparison is symmetric | `1.0 ~= 1.000000001` in both operand orders; `0.0 == -0.0` | TRUE in both approximate comparisons; exact TRUE for zero | active |
 | C111 | Integer sum overflow in any order | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range | active |
+| C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
 
 ### [Refinement-aware exhaustiveness](types.md#refinement-aware-exhaustiveness)
 

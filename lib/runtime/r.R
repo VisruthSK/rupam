@@ -139,6 +139,24 @@ rp_show <- function(v, shape, digits) {
   rp_format(v, jsonlite::fromJSON(shape, simplifyVector = FALSE), digits)
 }
 
+rp_equal <- function(a, b) {
+  if (is.null(a) || is.null(b)) {
+    return(is.null(a) && is.null(b))
+  }
+  if (!identical(attr(a, "tag"), attr(b, "tag")) || length(a) != length(b)) {
+    return(FALSE)
+  }
+  if (is.list(a) || is.list(b)) {
+    if (!is.null(names(a))) {
+      b <- b[names(a)]
+    }
+    return(all(vapply(Map(rp_equal, a, b), isTRUE, TRUE)))
+  }
+  a <- unname(a)
+  b <- unname(b)
+  identical(is.na(a), is.na(b)) && all(a == b, na.rm = TRUE)
+}
+
 rp_each <- function(f, ...) {
   vectors <- list(...)
   if (length(unique(lengths(vectors))) > 1L) {

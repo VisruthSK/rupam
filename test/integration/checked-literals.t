@@ -69,10 +69,12 @@ Year zero is a calendar date, outside Python's scalar range.
   $ printf 'parse_date("0000-02-30", "YYYY-MM-DD")\n' > invalid-date.rp
   $ rupam run --target python-polars invalid-date.rp
   None
-  $ for expr in 'd"0001-01-01" - days(1)' 'd"9999-12-31" + days(1)'; do
+  $ for expr in 'd"0001-01-01" - days(1)' 'd"9999-12-31" + days(1)' 'd"2026-03-14" + months(9999999)'; do
   >   printf '%s\n' "$expr" > boundary.rp
   >   rupam run --target python-polars boundary.rp 2>&1 || test $? = 123
   > done
+  dialect-capability
+    Python scalar dates require a year from 1 to 9999
   dialect-capability
     Python scalar dates require a year from 1 to 9999
   dialect-capability

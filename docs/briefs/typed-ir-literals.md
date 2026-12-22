@@ -68,12 +68,21 @@ twelve checks on that commit had passed.
   Python now reports `dialect-capability` for a scalar outside years
   0001–9999. R and the reference can return `d"0000-12-31"`. The reference
   rejects month shifts outside years 0000–9999 before clamping the day.
+- A month shift past the Polars range, such as
+  `d"2026-03-14" + months(9999999)`, was a Python `host-failure`. The scalar
+  shift now computes the month itself and reports `dialect-capability`.
+- Both R targets lowered `==` on every type to R's elementwise `==`:
+  `[1, 2] == [1, 2]` was `FALSE`, and tuples, records and variants failed in
+  the host. The base branch has the same bug. `rp_equal` now compares these
+  values by structure, and `in` uses it for composite elements. Scalars keep
+  the native `==`. The reference compares record fields by name, as Python
+  already did (C285).
 
 ## Reproduction and verification
 
 Run `scripts/dev check` from the stack tip. The focused cases are in
 `test/integration/checked-literals.t`, `restricted.t`, `variant.t` and
-`test/unit/core_test.ml`. The table test uses a disposable marker in the
+`test/unit/core_test.ml`, and conformance case C285. The table test uses a disposable marker in the
 cram sandbox. Keep reproductions of the old deletion bug in a scratch
 directory.
 

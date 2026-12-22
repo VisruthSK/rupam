@@ -173,8 +173,8 @@ database; `to_zone` preserves the instant. `floor_date` rounds down to the
 start of the given calendar/time unit in the value's zone. Unsupported date
 ranges or timestamp precision are capability errors, not silent truncation.
 Year 0000 is valid. Python scalar dates use the standard library's
-range of years 0001 through 9999. Extracting a date outside that range
-as a Python scalar is a capability error. Polars date columns retain year 0000.
+range of years 0001 through 9999. Extracting or computing a date outside
+that range as a Python scalar is a capability error. Polars date columns retain year 0000.
 See [Types](types.md#dates-and-times) for arithmetic and DST rules.
 `floor_date` units are `"year"`, `"month"` and `"week"` (weeks start on
 Monday); the unit is a [constant](types.md#constants). `parse_date(s, format)`
