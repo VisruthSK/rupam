@@ -235,6 +235,21 @@ only a signature and an evaluation rule. The functions that remain differ
 between hosts in more than their name, such as `round`, `str_length` and
 `wday`.
 
+## Adding a function
+
+`mad` was in the specification and not built. It is now one line of
+`lib/library.rp`, with no change to the compiler, and works on columns, groups
+and vectors on every target.
+
+`any` and `all` do not follow as easily. Under `missing = keep` they use
+three-valued logic (`any` is `TRUE` when a present value is `TRUE`, even beside
+a missing one), and a definition cannot read the policy it runs under. They need
+their own reductions.
+
+Testing definitions over vectors turned up wrong results that the property
+tests had missed, because the generator never applied an operation to a vector.
+It now does.
+
 ## Questions to answer first
 
 1. Which primitives suffice? Likely candidates: pointwise maps, folds over a

@@ -68,9 +68,16 @@ let cells line =
   let buffer = Buffer.create 16 in
   let cells = ref [] in
   let quoted = ref false in
+  let escaped = ref false in
   String.iteri
     (fun i c ->
        match c with
+       | c when !escaped ->
+         escaped := false;
+         Buffer.add_char buffer c
+       | '\\' when !quoted ->
+         escaped := true;
+         Buffer.add_char buffer c
        | '"' ->
          Buffer.add_char buffer c;
          if not (!quoted && i + 1 < String.length line && line.[i + 1] = '"')
@@ -557,13 +564,66 @@ let saves_reloads_and_locks (p : Program.program) =
         && ((not (stale project path items)) || fail "the lock rejects the restored input"))
 ;;
 
+(* Operations and reductions over a vector that may hold missing items. *)
+let vector_values =
+  let* scalar = G.oneof_list Program.[ Int; Float; Bool ] in
+  let item = G.map Program.expression (Generate.literal scalar) in
+  let* first = item in
+  let* rest =
+    G.list_size (G.int_range 0 4) (G.oneof_weighted [ 3, item; 1, G.return "None" ])
+  in
+  let* items = G.shuffle_list (first :: rest) in
+  let* policy = G.oneof_list [ "skip"; "keep" ] in
+  let reduce f = Printf.sprintf "%s(v, missing = %s)" f policy in
+  let numeric =
+    [ "v * 2"
+    ; "v / 2"
+    ; "-v"
+    ; "v * 1.5 + v"
+    ; "abs(v)"
+    ; "sign(v)"
+    ; "round(v / 3, 1)"
+    ; "pmax(v, 1)"
+    ; "v > 1"
+    ; "v > 0 or v < -2"
+    ; "v == 1"
+    ; "coalesce(v, 0)"
+    ; "if (coalesce(v > 0, FALSE)) v else 0"
+    ; "match? v[1] { w => w * 2 }"
+    ; "positive(v)"
+    ; "v - " ^ reduce "mean"
+    ; "v - " ^ reduce "median"
+    ; reduce "standardize"
+    ]
+    @ List.map
+        reduce
+        [ "sum"; "mean"; "median"; "min"; "max"; "prod"; "var"; "sd"; "mad" ]
+  in
+  let logical =
+    [ "not v"
+    ; "v and TRUE"
+    ; "v or FALSE"
+    ; "coalesce(v, FALSE)"
+    ; reduce "sum"
+    ; reduce "mean"
+    ]
+  in
+  let either =
+    [ "some(v)"; "rev(v)"; reduce "first"; reduce "last"; reduce "n_distinct" ]
+  in
+  let* operation =
+    G.oneof_list ((if scalar = Program.Bool then logical else numeric) @ either)
+  in
+  G.return (Printf.sprintf "{\n  v := [%s]\n  %s\n}" (String.concat ", " items) operation)
+;;
+
 let values =
   let closed =
     let* scalar = G.oneof_list Program.[ Int; Float; Bool; Text; Date ] in
     let* depth = G.int_range 0 4 in
     G.return (Generate.expression [] scalar depth)
   in
-  let* shape = G.int_range 0 2 in
+  let* shape = G.int_range 0 4 in
   let* expr = closed in
   match shape with
   | 0 -> G.map Program.expression expr
@@ -571,6 +631,7 @@ let values =
     G.map
       (fun es -> "[" ^ String.concat ", " (List.map Program.expression es) ^ "]")
       (G.list_size (G.int_range 1 4) expr)
+  | 3 | 4 -> vector_values
   | _ ->
     let* other = closed in
     G.map2

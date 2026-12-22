@@ -146,6 +146,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C167 | Annotated optional vector | `xs: [Int]? := None` and `ys: [Int]? := [1, 2]`, then `xs` | both accepted; `xs : [Int]?`, a vector or None | active |
 | C241 | Present argument to an optional parameter | `f(x: Float?) := x ?? 0.0` called with `1.0`, `Some(2.0)` and `None` | `(1.0, 2.0, 0.0)`: a present argument meets an optional parameter | active |
 | C339 | `match?` on a helper's parameter | `size(x) := match? x { v => if (v < 0) -v else v }` over a column that can be missing | `None` where the input is missing; over a required column the result stays required | active |
+| C352 | The right side of `and` where the left is missing | `between(x: Int?) := x > 0 and x < 9`, applied to `None` and `3`, and `v > 0 or v < -2` over `[None, 6]` | `(None, TRUE)` and `[None, TRUE]`: a comparison that is missing does not prove its input present | active |
+| C353 | A double negation in a filter | `filter(not (not (id > 3)))` | the rows where `id > 3`; generated R must not print `!!`, which unquotes | active |
 
 ### [Numbers](types.md#numbers)
 
@@ -161,6 +163,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
 | C343 | A product over a vector | `prod([2, 3, -4])` | `-24.0`, a `Float` even for `Int` input | active |
 | C344 | A product too large for a Float | `prod([1e200, 1e200])` | `arithmetic-overflow`: a nonfinite result fails | active |
+| C354 | Overflow in a filter's condition | `d \|> filter(x * x > 1.0)` in a session, where a row holds `1e300` | `arithmetic-overflow`, as `mutate(y := x * x)` gives; sessions on both targets keep the row | pending |
 
 ### [Refinement-aware exhaustiveness](types.md#refinement-aware-exhaustiveness)
 

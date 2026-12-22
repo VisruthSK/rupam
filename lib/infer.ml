@@ -277,10 +277,10 @@ and node ctx (x : Syntax.expr) : C.expr =
   | Unary (op, v) -> unary ctx span op (here v)
   | Binary (And, a, b) ->
     let a = here a in
-    binary ctx span And a (expr (refine ctx a true) b)
+    binary ctx span And a (expr (refine_operand ctx a true) b)
   | Binary (Or, a, b) ->
     let a = here a in
-    binary ctx span Or a (expr (refine ctx a false) b)
+    binary ctx span Or a (expr (refine_operand ctx a false) b)
   | Binary (op, a, b) -> binary ctx span op (here a) (here b)
   | Chain (first, links) ->
     chain ctx span (here first) (List.map (fun (op, x) -> op, here x) links)
@@ -634,6 +634,22 @@ and require ctx span (v : C.expr) required =
          (Interval.notation actual))
 
 and refine ctx condition truth =
+  refine_present ctx condition truth (established ctx condition truth)
+
+(* The right operand of `and` also runs where the left is None. Only the parts of
+   the left that cannot be None establish presence there. *)
+and refine_operand ctx left truth =
+  let rec definite (e : C.expr) truth =
+    match e.node, truth with
+    | Binary (And, a, b), true | Binary (Or, a, b), false ->
+      definite a truth @ definite b truth
+    | Unary (Not, a), _ -> definite a (not truth)
+    | _ when T.presence_now e.typ.presence = Some false -> established ctx e truth
+    | _ -> []
+  in
+  refine_present ctx left truth (definite left truth)
+
+and refine_present ctx condition truth present =
   let facts = Fact.assume ctx.facts condition truth in
   let whole =
     Option.value
@@ -659,7 +675,7 @@ and refine ctx condition truth =
          { ctx with env = bind ctx.env id.name inside; whole }
        | _ -> ctx)
     { ctx with facts; whole = Some whole }
-    (established ctx condition truth)
+    present
 
 and unary ctx span op (v : C.expr) =
   let p = parts span v.typ in
