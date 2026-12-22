@@ -587,6 +587,17 @@ let map f e =
   { e with node }
 ;;
 
+let children e =
+  let found = ref [] in
+  ignore
+    (map
+       (fun x ->
+          found := x :: !found;
+          x)
+       e);
+  List.rev !found
+;;
+
 let rec rewrite f e =
   let e = map (rewrite f) (f e) in
   match e.node with

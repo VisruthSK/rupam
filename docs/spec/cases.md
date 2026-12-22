@@ -138,6 +138,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C166 | Optional vectors and optional items | `Some([1, 2, 3])` and `[1, None]` | `([Int]?, [Int?])`: a whole vector or None, and a vector whose items may be None | active |
 | C167 | Annotated optional vector | `xs: [Int]? := None` and `ys: [Int]? := [1, 2]`, then `xs` | both accepted; `xs : [Int]?`, a vector or None | active |
 | C241 | Present argument to an optional parameter | `f(x: Float?) := x ?? 0.0` called with `1.0`, `Some(2.0)` and `None` | `(1.0, 2.0, 0.0)`: a present argument meets an optional parameter | active |
+| C353 | A double negation in a filter | `filter(not (not (id > 3)))` | the rows where `id > 3`; generated R must not print `!!`, which unquotes | active |
 
 ### [Numbers](types.md#numbers)
 
@@ -151,6 +152,10 @@ results are compared. A pending case is specified but not yet implemented.
 | C50 | Approximate comparison is symmetric | `1.0 ~= 1.000000001` in both operand orders; `0.0 == -0.0` | TRUE in both approximate comparisons; exact TRUE for zero | active |
 | C111 | Integer sum overflow in any order | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range | active |
 | C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
+| C354 | Overflow behind a Bool or Int result | `filter(x * x > 1.0)` in a session, where a row holds `1e300` | `arithmetic-overflow`, as `mutate(y := x * x)` gives | active |
+| C390 | Overflow at rows a guard excludes | `filter(c < 2 and c * 9007199254740991 > 5)` and `if (b < 10) b + 5 else 0`, where the arithmetic overflows only in rows the guards exclude | the rows and values, with no error | active |
+| C391 | Overflow behind a comparison in a new column | `mutate(big := x * x > 1.0)`, where a row holds `1e300` | `arithmetic-overflow`: the comparison hides no infinite value | active |
+| C392 | Overflow in a group no row asks for | a grouped `if (b < 10) sum(b) else 0`, where the sum overflows only in the group whose rows all take the other branch | the values, with no error; without `by`, some row asks for the sum and it is `arithmetic-overflow` | active |
 
 ### [Refinement-aware exhaustiveness](types.md#refinement-aware-exhaustiveness)
 
@@ -192,6 +197,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C193 | Group count is positive | `summarize(s := sqrt(-n()), by = x)` | `n()` is at least 1 in a group, so the operand is negative: `refinement-required` | active |
 | C195 | Bound variable carries a requirement | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` | active |
 | C236 | Comparison shorthand in a refinement | `type Negative = Float < 0`; `f(x: Negative) := x`; `f(1.0)` | `refinement-required`: `< 0` is `in ..<0` | active |
+| C393 | A filter learns through a helper | `debt(b) := -b` and `above(a, b) := -1 + b > a`, then `filter(debt(c) < 0 and above(c, b))`, `sqrt(c)` and `sqrt(b - c)` | accepted: the filter proves `c` and `b - c` positive, as it does with both helpers written out | active |
 
 ### [Conversions](types.md#conversions)
 

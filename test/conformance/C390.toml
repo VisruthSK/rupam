@@ -1,0 +1,16 @@
+id = "C390"
+status = "active"
+title = "Overflow at rows a guard excludes"
+section = "types.md#numbers"
+program = '''`filter(c < 2 and c * 9007199254740991 > 5)` and `if (b < 10) b + 5 else 0`, where the arithmetic overflows only in rows the guards exclude'''
+expected = '''the rows and values, with no error'''
+
+[run]
+source = '''
+d := read_csv("conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
+t := d |> filter(c < 2 and c * 9007199254740991 > 5) |> mutate(z := if (b < 10) b + 5 else 0) |> select(c, z)
+'''
+
+[expect]
+value = '''c,z
+1,0'''

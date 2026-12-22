@@ -1,0 +1,18 @@
+id = "C393"
+status = "active"
+title = "A filter learns through a helper"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`debt(b) := -b` and `above(a, b) := -1 + b > a`, then `filter(debt(c) < 0 and above(c, b))`, `sqrt(c)` and `sqrt(b - c)`'''
+expected = '''accepted: the filter proves `c` and `b - c` positive, as it does with both helpers written out'''
+
+[run]
+source = '''
+debt(b) := -b
+above(a, b) := -1 + b > a
+d := read_csv("conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
+t := d |> filter(debt(c) < 0 and above(c, b)) |> mutate(r := sqrt(c), q := sqrt(b - c)) |> filter(c == 1) |> select(r)
+'''
+
+[expect]
+value = '''r
+1.0'''

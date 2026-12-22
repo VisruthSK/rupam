@@ -202,9 +202,10 @@ let to_float (x : C.expr) =
     x
 ;;
 
-let literal (x : C.expr) =
+let rec literal (x : C.expr) =
   match x.node with
   | Constant (Number _) -> true
+  | Unary (Negate, x) -> literal x
   | _ -> false
 ;;
 
