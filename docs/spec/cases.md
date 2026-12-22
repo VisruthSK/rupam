@@ -91,6 +91,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C223 | Extracted helper argument promotion | `extracted(a, b) := a * b` called with `a: Int?` and `b: Float` | accepted: the `Int` argument promotes to `Float` as a numeric function argument, as `a * b` does inline | active |
 | C224 | Extracted helper with a date parameter | `extracted(m2) := m2 + days(-315)` called with a `Date` | accepted: a parameter added to a `Duration` is `Date` or `Duration`, settled at each call, so the call is typed as the inlined `m2 + days(-315)` | active |
 | C225 | Date and period instances of one helper | `back(d) := d - months(1)` called with a `Date` and with a `Period` | the `Date` call clamps to the end of the month and the `Period` call subtracts months, on the reference and every dialect | active |
+| C361 | Extraction keeps Int arithmetic | `extracted(d, c, b) := d * c * b` called with two Int arguments whose product is outside the Int range and a Float | arithmetic-overflow, as when the product is written inline; today the three parameters share one type, so the product is computed as Float | pending |
 
 ### [Contextual requirements](types.md#contextual-requirements)
 
@@ -151,6 +152,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C50 | Approximate comparison is symmetric | `1.0 ~= 1.000000001` in both operand orders; `0.0 == -0.0` | TRUE in both approximate comparisons; exact TRUE for zero | active |
 | C111 | Integer sum overflow in any order | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range | active |
 | C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
+| C358 | Negative zero from Int arithmetic | `Float(v * -1)` where `v` is the Int `0` | `[0.0]` on every target: an Int has no negative zero | only python-polars |
+| C365 | A double negation in a filter | `filter(not (not flag))` on a Bool column | the rows where `flag` is TRUE, on every target; R must not read the two signs as its unquoting operator | active |
 
 ### [Refinement-aware exhaustiveness](types.md#refinement-aware-exhaustiveness)
 
@@ -192,15 +195,21 @@ results are compared. A pending case is specified but not yet implemented.
 | C193 | Group count is positive | `summarize(s := sqrt(-n()), by = x)` | `n()` is at least 1 in a group, so the operand is negative: `refinement-required` | active |
 | C195 | Bound variable carries a requirement | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` | active |
 | C236 | Comparison shorthand in a refinement | `type Negative = Float < 0`; `f(x: Negative) := x`; `f(1.0)` | `refinement-required`: `< 0` is `in ..<0` | active |
+| C360 | Zero times a column is zero | `1.0 / (0 * id)` over an Int column `id` | refinement-required: the divisor is exactly 0 | active |
 
 ### [Conversions](types.md#conversions)
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C40 | Float to Int conversion | `Int(x)` with `x : Float`; `Int(round(x))` | type error; accepted with checked range | pending |
-| C49 | Conversion out of the Int range | `Int(round(1e100))` | conversion-range error, not wrap or None | pending |
+| C40 | Float to Int conversion | `Int(x)` with `x : Float` | type error: a Float is not known to be whole; `Int(round(x))` is accepted (C350) | active |
+| C49 | Conversion out of the Int range | `Int(round(1e100))` | conversion-range error, not wrap or None | active |
 | C272 | Generated code never captures a user's name | bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string | every expression sees the user's binding, and an interpolated path inserts its text unquoted | active |
 | C284 | Printing rounds floats to 4 significant digits; interpolation keeps every digit | Print ordinary floats, the largest finite Float, and a variant containing a Float | `(0.3, "0.30000000000000004", 0.3333, 1.798e+308, Boxed(1.235))` | active |
+| C350 | Explicit conversions | `Int` of each rounding, of a Bool and of an Int; `Float` of an Int and a Bool; `String` of a number and a Bool | whole values become Int, a Bool becomes 0 or 1, and String gives the display format | active |
+| C351 | Whole columns convert | a rounded column, its sum with a whole number, and a Bool, converted in a later `mutate` | the checker remembers that the column is whole; missing stays missing | active |
+| C352 | A column out of the Int range | `Int(round(reading * 1e20))` over a column | conversion-range error when the session evaluates it | active |
+| C362 | Text of number columns | a Float column, its product with `1e-5`, and an Int column, each written as text in a `mutate` | the display format on every target | active |
+| C363 | Converting a missing single value | `Int(round(parse_float_or_none("B")))`, and `Float` and `String` of `parse_int_or_none("B")` | `None` for each: a conversion keeps a missing value missing | active |
 
 ### [Records and rows](types.md#records-and-rows)
 
@@ -394,6 +403,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C267 | Absolute path | `absolute(p"data/sales.csv")` in a project at `C:/work/survey` | `"C:/work/survey/data/sales.csv"`: `/` separators, symbolic links not followed, the file need not exist | pending |
 | C268 | Input that cannot be found | `read_csv(p"conformance/data/sale.csv")` | `unreadable-input` naming the path as written, the resolved path, the root, and the closest existing name `sales.csv` | active |
 | C269 | Root is the project, not the working directory | a program in `analysis/` of a project reading `p"data/sales.csv"` | reads `data/sales.csv` under the directory holding `rupam.toml`: in the REPL and `rupam run` from any directory, and in the generated script run from inside the project | pending |
+| C359 | Declared text is read exactly | a CSV column declared `String` that holds `1.5` and `nan` | the exact text `nan`, not a missing value | pending |
 
 ### [Order](tables.md#order)
 
@@ -467,6 +477,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C155 | Date parsing | `parse_date("04/07/2026", "DD/MM/YYYY")`, `parse_date_or_none("2026-07-04x", "YYYY-MM-DD")` | `d"2026-07-04"`, `None` | active |
 | C287 | Text that is not a date is an error during checking | `parse_date("2026-02-30", "YYYY-MM-DD")` | `parse-failure` during checking, on every target | active |
 | C288 | Invalid text becomes None only on request | `parse_date(x, "YYYY-MM-DD", invalid = none)` and `parse_date_or_none(x, "YYYY-MM-DD")` over valid and invalid text, one handled with `match` | the date where the text is valid, and `None` or the fallback where it is not | active |
+| C353 | Number and Bool parsers | `parse_int`, `parse_float` and `parse_bool` on constants, and their `_or_none` aliases on text that does not parse | the values; `None` for a fraction, a space, a value outside the Int range, an infinite value and lowercase `true` | active |
+| C354 | Parsing number and Bool columns | the `_or_none` parsers over text columns with invalid text and a missing value | invalid text and missing text are both missing in the result | active |
+| C355 | Invalid number text in a column | `parse_int(whole_text)` where a row holds `x` | parse-failure when the session evaluates it | active |
+| C356 | Invalid constant number text | `parse_int("12.5")` | parse-failure during checking | active |
+| C357 | Valid number text in a column | `parse_int`, `parse_float` and `parse_bool` over rows that all parse | the values, and missing text stays missing | active |
 
 ### [Missing values](stdlib.md#missing-values)
 
@@ -677,7 +692,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| C64 | Guarded conversion | guarded whole conversion of `[None,2.0]`; inactive elements of a well-typed guarded branch | `[0,2]` for `if (some(x)) Int(round(x)) else 0`; no failure from inactive elements | pending |
+| C64 | Guarded conversion | guarded whole conversion of `[None,2.0]`; inactive elements of a well-typed guarded branch | `[0,2]` for `if (some(x)) Int(round(x)) else 0`; no failure from inactive elements | active |
 | C110 | Overflow in an inactive branch | fully inactive conditional branch containing integer sum of `[MAX,1]` | no overflow; if any row selects branch, full-group sum runs and fails | active |
 | C119 | Reduction inside a conditional | `if (flag) mean(x) else 0.0` for group x `[2.0,4.0]`, flag `[TRUE,FALSE]` | `[3.0,0.0]`; full-group reduction, not selected subset | active |
 | C123 | Reduction inside coalesce | `mutate(r := coalesce(x, mean(y)), by = g)` | `mean(y)` runs only in groups with a missing `x`, over all of that group's `y` | active |

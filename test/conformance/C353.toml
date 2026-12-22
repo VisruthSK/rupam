@@ -1,0 +1,18 @@
+id = "C353"
+status = "active"
+title = "Number and Bool parsers"
+section = "stdlib.md#parsing"
+program = '''`parse_int`, `parse_float` and `parse_bool` on constants, and their `_or_none` aliases on text that does not parse'''
+expected = '''the values; `None` for a fraction, a space, a value outside the Int range, an infinite value and lowercase `true`'''
+
+[run]
+source = '''
+( (parse_int("-12"), parse_float(".5"), parse_bool("TRUE"))
+, map(["1.5", " 1", "9007199254740992"], parse_int_or_none)
+, map(["1e400", "1e3"], fn(x) parse_float(x, invalid = none))
+, parse_bool_or_none("true")
+)
+'''
+
+[expect]
+value = '''((-12, 0.5, TRUE), [None, None, None], [None, 1000.0], None)'''

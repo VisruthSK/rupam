@@ -120,9 +120,12 @@ not parse, to handle with `match` or `??`. Each parser has an alias that does
 this by default: `parse_date_or_none(s, format)` is
 `parse_date(s, format, invalid = none)`. `invalid = error` is the default.
 
-Numeric
-parsers consume the whole string, respect the Int range and finite-float
-rules, and use locale-independent decimal notation. Boolean text is `TRUE`
+Numeric parsers consume the whole string and do not depend on the locale.
+`Int` text is an optional sign and decimal digits. `Float` text is an optional
+sign, decimal digits with an optional decimal point before, between or after
+them, and an optional exponent such as `e3` or `E-3`. Spaces, digit
+separators, `NaN` and `Inf` are not accepted, and neither is a number outside
+the Int range or too large for a finite `Float`. Boolean text is `TRUE`
 or `FALSE`. Enum parsing matches the declared stored value exactly (parse numeric or
 Boolean stored values with the corresponding primitive parser first). Date
 and time parsers follow the formats and zone rules below; ambiguous or

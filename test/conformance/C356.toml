@@ -1,0 +1,14 @@
+id = "C356"
+status = "active"
+title = "Invalid constant number text"
+section = "stdlib.md#parsing"
+program = '''`parse_int("12.5")`'''
+expected = '''parse-failure during checking'''
+
+[run]
+source = '''
+parse_int("12.5")
+'''
+
+[expect]
+diagnostic = "parse-failure"

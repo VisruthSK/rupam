@@ -45,8 +45,18 @@ let signature level (row : Prelude.row) =
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration
   | Months | Years -> [ int ], T.single Period
-  | Parse_date -> [ string; string ], date
-  | Parse_date_or_none -> [ string; string ], T.optional date
+  | Parse (parsed, invalid) ->
+    let arguments, value =
+      match parsed with
+      | Date_text -> [ string; string ], date
+      | Primitive_text Int -> [ string ], int
+      | Primitive_text Float -> [ string ], float
+      | Primitive_text Bool -> [ string ], bool
+    in
+    ( arguments
+    , (match invalid with
+       | Fails -> value
+       | Is_missing -> T.optional value) )
   | Size -> [ T.vector (T.fresh_element level) ], int
   | Reverse | Sorted | Deduplicate ->
     let a = T.vector (T.fresh_element level) in
@@ -255,9 +265,23 @@ let constant_argument : Prelude.row -> (string * string) option = function
   | Floor_month -> Some ("floor_date's unit", "\"year\", \"month\" or \"week\"")
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
   | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
-  | Parse_date | Parse_date_or_none ->
-    Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | Parse (Date_text, _) -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
   | _ -> None
+;;
+
+let parsed_primitive span (kind : Primitive_text.kind) text =
+  let parses =
+    match kind with
+    | Int -> Option.is_some (Primitive_text.integer text)
+    | Float -> Option.is_some (Primitive_text.decimal text)
+    | Bool -> Option.is_some (Primitive_text.truth text)
+  in
+  if not parses
+  then
+    fail
+      span
+      Parse_failure
+      (Printf.sprintf "%s is not %s" (Display.quote text) (Primitive_text.expected kind))
 ;;
 
 let parsed_constant span picture text =
@@ -331,12 +355,17 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
          | Regex r -> parsed r
          | _ ->
            fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
-      | (Parse_date | Parse_date_or_none), [ x; format ] ->
+      | Parse (Primitive_text kind, Fails), [ x ] ->
+        (match ctx.constant x with
+         | Some (Text text) -> parsed_primitive x.span kind text
+         | _ -> ());
+        row, values
+      | Parse (Date_text, invalid), [ x; format ] ->
         (match known format with
          | Text s ->
            (match Date_format.parse s with
             | Ok picture ->
-              if row = Parse_date
+              if invalid = Fails
               then
                 Option.iter
                   (fun (c : C.constant) ->

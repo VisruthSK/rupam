@@ -1,4 +1,19 @@
 val scalars : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+
+val parsed_value
+  :  checked:bool
+  -> Prelude.parsed
+  -> R_syntax.expr
+  -> R_syntax.expr
+  -> R_syntax.expr
+
+val primitive_value
+  :  checked:bool
+  -> Primitive_text.kind
+  -> Prelude.invalid
+  -> R_syntax.expr
+  -> R_syntax.expr
+
 val parse_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
 val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
@@ -38,6 +53,8 @@ module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
   val dialect : Regex.dialect
+  val integer_text : R_syntax.expr -> R_syntax.expr
+  val float_text : R_syntax.expr -> R_syntax.expr
   val read : TransformIR.file -> path:R_syntax.expr -> R_syntax.expr
   val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr

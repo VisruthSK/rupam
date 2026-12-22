@@ -26,6 +26,7 @@ type code =
   | Missing_policy_required
   | Missing_under_error
   | Parse_failure
+  | Conversion_range
   | Empty_rows
   | Int_range
   | Arithmetic_overflow
@@ -128,6 +129,7 @@ let name = function
   | Missing_policy_required -> "missing-policy-required"
   | Missing_under_error -> "missing-under-error"
   | Parse_failure -> "parse-failure"
+  | Conversion_range -> "conversion-range"
   | Empty_rows -> "empty-rows"
   | Int_range -> "int-range"
   | Arithmetic_overflow -> "arithmetic-overflow"
@@ -222,6 +224,8 @@ let explanation = function
     "Text given to a parser such as `parse_date` is not a value of the type it parses. \
      Fix the text, or write `invalid = none` (or call `parse_date_or_none`) to turn such \
      text into `None` and handle it with `match` or `??`."
+  | Conversion_range ->
+    "`Int(x)` was given a whole Float outside the Int range, " ^ Integer.range ^ "."
   | Empty_rows ->
     "A reduction such as `mean` has no value when there are no rows. A `summarize` \
      without `by =` may see none, so its reductions can be missing even over a column \

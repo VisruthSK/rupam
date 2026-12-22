@@ -38,14 +38,26 @@ def rp_date_range_error():
     ) from None
 
 
-def rp_unparsed():
-    raise RupamError("parse-failure", "Text is not a date in the given format")
+def rp_unparsed(expected):
+    raise RupamError("parse-failure", f"Text is not {expected}")
 
 
-def rp_parsed(date):
-    if date is None:
-        rp_unparsed()
-    return date
+def rp_parsed(value, expected):
+    if value is None:
+        rp_unparsed(expected)
+    return value
+
+
+def rp_beyond_int():
+    raise RupamError(
+        "conversion-range", "Int() was given a value outside the Int range"
+    )
+
+
+def rp_whole(x):
+    if abs(x) >= 2**53:
+        rp_beyond_int()
+    return int(x)
 
 
 def rp_add_days(date, delta):

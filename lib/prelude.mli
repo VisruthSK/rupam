@@ -1,3 +1,19 @@
+type parsed =
+  | Date_text
+  | Primitive_text of Primitive_text.kind
+
+type invalid =
+  | Fails
+  | Is_missing
+
+type conversion =
+  | To_int
+  | To_float
+  | To_string
+
+val conversion : string -> conversion option
+val expected : parsed -> string
+
 type row =
   | Abs
   | Sign
@@ -45,8 +61,7 @@ type row =
   | Days
   | Months
   | Years
-  | Parse_date
-  | Parse_date_or_none
+  | Parse of parsed * invalid
 [@@deriving sexp_of]
 
 type reduction =

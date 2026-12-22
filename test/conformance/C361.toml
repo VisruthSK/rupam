@@ -1,0 +1,15 @@
+id = "C361"
+status = "pending"
+title = "Extraction keeps Int arithmetic"
+section = "types.md#inference-core"
+program = '''`extracted(d, c, b) := d * c * b` called with two Int arguments whose product is outside the Int range and a Float'''
+expected = '''arithmetic-overflow, as when the product is written inline; today the three parameters share one type, so the product is computed as Float'''
+
+[run]
+source = '''
+extracted(d, c, b) := d * c * b
+t := read_csv("conformance/data/sales.csv") |> mutate(r := extracted(9007199254740991 - id, 1 + id, revenue))
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

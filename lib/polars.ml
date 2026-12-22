@@ -95,6 +95,42 @@ let overflow =
       ] )
 ;;
 
+let within_int x = P.Binary (Less_equal, P.meth x "abs" [], int_max)
+
+let read_primitive (kind : Primitive_text.kind) text =
+  match kind with
+  | Int -> cast text "Int64"
+  | Float -> cast text "Float64"
+  | Bool -> P.Binary (Equal, text, P.Str "TRUE")
+;;
+
+let parse_primitive (kind : Primitive_text.kind) text =
+  let read pattern dtype accepted =
+    let matches =
+      P.meth
+        (P.Attribute (text, "str"))
+        "contains"
+        [ P.Positional (P.Str ("^" ^ pattern ^ "$")) ]
+    in
+    let value =
+      P.meth
+        (choose matches text P.Null)
+        "cast"
+        [ P.Positional (pl dtype); P.Keyword ("strict", P.Bool false) ]
+    in
+    choose (accepted value) value P.Null
+  in
+  match kind with
+  | Int -> read Primitive_text.integer_pattern "Int64" within_int
+  | Float ->
+    read Primitive_text.decimal_pattern "Float64" (fun v -> P.meth v "is_finite" [])
+  | Bool ->
+    choose
+      (P.meth text "is_in" [ P.Positional (P.List [ P.Str "TRUE"; P.Str "FALSE" ]) ])
+      (P.Binary (Equal, text, P.Str "TRUE"))
+      P.Null
+;;
+
 let dt x name = cast (P.meth (P.Attribute (x, "dt")) name []) "Int64"
 
 let truncate x every =
@@ -177,8 +213,25 @@ let columnar =
     | _ -> false)
 ;;
 
-let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
-  let go = expression ~deferred ~checked ~scalar in
+let rec expression ?(deferred = false) ?selected ~checked ~scalar (e : C.expr) : P.expr =
+  let go = expression ~deferred ?selected ~checked ~scalar in
+  let considered x =
+    Option.fold ~none:x ~some:(fun rows -> choose rows x P.Null) selected
+  in
+  let parsed parsed text value dtype =
+    P.Call
+      ( pl "map_batches"
+      , [ P.Positional (P.List [ considered text; value ])
+        ; P.Positional
+            (P.Lambda
+               ( [ "columns" ]
+               , P.call
+                   "rp_parsed_column"
+                   [ P.Name "columns"; P.Str (Prelude.expected parsed) ] ))
+        ; P.Keyword ("return_dtype", pl dtype)
+        ; P.Keyword ("returns_scalar", P.Bool (C.shape e = Scalar))
+        ] )
+  in
   let narrow x = if deferred then x else narrow ~aggregated:(C.shape e = Scalar) x in
   let dated x =
     if checked && not deferred then date_range ~aggregated:(C.shape e = Scalar) x else x
@@ -193,30 +246,33 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
     | If (c, a, b) -> choose (go c) (go a) (go b)
     | Guarded (selects, value) ->
       let any = P.meth (go selects) "any" [] in
+      let selected =
+        Option.fold ~none:any ~some:(fun rows -> P.Binary (Both, rows, any)) selected
+      in
       let after check =
-        check (choose any (expression ~deferred:true ~checked ~scalar value) P.Null)
+        check
+          (choose any (expression ~deferred:true ~selected ~checked ~scalar value) P.Null)
       in
       (match T.repr (T.scalar value.typ) with
        | Int when checked -> after narrow
        | Date when checked -> after dated
-       | _ -> choose any (go value) P.Null)
+       | _ -> choose any (expression ~deferred ~selected ~checked ~scalar value) P.Null)
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
-    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+    | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
+      let text = go s in
+      (match invalid with
+       | Is_missing -> parse_primitive kind text
+       | Fails when checked ->
+         parsed (Primitive_text kind) text (parse_primitive kind text) (dtype e.typ)
+       | Fails -> read_primitive kind text)
+    | Builtin (Parse (Date_text, Fails), [ s; { node = Constant (Picture p); _ } ]) ->
       let text = go s
       and format = P.Str (Date_format.strftime p) in
       if checked
-      then
-        dated
-          (P.Call
-             ( pl "map_batches"
-             , [ P.Positional (P.List [ text; parse_date text format ])
-               ; P.Positional (P.Name "rp_parsed_column")
-               ; P.Keyword ("return_dtype", pl "Date")
-               ; P.Keyword ("returns_scalar", P.Bool (C.shape e = Scalar))
-               ] ))
+      then dated (parsed Date_text text (parse_date text format) "Date")
       else parse_date_strictly text format
-    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
-      dated (parse_date (go s) (P.Str (Date_format.strftime p)))
+    | Builtin (Parse (Date_text, Is_missing), [ s; { node = Constant (Picture p); _ } ])
+      -> dated (parse_date (go s) (P.Str (Date_format.strftime p)))
     | Absolute_path _ -> P.Call (pl "lit", [ P.Positional (scalar e) ])
     | Builtin (Round_digits, [ x; digits ]) ->
       if columnar digits
@@ -228,6 +284,15 @@ let rec expression ?(deferred = false) ~checked ~scalar (e : C.expr) : P.expr =
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
+    | Convert x when integer ->
+      if checked && T.repr (T.scalar x.typ) = Float
+      then
+        verified
+          "rp_whole_column"
+          "Int64"
+          ~aggregated:(C.shape e = Scalar)
+          (considered (go x))
+      else cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
     | Count -> length
     | Unary (Not, x) -> P.Unary (Invert, go x)

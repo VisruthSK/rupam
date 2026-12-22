@@ -1,0 +1,19 @@
+id = "C362"
+status = "active"
+title = "Text of number columns"
+section = "types.md#conversions"
+program = '''a Float column, its product with `1e-5`, and an Int column, each written as text in a `mutate`'''
+expected = '''the display format on every target'''
+
+[run]
+source = '''
+r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
+t := r |> mutate(text := "{reading}", small := String(reading * 1e-5), whole := String(Int(ceiling(reading)))) |> select(text, small, whole)
+'''
+
+[expect]
+value = '''text,small,whole
+"2.5","2.5e-05","3"
+None,None,None
+"-3.5","-3.5000000000000004e-05","-3"
+"0.4","4.000000000000001e-06","1"'''

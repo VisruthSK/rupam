@@ -115,7 +115,7 @@ let operands (e : C.expr) =
     Some (shown, fun values -> C.Text (rebuild values pieces))
   | Convert x ->
     Some
-      ( [ one true false x ]
+      ( [ one true true x ]
       , function
         | [ x ] -> C.Convert x
         | _ -> assert false )

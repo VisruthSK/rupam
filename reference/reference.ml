@@ -359,11 +359,24 @@ let builtin e call (row : Prelude.row) args =
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
   | Years, [ n ] -> Period (12 * Integer.to_int (integer n))
-  | ((Parse_date | Parse_date_or_none) as row), [ s; Picture picture ] ->
-    (match Date_format.read picture (text s) with
-     | Some d -> Date (Calendar.checked d)
-     | None when row = Parse_date_or_none -> Missing
-     | None -> fail e Parse_failure "Text is not a date in the given format")
+  | Parse (parsed, invalid), s :: format ->
+    let text = text s in
+    let value =
+      match parsed, format with
+      | Date_text, [ Picture picture ] ->
+        Option.map (fun d -> Date (Calendar.checked d)) (Date_format.read picture text)
+      | Primitive_text Int, [] ->
+        Option.map (fun i -> Int i) (Primitive_text.integer text)
+      | Primitive_text Float, [] ->
+        Option.map (fun f -> Float f) (Primitive_text.decimal text)
+      | Primitive_text Bool, [] ->
+        Option.map (fun b -> Bool b) (Primitive_text.truth text)
+      | _ -> invalid_arg "Wrong arguments to a parser"
+    in
+    (match value, invalid with
+     | Some value, _ -> value
+     | None, Is_missing -> Missing
+     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected parsed))
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -530,9 +543,15 @@ let rec eval env ?rows (e : C.expr) =
      | _, va -> binary e op va (here b))
   | Binary (op, a, b) -> binary e op (here a) (here b)
   | Convert x ->
-    (match here x with
-     | Int i -> Float (Integer.to_float i)
-     | v -> v)
+    (match here x, T.repr (T.scalar e.typ) with
+     | Int i, Float -> Float (Integer.to_float i)
+     | Bool b, Float -> Float (if b then 1. else 0.)
+     | Bool b, Int -> Int (if b then Integer.one else Integer.zero)
+     | Float f, Int ->
+       if Float.abs f > Integer.to_float Integer.max
+       then fail e Conversion_range "Int() was given a value outside the Int range"
+       else Int (Integer.of_int (Float.to_int f))
+     | v, _ -> v)
   | Lift (bound, body) ->
     let values = List.map (fun (id, x) -> id.C.stamp, here x) bound in
     if List.exists (fun (_, v) -> v = Missing) values

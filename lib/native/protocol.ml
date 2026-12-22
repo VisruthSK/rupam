@@ -134,6 +134,7 @@ let diagnostic (d : Diagnostic.t) =
     | Host_failure
     | Missing_under_error
     | Parse_failure
+    | Conversion_range
     | Arithmetic_overflow
     | Contract_failure -> Execution
     | _ -> Diagnostic

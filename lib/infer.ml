@@ -734,13 +734,68 @@ and invalid_text (b : Prelude.builtin) args : Prelude.builtin * _ =
   in
   match b, given with
   | _, [] -> b, args
-  | Row (Parse_date | Parse_date_or_none), [ (_, { form = Name (Bare, "none"); _ }) ] ->
-    Row Parse_date_or_none, args
-  | Row (Parse_date | Parse_date_or_none), [ (_, { form = Name (Bare, "error"); _ }) ] ->
-    Row Parse_date, args
-  | Row (Parse_date | Parse_date_or_none), (_, (x : Syntax.expr)) :: _ ->
+  | Row (Parse (parsed, _)), [ (_, { form = Name (Bare, "none"); _ }) ] ->
+    Row (Parse (parsed, Is_missing)), args
+  | Row (Parse (parsed, _)), [ (_, { form = Name (Bare, "error"); _ }) ] ->
+    Row (Parse (parsed, Fails)), args
+  | Row (Parse _), (_, (x : Syntax.expr)) :: _ ->
     fail x.span Wrong_arguments "invalid = takes error or none"
   | _ -> b, given @ args
+
+and convert ctx span n (target : Prelude.conversion) args =
+  match target, args with
+  | To_string, [ (None, value) ] ->
+    interpolate ctx span [ Slot { value; format = None; echo = None } ]
+  | (To_int | To_float), [ (None, value) ] ->
+    let x = expr ctx value in
+    let result (converted : C.expr) = { converted with span } in
+    (match target, T.repr (parts x.span x.typ).base with
+     | To_float, (Float | Int | Var _) -> result (to_float x)
+     | To_float, Bool -> result (converted x T.Float)
+     | _, Int -> result x
+     | _, Bool -> result (converted x T.Int)
+     | _, Float -> result (whole ctx x)
+     | _, (Var { contents = Unbound { kind = Number; _ } } as base) ->
+       expect_base x.span T.Int base;
+       result x
+     | _, Var _ ->
+       fail
+         x.span
+         Type_mismatch
+         "Int() takes a Bool or a whole Float; give this value a type annotation"
+     | _, String ->
+       fail
+         x.span
+         Type_mismatch
+         (Printf.sprintf
+            "%s() does not read text; use parse_%s"
+            n
+            (String.lowercase_ascii n))
+     | _, other ->
+       fail
+         x.span
+         Type_mismatch
+         (Printf.sprintf "%s() cannot convert %s" n (T.display_base other)))
+  | _ -> fail span Wrong_arguments (n ^ " takes 1 argument")
+
+and whole ctx (x : C.expr) =
+  let known = Fact.interval ctx.facts x in
+  if not (Interval.whole known)
+  then
+    fail
+      x.span
+      Type_mismatch
+      "Int() takes a Float known to be whole; apply round, floor, ceiling or trunc first";
+  match Interval.as_point known with
+  | Some value when Float.abs value > Integer.to_float Integer.max ->
+    fail
+      x.span
+      Conversion_range
+      (Printf.sprintf
+         "%s is outside the Int range, %s"
+         (C.constant_text (Float value))
+         Integer.range)
+  | _ -> converted x T.Int
 
 and takes span n count given =
   if List.length given <> count
@@ -772,6 +827,8 @@ and named_call ctx span f n args =
   | None, _, Some helper, _ -> safe ctx span n helper args
   | None, _, None, Some kind ->
     expr ctx (Builtins.standardize ~in_table:(ctx.columns <> None) span n kind args)
+  | None, None, None, None when Prelude.conversion n <> None ->
+    convert ctx span n (Option.get (Prelude.conversion n)) args
   | None, None, None, None when Builtins.window n <> None ->
     Builtins.windowed (builtins ctx) span n (Option.get (Builtins.window n)) args
   | None, Some b, None, None ->

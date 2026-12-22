@@ -458,7 +458,8 @@ Sources:
   only when valid for the actual representation;
 - interval arithmetic on a table's columns: a column carries an interval and
   a nonzero fact, `filter` adds them, and `mutate` computes them for the new
-  column from `+`, `-`, `*`, negation, `abs` and `Int` to `Float` conversion.
+  column from `+`, `-`, `*`, negation, `abs`, rounding, and conversion between
+  `Int` and `Float`.
   After `filter(age >= 18 and age <= 65)`, `mutate(remaining := 100 - age)`
   gives `remaining` the interval `35..82`. `Int` intervals have closed
   integer bounds; `Float` bounds are closed unless an exact zero bound
@@ -567,8 +568,16 @@ that read back to the same text: the same escapes, plus `\{` and `\}`.
 
 `floor`, `ceiling`, `round` with nonpositive digits, and `trunc` establish
 whole Float results. `Int(round(x))` type-checks; `Int(x)` on an
-arbitrary Float does not. Parsers explicitly return `T?` on invalid input
-([Standard library](stdlib.md#parsing)).
+arbitrary Float is a type error. Being whole is a fact like an interval: it
+follows a value through bindings, columns and later stages, and through
+`+`, `-`, `*`, `%`, negation and `abs` of whole values. An `Int` converted to
+`Float` and a whole constant such as `2.0` are whole.
+
+A whole value outside the Int range is a `conversion-range` error, reported
+during checking when the value is a [constant](#constants) and otherwise when
+a session evaluates it. `Int` does not read text: that is what the
+[parsers](stdlib.md#parsing) do. A helper parameter that `Int(x)` converts
+needs a type annotation unless its use already makes it a number.
 
 ## Records and rows
 
