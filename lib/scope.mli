@@ -12,9 +12,17 @@ type helper =
   ; body : TransformIR.expr
   ; requirements : Requirement.t list
   ; requires : (TransformIR.id * Interval.t) list
+  ; constants : (TransformIR.id * Prelude.row) list
   ; obligations : Fact.obligation list
   ; empty : Types.presence_var
   ; shared : bool
+  }
+
+(* The result of a reduction that library.rp defines: [present] when one present
+   value is enough for it to have one. *)
+type defined =
+  { base : Types.base
+  ; present : bool
   }
 
 type template =
@@ -45,6 +53,8 @@ and binding =
 
 and env =
   { names : (string * binding) list
+  ; library : (string * helper) list
+  ; defined : (string * defined) list
   ; inputs : inputs
   ; types : (string * Types.scheme) list
   ; refined : (string * Interval.t) list
@@ -74,12 +84,22 @@ and inputs =
 val undiscovered : env -> TransformIR.table -> string -> string list
 
 val offline : inputs
-val empty : ?inputs:inputs -> directory:string -> strict:bool -> unit -> env
+
+val empty
+  :  ?inputs:inputs
+  -> library:(string * helper) list
+  -> defined:(string * defined) list
+  -> directory:string
+  -> strict:bool
+  -> unit
+  -> env
+
 val fresh_id : env -> string -> TransformIR.id
 val fail : Diagnostic.span -> Diagnostic.code -> string -> 'a
 val bind : env -> string -> binding -> env
 val lookup : env -> string -> binding option
 val helper : env -> TransformIR.id -> helper option
+val constant_role : helper -> parameter -> Prelude.row option
 val signature : helper -> string
 val parameter_types : helper -> Types.t list
 val bindings : env -> (string * binding * string) list

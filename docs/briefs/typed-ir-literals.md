@@ -68,7 +68,7 @@ twelve checks on that commit had passed.
   Python now reports `dialect-capability` for a scalar outside years
   0001–9999. The author then limited dates to 0001-01-01 through 9999-12-31
   in every dialect (C286). `Calendar` holds the range; sessions check parsed
-  and computed dates, and exported code stays unchecked. The limit exists
+  and computed dates, and target programs stay unchecked. The limit exists
   only because of Python's `datetime.date` and should be investigated and
   lifted (`docs/spec/future.md`, "Wider date range").
 - A month shift past the Polars range, such as

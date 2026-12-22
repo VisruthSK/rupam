@@ -200,13 +200,48 @@ let parse_date s picture =
       ] )
 ;;
 
+let read_primitive (kind : Primitive_text.kind) text =
+  match kind with
+  | Int | Float -> double text
+  | Bool -> R.Binary (Equal, text, R.String "TRUE")
+;;
+
+let parse_primitive ~inline (kind : Primitive_text.kind) text =
+  let keep accepted value =
+    if inline
+    then if_else (accepted value) value R.Na
+    else (
+      let parsed = R.Name "parsed" in
+      R.Call
+        ( R.Function ([ "parsed" ], if_else (accepted parsed) parsed R.Na)
+        , [ R.Positional value ] ))
+  in
+  let matching pattern =
+    double
+      (if_else
+         (R.call "grepl" [ R.String ("^" ^ pattern ^ "$"); text ])
+         text
+         missing_text)
+  in
+  match kind with
+  | Int ->
+    keep
+      (fun v ->
+         R.Binary
+           (Less_equal, R.call "abs" [ v ], R.Number (Integer.to_string Integer.max)))
+      (matching Primitive_text.integer_pattern)
+  | Float ->
+    keep (fun v -> R.call "is.finite" [ v ]) (matching Primitive_text.decimal_pattern)
+  | Bool ->
+    let is value = R.Binary (Equal, text, R.String value) in
+    if_else (R.Binary (Either, is "TRUE", is "FALSE")) (is "TRUE") R.Na
+;;
+
 let dates (row : Prelude.row) args =
   match row, args with
-  | Year_of, [ a ] -> Some (double (lubridate "year" [ a ]))
-  | Month_of, [ a ] -> Some (double (lubridate "month" [ a ]))
-  | Day_of, [ a ] -> Some (double (lubridate "day" [ a ]))
   | Wday, [ a ] -> Some (double (weekday a))
-  | Yday, [ a ] -> Some (double (lubridate "yday" [ a ]))
+  | (Year_of | Month_of | Day_of | Yday), _ ->
+    Some (double (lubridate (Prelude.row_name row) args))
   | Hour_of, [ a ] -> Some (R.Binary (Integer_divide, double a, R.Number "3600"))
   | Minute_of, [ a ] ->
     Some
@@ -224,7 +259,6 @@ let dates (row : Prelude.row) args =
       (R.Binary
          (Subtract, a, lubridate "ddays" [ R.Binary (Subtract, weekday a, R.Number "1") ]))
   | (Days | Months), [ n ] -> Some (R.call "as.integer" [ n ])
-  | Years, [ n ] -> Some (R.Binary (Multiply, R.call "as.integer" [ n ], R.Number "12L"))
   | _ -> None
 ;;
 
@@ -254,30 +288,21 @@ let scalars (row : Prelude.row) args =
   | Some e -> Some e
   | None ->
     (match row, args with
-     | Abs, [ x ] -> Some (R.call "abs" [ x ])
-     | Sign, [ x ] -> Some (R.call "sign" [ x ])
-     | Sqrt, [ x ] -> Some (R.call "sqrt" [ x ])
-     | Exp, [ x ] -> Some (R.call "exp" [ x ])
-     | Log, [ x ] -> Some (R.call "log" [ x ])
-     | Log2, [ x ] -> Some (R.call "log2" [ x ])
-     | Log10, [ x ] -> Some (R.call "log10" [ x ])
-     | Floor, [ x ] -> Some (R.call "floor" [ x ])
-     | Ceiling, [ x ] -> Some (R.call "ceiling" [ x ])
-     | Trunc, [ x ] -> Some (R.call "trunc" [ x ])
-     | Round, [ x ] -> Some (R.call "round" [ x ])
      | Round_digits, [ x; d ] -> Some (R.call "round" [ x; R.call "as.integer" [ d ] ])
+     | _ when Prelude.arithmetic row -> Some (R.call (Prelude.row_name row) args)
      | Length, [ x ] ->
        Some
          (double
             (R.Call
                (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ])))
-     | Lower, [ x ] -> Some (R.qualified "stringr" "str_to_lower" [ R.Positional x ])
-     | Upper, [ x ] -> Some (R.qualified "stringr" "str_to_upper" [ R.Positional x ])
-     | Trim, [ x ] -> Some (R.qualified "stringr" "str_trim" [ R.Positional x ])
      | Starts, [ x; p ] -> Some (R.call "startsWith" [ x; p ])
      | Ends, [ x; p ] -> Some (R.call "endsWith" [ x; p ])
-     | Detect, [ x; p ] ->
-       Some (R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional p ])
+     | (Lower | Upper | Trim | Detect), _ ->
+       Some
+         (R.qualified
+            "stringr"
+            (Prelude.row_name row)
+            (List.map (fun a -> R.Positional a) args))
      | _ -> None)
 ;;
 
@@ -340,10 +365,14 @@ module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
   val dialect : Regex.dialect
+  val integer_text : R.expr -> R.expr
+  val float_text : R.expr -> R.expr
   val read : C.file -> path:R.expr -> R.expr
   val write : R.expr -> path:R.expr -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
+  val product : R.expr -> R.expr
+  val captured_date : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
   val add_days : R.expr -> R.expr -> R.expr
@@ -408,8 +437,32 @@ let wrapped checking helper arguments v =
 ;;
 
 let int_range checking v = wrapped checking "rp_int" [ v ] v
+let whole_range checking v = wrapped checking "rp_whole" [ v ] v
 let date_range checking v = wrapped checking "rp_date" [ v ] v
-let parsed checking text v = wrapped checking "rp_parsed" [ text; v ] v
+
+let parsed checking parsed text v =
+  wrapped checking "rp_parsed" [ text; v; R.String (Prelude.expected parsed) ] v
+;;
+
+let primitive
+      ~inline
+      ~session
+      checking
+      (kind : Primitive_text.kind)
+      (invalid : Prelude.invalid)
+      text
+  =
+  match invalid, checking with
+  | Is_missing, _ -> parse_primitive ~inline kind text
+  | Fails, Unchecked when not session -> read_primitive kind text
+  | Fails, Unchecked -> parse_primitive ~inline kind text
+  | Fails, Wrapped ->
+    parsed checking (Primitive_text kind) text (parse_primitive ~inline kind text)
+;;
+
+let alone checked = if checked then Wrapped else Unchecked
+let parsed_value ~checked = parsed (alone checked)
+let primitive_value ~checked = primitive ~inline:false ~session:false (alone checked)
 let present checking v = wrapped checking "rp_present" [ v ] v
 let complete checking v = wrapped checking "rp_complete" [ v ] v
 
@@ -438,9 +491,14 @@ let n_distinct x ~drop_missing =
     [ R.Positional x; R.Named ("na.rm", R.Logical drop_missing) ]
 ;;
 
+let product x =
+  R.Call (R.Name "prod", [ R.Positional x; R.Named ("na.rm", R.Logical true) ])
+;;
+
 let reduction
       ?(choose = if_else)
       ?(distinct = n_distinct)
+      ?(product = product)
       checking
       ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
       source
@@ -450,7 +508,7 @@ let reduction
   let missing =
     match (r : Prelude.reduction) with
     | Mean | Median | Var | Sd | Distinct | Count -> R.Na_real
-    | Sum | Min | Max | First | Last -> missing_like input
+    | Fold _ | First | Last -> missing_like input
   in
   let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) missing value in
   let value =
@@ -459,14 +517,15 @@ let reduction
     | Median -> present (R.Namespaced ("stats", "median"))
     | Var -> present (R.Namespaced ("stats", "var"))
     | Sd -> present (R.Namespaced ("stats", "sd"))
-    | Sum when Host.integer input ->
+    | Fold Add when Host.integer input ->
       unless_empty
         (match checking with
          | Wrapped -> R.call "rp_int_sum" [ x ]
          | Unchecked -> present (R.Name "sum"))
-    | Sum -> unless_empty (present (R.Name "sum"))
-    | Min -> unless_empty (present (R.Name "min"))
-    | Max -> unless_empty (present (R.Name "max"))
+    | Fold Add -> unless_empty (present (R.Name "sum"))
+    | Fold Multiply -> unless_empty (product x)
+    | Fold Least -> unless_empty (present (R.Name "min"))
+    | Fold Greatest -> unless_empty (present (R.Name "max"))
     | Distinct -> double (distinct x ~drop_missing)
     | First | Last ->
       R.qualified
@@ -481,7 +540,7 @@ let reduction
 let vector_reduction ~checked r policy x value =
   reduction
     ~choose:(fun c a b -> R.If (c, a, b))
-    (if checked then Wrapped else Unchecked)
+    (alone checked)
     (Dialect.reduction ~checked r (C.Decided policy) x)
     value
 ;;
@@ -553,7 +612,11 @@ module Make (Tables : TABLES) = struct
     match e.node with
     | Column n -> R.Name n
     | Variable { stamp = 0; name } -> R.Name name
-    | Variable id -> R.Dollar (R.Name ".env", Host.name names id)
+    | Variable id ->
+      let value = R.Dollar (R.Name ".env", Host.name names id) in
+      if T.shape_now e.typ.shape = Some Scalar && T.repr e.typ.base = Date
+      then Tables.captured_date value
+      else value
     | Constant c -> constant c
     | Absent -> missing e.typ
     | If (c, a, b) when T.repr (T.scalar e.typ) = Date ->
@@ -564,15 +627,30 @@ module Make (Tables : TABLES) = struct
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
     | Absolute_path location -> file_path names location
-    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+    | Builtin (Parse (Date_text, invalid), [ s; { node = Constant (Picture p); _ } ]) ->
       let text = go s in
-      date_range checking (parsed checking text (parse_date text p))
-    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
-      date_range checking (parse_date (go s) p)
+      let day = parse_date text p in
+      date_range
+        checking
+        (match invalid with
+         | Fails -> parsed checking Date_text text day
+         | Is_missing -> day)
+    | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
+      primitive
+        ~inline:Tables.inline_helpers
+        ~session:(Host.checked names)
+        checking
+        kind
+        invalid
+        (go s)
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
-    | Convert x -> go x
+    | Convert x ->
+      (match T.repr (T.scalar x.typ), T.repr (T.scalar e.typ) with
+       | Bool, _ -> double (go x)
+       | Float, Int -> whole_range checking (go x)
+       | _ -> go x)
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> approximately (go a) (go b)
@@ -671,6 +749,7 @@ module Make (Tables : TABLES) = struct
       reduction
         ~choose:Tables.choose
         ~distinct:Tables.distinct
+        ~product:Tables.product
         checking
         plan
         (expression checking names plan.input)
@@ -690,7 +769,9 @@ module Make (Tables : TABLES) = struct
         | _ -> go f
       in
       R.Call (callee, List.map (fun a -> R.Positional (go a)) args)
-    | Call { inline = Some body; _ } when Tables.inline_helpers -> go body
+    | Call { inline = Some body; _ } when Tables.inline_helpers -> go (C.unnamed body)
+    | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body
+      -> go body
     | Call { helper; args; body = None; _ } ->
       R.Call
         (R.Name (Host.name names helper), List.map (fun a -> R.Positional (go a)) args)
@@ -744,8 +825,8 @@ module Make (Tables : TABLES) = struct
              ; R.Positional (R.Number "10")
              ; R.Named ("pad", R.String "0")
              ]
-         | None, Int -> integer_text v
-         | None, Float -> R.call "rp_float" [ v ]
+         | None, Int -> Tables.integer_text v
+         | None, Float -> Tables.float_text v
          | None, Bool -> if_else v (R.String "TRUE") (R.String "FALSE")
          | None, _ -> R.call "as.character" [ v ])
     in
@@ -977,32 +1058,40 @@ module Make (Tables : TABLES) = struct
     let go = expression Unchecked names in
     let missing x = R.call "is.na" [ x ] in
     let bound text = R.call "as.Date" [ R.String text ] in
+    let failing ?(arguments = []) broken name = broken, R.call name arguments in
     let broken, failure =
       match c.condition with
-      | Int_range x -> beyond_int (R.call "abs" [ go x ]), "rp_overflow"
+      | Int_range x -> failing (beyond_int (R.call "abs" [ go x ])) "rp_overflow"
+      | Whole_range x -> failing (beyond_int (R.call "abs" [ go x ])) "rp_beyond_int"
       | Int_sum x ->
-        ( beyond_int
-            (R.Call
-               ( R.Name "sum"
-               , [ R.Positional (R.call "abs" [ go x ])
-                 ; R.Named ("na.rm", R.Logical true)
-                 ] ))
-        , "rp_overflow" )
+        failing
+          (beyond_int
+             (R.Call
+                ( R.Name "sum"
+                , [ R.Positional (R.call "abs" [ go x ])
+                  ; R.Named ("na.rm", R.Logical true)
+                  ] )))
+          "rp_overflow"
       | Finite x ->
         let x = go x in
-        ( R.Binary (Either, R.call "is.infinite" [ x ], R.call "is.nan" [ x ])
-        , "rp_not_finite" )
+        failing
+          (R.Binary (Either, R.call "is.infinite" [ x ], R.call "is.nan" [ x ]))
+          "rp_not_finite"
       | Date_range x ->
         let x = go x in
-        ( R.Binary
-            ( Either
-            , R.Binary (Less, x, bound "0001-01-01")
-            , R.Binary (Greater, x, bound "9999-12-31") )
-        , "rp_date_range" )
-      | Parsed { text; date } ->
-        R.Binary (Both, R.Not (missing (go text)), missing (go date)), "rp_unparsed"
-      | Condition_present x -> missing (go x), "rp_missing"
-      | Values_present x -> missing (go x), "rp_missing_value"
+        failing
+          (R.Binary
+             ( Either
+             , R.Binary (Less, x, bound "0001-01-01")
+             , R.Binary (Greater, x, bound "9999-12-31") ))
+          "rp_date_range"
+      | Parsed { text; value; expected } ->
+        failing
+          ~arguments:[ R.String (Prelude.expected expected) ]
+          (R.Binary (Both, R.Not (missing (go text)), missing (go value)))
+          "rp_unparsed"
+      | Condition_present x -> failing (missing (go x)) "rp_missing"
+      | Values_present x -> failing (missing (go x)) "rp_missing_value"
     in
     let every = function
       | [] -> None
@@ -1014,7 +1103,7 @@ module Make (Tables : TABLES) = struct
       List.concat_map (fun rows -> any (List.map go rows)) c.groups
       @ any (List.map go c.rows @ [ broken ])
     in
-    Option.get (every flags), R.call failure []
+    Option.get (every flags), failure
   ;;
 
   let separated (s : C.stage) =
@@ -1417,6 +1506,8 @@ module Tibbles = struct
   let adapters = Adapters.dplyr
   let inline_helpers = false
   let dialect = Regex.Icu
+  let integer_text = integer_text
+  let float_text v = R.call "rp_float" [ v ]
 
   let read (f : C.file) ~path =
     let path = R.Positional path in
@@ -1483,6 +1574,8 @@ module Tibbles = struct
   ;;
 
   let choose c a b = R.If (c, a, b)
+  let product = product
+  let captured_date = Fun.id
 
   let distinct x ~drop_missing =
     let values = if drop_missing then R.Index (x, R.Not (R.call "is.na" [ x ])) else x in
@@ -1721,6 +1814,30 @@ module Tidypolars = struct
   let inline_helpers = true
   let dialect = Regex.Rust
 
+  let rewritten f text (pattern, replacement) =
+    R.qualified
+      "stringr"
+      f
+      (R.Positional text
+       :: List.map
+            (fun s -> R.Positional (R.String s))
+            (pattern :: Option.to_list replacement))
+  ;;
+
+  let integer_text v =
+    rewritten "str_remove" (R.call "as.character" [ v ]) ({|\.0$|}, None)
+  ;;
+
+  let float_text v =
+    List.fold_left
+      (rewritten "str_replace")
+      (R.call "as.character" [ v ])
+      [ {|e-(\d)$|}, Some "e-0${1}"
+      ; {|^(-?)0\.0000(\d)$|}, Some "${1}${2}e-05"
+      ; {|^(-?)0\.0000(\d)(\d+)$|}, Some "${1}${2}.${3}e-05"
+      ]
+  ;;
+
   let read (f : C.file) ~path =
     let schema = List.map (fun (n, t) -> R.Named (n, polars_type t)) f.columns in
     let scan =
@@ -1779,6 +1896,11 @@ module Tidypolars = struct
 
   let choose = if_else
   let distinct = n_distinct
+  let product x = R.call "rp_product" [ x ]
+
+  (* A Date from outside the table stays an R value, which tidypolars cannot
+     combine with a column. coalesce makes it a column expression. *)
+  let captured_date value = R.qualified "dplyr" "coalesce" [ R.Positional value ]
 
   let choose_dates ~scalar:_ c a b =
     R.qualified

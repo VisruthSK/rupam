@@ -14,7 +14,7 @@ the locked analysis.
 - Entering a later binding of the same name shadows the old one; existing closures retain
   captured values. Editing an earlier source item invalidates dependent
   computations. Replay effects only as an explicit reload/reanalysis.
-- Inferred tables and discovered pivot schemas can be explored; strict export
+- Inferred tables and discovered pivot schemas can be explored; strict code generation
   needs an established or explicitly committed schema. Show proposed schemas
   and snapshot-specific evidence on lock; never commit partial previews.
 - The REPL tracks lock status, checks for changed inputs and dependencies,

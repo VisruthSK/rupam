@@ -329,6 +329,9 @@ val iter : (expr -> unit) -> expr -> unit
 val binders : expr -> id list
 val rename : (id -> id) -> expr -> expr
 val substitute : id -> expr -> expr -> expr
+val unnamed : expr -> expr
+val integer_arithmetic : expr -> bool
+val called : id list -> expr -> id option
 val replace : (id * expr) list -> expr -> expr
 val mentions : id list -> expr -> bool
 val tabular : item list -> bool

@@ -225,7 +225,7 @@ be a table column yet; time columns arrive with `DateTime`.
 rupam run --target python-polars examples/field-notes.rp
 ```
 
-`rupam run` compiles the program and runs the generated script, which prints
-the value of every top-level expression. `rupam compile` writes the script
+`rupam run` compiles the program and runs the target program, which prints
+the value of every top-level expression. `rupam compile` writes the target program
 instead. [examples/language-tour.rp](../examples/language-tour.rp) holds every
 example on this page.

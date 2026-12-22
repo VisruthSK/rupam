@@ -31,7 +31,7 @@ contains:
   span of the use that imposed it;
 - selections `p = s ▷ (p_c, p_o)`: `p` is `p_c` when `s = Column` and `p_o`
   otherwise;
-- `Number τ`;
+- `Number τ`, and joins `τ = τ₁ ⊔ … ⊔ τₙ` of number types, with `Int < Float`;
 - the implicit `?missing ⊢ p` of each reduction without a policy.
 
 ## Rules
@@ -55,9 +55,9 @@ Rules that do not mention ε pass it to their premises this way.
     ──────────────────────────────────────────────────── App
     Γ ⊢ f a : σ₂ | C₁ ∪ C₂ ∪ latent(f)
 
-    Γ ⊢ a : τ@s₁^p₁   Γ ⊢ b : τ@s₂^p₂   Number τ
-    ────────────────────────────────────────────── Pointwise
-    Γ ⊢ a + b : τ@(s₁ ⊔ s₂)^(p₁ ⊔ p₂)
+    Γ ⊢ a : τ₁@s₁^p₁   Γ ⊢ b : τ₂@s₂^p₂   Number τ₁   Number τ₂
+    ──────────────────────────────────────────────────────────── Pointwise
+    Γ ⊢ a + b : (τ₁ ⊔ τ₂)@(s₁ ⊔ s₂)^(p₁ ⊔ p₂)
 
     Γ; ε ⊢ a : τ@s^p     Coll s     no explicit policy
     ──────────────────────────────────────────────────────── Reduce
@@ -113,16 +113,19 @@ domains propagate to a fixpoint:
   the result; a `req` result forces every operand to `req`;
 - a selection whose shape is known, or whose domain excludes `Column`,
   identifies `p` with the chosen branch; one whose branches are equal and
-  known fixes `p` to that value. Otherwise it waits for its shape.
+  known fixes `p` to that value. Otherwise it waits for its shape;
+- a `Float` operand makes a number join `Float`; if every operand is `Int`, so
+  is the result; an `Int` result forces every operand to `Int`.
 
 An empty domain is a type error naming the two recorded uses whose domains
 do not meet, so `f(n) := sum(1..n) + sum(n)` reports the range bound
-and the reduction. Generalisation quantifies over the free type, shape and
+and the reduction. Generalisation quantifies over the free type, number, shape and
 presence variables of the body. It also quantifies over every variable
 connected to them by an unsolved join or selection, keeping those in the
 scheme. Instantiation copies them with fresh variables.
 
-Numeric literals keep their `Number` constraint in schemes and default to
+An integer literal takes the number type of the operand beside it, so it adds
+no join. Numeric literals keep their `Number` constraint in schemes and default to
 `Int` only at a top-level binding. At a top-level binding, free presence
 variables default to `req` and free shape variables to the least shape their
 domain allows. Both are the least solution, so defaulting never makes a
@@ -135,7 +138,8 @@ show that HM(X) has principal types whenever the constraint system X is
 regular and every satisfiable constraint has a most general solution. The
 domain above meets both conditions:
 
-1. **Finite lattices.** Shapes and presences take values in finite sets, so
+1. **Finite lattices.** Shapes, presences and number types take values in
+   finite sets, so
    satisfiability of joins, selections and domains is decidable by
    propagation. The propagation rules only narrow domains or identify
    variables, so they reach a fixpoint. A satisfiable set's residue, the

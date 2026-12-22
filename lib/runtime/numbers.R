@@ -36,13 +36,24 @@ rp_date <- function(x) {
   x
 }
 
-rp_unparsed <- function() {
-  rp_fail("parse-failure", "Text is not a date in the given format")
+rp_beyond_int <- function() {
+  rp_fail("conversion-range", "Int() was given a value outside the Int range")
 }
 
-rp_parsed <- function(text, value) {
+rp_whole <- function(x) {
+  if (any(abs(x) > 9007199254740991, na.rm = TRUE)) {
+    rp_beyond_int()
+  }
+  x
+}
+
+rp_unparsed <- function(expected) {
+  rp_fail("parse-failure", paste("Text is not", expected))
+}
+
+rp_parsed <- function(text, value, expected) {
   if (any(!is.na(text) & is.na(value))) {
-    rp_unparsed()
+    rp_unparsed(expected)
   }
   value
 }

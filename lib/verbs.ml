@@ -372,7 +372,7 @@ let matching context (t : C.table) (x : Syntax.expr) =
        (match context.constant given with
         | Some (Regex pattern) -> Some (List.filter (Regex.search pattern) fields)
         | Some (Text pattern) ->
-          Some (List.filter (Regex.search (Terms.regex span pattern)) fields)
+          Some (List.filter (Regex.search (Regex.exactly pattern)) fields)
         | Some _ ->
           fail span Invalid_selector "matches() takes a pattern, as r\"...\" or a string"
         | None ->

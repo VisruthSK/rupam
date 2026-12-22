@@ -92,7 +92,7 @@ names visible to the user and evaluation semantics.
 - The saved `.rp` source and the data lock are kept alongside generated code;
   the lock records exactly the inputs the slice reads.
 - The full exploratory history may be saved separately, on request, for
-  transparency. It is never part of the exported program.
+  transparency. It is never part of the target program.
 
 ## Inspection taps
 

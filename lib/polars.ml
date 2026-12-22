@@ -70,6 +70,42 @@ let parse_date text format =
 ;;
 
 let int_max = P.Int (Integer.to_string Integer.max)
+let within_int x = P.Binary (Less_equal, P.meth x "abs" [], int_max)
+
+let read_primitive (kind : Primitive_text.kind) text =
+  match kind with
+  | Int -> cast text "Int64"
+  | Float -> cast text "Float64"
+  | Bool -> P.Binary (Equal, text, P.Str "TRUE")
+;;
+
+let parse_primitive (kind : Primitive_text.kind) text =
+  let read pattern dtype accepted =
+    let matches =
+      P.meth
+        (P.Attribute (text, "str"))
+        "contains"
+        [ P.Positional (P.Str ("^" ^ pattern ^ "$")) ]
+    in
+    let value =
+      P.meth
+        (choose matches text P.Null)
+        "cast"
+        [ P.Positional (pl dtype); P.Keyword ("strict", P.Bool false) ]
+    in
+    choose (accepted value) value P.Null
+  in
+  match kind with
+  | Int -> read Primitive_text.integer_pattern "Int64" within_int
+  | Float ->
+    read Primitive_text.decimal_pattern "Float64" (fun v -> P.meth v "is_finite" [])
+  | Bool ->
+    choose
+      (P.meth text "is_in" [ P.Positional (P.List [ P.Str "TRUE"; P.Str "FALSE" ]) ])
+      (P.Binary (Equal, text, P.Str "TRUE"))
+      P.Null
+;;
+
 let dt x name = cast (P.meth (P.Attribute (x, "dt")) name []) "Int64"
 
 let truncate x every =
@@ -80,28 +116,18 @@ let builtin (row : Prelude.row) args =
   let on x name = P.meth x name [] in
   let text x name args = P.meth (P.Attribute (x, "str")) name (positional args) in
   match row, args with
-  | Year_of, [ x ] -> dt x "year"
-  | Month_of, [ x ] -> dt x "month"
-  | Day_of, [ x ] -> dt x "day"
+  | (Year_of | Month_of | Day_of | Hour_of | Minute_of | Second_of), [ x ] ->
+    dt x (Prelude.row_name row)
   | Wday, [ x ] -> dt x "weekday"
   | Yday, [ x ] -> dt x "ordinal_day"
-  | Hour_of, [ x ] -> dt x "hour"
-  | Minute_of, [ x ] -> dt x "minute"
-  | Second_of, [ x ] -> dt x "second"
   | Floor_year, [ x ] -> truncate x "1y"
   | Floor_month, [ x ] -> truncate x "1mo"
   | Floor_week, [ x ] -> truncate x "1w"
   | Days, [ n ] -> P.Call (pl "duration", [ P.Keyword ("days", n) ])
   | Months, [ n ] -> n
-  | Years, [ n ] -> P.Binary (Multiply, n, P.Int "12")
-  | Abs, [ x ] -> on x "abs"
+  | (Abs | Sqrt | Exp | Log | Log10 | Floor), [ x ] -> on x (Prelude.row_name row)
   | Sign, [ x ] -> cast (on x "sign") "Int64"
-  | Sqrt, [ x ] -> on x "sqrt"
-  | Exp, [ x ] -> on x "exp"
-  | Log, [ x ] -> on x "log"
   | Log2, [ x ] -> P.meth x "log" [ P.Positional (P.Int "2") ]
-  | Log10, [ x ] -> on x "log10"
-  | Floor, [ x ] -> on x "floor"
   | Ceiling, [ x ] -> on x "ceil"
   | Trunc, [ x ] ->
     choose (P.Binary (Greater_equal, x, P.Int "0")) (on x "floor") (on x "ceil")
@@ -163,12 +189,18 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     | If (c, a, b) -> choose (go c) (go a) (go b)
     | Guarded (selects, value) -> choose (P.meth (go selects) "any" []) (go value) P.Null
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
-    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+    | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
+      let text = go s in
+      (match invalid with
+       | Is_missing -> parse_primitive kind text
+       | Fails when checked -> parse_primitive kind text
+       | Fails -> read_primitive kind text)
+    | Builtin (Parse (Date_text, Fails), [ s; { node = Constant (Picture p); _ } ]) ->
       let text = go s
       and format = P.Str (Date_format.strftime p) in
       if checked then parse_date text format else parse_date_strictly text format
-    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
-      parse_date (go s) (P.Str (Date_format.strftime p))
+    | Builtin (Parse (Date_text, Is_missing), [ s; { node = Constant (Picture p); _ } ])
+      -> parse_date (go s) (P.Str (Date_format.strftime p))
     | Absolute_path _ -> P.Call (pl "lit", [ P.Positional (scalar e) ])
     | Builtin (Round_digits, [ x; digits ]) ->
       if columnar digits
@@ -180,6 +212,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
+    | Convert x when T.repr (T.scalar e.typ) = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
     | Count -> length
     | Unary (Not, x) -> P.Unary (Invert, go x)
@@ -353,7 +386,7 @@ and reduce
   let ddof = [ P.Keyword ("ddof", P.Int "1") ] in
   let value =
     match (r : Prelude.reduction) with
-    | Sum ->
+    | Fold Add ->
       choose
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))
         (P.meth source "sum" [])
@@ -362,8 +395,13 @@ and reduce
     | Median -> P.meth source "median" []
     | Var -> P.meth source "var" ddof
     | Sd -> P.meth source "std" ddof
-    | Min -> P.meth source "min" []
-    | Max -> P.meth source "max" []
+    | Fold Multiply ->
+      choose
+        (P.Binary (Greater, P.meth source "count" [], P.Int "0"))
+        (P.meth source "product" [])
+        P.Null
+    | Fold Least -> P.meth source "min" []
+    | Fold Greatest -> P.meth source "max" []
     | Count -> length
     | Distinct -> cast (P.meth (drop source) "n_unique" []) "Int64"
     | First | Last -> P.meth (drop source) (if r = First then "first" else "last") []
@@ -378,15 +416,16 @@ let flag ~scalar (c : Checks.t) =
   let go = expression ~checked:true ~scalar in
   let on x name = P.meth x name [] in
   let beyond x = P.Binary (Greater, x, int_max) in
+  let failing name = P.Name name in
   let broken, failure =
     match c.condition with
     | Int_range { node = Binary (op, a, b); _ } ->
-      beyond (on (P.Binary (operator op, wide (go a), go b)) "abs"), "rp_overflow"
-    | Int_range x -> beyond (on (go x) "abs"), "rp_overflow"
-    | Int_sum x -> beyond (on (on (wide (go x)) "abs") "sum"), "rp_overflow"
+      beyond (on (P.Binary (operator op, wide (go a), go b)) "abs"), failing "rp_overflow"
+    | Int_range x -> beyond (on (go x) "abs"), failing "rp_overflow"
+    | Int_sum x -> beyond (on (on (wide (go x)) "abs") "sum"), failing "rp_overflow"
     | Finite x ->
       let x = go x in
-      P.Binary (Either, on x "is_infinite", on x "is_nan"), "rp_not_finite"
+      P.Binary (Either, on x "is_infinite", on x "is_nan"), failing "rp_not_finite"
     | Date_range x ->
       ( P.Unary
           ( Invert
@@ -394,11 +433,13 @@ let flag ~scalar (c : Checks.t) =
               (P.meth (P.Attribute (go x, "dt")) "year" [])
               "is_between"
               (positional [ P.Int "1"; P.Int "9999" ]) )
-      , "rp_date_range_error" )
-    | Parsed { text; date } ->
-      P.Binary (Both, on (go text) "is_not_null", on (go date) "is_null"), "rp_unparsed"
-    | Condition_present x -> on (go x) "is_null", "rp_condition_missing"
-    | Values_present x -> on (go x) "is_null", "rp_value_missing"
+      , failing "rp_date_range_error" )
+    | Whole_range x -> beyond (on (go x) "abs"), failing "rp_beyond_int"
+    | Parsed { text; value; expected } ->
+      ( P.Binary (Both, on (go text) "is_not_null", on (go value) "is_null")
+      , P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ]) )
+    | Condition_present x -> on (go x) "is_null", failing "rp_condition_missing"
+    | Values_present x -> on (go x) "is_null", failing "rp_value_missing"
   in
   let every = function
     | [] -> None
@@ -413,7 +454,7 @@ let flag ~scalar (c : Checks.t) =
     List.concat_map (fun rows -> any (every (List.map go rows))) c.groups
     @ any (every (List.map go c.rows @ [ broken ]))
   in
-  Option.get (every flags), P.Name failure
+  Option.get (every flags), failure
 ;;
 
 (* The table a step combines with itself. *)

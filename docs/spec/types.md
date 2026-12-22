@@ -119,7 +119,7 @@ as in `mutate(z := value - mean(value), by = group)`.
 
 Displayed signatures must show these requirements. A function whose body
 reduces a parameter needs a column, so `center` shows as
-`center : (Column<Float>) -> Column<Float>`, not `(Float) -> Float`, and
+`center : (Column<Number>) -> Column<Float>`, not `(Number) -> Float`, and
 `center(2.5)` is rejected with a message that refers to that signature. Its
 result has no `?` because `mean` over a column with no missing values is
 missing only when there are no rows, and then `x - mean(x)` has no entries
@@ -141,11 +141,15 @@ responsible; a missing-policy clause omits them when they are the ones
 already listed for the same parameters:
 
 ```text
-center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
 opening : (Column<a>) -> a?; reduces v per group (first); needs row order (first)
-gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
-shift : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
+gap : (Column<Number>, Column<Number>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
+shift : (Column<Number>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
 ```
+
+Each `Number` in a signature is its own number type, so the parameters of one
+call can mix `Int` and `Float`. A `Number` result is `Float` when any number it
+is computed from is `Float`, and `Int` otherwise.
 
 A parameter that only takes a vector has no group scope, so
 `first_share : ([Number]) -> Float?; needs missing = when x can be missing (sum)`
@@ -236,8 +240,15 @@ from observation order. Vectors have an intrinsic position order.
   result has the join of its operands' shapes. A function whose parameter
   must be a vector receives one whole, because its most general instance
   already matches.
+  `==` and `!=` lift when one side is known to be a single number, string,
+  Bool, date or time: `[1, 2] == 2` is `[FALSE, TRUE]`. Between two vectors
+  they compare the whole vectors and return one `Bool`. `if` with a vector
+  condition chooses at each element; `if` with a scalar condition returns
+  either branch whole. `match` and `match?` choose at each element of a vector
+  or column subject, and several subjects lift together. A name bound to the
+  subject stands for all of it, so a reduction in an arm reads every element.
   Lifted vectors must have equal lengths: a mismatch is a type error when
-  both lengths are known statically and a runtime `length-mismatch` error
+  both lengths are known statically and a dynamic `length-mismatch` error
   otherwise.
 - Reduction and transform constraints propagate through calls and higher-order
   functions, separately for each parameter. A consumed collection is the
@@ -326,7 +337,12 @@ from observation order. Vectors have an intrinsic position order.
   polymorphic over numeric inputs. A captured binding promotes like a
   literal: with `m := 3`, `f(x) := x * m` is `(Number) -> Number`, so
   `f(2.5)` is `7.5`, as `2.5 * m` is. Arithmetic never forces a parameter to
-  the type of a captured value.
+  the type of a captured value or of another parameter. Each operation in a
+  helper takes its type from the arguments of the call, exactly as it does
+  written inline: with `f(a, b, c) := a * b * c`, `f(i, j, x)` multiplies the
+  `Int`s `i` and `j` exactly, reports `arithmetic-overflow` if that product
+  leaves the range, and only then promotes it to multiply by the `Float` `x`.
+  The same holds when a helper is passed as a value.
 - `Number` may annotate a parameter or result: `f(x: Number) := x * 3`
   accepts `Int` and `Float` and returns the promoted type. It names the
   constraint in the table above, not a runtime type; values are always `Int`
@@ -458,7 +474,8 @@ Sources:
   only when valid for the actual representation;
 - interval arithmetic on a table's columns: a column carries an interval and
   a nonzero fact, `filter` adds them, and `mutate` computes them for the new
-  column from `+`, `-`, `*`, negation, `abs` and `Int` to `Float` conversion.
+  column from `+`, `-`, `*`, negation, `abs`, rounding, and conversion between
+  `Int` and `Float`.
   After `filter(age >= 18 and age <= 65)`, `mutate(remaining := 100 - age)`
   gives `remaining` the interval `35..82`. `Int` intervals have closed
   integer bounds; `Float` bounds are closed unless an exact zero bound
@@ -567,8 +584,16 @@ that read back to the same text: the same escapes, plus `\{` and `\}`.
 
 `floor`, `ceiling`, `round` with nonpositive digits, and `trunc` establish
 whole Float results. `Int(round(x))` type-checks; `Int(x)` on an
-arbitrary Float does not. Parsers explicitly return `T?` on invalid input
-([Standard library](stdlib.md#parsing)).
+arbitrary Float is a type error. Being whole is a fact like an interval: it
+follows a value through bindings, columns and later stages, and through
+`+`, `-`, `*`, `%`, negation and `abs` of whole values. An `Int` converted to
+`Float` and a whole constant such as `2.0` are whole.
+
+A whole value outside the Int range is a `conversion-range` error: a static
+error when the value is a [constant](#constants) and a dynamic error
+otherwise. `Int` does not read text: that is what the
+[parsers](stdlib.md#parsing) do. A helper parameter that `Int(x)` converts
+needs a type annotation unless its use already makes it a number.
 
 ## Records and rows
 
@@ -643,13 +668,37 @@ type Usd = new Float deriving (comparable)
 A constant is a value known while Rupam checks the program: a literal; a name
 bound at top level to a constant; a string or path whose interpolated pieces
 are constants without format specs; or a number whose value the checker knows
-exactly. A function parameter, a branch of `if` or `match`, and a value
+exactly. A branch of `if` or `match` and a value
 computed from data are not constants. A regex pattern (`str_detect`,
 `matches()`), the text of `starts_with()`, `ends_with()` and `contains()`, a
 `parse_date` format, a `floor_date` unit, the path a reader, a writer or
 `absolute` takes, and each interpolated piece of a path must be constants;
 anything else there is `needs-constant`. For the same reason `str_detect`,
 `parse_date`, `floor_date` and `absolute` cannot be passed as function values.
+
+A helper parameter used as a pattern, a `parse_date` format, a `floor_date`
+unit or the whole path of `absolute` is a *constant parameter*. Its type is
+marked `constant` in the signature, which is a property of the parameter, like
+`?`, and not another type:
+
+```rupam
+has(x, p) := str_detect(x, p)
+```
+
+```text
+has : (String, constant Regex) -> Bool
+```
+
+Each call must give a constant parameter a constant, and the call is where that
+constant is checked: `has(name, r"^A")` and `has(name, "A")` are accepted, and
+`has(name, other)` is `needs-constant` at `other`. A constant that is not valid
+for its use, such as the format `"YYYY-mm-DD"`, is the error that the call written
+in place reports. A helper that passes its own parameter on to a
+constant parameter has a constant parameter too. A helper with a constant
+parameter cannot be passed as a value, like `str_detect`; write
+`fn(x) has(x, r"^A")`. The parameters of a function inside an expression are not
+constant parameters. The path a reader or a writer takes, a piece of a path, and
+the text of a selector still need a constant where they are written.
 
 ## Effects
 

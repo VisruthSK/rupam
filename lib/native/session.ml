@@ -69,7 +69,12 @@ let discard r =
 
 let initial ~(project : Project.t) ~directory =
   { number = 0
-  ; env = Scope.empty ~inputs:Native.inputs ~directory ~strict:project.strict.value ()
+  ; env =
+      Elaborate.environment
+        ~inputs:Native.inputs
+        ~directory
+        ~strict:project.strict.value
+        ()
   ; accepted = []
   }
 ;;

@@ -1,9 +1,9 @@
 id = "C287"
 status = "active"
-title = "Text that is not a date is an error during checking"
+title = "Text that is not a date is a static error"
 section = "stdlib.md#parsing"
 program = '''`parse_date("2026-02-30", "YYYY-MM-DD")`'''
-expected = '''`parse-failure` during checking, on every target'''
+expected = '''`parse-failure` statically, on every target'''
 
 [run]
 source = '''

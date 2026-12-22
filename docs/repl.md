@@ -13,8 +13,8 @@ choosing `r-dplyr` fails with `dialect-capability`. Write dplyr code with
 `rupam compile --target r-dplyr` instead.
 
 Everything you type is checked by rupam, compiled to that dialect, and run
-in a persistent R or Python session, so what you see is what the generated
-script computes.
+in a persistent R or Python session, so what you see is what the target
+program computes.
 
 Type a definition or an expression. rupam prints the value with its type:
 

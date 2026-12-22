@@ -45,7 +45,7 @@ or `Int64` is exact: `[MAX, 1, -MAX]` overflows in every order. Counts are
 available; if an intermediate overflow can be avoided by a
 semantics-preserving stable algorithm, prefer it. Nonfinite final results are
 errors. Native floating rounding and algorithm limitations remain documented;
-development checks report a nonfinite intermediate result rather than accept a
+dynamic checks report a nonfinite intermediate result rather than accept a
 wrong one, and fixtures must distinguish this limitation from integer
 exactness. `first` and `last` are positional; `n_distinct` is `n(distinct(x))` (see
 [Missing values](missing.md#results)). Exact relational equivalence, not
@@ -111,18 +111,21 @@ failures, not arithmetic overflow.
 
 `parse_int`, `parse_float`, `parse_bool`, `parse_date(s, format)`,
 `parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T`.
-Text that is not a value of that type is a `parse-failure` error. The error is
-reported during checking when the text is a [constant](types.md#constants),
-and otherwise when a session evaluates it. Missing input stays missing.
+Text that is not a value of that type is a `parse-failure` error. It is a
+static error when the text is a [constant](types.md#constants),
+and a dynamic error otherwise. Missing input stays missing.
 
 `invalid = none` makes any parser return `T?`, with `None` for text that does
 not parse, to handle with `match` or `??`. Each parser has an alias that does
 this by default: `parse_date_or_none(s, format)` is
 `parse_date(s, format, invalid = none)`. `invalid = error` is the default.
 
-Numeric
-parsers consume the whole string, respect the Int range and finite-float
-rules, and use locale-independent decimal notation. Boolean text is `TRUE`
+Numeric parsers consume the whole string and do not depend on the locale.
+`Int` text is an optional sign and decimal digits. `Float` text is an optional
+sign, decimal digits with an optional decimal point before, between or after
+them, and an optional exponent such as `e3` or `E-3`. Spaces, digit
+separators, `NaN` and `Inf` are not accepted, and neither is a number outside
+the Int range or too large for a finite `Float`. Boolean text is `TRUE`
 or `FALSE`. Enum parsing matches the declared stored value exactly (parse numeric or
 Boolean stored values with the corresponding primitive parser first). Date
 and time parsers follow the formats and zone rules below; ambiguous or
@@ -162,8 +165,11 @@ and `* + ? {m,n}` with lazy forms. Each explicit repetition count is at most
 1000. A quantified expression may expand to at most 1000 atoms, counting all
 alternatives and nested repetitions. For an unbounded repetition the minimum
 count is used, with at least one copy counted. No backreferences or lookaround.
-Patterns are validated during checking. `str_detect` and `matches()` take a `Regex`
-(`r"..."`) or a `String` [constant](types.md#constants). Match leftmost-first,
+`str_detect` and `matches()` take a [constant](types.md#constants) that is either
+a `Regex` or a `String`. `r"..."` is a pattern, and patterns are validated
+statically. `"..."` is plain text and matches exactly that text anywhere in the
+value, so `str_detect("3x5", "3.5")` is `FALSE` and `str_detect("3x5", r"3.5")` is
+`TRUE`. Match leftmost-first,
 nonoverlapping; dot excludes newline, anchors match the string boundaries, and
 shorthand classes use ASCII digit/word/whitespace definitions on every target.
 Unicode text is otherwise matched by code point. Unmatched extraction is `None`, not an
@@ -195,7 +201,7 @@ month and `DD` a two-digit day, each written exactly once, and every other
 character matches itself, as in `"DD/MM/YYYY"`. Any other run of `Y`, `M` or
 `D` is an error, and so are the lowercase letters `y`, `m`, `d`, `h` and `s`:
 ISO 8601 writes dates in uppercase and times in lowercase, so `mm` is
-minutes. The format is checked during checking and consumes the whole string.
+minutes. The format is checked statically and consumes the whole string.
 Text that does not match, or names no real date such as `2026-02-30`, is a
 [parse failure](#parsing). A real date outside the supported range is a
 capability error even with `invalid = none`.

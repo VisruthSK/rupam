@@ -10,7 +10,11 @@ type context =
   ; empty : T.presence_var
   ; expr : Syntax.expr -> C.expr
   ; lambda : Syntax.span -> string list -> Syntax.expr -> T.t list -> C.expr
+  ; locals : (C.id * C.expr) list
+  ; reduced : bool ref
+  ; defined : (string * Scope.defined) list
   ; constant : C.expr -> C.constant option
+  ; promised : Prelude.row -> C.expr -> bool
   }
 
 let fail = Scope.fail
@@ -44,9 +48,19 @@ let signature level (row : Prelude.row) =
   | Hour_of | Minute_of | Second_of -> [ T.single Time ], int
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration
-  | Months | Years -> [ int ], T.single Period
-  | Parse_date -> [ string; string ], date
-  | Parse_date_or_none -> [ string; string ], T.optional date
+  | Months -> [ int ], T.single Period
+  | Parse (parsed, invalid) ->
+    let arguments, value =
+      match parsed with
+      | Date_text -> [ string; string ], date
+      | Primitive_text Int -> [ string ], int
+      | Primitive_text Float -> [ string ], float
+      | Primitive_text Bool -> [ string ], bool
+    in
+    ( arguments
+    , (match invalid with
+       | Fails -> value
+       | Is_missing -> T.optional value) )
   | Size -> [ T.vector (T.fresh_element level) ], int
   | Reverse | Sorted | Deduplicate ->
     let a = T.vector (T.fresh_element level) in
@@ -58,7 +72,7 @@ let signature level (row : Prelude.row) =
   | Retain ->
     let a = T.fresh_element level in
     [ T.vector a; arrow [ a ] bool ], T.vector a
-  | Fold ->
+  | Accumulate ->
     let a = T.fresh_element level
     and b = T.fresh level in
     [ T.vector a; b; arrow [ b; a ] b ], b
@@ -73,10 +87,10 @@ let typ level : Prelude.builtin -> T.t =
   | Row row ->
     let args, result = signature level row in
     arrow args result
-  | Reduction (Sum | Min | Max) ->
+  | Reduction (Fold (Add | Least | Greatest)) ->
     let a = T.fresh ~kind:Number level in
     arrow [ T.optional a ] (T.optional a)
-  | Reduction (Mean | Median | Var | Sd) ->
+  | Reduction (Fold Multiply | Mean | Median | Var | Sd) ->
     arrow [ T.optional (T.fresh ~kind:Number level) ] (T.optional (T.single Float))
   | Reduction Distinct -> arrow [ T.optional (T.fresh_element level) ] (T.single Int)
   | Reduction (First | Last) ->
@@ -234,69 +248,6 @@ let windowed ctx span name kind ~missing args =
   | (Lag | Lead), _ -> fail span Wrong_arguments (name ^ " takes one column")
 ;;
 
-type standardizer =
-  | Center
-  | Scale
-  | Standardize
-  | Rescale
-
-let standardizer_names =
-  [ "center", Center; "scale", Scale; "standardize", Standardize; "rescale", Rescale ]
-;;
-
-let standardizer n = List.assoc_opt n standardizer_names
-
-let standardize ~in_table span n kind args =
-  let node form : Syntax.expr = { form; span } in
-  let name n = node (Name (Bare, n)) in
-  let binary op a b = node (Binary (op, a, b)) in
-  let policy, x =
-    match
-      List.partition (fun (label, _) -> label = Some (Configures (Plain "missing"))) args
-    with
-    | policy, [ (None, x) ] -> policy, x
-    | _ -> fail span Wrong_arguments (n ^ " takes one column or vector and missing =")
-  in
-  let reduce f = node (Call (name f, (None, x) :: policy)) in
-  let locals, divisor =
-    match kind with
-    | Center -> [ "·mean", reduce "mean" ], None
-    | Scale -> [ "·sd", reduce "sd" ], Some (name "·sd")
-    | Standardize -> [ "·mean", reduce "mean"; "·sd", reduce "sd" ], Some (name "·sd")
-    | Rescale ->
-      ( [ "·min", reduce "min"; "·max", reduce "max" ]
-      , Some (binary Sub (name "·max") (name "·min")) )
-  in
-  let shifted v =
-    match kind with
-    | Scale -> v
-    | Rescale -> binary Sub v (name "·min")
-    | Center | Standardize -> binary Sub v (name "·mean")
-  in
-  let value v =
-    match divisor with
-    | None -> shifted v
-    | Some d ->
-      let nonzero =
-        node
-          (Call
-             ( name "coalesce"
-             , [ None, binary Not_equal d (node (Literal (Float "0.0")))
-               ; None, node (Literal (Bool false))
-               ] ))
-      in
-      node (If (nonzero, binary Div (shifted v) d, node (Literal Absent)))
-  in
-  let body =
-    if in_table
-    then value x
-    else
-      node
-        (Call (name "map", [ None, x; None, node (Lambda ([ "·v" ], value (name "·v"))) ]))
-  in
-  List.fold_right (fun (n, e) body -> node (Local (n, e, body))) locals body
-;;
-
 let fallback level span (v : C.expr) (alternative : C.expr) =
   let pv = parts span v.typ
   and pa = parts span alternative.typ in
@@ -308,9 +259,23 @@ let constant_argument : Prelude.row -> (string * string) option = function
   | Floor_month -> Some ("floor_date's unit", "\"year\", \"month\" or \"week\"")
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
   | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
-  | Parse_date | Parse_date_or_none ->
-    Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | Parse (Date_text, _) -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
   | _ -> None
+;;
+
+let parsed_primitive span (kind : Primitive_text.kind) text =
+  let parses =
+    match kind with
+    | Int -> Option.is_some (Primitive_text.integer text)
+    | Float -> Option.is_some (Primitive_text.decimal text)
+    | Bool -> Option.is_some (Primitive_text.truth text)
+  in
+  if not parses
+  then
+    fail
+      span
+      Parse_failure
+      (Printf.sprintf "%s is not %s" (Display.quote text) (Primitive_text.expected kind))
 ;;
 
 let parsed_constant span picture text =
@@ -327,6 +292,81 @@ let parsed_constant span picture text =
          (Date_format.picture picture))
 ;;
 
+let specialized ctx (row : Prelude.row) (values : C.expr list) =
+  let known (v : C.expr) =
+    match ctx.constant v, constant_argument row with
+    | Some c, _ -> Some c
+    | None, _ when ctx.promised row v -> None
+    | None, Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
+    | None, None -> invalid_arg "Builtins.specialized: no constant argument"
+  in
+  match row, values with
+  | Floor_month, [ x; unit ] ->
+    (match known unit with
+     | None -> row, values
+     | Some (Text "year") -> Prelude.Floor_year, [ x ]
+     | Some (Text "month") -> Floor_month, [ x ]
+     | Some (Text "week") -> Floor_week, [ x ]
+     | Some _ ->
+       fail
+         unit.span
+         Wrong_arguments
+         "floor_date takes unit \"year\", \"month\" or \"week\"")
+  | Absolute, [ path ] ->
+    (match known path with
+     | Some (Path s | Text s) ->
+       row, [ { path with node = Constant (Path s); typ = T.single Path } ]
+     | Some _ | None -> row, values)
+  | Detect, [ x; pattern ] ->
+    let parsed r =
+      row, [ x; { pattern with node = Constant (Regex r); typ = T.single Regex } ]
+    in
+    (match known pattern with
+     | None -> row, values
+     | Some (Text s) -> parsed (Regex.exactly s)
+     | Some (Regex r) -> parsed r
+     | Some _ ->
+       fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
+  | Parse (Date_text, invalid), [ x; format ] ->
+    (match known format with
+     | Some (Text s) ->
+       (match Date_format.parse s with
+        | Ok picture ->
+          if invalid = Fails
+          then
+            Option.iter
+              (fun (c : C.constant) ->
+                 match c with
+                 | Text text -> parsed_constant x.span picture text
+                 | _ -> ())
+              (ctx.constant x);
+          ( row
+          , [ x
+            ; { format with node = Constant (Picture picture); typ = T.single String }
+            ] )
+        | Error problem -> fail format.span Wrong_arguments problem)
+     | Some _ | None -> row, values)
+  | _ -> row, values
+;;
+
+let settle ctx =
+  let unsettled (row : Prelude.row) (values : C.expr list) =
+    match row, values with
+    | Detect, [ _; { node = Constant (Regex _); _ } ]
+    | Parse (Date_text, _), [ _; { node = Constant (Picture _); _ } ] -> false
+    | (Detect | Parse (Date_text, _) | Floor_month), [ _; _ ] | Absolute, [ _ ] -> true
+    | _ -> false
+  in
+  C.rewrite (fun (e : C.expr) ->
+    match e.node with
+    | Builtin (row, values) when unsettled row values ->
+      (match specialized ctx row values with
+       | Absolute, [ { node = Constant (Path s); _ } ] ->
+         { e with node = Absolute_path s }
+       | row, values -> { e with node = Builtin (row, values) })
+    | _ -> e)
+;;
+
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
   let element (xs : C.expr) =
     Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)
@@ -336,7 +376,7 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     | Row (Map_each | Retain), [ xs; ({ form = Lambda (ps, body); _ } as f) ] ->
       let xs = ctx.expr xs in
       [ xs; ctx.lambda f.span ps body [ element xs ] ]
-    | Row Fold, [ xs; init; ({ form = Lambda (ps, body); _ } as f) ] ->
+    | Row Accumulate, [ xs; init; ({ form = Lambda (ps, body); _ } as f) ] ->
       let xs = ctx.expr xs
       and init = ctx.expr init in
       [ xs; init; ctx.lambda f.span ps body [ init.typ; element xs ] ]
@@ -351,61 +391,21 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     in
     chain values
   | Row row, values ->
-    let known (v : C.expr) =
-      match ctx.constant v, constant_argument row with
-      | Some c, _ -> c
-      | None, Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
-      | None, None -> invalid_arg "Builtins.apply: no constant argument"
-    in
     let row, values =
       match row, values with
       | Round, [ _; _ ] -> Prelude.Round_digits, values
-      | Floor_month, [ x; unit ] ->
-        (match known unit with
-         | Text "year" -> Prelude.Floor_year, [ x ]
-         | Text "month" -> Floor_month, [ x ]
-         | Text "week" -> Floor_week, [ x ]
-         | _ ->
-           fail
-             unit.span
-             Wrong_arguments
-             "floor_date takes unit \"year\", \"month\" or \"week\"")
-      | Absolute, [ path ] ->
-        (match known path with
-         | Path s | Text s ->
-           row, [ { path with node = Constant (Path s); typ = T.single Path } ]
-         | _ -> row, values)
-      | Detect, [ x; pattern ] ->
-        let parsed r =
-          row, [ x; { pattern with node = Constant (Regex r); typ = T.single Regex } ]
-        in
-        (match known pattern with
-         | Text s -> parsed (Terms.regex pattern.span s)
-         | Regex r -> parsed r
-         | _ ->
-           fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
-      | (Parse_date | Parse_date_or_none), [ x; format ] ->
-        (match known format with
-         | Text s ->
-           (match Date_format.parse s with
-            | Ok picture ->
-              if row = Parse_date
-              then
-                Option.iter
-                  (fun (c : C.constant) ->
-                     match c with
-                     | Text text -> parsed_constant x.span picture text
-                     | _ -> ())
-                  (ctx.constant x);
-              ( row
-              , [ x
-                ; { format with node = Constant (Picture picture); typ = T.single String }
-                ] )
-            | Error problem -> fail format.span Wrong_arguments problem)
-         | _ -> row, values)
-      | row, _ -> row, values
+      | Parse (Primitive_text kind, Fails), [ x ] ->
+        (match ctx.constant x with
+         | Some (Text text) -> parsed_primitive x.span kind text
+         | _ -> ());
+        row, values
+      | _ -> specialized ctx row values
     in
-    let params, result = signature ctx.level row in
+    let params, result =
+      match signature ctx.level row, row, values with
+      | (params, result), Floor_month, [ _; _ ] -> params @ [ T.single String ], result
+      | signature, _, _ -> signature
+    in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
     let e = scalar_row ctx span row params result values in
@@ -425,10 +425,11 @@ and reduction ctx span n r missing (v : C.expr) =
     | T.Mismatch ->
       fail span Column_required (n ^ " needs a column or a vector, not a single value")
   in
+  ctx.reduced := true;
   let policy = Requirement.reduction ctx.ledger span r missing v in
   let v =
     match r, T.repr pv.base with
-    | (Sum | Mean), Bool ->
+    | (Fold Add | Mean), Bool ->
       let constant i = make span (T.single Int) (Constant (Int i)) in
       make
         span
@@ -440,11 +441,14 @@ and reduction ctx span n r missing (v : C.expr) =
   let one_present base = { (T.single base) with presence = reduction_presence ctx pv } in
   let v, result =
     match r with
-    | Sum | Min | Max ->
+    | Fold (Add | Least | Greatest) ->
       expect_base span (T.fresh_base ~kind:Number ctx.level) value;
       v, one_present value
-    | Mean | Median -> to_float v, one_present T.Float
-    | Var | Sd -> to_float v, T.optional (T.single Float)
+    | Mean | Sd ->
+      let { Scope.base; present } = List.assoc (Prelude.reduction_name r) ctx.defined in
+      to_float v, if present then one_present base else T.optional (T.single base)
+    | Fold Multiply | Median -> to_float v, one_present T.Float
+    | Var -> to_float v, T.optional (T.single Float)
     | Distinct | Count -> v, T.single Int
     | First | Last -> v, one_present value
   in
@@ -478,7 +482,13 @@ and scalar_row ctx span row params result values =
       params
       values
   in
-  let lifted = List.filter_map snd operands in
+  let lifted =
+    List.filter_map (fun (v, pv) -> Option.map (fun pv -> v, pv) pv) operands
+    |> fun operands ->
+    if (not ctx.in_table) && !(ctx.reduced)
+    then beside ctx.locals ctx.level operands
+    else List.map snd operands
+  in
   let typ : T.t =
     match lifted, T.shape_now result.shape, row with
     | [], _, _ -> result

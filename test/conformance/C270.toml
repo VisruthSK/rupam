@@ -1,6 +1,6 @@
 id = "C270"
 status = "active"
-title = "Date format checked during checking"
+title = "Date format checked statically"
 section = "stdlib.md#dates-and-times"
 program = '''`parse_date("Jan 2026", "MMM YYYY")`, `"dd/mm/yyyy"`, a format without `DD`, or a format that is not a literal'''
 expected = '''`wrong-arguments`: a date format names `YYYY`, `MM` and `DD` once each and is written as a string'''

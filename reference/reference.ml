@@ -306,7 +306,8 @@ let builtin e call (row : Prelude.row) args =
          xs)
   | Map_each, [ List xs; f ] -> List (List.map (fun x -> call f [ x ]) xs)
   | Retain, [ List xs; f ] -> List (List.filter (fun x -> call f [ x ] = Bool true) xs)
-  | Fold, [ List xs; init; f ] -> List.fold_left (fun acc x -> call f [ acc; x ]) init xs
+  | Accumulate, [ List xs; init; f ] ->
+    List.fold_left (fun acc x -> call f [ acc; x ]) init xs
   | _, args when List.mem Missing args -> Missing
   | Abs, [ Int i ] -> Int (Integer.abs i)
   | Abs, [ v ] -> Float (Float.abs (number v))
@@ -358,12 +359,24 @@ let builtin e call (row : Prelude.row) args =
   | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
-  | Years, [ n ] -> Period (12 * Integer.to_int (integer n))
-  | ((Parse_date | Parse_date_or_none) as row), [ s; Picture picture ] ->
-    (match Date_format.read picture (text s) with
-     | Some d -> Date (Calendar.checked d)
-     | None when row = Parse_date_or_none -> Missing
-     | None -> fail e Parse_failure "Text is not a date in the given format")
+  | Parse (parsed, invalid), s :: format ->
+    let text = text s in
+    let value =
+      match parsed, format with
+      | Date_text, [ Picture picture ] ->
+        Option.map (fun d -> Date (Calendar.checked d)) (Date_format.read picture text)
+      | Primitive_text Int, [] ->
+        Option.map (fun i -> Int i) (Primitive_text.integer text)
+      | Primitive_text Float, [] ->
+        Option.map (fun f -> Float f) (Primitive_text.decimal text)
+      | Primitive_text Bool, [] ->
+        Option.map (fun b -> Bool b) (Primitive_text.truth text)
+      | _ -> invalid_arg "Wrong arguments to a parser"
+    in
+    (match value, invalid with
+     | Some value, _ -> value
+     | None, Is_missing -> Missing
+     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected parsed))
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -379,12 +392,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
     let xs = List.filter (( <> ) Missing) (Array.to_list values) in
     let floats = List.map number in
     let n = List.length xs in
-    let mean () = List.fold_left ( +. ) 0. (floats xs) /. float_of_int n in
-    let variance () =
-      let m = mean () in
-      List.fold_left (fun acc x -> acc +. ((x -. m) *. (x -. m))) 0. (floats xs)
-      /. float_of_int (n - 1)
-    in
     match reduction, xs with
     | Count, _ -> Int (Integer.of_int (Array.length values))
     | (First | Last), _ ->
@@ -396,22 +403,29 @@ let aggregate e (reduction : Prelude.reduction) policy values =
       let kept = if policy = C.Keep then Array.to_list values else xs in
       Int (Integer.of_int (List.length (List.sort_uniq compare kept)))
     | _, [] -> Missing
-    | (Var | Sd), [ _ ] -> Missing
-    | Sum, Int _ :: _ -> checked e (fun () -> Int (Integer.sum (List.map integer xs)))
-    | Sum, _ -> checked e (fun () -> Float (List.fold_left ( +. ) 0. (floats xs)))
-    | Mean, _ -> Float (mean ())
+    | Var, [ _ ] -> Missing
+    | Fold Add, Int _ :: _ ->
+      checked e (fun () -> Int (Integer.sum (List.map integer xs)))
+    | Fold f, x :: rest ->
+      let combine a b =
+        match f with
+        | Add -> Float (number a +. number b)
+        | Multiply -> Float (number a *. number b)
+        | Least -> if compare_values a b <= 0 then a else b
+        | Greatest -> if compare_values a b >= 0 then a else b
+      in
+      checked e (fun () -> List.fold_left combine x rest)
     | Median, _ ->
       let sorted = Array.of_list (List.sort compare (floats xs)) in
       Float
         (if n mod 2 = 1
          then sorted.(n / 2)
          else (sorted.((n / 2) - 1) +. sorted.(n / 2)) /. 2.)
-    | Var, _ -> Float (variance ())
-    | Sd, _ -> Float (sqrt (variance ()))
-    | Min, x :: rest ->
-      List.fold_left (fun a b -> if compare_values a b <= 0 then a else b) x rest
-    | Max, x :: rest ->
-      List.fold_left (fun a b -> if compare_values a b >= 0 then a else b) x rest)
+    | Var, _ ->
+      let m = List.fold_left ( +. ) 0. (floats xs) /. float_of_int n in
+      let squares = List.map (fun x -> (x -. m) *. (x -. m)) (floats xs) in
+      Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
+    | (Mean | Sd), _ -> invalid_arg "Reference.aggregate: defined in Rupam")
 ;;
 
 let rec matches env (p : C.pattern) v =
@@ -469,6 +483,17 @@ let absent_under e decision ~mine ~read result =
     fail e Missing_under_error "A reduction met a missing value and missing = error"
   | Keep when List.mem Missing read -> Missing
   | Fail | Keep | Skip -> if mine = Missing then Missing else result ()
+;;
+
+let definition =
+  let kept = Hashtbl.create 4 in
+  fun ((r, policy) as key) ->
+    match Hashtbl.find_opt kept key with
+    | Some d -> d
+    | None ->
+      let d = Option.get (Elaborate.definition (Prelude.reduction_name r) policy) in
+      Hashtbl.add kept key d;
+      d
 ;;
 
 let rec eval env ?rows (e : C.expr) =
@@ -536,7 +561,7 @@ let rec eval env ?rows (e : C.expr) =
            | _ -> ());
           let read = List.filteri (fun i _ -> i <= place) xs in
           absent_under e decision ~mine ~read (fun () ->
-            let total = aggregate e Sum Skip (Array.of_list read) in
+            let total = aggregate e (Fold Add) Skip (Array.of_list read) in
             let present = List.length (List.filter (( <> ) Missing) read) in
             if average then Float (number total /. float_of_int present) else total)
         | Shift { positions; input; default } ->
@@ -544,6 +569,18 @@ let rec eval env ?rows (e : C.expr) =
           if source >= 0 && source < Array.length sorted
           then value input sorted.(source)
           else Option.fold ~none:Missing ~some:here default))
+  | Reduce (((Mean | Sd) as r), decision, x) ->
+    let values =
+      match rows with
+      | Some ({ group; _ } as at) ->
+        List
+          (List.map (fun row -> eval env ~rows:{ at with row } x) (Array.to_list group))
+      | None -> here x
+    in
+    let id, body = definition (r, C.decided decision) in
+    eval
+      [ id.stamp, values ]
+      (C.rewrite (fun (inner : C.expr) -> { inner with span = e.span }) body)
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
     (match rows with
@@ -572,9 +609,15 @@ let rec eval env ?rows (e : C.expr) =
      | _, va -> binary e op va (here b))
   | Binary (op, a, b) -> binary e op (here a) (here b)
   | Convert x ->
-    (match here x with
-     | Int i -> Float (Integer.to_float i)
-     | v -> v)
+    (match here x, T.repr (T.scalar e.typ) with
+     | Int i, Float -> Float (Integer.to_float i)
+     | Bool b, Float -> Float (if b then 1. else 0.)
+     | Bool b, Int -> Int (if b then Integer.one else Integer.zero)
+     | Float f, Int ->
+       if Float.abs f > Integer.to_float Integer.max
+       then fail e Conversion_range "Int() was given a value outside the Int range"
+       else Int (Integer.of_int (Float.to_int f))
+     | v, _ -> v)
   | Lift (bound, body) ->
     let values = List.map (fun (id, x) -> id.C.stamp, here x) bound in
     if List.exists (fun (_, v) -> v = Missing) values

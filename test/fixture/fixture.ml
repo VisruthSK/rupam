@@ -95,7 +95,9 @@ let evaluate ?(root = Sys.getcwd ()) source =
   match
     let declarations = Frontend.parse (Lexing.from_string source) in
     let scope, items =
-      Elaborate.program (Scope.empty ~inputs ~directory:root ~strict:true ()) declarations
+      Elaborate.program
+        (Elaborate.environment ~inputs ~directory:root ~strict:true ())
+        declarations
     in
     let env, shown = Reference.run ~report ~root [] items in
     match List.rev declarations, List.rev items with
@@ -257,7 +259,7 @@ type ordering =
 let ordering source =
   match
     Elaborate.program
-      (Scope.empty ~inputs ~directory:"." ~strict:true ())
+      (Elaborate.environment ~inputs ~directory:"." ~strict:true ())
       (Frontend.parse (Lexing.from_string source))
   with
   | _, items ->
@@ -277,7 +279,7 @@ let ordering source =
 let refinements source =
   match
     Elaborate.program
-      (Scope.empty ~inputs ~directory:"." ~strict:true ())
+      (Elaborate.environment ~inputs ~directory:"." ~strict:true ())
       (Frontend.parse (Lexing.from_string source))
   with
   | env, _ ->
@@ -379,7 +381,7 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
   match
     let env, items =
       Elaborate.program
-        (Scope.empty ~inputs ~directory:root ~strict:true ())
+        (Elaborate.environment ~inputs ~directory:root ~strict:true ())
         (Frontend.parse (Lexing.from_string source))
     in
     let module B = (val Backend.of_target target) in

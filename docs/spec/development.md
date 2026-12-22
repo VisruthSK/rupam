@@ -85,7 +85,7 @@ the benchmarks, each a command a person waits on:
 | `stage-results` | `rupam-dev stage`: paging, a numeric summary and frequencies on the taxi trips Arrow file |
 | `first-result-TARGET` | a session binding a Parquet file and fetching its first page, per target |
 | `viewer-sort` | the viewer's sort as a draft, to its first sorted page |
-| `groups-TARGET` | the compiled script joining trips to their pickup zones and summarizing by zone, per target |
+| `groups-TARGET` | the target program joining trips to their pickup zones and summarizing by zone, per target |
 
 `scripts/dev bench [BASE]` runs them against `BASE` (default `main`), then
 reports two deterministic measurements from each revision's development
@@ -166,7 +166,7 @@ transform-ir` prints the same TransformIR dump from the installed compiler
 without lowering or running anything.
 
 `scripts/dev stages code --target NAME --checked FILE.rp` prints the lowering a
-session runs, with its checks, instead of the exported code.
+session runs, with its dynamic checks, instead of the target program.
 
 `scripts/dev stages transform-ir --binding view_result FILE.rp` isolates
 the latest emitted definition of a viewer result for reproduction.

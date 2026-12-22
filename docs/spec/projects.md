@@ -21,14 +21,14 @@ strict = true
 
 `[preview] digits = 2` sets decimal places for Float grid and preview cells
 and numeric column summaries (0 through 17, default 2). Calculations,
-exports and locks retain full precision.
+target programs and locks retain full precision.
 
 `[display] digits = 4` sets the significant digits a printed `Float` is
 rounded to in REPL values and `show` output (1 through 17, default 4; see
 [Conversions](types.md#conversions)). It is a personal setting: only the
 user's `rupam.toml` may set it, and a project `rupam.toml` that sets it is an
-`invalid-config` error. A compiled script prints with the value in effect
-when it was compiled.
+`invalid-config` error. A target program prints with the value in effect
+when it was generated.
 
 Resolve each key independently in this order, with later values taking precedence:
 
@@ -94,7 +94,7 @@ identifies an input. Lock records do not contain raw observations or secrets;
 committed schema names and public pivot levels are schema metadata. Restricted
 values must not be included in discovered names or lock reports.
 Dynamic input paths must resolve to a finite set of declared locked inputs
-before strict export. Network or foreign dependencies must be captured as
+before strict code generation. Network or foreign dependencies must be captured as
 explicit immutable inputs for a reproducible lock. Output paths are not
 inputs; an analysis may not overwrite a locked input.
 
@@ -111,11 +111,11 @@ as provenance only. Recheck downstream expressions against the committed schemas
 `rupam check` may inspect an unlocked program and report pending schema or
 value-dependent obligations without executing it; `run` and `compile`
 require a current lock, an established input schema in strict mode, and all
-obligations discharged, since compiled code contains no checks.
+obligations discharged, since target programs contain no checks.
 A changed data file, contract, setting, dependency or compiler invalidates the
 relevant entry and cached proofs. `rupam lock FILE` reanalyses it and replaces
 only that entry on success. Failed relocking leaves the old lock marked stale.
-Recompile after relocking; an old generated script remains tied to its own
+Recompile after relocking; an old target program remains tied to its own
 lock digest, not whatever lock is newest on disk.
 
 The REPL maintains an exploratory session snapshot and reports stale locks

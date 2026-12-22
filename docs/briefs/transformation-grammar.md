@@ -42,7 +42,7 @@ Decided by the author:
 - A join or grouping key that can be missing needs a policy, and
   `missing = error` stops in the same way for both.
 - Order the checker cannot prove is accepted and checked on the data. Ties are
-  `unordered-slice`. Exports carry no check.
+  `unordered-slice`. Target programs carry no check.
 - `across` rejects a column name it would create twice.
 - Generated R orders text by its bytes. Everything else assumes an en-US
   locale until 0.6.0.
@@ -67,7 +67,7 @@ Behavior of tidypolars 0.20 that lowering must avoid:
 
 A step that only checks data (`Assert_total`, `Assert_present`,
 `Assert_cutoff`) must be dropped in `Dialect.table` when the code is not for a
-session, or it reaches exported scripts.
+session, or it reaches target programs.
 
 ## Design rules
 
@@ -89,7 +89,7 @@ session, or it reaches exported scripts.
   exactly. Once the witness records the full sort key, compare sorted
   results with ties as ordered tie blocks, as `docs/spec/conformance.md`
   asks, and add a case with genuine ties.
-- **Static schemas.** `across` and pivots expand at check time from schemas,
+- **Static schemas.** `across` and pivots expand statically from schemas,
   enums or locked levels. Levels discovered at run time are provisional
   until a lock commits them (C115).
 - **Native lowering.** Each verb lowers to the idiomatic dplyr or Polars

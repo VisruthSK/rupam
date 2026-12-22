@@ -6,9 +6,11 @@ type condition =
   | Int_sum of C.expr
   | Finite of C.expr
   | Date_range of C.expr
+  | Whole_range of C.expr
   | Parsed of
       { text : C.expr
-      ; date : C.expr
+      ; value : C.expr
+      ; expected : Prelude.parsed
       }
   | Condition_present of C.expr
   | Values_present of C.expr
@@ -78,6 +80,11 @@ let conditions ~stops e =
         | Lift (bound, body) -> through scope (Dialect.lifted bound body)
         | Call { inline = Some body; _ } | Call { body = Some body; _ } ->
           through scope body
+        | Convert x when T.repr (T.scalar x.typ) = Float && T.repr (T.scalar e.typ) = Int
+          ->
+          absorbed scope x;
+          note scope (Whole_range x);
+          false
         | Convert x | Unary (Negate, x) -> through scope x
         | Builtin ((Abs | Floor | Ceiling | Trunc | Round), [ x ]) -> through scope x
         | Builtin ((Sqrt | Log | Log2 | Log10), [ x ]) ->
@@ -86,14 +93,18 @@ let conditions ~stops e =
         | Builtin (Exp, [ x ]) ->
           absorbed scope x;
           true
-        | Builtin (Parse_date, [ s; _ ]) ->
+        | Builtin (Parse (Date_text, Fails), [ s; _ ]) ->
           absorbed scope s;
-          note scope (Parsed { text = s; date = e });
+          note scope (Parsed { text = s; value = e; expected = Date_text });
           note scope (Date_range e);
           false
-        | Builtin (Parse_date_or_none, [ s; _ ]) ->
+        | Builtin (Parse (Date_text, Is_missing), [ s; _ ]) ->
           absorbed scope s;
           note scope (Date_range e);
+          false
+        | Builtin (Parse ((Primitive_text _ as expected), Fails), [ s ]) ->
+          absorbed scope s;
+          note scope (Parsed { text = s; value = e; expected });
           false
         | Binary (((And | Or) as op), a, b) ->
           absorbed scope a;
@@ -137,12 +148,11 @@ let conditions ~stops e =
           if C.decided decision = Fail && T.is_optional x.typ
           then note inside (Values_present x);
           (match r with
-           | Sum when Host.integer x ->
+           | Fold Add when Host.integer x ->
              note inside (Int_sum x);
              false
-           | Sum | Mean | Var | Sd -> true
-           | Median -> true
-           | Min | Max | First | Last | Count | Distinct -> false)
+           | Fold (Add | Multiply) | Mean | Median | Var | Sd -> true
+           | Fold (Least | Greatest) | First | Last | Count | Distinct -> false)
         | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->
           let inside = whole scope in
           ignore (through inside input);
@@ -152,7 +162,9 @@ let conditions ~stops e =
            | Window (Running _, _) when Host.integer input -> note inside (Int_sum input)
            | Window (Running _, _) ->
              let typ = { input.typ with shape = T.known_shape Scalar } in
-             note inside (Finite { e with typ; node = Reduce (Sum, Decided Skip, input) })
+             note
+               inside
+               (Finite { e with typ; node = Reduce (Fold Add, Decided Skip, input) })
            | _ -> ());
           false
         | Window _ ->

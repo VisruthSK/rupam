@@ -1,9 +1,9 @@
 id = "C40"
-status = "pending"
+status = "active"
 title = "Float to Int conversion"
 section = "types.md#conversions"
-program = '''`Int(x)` with `x : Float`; `Int(round(x))`'''
-expected = '''type error; accepted with checked range'''
+program = '''`Int(x)` with `x : Float`'''
+expected = '''type error: a Float is not known to be whole; `Int(round(x))` is accepted (C350)'''
 
 [run]
 source = '''
@@ -12,4 +12,4 @@ Int(x)
 '''
 
 [expect]
-diagnostic = "type"
+diagnostic = "type-mismatch"

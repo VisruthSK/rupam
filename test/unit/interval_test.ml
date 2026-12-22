@@ -171,3 +171,40 @@ let%expect_test "an odd value is nonzero and modulo follows its class" =
     -3..0
     |}]
 ;;
+
+let%expect_test "zero times an unbounded integer is zero" =
+  let zero = Interval.point ~integral:true 0.0 in
+  let any = Interval.top ~integral:true in
+  show (Interval.mul zero any);
+  show (Interval.mul any zero);
+  show (Interval.mul (int_above true 0.0) (int_above true 3.0));
+  [%expect
+    {|
+    [0, 0]
+    [0, 0]
+    [0, inf)
+    |}]
+;;
+
+let%expect_test "wholeness survives rounding and arithmetic of whole values" =
+  let whole = Interval.rounded ~low:Float.floor ~high:Float.ceil in
+  let show t = print_endline (Interval.notation t) in
+  let reading = Interval.meet (float_above false 0.5) (float_below true 9.5) in
+  show (whole reading);
+  show (Interval.add (whole reading) (Interval.point ~integral:false 2.0));
+  show (Interval.add (whole reading) (Interval.point ~integral:false 0.5));
+  show (Interval.join (whole reading) reading);
+  show (Interval.negate Interval.whole_values);
+  show (Interval.for_values ~integral:true (whole reading));
+  print_endline (string_of_bool (Interval.subset reading ~of_:Interval.whole_values));
+  [%expect
+    {|
+    0..10 and whole
+    2..12 and whole
+    0.5..10.5
+    0..10
+    whole
+    0..10
+    false
+    |}]
+;;

@@ -58,7 +58,7 @@ let targeted directory target strict action =
 ;;
 
 let scope (project : Project.t) path =
-  Scope.empty
+  Elaborate.environment
     ~inputs:{ Native.inputs with levels = Lock.levels ~project ~source:path }
     ~directory:(Project.base project (Filename.dirname path))
     ~strict:project.strict.value

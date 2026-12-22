@@ -112,10 +112,12 @@ let scalar_date e = P.call "rp_scalar_date" [ e ]
 let add_months date months = P.call "rp_add_months" [ date; months ]
 
 let vector_reduction (plan : Dialect.reduction) input =
+  let typ = plan.input.typ in
+  let optional = T.is_optional (Option.value (T.vector_element typ) ~default:typ) in
   let reduce xs =
     let values = P.Name "rp_values" in
     let kept =
-      if plan.drop_missing
+      if plan.drop_missing && optional
       then
         P.call
           "list"
@@ -137,13 +139,16 @@ let vector_reduction (plan : Dialect.reduction) input =
       P.Call (P.Name f, [ P.Positional kept; P.Keyword ("default", P.Null) ])
     in
     match plan.reduction with
-    | Sum -> nonempty (P.call "sum" [ values ])
+    | Fold Add -> nonempty (P.call "sum" [ values ])
     | Mean -> nonempty (statistics "fmean")
     | Median -> nonempty (statistics "median")
     | Var -> several (statistics "variance")
     | Sd -> several (statistics "stdev")
-    | Min -> extreme "min"
-    | Max -> extreme "max"
+    | Fold Multiply ->
+      nonempty
+        (as_float (P.Call (P.Attribute (P.Name "math", "prod"), [ P.Positional values ])))
+    | Fold Least -> extreme "min"
+    | Fold Greatest -> extreme "max"
     | Distinct ->
       P.call
         "len"
@@ -214,6 +219,32 @@ let white_space =
   Buffer.contents b
 ;;
 
+let primitive (kind : Primitive_text.kind) text =
+  let s = P.Name "s" in
+  let reads pattern =
+    P.Call
+      ( P.Attribute (P.Name "re", "fullmatch")
+      , [ P.Positional (P.Str pattern); P.Positional s ] )
+  in
+  let read name pattern bounded =
+    let value = P.call name [ s ] in
+    P.Call
+      ( P.Lambda
+          ([ "s" ], P.If (P.Binary (And, reads pattern, bounded value), value, P.Null))
+      , [ P.Positional text ] )
+  in
+  match kind with
+  | Int ->
+    read "int" Primitive_text.integer_pattern (fun v ->
+      P.Binary (Less_equal, P.call "abs" [ v ], P.Int (Integer.to_string Integer.max)))
+  | Float -> read "float" Primitive_text.decimal_pattern (fun v -> math "isfinite" v)
+  | Bool ->
+    P.meth
+      (P.Dict [ P.Str "TRUE", P.Bool true; P.Str "FALSE", P.Bool false ])
+      "get"
+      [ P.Positional text ]
+;;
+
 let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   match row, args with
   | Abs, [ a ] -> P.call "abs" [ a ]
@@ -226,11 +257,7 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
               , P.Binary (Greater, P.Name "x", P.Int "0")
               , P.Binary (Less, P.Name "x", P.Int "0") ) )
       , [ P.Positional a ] )
-  | Sqrt, [ a ] -> math "sqrt" a
-  | Exp, [ a ] -> math "exp" a
-  | Log, [ a ] -> math "log" a
-  | Log2, [ a ] -> math "log2" a
-  | Log10, [ a ] -> math "log10" a
+  | (Sqrt | Exp | Log | Log2 | Log10), [ a ] -> math (Prelude.row_name row) a
   | Floor, [ a ] -> as_float (math "floor" a)
   | Ceiling, [ a ] -> as_float (math "ceil" a)
   | Trunc, [ a ] -> as_float (math "trunc" a)
@@ -266,7 +293,7 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
     P.call "list" [ P.Call (P.Attribute (P.Name "dict", "fromkeys"), [ P.Positional a ]) ]
   | Map_each, [ a; f ] -> P.call "list" [ P.call "map" [ f; a ] ]
   | Retain, [ a; f ] -> P.call "list" [ P.call "filter" [ f; a ] ]
-  | Fold, [ a; init; f ] ->
+  | Accumulate, [ a; init; f ] ->
     P.Call
       ( P.Attribute (P.Name "functools", "reduce")
       , [ P.Positional f; P.Positional a; P.Positional init ] )
@@ -305,12 +332,8 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
                ] )
          ]
      | _ -> P.call "rp_seq" [ a; b; s ])
-  | Year_of, [ a ] -> P.Attribute (a, "year")
-  | Month_of, [ a ] -> P.Attribute (a, "month")
-  | Day_of, [ a ] -> P.Attribute (a, "day")
-  | Hour_of, [ a ] -> P.Attribute (a, "hour")
-  | Minute_of, [ a ] -> P.Attribute (a, "minute")
-  | Second_of, [ a ] -> P.Attribute (a, "second")
+  | (Year_of | Month_of | Day_of | Hour_of | Minute_of | Second_of), [ a ] ->
+    P.Attribute (a, Prelude.row_name row)
   | Wday, [ a ] -> P.meth a "isoweekday" []
   | Yday, [ a ] -> P.Attribute (P.meth a "timetuple" [], "tm_yday")
   | Floor_year, [ a ] ->
@@ -319,8 +342,17 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Floor_week, [ a ] -> P.Binary (Subtract, a, days (P.meth a "weekday" []))
   | Days, [ n ] -> days n
   | Months, [ n ] -> n
-  | Years, [ n ] -> P.Binary (Multiply, n, P.Int "12")
-  | Parse_date, [ s; f ] when not checked ->
+  | Parse (Primitive_text kind, Fails), [ s ] when not checked ->
+    (match kind with
+     | Int -> P.call "int" [ s ]
+     | Float -> P.call "float" [ s ]
+     | Bool -> P.Binary (Equal, s, P.Str "TRUE"))
+  | Parse (Primitive_text kind, invalid), [ s ] ->
+    let parsed = primitive kind s in
+    if invalid = Fails
+    then P.call "rp_parsed" [ parsed; P.Str (Primitive_text.expected kind) ]
+    else parsed
+  | Parse (Date_text, Fails), [ s; f ] when not checked ->
     P.meth
       (P.meth
          (P.Attribute (P.Name "datetime", "datetime"))
@@ -328,14 +360,16 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
          [ P.Positional s; P.Positional f ])
       "date"
       []
-  | (Parse_date | Parse_date_or_none), [ s; f ] ->
+  | Parse (Date_text, invalid), [ s; f ] ->
     let parsed =
       scalar_date
         (Polars.parse_date
            (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
            f)
     in
-    if row = Parse_date then P.call "rp_parsed" [ parsed ] else parsed
+    if invalid = Fails
+    then P.call "rp_parsed" [ parsed; P.Str (Prelude.expected Date_text) ]
+    else parsed
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -457,6 +491,17 @@ and node names (e : C.expr) : P.expr =
     else P.call "rp_real" [ v ]
   | Binary (Power, a, b) -> as_float (P.Binary (Power, go a, go b))
   | Binary (op, a, b) -> P.Binary (operator op, go a, go b)
+  | Convert { node = Builtin (((Floor | Ceiling | Trunc | Round) as rounding), [ x ]); _ }
+    when integer && not (Host.checked names) ->
+    (match rounding with
+     | Floor -> math "floor" (go x)
+     | Ceiling -> math "ceil" (go x)
+     | Trunc -> math "trunc" (go x)
+     | _ -> P.call "round" [ go x ])
+  | Convert x when integer ->
+    P.call
+      (if Host.checked names && T.repr (T.scalar x.typ) = Float then "rp_whole" else "int")
+      [ go x ]
   | Convert x -> as_float (go x)
   | Lift (bound, body) ->
     let tests =
@@ -477,8 +522,14 @@ and node names (e : C.expr) : P.expr =
     P.If (is_none (P.Walrus ("rp_fallback", go a)), go b, P.Name "rp_fallback")
   | Require x | Guarded (_, x) -> go x
   | Match (subject, arms) -> match_ names subject arms
-  | Lambda (ids, body) -> P.Lambda (List.map (Host.name names) ids, go body)
+  | Lambda (ids, body) ->
+    (match C.called ids body with
+     | Some helper when not (Host.checked names && C.integer_arithmetic body) ->
+       go { e with node = Variable helper }
+     | _ -> P.Lambda (List.map (Host.name names) ids, go body))
   | Apply (f, args) -> P.Call (go f, List.map (fun a -> P.Positional (go a)) args)
+  | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body ->
+    go body
   | Call { helper; args; body = None; _ } ->
     P.Call
       (go { e with node = Variable helper }, List.map (fun a -> P.Positional (go a)) args)
