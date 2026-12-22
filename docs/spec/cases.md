@@ -91,7 +91,9 @@ results are compared. A pending case is specified but not yet implemented.
 | C223 | Extracted helper argument promotion | `extracted(a, b) := a * b` called with `a: Int?` and `b: Float` | accepted: the `Int` argument promotes to `Float` as a numeric function argument, as `a * b` does inline | active |
 | C224 | Extracted helper with a date parameter | `extracted(m2) := m2 + days(-315)` called with a `Date` | accepted: a parameter added to a `Duration` is `Date` or `Duration`, settled at each call, so the call is typed as the inlined `m2 + days(-315)` | active |
 | C225 | Date and period instances of one helper | `back(d) := d - months(1)` called with a `Date` and with a `Period` | the `Date` call clamps to the end of the month and the `Period` call subtracts months, on the reference and every dialect | active |
-| C361 | Extraction keeps Int arithmetic | `extracted(d, c, b) := d * c * b` called with two Int arguments whose product is outside the Int range and a Float | arithmetic-overflow, as when the product is written inline; today the three parameters share one type, so the product is computed as Float | pending |
+| C361 | Extraction keeps Int arithmetic | `extracted(d, c, b) := d * c * b` called with two Int arguments whose product is outside the Int range and a Float | arithmetic-overflow, as when the product is written inline | active |
+| C364 | A shared helper checks Int arithmetic | `square(x) := x * x` called on one Int whose square is outside the Int range | arithmetic-overflow on every target, as when the product is written inline | active |
+| C366 | A helper passed as a value checks Int arithmetic | `map(xs, square)` where `square(x) := x * x` and a square is outside the Int range | arithmetic-overflow on every target | active |
 
 ### [Contextual requirements](types.md#contextual-requirements)
 
