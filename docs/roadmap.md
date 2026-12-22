@@ -222,6 +222,11 @@ Windows.
 15. **The remaining parsers**: `parse_int`, `parse_float`, `parse_bool`,
     `parse_datetime` and `parse_enum`, each an error on invalid text with an
     `_or_none` alias, as `parse_date` is now.
+16. **A console that stays responsive**
+    ([brief](briefs/result-architecture.md)): a submitted entry runs without
+    blocking the interface, so finished results still scroll, summarize and
+    complete while it runs; a column summary does not wait for a running
+    preview; and latency budgets for each are tested.
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 

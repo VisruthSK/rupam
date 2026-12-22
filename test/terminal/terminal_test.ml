@@ -374,7 +374,7 @@ if "-u" in sys.orig_argv and os.path.exists(os.environ.get("TEST_SLOW", "")):
 |}
 ;;
 
-let cancellation () =
+let with_slow_worker f =
   let dir = fresh [ "viewer-penguins.rp"; "penguins.csv" ] in
   let slow = Filename.concat dir "slow"
   and started = Filename.concat dir "started"
@@ -417,33 +417,57 @@ let cancellation () =
     ~dir
     [ "repl"; "--target"; "python-polars"; "viewer-penguins.rp" ]
     (fun c term ->
+       let start () =
+         touch slow;
+         type_ c term "s";
+         let pid, ready = started_pid () in
+         poll c ready;
+         Option.get !pid
+       in
+       let release () = Sys.remove slow in
+       let forget () = Sys.remove started in
        submit c term ":view penguins";
        see c "╭";
-       touch slow;
-       type_ c term "s";
-       let pid, ready = started_pid () in
-       poll c ready;
-       let first = Option.get !pid in
-       Sys.remove slow;
-       type_ c term "S";
-       see c "ordered by (species desc)";
-       check "superseded worker killed" (not (alive first));
-       type_ c term "q";
-       gone c "╭";
-       submit c term ":view penguins";
-       see c "╭";
-       Sys.remove started;
-       touch slow;
-       type_ c term "s";
-       let pid, ready = started_pid () in
-       poll c ready;
-       let second = Option.get !pid in
-       press c term K.Escape;
-       gone c "╭";
-       check "cancelled worker killed" (not (alive second));
-       Sys.remove slow;
-       submit c term ":preview penguins";
-       see c "344 rows")
+       f c term ~start ~release ~forget ~alive)
+;;
+
+let cancellation () =
+  with_slow_worker (fun c term ~start ~release ~forget ~alive ->
+    let first = start () in
+    release ();
+    type_ c term "S";
+    see c "ordered by (species desc)";
+    check "superseded worker killed" (not (alive first));
+    type_ c term "q";
+    gone c "╭";
+    submit c term ":view penguins";
+    see c "╭";
+    forget ();
+    let second = start () in
+    press c term K.Escape;
+    gone c "╭";
+    check "cancelled worker killed" (not (alive second));
+    release ();
+    submit c term ":preview penguins";
+    see c "344 rows")
+;;
+
+let paging_while_busy () =
+  with_slow_worker (fun c term ~start ~release ~forget:_ ~alive ->
+    let busy = start () in
+    see c "│  1 Adelie";
+    press c term K.Page_down;
+    gone c "│  1 Adelie";
+    see c "│ 13 Adelie";
+    check "the worker is still busy" (alive busy);
+    press c term K.Tab;
+    type_ c term " |> filter(flipper";
+    press c term K.Tab;
+    see c "filter(flipper_len";
+    press c term K.Escape;
+    press c term K.Escape;
+    gone c "╭";
+    release ())
 ;;
 
 let paste_keeps_input () =
@@ -488,6 +512,7 @@ let tests =
   [ ":target completes, chooses and runs like typed input", target_menu
   ; "paste keeps input as typed", paste_keeps_input
   ; "escape cancels a preview without killing the REPL worker", cancellation
+  ; "a finished result pages and completes while the worker is busy", paging_while_busy
   ; "completion menu filters while typing", completion
   ; "grid pipeline and saved source", grid_pipeline
   ; "multiline draft keeps the grid and defers writes", multiline_draft

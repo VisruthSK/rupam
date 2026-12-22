@@ -21,9 +21,16 @@ Every step is justified by a measurement on a representative session and
 kept only if the measurement improves; none of these is a default to build
 speculatively.
 
-## 1. Inspection independent of execution (alpha.2)
+## 1. Inspection independent of execution (started in alpha.2)
 
 A long join on the worker must not delay looking at a finished result.
+
+Done: while a viewer preview runs, its finished table still pages, and
+editing the draft cancels that preview and completes without waiting for a
+worker; `test/terminal/terminal_test.ml` holds the workers busy and checks
+both. Left for alpha.3: a column summary waits for the
+running preview, a submitted entry blocks the interface until it finishes,
+and latency budgets are not tested.
 
 - Completed results are read in-process from their published Arrow files, so
   viewport, summary and completion requests never queue behind the worker.
