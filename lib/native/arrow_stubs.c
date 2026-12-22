@@ -201,7 +201,10 @@ CAMLprim value rupam_arrow_open(value path) {
   for (int64_t i = 0; i < r->batches; i++) {
     r->starts[i] = r->rows;
     struct ArrowArrayView *v = verified_batch(r, i, &error);
-    if (!v) fail(r, "The result file has an unreadable batch");
+    /* A corrupt length must not size an allocation: the buffers have to hold it. */
+    if (!v || v->length < 0 || v->length > Max_long - r->rows ||
+        ArrowArrayViewValidate(v, NANOARROW_VALIDATION_LEVEL_DEFAULT, &error) != NANOARROW_OK)
+      fail(r, "The result file has an unreadable batch");
     r->rows += v->length;
   }
   r->starts[r->batches] = r->rows;
