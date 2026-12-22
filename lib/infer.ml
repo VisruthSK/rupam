@@ -15,6 +15,7 @@ type ctx =
   ; missing : C.policy option
   ; ledger : Requirement.ledger
   ; contextual : C.id list ref
+  ; reduced : bool ref
   ; empty : T.presence_var
   ; enclosing : T.presence_var
   }
@@ -53,6 +54,7 @@ let context ?parameters ?(facts = Fact.empty) env =
           !(env.supply))
         ()
   ; contextual = ref []
+  ; reduced = ref false
   ; empty = scope
   ; enclosing = scope
   }
@@ -86,6 +88,13 @@ let single (x : C.expr) =
   let p = parts x.span x.typ in
   constrain x.span (fun () -> T.restrict ~at:x.span [ T.Scalar ] p.shape);
   p
+;;
+
+(* A table's columns share their rows, which [ctx.empty] already accounts for. *)
+let beside_reductions ctx operands =
+  if ctx.columns = None && !(ctx.reduced)
+  then beside ctx.locals ctx.level operands
+  else List.map snd operands
 ;;
 
 let row_shapes = [ T.Scalar; T.Column ]
@@ -661,7 +670,10 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
   obligate
     ctx
     span
-    (make span (pointwise span level [ pa; pb ] value) (Binary (op, a, b)))
+    (make
+       span
+       (pointwise span level (beside_reductions ctx [ a, pa; b, pb ]) value)
+       (Binary (op, a, b)))
 
 and obligate ctx span (e : C.expr) =
   List.iter (discharge ctx span) (Fact.obligation e);
@@ -940,6 +952,7 @@ and instance ctx span name (h : helper) copy values ~missing =
       ~missing
       h.requirements
   in
+  if h.requirements <> [] then ctx.reduced := true;
   let body = discharge (Helper.body ctx.env h copy values) in
   make
     span
@@ -1233,6 +1246,9 @@ and builtins ctx : Builtins.context =
   ; empty = ctx.empty
   ; expr = expr ctx
   ; lambda = lambda ctx
+  ; locals = ctx.locals
+  ; reduced = ctx.reduced
+  ; defined = ctx.env.defined
   ; constant = constant_value ctx
   }
 

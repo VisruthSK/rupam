@@ -1,3 +1,6 @@
+mean(x) := sum(x) / sum(some(x))
+sd(x) := sqrt(var(x))
+
 positive(x) := if (coalesce(x > 0, FALSE)) x else None
 nonnegative(x) := if (coalesce(x >= 0, FALSE)) x else None
 nonzero(x) := if (coalesce(x != 0, FALSE)) x else None

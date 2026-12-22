@@ -291,6 +291,13 @@ results are compared. A pending case is specified but not yet implemented.
 | C105 | Skipping a missing group | grouped mutate with required x, missing grouping key and `group_missing = skip` | group-dependent result optional and excluded row None; row count unchanged | active |
 | C206 | Grouping by a column named c | `mutate(g := mean(a), by = c, missing = keep)` grouped by a column named `c` | the session's checks never collide with a grouping column: each group's mean, missing where the group has a missing `a` | active |
 
+### [Results](missing.md#results)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| C340 | A reduction beside the vector it reads | `x - median(x)` and `median(abs(x - median(x)))` over `[1.0, 2.0, 4.0]` | `[-1.0, 0.0, 2.0]`, whose entries are all present, so the outer `median` needs no policy | active |
+| C341 | A reduction beside a different vector | `x - median(y)` | `[Float?]`: `y` may be empty while `x` is not | active |
+
 ## Tables
 
 ### [Verbs](tables.md#verbs)

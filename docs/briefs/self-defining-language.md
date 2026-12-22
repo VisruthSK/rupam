@@ -1,7 +1,7 @@
 # A self-defining statistical language (experiment)
 
-**Status:** Pilot built (see [First results](#first-results)); the fold
-primitive waits for the author's [decisions](#decisions-for-the-author). High
+**Status:** Pilot and [fold primitive](#the-fold-primitive) built; the row
+builtins are next, blocked on two checker gaps (C338, C339). High
 priority: step 10 of `0.0.0-alpha.3`, after the smaller
 checker and alongside the Typed Core and kernel work, before the alpha.4
 interface. If any part does not work (primitives that do not suffice, facts
@@ -22,12 +22,10 @@ each function.
 
 ## Where it stands
 
-- Core names each reduction in a closed variant
-  (`Reduce of Prelude.reduction * policy * expr` in `lib/transformIR.ml`).
-  Each one's missing-value behaviour is a per-reduction table
-  (`Prelude.missing_is_value`), and every backend lowers each one by hand.
-  A primitive fold with an identity and a combine function would replace the
-  variant. `first` and `last` need order, which alpha.3 makes a requirement.
+- In Core, `sum`, `min` and `max` are one reduction, `Fold`, with a combine
+  function from a closed set. `mean` and `sd` are defined in
+  `lib/library.rp`. `median`, `var`, `n_distinct`, `first` and `last` are
+  still built in. Every backend prints the native operation for each one.
 - `center`, `scale`, `standardize`, `rescale`, `positive`, `nonnegative`,
   `nonzero` and `ratio` are Rupam definitions in `lib/library.rp`. The checker
   has no rule for any of them.
@@ -142,9 +140,8 @@ The spec says a function of scalar operations lifts over vectors and that
 `match?` propagates `None`, so both gaps are in the checker (C338, C339,
 pending). Row builtins cannot move to the library until they are closed.
 
-A definition of `mad` as `median(abs(x - median(x)))` works on columns. On a
-complete vector it asks for a missing policy, because a reduction of a vector
-stays optional and that makes every `x - median(x)` optional.
+A definition of `mad` as `median(abs(x - median(x)))` works on columns and on
+complete vectors.
 
 ### Cost
 
@@ -176,26 +173,51 @@ removed) and the library is 26 lines of Rupam. Eight functions are too few to
 pay for much. The reductions and row builtins hold most of the arms counted
 above.
 
-## Decisions for the author
+## The fold primitive
 
-1. **The shape of the fold primitive.** This brief proposed an identity, a
-   combine function and a presence rule. The spec makes `sum` and `prod` over
-   no values `None`, so 0 is not the identity of `sum`. Recommended: a combine
-   function alone, with `None` as the identity. The presence rule then follows
-   from the primitive (`reduceSkip_isSome`) and needs no table. `n`, which is
-   0 over no rows, becomes a `coalesce` around it.
-2. **Reductions that are not folds.** `median` and `quantile` need sorted
-   values, and `n_distinct` needs distinct ones. Either add ordering and
-   distinctness as primitives over a group, or keep these three as typed
-   externs. Recommended: externs until windows and `quantile` have landed.
-3. **`var` and `sd`.** Defined through `mean`, they round differently from
-   `stats::var` and `pl.var`. Lowering the definition to the native call is
-   sound only within the tolerance the spec allows for floats. The
-   alternative is to keep `var` as an extern and define `sd` as `sqrt(var(x))`.
-   Recommended: the extern.
-4. **Presence on vectors.** Whether an element of `x - median(x)` should be
-   known to be present because the vector it came from has one, as a column
-   entry already is. The spec now says a reduction of a vector stays optional.
+The author settled these on 2026-12-22:
+
+1. A fold has a combine function alone, and `None` is its identity. The
+   presence rule follows (`reduceSkip_isSome`).
+2. `median`, `quantile` and `n_distinct` stay externs.
+3. `var` stays an extern, and `sd(x)` is `sqrt(var(x))`.
+4. A reduction is present beside the vector it reads (C340). It stays optional
+   beside a different vector, which may be the only empty one (C341).
+5. Definitions must not slow the compiler or the generated code.
+
+The combine functions are a closed set (`Prelude.combine`: add, least,
+greatest). Each is associative, as `reduceSkip_append` requires, and has a
+native operation on every target. An arbitrary function would have neither
+guarantee, so the fold has no surface syntax. `reduce(xs, init, f)` remains
+the general fold over a vector.
+
+### Definitions with a native operation
+
+`mean` and `sd` stay single nodes in Core. The checker reads their result
+types from `lib/library.rp` once per process, the reference evaluator runs the
+definitions, and the backends print `mean`, `stats::sd`, `pl.std` and so on. The
+conformance and differential tests compare the two. Two alternatives cost more:
+
+- Expanding `mean` to a sum over a count at each call would leave every
+  backend to recognise the quotient again.
+- Instantiating the definition's type at each call made 64 calls of `mean`
+  allocate 65% more. Reading it once brought them back to the handwritten
+  rule's cost (116,036 words against 115,503).
+
+### Generated code
+
+For columns the output is unchanged. For vectors, `x - median(x)` used to
+compute the median again for every element. A reduction now runs once, before
+the loop. On 4,000 elements the exported Python went from 2.0 s to 0.2 s,
+including interpreter startup. Python also no longer filters `None` out of a
+vector that cannot hold it.
+
+### Compiler code
+
+This step made the compiler larger. Most of the new code is the presence rule
+for vectors (`Terms.beside`) and moving reductions out of loops. The brief
+expected the backends' reduction arms to disappear. They stay, because each
+one names a native operation.
 
 ## Questions to answer first
 

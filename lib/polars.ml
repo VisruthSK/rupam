@@ -380,7 +380,7 @@ and reduce
   let ddof = [ P.Keyword ("ddof", P.Int "1") ] in
   let value =
     match (r : Prelude.reduction) with
-    | Sum ->
+    | Fold Add ->
       let total =
         if checked && T.repr (T.scalar x.typ) = Int
         then (
@@ -399,8 +399,8 @@ and reduce
     | Median -> P.meth a "median" []
     | Var -> P.meth a "var" ddof
     | Sd -> P.meth a "std" ddof
-    | Min -> P.meth a "min" []
-    | Max -> P.meth a "max" []
+    | Fold Least -> P.meth a "min" []
+    | Fold Greatest -> P.meth a "max" []
     | Count -> length
     | Distinct -> cast (P.meth (drop a) "n_unique" []) "Int64"
     | First | Last -> P.meth (drop a) (if r = First then "first" else "last") []

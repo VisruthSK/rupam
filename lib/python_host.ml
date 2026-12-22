@@ -112,10 +112,12 @@ let scalar_date e = P.call "rp_scalar_date" [ e ]
 let add_months date months = P.call "rp_add_months" [ date; months ]
 
 let vector_reduction (plan : Dialect.reduction) input =
+  let typ = plan.input.typ in
+  let optional = T.is_optional (Option.value (T.vector_element typ) ~default:typ) in
   let reduce xs =
     let values = P.Name "rp_values" in
     let kept =
-      if plan.drop_missing
+      if plan.drop_missing && optional
       then
         P.call
           "list"
@@ -137,13 +139,13 @@ let vector_reduction (plan : Dialect.reduction) input =
       P.Call (P.Name f, [ P.Positional kept; P.Keyword ("default", P.Null) ])
     in
     match plan.reduction with
-    | Sum -> nonempty (P.call "sum" [ values ])
+    | Fold Add -> nonempty (P.call "sum" [ values ])
     | Mean -> nonempty (statistics "fmean")
     | Median -> nonempty (statistics "median")
     | Var -> several (statistics "variance")
     | Sd -> several (statistics "stdev")
-    | Min -> extreme "min"
-    | Max -> extreme "max"
+    | Fold Least -> extreme "min"
+    | Fold Greatest -> extreme "max"
     | Distinct ->
       P.call
         "len"
@@ -266,7 +268,7 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
     P.call "list" [ P.Call (P.Attribute (P.Name "dict", "fromkeys"), [ P.Positional a ]) ]
   | Map_each, [ a; f ] -> P.call "list" [ P.call "map" [ f; a ] ]
   | Retain, [ a; f ] -> P.call "list" [ P.call "filter" [ f; a ] ]
-  | Fold, [ a; init; f ] ->
+  | Accumulate, [ a; init; f ] ->
     P.Call
       ( P.Attribute (P.Name "functools", "reduce")
       , [ P.Positional f; P.Positional a; P.Positional init ] )

@@ -140,7 +140,7 @@ lost := mad_of([1.0, 2.0, 4.0])|};
     type-mismatch: Expected Column<Float>, found Column<Float?>
     mad_of : (Column<Float>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     column : Table<{a: Float}>
-    missing-policy-required: mad_of reduces a column that can be missing, through median. Say what to do with missing values: missing = skip ignores them, missing = keep makes the result missing, missing = error stops the run
-      4: median reduces the column here
+    mad_of : (Column<Float>) -> Float?; reduces x per group (median); needs missing = when x can be missing
+    lost : Float?
     |}]
 ;;

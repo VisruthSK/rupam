@@ -13,6 +13,12 @@ val pointwise
   -> Types.base
   -> Types.t
 
+val beside
+  :  (TransformIR.id * TransformIR.expr) list
+  -> int
+  -> (TransformIR.expr * Types.t) list
+  -> Types.t list
+
 val closest : string -> string list -> string option
 val did_you_mean : string option -> string
 val column : int -> Diagnostic.span -> Types.row -> string -> Types.t

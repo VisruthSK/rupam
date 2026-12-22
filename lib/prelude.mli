@@ -29,7 +29,7 @@ type row =
   | Deduplicate
   | Map_each
   | Retain
-  | Fold
+  | Accumulate
   | Sequence
   | Year_of
   | Month_of
@@ -49,14 +49,18 @@ type row =
   | Parse_date_or_none
 [@@deriving sexp_of]
 
+type combine =
+  | Add
+  | Least
+  | Greatest
+[@@deriving sexp_of, enumerate]
+
 type reduction =
-  | Sum
+  | Fold of combine
   | Mean
   | Median
   | Var
   | Sd
-  | Min
-  | Max
   | Distinct
   | First
   | Last

@@ -92,7 +92,10 @@ would otherwise be guaranteed present.
   `x - mean(x)` every entry that exists is present, because a column over no
   rows has no entries, so `mean(x - mean(x))` needs no policy. Without
   `by =`, `summarize` may see no rows and the result stays optional, as does
-  a reduction of a vector, which may be empty. `var` and `sd` need two
+  a reduction of a vector on its own, which may be empty. Beside the vector it
+  reads, the reduction is present: every entry of `x - median(x)` is present
+  when every entry of `x` is. In `x - median(y)` the result stays optional,
+  because `y` may be empty when `x` is not. `var` and `sd` need two
   present values and stay optional. The result type never changes in
   response to actual values.
 - Length-preserving transforms retain missing positions. For reductions used
