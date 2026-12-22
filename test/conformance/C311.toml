@@ -1,0 +1,16 @@
+id = "C311"
+status = "active"
+title = "Head of a sorted table without ties"
+section = "tables.md#order"
+program = '''`arrange(a) |> slice_head(n = 2)` where nothing proves `a` unique'''
+expected = '''accepted: the session checks the data and finds no ties'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/repeated_match.csv") |> arrange(a) |> slice_head(n = 2)
+'''
+
+[expect]
+value = '''d,a
+1,"x"
+1,"y"'''

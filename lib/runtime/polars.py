@@ -162,6 +162,16 @@ def rp_assert_present(frame, columns):
     return frame
 
 
+def rp_assert_total(frame, columns):
+    if frame.select(pl.struct(columns).is_duplicated().any()).collect().item():
+        raise RupamError(
+            "unordered-slice",
+            f"Some rows tie on {', '.join(columns)}, so their order is not decided. "
+            "Add columns to the sort until no two rows tie",
+        )
+    return frame
+
+
 def rp_present(series):
     if series.null_count() > 0:
         raise RupamError(

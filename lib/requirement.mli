@@ -14,7 +14,6 @@ type t =
   }
 
 type ledger
-type mark
 
 val ledger : ?parameters:TransformIR.id list -> stamp:(unit -> int) -> unit -> ledger
 val outside : ledger -> ledger
@@ -40,6 +39,4 @@ val instantiate
   -> TransformIR.expr
   -> TransformIR.expr
 
-val mark : ledger -> mark
-val raised_since : ledger -> mark -> kind -> bool
 val close : ledger -> TransformIR.expr -> TransformIR.expr

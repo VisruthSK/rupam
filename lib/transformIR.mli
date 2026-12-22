@@ -134,10 +134,16 @@ and table =
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : (column_id * direction) list option
+  ; order : order option
   ; restricted : string list
   ; refinements : (string * Interval.t) list
   ; relations : (string * combination * string * Interval.t) list
+  }
+
+and order =
+  { sorted : (column_id * direction) list
+  ; whole : bool
+  ; total : bool
   }
 
 and source =
@@ -203,6 +209,7 @@ and step =
       }
   | Assert_key of string list
   | Assert_present of string list
+  | Assert_total of string list
 
 type item =
   | Define of id * expr
@@ -247,4 +254,15 @@ val sexp_of_table : table -> Sexplib0.Sexp.t
 val column_id : table -> string -> column_id option
 val column_name : table -> column_id -> string
 val constant_text : constant -> string
-val project_order : table -> column_id list -> (column_id * direction) list option
+val project_order : table -> column_id list -> order option
+val keep_order : table -> (column_id -> column_id option) -> order option
+val unique : table -> string list -> bool
+val sorted_by : table -> string list option
+
+type totality =
+  | Unordered
+  | Total
+  | Unproved of string list
+  | Unprovable
+
+val totality : ?by:string list -> table -> totality

@@ -32,6 +32,8 @@ let explain (t : C.table) =
     | Assert_key columns -> "check that " ^ String.concat ", " columns ^ " is a key"
     | Assert_present columns ->
       "check that " ^ String.concat ", " columns ^ " is never missing"
+    | Assert_total columns ->
+      "check that no two rows tie on " ^ String.concat ", " columns
     | Pivot_longer _ -> "pivot longer"
     | Pivot_wider _ -> "pivot wider"
   in

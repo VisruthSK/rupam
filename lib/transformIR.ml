@@ -152,10 +152,16 @@ and table =
   ; schema : (string * Types.t) list
   ; rest : Types.base option
   ; keys : string list list
-  ; order : (column_id * direction) list option
+  ; order : order option
   ; restricted : string list
   ; refinements : (string * (Interval.t[@sexp.opaque])) list
   ; relations : (string * combination * string * (Interval.t[@sexp.opaque])) list
+  }
+
+and order =
+  { sorted : (column_id * direction) list
+  ; whole : bool
+  ; total : bool
   }
 
 and source =
@@ -221,6 +227,7 @@ and step =
       }
   | Assert_key of string list
   | Assert_present of string list
+  | Assert_total of string list
 [@@deriving sexp_of]
 
 type item =
@@ -293,18 +300,51 @@ let constant_text = function
   | Picture p -> Date_format.picture p
 ;;
 
-let project_order table columns =
+let unique table columns =
+  List.exists (List.for_all (fun c -> List.mem c columns)) table.keys
+;;
+
+let sorted_by table =
+  Option.map
+    (fun order -> List.map (fun (id, _) -> column_name table id) order.sorted)
+    table.order
+;;
+
+type totality =
+  | Unordered
+  | Total
+  | Unproved of string list
+  | Unprovable
+
+let totality ?(by = []) table =
+  match table.order, sorted_by table with
+  | None, _ | _, None -> Unordered
+  | Some { total = true; _ }, _ -> Total
+  | Some { whole; _ }, Some sorted ->
+    let columns = by @ List.filter (fun c -> not (List.mem c by)) sorted in
+    if unique table columns then Total else if whole then Unproved columns else Unprovable
+;;
+
+let keep_order table keep =
   Option.map
     (fun order ->
        let rec prefix = function
          | [] -> []
          | (id, direction) :: rest ->
-           (match List.find_index (( = ) id) columns with
+           (match keep id with
             | None -> []
             | Some id -> (id, direction) :: prefix rest)
        in
-       prefix order)
+       let sorted = prefix order.sorted in
+       { sorted
+       ; whole = order.whole && List.compare_lengths sorted order.sorted = 0
+       ; total = totality table = Total
+       })
     table.order
+;;
+
+let project_order table columns =
+  keep_order table (fun id -> List.find_index (( = ) id) columns)
 ;;
 
 let row table = { Types.fields = table.schema; rest = table.rest }
@@ -360,7 +400,8 @@ and exists_table f t =
           | Pivot_longer _
           | Pivot_wider _
           | Assert_key _
-          | Assert_present _ -> false)
+          | Assert_present _
+          | Assert_total _ -> false)
        (stages t)
 ;;
 
@@ -448,7 +489,8 @@ let rec map_table f t =
       | Pivot_longer _
       | Pivot_wider _
       | Assert_key _
-      | Assert_present _ ) as s -> s
+      | Assert_present _
+      | Assert_total _ ) as s -> s
   in
   let source =
     match t.source with

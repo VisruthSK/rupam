@@ -717,7 +717,7 @@ module Make (Tables : TABLES) = struct
            keys)
     | Take n -> R.Call (R.Name "slice_head", [ R.Named ("n", R.Number (string_of_int n)) ])
     | Distinct _ -> R.call "distinct" []
-    | Assert_key _ | Assert_present _ ->
+    | Assert_key _ | Assert_present _ | Assert_total _ ->
       invalid_arg "the session checks an assertion and never pipes it"
     | Pivot_longer { columns; names_to; values_to; _ } ->
       R.qualified
@@ -765,6 +765,7 @@ module Make (Tables : TABLES) = struct
     | Distinct _
     | Assert_key _
     | Assert_present _
+    | Assert_total _
     | Pivot_longer _
     | Pivot_wider _ -> []
   ;;
@@ -788,6 +789,8 @@ module Make (Tables : TABLES) = struct
       ]
     | Assert_present columns ->
       [ absent input columns (R.call "rp_missing_key" [ R.strings columns ]) ]
+    | Assert_total columns ->
+      [ repeated input columns (R.call "rp_order_tied" [ R.strings columns ]) ]
     | Pivot_wider { ids; names_from; levels; _ } ->
       let key = R.Name names_from in
       [ flagged
@@ -822,7 +825,7 @@ module Make (Tables : TABLES) = struct
     let located e = R.Located (s.at, e) in
     let output =
       match checking, s.step with
-      | _, (Assert_key _ | Assert_present _) -> input
+      | _, (Assert_key _ | Assert_present _ | Assert_total _) -> input
       | _, Pivot_wider { ids; names_from; values_from; levels } ->
         located (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels)
       | _, Summarize { by; measures } ->

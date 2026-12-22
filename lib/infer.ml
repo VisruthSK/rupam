@@ -1268,43 +1268,32 @@ and builtins ctx : Builtins.context =
 
 and stage_context ctx : Verbs.context =
   { expression =
-      (fun ?missing ?ordered ?(earlier = []) ~rows (table : C.table) x ->
+      (fun ?missing ?(earlier = []) ~rows (table : C.table) x ->
         let empty =
           T.known_presence
             (match (rows : Verbs.rows) with
              | Nonempty -> false
              | Possibly_empty -> true)
         in
-        let before = Requirement.mark ctx.ledger in
         let env =
           List.fold_left
             (fun env (name, value) -> bind env name (Inline value))
             ctx.env
             (List.rev earlier)
         in
-        let e =
-          expr
-            { ctx with
-              env
-            ; columns = Some (C.row table)
-            ; facts =
-                Fact.with_rows
-                  ~nonempty:(rows = Nonempty)
-                  (known_facts ctx.env (Fact.of_table table))
-            ; missing = (if missing = None then ctx.env.missing else missing)
-            ; empty
-            ; enclosing = empty
-            }
-            x
-        in
-        if ordered = Some false && Requirement.raised_since ctx.ledger before Order
-        then
-          fail
-            x.span
-            Unordered_slice
-            "first and last need a row order. arrange the table, or establish one with \
-             assert_key";
-        e)
+        expr
+          { ctx with
+            env
+          ; columns = Some (C.row table)
+          ; facts =
+              Fact.with_rows
+                ~nonempty:(rows = Nonempty)
+                (known_facts ctx.env (Fact.of_table table))
+          ; missing = (if missing = None then ctx.env.missing else missing)
+          ; empty
+          ; enclosing = empty
+          }
+          x)
   ; facts = (fun table -> known_facts ctx.env (Fact.of_table table))
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing

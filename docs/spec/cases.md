@@ -407,6 +407,11 @@ results are compared. A pending case is specified but not yet implemented.
 | C73 | Order survives filter and select | filter after total ordering, project away sort column, then lag | order witness preserved; no redundant sorting | pending |
 | C108 | Slice with ties dropped | `slice_min(score, n = 2, ties = drop)` with scores `[1,1,2]` then with `[1,2,2]` | first succeeds with sorted tied output; second needs cutoff tie-breaker | pending |
 | C121 | Lag within entry groups | `mutate(group := id, previous := lag(value, order_by = month), by = group)` with unique `id` | `lag` is ordered within the entry groups; uniqueness of the new `group` does not discharge the ordering requirement | pending |
+| C311 | Head of a sorted table without ties | `arrange(a) \|> slice_head(n = 2)` where nothing proves `a` unique | accepted: the session checks the data and finds no ties | active |
+| C312 | Head of a sorted table with ties | `arrange(d) \|> slice_head(n = 1)` where two rows share `d` | `unordered-slice` when the data is checked | active |
+| C313 | First within groups | `arrange(a) \|> summarize(f := first(a, missing = keep), by = d)` | accepted: only rows of one group must not tie | active |
+| C314 | Order survives removing its sort column | `assert_key(a) \|> arrange(a) \|> select(d) \|> slice_head(n = 2)` | accepted: the order was proved before `a` was removed | active |
+| C315 | Sorted output with ties | `arrange(d)` where two rows share `d` | sorted by `d`; tied rows compare as a set | active |
 
 ## Standard library
 

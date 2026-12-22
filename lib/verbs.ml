@@ -9,7 +9,6 @@ type rows =
 type context =
   { expression :
       ?missing:C.policy
-      -> ?ordered:bool
       -> ?earlier:(string * C.expr) list
       -> rows:rows
       -> C.table
@@ -68,15 +67,7 @@ let column_names (x : Syntax.expr) =
   | _ -> [ column_name x ]
 ;;
 
-let unique (t : C.table) columns =
-  List.exists (List.for_all (fun c -> List.mem c columns)) t.keys
-;;
-
-let total (t : C.table) =
-  match t.order with
-  | Some sorted -> unique t (List.map (fun (id, _) -> C.column_name t id) sorted)
-  | None -> false
-;;
+let unique = C.unique
 
 let rec prefix keep = function
   | c :: rest when keep c -> c :: prefix keep rest
@@ -86,8 +77,50 @@ let rec prefix keep = function
 let restrict keep (t : C.table) =
   { t with
     keys = List.filter (List.for_all keep) t.keys
-  ; order = Option.map (prefix (fun (id, _) -> keep (C.column_name t id))) t.order
+  ; order = C.keep_order t (fun id -> if keep (C.column_name t id) then Some id else None)
   }
+;;
+
+let positional_reduction e =
+  let found = ref None in
+  ignore
+    (C.exists
+       (fun e ->
+          match e.node with
+          | Reduce (r, _, x) when Prelude.positional r && C.shape x = Columnar ->
+            found := Some (e.span, Prelude.reduction_name r);
+            true
+          | _ -> false)
+       e);
+  !found
+;;
+
+let with_total_order ?(by = []) span verb (entry : C.table) (t : C.table) =
+  match C.totality ~by entry with
+  | Total -> t
+  | Unproved columns ->
+    let added = List.length t.stages_rev - List.length entry.stages_rev in
+    let later = List.filteri (fun i _ -> i < added) t.stages_rev in
+    let check : C.stage = { step = Assert_total columns; at = span } in
+    let order =
+      if by = []
+      then Option.map (fun (o : C.order) -> { o with total = true }) t.order
+      else t.order
+    in
+    { t with stages_rev = later @ (check :: entry.stages_rev); order }
+  | Unordered ->
+    fail
+      span
+      Unordered_slice
+      (verb ^ " needs an order, and this table's rows have none. arrange the table first")
+  | Unprovable ->
+    fail
+      span
+      Unordered_slice
+      (verb
+       ^ " needs rows whose order is fully decided, and a column the table was sorted by \
+          is gone, so ties cannot be ruled out. Use it before that column is removed or \
+          replaced, or arrange again")
 ;;
 
 let private_ (t : C.table) e =
@@ -475,6 +508,12 @@ let copied span (t : C.table) name copy =
     }
 ;;
 
+let ordered_for reading ?by entry t =
+  match reading with
+  | None -> t
+  | Some (span, name) -> with_total_order ?by span name entry t
+;;
+
 let select context span (t : C.table) (arguments : arguments) =
   let excluded, included =
     List.partition
@@ -514,8 +553,8 @@ let select context span (t : C.table) (arguments : arguments) =
   let kept =
     let order =
       match t.order with
-      | (None | Some []) as order -> order
-      | Some (_ :: _) ->
+      | (None | Some { sorted = []; _ }) as order -> order
+      | Some { sorted = _ :: _; _ } ->
         C.project_order t (List.map (fun n -> Option.get (C.column_id t n)) selected)
     in
     { t with
@@ -611,9 +650,7 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
   let t = apply_group_policy span policy t keys in
   let rows = if keys = [] then Possibly_empty else Nonempty in
   let measure earlier (name, (x : Syntax.expr)) =
-    let value =
-      context.expression ?missing ~ordered:(t.order <> None) ~earlier ~rows t x
-    in
+    let value = context.expression ?missing ~earlier ~rows t x in
     (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
      | T.Shapes _ | T.Mismatch ->
        fail x.span Scalar_required "A summary needs one value per group");
@@ -646,12 +683,19 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
   let computed =
     List.map (fun (n, v) -> Option.value (List.assoc_opt n hidden) ~default:n, v) measures
   in
+  let t =
+    ordered_for
+      (List.find_map (fun (_, v) -> positional_reduction v) computed)
+      ~by:keys
+      t
+      t
+  in
   let t = add span (Summarize { by = keys; measures = computed }) t in
   let t = if hidden = [] then t else add span (Rename hidden) t in
   { t with
     schema
   ; keys = [ keys ]
-  ; order = (if keys = [] then Some [] else None)
+  ; order = (if keys = [] then Some { sorted = []; whole = true; total = true } else None)
   ; restricted
   ; refinements = List.filter (fun (n, _) -> List.mem n keys) t.refinements
   ; relations =
@@ -698,6 +742,7 @@ let assign context span (t : C.table) ~by name (value : C.expr) =
 
 type mutation =
   { result : C.table
+  ; reading : (Syntax.span * string) option
   ; assigned : string list
   ; copies : (string * string) list
   }
@@ -752,9 +797,7 @@ let mutate context span (t : C.table) g =
   in
   let compute m (name, (x : Syntax.expr)) =
     let t = m.result in
-    let value =
-      context.expression ?missing ~ordered:(t.order <> None) ~rows:Nonempty t x
-    in
+    let value = context.expression ?missing ~rows:Nonempty t x in
     let value =
       if policy = Some Skip && C.reduces value
       then (
@@ -773,10 +816,17 @@ let mutate context span (t : C.table) g =
          let hidden = keys @ List.map snd m.copies in
          outputs context m.result Replaces ~verb:"mutate" ~hidden argument
          |> List.map (compute m)
-         |> install context keys m)
-      { result = t; assigned = []; copies = [] }
+         |> fun computed ->
+         let reading =
+           match m.reading with
+           | Some _ as found -> found
+           | None -> List.find_map (fun (_, _, v) -> positional_reduction v) computed
+         in
+         install context keys { m with reading } computed)
+      { result = t; reading = None; assigned = []; copies = [] }
       g.rest
   in
+  let m = { m with result = ordered_for m.reading ~by:keys t m.result } in
   match m.copies with
   | [] -> m.result
   | copies ->
@@ -838,6 +888,7 @@ let filter context span (t : C.table) g =
     let known = context.facts t in
     let facts = if decides_every_row then Fact.assume known condition true else known in
     let refined = Fact.present_columns facts in
+    let t = ordered_for (positional_reduction predicate) t t in
     let t = add span (Filter predicate) t in
     let t =
       { t with
@@ -873,7 +924,11 @@ let arrange context span (t : C.table) g =
     |> prefix Option.is_some
     |> List.map Option.get
   in
-  let t = add span (Arrange keys) { t with order = Some sorted } in
+  let t = ordered_for (List.find_map (fun (x, _) -> positional_reduction x) keys) t t in
+  let order : C.order =
+    { sorted; whole = List.compare_lengths sorted keys = 0; total = false }
+  in
+  let t = add span (Arrange keys) { t with order = Some order } in
   if List.exists (fun (x, _) -> private_ t x) keys then everything t else t
 ;;
 
@@ -1136,14 +1191,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
       | Some n, [] -> n
       | _ -> fail span Wrong_arguments "slice_head takes n = count"
     in
-    if not (total t)
-    then
-      fail
-        span
-        Unordered_slice
-        "slice_head needs a total order: arrange by columns that include a key of the \
-         table, or establish one with assert_key";
-    add span (Take n) t
+    add span (Take n) (with_total_order span "slice_head" t t)
   | Distinct ->
     let missing = get g Missing in
     let group_missing = get g Group_missing in

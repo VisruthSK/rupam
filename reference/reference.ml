@@ -980,6 +980,16 @@ and stage env frame (step : C.step) =
            "Some rows are missing %s and missing = error"
            (String.concat ", " names));
     frame
+  | Assert_total names ->
+    if List.exists (fun (_, rows) -> Array.length rows > 1) (groups names)
+    then
+      Diagnostic.fail
+        Unordered_slice
+        (Printf.sprintf
+           "Some rows tie on %s, so their order is not decided. Add columns to the sort \
+            until no two rows tie"
+           (String.concat ", " names));
+    frame
   | Pivot_longer { ids; columns; names_to; values_to; promotes } ->
     let ids = List.map (fun n -> n, List.assoc n frame.columns) ids in
     let promoted = function
