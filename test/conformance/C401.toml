@@ -7,7 +7,7 @@ expected = '''only the column whose name holds exactly that text'''
 
 [run]
 source = '''
-d := read_csv("conformance/data/dotted.csv")
+d := read_csv("conformance/data/dotted_columns.csv")
 t := d |> select(matches("a.b"))
 '''
 
