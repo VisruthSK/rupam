@@ -321,6 +321,30 @@ let operator : Syntax.binary -> R.operator = function
 let checked names v = if Host.checked names then R.call "rp_finite" [ v ] else v
 let dated names v = if Host.checked names then R.call "rp_date" [ v ] else v
 
+let in_domain names (e : C.expr) go =
+  let broken : Fact.domain -> R.operator = function
+    | Nonzero -> Equal
+    | Nonnegative -> Less
+    | Positive -> Less_equal
+  in
+  let obligations = if Host.checked names then Fact.unproven e else [] in
+  fun x ->
+    List.find_map
+      (function
+        | Fact.Domain (y, domain) as o when y == x ->
+          Some
+            (R.call
+               "rp_domain"
+               [ go x
+               ; R.Function
+                   ([ "rp_x" ], R.Binary (broken domain, R.Name "rp_x", R.Number "0"))
+               ; R.String (Fact.violation_text o)
+               ])
+        | Domain _ | Power _ -> None)
+      obligations
+    |> Option.value ~default:(go x)
+;;
+
 let structural (t : T.t) =
   T.shape_now t.shape = Some Vector
   ||
@@ -482,7 +506,7 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~checked:(Host.checked names)
         ~types:(List.map (fun (a : C.expr) -> a.typ) args)
         ~result:e.typ
-        (List.map go (Host.patterns Icu row args))
+        (List.map (in_domain names e go) (Host.patterns Icu row args))
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> Dplyr.approximately (go a) (go b)
@@ -491,7 +515,10 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.call "rp_int" [ R.Binary (operator op, go a, go b) ]
     | Binary (Equal, a, b) when structural a.typ -> equal a.typ (go a) (go b)
     | Binary (Not_equal, a, b) when structural a.typ -> R.Not (equal a.typ (go a) (go b))
+    | Binary (Power, a, b) when Host.checked names && Fact.unproven e <> [] ->
+      R.call "rp_power" [ go a; go b; R.String (Fact.violation_text (Fact.Power (a, b))) ]
     | Binary (op, a, b) ->
+      let go = in_domain names e go in
       (match
          Dplyr.date_arithmetic
            ~add_months:Dplyr.add_months

@@ -1,0 +1,14 @@
+status = "active"
+title = "A fractional power of a negative in the data"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`mutate(r := y ^ 0.5)` where a row holds `y = -4.0`'''
+expected = '''`refinement-required`'''
+
+[run]
+source = '''
+d := Table([{x = 0, y = 1.0}, {x = 2, y = -4.0}])
+result := d |> mutate(r := y ^ 0.5)
+'''
+
+[expect]
+diagnostic = "refinement-required"

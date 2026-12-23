@@ -1,0 +1,14 @@
+status = "active"
+title = "A missing operand breaks no requirement"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`8 / xs`, `7 % xs`, `sqrt(xs)`, `log2(xs)`, `xs ^ 0.5` and `2 ^ xs` over `xs := [4, None]`'''
+expected = '''the missing item stays missing, with no error'''
+
+[run]
+source = '''
+xs := [4, None]
+(8 / xs, 7 % xs, sqrt(xs), log2(xs), xs ^ 0.5, 2 ^ xs)
+'''
+
+[expect]
+value = '''([2.0, None], [3, None], [2.0, None], [2.0, None], [2.0, None], [16.0, None])'''

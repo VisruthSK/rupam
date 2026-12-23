@@ -14,6 +14,7 @@ type condition =
       }
   | Condition_present of C.expr
   | Values_present of C.expr
+  | In_domain of Fact.obligation
 
 type t =
   { condition : condition
@@ -22,7 +23,8 @@ type t =
   }
 
 type scope =
-  { within_rows : C.expr list
+  { each_row : bool
+  ; within_rows : C.expr list
   ; within_groups : C.expr list list
   }
 
@@ -46,11 +48,26 @@ let at rows scope = { scope with within_rows = scope.within_rows @ rows }
 (* A reduction reads whole groups, wherever the rows that asked for it are. *)
 let whole scope =
   match scope.within_rows with
-  | [] -> scope
-  | rows -> { within_rows = []; within_groups = scope.within_groups @ [ rows ] }
+  | [] -> { scope with each_row = true }
+  | rows ->
+    { each_row = true; within_rows = []; within_groups = scope.within_groups @ [ rows ] }
 ;;
 
-let conditions ~stops e =
+let rec differs_by_row (e : C.expr) =
+  match e.node with
+  | Column _ | Window _ -> true
+  | Reduce _ | Count -> false
+  | _ -> List.exists differs_by_row (C.children e)
+;;
+
+let has_rows (like : C.expr) =
+  let typ = T.single T.Int in
+  let count = { like with C.typ = T.column typ; node = C.Count }
+  and zero = { like with C.typ; node = Constant (Int Integer.zero) } in
+  { like with typ = T.column (T.single T.Bool); node = Binary (Greater, count, zero) }
+;;
+
+let conditions ~each_row ~stops e =
   let found = ref [] in
   let note scope condition =
     found
@@ -88,8 +105,9 @@ let conditions ~stops e =
         | Convert x | Unary (Negate, x) -> through scope x
         | Builtin ((Abs | Floor | Ceiling | Trunc | Round), [ x ]) -> through scope x
         | Builtin ((Sqrt | Log | Log2 | Log10), [ x ]) ->
-          ignore (through scope x);
-          true
+          absorbed scope x;
+          in_domain scope e;
+          false
         | Builtin (Exp, [ x ]) ->
           absorbed scope x;
           true
@@ -130,14 +148,11 @@ let conditions ~stops e =
              absorbed scope a;
              absorbed scope b;
              false)
-        | Binary (Div, a, b) ->
-          ignore (through scope a);
-          absorbed scope b;
-          true
-        | Binary (Power, a, b) ->
+        | Binary (((Div | Mod | Power) as op), a, b) ->
           absorbed scope a;
           absorbed scope b;
-          true
+          in_domain scope e;
+          op <> Mod
         | Require x ->
           absorbed scope x;
           note scope (Condition_present x);
@@ -179,13 +194,20 @@ let conditions ~stops e =
       note scope (Finite e);
       false)
     else overflows
+  and in_domain scope e =
+    let check obligation =
+      let once = not (differs_by_row (Fact.violation obligation)) in
+      let scope = if scope.each_row && once then at [ has_rows e ] scope else scope in
+      note scope (In_domain obligation)
+    in
+    List.iter check (Fact.unproven e)
   and bool_absent (a : C.expr) =
     { a with
       C.typ = { a.typ with base = T.Bool; presence = T.known_presence false }
     ; node = Builtin (Absent, [ a ])
     }
   in
-  ignore (visit { within_rows = []; within_groups = [] } e);
+  ignore (visit { each_row; within_rows = []; within_groups = [] } e);
   List.rev !found
 ;;
 
@@ -203,6 +225,6 @@ let domain_conditions ~stops (grid : C.grid) =
      | Some (Domain_range (first, last)) -> [ first; last ]
      | Some (Domain_items items) -> items
      | None -> invalid_arg "A computed domain is a range or list")
-    |> List.concat_map (conditions ~stops)
+    |> List.concat_map (conditions ~each_row:false ~stops)
     |> List.map (fun c -> { c with rows = kept @ c.rows }))
 ;;

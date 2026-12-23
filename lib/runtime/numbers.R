@@ -13,6 +13,24 @@ rp_not_finite <- function() {
   rp_fail("arithmetic-overflow", "Arithmetic overflow: a result is not finite")
 }
 
+rp_outside_domain <- function(message) {
+  rp_fail("refinement-required", message)
+}
+
+rp_domain <- function(x, broken, message) {
+  if (isTRUE(broken(x))) {
+    rp_outside_domain(message)
+  }
+  x
+}
+
+rp_power <- function(a, b, message) {
+  if (isTRUE((a < 0 && b != floor(b)) || (a == 0 && b < 0))) {
+    rp_outside_domain(message)
+  }
+  a^b
+}
+
 rp_int <- function(x) {
   if (any(abs(x) > 9007199254740991, na.rm = TRUE)) {
     rp_overflow()

@@ -102,10 +102,32 @@ let rec expression columns (scalar : scalar) depth =
     let binary op a b scalar =
       make (Binary (op, a, b)) scalar (a.nullable || b.nullable)
     in
+    let partial (operand : expr) ~accepts scalar result =
+      let zero s = make (Literal (if s = Int then Integer 0 else Real 0.)) s false in
+      let inside = accepts (zero operand.result) in
+      let inside =
+        if inside.nullable
+        then
+          make (Coalesce (inside, make (Literal (Logical false)) Bool false)) Bool false
+        else inside
+      in
+      G.oneof_weighted
+        [ 1, G.return result
+        ; 3, G.return (make (If (inside, result, zero scalar)) scalar result.nullable)
+        ]
+    in
     let cases =
       match scalar with
       | Int ->
-        [ ( 3
+        [ ( 1
+          , let* a = sub Int in
+            let* b = sub Int in
+            partial
+              b
+              ~accepts:(fun zero -> binary Not_equal b zero Bool)
+              Int
+              (binary Mod a b Int) )
+        ; ( 3
           , let* op = pick [ Add; Sub; Mul ] in
             let* a = sub Int in
             let* b = sub Int in
@@ -144,6 +166,22 @@ let rec expression columns (scalar : scalar) depth =
           , let* a = sub Float in
             let* d = pick [ 2.; 4.; -0.5 ] in
             G.return (binary Div a (make (Literal (Real d)) Float false) Float) )
+        ; ( 1
+          , let* a = sub Float in
+            let* s = pick [ Int; Float ] in
+            let* b = sub s in
+            partial
+              b
+              ~accepts:(fun zero -> binary Not_equal b zero Bool)
+              Float
+              (binary Div a b Float) )
+        ; ( 1
+          , let* a = sub Float in
+            partial
+              a
+              ~accepts:(fun zero -> binary Less zero a Bool)
+              Float
+              (make (Call ("sqrt", [ a ])) Float a.nullable) )
         ; 1, G.map (fun a -> make (Negate a) Float a.nullable) (sub Float)
         ; 1, G.map (fun a -> make (Call ("round", [ a ])) Float a.nullable) (sub Float)
         ; ( 1

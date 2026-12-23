@@ -1,0 +1,13 @@
+status = "active"
+title = "A zero divisor in a vector"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`map([1, 0], fn(x) 1 / x)`'''
+expected = '''`refinement-required` in a session, for one element as for a column'''
+
+[run]
+source = '''
+map([1, 0], fn(x) 1 / x)
+'''
+
+[expect]
+diagnostic = "refinement-required"

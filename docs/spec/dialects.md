@@ -72,9 +72,8 @@ runtime library function is a last resort, allowed only where the host has no di
 equivalent (for example `rp_seq`), and a target program carries only the functions it
 calls. Checked execution may use more of them, for the dynamic checks that code
 generation erases.
-A dynamic check on a column currently covers every row, including rows that an
-`if` or `match` does not select, so it can report an error that unchecked
-execution would not reach.
+A dynamic check on a column covers the rows that reach the operation: the branch
+an `if` or `match` selects, and the side of `and`, `or` or `??` that runs.
 
 The viewer compiles Rupam expressions through the same selected dialect as the REPL and script compiler.
 The manifest is derived from the TransformIR, lock and capability table.

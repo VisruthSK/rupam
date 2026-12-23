@@ -461,6 +461,9 @@ let flag ~scalar (c : Checks.t) =
       , P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ]) )
     | Condition_present x -> on (go x) "is_null", failing "rp_condition_missing"
     | Values_present x -> on (go x) "is_null", failing "rp_value_missing"
+    | In_domain o ->
+      ( go (Fact.violation o)
+      , P.Lambda ([], P.call "rp_outside_domain" [ P.Str (Fact.violation_text o) ]) )
   in
   let every = function
     | [] -> None
@@ -795,13 +798,13 @@ let staged ~checked ~scalar (s : C.stage) =
       in
       P.call "rp_checked" [ apply (); P.names by; P.List flags ]
   in
-  let computed ?(by = []) expressions =
-    verified ~by (List.concat_map (Checks.conditions ~stops) expressions)
+  let computed ?(by = []) ?(each_row = true) expressions =
+    verified ~by (List.concat_map (Checks.conditions ~each_row ~stops) expressions)
   in
   match s.step with
   | Filter x -> computed [ x ]
   | Mutate { value; by; _ } -> computed ~by [ value ]
-  | Summarize { measures; by } -> computed ~by (List.map snd measures)
+  | Summarize { measures; by } -> computed ~by ~each_row:false (List.map snd measures)
   | Arrange keys -> computed (List.map fst keys)
   | Validate checks ->
     let check (check, x) =

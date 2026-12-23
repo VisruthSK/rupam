@@ -1110,6 +1110,11 @@ module Make (Tables : TABLES) = struct
           "rp_unparsed"
       | Condition_present x -> failing (missing (go x)) "rp_missing"
       | Values_present x -> failing (missing (go x)) "rp_missing_value"
+      | In_domain o ->
+        failing
+          ~arguments:[ R.String (Fact.violation_text o) ]
+          (go (Fact.violation o))
+          "rp_outside_domain"
     in
     let every = function
       | [] -> None
@@ -1258,7 +1263,13 @@ module Make (Tables : TABLES) = struct
           | Expand grid | Complete { grid; _ } -> Checks.domain_conditions ~stops grid
           | _ -> []
         in
-        List.concat_map (Checks.conditions ~stops) (step_expressions s.step) @ domains)
+        let each_row =
+          match s.step with
+          | Summarize _ -> false
+          | _ -> true
+        in
+        List.concat_map (Checks.conditions ~each_row ~stops) (step_expressions s.step)
+        @ domains)
       else []
     in
     let sites =

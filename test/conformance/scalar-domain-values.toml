@@ -1,0 +1,14 @@
+status = "active"
+title = "Operands inside their domain pass the check"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`3 / n`, `7 % n`, `sqrt(n)`, `log(n)`, `(-n) ^ n` and `n ^ 0.5` where `n` is 1 but not known to be'''
+expected = '''the values: a check changes no result'''
+
+[run]
+source = '''
+n := sum([1, 1, -1]) ?? 0
+(3 / n, 7 % n, sqrt(n), log(n), (-n) ^ n, n ^ 0.5)
+'''
+
+[expect]
+value = '''(3.0, 0, 1.0, 0.0, -1.0, 1.0)'''
