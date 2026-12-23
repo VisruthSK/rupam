@@ -1442,6 +1442,12 @@ and pattern_interval ~integral (p : C.pattern) =
   | Named (_, p) | Present p -> pattern_interval ~integral p
   | _ -> None
 
+and pattern_exclusions ~integral (p : C.pattern) =
+  match p with
+  | Either ps -> List.concat_map (pattern_exclusions ~integral) ps
+  | Named (_, p) | Present p -> pattern_exclusions ~integral p
+  | _ -> Option.bind (pattern_interval ~integral p) Interval.complement |> Option.to_list
+
 and bound_whole (p : C.pattern) =
   match p with
   | Bind id | Named (id, _) -> Some id
@@ -1496,11 +1502,7 @@ and match_ ctx span (subject : C.expr) syntax_arms =
              }
            | None -> ctx
          in
-         if arm.guard = None
-         then (
-           match within with
-           | Some i -> excluded := Option.to_list (Interval.complement i) @ !excluded
-           | None -> ());
+         if arm.guard = None then excluded := pattern_exclusions ~integral p @ !excluded;
          let env =
            List.fold_left
              (fun env (n, id, t) -> bind env n (Value { id; scheme = T.mono (shaped t) }))

@@ -511,9 +511,12 @@ Sources:
 - `n()` is `> 0` within a nonempty group and `>= 0` over an arbitrary table;
 - comparisons and presence tests in filters, `if` branches and match guards;
 - match patterns: a range or numeric literal arm knows its bounds, an arm
-  after an unguarded half-line arm (`..<18`, `65..`) knows the complement,
-  and a variable bound to the whole subject carries the subject's facts and
-  requirements. Known bounds count toward exhaustiveness, so after
+  after an unguarded half-line arm (`..<18`, `65..`) knows the complement, an
+  arm after an unguarded `0` arm knows the subject is not zero, as the `else`
+  of `if (x == 0)` does, and a variable bound to the whole subject carries the
+  subject's facts and requirements. An arm after a pattern with alternatives
+  (`0 | ..<0`) knows this for each of them. None of these say that the subject
+  is present. Known bounds count toward exhaustiveness, so after
   `filter(age >= 0)` the arms `0..<18` and `18..` cover `age`;
 - calls of helpers that return a Boolean. A helper's scheme records two
   propositions about its parameters: what holds when it returns `TRUE` and what
