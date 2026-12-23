@@ -523,6 +523,9 @@ let reduction
         (match T.repr (T.scalar input.typ) with
          | Time -> time_extreme value
          | _ -> value)
+    | Fold ((Either | Both) as f) ->
+      let name = Prelude.reduction_name (Fold f) in
+      if drop_missing then present (R.Name name) else R.call name [ x ]
     | Distinct -> double (distinct x ~drop_missing)
     | First | Last ->
       R.qualified

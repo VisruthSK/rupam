@@ -1,0 +1,18 @@
+status = "active"
+title = "Any inside a helper"
+section = "missing.md#results"
+program = '''`has_big(x) := any(x > 3)` used in a grouped `mutate`'''
+expected = '''the helper needs no policy on a required column, and every row of a group gets that group's answer'''
+
+[run]
+source = '''
+has_big(x) := any(x > 3)
+result := Table([{g = "a", x = 1}, {g = "a", x = 5}, {g = "b", x = 2}]) |> mutate(big := has_big(x), by = g)
+'''
+
+[expect]
+type = '''Table<{g: String, x: Int, big: Bool}>'''
+value = '''g,x,big
+"a",1,TRUE
+"a",5,TRUE
+"b",2,FALSE'''

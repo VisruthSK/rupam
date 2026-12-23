@@ -84,6 +84,7 @@ let signature level (row : Prelude.row) =
 let folded : Prelude.combine -> T.kind = function
   | Add | Multiply -> Number
   | Least | Greatest -> Comparable
+  | Either | Both -> Any
 ;;
 
 let typ level : Prelude.builtin -> T.t =
@@ -97,6 +98,9 @@ let typ level : Prelude.builtin -> T.t =
     arrow [ T.optional a ] (T.optional a)
   | Reduction (Fold Multiply | Mean | Median | Var | Sd) ->
     arrow [ T.optional (T.fresh ~kind:Number level) ] (T.optional (T.single Float))
+  | Reduction (Fold (Either | Both)) ->
+    let a = T.optional (T.single Bool) in
+    arrow [ a ] a
   | Reduction Distinct -> arrow [ T.optional (T.fresh_element level) ] (T.single Int)
   | Reduction (First | Last) ->
     let a = T.fresh_element level in
@@ -434,7 +438,15 @@ and reduction ctx span n r missing (v : C.expr) =
       fail span Column_required (n ^ " needs a column or a vector, not a single value")
   in
   ctx.reduced := true;
-  let policy = Requirement.reduction ctx.ledger span r missing v in
+  let result =
+    if Prelude.reads_missing r
+    then (
+      let presence = T.fresh_presence ctx.level in
+      T.at_most presence pv.presence;
+      Some presence)
+    else None
+  in
+  let policy = Requirement.reduction ?result ctx.ledger span r missing v in
   let v =
     match r, T.repr pv.base with
     | (Fold Add | Mean), Bool ->
@@ -455,6 +467,9 @@ and reduction ctx span n r missing (v : C.expr) =
     | Mean | Sd ->
       let { Scope.base; present } = List.assoc (Prelude.reduction_name r) ctx.defined in
       to_float v, if present then one_present base else T.optional (T.single base)
+    | Fold (Either | Both) ->
+      expect_base span T.Bool value;
+      v, { (T.single T.Bool) with presence = Option.value result ~default:pv.presence }
     | Fold Multiply | Median -> to_float v, one_present T.Float
     | Var -> to_float v, T.optional (T.single Float)
     | Distinct | Count -> v, T.single Int

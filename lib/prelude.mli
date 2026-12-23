@@ -68,6 +68,8 @@ type combine =
   | Multiply
   | Least
   | Greatest
+  | Either
+  | Both
 [@@deriving sexp_of, enumerate]
 
 type reduction =
@@ -87,7 +89,7 @@ type builtin =
   | Reduction of reduction
   | Coalesce
 
-val missing_is_value : reduction -> bool
+val reads_missing : reduction -> bool
 val positional : reduction -> bool
 val all : (string * builtin) list
 val row_name : row -> string

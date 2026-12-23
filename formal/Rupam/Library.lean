@@ -80,6 +80,58 @@ theorem reduceSkip_append (f : α → α → α) (assoc : ∀ a b c, f (f a b) c
     rw [ih, ← combine_assoc f assoc]
     rfl
 
+-- `any` and `all` under `keep`. Unlike the other combine functions, a decisive value
+-- wins over a missing one, so missing is not the identity here.
+def kleene (decisive : Bool) : Option Bool → Option Bool → Option Bool
+  | some a, some b => some (if a = decisive then a else b)
+  | some a, none => if a = decisive then some a else none
+  | none, some b => if b = decisive then some b else none
+  | none, none => none
+
+def reduceKeep (decisive : Bool) (values : List (Option Bool)) : Option Bool :=
+  values.foldr (kleene decisive) (some !decisive)
+
+theorem kleene_identity (decisive : Bool) (a : Option Bool) :
+    kleene decisive (some !decisive) a = a := by
+  cases decisive <;> rcases a with _ | a <;> first | rfl | (cases a <;> rfl)
+
+theorem kleene_assoc (decisive : Bool) (a b c : Option Bool) :
+    kleene decisive (kleene decisive a b) c = kleene decisive a (kleene decisive b c) := by
+  cases decisive <;> rcases a with _ | _ | _ <;> rcases b with _ | _ | _ <;>
+    rcases c with _ | _ | _ <;> rfl
+
+theorem reduceKeep_append (decisive : Bool) (xs ys : List (Option Bool)) :
+    reduceKeep decisive (xs ++ ys) =
+      kleene decisive (reduceKeep decisive xs) (reduceKeep decisive ys) := by
+  induction xs with
+  | nil => exact (kleene_identity decisive _).symm
+  | cons head tail ih =>
+    show kleene decisive head (reduceKeep decisive (tail ++ ys)) = _
+    rw [ih, ← kleene_assoc]
+    rfl
+
+-- Under `skip`, and on a column with no missing values, the result is present.
+theorem reduceKeep_present (decisive : Bool) (values : List Bool) :
+    (reduceKeep decisive (values.map some)).isSome = true := by
+  induction values with
+  | nil => rfl
+  | cons head tail ih =>
+    show (kleene decisive (some head) (reduceKeep decisive (tail.map some))).isSome = true
+    cases h : reduceKeep decisive (tail.map some) with
+    | none => simp [h] at ih
+    | some _ => rfl
+
+theorem reduceKeep_decisive (decisive : Bool) (values : List (Option Bool)) :
+    reduceKeep decisive values = some decisive ↔ some decisive ∈ values := by
+  induction values with
+  | nil => cases decisive <;> simp [reduceKeep]
+  | cons head tail ih =>
+    show kleene decisive head (reduceKeep decisive tail) = some decisive ↔ _
+    rw [List.mem_cons, ← ih]
+    generalize reduceKeep decisive tail = rest
+    cases decisive <;> rcases head with _ | _ | _ <;> rcases rest with _ | _ | _ <;>
+      simp [kleene]
+
 -- `mean(x)` as `sum(x) / sum(some(x))`: the count is zero exactly where the sum
 -- is missing, so the division never divides by zero.
 def countPresent (values : List (Option α)) : Nat :=

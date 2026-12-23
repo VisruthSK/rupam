@@ -395,9 +395,7 @@ let aggregate e (reduction : Prelude.reduction) policy values =
   if policy = C.Fail && Array.mem Missing values
   then fail e Missing_under_error "A reduction met a missing value and missing = error"
   else if
-    policy = C.Keep
-    && (not (Prelude.missing_is_value reduction))
-    && Array.mem Missing values
+    policy = C.Keep && (not (Prelude.reads_missing reduction)) && Array.mem Missing values
   then Missing
   else (
     let xs = List.filter (( <> ) Missing) (Array.to_list values) in
@@ -413,6 +411,13 @@ let aggregate e (reduction : Prelude.reduction) policy values =
     | Distinct, _ ->
       let kept = if policy = C.Keep then Array.to_list values else xs in
       Int (Integer.of_int (List.length (List.sort_uniq compare kept)))
+    | Fold ((Either | Both) as f), _ ->
+      let decisive = Bool (f = Either) in
+      if List.mem decisive xs
+      then decisive
+      else if policy = C.Keep && Array.mem Missing values
+      then Missing
+      else Bool (f = Both)
     | _, [] -> Missing
     | Var, [ _ ] -> Missing
     | Fold Add, Int _ :: _ ->
@@ -424,6 +429,7 @@ let aggregate e (reduction : Prelude.reduction) policy values =
         | Multiply -> Float (number a *. number b)
         | Least -> if compare_values a b <= 0 then a else b
         | Greatest -> if compare_values a b >= 0 then a else b
+        | Either | Both -> invalid_arg "Reference.aggregate: any and all are above"
       in
       checked e (fun () -> List.fold_left combine x rest)
     | Median, _ ->

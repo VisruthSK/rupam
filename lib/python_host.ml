@@ -226,6 +226,14 @@ let vector_reduction (plan : Dialect.reduction) input =
         (as_float (P.Call (P.Attribute (P.Name "math", "prod"), [ P.Positional values ])))
     | Fold Least -> extreme "min"
     | Fold Greatest -> extreme "max"
+    | Fold ((Either | Both) as f) when plan.drop_missing || not optional ->
+      P.call (Prelude.reduction_name (Fold f)) [ kept ]
+    | Fold ((Either | Both) as f) ->
+      let decisive = P.Bool (f = Either) in
+      P.If
+        ( P.Binary (In, decisive, bound)
+        , decisive
+        , P.If (P.Binary (In, P.Null, values), P.Null, P.Bool (f = Both)) )
     | Distinct ->
       P.call
         "len"

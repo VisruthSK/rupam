@@ -1,0 +1,15 @@
+status = "active"
+title = "Any and all of a vector"
+section = "missing.md#results"
+program = '''`any` and `all` of vectors with a missing item, and of no items'''
+expected = '''the rules of a column; with no items `any` is `FALSE` and `all` is `TRUE`'''
+
+[run]
+source = '''
+maybe := [FALSE, None]
+none_left := keep([1, 2], fn(x) x > 5)
+(any(maybe, missing = keep), any(maybe, missing = skip), all(maybe, missing = keep), all([TRUE, None], missing = keep), any(none_left > 0), all(none_left > 0))
+'''
+
+[expect]
+value = '''(None, FALSE, FALSE, None, FALSE, TRUE)'''

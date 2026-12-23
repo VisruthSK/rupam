@@ -164,10 +164,14 @@ let conditions ~each_row ~stops e =
           then note inside (Values_present x);
           (match r with
            | Fold Add when Host.integer x ->
-             note inside (Int_sum x);
+             let missing_wins = C.decided decision = Keep && T.is_optional x.typ in
+             note
+               (if missing_wins then at [ none_absent x ] inside else inside)
+               (Int_sum x);
              false
            | Fold (Add | Multiply) | Mean | Median | Var | Sd -> true
-           | Fold (Least | Greatest) | First | Last | Count | Distinct -> false)
+           | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
+             false)
         | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->
           let inside = whole scope in
           ignore (through inside input);
@@ -201,6 +205,10 @@ let conditions ~each_row ~stops e =
       note scope (In_domain obligation)
     in
     List.iter check (Fact.unproven e)
+  and none_absent (x : C.expr) =
+    let absent = bool_absent x in
+    let some_absent = { absent with node = Reduce (Fold Either, Decided Skip, absent) } in
+    { absent with node = Unary (Not, some_absent) }
   and bool_absent (a : C.expr) =
     { a with
       C.typ = { a.typ with base = T.Bool; presence = T.known_presence false }

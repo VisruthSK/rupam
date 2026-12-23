@@ -404,6 +404,11 @@ and reduce
         P.Null
     | Fold Least -> P.meth source "min" []
     | Fold Greatest -> P.meth source "max" []
+    | Fold ((Either | Both) as f) ->
+      P.meth
+        source
+        (Prelude.reduction_name (Fold f))
+        (if drop_missing then [] else [ P.Keyword ("ignore_nulls", P.Bool false) ])
     | Count -> length
     | Distinct -> cast (P.meth (drop source) "n_unique" []) "Int64"
     | First | Last -> P.meth (drop source) (if r = First then "first" else "last") []

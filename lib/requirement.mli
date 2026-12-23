@@ -7,6 +7,7 @@ type t =
   { stamp : int
   ; kind : kind
   ; reduced : Types.t
+  ; result : Types.presence_var option
   ; depends : TransformIR.id list
   ; origin : Syntax.span
   ; reader : string
@@ -21,7 +22,8 @@ val raised : ledger -> t list
 val remember : ledger -> TransformIR.id -> TransformIR.expr -> unit
 
 val reduction
-  :  ledger
+  :  ?result:Types.presence_var
+  -> ledger
   -> Syntax.span
   -> Prelude.reduction
   -> TransformIR.policy option

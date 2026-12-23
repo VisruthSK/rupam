@@ -294,6 +294,7 @@ let replace columns column =
 
 let measure columns =
   let numbers = List.filter (fun c -> numeric c.scalar) columns in
+  let flags = List.filter (fun c -> c.scalar = Bool) columns in
   let column_of c = make (Column c.name) c.scalar c.optional in
   G.oneof_weighted
     ([ 2, G.return (make (Reduce (Rows, None)) Int false)
@@ -302,6 +303,14 @@ let measure columns =
            (fun c -> make (Reduce (Distinct, Some (column_of c))) Int false)
            (G.oneof_list columns) )
      ]
+     @ (match flags with
+        | [] -> []
+        | _ ->
+          [ ( 2
+            , let* c = G.oneof_list flags in
+              let* r = pick [ Any; All ] in
+              G.return (make (Reduce (r, Some (column_of c))) Bool c.optional) )
+          ])
      @
      match numbers with
      | [] -> []
