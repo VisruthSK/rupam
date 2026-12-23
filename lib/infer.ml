@@ -1202,8 +1202,16 @@ and pass
     expect v.span param v.typ;
     v
   | _ ->
-    let pp = parts v.span param
-    and pv = parts v.span v.typ in
+    (* A whole vector can have been constrained as a single nested value.
+       Only a required wrapper denotes the vector itself. *)
+    let passing_type (t : T.t) =
+      match T.shape_now t.shape, T.presence_now t.presence, T.repr t.base with
+      | Some Scalar, Some false, Nested inner when T.shape_now inner.shape = Some Vector
+        -> inner
+      | _ -> t
+    in
+    let pp = parts v.span (passing_type param)
+    and pv = parts v.span (passing_type v.typ) in
     if T.shape_now pv.shape = Some T.Scalar && not (T.allows pp.shape T.Scalar)
     then on_scalar v.span;
     constrain v.span (fun () -> T.merge_shapes pp.shape pv.shape);
