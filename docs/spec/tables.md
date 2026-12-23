@@ -295,7 +295,9 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
   declared values. `nesting(a, b)` supplies only observed combinations as one domain
   in a product. The result has only domain columns and grouping uniqueness.
   A supplied domain can use reductions on the input columns, such as
-  `year = min(year)..max(year)`. Evaluate it separately in each `by =` group.
+  `year = min(year)..max(year)`. Such a domain must be a range or a
+  list, whose bounds or items are any expressions with one value per group;
+  another form is `unsupported-feature`. Evaluate it separately in each `by =` group.
   On empty input, a domain that reads the rows contributes no combinations.
   An independent domain such as `year = 2020..2026` still supplies those years
   when ungrouped. Supplied values cannot be missing and must

@@ -960,10 +960,9 @@ module Make (Tables : TABLES) = struct
     | Assert_total _
     | Assert_cutoff _
     | Pivot_longer _
-    | Expand _
-    | Complete _
     | Validate _
     | Pivot_wider _ -> []
+    | Expand grid | Complete { grid; _ } -> grid.within
   ;;
 
   let absent input columns failure =
@@ -1249,10 +1248,14 @@ module Make (Tables : TABLES) = struct
     in
     let conditions =
       if Host.checked names
-      then
-        List.concat_map
-          (Checks.conditions ~stops:(fun _ -> false))
-          (step_expressions s.step)
+      then (
+        let stops _ = false in
+        let domains =
+          match s.step with
+          | Expand grid | Complete { grid; _ } -> Checks.domain_conditions ~stops grid
+          | _ -> []
+        in
+        List.concat_map (Checks.conditions ~stops) (step_expressions s.step) @ domains)
       else []
     in
     let sites =
@@ -1636,20 +1639,16 @@ module Tibbles = struct
 
   let computed input ~by name holds values render =
     let result =
-      match (C.inlined values).node with
-      | Sequence (first, last) ->
+      match C.computed_domain values with
+      | Some (Domain_range (first, last)) ->
         let first = render first
         and last = render last in
         R.If
           ( R.Binary (Less_equal, first, last)
           , double (R.Binary (Range, first, last))
           , R.call "numeric" [] )
-      | List items -> R.call "c" (List.map render items)
-      | _ ->
-        Diagnostic.fail
-          ~span:values.span
-          Unsupported_feature
-          "A computed dplyr domain needs a range or list"
+      | Some (Domain_items items) -> R.call "c" (List.map render items)
+      | None -> invalid_arg "A computed domain is a range or list"
     in
     let result =
       if by <> []
@@ -2056,8 +2055,8 @@ module Tidypolars = struct
     let rec fresh n = if List.mem n by || n = name then fresh (n ^ "_") else n in
     let column n = R.Call (pl "col", [ R.Positional (R.String n) ]) in
     let fields, build =
-      match (C.inlined values).node with
-      | Sequence (first, last) ->
+      match C.computed_domain values with
+      | Some (Domain_range (first, last)) ->
         ( [ first; last ]
         , (function
             | [ a; b ] ->
@@ -2065,13 +2064,9 @@ module Tidypolars = struct
                 ( pl "int_ranges"
                 , [ R.Positional a; R.Positional (R.Binary (Add, b, R.Number "1")) ] )
             | _ -> assert false) )
-      | List items ->
+      | Some (Domain_items items) ->
         items, fun xs -> R.Call (pl "concat_list", List.map (fun x -> R.Positional x) xs)
-      | _ ->
-        Diagnostic.fail
-          ~span:values.span
-          Unsupported_feature
-          "A computed Polars domain needs a range or list"
+      | None -> invalid_arg "A computed domain is a range or list"
     in
     let names = List.mapi (fun i _ -> fresh (".domain" ^ string_of_int i)) fields in
     let measures = List.map2 (fun n x -> R.Named (n, render x)) names fields in

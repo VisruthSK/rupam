@@ -1392,6 +1392,13 @@ let domain context (t : C.table) (label, (x : Syntax.expr)) =
     if T.is_optional element
     then fail x.span Wrong_arguments "The values you give a domain cannot be missing";
     ignore (storable x.span { values with typ = element });
+    if C.reads_rows values && C.computed_domain values = None
+    then
+      fail
+        x.span
+        Unsupported_feature
+        "Values that read the table are a range or a list, such as min(year)..max(year) \
+         or [min(year), max(year)]";
     Supplied { name; holds = element; values }
 ;;
 

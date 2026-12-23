@@ -188,3 +188,21 @@ let conditions ~stops e =
   ignore (visit { within_rows = []; within_groups = [] } e);
   List.rev !found
 ;;
+
+let domain_conditions ~stops (grid : C.grid) =
+  let present (like : C.expr) name =
+    let typ = T.optional (T.column (T.single T.Bool)) in
+    let column = { like with C.typ; node = Column name } in
+    bool column (Unary (Not, bool column (Builtin (Absent, [ column ]))))
+  in
+  C.grid_expressions grid
+  |> List.filter C.reads_rows
+  |> List.concat_map (fun values ->
+    let kept = if grid.present then List.map (present values) grid.within else [] in
+    (match C.computed_domain values with
+     | Some (Domain_range (first, last)) -> [ first; last ]
+     | Some (Domain_items items) -> items
+     | None -> invalid_arg "A computed domain is a range or list")
+    |> List.concat_map (conditions ~stops)
+    |> List.map (fun c -> { c with rows = kept @ c.rows }))
+;;

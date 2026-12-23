@@ -443,6 +443,8 @@ results are compared. A pending case is specified but not yet implemented.
 | complete-observed-range | Complete a range within each group | Fill gaps between the first and last year at each site | Only the first site has a gap | active |
 | complete-retains-skipped-rows | Complete retains rows its domains skip | `complete(m = 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
 | complete-widens-bound-integers | Complete widens a bound integer vector | Complete Float doses from integer lengths | The domain matches the existing dose and adds the second dose | active |
+| complete-widens-observed-range | Complete widens a range read from Int columns | Complete a Float column from the range of an Int column in each group | The range matches stored doses and adds the absent one | active |
+| computed-domain-form | A domain read from the table is a range or a list | Choose between a range and a list with `if` in each group | `unsupported-feature`: a domain that reads the table is a range or a list | active |
 | duplicate-pivot-cell | Duplicate pivot cell | `pivot_wider` duplicate id/level cell; explicit `values_fn = sum` | error without aggregation; sum with aggregation | active |
 | duplicate-pivot-without-reduction | Duplicate pivot cell without a reduction | the same pivot without `values_fn` | `duplicate-pivot-cell` | active |
 | expand-crosses-columns | Expand crosses the values of columns | `expand(site, month)` on two sites and two months | all four combinations, unique on both columns | active |
@@ -450,6 +452,7 @@ results are compared. A pending case is specified but not yet implemented.
 | expand-over-enum-levels | Expand over enum levels | `expand` over known enum with an unobserved level and year `2025..2026` | complete Cartesian product, including unobserved level | pending |
 | expand-over-missing | Expand over missing values | `expand(g, m, missing = skip)` where both columns can be missing | missing values leave each domain, and the output is present | active |
 | nesting-keeps-observed-combinations | Nesting keeps observed combinations together | `expand(nesting(site, month), year = [2020, 2021])` | each observed pair with each year | active |
+| observed-domain-overflow | A domain read from a column can overflow | Complete with one more than the largest Int in a group | `arithmetic-overflow`: the sum is outside the range of Int | active |
 | optional-domain-needs-policy | A domain that can be missing needs a policy | `expand(g, m)` where `g` can be missing | `missing-policy-required` | active |
 | pivot-cell-duplicate-at-run | Duplicate pivot cell at run time | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key | the run fails with `duplicate-pivot-cell` | active |
 | pivot-fill-reads-binding | A pivot fill reads a binding | `pivot_wider(..., values_fill = n)` | absent cells hold the binding's value | active |
@@ -461,6 +464,7 @@ results are compared. A pending case is specified but not yet implemented.
 | pivot-reduction-over-missing | Pivot reduction over missing values | `values_fn = sum` over a value column that can be missing, with no policy | `missing-policy-required` | active |
 | pivot-wider | Pivot wider | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell | one row per id; the absent cell is `None` | active |
 | records-with-different-fields | Records with different fields | `Table([{a = 1}, {b = 2}])` | `type-mismatch` that lists the first record's fields | active |
+| skipped-group-domain-overflow | A skipped group does not compute its domain | Expand with a domain that would overflow only where the group is missing | The skipped group reports no overflow | active |
 | supplied-domain-reads-binding | A supplied domain reads a binding named like a column | `complete(k = [^k, 1], fill = {v = n})` beside a binding `k` | the binding supplies the value | active |
 | table-with-missing-fields | Table from records with missing fields and bindings | records whose fields hold `None`, a date, a binding and a field order of their own | fields match by name, a field that holds `None` is optional | active |
 | unlisted-pivot-level | Unlisted pivot level | `pivot_wider(names_from = k, values_from = v, levels = [a])` where a key is not a level | the run fails with `pivot-shape` | active |

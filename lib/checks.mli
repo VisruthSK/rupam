@@ -26,3 +26,5 @@ type t =
 (** [stops e] leaves out a subexpression that the backend evaluates, and verifies,
     outside the table. The conditions come in evaluation order. *)
 val conditions : stops:(TransformIR.expr -> bool) -> TransformIR.expr -> t list
+
+val domain_conditions : stops:(TransformIR.expr -> bool) -> TransformIR.grid -> t list

@@ -316,6 +316,12 @@ val columns : expr -> string list
 val reads_rows : expr -> bool
 val reduces : expr -> bool
 val inlined : expr -> expr
+
+type computed_domain =
+  | Domain_range of expr * expr
+  | Domain_items of expr list
+
+val computed_domain : expr -> computed_domain option
 val sources : table -> string list
 val files : table -> file list
 val contracts : table -> string list

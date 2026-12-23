@@ -823,6 +823,22 @@ let rec substitute (id : id) (value : expr) (e : expr) : expr =
   | _ -> map (substitute id value) e
 ;;
 
+type computed_domain =
+  | Domain_range of expr * expr
+  | Domain_items of expr list
+
+let rec computed_domain e =
+  match e.node with
+  | Sequence (first, last) -> Some (Domain_range (first, last))
+  | List items -> Some (Domain_items items)
+  | Call { body = Some body; _ } -> computed_domain body
+  | Let (id, value, body) -> computed_domain (substitute id value body)
+  | Convert values when Types.vector_element values.typ <> None -> computed_domain values
+  | Each ([ (id, values) ], { node = Convert { node = Variable item; _ }; _ })
+    when id = item -> computed_domain values
+  | _ -> None
+;;
+
 let rec integer_arithmetic e =
   exists
     (fun e ->

@@ -500,16 +500,13 @@ let combinations ~checked ~scalar (grid : C.grid) =
     then (
       let go = expression ~checked ~scalar in
       let result =
-        match (C.inlined values).node with
-        | Sequence (first, last) ->
+        match C.computed_domain values with
+        | Some (Domain_range (first, last)) ->
           P.Call
             (pl "int_ranges", positional [ go first; P.Binary (Add, go last, P.Int "1") ])
-        | List items -> P.Call (pl "concat_list", positional (List.map go items))
-        | _ ->
-          Diagnostic.fail
-            ~span:values.span
-            Unsupported_feature
-            "A computed Polars domain needs a range or list"
+        | Some (Domain_items items) ->
+          P.Call (pl "concat_list", positional (List.map go items))
+        | None -> invalid_arg "A computed domain is a range or list"
       in
       let result =
         if grid.within = []
@@ -784,9 +781,8 @@ let staged ~checked ~scalar (s : C.stage) =
   let apply () =
     frame_function (fun frame -> chain frame (step ~checked ~scalar s.at s.step))
   in
-  let computed ?(by = []) expressions =
-    let stops e = not (columnar e) in
-    match List.concat_map (Checks.conditions ~stops) expressions with
+  let stops e = not (columnar e) in
+  let verified ~by = function
     | [] -> P.call "rp_unchecked" [ apply () ]
     | conditions ->
       let flags =
@@ -797,6 +793,9 @@ let staged ~checked ~scalar (s : C.stage) =
           conditions
       in
       P.call "rp_checked" [ apply (); P.names by; P.List flags ]
+  in
+  let computed ?(by = []) expressions =
+    verified ~by (List.concat_map (Checks.conditions ~stops) expressions)
   in
   match s.step with
   | Filter x -> computed [ x ]
@@ -819,8 +818,9 @@ let staged ~checked ~scalar (s : C.stage) =
       [ P.Str place; P.Int (string_of_int count); P.names columns ]
   | Pivot_wider { ids; names_from; levels; _ } ->
     P.call "rp_pivot_keys" [ apply (); P.names ids; P.Str names_from; P.names levels ]
-  | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _ | Expand _ | Complete _ ->
-    computed []
+  | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _ -> computed []
+  | Expand grid | Complete { grid; _ } ->
+    verified ~by:grid.within (Checks.domain_conditions ~stops grid)
 ;;
 
 let rec render ~checked ~scalar ~name ~path (t : C.table) =
