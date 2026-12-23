@@ -195,7 +195,8 @@ Windows.
    needs compatible operands and an aligned column operation needs domain
    evidence, and invalid Core cannot be built. The same holds at the
    interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
-   works this way for its fragments.
+   works this way for its fragments. Core and TransformIR are done. GraphIR and
+   ModelIR meet the same interface (`Core.GRAMMAR`) when they are built.
 9. **A verified semantic kernel, designed**: a small checker that validates
     checked programs and each transformation's result. The large inference
     and optimisation code then needs no trust for soundness: only the kernel

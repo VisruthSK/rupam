@@ -167,7 +167,7 @@ let analysis ~(project : Project.t) ~source items =
         List.map
           (fun path : input ->
              { path = Rupam.Location.relative ~root path; sha256 = Data_file.digest path })
-          (unique Program.sources)
+          (Program.inputs items)
     ; schemas
     ; pivots = pivots items
     }

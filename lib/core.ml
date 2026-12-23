@@ -56,10 +56,15 @@ type ties =
   | Dense_ties
 [@@deriving sexp_of]
 
+type _ phase =
+  | Unsolved : Types.t phase
+  | Solved : Ground.t phase
+
 type ('t, 'g) expression =
   { node : ('t, 'g) form
   ; typ : 't
   ; span : Syntax.span
+  ; phase : ('t phase[@sexp.opaque]) [@sexp_drop_if fun _ -> true]
   }
 
 and ('t, 'g) form =
@@ -158,6 +163,187 @@ and ('t, 'g) part =
   | Shown of ('t, 'g) expression * format option
 [@@deriving sexp_of]
 
+let parts (type t g) (node : (t, g) form) : (t, g) expression list =
+  match node with
+  | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _ ->
+    []
+  | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs -> xs
+  | Reduce (_, _, x) | Unary (_, x) | Convert x | Require x | Lambda (_, x) | Field (x, _)
+    -> [ x ]
+  | Binary (_, a, b) | Coalesce (a, b) | Let (_, a, b) | Member (a, b) | Sequence (a, b)
+    -> [ a; b ]
+  | Element (x, i) -> x :: Option.to_list i
+  | Slice (x, a, b) -> (x :: Option.to_list a) @ Option.to_list b
+  | If (a, b, c) -> [ a; b; c ]
+  | Lift (bound, body) -> body :: List.map snd bound
+  | Each (bound, body) -> body :: List.map snd bound
+  | Match (x, arms) ->
+    x :: List.concat_map (fun (a : _ branch) -> a.body :: Option.to_list a.guard) arms
+  | Apply (g, xs) -> g :: xs
+  | Call { args; _ } -> args
+  | Use { given; instance; _ } -> given @ Option.to_list instance
+  | Window (window, order) ->
+    (match window with
+     | Shift { input; default; _ } -> input :: Option.to_list default
+     | Ranking { input; _ } | Running { input; _ } -> [ input ]
+     | Position | Rank -> [])
+    @ List.map fst order
+  | Record fs -> List.map snd fs
+  | Text pieces ->
+    List.filter_map
+      (function
+        | Shown (x, _) -> Some x
+        | Fixed _ -> None)
+      pieces
+;;
+
+let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
+  let bool = Ground.holds Ground.Bool in
+  let rule name kept = if kept then None else Some name in
+  let typed =
+    match node with
+    | Constant (Int _) -> rule "an Int literal has type Int" (Ground.holds Int typ)
+    | Constant (Float _) -> rule "a Float literal has type Float" (Ground.holds Float typ)
+    | Constant (Text _) ->
+      rule "a String literal has type String" (Ground.holds String typ)
+    | Constant (Path _) | Absolute_path _ ->
+      rule "a path literal has type Path" (Ground.holds Path typ)
+    | Constant (Bool _) -> rule "a Bool literal has type Bool" (bool typ)
+    | Constant (Date _) -> rule "a date literal has type Date" (Ground.holds Date typ)
+    | Constant (Time _) -> rule "a time literal has type Time" (Ground.holds Time typ)
+    | Constant (Regex _) -> rule "a regex literal has type Regex" (Ground.holds Regex typ)
+    | Constant (Picture _) ->
+      rule "a date picture has type String" (Ground.holds String typ)
+    | Constant (Number _) ->
+      rule
+        "an open number has a generic type"
+        (match Ground.payload typ with
+         | Parameter _ -> true
+         | _ -> false)
+    | Absent -> rule "None has an optional type" (not (Ground.never_optional typ))
+    | Column _ -> rule "a column has rows" (Ground.rows typ <> None)
+    | Count -> rule "a row count is an Int" (Ground.holds Int typ)
+    | Unary (Not, x) -> rule "not takes and gives Bool" (bool x.typ && bool typ)
+    | Unary (Negate, x) -> rule "negation keeps its type" (Ground.agree x.typ typ)
+    | Binary ((And | Or), a, b) ->
+      rule "and and or take and give Bool" (bool a.typ && bool b.typ && bool typ)
+    | Binary
+        ((Equal | Not_equal | Less | Less_equal | Greater | Greater_equal | Approx), a, b)
+      ->
+      rule
+        "a comparison takes two values of one type and gives Bool"
+        (Ground.agree a.typ b.typ && bool typ)
+    | Binary (((Add | Sub | Mul | Div | Mod | Power) as op), a, b) ->
+      let number (t : Ground.t) = Ground.numeric (Ground.payload t) in
+      rule
+        "arithmetic on numbers takes two values of one number type"
+        ((not (number a.typ && number b.typ))
+         || (Ground.agree a.typ b.typ
+             &&
+             match op with
+             | Add | Sub | Mul -> Ground.agree a.typ typ
+             | _ -> true))
+    | Reduce (Fold (Either | Both), _, x) ->
+      rule "any and all take and give Bool" (bool x.typ && bool typ)
+    | Apply (f, args) ->
+      rule
+        "a function is applied to its parameter types and gives its result type"
+        (match Ground.payload f.typ with
+         | Arrow (parameters, result) ->
+           Ground.agree_all parameters (List.map (fun x -> x.typ) args)
+           && Ground.agree result typ
+         | Parameter _ -> true
+         | _ -> false)
+    | If (c, a, b) ->
+      rule
+        "a condition is a present Bool and both branches have the result's type"
+        (bool c.typ
+         && (not (Ground.is_optional c.typ))
+         && Ground.agree a.typ typ
+         && Ground.agree b.typ typ)
+    | Coalesce (a, b) ->
+      rule
+        "coalesce takes values of its own type"
+        (Ground.agree a.typ typ && Ground.agree b.typ typ)
+    | Require x -> rule "a required condition is Bool" (bool x.typ)
+    | Match (_, arms) ->
+      rule
+        "every arm has the result's type and every guard is Bool"
+        (List.for_all
+           (fun (arm : _ branch) ->
+              Ground.agree arm.body.typ typ
+              && Option.fold arm.guard ~none:true ~some:(fun g -> bool g.typ))
+           arms)
+    | Let (_, _, body) | Sequence (_, body) | Lift (_, body) | Each (_, body) ->
+      rule "a body has the result's type" (Ground.agree body.typ typ)
+    | Call { inline; _ } ->
+      rule "an inlined call has the result's type" (Ground.agree inline.typ typ)
+    | List xs ->
+      rule
+        "every item has the vector's type"
+        (List.for_all (fun x -> Ground.agree x.typ { typ with shape = Some Scalar }) xs)
+    | Tuple xs ->
+      rule
+        "a tuple has the types of its items"
+        (match Ground.payload typ with
+         | Tuple ts -> Ground.agree_all (List.map (fun x -> x.typ) xs) ts
+         | _ -> false)
+    | Record fields ->
+      rule
+        "a record has the names and types of its fields"
+        (Ground.agree
+           (Ground.single
+              (Record (Ground.closed (List.map (fun (n, x) -> n, x.typ) fields))))
+           typ)
+    | Field (x, name) ->
+      rule
+        "a field has the type its record gives it"
+        (match Ground.payload x.typ with
+         | Record { fields; rest } | Table { fields; rest } ->
+           (match List.assoc_opt name fields with
+            | Some field -> Ground.agree field typ
+            | None -> rest <> None)
+         | Parameter _ -> true
+         | _ -> false)
+    | Slice (x, low, high) ->
+      let position = Option.fold ~none:true ~some:(fun x -> Ground.holds Int x.typ) in
+      rule
+        "a slice keeps its type and has Int bounds"
+        (Ground.agree x.typ typ && position low && position high)
+    | Element (_, index) ->
+      rule
+        "an item is taken at an Int position"
+        (Option.fold index ~none:true ~some:(fun x -> Ground.holds Int x.typ))
+    | Lambda (ids, body) ->
+      rule
+        "a function has one type for each parameter and its body has the result's type"
+        (match Ground.payload typ with
+         | Arrow (parameters, result) ->
+           List.length ids = List.length parameters && Ground.agree body.typ result
+         | Parameter _ -> true
+         | _ -> false)
+    | Text _ -> rule "text has type String" (Ground.holds String typ)
+    | Member _ -> rule "membership gives Bool" (bool typ)
+    | Variable _
+    | Builtin _
+    | Reduce _
+    | Window _
+    | Convert _
+    | Construct _
+    | Foreign _
+    | Embedded _ -> None
+  in
+  match typed with
+  | Some _ -> typed
+  | None ->
+    let rows = List.filter_map (fun x -> Ground.rows x.typ) (parts node) in
+    rule
+      "every column operand has the same rows"
+      (match rows @ Option.to_list (Ground.rows typ) with
+       | [] -> true
+       | first :: rest -> List.for_all (Rows.same first) rest)
+;;
+
 let direction_name = function
   | Ascending -> "asc"
   | Descending -> "desc"
@@ -218,6 +404,8 @@ type ('t, 'g) demand =
   | Matched of int
   | Whole_group
 
+type access = Reads of string
+
 type ('t, 'g) computed_domain =
   | Domain_range of ('t, 'g) expression * ('t, 'g) expression
   | Domain_items of ('t, 'g) expression list
@@ -227,12 +415,27 @@ module type GRAMMAR = sig
 
   val exists : (('t, 't t) expression -> bool) -> 't t -> bool
   val map : (('t, 't t) expression -> ('t, 't t) expression) -> 't t -> 't t
+  val violation : Ground.t -> Ground.t t -> string option
+  val rows : 't t -> Rows.change list
+  val effects : 't t -> access list
 end
 
 module type TRAVERSAL = sig
   type 't grammar
   type 't tree = ('t, 't grammar) expression
 
+  val draft : Syntax.span -> Types.t -> (Types.t, Types.t grammar) form -> Types.t tree
+
+  val solved
+    :  Syntax.span
+    -> Ground.t
+    -> (Ground.t, Ground.t grammar) form
+    -> Ground.t tree
+
+  val remake : ?span:Syntax.span -> ?typ:'t -> 't tree -> ('t, 't grammar) form -> 't tree
+  val retype : 't -> 't tree -> 't tree
+  val respan : Syntax.span -> 't tree -> 't tree
+  val effects : 't tree -> access list
   val exists : ('t tree -> bool) -> 't tree -> bool
   val columns : 't tree -> string list
   val reads_rows : 't tree -> bool
@@ -269,43 +472,43 @@ end
 module Traversal (Grammar : GRAMMAR) = struct
   type 't tree = ('t, 't Grammar.t) expression
 
-  let children_of (type t) (e : t tree) : t tree list =
-    match e.node with
-    | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _
-      -> []
-    | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs -> xs
-    | Reduce (_, _, x)
-    | Unary (_, x)
-    | Convert x
-    | Require x
-    | Lambda (_, x)
-    | Field (x, _) -> [ x ]
-    | Binary (_, a, b) | Coalesce (a, b) | Let (_, a, b) | Member (a, b) | Sequence (a, b)
-      -> [ a; b ]
-    | Element (x, i) -> x :: Option.to_list i
-    | Slice (x, a, b) -> (x :: Option.to_list a) @ Option.to_list b
-    | If (a, b, c) -> [ a; b; c ]
-    | Lift (bound, body) -> body :: List.map snd bound
-    | Each (bound, body) -> body :: List.map snd bound
-    | Match (x, arms) ->
-      x :: List.concat_map (fun (a : _ branch) -> a.body :: Option.to_list a.guard) arms
-    | Apply (g, xs) -> g :: xs
-    | Call { args; _ } -> args
-    | Use { given; instance; _ } -> given @ Option.to_list instance
-    | Window (window, order) ->
-      (match window with
-       | Shift { input; default; _ } -> input :: Option.to_list default
-       | Ranking { input; _ } | Running { input; _ } -> [ input ]
-       | Position | Rank -> [])
-      @ List.map fst order
-    | Record fs -> List.map snd fs
-    | Text pieces ->
-      List.filter_map
-        (function
-          | Shown (x, _) -> Some x
-          | Fixed _ -> None)
-        pieces
+  let ill_typed (typ : Ground.t) (node : (Ground.t, Ground.t Grammar.t) form) =
+    match node with
+    | Embedded term ->
+      if Ground.rows typ <> None && List.exists (( <> ) Rows.Kept) (Grammar.rows term)
+      then Some "a term that gives a column keeps the rows it was given"
+      else Grammar.violation typ term
+    | _ -> violation typ node
   ;;
+
+  let build (type t) (phase : t phase) span (typ : t) (node : (t, t Grammar.t) form)
+    : t tree
+    =
+    (match phase with
+     | Unsolved -> ()
+     | Solved ->
+       Option.iter
+         (fun rule ->
+            invalid_arg
+              (Printf.sprintf "Ill-typed Core at %s: %s" (Ground.display typ) rule))
+         (ill_typed typ node));
+    { node; typ; span; phase }
+  ;;
+
+  let draft span typ node = build Unsolved span typ node
+  let solved span typ node = build Solved span typ node
+
+  let remake ?span ?typ e node =
+    build
+      e.phase
+      (Option.value span ~default:e.span)
+      (Option.value typ ~default:e.typ)
+      node
+  ;;
+
+  let retype typ e = remake ~typ e e.node
+  let respan span e = { e with span }
+  let children_of (type t) (e : t tree) : t tree list = parts e.node
 
   let rec exists : 't. ('t tree -> bool) -> 't tree -> bool =
     fun f e ->
@@ -314,6 +517,19 @@ module Traversal (Grammar : GRAMMAR) = struct
     match e.node with
     | Embedded g -> Grammar.exists (exists f) g
     | _ -> List.exists (exists f) (children_of e)
+  ;;
+
+  let effects (type t) (e : t tree) =
+    let found = ref [] in
+    ignore
+      (exists
+         (fun (e : t tree) ->
+            (match e.node with
+             | Embedded term -> found := List.rev_append (Grammar.effects term) !found
+             | _ -> ());
+            false)
+         e);
+    List.sort_uniq compare !found
   ;;
 
   let columns (type t) (e : t tree) =
@@ -361,68 +577,71 @@ module Traversal (Grammar : GRAMMAR) = struct
       arms
   ;;
 
-  let map (type t) (f : t tree -> t tree) (e : t tree) : t tree =
+  let map_form (type t) (f : t tree -> t tree) (e : t tree) : (t, t Grammar.t) form =
     let bound = List.map (fun (id, x) -> id, f x) in
-    let node : (t, t Grammar.t) form =
-      match e.node with
-      | ( Constant _
-        | Absent
-        | Absolute_path _
-        | Variable _
-        | Column _
-        | Count
-        | Embedded _ ) as node -> node
-      | Builtin (r, xs) -> Builtin (r, List.map f xs)
-      | Reduce (r, d, x) -> Reduce (r, d, f x)
-      | Window (window, order) ->
-        Window
-          ( (match window with
-             | Shift s ->
-               Shift { s with input = f s.input; default = Option.map f s.default }
-             | Ranking r -> Ranking { r with input = f r.input }
-             | Running r -> Running { r with input = f r.input }
-             | (Position | Rank) as w -> w)
-          , List.map (fun (x, d) -> f x, d) order )
-      | Unary (op, x) -> Unary (op, f x)
-      | Binary (op, a, b) -> Binary (op, f a, f b)
-      | Convert x -> Convert (f x)
-      | Lift (values, body) -> Lift (bound values, f body)
-      | Each (values, body) -> Each (bound values, f body)
-      | If (a, b, c) -> If (f a, f b, f c)
-      | Coalesce (a, b) -> Coalesce (f a, f b)
-      | Require x -> Require (f x)
-      | Match (x, arms) -> Match (f x, map_arms f arms)
-      | Lambda (ids, body) -> Lambda (ids, f body)
-      | Apply (g, xs) -> Apply (f g, List.map f xs)
-      | Call c -> Call { c with args = List.map f c.args; inline = f c.inline }
-      | Use u ->
-        Use { u with given = List.map f u.given; instance = Option.map f u.instance }
-      | Construct (n, xs) -> Construct (n, List.map f xs)
-      | Let (id, v, body) -> Let (id, f v, f body)
-      | Tuple xs -> Tuple (List.map f xs)
-      | List xs -> List (List.map f xs)
-      | Record fs -> Record (List.map (fun (n, x) -> n, f x) fs)
-      | Field (x, n) -> Field (f x, n)
-      | Member (x, set) -> Member (f x, f set)
-      | Sequence (a, b) -> Sequence (f a, f b)
-      | Element (x, i) -> Element (f x, Option.map f i)
-      | Slice (x, a, b) -> Slice (f x, Option.map f a, Option.map f b)
-      | Foreign (m, g, xs) -> Foreign (m, g, List.map f xs)
-      | Text pieces ->
-        Text
-          (List.map
-             (function
-               | Shown (x, s) -> Shown (f x, s)
-               | Fixed _ as p -> p)
-             pieces)
+    match e.node with
+    | (Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _)
+      as node -> node
+    | Builtin (r, xs) -> Builtin (r, List.map f xs)
+    | Reduce (r, d, x) -> Reduce (r, d, f x)
+    | Window (window, order) ->
+      Window
+        ( (match window with
+           | Shift s ->
+             Shift { s with input = f s.input; default = Option.map f s.default }
+           | Ranking r -> Ranking { r with input = f r.input }
+           | Running r -> Running { r with input = f r.input }
+           | (Position | Rank) as w -> w)
+        , List.map (fun (x, d) -> f x, d) order )
+    | Unary (op, x) -> Unary (op, f x)
+    | Binary (op, a, b) -> Binary (op, f a, f b)
+    | Convert x -> Convert (f x)
+    | Lift (values, body) -> Lift (bound values, f body)
+    | Each (values, body) -> Each (bound values, f body)
+    | If (a, b, c) -> If (f a, f b, f c)
+    | Coalesce (a, b) -> Coalesce (f a, f b)
+    | Require x -> Require (f x)
+    | Match (x, arms) -> Match (f x, map_arms f arms)
+    | Lambda (ids, body) -> Lambda (ids, f body)
+    | Apply (g, xs) -> Apply (f g, List.map f xs)
+    | Call c -> Call { c with args = List.map f c.args; inline = f c.inline }
+    | Use u ->
+      Use { u with given = List.map f u.given; instance = Option.map f u.instance }
+    | Construct (n, xs) -> Construct (n, List.map f xs)
+    | Let (id, v, body) -> Let (id, f v, f body)
+    | Tuple xs -> Tuple (List.map f xs)
+    | List xs -> List (List.map f xs)
+    | Record fs -> Record (List.map (fun (n, x) -> n, f x) fs)
+    | Field (x, n) -> Field (f x, n)
+    | Member (x, set) -> Member (f x, f set)
+    | Sequence (a, b) -> Sequence (f a, f b)
+    | Element (x, i) -> Element (f x, Option.map f i)
+    | Slice (x, a, b) -> Slice (f x, Option.map f a, Option.map f b)
+    | Foreign (m, g, xs) -> Foreign (m, g, List.map f xs)
+    | Text pieces ->
+      Text
+        (List.map
+           (function
+             | Shown (x, s) -> Shown (f x, s)
+             | Fixed _ as p -> p)
+           pieces)
+  ;;
+
+  let map f e =
+    let changed = ref false in
+    let visit x =
+      let y = f x in
+      if y != x then changed := true;
+      y
     in
-    { e with node }
+    let node = map_form visit e in
+    if !changed then remake e node else e
   ;;
 
   let children e =
     let found = ref [] in
     ignore
-      (map
+      (map_form
          (fun x ->
             found := x :: !found;
             x)
@@ -434,7 +653,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     fun f e ->
     let e = map (rewrite f) (f e) in
     match e.node with
-    | Embedded g -> { e with node = Embedded (Grammar.map (rewrite f) g) }
+    | Embedded g -> remake e (Embedded (Grammar.map (rewrite f) g))
     | _ -> e
   ;;
 
@@ -499,14 +718,14 @@ module Traversal (Grammar : GRAMMAR) = struct
                    arms )
            | node -> node
          in
-         { e with node })
+         remake e node)
       e
   ;;
 
   let rec substitute : 't. id -> 't tree -> 't tree -> 't tree =
     fun id value e ->
     match e.node with
-    | Variable v when v.stamp = id.stamp -> { e with node = value.node }
+    | Variable v when v.stamp = id.stamp -> remake e value.node
     | _ -> map (substitute id value) e
   ;;
 

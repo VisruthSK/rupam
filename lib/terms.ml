@@ -3,7 +3,7 @@ module T = Types
 module C = Draft
 open Scope
 
-let make span typ node = { C.node; typ; span }
+let make = C.draft
 
 let shape_failure span (earlier : T.use) (later : T.use) =
   let single (u : T.use) = u.allowed = [ T.Scalar ] in
@@ -258,7 +258,7 @@ let policy (x : Syntax.expr) =
 ;;
 
 let with_base (x : C.expr) base = { (T.parts x.typ) with base }
-let converted (x : C.expr) base = { x with node = Convert x; typ = with_base x base }
+let converted (x : C.expr) base = C.remake ~typ:(with_base x base) x (Convert x)
 
 let to_float (x : C.expr) =
   let p = T.parts x.typ in
@@ -268,7 +268,7 @@ let to_float (x : C.expr) =
     expect_base x.span T.Float p.base;
     x
   | Int, Constant (Int i) ->
-    { x with node = Constant (Float (Integer.to_float i)); typ = with_base x T.Float }
+    C.remake ~typ:(with_base x T.Float) x (Constant (Float (Integer.to_float i)))
   | (Int | Var _), _ ->
     expect_base x.span (T.fresh_base ~kind:Number max_int) p.base;
     converted x T.Float

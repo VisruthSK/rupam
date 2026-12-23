@@ -681,14 +681,14 @@ and node names (e : C.expr) : P.expr =
   | Lambda (ids, body) ->
     (match C.called ids body with
      | Some helper when not (Host.checked names && C.integer_arithmetic body) ->
-       go { e with node = Variable helper }
+       go (C.remake e (Variable helper))
      | _ -> P.Lambda (List.map (Host.name names) ids, go body))
   | Apply (f, args) -> P.Call (go f, List.map (fun a -> P.Positional (go a)) args)
   | Call { inline = body; _ } when Host.checked names && C.integer_arithmetic body ->
     go body
   | Call { helper; args; _ } ->
     P.Call
-      (go { e with node = Variable helper }, List.map (fun a -> P.Positional (go a)) args)
+      (go (C.remake e (Variable helper)), List.map (fun a -> P.Positional (go a)) args)
   | Construct (tag, args) ->
     let shapes =
       `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)

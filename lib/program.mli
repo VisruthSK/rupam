@@ -28,6 +28,7 @@ val computed_domain : expr -> (Ground.t, Ground.t grammar) computed_domain optio
 val tabular : item list -> bool
 val texts_ordered : item list -> bool
 val loaded : item list -> Contract.t list
+val inputs : item list -> string list
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_expr : expr -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t

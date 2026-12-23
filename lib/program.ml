@@ -30,7 +30,7 @@ let computed_domain e = computed_domain ~vector:Ground.is_vector e
 
 let shape e =
   match e.typ.Ground.shape with
-  | Some Column -> Columnar
+  | Some (Column _) -> Columnar
   | Some (Scalar | Vector) | None -> Scalar
 ;;
 
@@ -44,6 +44,16 @@ let any_expression f items =
 
 let tabular = any_expression (exists (fun e -> Option.is_some (table_of e)))
 let texts_ordered = any_expression orders_text
+
+let inputs items =
+  List.concat_map
+    (function
+      | Define (_, e) | Show e | Write (e, _) ->
+        List.map (fun (Reads path) -> path) (effects e)
+      | Variant _ -> [])
+    items
+  |> List.sort_uniq String.compare
+;;
 
 let loaded items =
   let found = ref [] in

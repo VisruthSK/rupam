@@ -327,11 +327,11 @@ let specialized ctx (row : Prelude.row) (values : C.expr list) =
   | Absolute, [ path ] ->
     (match known path with
      | Some (Path s | Text s) ->
-       row, [ { path with node = Constant (Path s); typ = T.single Path } ]
+       row, [ C.remake ~typ:(T.single Path) path (Constant (Path s)) ]
      | Some _ | None -> row, values)
   | Detect, [ x; pattern ] ->
     let parsed r =
-      row, [ x; { pattern with node = Constant (Regex r); typ = T.single Regex } ]
+      row, [ x; C.remake ~typ:(T.single Regex) pattern (Constant (Regex r)) ]
     in
     (match known pattern with
      | None -> row, values
@@ -352,10 +352,7 @@ let specialized ctx (row : Prelude.row) (values : C.expr list) =
                  | Text text -> parsed_constant x.span picture text
                  | _ -> ())
               (ctx.constant x);
-          ( row
-          , [ x
-            ; { format with node = Constant (Picture picture); typ = T.single String }
-            ] )
+          row, [ x; C.remake ~typ:(T.single String) format (Constant (Picture picture)) ]
         | Error problem -> fail format.span Wrong_arguments problem)
      | Some _ | None -> row, values)
   | _ -> row, values
@@ -373,9 +370,8 @@ let settle ctx =
     match e.node with
     | Builtin (row, values) when unsettled row values ->
       (match specialized ctx row values with
-       | Absolute, [ { node = Constant (Path s); _ } ] ->
-         { e with node = Absolute_path s }
-       | row, values -> { e with node = Builtin (row, values) })
+       | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
+       | row, values -> C.remake e (Builtin (row, values)))
     | _ -> e)
 ;;
 
@@ -422,7 +418,7 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
     let e = scalar_row ctx span row params result values in
     (match row, values with
-     | Absolute, [ { node = Constant (Path s); _ } ] -> { e with node = Absolute_path s }
+     | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
      | _ -> e)
   | Reduction Count, [] ->
     if not ctx.in_table then fail span Column_required "n() counts the rows of a table";

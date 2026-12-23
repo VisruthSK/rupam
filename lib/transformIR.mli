@@ -191,10 +191,27 @@ val contracts : ('t, 'e) relation -> string list
 val loaded_by : ('t, 'e) relation -> Contract.t list
 val exists_table : ('e -> bool) -> ('t, 'e) relation -> bool
 val exists : ('e -> bool) -> ('t, 'e) query -> bool
+val operands : ('t, 'e) operation -> 'e list
+val change : ('t, 'e) operation -> Rows.change
+val changes : ('t, 'e) query -> Rows.change list
+val reads : ('t, 'e) query -> string list
+
+val violation
+  :  typed:('e -> Ground.t)
+  -> Ground.t
+  -> (Ground.t, 'e) query
+  -> string option
+
 val map_table : ('e -> 'f) -> ('t, 'e) relation -> ('t, 'f) relation
-val convert_table : typ:('s -> 't) -> ('e -> 'f) -> ('s, 'e) relation -> ('t, 'f) relation
+
+val convert_table
+  :  typ:('s -> 't)
+  -> (Rows.t -> 'e -> 'f)
+  -> ('s, 'e) relation
+  -> ('t, 'f) relation
+
 val map : ('e -> 'f) -> ('t, 'e) query -> ('t, 'f) query
-val convert : typ:('s -> 't) -> ('e -> 'f) -> ('s, 'e) query -> ('t, 'f) query
+val convert : typ:('s -> 't) -> (Rows.t -> 'e -> 'f) -> ('s, 'e) query -> ('t, 'f) query
 
 val sexp_of_relation
   :  ('t -> Sexplib0.Sexp.t)

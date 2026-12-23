@@ -851,7 +851,7 @@ let preserve span m name =
 let redirected name copy =
   C.rewrite (fun e ->
     match e.node with
-    | Column n when n = name -> { e with node = Column copy }
+    | Column n when n = name -> C.remake e (Column copy)
     | _ -> e)
 ;;
 
@@ -1398,7 +1398,7 @@ let domain context (t : C.table) (label, (x : Syntax.expr)) =
     in
     if T.is_optional element
     then fail x.span Wrong_arguments "The values you give a domain cannot be missing";
-    ignore (storable x.span { values with typ = element });
+    ignore (storable x.span (C.retype element values));
     if C.reads_rows values && C.computed_domain values = None
     then
       fail

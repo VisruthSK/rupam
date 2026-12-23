@@ -1130,14 +1130,19 @@ module Make (Tables : TABLES) = struct
     let store e =
       let name = Printf.sprintf ".window%d" (List.length !windows + 1) in
       windows := (name, e) :: !windows;
-      { e with C.node = Column name }
+      C.remake e (Column name)
     in
     (* An ordered running total reads a column in Polars, not an expression. *)
     let stored (e : C.expr) =
       match e.node with
       | Window (Running { input = { node = Column _; _ }; _ }, _ :: _) -> e
       | Window (Running r, (_ :: _ as order)) ->
-        { e with node = Window (Running { r with input = store r.input }, order) }
+        C.remake
+          e
+          (Window
+             ( Running
+                 { average = r.average; input = store r.input; decision = r.decision }
+             , order ))
       | _ -> e
     in
     let rec separate (e : C.expr) =

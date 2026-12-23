@@ -419,8 +419,8 @@ and reduce
 
 (* One condition a session verifies, as a frame-wide flag, and what a failure raises. *)
 let vector_window (e : C.expr) (input : C.expr) values =
-  let column = { input with node = Column "x"; typ = T.column input.typ } in
-  let window = C.map (fun _ -> column) { e with typ = T.column e.typ } in
+  let column = C.remake ~typ:(T.beside e.typ input.typ) input (Column "x") in
+  let window = C.map (fun _ -> column) (C.retype (T.beside e.typ e.typ) e) in
   let frame =
     P.Call
       ( pl "DataFrame"
