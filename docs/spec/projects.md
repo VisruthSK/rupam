@@ -27,8 +27,8 @@ target programs and locks retain full precision.
 rounded to in REPL values and `show` output (1 through 17, default 4; see
 [Conversions](types.md#conversions)). It is a personal setting: only the
 user's `rupam.toml` may set it, and a project `rupam.toml` that sets it is an
-`invalid-config` error. It does not affect target programs, which
-[print natively](dialects.md#lowering).
+`invalid-config` error. `rupam run` uses it too. It does not affect the
+script `rupam compile` writes, which [prints natively](dialects.md#lowering).
 
 Resolve each key independently in this order, with later values taking precedence:
 
@@ -148,7 +148,7 @@ their explicit seeds or configuration and runtime dependencies.
 | --- | --- |
 | `rupam`, `rupam repl [FILE]` | REPL |
 | `rupam lock FILE` | validate and establish or refresh analysis lock |
-| `rupam run FILE` | check lock, compile, execute |
+| `rupam run FILE` | check lock, compile, execute; values print in rupam format |
 | `rupam compile FILE [-o OUT]` | locked script, source map, manifest |
 | `rupam check FILE` | parse and type-check |
 | `rupam fmt FILE` | format |

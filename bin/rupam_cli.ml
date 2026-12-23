@@ -67,9 +67,9 @@ let scope (project : Project.t) path =
 
 let elaborate project path ds = snd (Elaborate.program (scope project path) ds)
 
-let generate (project : Project.t) root items =
+let generate ~printing (project : Project.t) root items =
   let module B = (val Backend.of_target (Project.require_target project)) in
-  B.script root items
+  B.script ~printing root items
 ;;
 
 let resolved project path : Location.root =
@@ -86,7 +86,12 @@ let run target strict path =
     Runtime.run
       (Runtime.resolve project language)
       language
-      (fst (generate project (resolved project path) items)))
+      (fst
+         (generate
+            ~printing:(Rupam { digits = project.display_digits.value })
+            project
+            (resolved project path)
+            items)))
 ;;
 
 let lock target strict path =
@@ -125,6 +130,7 @@ let lock target strict path =
         target.language
         (fst
            (generate
+              ~printing:Native
               project
               (resolved project path)
               (List.filter
@@ -163,7 +169,9 @@ let compile target strict path output = function
     with_program path (fun ds ->
       let items = elaborate project path ds in
       let entry = Lock.require ~project ~source:path items in
-      let code, locations = generate project (Project.exported project) items in
+      let code, locations =
+        generate ~printing:Native project (Project.exported project) items
+      in
       match output with
       | None -> print_string code
       | Some output ->
