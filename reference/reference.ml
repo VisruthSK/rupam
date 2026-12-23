@@ -775,6 +775,7 @@ and read (file : C.file) =
          if Float.is_nan f then Missing else Float f
        | Bool -> Bool (String.lowercase_ascii s = "true")
        | Date -> Date (Option.get (Date_format.of_iso s))
+       | Time -> Time (Option.get (Time_of_day.of_iso s))
        | _ -> Text s)
   in
   { rows = Array.length rows

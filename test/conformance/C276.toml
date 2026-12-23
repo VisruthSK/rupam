@@ -1,9 +1,9 @@
 id = "C276"
-status = "pending"
+status = "active"
 title = "Time column"
 section = "types.md#dates-and-times"
 program = '''`s |> mutate(start := t"09:30")`'''
-expected = '''a table with a `Time` column `start` on every dialect; alpha.2 rejects it with `unsupported-column-type`'''
+expected = '''a table with a `Time` column `start` on every dialect'''
 
 [run]
 source = '''
@@ -13,6 +13,6 @@ t := s |> mutate(start := t"09:30") |> select(x, start)
 
 [expect]
 value = '''x,start
-0,09:30:00
-3,09:30:00
-2,09:30:00'''
+0,t"09:30:00"
+3,t"09:30:00"
+2,t"09:30:00"'''

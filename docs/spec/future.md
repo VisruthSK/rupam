@@ -75,6 +75,15 @@ years. Investigate lifting the limit, for example with another Python scalar
 representation, including year 0000, negative years and how years outside
 four digits are written and parsed.
 
+## Fractional seconds in Time
+
+A `Time` holds whole seconds, and reading a time column with fractional seconds
+is an error. Investigate a `Time` that holds fractions: `t"09:30:15.250"`,
+printing, comparison and what `second` returns. The targets differ in
+precision: polars `Time` is exact to the nanosecond, a DuckDB `TIME` to the
+microsecond, and R's `hms` stores a `double` count of seconds, so a fraction
+there can be inexact. Allowing fractions later breaks no program.
+
 ## Notebook
 
 A reactive notebook (`rupam notebook`) in the spirit of marimo, specified in

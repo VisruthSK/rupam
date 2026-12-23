@@ -1,0 +1,21 @@
+id = "C398"
+status = "active"
+title = "Time columns in verbs"
+section = "types.md#dates-and-times"
+program = '''`mutate`, `if`, `summarise` and `arrange` over `Time` columns'''
+expected = '''times compare in clock order, `hour` takes them apart, and `min` and `max` are `Time`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/shifts.csv")
+t := s
+  |> mutate(at := coalesce(start, t"00:00"))
+  |> mutate(late := at > t"12:00", h := hour(at), cap := if (at > t"12:00") t"12:00" else at)
+  |> summarise(first := min(at), last := max(at), capped := max(cap), hours := sum(h), by = late)
+  |> arrange(first)
+'''
+
+[expect]
+value = '''late,first,last,capped,hours
+FALSE,t"00:00:00",t"09:30:00",t"09:30:00",17
+TRUE,t"23:59:59",t"23:59:59",t"12:00:00",23'''

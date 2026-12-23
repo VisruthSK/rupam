@@ -23,6 +23,7 @@ let dtype t =
   | Float -> "Float64"
   | Bool -> "Boolean"
   | Date -> "Date"
+  | Time -> "Time"
   | Duration -> "Duration"
   | Period -> "Int64"
   | _ -> "String"

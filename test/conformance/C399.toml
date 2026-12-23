@@ -1,0 +1,14 @@
+id = "C399"
+status = "active"
+title = "Fractional seconds in a time column"
+section = "types.md#dates-and-times"
+program = '''a CSV with `09:30:15.250`'''
+expected = '''`unsupported-column-type` naming the column; nothing is rounded'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/laps.csv")
+'''
+
+[expect]
+diagnostic = "unsupported-column-type"

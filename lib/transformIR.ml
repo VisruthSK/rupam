@@ -755,6 +755,7 @@ let orders_text =
     match e.node with
     | Binary ((Less | Less_equal | Greater | Greater_equal), a, _) ->
       Types.repr (Types.scalar a.typ) = String
+    | Reduce (Fold (Least | Greatest), _, x) -> Types.repr (Types.scalar x.typ) = String
     | Match (_, arms) -> List.exists (fun arm -> bounds_text arm.pattern) arms
     | _ -> false)
 ;;

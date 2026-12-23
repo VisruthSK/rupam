@@ -360,6 +360,7 @@ let cell r ~row name =
   ( typ
   , match Types.scalar typ, Arrow_result.value r.arrow row (column_index r name) with
     | Date, Int days -> Arrow_result.Date (Int64.to_int days)
+    | Time, Int seconds -> Arrow_result.Time (Int64.to_int seconds)
     | _, value -> value )
 ;;
 

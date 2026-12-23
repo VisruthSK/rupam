@@ -109,6 +109,7 @@ let cell = function
   | Float f -> Display.float f
   | Text s -> Display.quote s
   | Date d -> Display.date_literal (Calendar.to_iso d)
+  | Time t -> Display.time_literal (Time_of_day.to_iso t)
 ;;
 
 let rows session name =
@@ -126,8 +127,9 @@ let fits typ (value : Arrow_result.value) =
   | Int _, Int
   | Float _, Float
   | Text _, (String | Variant _)
-  | Date _, Date -> true
-  | (Unsupported | Bool _ | Int _ | Float _ | Text _ | Date _), _ -> false
+  | Date _, Date
+  | Time _, Time -> true
+  | (Unsupported | Bool _ | Int _ | Float _ | Text _ | Date _ | Time _), _ -> false
 ;;
 
 let misfit session name =

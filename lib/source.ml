@@ -31,6 +31,14 @@ let supported span name : Input.physical -> T.t = function
          name
          Integer.range
          name)
+  | Beyond_whole_seconds ->
+    fail
+      span
+      Unsupported_column_type
+      (Printf.sprintf
+         "Column %s holds times that are not whole seconds from 00:00:00 to 23:59:59, \
+          which a Time cannot hold"
+         name)
   | Unsupported other ->
     fail
       span
@@ -38,7 +46,7 @@ let supported span name : Input.physical -> T.t = function
       (Printf.sprintf "Column %s has unsupported type %s" name other)
 ;;
 
-let column_bases = T.[ Int; Float; Bool; String; Date ]
+let column_bases = T.[ Int; Float; Bool; String; Date; Time ]
 
 let declared env span format (c : Input.column) annotation =
   let text =
@@ -63,7 +71,7 @@ let declared env span format (c : Input.column) annotation =
       Wrong_arguments
       ("Schema column "
        ^ c.name
-       ^ " must be Int, Float, Bool, String or Date, optionally with ?");
+       ^ " must be Int, Float, Bool, String, Date or Time, optionally with ?");
   let display b = T.display (T.single b) in
   (match c.typ, base with
    | Supported physical, _ when physical = base -> ()

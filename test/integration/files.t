@@ -87,7 +87,7 @@ A schema names each column of the file once, with a plain column type.
   bad.rp:1:8  wrong-arguments
     Schema column code cannot be refined
   bad.rp:1:8  wrong-arguments
-    Schema column code must be Int, Float, Bool, String or Date, optionally with ?
+    Schema column code must be Int, Float, Bool, String, Date or Time, optionally with ?
   bad.rp:1:8  type-mismatch
     Column score is Float in the file, not Int
   [123]
