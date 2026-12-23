@@ -5,7 +5,7 @@ module Make (_ : Dplyr.TABLES) : sig
   val statements : Host.names -> TransformIR.item list -> R_syntax.statement list
 
   val script
-    :  ?digits:int
+    :  ?printing:Host.printing
     -> Location.root
     -> TransformIR.item list
     -> string * Document.location list

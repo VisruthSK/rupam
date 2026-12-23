@@ -80,6 +80,10 @@ The manifest is derived from the TransformIR, lock and capability table.
 
 ## Lowering
 
+- A target program shows a value with the `print` of R or Python. The printed
+  text follows the host, so it can differ from the session and between
+  targets: `5.0` prints as `[1] 5` in R, and `TRUE` as `True` in Python.
+  Values, tables and written files do not depend on this.
 - Prefer native vectorised operations. User functions inline where useful.
   No per-row callbacks for core table expressions. Ordinary vector
   `map`, `keep`, `reduce` may use host higher-order functions when a native

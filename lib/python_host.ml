@@ -853,6 +853,8 @@ let statement names : C.item -> P.statement option = function
   | Variant _ -> None
   | Show { node = Table t; _ } ->
     Some (P.Expression (P.call "print" [ collected names t ]))
+  | Show e when Host.prints_natively names ->
+    Some (P.Expression (P.call "print" [ value names e ]))
   | Show e ->
     let v = value names e in
     Some
@@ -913,8 +915,8 @@ let here_root =
        "pathlib.Path.cwd()")
 ;;
 
-let script ?digits root items =
-  let names = names ?digits root in
+let script ?(printing = Host.Native) root items =
+  let names = Host.printing printing (names root) in
   let body = statements names items in
   let body =
     match Host.uses_root names, Host.root names with

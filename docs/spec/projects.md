@@ -27,8 +27,8 @@ target programs and locks retain full precision.
 rounded to in REPL values and `show` output (1 through 17, default 4; see
 [Conversions](types.md#conversions)). It is a personal setting: only the
 user's `rupam.toml` may set it, and a project `rupam.toml` that sets it is an
-`invalid-config` error. A target program prints with the value in effect
-when it was generated.
+`invalid-config` error. It does not affect target programs, which
+[print natively](dialects.md#lowering).
 
 Resolve each key independently in this order, with later values taking precedence:
 

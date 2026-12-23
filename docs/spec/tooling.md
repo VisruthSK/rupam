@@ -20,7 +20,8 @@ the locked analysis.
 - The REPL tracks lock status, checks for changed inputs and dependencies,
   and marks stale results. It explains what changed and offers `:refresh`
   and `:lock`. Do not silently update a production lock.
-- Values print in rupam format in every dialect.
+- In a session, values print in rupam format in every dialect. A target
+  program prints them with the host's own `print`.
 - Worker errors are reported at the rupam source span.
 - An input that fails to parse, check or execute does not install a binding
   or corrupt existing values. External effects already performed are not

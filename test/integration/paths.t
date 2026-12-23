@@ -80,12 +80,15 @@ even when the path ascends above the project and the leaf does not exist.
 
   $ cd project
   $ printf '(absolute(p"../missing/file"), absolute(p"data/.."), absolute(p"../.."))\n' > absolute.rp
-  $ rupam run --target python-polars absolute.rp > expected
+  $ printed_paths() { grep -oE "['\"][^'\"]+['\"]" | tr -d "'\""; }
+  $ rupam run --target python-polars absolute.rp | printed_paths > expected
+  $ wc -l < expected | tr -d ' '
+  3
   $ rupam compile --target python-polars absolute.rp > absolute.py
-  $ python absolute.py > actual && diff -u expected actual
+  $ python absolute.py | printed_paths > actual && diff -u expected actual
   $ for target in r-dplyr r-tidypolars; do
   >   rupam compile --target "$target" absolute.rp > absolute.R &&
-  >   Rscript absolute.R > actual 2>/dev/null && diff -u expected actual || exit 1
+  >   Rscript absolute.R 2>/dev/null | printed_paths > actual && diff -u expected actual || exit 1
   > done
   $ cd ..
 
@@ -115,7 +118,7 @@ agree.
   $ printf 'sales := read_csv("sales.csv")\nabsolute(p"a/../sales.csv") == absolute("sales.csv")\n' > loose/report.rp
   $ rupam lock --target python-polars loose/report.rp > /dev/null
   $ rupam run --target python-polars loose/report.rp
-  TRUE
+  True
   $ printf 'sales := read_csv("sales.csv")\nwrite_parquet(sales, "mirror.parquet")\n' > loose/analysis/mirror.rp
   $ rupam lock --target python-polars loose/analysis/mirror.rp > /dev/null
   $ rupam run --target python-polars loose/analysis/mirror.rp && rupam-dev show loose/mirror.parquet && rm loose/mirror.parquet
@@ -145,12 +148,12 @@ machine that does not name its own disks that way.
   > absolute(p"/../data.csv")
   > RP
   $ for target in python-polars r-tidypolars r-dplyr; do rupam run --target "$target" loose/roots.rp; done
-  "C:/data.csv"
-  "//server/share/data.csv"
-  "/data.csv"
-  "C:/data.csv"
-  "//server/share/data.csv"
-  "/data.csv"
-  "C:/data.csv"
-  "//server/share/data.csv"
-  "/data.csv"
+  C:/data.csv
+  //server/share/data.csv
+  /data.csv
+  [1] "C:/data.csv"
+  [1] "//server/share/data.csv"
+  [1] "/data.csv"
+  [1] "C:/data.csv"
+  [1] "//server/share/data.csv"
+  [1] "/data.csv"
