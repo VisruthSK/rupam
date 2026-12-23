@@ -39,7 +39,8 @@ val format_number : R_syntax.expr -> string -> R_syntax.expr
 val format_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
 
 val ranking
-  :  TransformIR.ties
+  :  ?vector:bool
+  -> TransformIR.ties
   -> TransformIR.expr
   -> TransformIR.decision
   -> R_syntax.expr

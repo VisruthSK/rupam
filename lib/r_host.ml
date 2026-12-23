@@ -644,7 +644,7 @@ module Make (Tables : Dplyr.TABLES) = struct
       in
       let checks, result =
         match w with
-        | Ranking { ties; _ } -> checks, Dplyr.ranking ties input decision x
+        | Ranking { ties; _ } -> checks, Dplyr.ranking ~vector:true ties input decision x
         | Running { average; _ } ->
           let skips = T.is_optional input.typ && C.decided decision <> Keep in
           let checks =

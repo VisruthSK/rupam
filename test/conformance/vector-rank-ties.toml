@@ -1,0 +1,14 @@
+status = "active"
+title = "Tie methods rank a vector"
+section = "stdlib.md#transforms"
+program = '''`rank` of a vector with `ties = min` and `dense`, of text, and with a missing item under `keep`'''
+expected = '''the ranks a column gets, with no table in the program'''
+
+[run]
+source = '''
+xs := [3, 1, 3, 7]
+(rank(xs, ties = min), rank(xs, ties = dense), rank(["b", "a", "b"]), rank([2, None], ties = min, missing = keep))
+'''
+
+[expect]
+value = '''([2, 1, 2, 4], [2, 1, 2, 3], [2.5, 1.0, 2.5], [None, None])'''

@@ -611,6 +611,7 @@ let vector_values =
     ; "v - " ^ reduce "mean"
     ; "v - " ^ reduce "median"
     ; reduce "standardize"
+    ; reduce "percent_rank"
     ]
     @ List.map
         reduce
