@@ -36,7 +36,8 @@ val clock : R_syntax.expr -> R_syntax.expr
 val constant : TransformIR.constant -> R_syntax.expr
 val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val format_number : R_syntax.expr -> string -> R_syntax.expr
-val format_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
+val date_text : R_syntax.expr -> R_syntax.expr
+val format_date : R_syntax.expr -> Date_format.t -> R_syntax.expr list
 
 val ranking
   :  ?vector:bool

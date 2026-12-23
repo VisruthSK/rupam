@@ -80,12 +80,15 @@ even when the path ascends above the project and the leaf does not exist.
 
   $ cd project
   $ printf '(absolute(p"../missing/file"), absolute(p"data/.."), absolute(p"../.."))\n' > absolute.rp
-  $ rupam run --target python-polars absolute.rp > expected
+  $ printed_paths() { grep -oE "['\"][^'\"]+['\"]" | tr -d "'\""; }
+  $ rupam run --target python-polars absolute.rp | printed_paths > expected
+  $ wc -l < expected | tr -d ' '
+  3
   $ rupam compile --target python-polars absolute.rp > absolute.py
-  $ python absolute.py > actual && diff -u expected actual
+  $ python absolute.py | printed_paths > actual && diff -u expected actual
   $ for target in r-dplyr r-tidypolars; do
   >   rupam compile --target "$target" absolute.rp > absolute.R &&
-  >   Rscript absolute.R > actual 2>/dev/null && diff -u expected actual || exit 1
+  >   Rscript absolute.R 2>/dev/null | printed_paths > actual && diff -u expected actual || exit 1
   > done
   $ cd ..
 

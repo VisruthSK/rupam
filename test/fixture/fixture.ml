@@ -391,7 +391,11 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
       Runtime.output
         (Runtime.resolve Project.standalone target.language)
         target.language
-        (fst (B.script (Resolved root) program))
+        (fst
+           (B.script
+              ~printing:(Rupam { digits = Display.default_digits })
+              (Resolved root)
+              program))
     in
     let printed program typ =
       let lines = String.split_on_char '\n' (run program) in

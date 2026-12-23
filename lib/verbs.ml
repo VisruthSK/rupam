@@ -761,8 +761,15 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
     else List.filter_map (fun (n, v) -> if private_ t v then Some n else None) measures
   in
   let names = List.map fst measures in
-  let shadowing = List.filter (fun n -> List.mem_assoc n t.schema) names in
-  let hidden = List.map (fun n -> n, unused (C.names t @ names) n) shadowing in
+  let rec shadowing = function
+    | [] -> []
+    | (n, _) :: later ->
+      let read_later = List.exists (fun (_, v) -> List.mem n (C.columns v)) later in
+      if List.mem_assoc n t.schema && read_later
+      then n :: shadowing later
+      else shadowing later
+  in
+  let hidden = List.map (fun n -> n, unused (C.names t @ names) n) (shadowing measures) in
   let computed =
     List.map (fun (n, v) -> Option.value (List.assoc_opt n hidden) ~default:n, v) measures
   in

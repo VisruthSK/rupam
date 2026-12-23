@@ -1,6 +1,10 @@
 module C = TransformIR
 module T = Types
 
+type printing =
+  | Native
+  | Rupam of { digits : int }
+
 type names =
   { reserved : (string, unit) Hashtbl.t
   ; bound : (int, string) Hashtbl.t
@@ -9,7 +13,7 @@ type names =
   ; checked : bool
   ; root : Location.root
   ; rooted_files : bool ref
-  ; digits : int
+  ; printing : printing
   }
 
 let names ?(digits = Display.default_digits) root reserved =
@@ -20,14 +24,21 @@ let names ?(digits = Display.default_digits) root reserved =
   ; checked = false
   ; root
   ; rooted_files = ref false
-  ; digits
+  ; printing = Rupam { digits }
   }
 ;;
 
-let digits names = names.digits
+let digits names =
+  match names.printing with
+  | Rupam { digits } -> digits
+  | Native -> Display.default_digits
+;;
+
 let checking names = { names with checked = true }
 let unchecked names = { names with checked = false }
 let checked names = names.checked
+let printing printing names = { names with printing }
+let prints_natively names = names.printing = Native
 let rooted root names = { names with root }
 let root names = names.root
 

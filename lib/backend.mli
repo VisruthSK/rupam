@@ -3,7 +3,7 @@ module type BACKEND = sig
   val preamble : string
 
   val script
-    :  ?digits:int
+    :  ?printing:Host.printing
     -> Location.root
     -> TransformIR.item list
     -> string * Document.location list

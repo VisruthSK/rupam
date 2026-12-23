@@ -396,7 +396,9 @@ results are compared. A pending case is specified but not yet implemented.
 | columns-named-by-and-missing | Columns named by and missing | `mutate(by := region, missing := revenue * 2.0, top := max(revenue), by = region)` | `:=` declares columns named `by` and `missing` without quoting while `by = region` still groups | active |
 | earlier-summary-and-input-column | Earlier summary and input column | `summarize(revenue := mean(revenue), twice := ^revenue * 2.0, raw := sum($revenue))` | `^` names the earlier summary and `$` the input column: 162.5, 325.0, 650.0 | active |
 | helper-and-column-share-name | Helper and column with one name | a helper `revenue(x) := x` and a column `revenue` referenced bare in `mutate` | `ambiguous-name`: any binding of the name, not only a value, makes the bare name ambiguous | active |
+| overflow-under-reused-name | An overflowing sum named like its column | `summarize(x := sum(x), by = g)` where the two values of `x` in a group add up past the largest `Int` | `arithmetic-overflow`: the check reads the original column | active |
 | quoted-reserved-names | Quoted reserved column names | `` mutate(`missing` := none(x), `by` := region, by = region) `` | output columns named missing and by; grouping uses input region; duplicate decoded output names rejected; formatter preserves required quotes | active |
+| summary-reuses-column-name | A summary named like the column it reads | `summarize(x := mean(x), total := sum($x), by = g)`, and the two measures the other way round | both sums add the original column | active |
 | summary-shadowing-input-column | Summary shadowing an input column | `summarize(revenue := mean(revenue), s := sum(revenue))` where revenue is also an input column | `ambiguous-name`: a later bare reference could be the input column or the earlier summary | active |
 | unknown-column-suggestions | Unknown column with suggestions | `select(typo)` | unknown column, with suggestions | active |
 
