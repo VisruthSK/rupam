@@ -42,6 +42,8 @@ module type TABLES = sig
   val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
+  val product : R_syntax.expr -> R_syntax.expr
+  val captured_date : R_syntax.expr -> R_syntax.expr
 
   val choose_dates
     :  scalar:bool

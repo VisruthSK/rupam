@@ -254,17 +254,21 @@ def rp_vreduce(kind, policy, xs):
         return None
     if kind == "int_sum":
         rp_int(sum(map(abs, present)))
-    if kind in ("sum", "int_sum"):
         return sum(present)
+    if kind == "sum":
+        return rp_real(sum(present))
+    if kind == "prod":
+        return rp_real(math.prod(map(float, present)))
     if kind in ("min", "max"):
         return min(present) if kind == "min" else max(present)
     floats = [float(v) for v in present]
     mean = sum(floats) / len(floats)
     if kind == "mean":
-        return mean
+        return rp_real(mean)
     if kind == "median":
         s = sorted(floats)
         n = len(s)
         return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
-    variance = sum((v - mean) ** 2 for v in floats) / (len(floats) - 1)
+    variance = sum((v - mean) * (v - mean) for v in floats) / (len(floats) - 1)
+    rp_real(variance)
     return variance if kind == "var" else math.sqrt(variance)

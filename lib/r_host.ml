@@ -32,9 +32,9 @@ let reserved =
       "Filter Reduce abs all all_of any anyNA as_tibble attr cast cat ceiling character \
        collect desc distinct double endsWith exp factor filter floor format formatC \
        grepl group_by identical integer item lapply length log log10 log2 logical max \
-       mean min mutate nchar pmax pmin print rename replace rev round select seq seq_len \
-       sign slice_head sort sqrt startsWith stop structure sum summarise trunc ungroup \
-       unique vapply"
+       mean min mutate nchar pmax pmin print prod rename replace rev round select seq \
+       seq_len sign slice_head sort sqrt startsWith stop structure sum summarise trunc \
+       ungroup unique vapply"
 ;;
 
 let names ?digits root = Host.names ?digits root reserved
@@ -219,25 +219,46 @@ let strict body =
           | Constant _ | Variable _ | Unary _ | Convert _ -> false
           | Binary ((And | Or), _, _) -> true
           | Binary _ -> false
-          | Builtin
-              ( ( Abs
-                | Sign
-                | Sqrt
-                | Exp
-                | Log
-                | Log2
-                | Log10
-                | Floor
-                | Ceiling
-                | Trunc
-                | Round
-                | Round_digits
-                | Lower
-                | Upper
-                | Trim )
-              , _ ) -> false
+          | Builtin ((Lower | Upper | Trim), _) -> false
+          | Builtin (row, _) -> not (Prelude.arithmetic row)
           | _ -> true)
        body)
+;;
+
+(* R stores Int and Float alike, so converting an element leaves it as it is. *)
+let rec only_converts (id : C.id) (e : C.expr) =
+  match e.node with
+  | Variable v -> v.stamp = id.stamp
+  | Convert x -> only_converts id x
+  | Lift ([ (v, x) ], body) -> only_converts id x && only_converts v body
+  | _ -> false
+;;
+
+(* Arithmetic that R runs on whole vectors. A session checks each element. *)
+let vectorised names bound body =
+  let numeric (t : T.t) =
+    match T.scalar t with
+    | Int | Float -> true
+    | _ -> false
+  in
+  let rec arithmetic (e : C.expr) =
+    numeric e.typ
+    &&
+    match e.node with
+    | Constant _ | Variable _ -> true
+    | Unary (Negate, x) | Convert x -> arithmetic x
+    | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) -> arithmetic a && arithmetic b
+    | Builtin (row, xs) -> Prelude.arithmetic row && List.for_all arithmetic xs
+    | Lift (bound, body) ->
+      List.for_all (fun (_, x) -> arithmetic x) bound && arithmetic body
+    | _ -> false
+  in
+  let simple (_, (xs : C.expr)) =
+    match xs.node with
+    | Variable _ -> true
+    | _ -> false
+  in
+  (not (Host.checked names)) && List.for_all simple bound && arithmetic body
 ;;
 
 let conjunction = function
@@ -272,7 +293,7 @@ let builtin (row : Prelude.row) ~types ~result args =
          (fun prototype -> R.call "vapply" [ a; f; prototype ])
          (R.call "lapply" [ a; f ])
      | Retain, [ a; f ] -> R.call "Filter" [ f; a ]
-     | Fold, [ a; init; f ] -> R.call "Reduce" [ f; a; init ]
+     | Accumulate, [ a; init; f ] -> R.call "Reduce" [ f; a; init ]
      | Sequence, [ a; b; s ] -> stepped a b s
      | _ -> invalid_arg "Wrong arguments to a builtin")
 ;;
@@ -385,6 +406,9 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.Block
         ( List.map (fun (id, x) -> Host.name names id, go x) bound
         , R.If (test, none e.typ, go body) )
+    | Each ([ (id, xs) ], body) when only_converts id body -> go xs
+    | Each (bound, body) when vectorised names bound body ->
+      go (List.fold_left (fun body (id, xs) -> C.replace [ id, xs ] body) body bound)
     | Each (bound, body) ->
       let f = R.Function (List.map (fun (id, _) -> Host.name names id) bound, go body) in
       (match List.map (fun (_, x) -> go x) bound with
@@ -399,9 +423,6 @@ module Make (Tables : Dplyr.TABLES) = struct
            (R.call (if Host.checked names then "rp_each" else "Map") (f :: vectors)))
     | If (c, a, b) -> R.If (go c, go a, go b)
     | Coalesce (a, _) when not (T.is_optional a.typ) -> go a
-    | Coalesce (a, b) when Option.is_some (T.vector_element a.typ) ->
-      let value = go a in
-      R.call "replace" [ value; absent a.typ value; go b ]
     | Coalesce (a, b) ->
       let value = go a in
       R.If (absent a.typ value, go b, value)

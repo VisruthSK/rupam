@@ -5,6 +5,11 @@ open Scope
 open Terms
 
 let is_list (t : T.t) = T.shape_now t.shape = Some Vector
+
+let element_base (t : T.t) =
+  (if is_list t then Option.value (T.vector_element t) ~default:t else t).base
+;;
+
 let list_element t = Option.value (T.vector_element t) ~default:t
 let scalar (x : C.expr) = C.shape x = Scalar && not (is_list x.typ)
 
@@ -37,6 +42,7 @@ let rec static_length (x : C.expr) =
   match (C.inlined x).node with
   | List xs -> Some (List.length xs)
   | Each ((_, first) :: _, _) -> static_length first
+  | Let (_, _, body) -> static_length body
   | _ -> None
 ;;
 
@@ -56,6 +62,16 @@ let each span bound (body : C.expr) =
   make span (T.vector body.typ) (Each (bound, body))
 ;;
 
+(* The bindings around a loop over elements, and the loop. *)
+let rec outside (e : C.expr) =
+  match e.node with
+  | Let (id, v, body) ->
+    (match outside body with
+     | lets, ({ C.node = Each _; _ } as loop) -> (id, v) :: lets, loop
+     | _ -> [], e)
+  | _ -> [], e
+;;
+
 type operand =
   { value : C.expr
   ; vectors : bool
@@ -66,7 +82,7 @@ let operands (e : C.expr) =
   let one vectors strict value = { value; vectors; strict } in
   match e.node with
   | Binary (op, a, b) ->
-    let vectors = vector_operator op
+    let vectors = vector_operator op || is_list e.typ
     and strict = op <> And && op <> Or in
     Some
       ( [ one vectors strict a; one vectors strict b ]
@@ -75,7 +91,7 @@ let operands (e : C.expr) =
         | _ -> assert false )
   | Unary (op, x) ->
     Some
-      ( [ one (op = Negate) true x ]
+      ( [ one true true x ]
       , function
         | [ x ] -> C.Unary (op, x)
         | _ -> assert false )
@@ -115,18 +131,34 @@ let operands (e : C.expr) =
     Some (shown, fun values -> C.Text (rebuild values pieces))
   | Convert x ->
     Some
-      ( [ one true false x ]
+      ( [ one true true x ]
       , function
         | [ x ] -> C.Convert x
         | _ -> assert false )
   | If (c, a, b) ->
     let vector = T.shape_now c.typ.shape = Some Vector in
     Some
-      ( [ one vector (not vector) c ]
+      ( [ one vector true c; one vector false a; one vector false b ]
       , function
-        | [ c ] -> C.If (c, a, b)
+        | [ c; a; b ] -> C.If (c, a, b)
+        | _ -> assert false )
+  | Coalesce (a, b) ->
+    Some
+      ( [ one true false a; one true false b ]
+      , function
+        | [ a; b ] -> C.Coalesce (a, b)
         | _ -> assert false )
   | _ -> None
+;;
+
+let without_missing (arms : C.arm list) =
+  List.filter_map
+    (fun (arm : C.arm) ->
+       match arm.pattern with
+       | Missing -> None
+       | Present pattern -> Some { arm with pattern }
+       | _ -> Some arm)
+    arms
 ;;
 
 let rec expr env (e : C.expr) : C.expr =
@@ -134,7 +166,8 @@ let rec expr env (e : C.expr) : C.expr =
   match e.node with
   | Constant _ | Absent | Variable _ | Column _ | Count -> seal e
   | Table t -> seal { e with node = Table (C.map_table go t) }
-  | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ ->
+  | Convert x when T.repr (element_base x.typ) = T.repr (element_base e.typ) -> go x
+  | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ | Coalesce _ ->
     let e = C.map go e in
     (match e.node with
      | If (c, a, b) when (not (is_list c.typ)) && C.shape c = Columnar -> guarded e c a b
@@ -144,6 +177,11 @@ let rec expr env (e : C.expr) : C.expr =
         | None -> seal e))
   | Match (subject, arms) ->
     let subject = go subject in
+    let arms =
+      if T.presence_now subject.typ.presence = Some false
+      then without_missing arms
+      else arms
+    in
     let columnar =
       C.shape subject = Columnar
       ||
@@ -151,7 +189,17 @@ let rec expr env (e : C.expr) : C.expr =
       | Tuple xs -> List.exists (fun x -> C.shape x = Columnar) xs
       | _ -> false
     in
-    if columnar
+    let subjects =
+      match subject.node with
+      | Tuple xs -> xs
+      | _ -> [ subject ]
+    in
+    if
+      (not columnar)
+      && is_list e.typ
+      && List.exists (fun (x : C.expr) -> is_list x.typ) subjects
+    then vector_match env e subject subjects arms
+    else if columnar
     then (
       let arms =
         List.map
@@ -199,7 +247,7 @@ let rec expr env (e : C.expr) : C.expr =
      | _ -> seal { e with node = Apply (f, args) })
   | Let (id, v, body) ->
     let v = go v in
-    if C.shape v = Columnar
+    if C.shape v = Columnar || C.columns v <> []
     then go (C.replace [ id, v ] body)
     else seal { e with node = Let (id, v, go body) }
   | Reduce (r, d, x) ->
@@ -244,33 +292,60 @@ and guarded (e : C.expr) c a b =
 and lift env (e : C.expr) operands (build : C.expr list -> C.node) =
   let over_vector o = o.vectors && is_list o.value.typ in
   let over_absence o = o.strict && scalar o.value && T.is_optional o.value.typ in
-  let bind test name retype =
+  let bind test name retype operands =
     let bound, operands =
       List.split
         (List.map
            (fun o ->
               if test o
               then (
-                let id = fresh_id env name in
-                ( Some (id, o.value)
-                , { o with
-                    value = sealed o.value.span (retype o.value.typ) (C.Variable id)
-                  } ))
-              else None, o)
+                match o.value.node with
+                | C.Each (bound, element) -> bound, { o with value = element }
+                | _ ->
+                  let id = fresh_id env name in
+                  ( [ id, o.value ]
+                  , { o with
+                      value = sealed o.value.span (retype o.value.typ) (C.Variable id)
+                    } ))
+              else [], o)
            operands)
     in
-    List.filter_map Fun.id bound, operands
+    List.concat bound, operands
   in
   let values = List.map (fun o -> o.value) in
   if List.exists over_vector operands
   then (
-    let bound, elements = bind over_vector "element" list_element in
+    (* A reduction runs once, outside the loop over elements. *)
+    let once o =
+      if over_vector o
+      then (
+        let lets, value = outside o.value in
+        lets, { o with value })
+      else if o.strict && scalar o.value && C.reduces o.value && C.columns o.value = []
+      then (
+        let id = fresh_id env "reduced" in
+        [ id, o.value ], { o with value = { o.value with node = Variable id } })
+      else [], o
+    in
+    (* None is one value for every element, whatever shape its context gave it. *)
+    let single o =
+      match o.value.node with
+      | Absent when is_list o.value.typ ->
+        { o with value = { o.value with typ = list_element o.value.typ } }
+      | _ -> o
+    in
+    let operands = List.map single operands in
+    let lets, operands = List.split (List.map once operands) in
+    let bound, elements = bind over_vector "element" list_element operands in
     let elements = List.map (fun o -> { o with vectors = false }) elements in
     let body = lift env { e with typ = list_element e.typ } elements build in
-    seal { (each e.span bound body) with typ = e.typ })
-  else if C.shape e = Scalar && List.exists over_absence operands
+    List.fold_right
+      (fun (id, v) (body : C.expr) -> { body with node = C.Let (id, v, body) })
+      (List.concat lets)
+      (seal { (each e.span bound body) with typ = e.typ }))
+  else if C.shape e = Scalar && T.is_optional e.typ && List.exists over_absence operands
   then (
-    let bound, operands = bind over_absence "v" T.present in
+    let bound, operands = bind over_absence "v" T.present operands in
     sealed
       e.span
       (T.optional e.typ)
@@ -305,6 +380,57 @@ and call_shared env (e : C.expr) (h : helper) f args =
            C.Call { helper; args = values; body = None; inline = Some (instance values) }
          | _ -> C.Apply (f, values))
 
+(* A match over vectors becomes the same decisions as one over columns, taken at
+   each element. A computed subject is evaluated once. *)
+and vector_match env (e : C.expr) subject subjects arms =
+  let rec takes_apart (x : C.expr) = function
+    | C.Tag _ | Fields _ -> true
+    | Elements ps ->
+      (match x.node with
+       | Tuple xs when List.length xs = List.length ps -> List.exists2 takes_apart xs ps
+       | _ -> true)
+    | Named (_, p) | Present p -> takes_apart x p
+    | Either ps -> List.exists (takes_apart x) ps
+    | Wildcard | Bind _ | Equals _ | Missing | Between _ -> false
+  in
+  if List.exists (fun (arm : C.arm) -> takes_apart subject arm.pattern) arms
+  then
+    fail
+      e.span
+      Unsupported_feature
+      "A match over a vector cannot take each item apart yet. Match one item at a time \
+       with map(xs, fn(x) match x { ... })";
+  let named =
+    List.map
+      (fun (x : C.expr) ->
+         match x.node with
+         | Variable _ | Constant _ -> None, x
+         | _ ->
+           let id = fresh_id env "subject" in
+           Some (id, x), { x with node = Variable id })
+      subjects
+  in
+  let subject =
+    match subject.node with
+    | Tuple _ -> { subject with node = C.Tuple (List.map snd named) }
+    | _ -> snd (List.hd named)
+  in
+  let arms =
+    List.map
+      (fun (arm : C.arm) ->
+         let bound = pattern_values subject arm.pattern in
+         { arm with
+           guard = Option.map (C.replace bound) arm.guard
+         ; body = C.replace bound arm.body
+         })
+      arms
+  in
+  let chosen = decide e.span subject arms e.typ in
+  List.fold_right
+    (fun (id, x) (body : C.expr) -> sealed e.span e.typ (Let (id, x, body)))
+    (List.filter_map fst named)
+    (expr env chosen)
+
 and pattern_values (subject : C.expr) (p : C.pattern) =
   match p with
   | Wildcard | Equals _ | Missing | Between _ | Tag _ -> []
@@ -324,12 +450,36 @@ and pattern_values (subject : C.expr) (p : C.pattern) =
   | Either [] -> []
 
 and decide span subject arms typ =
-  let test node = sealed span (T.column (T.single Bool)) node in
+  let vector =
+    List.find_opt
+      (fun (x : C.expr) -> is_list x.typ)
+      (match subject.C.node with
+       | Tuple xs -> xs
+       | _ -> [ subject ])
+  in
+  let one = T.single Bool in
+  let test node =
+    let each =
+      match node with
+      | C.Binary (_, a, b) | Coalesce (a, b) -> is_list a.typ || is_list b.typ
+      | Builtin (_, xs) -> List.exists (fun (x : C.expr) -> is_list x.typ) xs
+      | _ -> false
+    in
+    sealed span (if each then T.vector one else T.column one) node
+  in
   let known (e : C.expr) =
-    sealed
-      e.span
-      (T.column (T.single Bool))
-      (Coalesce (e, sealed e.span (T.single Bool) (Constant (Bool false))))
+    { (test (Coalesce (e, sealed e.span one (Constant (Bool false))))) with
+      span = e.span
+    }
+  in
+  (* Beside a vector, a test of a single value still decides at each element. *)
+  let at_each t =
+    match vector with
+    | Some v when not (is_list t.C.typ) ->
+      let always = sealed span one (Constant (Bool true)) in
+      let position = test (Binary (Or, test (Builtin (Present, [ v ])), always)) in
+      test (Binary (And, position, t))
+    | _ -> t
   in
   let both a b =
     match a, b with
@@ -343,11 +493,22 @@ and decide span subject arms typ =
       | Bool _ -> Bool
       | _ -> T.scalar s.typ
     in
-    known (test (Binary (op, s, sealed span (T.single base) (Constant c))))
+    let holds = test (Binary (op, s, sealed span (T.single base) (Constant c))) in
+    (* Comparing a missing item gives None, which matches no literal or range. *)
+    match T.vector_element holds.typ with
+    | Some each when s.typ.presence |> T.presence_now <> Some false ->
+      known { holds with typ = T.vector (T.optional each) }
+    | _ -> known holds
+  in
+  (* Inside a vector match, a subject that is never missing needs no test. *)
+  let surely (s : C.expr) =
+    vector <> None && T.presence_now s.typ.presence = Some false
   in
   let rec matches (s : C.expr) = function
     | C.Wildcard | Bind _ | Fields _ -> None
     | Named (_, p) -> matches s p
+    | Missing when surely s -> Some (sealed span one (Constant (Bool false)))
+    | Present p when surely s -> matches s p
     | Missing -> Some (test (Builtin (Absent, [ s ])))
     | Present p -> both (Some (test (Builtin (Present, [ s ])))) (matches s p)
     | Equals c -> Some (compare s Equal c)
@@ -385,12 +546,20 @@ and decide span subject arms typ =
   match List.rev arms with
   | [] -> fail span Wrong_arguments "match needs at least one branch"
   | (last : C.arm) :: earlier ->
+    let last_body =
+      match last.body.node with
+      | _ when vector = None || is_list last.body.typ -> last.body
+      | _ ->
+        (* No arm tests anything after this one, so its value repeats. *)
+        let always = sealed span one (Constant (Bool true)) in
+        sealed span typ (If (at_each always, last.body, last.body))
+    in
     List.fold_left
       (fun (otherwise : C.expr) (arm : C.arm) ->
          match both (matches subject arm.pattern) (Option.map known arm.guard) with
-         | Some t -> sealed span typ (If (t, arm.body, otherwise))
+         | Some t -> sealed span typ (If (at_each t, arm.body, otherwise))
          | None -> arm.body)
-      last.body
+      last_body
       earlier
 ;;
 
@@ -402,7 +571,7 @@ let helper env (h : helper) =
        match T.repr param.base with
        | Arrow _ -> ()
        | Var _ when T.shape_now param.shape = None && T.presence_now param.presence = None
-         -> ()
+         -> if not absence then T.set_presence param.presence true
        | _ ->
          if T.shape_now param.shape = None then T.restrict [ T.Scalar ] param.shape;
          if T.presence_now param.presence = None

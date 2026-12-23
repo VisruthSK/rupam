@@ -29,7 +29,7 @@ type row =
   | Deduplicate
   | Map_each
   | Retain
-  | Fold
+  | Accumulate
   | Sequence
   | Year_of
   | Month_of
@@ -44,19 +44,23 @@ type row =
   | Floor_week
   | Days
   | Months
-  | Years
   | Parse_date
   | Parse_date_or_none
 [@@deriving sexp_of]
 
+type combine =
+  | Add
+  | Multiply
+  | Least
+  | Greatest
+[@@deriving sexp_of, enumerate]
+
 type reduction =
-  | Sum
+  | Fold of combine
   | Mean
   | Median
   | Var
   | Sd
-  | Min
-  | Max
   | Distinct
   | First
   | Last
@@ -71,5 +75,10 @@ type builtin =
 val missing_is_value : reduction -> bool
 val positional : reduction -> bool
 val all : (string * builtin) list
+val row_name : row -> string
+
+(** Numeric functions that a host with vector arithmetic applies to whole vectors. *)
+val arithmetic : row -> bool
+
 val reduction_name : reduction -> string
 val find : string -> builtin option

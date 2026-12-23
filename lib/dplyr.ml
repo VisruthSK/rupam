@@ -202,11 +202,9 @@ let parse_date s picture =
 
 let dates (row : Prelude.row) args =
   match row, args with
-  | Year_of, [ a ] -> Some (double (lubridate "year" [ a ]))
-  | Month_of, [ a ] -> Some (double (lubridate "month" [ a ]))
-  | Day_of, [ a ] -> Some (double (lubridate "day" [ a ]))
   | Wday, [ a ] -> Some (double (weekday a))
-  | Yday, [ a ] -> Some (double (lubridate "yday" [ a ]))
+  | (Year_of | Month_of | Day_of | Yday), _ ->
+    Some (double (lubridate (Prelude.row_name row) args))
   | Hour_of, [ a ] -> Some (R.Binary (Integer_divide, double a, R.Number "3600"))
   | Minute_of, [ a ] ->
     Some
@@ -224,7 +222,6 @@ let dates (row : Prelude.row) args =
       (R.Binary
          (Subtract, a, lubridate "ddays" [ R.Binary (Subtract, weekday a, R.Number "1") ]))
   | (Days | Months), [ n ] -> Some (R.call "as.integer" [ n ])
-  | Years, [ n ] -> Some (R.Binary (Multiply, R.call "as.integer" [ n ], R.Number "12L"))
   | _ -> None
 ;;
 
@@ -254,30 +251,21 @@ let scalars (row : Prelude.row) args =
   | Some e -> Some e
   | None ->
     (match row, args with
-     | Abs, [ x ] -> Some (R.call "abs" [ x ])
-     | Sign, [ x ] -> Some (R.call "sign" [ x ])
-     | Sqrt, [ x ] -> Some (R.call "sqrt" [ x ])
-     | Exp, [ x ] -> Some (R.call "exp" [ x ])
-     | Log, [ x ] -> Some (R.call "log" [ x ])
-     | Log2, [ x ] -> Some (R.call "log2" [ x ])
-     | Log10, [ x ] -> Some (R.call "log10" [ x ])
-     | Floor, [ x ] -> Some (R.call "floor" [ x ])
-     | Ceiling, [ x ] -> Some (R.call "ceiling" [ x ])
-     | Trunc, [ x ] -> Some (R.call "trunc" [ x ])
-     | Round, [ x ] -> Some (R.call "round" [ x ])
      | Round_digits, [ x; d ] -> Some (R.call "round" [ x; R.call "as.integer" [ d ] ])
+     | _ when Prelude.arithmetic row -> Some (R.call (Prelude.row_name row) args)
      | Length, [ x ] ->
        Some
          (double
             (R.Call
                (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ])))
-     | Lower, [ x ] -> Some (R.qualified "stringr" "str_to_lower" [ R.Positional x ])
-     | Upper, [ x ] -> Some (R.qualified "stringr" "str_to_upper" [ R.Positional x ])
-     | Trim, [ x ] -> Some (R.qualified "stringr" "str_trim" [ R.Positional x ])
      | Starts, [ x; p ] -> Some (R.call "startsWith" [ x; p ])
      | Ends, [ x; p ] -> Some (R.call "endsWith" [ x; p ])
-     | Detect, [ x; p ] ->
-       Some (R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional p ])
+     | (Lower | Upper | Trim | Detect), _ ->
+       Some
+         (R.qualified
+            "stringr"
+            (Prelude.row_name row)
+            (List.map (fun a -> R.Positional a) args))
      | _ -> None)
 ;;
 
@@ -327,6 +315,8 @@ module type TABLES = sig
   val write : R.expr -> path:R.expr -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
+  val product : R.expr -> R.expr
+  val captured_date : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
   val add_days : R.expr -> R.expr -> R.expr
@@ -461,9 +451,14 @@ let n_distinct x ~drop_missing =
     [ R.Positional x; R.Named ("na.rm", R.Logical drop_missing) ]
 ;;
 
+let product x =
+  R.Call (R.Name "prod", [ R.Positional x; R.Named ("na.rm", R.Logical true) ])
+;;
+
 let reduction
       ?(choose = if_else)
       ?(distinct = n_distinct)
+      ?(product = product)
       checking
       ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
       source
@@ -473,7 +468,7 @@ let reduction
   let missing =
     match (r : Prelude.reduction) with
     | Mean | Median | Var | Sd | Distinct | Count -> R.Na_real
-    | Sum | Min | Max | First | Last -> missing_like input
+    | Fold _ | First | Last -> missing_like input
   in
   let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) missing value in
   let value =
@@ -482,7 +477,7 @@ let reduction
     | Median -> present (R.Namespaced ("stats", "median"))
     | Var -> present (R.Namespaced ("stats", "var"))
     | Sd -> present (R.Namespaced ("stats", "sd"))
-    | Sum when Host.integer input ->
+    | Fold Add when Host.integer input ->
       unless_empty
         (match checking with
          | Wrapped -> R.call "rp_int_sum" [ x ]
@@ -497,9 +492,10 @@ let reduction
                      ] )))
              "rp_overflow";
            present (R.Name "sum"))
-    | Sum -> unless_empty (present (R.Name "sum"))
-    | Min -> unless_empty (present (R.Name "min"))
-    | Max -> unless_empty (present (R.Name "max"))
+    | Fold Add -> unless_empty (present (R.Name "sum"))
+    | Fold Multiply -> unless_empty (product x)
+    | Fold Least -> unless_empty (present (R.Name "min"))
+    | Fold Greatest -> unless_empty (present (R.Name "max"))
     | Distinct -> double (distinct x ~drop_missing)
     | First | Last ->
       R.qualified
@@ -573,7 +569,11 @@ module Make (Tables : TABLES) = struct
     match e.node with
     | Column n -> R.Name n
     | Variable { stamp = 0; name } -> R.Name name
-    | Variable id -> R.Dollar (R.Name ".env", Host.name names id)
+    | Variable id ->
+      let value = R.Dollar (R.Name ".env", Host.name names id) in
+      if T.shape_now e.typ.shape = Some Scalar && T.repr e.typ.base = Date
+      then Tables.captured_date value
+      else value
     | Constant c -> constant c
     | Absent -> missing e.typ
     | If (c, a, b) when T.repr (T.scalar e.typ) = Date ->
@@ -667,6 +667,7 @@ module Make (Tables : TABLES) = struct
       reduction
         ~choose:Tables.choose
         ~distinct:Tables.distinct
+        ~product:Tables.product
         checking
         plan
         (expression checking names plan.input)
@@ -1242,6 +1243,8 @@ module Tibbles = struct
   ;;
 
   let choose c a b = R.If (c, a, b)
+  let product = product
+  let captured_date = Fun.id
 
   let distinct x ~drop_missing =
     let values = if drop_missing then R.Index (x, R.Not (R.call "is.na" [ x ])) else x in
@@ -1413,6 +1416,11 @@ module Tidypolars = struct
 
   let choose = if_else
   let distinct = n_distinct
+  let product x = R.call "rp_product" [ x ]
+
+  (* A Date from outside the table stays an R value, which tidypolars cannot
+     combine with a column. coalesce makes it a column expression. *)
+  let captured_date value = R.qualified "dplyr" "coalesce" [ R.Positional value ]
 
   let choose_dates ~scalar:_ c a b =
     R.qualified

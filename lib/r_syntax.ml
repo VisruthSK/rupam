@@ -234,7 +234,13 @@ let rec expr d indent level e =
      expr d indent right b
    | Not e ->
      Document.text d "!";
-     expr d indent p e
+     (* Tidyverse verbs read !!x as unquoting. *)
+     let nested =
+       match unlocated e with
+       | Not _ -> p + 1
+       | _ -> p
+     in
+     expr d indent nested e
    | Negate e ->
      Document.text d "-";
      expr d indent p e

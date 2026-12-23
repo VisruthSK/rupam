@@ -13,6 +13,14 @@ val pointwise
   -> Types.base
   -> Types.t
 
+val entries : (TransformIR.id * TransformIR.expr) list -> TransformIR.expr -> int list
+
+val beside
+  :  (TransformIR.id * TransformIR.expr) list
+  -> int
+  -> (TransformIR.expr * Types.t) list
+  -> Types.t list
+
 val closest : string -> string list -> string option
 val did_you_mean : string option -> string
 val column : int -> Diagnostic.span -> Types.row -> string -> Types.t
@@ -36,6 +44,7 @@ val common
   -> TransformIR.expr
   -> TransformIR.expr * TransformIR.expr * Types.base
 
+val single_valued : Types.t -> bool
 val vector_operator : Syntax.binary -> bool
 
 val annotation

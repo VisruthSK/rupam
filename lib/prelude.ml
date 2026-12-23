@@ -29,7 +29,7 @@ type row =
   | Deduplicate
   | Map_each
   | Retain
-  | Fold
+  | Accumulate
   | Sequence
   | Year_of
   | Month_of
@@ -44,19 +44,23 @@ type row =
   | Floor_week
   | Days
   | Months
-  | Years
   | Parse_date
   | Parse_date_or_none
 [@@deriving sexp_of]
 
+type combine =
+  | Add
+  | Multiply
+  | Least
+  | Greatest
+[@@deriving sexp_of, enumerate]
+
 type reduction =
-  | Sum
+  | Fold of combine
   | Mean
   | Median
   | Var
   | Sd
-  | Min
-  | Max
   | Distinct
   | First
   | Last
@@ -99,7 +103,7 @@ let rows =
   ; "unique", Deduplicate
   ; "map", Map_each
   ; "keep", Retain
-  ; "reduce", Fold
+  ; "reduce", Accumulate
   ; "seq", Sequence
   ; "year", Year_of
   ; "month", Month_of
@@ -112,20 +116,38 @@ let rows =
   ; "floor_date", Floor_month
   ; "days", Days
   ; "months", Months
-  ; "years", Years
   ; "parse_date", Parse_date
   ; "parse_date_or_none", Parse_date_or_none
   ]
 ;;
 
+let row_name row = fst (List.find (fun (_, r) -> r = row) rows)
+
+let arithmetic = function
+  | Abs
+  | Sign
+  | Sqrt
+  | Exp
+  | Log
+  | Log2
+  | Log10
+  | Floor
+  | Ceiling
+  | Trunc
+  | Round
+  | Round_digits -> true
+  | _ -> false
+;;
+
 let reduction_name = function
-  | Sum -> "sum"
+  | Fold Add -> "sum"
+  | Fold Multiply -> "prod"
   | Mean -> "mean"
   | Median -> "median"
   | Var -> "var"
   | Sd -> "sd"
-  | Min -> "min"
-  | Max -> "max"
+  | Fold Least -> "min"
+  | Fold Greatest -> "max"
   | Distinct -> "n_distinct"
   | First -> "first"
   | Last -> "last"
@@ -136,12 +158,12 @@ let reductions = List.map (fun r -> reduction_name r, r) all_of_reduction
 
 let missing_is_value = function
   | Distinct | First | Last -> true
-  | Sum | Mean | Median | Var | Sd | Min | Max | Count -> false
+  | Fold _ | Mean | Median | Var | Sd | Count -> false
 ;;
 
 let positional = function
   | First | Last -> true
-  | Sum | Mean | Median | Var | Sd | Min | Max | Distinct | Count -> false
+  | Fold _ | Mean | Median | Var | Sd | Distinct | Count -> false
 ;;
 
 let scalar = ("coalesce", Coalesce) :: List.map (fun (n, r) -> n, Row r) rows
