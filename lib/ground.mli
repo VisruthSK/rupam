@@ -65,3 +65,4 @@ val payload : t -> base
 val agree : t -> t -> bool
 val agree_all : t list -> t list -> bool
 val holds : base -> t -> bool
+val fits : t list * t -> t list -> t -> bool

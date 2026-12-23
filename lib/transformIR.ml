@@ -305,6 +305,35 @@ let operands = function
   | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ -> []
 ;;
 
+let columns_after step before =
+  match step with
+  | Filter _
+  | Arrange _
+  | Take _
+  | Distinct _
+  | Complete _
+  | Validate _
+  | Assert_key _
+  | Assert_present _
+  | Assert_total _
+  | Assert_cutoff _ -> Some before
+  | Mutate { name; _ } -> Some (name :: before)
+  | Select kept -> Some kept
+  | Rename changes ->
+    Some
+      (List.map
+         (fun name ->
+            match List.find_opt (fun (_, old) -> old = name) changes with
+            | Some (renamed, _) -> renamed
+            | None -> name)
+         before)
+  | Summarize { by; measures } -> Some (by @ List.map fst measures)
+  | Pivot_longer { ids; names_to; values_to; _ } -> Some (names_to :: values_to :: ids)
+  | Pivot_wider { discovered = true; _ } -> None
+  | Pivot_wider { ids; levels; _ } -> Some (ids @ levels)
+  | Expand grid -> Some (grid_columns grid)
+;;
+
 let change : _ operation -> Rows.change = function
   | Mutate _
   | Select _
@@ -463,9 +492,22 @@ let reads (Table t | Lookup t) = sources t
 
 let violation ~typed (typ : Ground.t) query =
   let named (row : Ground.row) t =
-    row.rest <> None
-    || t.rest <> None
-    || List.sort compare (List.map fst row.fields) = List.sort compare (names t)
+    let schema : Ground.row = Ground.closed t.schema in
+    t.rest <> None
+    || Ground.agree (Ground.single (Record row)) (Ground.single (Record schema))
+  in
+  let rec keyed t =
+    match t.source with
+    | Join { left; right; key; _ } ->
+      let agrees =
+        match List.assoc_opt key left.schema, List.assoc_opt key right.schema with
+        | Some a, Some b -> Ground.agree a b
+        | None, _ -> left.rest <> None
+        | _, None -> right.rest <> None
+      in
+      agrees && keyed left && keyed right
+    | Bind_rows tables -> List.for_all keyed tables
+    | Read _ | Load _ | Bound _ | Rows _ -> true
   in
   let result, table =
     match query, Ground.payload typ with
@@ -484,6 +526,8 @@ let violation ~typed (typ : Ground.t) query =
   let steps = List.map (fun s -> s.step) table.stages_rev in
   if not result
   then Some "a table term has the type of its schema"
+  else if not (keyed table)
+  then Some "both sides of a join have its key, with one type"
   else if not (List.for_all conditions steps)
   then Some "a filter or a validation takes a Bool"
   else if not (List.for_all together steps)

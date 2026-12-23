@@ -570,8 +570,10 @@ and name ctx span reference n =
         | Some (Row row as b) ->
           (match Builtins.constant_argument row with
            | Some (what, written) -> Diagnostic.needs_constant span ~what ~written
-           | None -> make (Builtins.typ ctx.level b) (Variable { name = n; stamp = 0 }))
-        | Some b -> make (Builtins.typ ctx.level b) (Variable { name = n; stamp = 0 })
+           | None ->
+             make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 }))
+        | Some b ->
+          make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 })
         | None when List.mem_assoc n ctx.env.library ->
           passed ctx span n (Helper.at span (List.assoc n ctx.env.library))
         | None when List.mem_assoc n ctx.env.names ->

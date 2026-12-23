@@ -48,6 +48,13 @@ must have types that fit, and its column operands must belong to the same rows.
 A node that breaks a rule is an internal error, not a diagnostic about the
 program. A draft is not checked, because its types can still be unknown.
 
+`Signature` declares the types of built-in functions and reductions. The checker
+and Core both read it.
+
+One node can't show whether a name is bound, or whether a column exists in its
+stage. `Program.violation` checks these over a whole program. The conformance
+and property tests run it, and `rupam` doesn't.
+
 A grammar gives Core four things:
 
 - the expressions its terms contain (`exists` and `map`)

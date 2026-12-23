@@ -192,6 +192,7 @@ val loaded_by : ('t, 'e) relation -> Contract.t list
 val exists_table : ('e -> bool) -> ('t, 'e) relation -> bool
 val exists : ('e -> bool) -> ('t, 'e) query -> bool
 val operands : ('t, 'e) operation -> 'e list
+val columns_after : ('t, 'e) operation -> string list -> string list option
 val change : ('t, 'e) operation -> Rows.change
 val changes : ('t, 'e) query -> Rows.change list
 val reads : ('t, 'e) query -> string list
