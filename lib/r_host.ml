@@ -779,6 +779,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     match e.node with
     | Table t ->
       R.call "print" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
+    | _ when Host.prints_natively names -> R.call "print" [ value names e ]
     | _ ->
       let v = checked names (value names e) in
       R.Call
@@ -834,8 +835,8 @@ module Make (Tables : Dplyr.TABLES) = struct
          Location.here_suffix)
   ;;
 
-  let script ?digits root items =
-    let names = names ?digits root in
+  let script ?(printing = Host.Native) root items =
+    let names = Host.printing printing (names root) in
     let body = statements names items in
     let body =
       match Host.uses_root names, Host.root names with

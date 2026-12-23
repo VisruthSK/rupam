@@ -670,12 +670,7 @@ let code t ?(mode = Definition) target source =
   in
   match mode, defined (String.trim source) with
   | Definition, Some i -> B.statements names [ List.nth items i ]
-  | Full, Some i ->
-    fst
-      (B.script
-         ~digits:t.project.display_digits.value
-         root
-         (List.filteri (fun j _ -> j <= i) items))
+  | Full, Some i -> fst (B.script root (List.filteri (fun j _ -> j <= i) items))
   | (Definition | Full | Expression), _ -> B.table names (table t source)
 ;;
 

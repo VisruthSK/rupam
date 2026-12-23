@@ -3,7 +3,7 @@ val table : Host.names -> TransformIR.table -> Python_syntax.expr
 val statements : Host.names -> TransformIR.item list -> Python_syntax.statement list
 
 val script
-  :  ?digits:int
+  :  ?printing:Host.printing
   -> Location.root
   -> TransformIR.item list
   -> string * Document.location list

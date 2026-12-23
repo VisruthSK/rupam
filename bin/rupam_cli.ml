@@ -69,7 +69,7 @@ let elaborate project path ds = snd (Elaborate.program (scope project path) ds)
 
 let generate (project : Project.t) root items =
   let module B = (val Backend.of_target (Project.require_target project)) in
-  B.script ~digits:project.display_digits.value root items
+  B.script root items
 ;;
 
 let resolved project path : Location.root =
