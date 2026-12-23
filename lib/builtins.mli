@@ -9,8 +9,10 @@ type context =
   ; reduced : bool ref
   ; defined : (string * Scope.defined) list
   ; constant : TransformIR.expr -> TransformIR.constant option
+  ; promised : Prelude.row -> TransformIR.expr -> bool
   }
 
+val settle : context -> TransformIR.expr -> TransformIR.expr
 val signature : int -> Prelude.row -> Types.t list * Types.t
 val constant_argument : Prelude.row -> (string * string) option
 val elementwise : Types.t -> bool

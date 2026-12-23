@@ -1,14 +1,14 @@
 id = "C250"
 status = "active"
-title = "Pattern validated during checking"
+title = "Pattern validated statically"
 section = "stdlib.md#regex"
-program = '''`filter(str_detect(region, "(?=N)"))`'''
+program = '''`filter(str_detect(region, r"(?=N)"))`'''
 expected = '''`syntax-error` before anything runs: lookaround is not in the regex dialect'''
 
 [run]
 source = '''
 s := read_csv("conformance/data/sales.csv")
-t := s |> filter(str_detect(region, "(?=N)"))
+t := s |> filter(str_detect(region, r"(?=N)"))
 '''
 
 [expect]

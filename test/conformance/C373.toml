@@ -1,0 +1,15 @@
+id = "C373"
+status = "active"
+title = "A constant parameter"
+section = "types.md#constants"
+program = '''`has(x, p) := str_detect(x, p)` called with a regex and with plain text'''
+expected = '''each call checks its pattern; the results match the same `str_detect` calls written inline'''
+
+[run]
+source = '''
+has(x, p) := str_detect(x, p)
+[has("Ann", r"^A"), has("a.b", ".b"), has("axb", ".b")]
+'''
+
+[expect]
+value = "[TRUE, TRUE, FALSE]"

@@ -83,8 +83,8 @@ let needs_constant span ~what ~written =
     Needs_constant
     (Printf.sprintf
        "%s must be known while Rupam checks the program. Write it as %s, directly or \
-        through a name bound to one; a function parameter or a value computed from data \
-        is known only when the program runs"
+        through a name bound to one; a value computed from data is known only when the \
+        program runs"
        what
        written)
 ;;

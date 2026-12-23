@@ -14,6 +14,7 @@ type helper =
   ; body : C.expr
   ; requirements : Requirement.t list
   ; requires : (TransformIR.id * Interval.t) list
+  ; constants : (TransformIR.id * Prelude.row) list
   ; obligations : Fact.obligation list
   ; empty : T.presence_var
   ; shared : bool
@@ -117,7 +118,18 @@ let fresh_id env name =
 
 let fail span code message = Diagnostic.fail ~span code message
 let bind env name binding = { env with names = (name, binding) :: env.names }
-let signature (h : helper) = T.display h.scheme.body
+
+let constant_role (h : helper) (p : parameter) =
+  List.find_map
+    (fun ((id : C.id), row) -> if id.stamp = p.id.stamp then Some row else None)
+    h.constants
+;;
+
+let signature (h : helper) =
+  T.display
+    ~constant:(List.map (fun p -> Option.is_some (constant_role h p)) h.parameters)
+    h.scheme.body
+;;
 
 let parameter_types (h : helper) =
   match T.repr h.scheme.body.base with

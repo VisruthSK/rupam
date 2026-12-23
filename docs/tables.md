@@ -19,7 +19,7 @@ DuckDB, so column names, types and optionality are known before anything
 runs: a column is `T?` only if the file has missing values in it. An `Int`
 is an exact whole number between -9_007_199_254_740_991 and
 9_007_199_254_740_991; a column holding a larger one is refused with
-`int-range`. The generated script reads those integers exactly in every
+`int-range`. The target program reads those integers exactly in every
 dialect and turns NaN into a missing value.
 
 ```text
@@ -60,7 +60,7 @@ that reads a CSV or Parquet file without a contract must be locked
 explicitly, after you have looked at the inferred schemas.
 
 Rupam verifies every input against the lock before it compiles or runs a
-program. Generated scripts contain no checks: they assume the files they read
+program. Target programs contain no checks: they assume the files they read
 are the locked ones, and need neither rupam nor the data-dict CLI. When an
 input changes, `compile` and `run` stop and ask you to run `rupam lock` again.
 
@@ -95,7 +95,7 @@ which is how you compute a value relative to its group:
 orders |> mutate(relative := revenue / mean(revenue), by = region)
 ```
 
-`pivot_wider` needs `levels` because a column named after a runtime value
+`pivot_wider` needs `levels` because a column named after a run-time value
 would make the schema unknowable until the data is read.
 
 ## Keys and joins
@@ -203,8 +203,8 @@ library's defaults: R's
 generated code guards those cases. If a construct has no faithful native
 form, compilation fails and names the construct.
 
-Every check, from `Int` overflow to keys and join coverage, runs in rupam
-while you develop, against the real data. Generated scripts contain none of
+Every dynamic check, from `Int` overflow to keys and join coverage, runs in rupam
+while you develop, against the real data. Target programs contain none of
 them and need only their target libraries to run.
 
 Julia is a planned target.

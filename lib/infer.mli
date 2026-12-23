@@ -10,5 +10,6 @@ val obligations : ctx -> Fact.obligation list
 val facts : ctx -> Fact.t
 val requirements : ctx -> Requirement.t list
 val contextual : ctx -> TransformIR.id list
+val constants : ctx -> (TransformIR.id * Prelude.row) list
 val scope : ctx -> Types.presence_var
 val close : ctx -> TransformIR.expr -> TransformIR.expr

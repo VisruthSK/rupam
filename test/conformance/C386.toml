@@ -3,7 +3,7 @@ status = "active"
 title = "Invalid constant number text"
 section = "stdlib.md#parsing"
 program = '''`parse_int("12.5")`'''
-expected = '''parse-failure during checking'''
+expected = '''parse-failure statically'''
 
 [run]
 source = '''

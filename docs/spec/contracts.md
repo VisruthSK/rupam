@@ -79,7 +79,7 @@ distinct enum domains is explicit. No additional data-dict keys are needed.
 - Cache success against the resolved contract, source content, normalisation
   rules and validator/environment versions. Validation and execution use the
   same immutable content. A changed input invalidates the lock; relock and
-  reanalyse before compilation. Rupam verifies the lock before export
+  reanalyse before code generation. Rupam verifies the lock before generating code
   (see [Projects](projects.md#locks)).
 - `display: restricted` follows renames, copies and derived values, including
   aggregates and keys. Do not expose restricted values in error excerpts,

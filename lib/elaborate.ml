@@ -148,6 +148,7 @@ let helper env name (params : Syntax.parameter list) body =
     && (not needs_specialization)
     && (not shifts_generically)
     && Infer.contextual ctx = []
+    && Infer.constants ctx = []
   in
   let helper =
     { id
@@ -156,6 +157,7 @@ let helper env name (params : Syntax.parameter list) body =
     ; body
     ; requirements
     ; requires
+    ; constants = Infer.constants ctx
     ; obligations = Infer.obligations ctx
     ; empty = Infer.scope ctx
     ; shared

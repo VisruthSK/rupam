@@ -101,7 +101,7 @@ val resolve : t -> t
 val resolve_row : row -> row
 val default : ?numbers:bool -> t -> unit
 val default_numbers : t -> unit
-val display : t -> string
+val display : ?constant:bool list -> t -> string
 val display_base : base -> string
 val numeric : base -> bool
 val unify : ?at:span -> t -> t -> unit

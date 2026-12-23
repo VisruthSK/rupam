@@ -287,6 +287,18 @@ let machine tree =
 (* At each scalar boundary, every instruction enters the worklist at most
    once, including all unanchored starts and nullable cycles. For S expanded
    instructions and R ranges across them, O((n+1)(S+R)) time, O(S) space. *)
+let exactly text =
+  let escaped = Buffer.create (String.length text) in
+  String.iter
+    (fun c ->
+       if String.contains {|\.^$|?*+()[]{}|} c then Buffer.add_char escaped '\\';
+       Buffer.add_char escaped c)
+    text;
+  match parse (Buffer.contents escaped) with
+  | Ok regex -> regex
+  | Error problem -> invalid_arg ("Regex.exactly: " ^ problem)
+;;
+
 let search { tree; _ } text =
   let start, code = machine tree in
   let size = Array.length code in

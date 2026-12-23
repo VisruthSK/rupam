@@ -38,7 +38,7 @@ CSV and TSV files.
 The REPL, previews and `rupam run` execute the generated code, so they need
 the target language installed, plus the data-dict CLI for contract
 validation. The REPL runs on `r-tidypolars` or `python-polars`. Use `r-dplyr`
-to export plain dplyr code: `compile`, `run` and `lock` accept it. The
+to generate plain dplyr code: `compile`, `run` and `lock` accept it. The
 `python-polars` dialect needs `polars` and `data-dict`. The `r-dplyr` dialect
 needs `dplyr`, `tidyr`, `lubridate`, `jsonlite`, `arrow` and `tzdb`. The
 `r-tidypolars` dialect needs those and `polars` and `tidypolars`, which
@@ -69,8 +69,8 @@ strict = true             # the default; false allows target-specific code
 Commands that execute or compile take the dialect from `--target` or from
 `rupam.toml`. A `rupam.toml` may name only the language instead:
 `language = "r"` means `r-tidypolars` and `language = "python"` means
-`python-polars`. Previews run the same script that
-`rupam compile` writes, so what you see in the REPL is what the script
+`python-polars`. Previews run the same target program that
+`rupam compile` writes, so what you see in the REPL is what the target program
 produces. In strict mode a program is portable, and every dialect must give
 the same result or refuse to compile.
 
@@ -85,8 +85,8 @@ rupam repl                               # REPL
 rupam repl examples/shop.rp              # REPL with a program loaded
 rupam lock examples/penguins.rp          # validate inputs and record them in rupam.lock
 rupam run examples/shop.rp               # compile and execute
-rupam compile examples/shop.rp           # print the standalone script
-rupam compile examples/shop.rp -o shop.R # script plus manifest and source map
+rupam compile examples/shop.rp           # print the target program
+rupam compile examples/shop.rp -o shop.R # target program plus manifest and source map
 rupam fmt examples/shop.rp
 ```
 
