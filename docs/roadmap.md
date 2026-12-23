@@ -197,6 +197,7 @@ Windows.
    interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
    works this way for its fragments. Core and TransformIR are done. GraphIR and
    ModelIR meet the same interface (`Core.GRAMMAR`) when they are built.
+   The forms not yet checked are in a [brief](briefs/core-remaining.md).
 9. **A verified semantic kernel, designed**: a small checker that validates
     checked programs and each transformation's result. The large inference
     and optimisation code then needs no trust for soundness: only the kernel
