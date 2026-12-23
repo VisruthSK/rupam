@@ -1,0 +1,17 @@
+status = "active"
+title = "Any in a helper under the caller's policy"
+section = "missing.md#results"
+program = '''`some_true(x) := any(x)` called with `missing = skip` and with `missing = keep`'''
+expected = '''the types of `any` written in place: `Bool` under skip, `Bool?` under keep'''
+
+[run]
+source = '''
+some_true(x) := any(x)
+flags := Table([{b = FALSE}, {b = None}])
+result := flags |> summarize(skipped := some_true(b, missing = skip), kept := some_true(b, missing = keep))
+'''
+
+[expect]
+type = '''Table<{skipped: Bool, kept: Bool?}>'''
+value = '''skipped,kept
+FALSE,None'''

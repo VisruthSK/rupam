@@ -625,6 +625,8 @@ let vector_values =
     ; "match v { TRUE => 1, FALSE => 2, None => 3 }"
     ; reduce "sum"
     ; reduce "mean"
+    ; reduce "any"
+    ; reduce "all"
     ]
   in
   let either =

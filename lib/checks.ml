@@ -167,7 +167,8 @@ let conditions ~each_row ~stops e =
              note inside (Int_sum x);
              false
            | Fold (Add | Multiply) | Mean | Median | Var | Sd -> true
-           | Fold (Least | Greatest) | First | Last | Count | Distinct -> false)
+           | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
+             false)
         | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->
           let inside = whole scope in
           ignore (through inside input);

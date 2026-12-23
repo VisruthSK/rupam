@@ -1,0 +1,13 @@
+status = "active"
+title = "Any stops on a missing value under error"
+section = "missing.md#results"
+program = '''`any([TRUE, None], missing = error)`'''
+expected = '''`missing-under-error`, though `TRUE` would decide the result'''
+
+[run]
+source = '''
+any([TRUE, None], missing = error)
+'''
+
+[expect]
+diagnostic = "missing-under-error"

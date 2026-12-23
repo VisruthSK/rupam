@@ -67,6 +67,8 @@ type combine =
   | Multiply
   | Least
   | Greatest
+  | Either
+  | Both
 [@@deriving sexp_of, enumerate]
 
 type reduction =
@@ -184,6 +186,8 @@ let reduction_name = function
   | Sd -> "sd"
   | Fold Least -> "min"
   | Fold Greatest -> "max"
+  | Fold Either -> "any"
+  | Fold Both -> "all"
   | Distinct -> "n_distinct"
   | First -> "first"
   | Last -> "last"
@@ -192,9 +196,9 @@ let reduction_name = function
 
 let reductions = List.map (fun r -> reduction_name r, r) all_of_reduction
 
-let missing_is_value = function
-  | Distinct | First | Last -> true
-  | Fold _ | Mean | Median | Var | Sd | Count -> false
+let reads_missing = function
+  | Fold (Either | Both) | Distinct | First | Last -> true
+  | Fold (Add | Multiply | Least | Greatest) | Mean | Median | Var | Sd | Count -> false
 ;;
 
 let positional = function

@@ -358,6 +358,12 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| any-all-by-group | Any and all under each policy | `any(b)` and `all(b)` by group, with `missing = skip` and `missing = keep` | skip reduces the present values and is never missing; under keep a decisive value wins, and otherwise a missing one gives `None` | active |
+| any-all-of-no-rows | Any and all of an empty table | `summarize(some_big := any(x > 1), all_big := all(x > 1))` on no rows | one row, `FALSE` and `TRUE`; both are `Bool`, not `Bool?` | active |
+| any-all-of-vectors | Any and all of a vector | `any` and `all` of vectors with a missing item, and of no items | the rules of a column; with no items `any` is `FALSE` and `all` is `TRUE` | active |
+| any-in-helper | Any inside a helper | `has_big(x) := any(x > 3)` used in a grouped `mutate` | the helper needs no policy on a required column, and every row of a group gets that group's answer | active |
+| any-missing-under-error | Any stops on a missing value under error | `any([TRUE, None], missing = error)` | `missing-under-error`, though `TRUE` would decide the result | active |
+| any-policy-of-caller | Any in a helper under the caller's policy | `some_true(x) := any(x)` called with `missing = skip` and with `missing = keep` | the types of `any` written in place: `Bool` under skip, `Bool?` under keep | active |
 | count-optional-bool-vector | Counting a Bool vector with a missing item | `mean([TRUE, None], missing = skip)` and `sum([TRUE, None], missing = keep)` | `(1.0, None)`: a missing Bool stays missing when it is counted | active |
 | mean-of-optional-ints | Averaging integers with a missing item | `mean([1, None], missing = skip)` | `1.0`: converting a missing Int to Float leaves it missing | active |
 | products-per-group | Products per group | `prod(x, missing = skip)` per group, with a group that has no present value | a `Float` product per group, and `None` where no value is present | active |

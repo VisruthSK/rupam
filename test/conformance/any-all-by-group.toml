@@ -1,0 +1,19 @@
+status = "active"
+title = "Any and all under each policy"
+section = "missing.md#results"
+program = '''`any(b)` and `all(b)` by group, with `missing = skip` and `missing = keep`'''
+expected = '''skip reduces the present values and is never missing; under keep a decisive value wins, and otherwise a missing one gives `None`'''
+
+[run]
+source = '''
+flags := Table([{g = "a", b = TRUE}, {g = "a", b = None}, {g = "b", b = FALSE}, {g = "b", b = None}, {g = "c", b = None}, {g = "d", b = FALSE}, {g = "d", b = TRUE}])
+result := flags |> summarize(any_skip := any(b, missing = skip), any_keep := any(b, missing = keep), all_skip := all(b, missing = skip), all_keep := all(b, missing = keep), by = g) |> arrange(g)
+'''
+
+[expect]
+type = '''Table<{g: String, any_skip: Bool, any_keep: Bool?, all_skip: Bool, all_keep: Bool?}>'''
+value = '''g,any_skip,any_keep,all_skip,all_keep
+"a",TRUE,TRUE,TRUE,None
+"b",FALSE,None,FALSE,FALSE
+"c",FALSE,None,TRUE,None
+"d",TRUE,TRUE,FALSE,FALSE'''

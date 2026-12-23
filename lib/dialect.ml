@@ -17,10 +17,11 @@ let reduction ~checked r decision input =
   ; require_present = checked && policy = Fail
   ; drop_missing =
       (match (r : Prelude.reduction) with
-       | Distinct -> policy <> Keep
+       | Fold (Either | Both) | Distinct -> policy <> Keep
        | First | Last -> policy = Skip
-       | Fold _ | Mean | Median | Var | Sd | Count -> true)
-  ; missing_if_any = policy = Keep && not (Prelude.missing_is_value r)
+       | Fold (Add | Multiply | Least | Greatest) | Mean | Median | Var | Sd | Count ->
+         true)
+  ; missing_if_any = policy = Keep && not (Prelude.reads_missing r)
   }
 ;;
 
