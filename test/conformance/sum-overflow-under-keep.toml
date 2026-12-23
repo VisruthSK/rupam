@@ -1,0 +1,19 @@
+status = "active"
+title = "A kept missing value before an overflowing sum"
+section = "missing.md#results"
+program = '''`sum(x, missing = keep)` over a group whose present values overflow and one item is missing'''
+expected = '''`None`: the missing value decides the result, so there is no sum to overflow'''
+
+[run]
+source = '''
+rows := Table([{g = 1, x = 9007199254740991}, {g = 1, x = 9007199254740991}, {g = 1, x = None}, {g = 2, x = 3}])
+result := rows |> mutate(total := sum(x, missing = keep), by = g)
+'''
+
+[expect]
+type = '''Table<{g: Int, x: Int?, total: Int?}>'''
+value = '''g,x,total
+1,9007199254740991,None
+1,9007199254740991,None
+1,None,None
+2,3,3'''
