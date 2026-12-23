@@ -37,17 +37,6 @@ over the conformance fixtures on every target, and identical generated code.
 Integration tests are required, because they caught a wrong rule for
 `absolute` that no fixture covers.
 
-## `match` on a group's value
-
-`t |> summarise(y := match sum(a) { 0 => 0, _ => 1 })` is
-`unsupported-feature` on Polars and dplyr, because `Lower` turns a `match` into
-`if`s only when its subject is a column. Lower it for a group's value too.
-
-`Checks.into` gives a match arm all the rows of the `match`. That is correct
-now, because a `match` over a column is already `if`s when it is checked.
-Confirm it still is after this change, with an arm that would overflow if it
-ran.
-
 ## Cost of checking
 
 The benchmark jobs measured `check-long` 6.9% slower for the checker's own

@@ -316,10 +316,7 @@ let decide
     | _ -> [ subject ]
   in
   let vector = List.find_opt (fun (x : C.expr) -> is_list x.typ) subjects
-  and rows =
-    List.find_map (fun (x : C.expr) -> Ground.rows x.typ) subjects
-    |> Option.value ~default:Rows.none
-  in
+  and rows = List.find_map (fun (x : C.expr) -> Ground.rows x.typ) subjects in
   let one = Ground.single Bool in
   let truth value = make span one (C.Constant (Bool value)) in
   let test ?(at = span) ?(missing = false) node =
@@ -330,7 +327,14 @@ let decide
       | Builtin (_, xs) -> List.exists (fun (x : C.expr) -> is_list x.typ) xs
       | _ -> false
     in
-    build at (if each then Ground.vector one else Ground.column rows one) node
+    let typ =
+      match rows with
+      | _ when each -> Ground.vector one
+      | Some rows -> Ground.column rows one
+      | None when vector = None -> one
+      | None -> Ground.column Rows.none one
+    in
+    build at typ node
   in
   let known (e : C.expr) =
     let absent = make e.span one (C.Constant (Bool false)) in
@@ -633,9 +637,14 @@ and match_ ctx span typ subject arms =
   let columnar =
     C.shape subject = Columnar || List.exists (fun x -> C.shape x = Columnar) subjects
   in
-  if columnar
+  let in_stage = not (Rows.same ctx.rows Rows.none) in
+  let vector = List.exists (fun (x : C.expr) -> is_list x.typ) subjects in
+  let whole =
+    List.for_all (fun (arm : D.arm) -> not (takes_apart subject arm.pattern)) arms
+  in
+  if columnar || (in_stage && whole && not vector)
   then decide ~make span subject (opened_arms ctx subject arms) typ
-  else if is_list typ && List.exists (fun (x : C.expr) -> is_list x.typ) subjects
+  else if is_list typ && vector
   then vector_match ctx span typ subject subjects arms
   else make span typ (C.Match (subject, C.map_arms (expr ctx) arms))
 

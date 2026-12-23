@@ -245,7 +245,8 @@ from observation order. Vectors have an intrinsic position order.
   they compare the whole vectors and return one `Bool`. `if` with a vector
   condition chooses at each element; `if` with a scalar condition returns
   either branch whole. `match` and `match?` choose at each element of a vector
-  or column subject, and several subjects lift together. A name bound to the
+  or column subject, and once per group for a group's value such as `sum(x)`.
+  Several subjects lift together. A name bound to the
   subject stands for all of it, so a reduction in an arm reads every element.
   Lifted vectors must have equal lengths: a mismatch is a type error when
   both lengths are known statically and a dynamic `length-mismatch` error
