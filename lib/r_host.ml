@@ -32,9 +32,9 @@ let reserved =
       "Filter Reduce abs all all_of any anyNA as_tibble attr cast cat ceiling character \
        collect desc distinct double endsWith exp factor filter floor format formatC \
        grepl group_by identical integer item lapply length log log10 log2 logical max \
-       mean min mutate nchar pmax pmin print prod rename replace rev round select seq \
-       seq_len sign slice_head sort sqrt startsWith stop structure sum summarise trunc \
-       ungroup unique vapply"
+       mean min mutate nchar nrow pmax pmin print prod rename replace rev round select \
+       seq seq_len sign slice_head sort sqrt startsWith stop structure sum summarise \
+       trunc ungroup unique vapply"
 ;;
 
 let names ?digits root = Host.names ?digits root reserved
@@ -386,7 +386,7 @@ let rec pieces digits (shape : Host.display) v =
   | Floating -> [ R.call "rp_float" [ v; digits ] ]
   | Quoted -> [ R.call "rp_quote" [ v ] ]
   | Boolean -> [ R.If (v, R.String "TRUE", R.String "FALSE") ]
-  | Date -> [ R.String "d\""; R.call "rp_date_text" [ v ]; R.String "\"" ]
+  | Date -> [ R.String "d\""; Dplyr.date_text v; R.String "\"" ]
   | Time -> [ R.String "t\""; R.call "as.character" [ v ]; R.String "\"" ]
   | Regex -> around "r\"" "\""
   | Duration -> around "days(" ")"
@@ -437,6 +437,12 @@ and written digits shape v =
   | _ -> concatenated (pieces digits shape v)
 ;;
 
+let converter = function
+  | Real | Whole | Day | Clock -> "as.numeric"
+  | Logical -> "as.logical"
+  | Character -> "as.character"
+;;
+
 let rec equal (t : T.t) a b =
   let fields parts =
     match
@@ -454,7 +460,12 @@ let rec equal (t : T.t) a b =
   | Record row when plain && (T.resolve_row row).rest = None ->
     fields (List.map (fun (n, t) -> t, R.String n) (T.resolve_row row).fields)
   | _ when plain && not (structural t) -> R.Binary (Equal, a, b)
-  | _ -> R.call "rp_equal" [ a; b ]
+  | _ ->
+    (match representation t, T.shape_now t.shape with
+     | Atomic atom, Some shape when not (shape = Vector && T.is_optional t) ->
+       let bare v = R.call (converter atom) [ v ] in
+       R.call "identical" [ bare a; bare b ]
+     | _ -> R.call "rp_equal" [ a; b ])
 ;;
 
 let equal t a b =
@@ -599,8 +610,11 @@ module Make (Tables : Dplyr.TABLES) = struct
         ( R.Name "structure"
         , [ R.Positional (R.call "list" (List.map go args))
           ; R.Named ("tag", R.String tag)
-          ; R.Named ("shapes", R.String (Yojson.Basic.to_string shapes))
-          ] )
+          ]
+          @
+          if Host.prints_natively names
+          then []
+          else [ R.Named ("shapes", R.String (Yojson.Basic.to_string shapes)) ] )
     | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
     | Tuple xs -> R.call "list" (List.map go xs)
     | List xs -> vector e.typ (List.map go xs)
@@ -636,25 +650,33 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Text pieces ->
       R.call
         "paste0"
-        (List.map
+        (List.concat_map
            (function
-             | C.Fixed s -> R.String s
+             | C.Fixed s -> [ R.String s ]
              | Shown (x, Some (Date_picture p)) -> Dplyr.format_date (go x) p
              | Shown (x, Some (Number_format spec)) ->
-               Dplyr.format_number (go x) (Host.number_format x spec)
+               [ Dplyr.format_number (go x) (Host.number_format x spec) ]
              | Shown (x, None) ->
-               (match T.repr (T.scalar x.typ) with
-                | String | Path | Regex -> go x
-                | Int -> Dplyr.integer_text (go x)
-                | Float -> R.call "rp_float" [ go x ]
-                | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
-                | Date -> R.call "rp_date_text" [ go x ]
-                | Time -> R.call "rp_clock" [ go x ]
-                | _ -> R.call "rp_dynamic" [ go x ]))
+               [ (match T.repr (T.scalar x.typ) with
+                  | String | Path | Regex -> go x
+                  | Int -> Dplyr.integer_text (go x)
+                  | Float -> R.call "rp_float" [ go x ]
+                  | Bool -> R.If (go x, R.String "TRUE", R.String "FALSE")
+                  | Date -> Dplyr.date_text (go x)
+                  | Time -> R.call "as.character" [ go x ]
+                  | _ -> R.call "rp_dynamic" [ go x ])
+               ])
            (Host.inserted_text pieces))
     | Table t -> D.table ~scalar:(value names) names t
     | Lookup t ->
-      R.call "rp_lookup" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
+      named_once
+        "row"
+        (R.call "as_tibble" [ D.table ~scalar:(value names) names t ])
+        (fun row ->
+           R.If
+             ( R.Binary (Equal, R.call "nrow" [ row ], R.Number "0")
+             , R.Null
+             , R.call "as.list" [ row ] ))
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
