@@ -185,8 +185,31 @@ and written digits shape v =
 ;;
 
 let pl name = P.Attribute (P.Name "pl", name)
-let scalar_date e = P.call "rp_scalar_date" [ e ]
-let add_months date months = P.call "rp_add_months" [ date; months ]
+
+let scalar_date ~checked e =
+  if checked
+  then P.call "rp_scalar_date" [ e ]
+  else P.meth (P.Call (pl "select", [ P.Positional e ])) "item" []
+;;
+
+let add_days ~checked date days =
+  let sum a b = P.Binary (P.Add, a, b) in
+  if checked
+  then
+    P.call
+      "rp_dated"
+      [ P.Lambda ([ "rp_date"; "rp_days" ], sum (P.Name "rp_date") (P.Name "rp_days"))
+      ; date
+      ; days
+      ]
+  else sum date days
+;;
+
+let add_months ~checked date months =
+  if checked
+  then P.call "rp_dated" [ P.Name "rp_add_months"; date; months ]
+  else P.call "rp_add_months" [ date; months ]
+;;
 
 let vector_reduction (plan : Dialect.reduction) input =
   let typ = plan.input.typ in
@@ -448,6 +471,7 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Parse (Date_text, invalid), [ s; f ] ->
     let parsed =
       scalar_date
+        ~checked
         (Polars.parse_date
            (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
            f)
@@ -583,11 +607,13 @@ and node names (e : C.expr) : P.expr =
         ] )
   | Binary (((Add | Sub) as op), a, b)
     when List.mem (T.repr (T.scalar a.typ)) [ T.Date; T.Duration; T.Period ] ->
+    let checked = Host.checked names in
     (match op, T.repr (T.scalar a.typ), T.repr (T.scalar b.typ) with
-     | Add, Date, Period -> add_months (go a) (go b)
-     | Sub, Date, Period -> add_months (go a) (P.Unary (Negate, go b))
-     | Add, Date, Duration -> P.call "rp_add_days" [ go a; go b ]
-     | Sub, Date, Duration -> P.call "rp_add_days" [ go a; P.Unary (Negate, go b) ]
+     | Add, Date, Period -> add_months ~checked (go a) (go b)
+     | Sub, Date, Period -> add_months ~checked (go a) (P.Unary (Negate, go b))
+     | Add, Date, Duration -> add_days ~checked (go a) (go b)
+     | Sub, Date, Duration when checked ->
+       add_days ~checked (go a) (P.Unary (Negate, go b))
      | Sub, Date, Date -> P.Attribute (P.Binary (Subtract, go a, go b), "days")
      | _ -> P.Binary (operator op, go a, go b))
   | Binary (((Add | Sub | Mul) as op), a, b) ->
