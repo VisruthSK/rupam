@@ -9,8 +9,8 @@ val digits : names -> int
 val checking : names -> names
 val unchecked : names -> names
 val checked : names -> bool
-val prints_natively : names -> bool
 val printing : printing -> names -> names
+val prints_natively : names -> bool
 val rooted : Location.root -> names -> names
 val root : names -> Location.root
 

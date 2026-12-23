@@ -365,6 +365,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     | Reduce (r, decision, x) ->
       reduce ~checked ~scalar (Dialect.reduction ~checked r decision x)
     | Let (id, v, body) -> go (C.substitute id v body)
+    | Call { inline = Some body; _ } -> go body
     | Lift (bound, body) -> go (Dialect.lifted bound body)
     | Foreign (m, f, _) ->
       Diagnostic.fail
