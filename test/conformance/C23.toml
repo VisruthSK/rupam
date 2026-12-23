@@ -1,6 +1,0 @@
-id = "C23"
-status = "pending"
-title = "Restricted column stays hidden"
-section = "agent-interface.md#data-exposure"
-program = '''restricted column'''
-expected = '''absent from previews, viewer, diagnostics, output'''

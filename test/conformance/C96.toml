@@ -1,6 +1,0 @@
-id = "C96"
-status = "pending"
-title = "Proved obligations emit no checks"
-section = "dialects.md#target-programs"
-program = '''a proved key, bounds, promotion or overflow obligation in deterministic locked analysis'''
-expected = '''no redundant assertion or lock verification in emitted analysis'''

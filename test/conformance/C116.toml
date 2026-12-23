@@ -1,6 +1,0 @@
-id = "C116"
-status = "pending"
-title = "Inferred source schema"
-section = "session.md#evidence-and-locking"
-program = '''source schema discovery accepted by explicit lock'''
-expected = '''no manual schema declaration needed; inferred schema remains provisional before acceptance'''

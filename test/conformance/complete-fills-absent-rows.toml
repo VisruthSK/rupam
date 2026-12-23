@@ -1,0 +1,5 @@
+status = "pending"
+title = "Complete fills absent rows"
+section = "tables.md#reshaping-and-combining"
+program = '''complete January and March cases to months `1..3`'''
+expected = '''February row created with None; fill changes only new cells by default'''

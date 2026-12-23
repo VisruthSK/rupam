@@ -1,0 +1,18 @@
+status = "active"
+title = "Across within groups"
+section = "tables.md#selectors-and-across"
+program = '''`mutate(across(where(is_number), fn(x) x - mean(x)), total := score_a + score_b, by = year)`'''
+expected = '''the implicit selection excludes `year`; later arguments see the outputs'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/across.csv") |> select(-note)
+t := s |> mutate(across(where(is_number), fn(x) x - mean(x)), total := score_a + score_b, by = year)
+'''
+
+[expect]
+value = '''year,score_a,score_b,total
+1,-1.0,-10.0,-11.0
+1,1.0,10.0,11.0
+2,-2.0,0.0,-2.0
+2,2.0,0.0,2.0'''

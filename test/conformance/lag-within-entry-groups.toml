@@ -1,0 +1,13 @@
+status = "active"
+title = "Lag within entry groups"
+section = "tables.md#order"
+program = '''`mutate(patient := id, previous := lag(value, order_by = month), by = patient)` with unique `id` and tied months'''
+expected = '''`unordered-slice`: ties are judged in the groups as of entry, so the new unique `patient` does not hide them'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/tied_visits.csv") |> mutate(patient := value, previous := lag(value, order_by = month), by = patient)
+'''
+
+[expect]
+diagnostic = "unordered-slice"

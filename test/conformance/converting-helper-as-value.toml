@@ -1,0 +1,15 @@
+status = "active"
+title = "A scalar helper that converts its argument, as a value"
+section = "types.md#shapes-and-lifting"
+program = '''`half(x) := x / 2; map([1, 2], half)`'''
+expected = '''`[0.5, 1.0]`: only a helper that reduces its argument cannot be passed as a value'''
+
+[run]
+source = '''
+half(x) := x / 2
+map([1, 2], half)
+'''
+
+[expect]
+type = "[Float]"
+value = '''[0.5, 1.0]'''

@@ -1,0 +1,13 @@
+status = "active"
+title = "Date format with literal characters"
+section = "stdlib.md#dates-and-times"
+program = '''`parse_date("2026%07%04", "YYYY%MM%DD")`, `parse_date_or_none("2026-02-30", "YYYY-MM-DD")`'''
+expected = '''`d"2026-07-04"`, `None`: characters other than the fields match themselves, and impossible dates are `None`'''
+
+[run]
+source = '''
+(parse_date("2026%07%04", "YYYY%MM%DD"), parse_date_or_none("2026-02-30", "YYYY-MM-DD"))
+'''
+
+[expect]
+value = '''(d"2026-07-04", None)'''

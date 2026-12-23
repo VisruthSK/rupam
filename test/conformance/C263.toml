@@ -1,6 +1,0 @@
-id = "C263"
-status = "pending"
-title = "Backslash in a path"
-section = "syntax.md#literals"
-program = '''`read_csv(p"conformance\data\sales.csv")`'''
-expected = '''`syntax-error` with a mechanical fix rewriting the path to `p"conformance/data/sales.csv"`'''

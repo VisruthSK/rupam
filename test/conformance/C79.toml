@@ -1,6 +1,0 @@
-id = "C79"
-status = "pending"
-title = "Table from records"
-section = "types.md#records-and-rows"
-program = '''`Table([{a = 1}, {a = 2.5}])`'''
-expected = '''table `{a:Float}`; unordered, no inferred uniqueness solely from construction'''

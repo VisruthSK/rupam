@@ -1,0 +1,14 @@
+status = "active"
+title = "Date literal at the end of a line"
+section = "syntax.md#lexical-rules"
+program = '''a line that ends in a date literal, followed by another item'''
+expected = '''two items; the date literal ends the first'''
+
+[run]
+source = '''
+start := d"2024-06-04"
+later := start + days(1)
+'''
+
+[expect]
+value = '''d"2024-06-05"'''

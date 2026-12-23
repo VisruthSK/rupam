@@ -1,0 +1,5 @@
+status = "pending"
+title = "Redefined dependency"
+section = "agent-interface.md#session-model"
+program = '''`define` an item, redefine a dependency'''
+expected = '''dependant reported stale; old revision still served to an open result handle'''

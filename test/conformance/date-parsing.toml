@@ -1,0 +1,13 @@
+status = "active"
+title = "Date parsing"
+section = "stdlib.md#parsing"
+program = '''`parse_date("04/07/2026", "DD/MM/YYYY")`, `parse_date_or_none("2026-07-04x", "YYYY-MM-DD")`'''
+expected = '''`d"2026-07-04"`, `None`'''
+
+[run]
+source = '''
+(parse_date("04/07/2026", "DD/MM/YYYY"), parse_date_or_none("2026-07-04x", "YYYY-MM-DD"))
+'''
+
+[expect]
+value = '''(d"2026-07-04", None)'''

@@ -1,0 +1,14 @@
+status = "active"
+title = "Mixed types in a comparison helper"
+section = "types.md#constraints"
+program = '''`earlier(a, b) := a < b`; `earlier("a", 1)`'''
+expected = '''`type-mismatch`: both sides share one comparable type'''
+
+[run]
+source = '''
+earlier(a, b) := a < b
+t := earlier("a", 1)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

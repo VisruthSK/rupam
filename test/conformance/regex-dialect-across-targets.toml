@@ -1,0 +1,18 @@
+status = "active"
+title = "Regex dialect on every target"
+section = "stdlib.md#regex"
+program = '''`mutate(digit := str_detect(code, r"^\d$"), one := str_detect(code, r"^.$"))`'''
+expected = '''`\d` is the ASCII digits and `.` one code point on every target: `٣` is not a digit, `é` is one character'''
+
+[run]
+source = '''
+codes := read_csv("conformance/data/codes.csv")
+t := codes |> mutate(digit := str_detect(code, r"^\d$"), one := str_detect(code, r"^.$"))
+'''
+
+[expect]
+value = '''code,digit,one
+"3",TRUE,TRUE
+"٣",FALSE,TRUE
+"é",FALSE,TRUE
+"ab",FALSE,FALSE'''

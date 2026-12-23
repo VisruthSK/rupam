@@ -1,0 +1,18 @@
+status = "active"
+title = "Row numbers"
+section = "stdlib.md#transforms"
+program = '''`row_number(order_by = [month, desc(id)])` over the table and `row_number(order_by = month)` per patient'''
+expected = '''positions from 1 in the given order'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/visits.csv") |> mutate(overall := row_number(order_by = [month, desc(id)])) |> mutate(visit := row_number(order_by = month), by = patient) |> arrange(id) |> select(id, overall, visit)
+'''
+
+[expect]
+value = '''id,overall,visit
+1,2,1
+2,5,3
+3,1,1
+4,4,2
+5,3,2'''

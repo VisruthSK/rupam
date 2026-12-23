@@ -1,0 +1,13 @@
+status = "active"
+title = "The signature of a constant parameter"
+section = "types.md#constants"
+program = '''`has(x, p) := str_detect(x, p)`'''
+expected = '''`(String, constant Regex) -> Bool`'''
+
+[run]
+source = '''
+has(x, p) := str_detect(x, p)
+'''
+
+[expect]
+type = "(String, constant Regex) -> Bool"

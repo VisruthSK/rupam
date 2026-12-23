@@ -1,6 +1,0 @@
-id = "C267"
-status = "pending"
-title = "Absolute path"
-section = "tables.md#reading-and-writing"
-program = '''`absolute(p"data/sales.csv")` in a project at `C:/work/survey`'''
-expected = '''`"C:/work/survey/data/sales.csv"`: `/` separators, symbolic links not followed, the file need not exist'''

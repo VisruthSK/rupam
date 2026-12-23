@@ -25,7 +25,9 @@ checks.
 The required cases are listed in [Conformance cases](cases.md), grouped by the
 chapter each one tests. Each case is a fixture in `test/conformance`, which is
 the only place it is written: the list is generated from the fixtures, and the
-build fails when it is out of date.
+build fails when it is out of date. The file name is the case's name: two to five
+lowercase words joined by hyphens that say what the case tests, such as
+`left-join-missing-keys`.
 
 ## Additional implementation requirements
 

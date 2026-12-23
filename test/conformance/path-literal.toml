@@ -1,0 +1,18 @@
+status = "active"
+title = "Path literal"
+section = "syntax.md#literals"
+program = '''`read_csv(p"conformance/data/sales.csv")`'''
+expected = '''the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path`'''
+
+[run]
+source = '''
+s := read_csv(p"conformance/data/sales.csv")
+t := s |> select(region)
+'''
+
+[expect]
+value = '''region
+"North"
+"South"
+"North"
+"East"'''

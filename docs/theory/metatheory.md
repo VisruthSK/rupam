@@ -70,11 +70,13 @@ these roles and requirements remain outside the checked calculus.
 | `reduceSkip_isSome`, `reduceSkip_present`, `reduceSkip_append`, `countPresent_pos` | For an associative combine function under `skip`, a reduction is missing exactly when no value is present, and it can be computed in parts. [Missing values](../spec/missing.md#results) |
 
 Run `lake build` in `formal/` to check the proofs. From the repository root,
-`python formal/check.py` (Python 3.11+) also runs the Lean versions of C52,
-C56, C119 and C123 against the same TOML expectations used by the OCaml reference runner.
-The Lean cases translate the fixture inputs by hand. The check also compiles
-Lean examples for the pending C110 and C111 cases. These examples leave
-their Rupam conformance status pending.
+`python formal/check.py` (Python 3.11+) also runs the Lean versions of
+`kleene-logic`, `sums-empty-and-missing-vectors`,
+`reduction-inside-conditional` and `reduction-inside-coalesce` against the same
+TOML expectations used by the OCaml reference runner. The Lean cases translate
+the fixture inputs by hand. The check also compiles Lean examples for the
+pending `inactive-branch-overflow` and `int-sum-overflow-any-order` cases.
+These examples leave their Rupam conformance status pending.
 
 The Lean workflow runs on changes under `formal/` or to the workflow file.
 The local and CI checks use the pinned toolchain, treat warnings as errors,

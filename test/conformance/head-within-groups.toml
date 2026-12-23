@@ -1,0 +1,15 @@
+status = "active"
+title = "Head within groups"
+section = "tables.md#order"
+program = '''`arrange(month, id) |> slice_head(n = 1, by = patient)`'''
+expected = '''the first row of each patient, in the order of the table'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/visits.csv") |> assert_key(id) |> arrange(month, id) |> slice_head(n = 1, by = patient) |> select(id)
+'''
+
+[expect]
+value = '''id
+1
+3'''

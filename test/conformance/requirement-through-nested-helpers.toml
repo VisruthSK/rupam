@@ -1,0 +1,19 @@
+status = "active"
+title = "Requirement through nested helpers"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`inverse(x) := { d := x - 1.0; 1.0 / d }`; `twice(y) := inverse(y + 1.0)`; `twice(0.0)`'''
+expected = '''the helper's requirement reaches through the local binding and the outer helper to the call: `refinement-required`'''
+
+[run]
+source = '''
+inverse(x) := {
+  d := x - 1.0
+  1.0 / d
+}
+twice(y) := inverse(y + 1.0)
+bad := twice(0.0)
+'''
+
+[expect]
+diagnostic = "refinement-required"
+message = "needs != 0, but its operand is 0..0"

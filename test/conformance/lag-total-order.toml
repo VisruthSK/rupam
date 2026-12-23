@@ -1,0 +1,18 @@
+status = "active"
+title = "Lag over a total order"
+section = "tables.md#order"
+program = '''`arrange(month, id)` with unique `id`, then `lag`'''
+expected = '''`lag` follows the sorted rows'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/visits.csv") |> assert_key(id) |> arrange(month, id) |> mutate(previous := lag(id)) |> select(id, previous)
+'''
+
+[expect]
+value = '''id,previous
+1,None
+3,1
+4,3
+5,4
+2,5'''

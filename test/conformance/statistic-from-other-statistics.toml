@@ -1,0 +1,14 @@
+status = "active"
+title = "A statistic defined from others"
+section = "stdlib.md#reductions"
+program = '''`mad([1.0, 2.0, 4.0])`, rounded'''
+expected = '''`1.48`, the scaled median absolute deviation; no compiler rule names `mad`'''
+
+[run]
+source = '''
+round(mad([1.0, 2.0, 4.0]) ?? 0.0, 2)
+'''
+
+[expect]
+type = "Float"
+value = '''1.48'''

@@ -1,0 +1,15 @@
+status = "active"
+title = "Plain text in matches()"
+section = "stdlib.md#regex"
+program = '''`select(matches("a.b"))` over columns `a.b` and `axb`'''
+expected = '''only the column whose name holds exactly that text'''
+
+[run]
+source = '''
+d := read_csv("conformance/data/dotted_columns.csv")
+t := d |> select(matches("a.b"))
+'''
+
+[expect]
+value = '''a.b
+1'''

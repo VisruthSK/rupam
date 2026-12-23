@@ -1,0 +1,17 @@
+status = "active"
+title = "Time column"
+section = "types.md#dates-and-times"
+program = '''`s |> mutate(start := t"09:30")`'''
+expected = '''a table with a `Time` column `start` on every dialect'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/pairs.csv")
+t := s |> mutate(start := t"09:30") |> select(x, start)
+'''
+
+[expect]
+value = '''x,start
+0,t"09:30:00"
+3,t"09:30:00"
+2,t"09:30:00"'''

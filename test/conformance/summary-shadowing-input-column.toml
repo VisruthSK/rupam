@@ -1,0 +1,14 @@
+status = "active"
+title = "Summary shadowing an input column"
+section = "tables.md#column-names"
+program = '''`summarize(revenue := mean(revenue), s := sum(revenue))` where revenue is also an input column'''
+expected = '''`ambiguous-name`: a later bare reference could be the input column or the earlier summary'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> summarize(revenue := mean(revenue), s := sum(revenue), missing = skip)
+'''
+
+[expect]
+diagnostic = "ambiguous-name"

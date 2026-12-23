@@ -1,0 +1,14 @@
+status = "active"
+title = "Equality of tuples and records"
+section = "types.md#value-types"
+program = '''`==` and `!=` on tuples, nested tuples, records and tuples that hold vectors'''
+expected = '''every part must match; the order of record fields does not matter'''
+
+[run]
+source = '''
+n := length([1, 2])
+v := ((n, "a") == (2, "a"), (n, "a") == (2, "b"), {x = n, y = "b"} == {y = "b", x = 2}, (n, (0.5 * n, "z")) != (2, (1.0, "y")), ([n], 1) == ([2], 1), ([n], 1) == ([n, n], 1), (d"2024-01-31", n) == (d"2024-02-01", n))
+'''
+
+[expect]
+value = '''(TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE)'''

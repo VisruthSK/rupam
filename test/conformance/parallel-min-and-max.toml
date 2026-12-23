@@ -1,0 +1,16 @@
+status = "active"
+title = "Parallel minimum and maximum"
+section = "stdlib.md#numbers"
+program = '''`mutate(lo := pmin(a, b), hi := pmax(a, b))` with `b : Int?`'''
+expected = '''element-wise and lifted over presence: missing where `b` is missing, with no missing policy'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/bounds.csv", schema = {a: Int, b: Int?}) |> mutate(lo := pmin(a, b), hi := pmax(a, b))
+'''
+
+[expect]
+value = '''a,b,lo,hi
+1,5,1,5
+7,None,None,None
+3,3,3,3'''

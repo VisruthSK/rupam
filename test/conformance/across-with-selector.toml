@@ -1,0 +1,18 @@
+status = "active"
+title = "Across with a selector"
+section = "tables.md#selectors-and-across"
+program = '''`mutate(across(starts_with("score_"), rescale))`'''
+expected = '''one checked expression per selected column, each keeping its name'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/across.csv")
+t := s |> mutate(across(starts_with("score_"), rescale)) |> select(starts_with("score_"))
+'''
+
+[expect]
+value = '''score_a,score_b
+0.0,0.2
+0.4,1.0
+0.2,0.0
+1.0,0.0'''

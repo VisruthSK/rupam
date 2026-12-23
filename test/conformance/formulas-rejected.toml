@@ -1,0 +1,13 @@
+status = "active"
+title = "Formulas are rejected"
+section = "syntax.md#grammar"
+program = '''`f := y ~ x`'''
+expected = '''`unsupported-feature`, not silent acceptance'''
+
+[run]
+source = '''
+f := y ~ x
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

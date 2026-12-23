@@ -1,0 +1,17 @@
+status = "active"
+title = "Skipping a missing group"
+section = "missing.md#scope"
+program = '''grouped mutate with required x, missing grouping key and `group_missing = skip`'''
+expected = '''group-dependent result optional and excluded row None; row count unchanged'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/groups.csv")
+t := s |> mutate(m := mean(x), by = g, group_missing = skip) |> select(g, x, m)
+'''
+
+[expect]
+value = '''g,x,m
+"A",2,3.0
+None,9,None
+"A",4,3.0'''

@@ -1,6 +1,0 @@
-id = "C164"
-status = "pending"
-title = "Saving one binding"
-section = "session.md#saving"
-program = '''session explores several bindings, then saves `result`'''
-expected = '''saved source and exports contain only `result` and its dependencies'''

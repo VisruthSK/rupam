@@ -1,0 +1,14 @@
+status = "active"
+title = "Match over a vector with missing items"
+section = "types.md#shapes-and-lifting"
+program = '''`match` with a `None` arm and `match?`, over `[1, None]`'''
+expected = '''the `None` arm answers for the missing item; `match?` leaves it missing'''
+
+[run]
+source = '''
+x := [1, None]
+(match x { None => 0, v => v * 2 }, match? x { v => v * 2 })
+'''
+
+[expect]
+value = '''([2, 0], [2, None])'''

@@ -1,0 +1,5 @@
+status = "pending"
+title = "Row bind with different columns"
+section = "tables.md#reshaping-and-combining"
+program = '''row bind `{id:Int, x:Int}` with `{id:Int, y:Float}`'''
+expected = '''schema id:Int, x:Int?, y:Float?; missing cells added'''

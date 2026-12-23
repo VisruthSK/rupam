@@ -1,6 +1,0 @@
-id = "C24"
-status = "pending"
-title = "Unfinished stage in the REPL"
-section = "tooling.md#repl"
-program = '''unfinished `mutate(z := fn(`'''
-expected = '''prefix checks and previews; unfinished stage never runs'''

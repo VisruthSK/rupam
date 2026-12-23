@@ -1,0 +1,16 @@
+status = "active"
+title = "Inner join"
+section = "tables.md#keys-and-joins"
+program = '''`inner_join` with a missing key and unmatched rows'''
+expected = '''only matched rows; a missing key never matches'''
+
+[run]
+source = '''
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+t := o |> inner_join(c, by = customer_id, missing = skip, relationship = many_to_one) |> select(order, name)
+'''
+
+[expect]
+value = '''order,name
+10,"Ann"'''

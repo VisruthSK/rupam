@@ -1,0 +1,14 @@
+status = "active"
+title = "A shared helper checks Int arithmetic"
+section = "types.md#inference-core"
+program = '''`square(x) := x * x` called on one Int whose square is outside the Int range'''
+expected = '''arithmetic-overflow on every target, as when the product is written inline'''
+
+[run]
+source = '''
+square(x) := x * x
+r := square(9007199254740991)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

@@ -1,0 +1,5 @@
+status = "pending"
+title = "British spelling"
+section = "agent-interface.md#r-idioms"
+program = '''`summarise(n := n())`'''
+expected = '''parsed and formatted as `summarize(n := n())`'''

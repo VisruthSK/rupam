@@ -1,0 +1,13 @@
+status = "active"
+title = "Head of a sorted table with ties"
+section = "tables.md#order"
+program = '''`arrange(d) |> slice_head(n = 1)` where two rows share `d`'''
+expected = '''`unordered-slice` when the data is checked'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/repeated_match.csv") |> arrange(d) |> slice_head(n = 1)
+'''
+
+[expect]
+diagnostic = "unordered-slice"

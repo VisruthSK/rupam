@@ -1,0 +1,16 @@
+status = "active"
+title = "A reduction beside the vector it reads"
+section = "missing.md#results"
+program = '''`x - median(x)` and `median(abs(x - median(x)))` over `[1.0, 2.0, 4.0]`'''
+expected = '''`[-1.0, 0.0, 2.0]`, whose entries are all present, so the outer `median` needs no policy'''
+
+[run]
+source = '''
+x := [1.0, 2.0, 4.0]
+spread := median(abs(x - median(x)))
+x - median(x)
+'''
+
+[expect]
+type = "[Float]"
+value = '''[-1.0, 0.0, 2.0]'''

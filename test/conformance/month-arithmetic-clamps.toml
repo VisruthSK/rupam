@@ -1,0 +1,13 @@
+status = "active"
+title = "Month arithmetic clamps"
+section = "stdlib.md#dates-and-times"
+program = '''`d"2026-01-31" + months(1)`'''
+expected = '''`d"2026-02-28"`'''
+
+[run]
+source = '''
+d"2026-01-31" + months(1)
+'''
+
+[expect]
+value = '''d"2026-02-28"'''

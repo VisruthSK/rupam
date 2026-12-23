@@ -1,0 +1,17 @@
+status = "active"
+title = "Overflow in an inactive branch"
+section = "guarantees.md#control-flow"
+program = '''fully inactive conditional branch containing integer sum of `[MAX,1]`'''
+expected = '''no overflow; if any row selects branch, full-group sum runs and fails'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/overflow.csv")
+t := s |> mutate(r := if (x < 0) sum(x) else 0, by = g) |> select(g, x, r)
+'''
+
+[expect]
+value = '''g,x,r
+"A",9007199254740991,0
+"A",1,0
+"B",1,0'''
