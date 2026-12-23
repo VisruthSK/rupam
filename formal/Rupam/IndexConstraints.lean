@@ -110,6 +110,24 @@ theorem IndexConstraint.select_noncolumn (context : PolicyContext) (values : Ind
       values.optional result = values.optional other := by
   simp [IndexConstraint.Holds, excluded]
 
+theorem IndexConstraint.select_excludes_other (context : PolicyContext)
+    (values : IndexValuation shapes presences) (result : Fin presences)
+    (shape : Fin shapes) (column other : Fin presences)
+    (different : values.optional result ≠ values.optional other) :
+    (IndexConstraint.select result shape column other).Holds context values ↔
+      values.shape shape = .column ∧ values.optional result = values.optional column := by
+  by_cases isColumn : values.shape shape = .column <;>
+    simp [IndexConstraint.Holds, isColumn, different]
+
+theorem IndexConstraint.select_excludes_column (context : PolicyContext)
+    (values : IndexValuation shapes presences) (result : Fin presences)
+    (shape : Fin shapes) (column other : Fin presences)
+    (different : values.optional result ≠ values.optional column) :
+    (IndexConstraint.select result shape column other).Holds context values ↔
+      values.shape shape ≠ .column ∧ values.optional result = values.optional other := by
+  by_cases isColumn : values.shape shape = .column <;>
+    simp [IndexConstraint.Holds, isColumn, different]
+
 theorem IndexConstraint.select_same_branches (context : PolicyContext)
     (values : IndexValuation shapes presences) (result : Fin presences)
     (shape : Fin shapes) (column other : Fin presences)
@@ -160,6 +178,18 @@ theorem ReductionIndices.constraints_iff (indices : ReductionIndices shapes pres
   intro _ _ empty
   by_cases column : values.shape indices.inputShape = .column <;>
     simp [column, empty] <;> intro selected <;> simp [selected]
+
+-- Demand for a required reduction result flows backwards through both
+-- the presence join and the scope selection.
+theorem ReductionIndices.required_iff (indices : ReductionIndices shapes presences)
+    (context : PolicyContext) (policy : PolicyDemand) (values : IndexValuation shapes presences)
+    (valid : ∀ constraint ∈ indices.constraints policy, constraint.Holds context values) :
+    values.optional indices.resultPresence = false ↔
+      values.optional indices.inputPresence = false ∧
+      values.shape indices.inputShape = .column ∧ values.optional indices.scopeEmpty = false := by
+  obtain ⟨_, _, _, _, result, _⟩ := (indices.constraints_iff context policy values).mp valid
+  rw [result]
+  by_cases column : values.shape indices.inputShape = .column <;> simp [column]
 
 private def assignments (domain : List α) : (n : Nat) → List (Fin n → α)
   | 0 => [Fin.elim0]
@@ -624,5 +654,32 @@ theorem IndexedTypeProblem.rejects_iff (problem : IndexedTypeProblem shapes pres
     | cons head tail =>
       have member : (head.1, head.2) ∈ problem.solutions context := by rw [result]; exact List.mem_cons_self
       exact False.elim (impossible ⟨_, _, problem.instance_sound context member Monotype.variable⟩)
+
+-- Reordering constraints can change the chosen unifier. Each surviving
+-- branch still has a counterpart at the same indices, and the two
+-- substitutions factor through one another on every type variable.
+theorem IndexedTypeProblem.reordered_branches (first second : IndexedTypeProblem shapes presences)
+    (context : PolicyContext)
+    (constraints : ∀ c, c ∈ first.constraints ↔ c ∈ second.constraints)
+    (equations : ∀ e, e ∈ first.equations ↔ e ∈ second.equations)
+    {values : IndexValuation shapes presences} {left : TypeAssignment}
+    (member : (values, left) ∈ first.solutions context) :
+    ∃ right, (values, right) ∈ second.solutions context ∧
+      (∀ name, (right name).substitute left = left name) ∧
+      (∀ name, (left name).substitute right = right name) := by
+  have equivalent (assignment : TypeAssignment) :
+      first.Admits context values assignment ↔ second.Admits context values assignment := by
+    simp only [Admits, constraints, equations]
+  obtain ⟨l, found, rfl⟩ := (first.mem_solutions context values left).mp member
+  obtain ⟨bound, stable⟩ := first.solveTotal_eq context
+  rw [← stable bound (Nat.le_refl _)] at found
+  have admitted := first.branch_sound context bound values l found
+  obtain ⟨r, accepted, factors⟩ := (second.solveTotal_principal context values l.assignment).mp
+    ((equivalent _).mp admitted)
+  refine ⟨r.assignment, (second.mem_solutions context values _).mpr ⟨r, accepted, rfl⟩, factors, ?_⟩
+  obtain ⟨otherBound, otherStable⟩ := second.solveTotal_eq context
+  rw [← otherStable otherBound (Nat.le_refl _)] at accepted
+  exact first.branch_principal context bound values l found r.assignment
+    ((equivalent _).mpr (second.branch_sound context otherBound values r accepted))
 
 end Rupam

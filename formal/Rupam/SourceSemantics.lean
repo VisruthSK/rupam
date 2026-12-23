@@ -131,4 +131,49 @@ theorem ContextElaborates.inlining_preserves_source
   rw [← ContextElaborates.run_preserves_source]
   simp only [ContextTerm.run, ContextElaborates.core, ContextTerm.inlining, List.nil_append]
 
+private theorem discharge_then (context : ConsumptionContext) (left right : List Requirement)
+    (observe : Supplies context left → Supplies context right → α) :
+    (do
+      let all ← Supplies.discharge context (left ++ right)
+      pure (observe (all.split left).1 (all.split left).2)) =
+    (do
+      let first ← Supplies.discharge context left
+      let second ← Supplies.discharge context right
+      pure (observe first second)) := by
+  have paired := congrArg (fun result : Except Requirement (Supplies context left × Supplies context right) =>
+    result >>= fun pair => pure (observe pair.1 pair.2)) (Supplies.discharge_append context left right)
+  simpa only [bind_assoc, pure_bind] using paired
+
+-- The function expression, argument expression and latent requirements can
+-- all have nonempty obligations. A deferred argument remains a calculation.
+theorem ContextElaborates.run_application
+    (fn : ContextElaborates locals function (.function latent input output) functionNeeds)
+    (arg : ContextElaborates locals argument input argumentNeeds)
+    (context : ConsumptionContext) (environment : ContextEnvironment Ty.denote context locals) :
+    (ContextElaborates.apply fn arg).core.run context environment = (do
+      let closure ← fn.runSource context environment
+      let value ← arg.runSource context environment
+      let supplied ← Supplies.discharge context latent
+      pure (closure supplied value)) := by
+  rw [run_preserves_source]
+  simp only [runSource, sourceEval, bind_assoc, pure_bind]
+  refine Eq.trans (discharge_then context functionNeeds (argumentNeeds ++ latent)
+    (fun supplied rest => fn.sourceEval context environment supplied (rest.split argumentNeeds).2
+      (arg.sourceEval context environment (rest.split argumentNeeds).1))) ?_
+  apply congrArg (Bind.bind (Supplies.discharge context functionNeeds))
+  funext supplied
+  exact discharge_then context argumentNeeds latent (fun forArgument forCall =>
+    fn.sourceEval context environment supplied forCall (arg.sourceEval context environment forArgument))
+
+theorem ContextElaborates.extraction_preserves_execution
+    (body : ContextElaborates (input :: locals) bodySource output latent)
+    (argument : ContextElaborates locals argumentSource input argumentNeeds)
+    (context : ConsumptionContext) (environment : ContextEnvironment Ty.denote context locals) :
+    (ContextElaborates.apply (.lambda body) argument).core.run context environment = (do
+      let value ← argument.runSource context environment
+      body.runSource context (environment.push value)) := by
+  rw [run_application]
+  simp only [runSource, Supplies.discharge, pure_bind, bind_assoc, sourceEval]
+  rfl
+
 end Rupam

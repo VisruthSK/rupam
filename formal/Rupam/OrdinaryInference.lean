@@ -507,4 +507,53 @@ theorem OrdinaryCore.generalised_scheme_principal (core : OrdinaryCore actual ty
         rightIH (fun n m => supports n (List.mem_append_right _ m))]
   exact agrees body (fun _ member => member)
 
+-- The total solver fixes a single checked elaboration, independently of
+-- any competing typing or instantiation of the open lexical context.
+theorem OrdinarySource.infer_stabilizes (source : OrdinarySource) (context : List Monotype) :
+    ∃ bound, ∀ fuel ≥ bound, source.infer context fuel = source.infer context bound := by
+  let next := firstUnusedTypeName (context.flatMap Monotype.variables)
+  cases generated : source.generate context next with
+  | error problem =>
+    refine ⟨0, fun fuel _ => ?_⟩
+    unfold infer
+    dsimp only
+    rw [generated]
+    rfl
+  | ok constraints =>
+    obtain ⟨bound, _, stable⟩ := solveTypeEquationsTotal_eq constraints.equations
+    refine ⟨bound, fun fuel enough => ?_⟩
+    unfold infer
+    dsimp only
+    rw [generated]
+    simp only [Bind.bind, Except.bind, stable fuel enough, stable bound (Nat.le_refl _)]
+
+theorem OrdinarySource.principal_or_untypable (source : OrdinarySource) (context : List Monotype) :
+    ∃ bound,
+      (∃ inferred : OrdinaryInferred context source,
+        (∀ fuel ≥ bound, source.infer context fuel = .ok inferred) ∧
+        ∀ (initial : TypeAssignment) (type : Monotype)
+          (core : OrdinaryCore (context.map (Monotype.substitute initial)) type),
+          core.erase = source →
+          ∃ witness : TypeAssignment, inferred.type.substitute witness = type ∧
+            (context.map (Monotype.substitute inferred.assignment)).map (Monotype.substitute witness) =
+              context.map (Monotype.substitute initial)) ∨
+      (∃ problem, (∀ fuel ≥ bound, source.infer context fuel = .error problem) ∧
+        ¬ ∃ (initial : TypeAssignment) (type : Monotype)
+          (core : OrdinaryCore (context.map (Monotype.substitute initial)) type), core.erase = source) := by
+  obtain ⟨bound, stable⟩ := source.infer_stabilizes context
+  refine ⟨bound, ?_⟩
+  cases result : source.infer context bound with
+  | ok inferred =>
+    refine .inl ⟨inferred, fun fuel enough => (stable fuel enough).trans result, ?_⟩
+    intro initial type core same
+    subst source
+    exact core.inferred_typing_principal context initial rfl bound inferred result
+  | error problem =>
+    refine .inr ⟨problem, fun fuel enough => (stable fuel enough).trans result, ?_⟩
+    intro typable
+    obtain ⟨start, complete⟩ := (source.infer_eventually_succeeds_iff context).mpr typable
+    obtain ⟨_, accepted⟩ := complete (max start bound) (Nat.le_max_left _ _)
+    rw [stable _ (Nat.le_max_right _ _), result] at accepted
+    cases accepted
+
 end Rupam

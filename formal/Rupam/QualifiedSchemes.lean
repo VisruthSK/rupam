@@ -269,4 +269,65 @@ theorem QualifiedSource.principal_same_instances (source : QualifiedSource)
   exact ⟨fun ⟨instanceOf⟩ => ⟨fromGenerated.trans instanceOf⟩,
     fun ⟨instanceOf⟩ => ⟨toGenerated.trans instanceOf⟩⟩
 
+-- The lexical assumption is shared by all instances, including under
+-- weakening by a different number of quantified slots on each side.
+theorem QualifiedSource.principal_under_givens (source : QualifiedSource)
+    (environment : SchemeValuation scope → List QualifiedBinding)
+    (given : SchemeValuation scope → Qualification) :
+    let generated := source.residual environment
+    let relative := fun scheme : ResidualScheme scope =>
+      scheme.withQualification fun valuation =>
+        .both (given valuation.lexical) (scheme.qualifies valuation)
+    (relative generated).Sound source environment ∧
+      ∀ specific : ResidualScheme scope,
+        (relative specific).Sound source environment ↔
+          Nonempty ((relative generated).Instance (relative specific)) := by
+  intro generated relative
+  have sound : (relative generated).Sound source environment := by
+    intro valuation valid
+    change (given valuation.lexical).Holds ∧ (generated.qualifies valuation).Holds at valid
+    exact source.residual_sound environment valuation valid.2
+  refine ⟨sound, fun specific => ⟨?_, fun ⟨instanceOf⟩ => instanceOf.sound sound⟩⟩
+  intro valid
+  refine ⟨⟨specific.factor, fun _ => rfl, rfl, ?_⟩⟩
+  intro valuation admitted
+  change (given valuation.lexical).Holds ∧ (specific.qualifies valuation).Holds at admitted
+  exact ⟨admitted.1, (Qualification.reduceFacts_preserves _).mpr (valid valuation admitted).satisfies⟩
+
+private def SchemeValuation.push (value : sort.denote) (valuation : SchemeValuation scope) :
+    SchemeValuation (sort :: scope)
+  | _, .first => value
+  | _, .next slot => valuation slot
+
+-- Every principal representative has exactly the certified interfaces at
+-- each fixed lexical valuation, including needs and pointwise eligibility.
+theorem QualifiedSource.principal_certificates_iff (source : QualifiedSource)
+    (environment : SchemeValuation scope → List QualifiedBinding)
+    (candidate : ResidualScheme scope) (sound : candidate.Sound source environment)
+    (principal : ∀ specific : ResidualScheme scope, specific.Sound source environment →
+      Nonempty (candidate.Instance specific))
+    (lexical : SchemeValuation scope) (judgment : QualifiedJudgment) :
+    (∃ valuation : SchemeValuation (candidate.quantified ++ scope),
+      (valuation.lexical : SchemeValuation scope) = @lexical ∧
+      (candidate.qualifies valuation).Holds ∧ candidate.interface.eval valuation = judgment) ↔
+    ∃ certificate, source.verify (environment lexical) judgment certificate = true := by
+  rw [source.verify_exists_iff]
+  constructor
+  · rintro ⟨valuation, rfl, valid, rfl⟩
+    exact sound valuation valid
+  · intro typed
+    obtain ⟨instanceOf⟩ := principal _ (source.residual_sound environment)
+    let valuation : SchemeValuation ((source.residual environment).quantified ++ scope) :=
+      SchemeValuation.push (sort := .type) judgment.type
+        (SchemeValuation.push (sort := .requirements) judgment.needs
+          (SchemeValuation.push (sort := .flag) judgment.scalarOnly lexical))
+    refine ⟨SchemeSubstitution.valuation instanceOf.substitute valuation, ?_, instanceOf.entails valuation ?_, ?_⟩
+    · funext sort slot
+      change (instanceOf.substitute (slot.weaken candidate.quantified)).eval valuation = lexical slot
+      rw [instanceOf.fixesLexical]
+      rfl
+    · exact (Qualification.reduceFacts_preserves _).mpr typed.satisfies
+    · rw [← SchemeInterface.eval_substitute, instanceOf.interface_eq]
+      rfl
+
 end Rupam
