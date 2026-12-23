@@ -1,0 +1,18 @@
+status = "active"
+title = "A summary named like the column it reads"
+section = "tables.md#column-names"
+program = '''`summarize(x := mean(x), total := sum($x), by = g)`, and the two measures the other way round'''
+expected = '''both sums add the original column'''
+
+[run]
+source = '''
+rows := Table([{g = 1, x = 1}, {g = 1, x = 3}, {g = 2, x = 5}])
+first := rows |> summarize(x := mean(x), total := sum($x), by = g)
+last := rows |> summarize(after := sum(x), x := mean(x), by = g) |> rename(y := x)
+result := first |> inner_join(last, by = g, relationship = one_to_one) |> arrange(g)
+'''
+
+[expect]
+value = '''g,x,total,after,y
+1,2.0,4,4,2.0
+2,5.0,5,5,5.0'''
