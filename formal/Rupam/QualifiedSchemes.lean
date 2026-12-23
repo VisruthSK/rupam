@@ -330,4 +330,51 @@ theorem QualifiedSource.principal_certificates_iff (source : QualifiedSource)
     · rw [← SchemeInterface.eval_substitute, instanceOf.interface_eq]
       rfl
 
+-- Eliminating a local helper preserves the principal interface. Keep a
+-- witness for the definition because the body can ignore the binding.
+theorem QualifiedSource.let_inline_principal (body value : QualifiedSource)
+    (eligible : value.generalizable = true)
+    (environment : SchemeValuation scope → List QualifiedBinding) :
+    let source := QualifiedSource.letIn value body
+    let inlined := (body.inlineValue value).residual environment
+    let checked := inlined.withQualification fun valuation =>
+      .both (.existsType (value.binding (environment valuation.lexical)))
+        (inlined.qualifies valuation)
+    checked.Sound source environment ∧
+      ∀ specific : ResidualScheme scope,
+        specific.Sound source environment ↔ Nonempty (checked.Instance specific) := by
+  intro source inlined checked
+  have sound : checked.Sound source environment := by
+    intro valuation accepted
+    change (∃ type, (value.binding (environment valuation.lexical) type).Holds) ∧
+      (inlined.qualifies valuation).Holds at accepted
+    obtain ⟨type, witness⟩ := accepted.1
+    exact (body.let_inline_iff value eligible _ _).mpr
+      ⟨⟨type, (value.binding_instances _ type).mp witness⟩,
+        (body.inlineValue value).residual_sound environment valuation accepted.2⟩
+  refine ⟨sound, fun specific => ⟨?_, fun ⟨instanceOf⟩ => instanceOf.sound sound⟩⟩
+  intro valid
+  refine ⟨⟨specific.factor, fun _ => rfl, rfl, ?_⟩⟩
+  intro valuation admitted
+  obtain ⟨⟨type, witness⟩, typed⟩ :=
+    (body.let_inline_iff value eligible _ _).mp (valid valuation admitted)
+  exact ⟨⟨type, witness.satisfies⟩, (Qualification.reduceFacts_preserves _).mpr typed.satisfies⟩
+
+theorem QualifiedSource.inline_mutual_instances (body value : QualifiedSource)
+    (eligible : value.generalizable = true)
+    (environment : SchemeValuation scope → List QualifiedBinding)
+    (defined : ∀ lexical, ∃ type, Qualifies (environment lexical) value (.value type)) :
+    let original := (QualifiedSource.letIn value body).residual environment
+    let inlined := (body.inlineValue value).residual environment
+    Nonempty (original.Instance inlined) ∧ Nonempty (inlined.Instance original) := by
+  constructor
+  · apply QualifiedSource.residual_principal
+    intro valuation valid
+    exact (body.let_inline_iff value eligible _ _).mpr
+      ⟨defined _, (body.inlineValue value).residual_sound environment valuation valid⟩
+  · apply QualifiedSource.residual_principal
+    intro valuation valid
+    exact ((body.let_inline_iff value eligible _ _).mp
+      ((QualifiedSource.letIn value body).residual_sound environment valuation valid)).2
+
 end Rupam

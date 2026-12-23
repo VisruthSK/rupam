@@ -675,4 +675,136 @@ theorem QualifiedSource.forwarder_consumes_lifted_calculation
     (program.generate [] ⟨output.qualified, latent, false⟩).Holds :=
   forwarder_consumes_lifted numeric (fun _ => .contextualPrimitive _ scopedArgument) operation .calculation
 
+-- The depth counts binders crossed since the replacement was defined.
+private def QualifiedSource.mapReferences (replace : Nat → Nat → QualifiedSource) (depth : Nat) :
+    QualifiedSource → QualifiedSource
+  | .reference slot => replace depth slot
+  | .literal t value => .literal t value
+  | .vector t size values => .vector t size values
+  | .contextualPrimitive t value => .contextualPrimitive t value
+  | .lambda body => .lambda (body.mapReferences replace (depth + 1))
+  | .apply fn arg => .apply (fn.mapReferences replace depth) (arg.mapReferences replace depth)
+  | .multiply left right => .multiply (left.mapReferences replace depth) (right.mapReferences replace depth)
+  | .letIn value body => .letIn (value.mapReferences replace depth) (body.mapReferences replace (depth + 1))
+
+private theorem QualifiedSource.binding_congr (body : QualifiedSource)
+    (lexical : List QualifiedBinding) (a b : QualifiedBinding)
+    (same : ∀ type, (a type).Holds ↔ (b type).Holds) (judgment : QualifiedJudgment) :
+    (body.generate (a :: lexical) judgment).Holds ↔ (body.generate (b :: lexical) judgment).Holds :=
+  ⟨body.generate_monotone ((bindingsSubsume.refl lexical).cons (fun type => (same type).mp)),
+   body.generate_monotone ((bindingsSubsume.refl lexical).cons (fun type => (same type).mpr))⟩
+
+private theorem QualifiedSource.mapReferences_iff (term : QualifiedSource)
+    (replace : Nat → Nat → QualifiedSource) (fromEnv toEnv : List QualifiedBinding)
+    (pureRefs : ∀ depth slot, (replace depth slot).generalizable = true)
+    (references : ∀ (bound : List QualifiedBinding) slot judgment,
+      ((replace bound.length slot).generate (bound ++ toEnv) judgment).Holds ↔
+        ((QualifiedSource.reference slot).generate (bound ++ fromEnv) judgment).Holds)
+    (bound : List QualifiedBinding) (judgment : QualifiedJudgment) :
+    ((term.mapReferences replace bound.length).generate (bound ++ toEnv) judgment).Holds ↔
+      (term.generate (bound ++ fromEnv) judgment).Holds := by
+  induction term generalizing bound judgment with
+  | reference slot => exact references bound slot judgment
+  | literal | vector | contextualPrimitive => rfl
+  | lambda body ih =>
+    simp only [mapReferences, generate, Qualification.Holds]
+    apply exists_congr
+    intro input
+    apply exists_congr
+    intro result
+    exact and_congr_left' (ih (QualifiedBinding.mono input :: bound) result)
+  | apply fn arg left right | multiply fn arg left right =>
+    simp only [mapReferences, generate, Qualification.Holds, left, right]
+  | letIn value body valueIH bodyIH =>
+    have same : (value.mapReferences replace bound.length).generalizable = value.generalizable := by
+      cases value <;> first | rfl | exact pureRefs _ _
+    simp only [mapReferences, generate, same]
+    split
+    · simp only [Qualification.Holds]
+      apply exists_congr
+      intro witness
+      refine and_congr (valueIH bound _) ?_
+      exact ((body.mapReferences replace (bound.length + 1)).binding_congr (bound ++ toEnv)
+        ((value.mapReferences replace bound.length).binding (bound ++ toEnv))
+        (value.binding (bound ++ fromEnv))
+        (fun type => valueIH bound (.value type)) judgment).trans
+          (bodyIH (value.binding (bound ++ fromEnv) :: bound) judgment)
+    · rfl
+
+private def QualifiedSource.weaken (term : QualifiedSource) (count : Nat) :=
+  term.mapReferences (fun depth slot =>
+    .reference (if slot < depth then slot else count + slot)) 0
+
+theorem QualifiedSource.weaken_iff (term : QualifiedSource)
+    (lexical extra : List QualifiedBinding) (judgment : QualifiedJudgment) :
+    ((term.weaken extra.length).generate (extra ++ lexical) judgment).Holds ↔
+      (term.generate lexical judgment).Holds := by
+  refine term.mapReferences_iff _ lexical (extra ++ lexical) (fun _ _ => rfl) ?_ [] judgment
+  intro bound slot expected
+  simp only [generate]
+  by_cases localSlot : slot < bound.length
+  · simp only [ite_eq_left localSlot, List.getElem?_append_left localSlot]
+  · rw [ite_eq_right localSlot, List.getElem?_append_right (by omega),
+      List.getElem?_append_right (by omega), List.getElem?_append_right (by omega)]
+    rw [show extra.length + slot - bound.length - extra.length = slot - bound.length by omega]
+
+def QualifiedSource.inlineValue (body value : QualifiedSource) :=
+  body.mapReferences (fun depth slot =>
+    if slot < depth then .reference slot
+    else if slot = depth then value.weaken depth
+    else .reference (slot - 1)) 0
+
+private theorem QualifiedSource.generalizable_value (value : QualifiedSource)
+    (eligible : value.generalizable = true) (lexical : List QualifiedBinding)
+    (judgment : QualifiedJudgment) :
+    (value.generate lexical judgment).Holds ↔
+      ∃ type, (value.binding lexical type).Holds ∧ QualifiedJudgment.value type = judgment := by
+  constructor
+  · intro holds
+    have typed := value.generation_sound lexical judgment holds
+    cases typed <;> first | exact ⟨_, holds, rfl⟩ | cases eligible
+  · rintro ⟨type, valid, rfl⟩
+    exact valid
+
+theorem QualifiedSource.inlineValue_iff (body value : QualifiedSource)
+    (eligible : value.generalizable = true) (lexical : List QualifiedBinding)
+    (judgment : QualifiedJudgment) :
+    ((body.inlineValue value).generate lexical judgment).Holds ↔
+      (body.generate (value.binding lexical :: lexical) judgment).Holds := by
+  unfold inlineValue
+  refine body.mapReferences_iff _ _ _ ?_ ?_ [] judgment
+  · intro depth slot
+    split
+    · rfl
+    split
+    · cases value <;> first | rfl | cases eligible
+    · rfl
+  · intro bound slot expected
+    split
+    · rename_i localSlot
+      simp only [generate, List.getElem?_append_left localSlot]
+    split
+    · rename_i same
+      subst slot
+      rw [weaken_iff, generalizable_value value eligible, generate,
+        List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+      rfl
+    · simp only [generate]
+      rw [List.getElem?_append_right (by omega), List.getElem?_append_right (by omega)]
+      rw [show slot - bound.length = (slot - 1 - bound.length) + 1 by omega]
+      rfl
+
+theorem QualifiedSource.let_inline_iff (body value : QualifiedSource)
+    (eligible : value.generalizable = true) (lexical : List QualifiedBinding)
+    (judgment : QualifiedJudgment) :
+    Qualifies lexical (.letIn value body) judgment ↔
+      (∃ type, Qualifies lexical value (.value type)) ∧
+        Qualifies lexical (body.inlineValue value) judgment := by
+  have generated (term : QualifiedSource) (goal : QualifiedJudgment) :
+      Qualifies lexical term goal ↔ (term.generate lexical goal).Holds :=
+    ⟨Qualifies.satisfies, term.generation_sound lexical goal⟩
+  simp only [generated, inlineValue_iff body value eligible, generate, eligible,
+    ite_true, Qualification.Holds, exists_and_right]
+  rfl
+
 end Rupam
