@@ -832,4 +832,524 @@ theorem solveTypeEquationsTotal_succeeds_iff (equations : List TypeEquation) :
     obtain ⟨result, accepted⟩ := accepts fuel (Nat.le_max_right _ _)
     exact ⟨result, (stable fuel (Nat.le_max_left _ _)).symm.trans accepted⟩
 
+-- Field maps enforce uniqueness and discard declaration order. A finite
+-- support lets the solver enumerate shared labels without inspecting tails.
+abbrev TypeRow := String → Option Monotype
+
+def TypeRow.Finite (row : TypeRow) : Prop :=
+  ∃ labels : List String, ∀ label, row label ≠ none → label ∈ labels
+
+structure RowHead where
+  field : TypeRow
+  labels : List String
+  covers : ∀ label, field label ≠ none → label ∈ labels
+
+def RowHead.shared (left right : RowHead) : List TypeEquation :=
+  left.labels.filterMap fun label => do
+    let a ← left.field label
+    let b ← right.field label
+    pure ⟨a, b⟩
+
+def RowHead.atType (head : RowHead) (assignment : TypeAssignment) : TypeRow :=
+  fun label => (head.field label).map (Monotype.substitute assignment)
+
+theorem RowHead.shared_iff (left right : RowHead) (assignment : TypeAssignment) :
+    (∀ equation ∈ left.shared right, equation.Holds assignment) ↔
+    ∀ label a b, left.atType assignment label = some a →
+      right.atType assignment label = some b → a = b := by
+  constructor
+  · intro valid label a b ha hb
+    obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp ha
+    obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp hb
+    apply valid ⟨x, y⟩
+    exact List.mem_filterMap.mpr ⟨label, left.covers label (by simp [hx]), by simp [hx, hy]⟩
+  · intro agree equation member
+    obtain ⟨label, _, found⟩ := List.mem_filterMap.mp member
+    cases hx : left.field label <;> cases hy : right.field label <;>
+      simp [hx, hy] at found
+    subst equation
+    exact agree label _ _ (by simp [atType, hx]) (by simp [atType, hy])
+
+-- Both row extensions must be disjoint, even when a duplicate would
+-- have the same field type.
+def TypeRow.Unifies (left right leftRest rightRest : TypeRow) : Prop :=
+  ∀ label,
+    (left label ≠ none → leftRest label = none) ∧
+    (right label ≠ none → rightRest label = none) ∧
+    (left label).or (leftRest label) = (right label).or (rightRest label)
+
+def TypeRow.FreshFor (rest left right : TypeRow) : Prop :=
+  ∀ label, left label ≠ none ∨ right label ≠ none → rest label = none
+
+def TypeRow.remainder (here there rest : TypeRow) : TypeRow :=
+  fun label => if here label = none then (there label).or (rest label) else none
+
+theorem TypeRow.unifies_iff (left right leftRest rightRest : TypeRow) :
+    left.Unifies right leftRest rightRest ↔
+      (∀ label a b, left label = some a → right label = some b → a = b) ∧
+      ∃ rest : TypeRow, rest.FreshFor left right ∧
+        leftRest = left.remainder right rest ∧ rightRest = right.remainder left rest := by
+  constructor
+  · intro valid
+    refine ⟨?_, (fun label => if left label = none ∧ right label = none then leftRest label else none),
+      ?_, ?_, ?_⟩
+    · intro label a b ha hb
+      simpa [ha, hb, Option.or] using (valid label).2.2
+    · intro label present
+      rcases present with ha | hb <;> simp_all only [ne_eq, false_and, and_false, ite_false]
+    · funext label
+      have point := valid label
+      cases ha : left label <;> cases hb : right label <;>
+        simp [ha, hb, Option.or, remainder] at point ⊢ <;> simp_all
+    · funext label
+      have point := valid label
+      cases ha : left label <;> cases hb : right label <;>
+        simp [ha, hb, Option.or, remainder] at point ⊢ <;> simp_all
+  · rintro ⟨agree, rest, fresh, rfl, rfl⟩ label
+    cases ha : left label <;> cases hb : right label <;>
+      simp [remainder, ha, hb, Option.or]
+    exact agree label _ _ ha hb
+
+theorem TypeRow.fresh_unique {left right first second : TypeRow}
+    (a : first.FreshFor left right) (b : second.FreshFor left right)
+    (same : left.remainder right first = left.remainder right second) :
+    first = second := by
+  funext label
+  by_cases occupied : left label ≠ none ∨ right label ≠ none
+  · exact (a label occupied).trans (b label occupied).symm
+  · simp at occupied
+    simpa [remainder, occupied.1, occupied.2, Option.or] using congrFun same label
+
+theorem TypeRow.finite_remainder_iff {left right rest : TypeRow}
+    (fresh : rest.FreshFor left right) (finite : right.Finite) :
+    (left.remainder right rest).Finite ↔ rest.Finite := by
+  constructor
+  · rintro ⟨labels, covers⟩
+    refine ⟨labels, fun label present => covers label ?_⟩
+    have vacant : ¬ (left label ≠ none ∨ right label ≠ none) := fun h => present (fresh label h)
+    simp at vacant
+    simpa [remainder, vacant.1, vacant.2, Option.or] using present
+  · obtain ⟨fields, covers⟩ := finite
+    rintro ⟨labels, other⟩
+    refine ⟨fields ++ labels, ?_⟩
+    intro label present
+    by_cases here : right label = none
+    · apply List.mem_append_right
+      apply other label
+      intro absent
+      simp [remainder, here, absent, Option.or] at present
+    · exact List.mem_append_left _ (covers label here)
+
+theorem RowHead.finite (head : RowHead) (assignment : TypeAssignment) :
+    (head.atType assignment).Finite :=
+  ⟨head.labels, fun label present => head.covers label fun absent =>
+    present (by simp [atType, absent])⟩
+
+-- A shared tail variable may not absorb a field that occurs on only one
+-- side. This includes closed rows by taking the common tail to be empty.
+theorem TypeRow.same_tail_iff (left right tail : TypeRow) :
+    left.Unifies right tail tail ↔ left = right ∧ tail.FreshFor left right := by
+  constructor
+  · intro valid
+    constructor
+    · funext label
+      have point := valid label
+      cases ha : left label <;> cases hb : right label <;>
+        simp [ha, hb, Option.or] at point ⊢ <;> grind
+    · intro label present
+      exact present.elim (valid label).1 (valid label).2.1
+  · rintro ⟨rfl, fresh⟩ label
+    exact ⟨fun h => fresh label (.inl h), fun h => fresh label (.inr h), rfl⟩
+
+theorem TypeRow.closed_right_iff (left right tail : TypeRow) :
+    left.Unifies right tail (fun _ => none) ↔
+      (∀ label a, left label = some a → right label = some a) ∧
+      tail = left.remainder right (fun _ => none) := by
+  constructor
+  · intro valid
+    constructor
+    · intro label a ha
+      have point := valid label
+      cases hb : right label <;> simp [ha, hb, Option.or] at point ⊢ <;> simp_all
+    · funext label
+      have point := valid label
+      cases ha : left label <;> cases hb : right label <;>
+        simp [ha, hb, Option.or, remainder] at point ⊢ <;> simp_all
+  · rintro ⟨included, rfl⟩ label
+    cases ha : left label with
+    | none => cases hb : right label <;> simp [remainder, ha, hb, Option.or]
+    | some a => simp [remainder, ha, included label a ha, Option.or]
+
+theorem solveTypeEquationsTotal_factors (equations : List TypeEquation)
+    (assignment : TypeAssignment) :
+    (∀ equation ∈ equations, equation.Holds assignment) ↔
+      ∃ solved, solveTypeEquationsTotal equations = .ok solved ∧
+        ∃ replace : TypeAssignment, assignment = fun name => (solved.assignment name).substitute replace := by
+  constructor
+  · intro valid
+    obtain ⟨solved, found⟩ := (solveTypeEquationsTotal_succeeds_iff equations).mpr ⟨assignment, valid⟩
+    obtain ⟨bound, _, stable⟩ := solveTypeEquationsTotal_eq equations
+    exact ⟨solved, found, assignment, (funext (solveTypeEquations_mostGeneral bound equations solved
+      ((stable bound (Nat.le_refl _)).trans found) assignment valid)).symm⟩
+  · rintro ⟨solved, _, replace, rfl⟩ equation member
+    unfold TypeEquation.Holds
+    rw [← Monotype.substitute_comp, ← Monotype.substitute_comp, solved.sound equation member]
+
+-- The same substitution solves ordinary constraints and the shared fields.
+-- Every other label may occur in the fresh tail, with arbitrary field type.
+theorem RowHead.open_principal (left right : RowHead) (equations : List TypeEquation)
+    (assignment : TypeAssignment) (leftRest rightRest : TypeRow) :
+    ((∀ equation ∈ equations, equation.Holds assignment) ∧ leftRest.Finite ∧ rightRest.Finite ∧
+      (left.atType assignment).Unifies (right.atType assignment) leftRest rightRest) ↔
+    ∃ solved, solveTypeEquationsTotal (equations ++ left.shared right) = .ok solved ∧
+      ∃ (replace : TypeAssignment) (rest : TypeRow),
+        assignment = (fun name => (solved.assignment name).substitute replace) ∧
+        rest.Finite ∧ rest.FreshFor (left.atType assignment) (right.atType assignment) ∧
+        leftRest = (left.atType assignment).remainder (right.atType assignment) rest ∧
+        rightRest = (right.atType assignment).remainder (left.atType assignment) rest := by
+  rw [TypeRow.unifies_iff, ← left.shared_iff]
+  constructor
+  · rintro ⟨valid, finite, _, shared, rest, fresh, rfl, rfl⟩
+    obtain ⟨solved, accepted, replace, factor⟩ :=
+      (solveTypeEquationsTotal_factors (equations ++ left.shared right) assignment).mp
+        (fun eq member => (List.mem_append.mp member).elim (valid eq) (shared eq))
+    exact ⟨solved, accepted, replace, rest, factor,
+      (TypeRow.finite_remainder_iff fresh (right.finite assignment)).mp finite, fresh, rfl, rfl⟩
+  · rintro ⟨solved, accepted, replace, rest, factor, finite, fresh, rfl, rfl⟩
+    have valid := (solveTypeEquationsTotal_factors _ assignment).mpr ⟨solved, accepted, replace, factor⟩
+    have swapped : rest.FreshFor (right.atType assignment) (left.atType assignment) :=
+      fun label present => fresh label present.symm
+    exact ⟨fun eq member => valid eq (List.mem_append_left _ member),
+      (TypeRow.finite_remainder_iff fresh (right.finite assignment)).mpr finite,
+      (TypeRow.finite_remainder_iff swapped (left.finite assignment)).mpr finite,
+      fun eq member => valid eq (List.mem_append_right _ member), rest, fresh, rfl, rfl⟩
+
+-- A tail shared by several equations must give the same answer for
+-- each label in all of them. Only labels occurring in the system need
+-- solver slots. At every other label the equations just equate tails.
+structure RowExpression where
+  head : RowHead
+  tail : Option Nat
+
+structure RowEquation where
+  left : RowExpression
+  right : RowExpression
+
+abbrev RowAssignment := Nat → TypeRow
+
+def RowExpression.rest (expr : RowExpression) (rows : RowAssignment) : TypeRow :=
+  match expr.tail with
+  | none => fun _ => none
+  | some name => rows name
+
+def RowEquation.Holds (types : TypeAssignment) (rows : RowAssignment) (eq : RowEquation) :=
+  (eq.left.head.atType types).Unifies (eq.right.head.atType types)
+    (eq.left.rest rows) (eq.right.rest rows)
+
+namespace RowEquation
+
+def labels (system : List RowEquation) : List String :=
+  (system.flatMap fun eq => eq.left.head.labels ++ eq.right.head.labels).eraseDups
+
+private abbrev Slots := List (Nat × String)
+
+private def slots (system : List RowEquation) : Slots :=
+  let tails := (system.flatMap fun eq => eq.left.tail.toList ++ eq.right.tail.toList).eraseDups
+  tails.flatMap fun name => (labels system).map fun label => (name, label)
+
+-- Encode Option using two disjoint constructors of the free term algebra.
+-- These tags are internal to field equations. Type variables start after
+-- all field slots, so ordinary equations cannot inspect a tag.
+private def absent : Monotype := .cell (.required .bool)
+private def encode : Option Monotype → Monotype
+  | none => absent
+  | some type => .arrow absent type
+
+private def decode : Monotype → Option Monotype
+  | .arrow _ type => some type
+  | _ => none
+
+private def shifted (keys : Slots) (type : Monotype) :=
+  type.substitute (fun n => .variable (keys.length + n))
+
+private def packed (keys : Slots) (types : TypeAssignment) (rows : RowAssignment) : TypeAssignment :=
+  fun n => match keys[n]? with
+    | some (name, label) => encode (rows name label)
+    | none => types (n - keys.length)
+
+private def unpack (keys : Slots) (raw : TypeAssignment) : TypeAssignment :=
+  fun n => raw (keys.length + n)
+
+private theorem unpack_packed (keys : Slots) (types : TypeAssignment) (rows : RowAssignment) :
+    unpack keys (packed keys types rows) = types := by
+  funext n
+  simp [unpack, packed]
+
+private theorem shifted_substitute (keys : Slots) (type : Monotype) (raw : TypeAssignment) :
+    (shifted keys type).substitute raw = type.substitute (unpack keys raw) := by
+  rw [shifted, Monotype.substitute_comp]
+  rfl
+
+private def tailAt (keys : Slots) (tail : Option Nat) (label : String) : Monotype :=
+  match tail with
+  | none => absent
+  | some name => .variable (keys.idxOf (name, label))
+
+private theorem tailAt_packed (keys : Slots) (expr : RowExpression) (label : String)
+    (covered : ∀ name, expr.tail = some name → (name, label) ∈ keys)
+    (types : TypeAssignment) (rows : RowAssignment) :
+    (tailAt keys expr.tail label).substitute (packed keys types rows) =
+      encode (expr.rest rows label) := by
+  cases h : expr.tail with
+  | none => simp [tailAt, RowExpression.rest, h, absent, encode, Monotype.substitute]
+  | some name =>
+    have member := covered name h
+    have found : keys[keys.idxOf (name, label)]? = some (name, label) := by
+      rw [List.getElem?_eq_getElem (List.idxOf_lt_length_iff.mpr member), List.getElem_idxOf]
+    simp [tailAt, Monotype.substitute, packed, found, RowExpression.rest, h]
+
+private def entry (keys : Slots) (expr : RowExpression) (label : String) : Monotype :=
+  match expr.head.field label with
+  | none => tailAt keys expr.tail label
+  | some type => encode (some (shifted keys type))
+
+private def lacks (keys : Slots) (expr : RowExpression) (label : String) : List TypeEquation :=
+  match expr.head.field label with
+  | none => []
+  | some _ => [⟨tailAt keys expr.tail label, absent⟩]
+
+private def atLabel (keys : Slots) (eq : RowEquation) (label : String) : List TypeEquation :=
+  ⟨entry keys eq.left label, entry keys eq.right label⟩ ::
+    (lacks keys eq.left label ++ lacks keys eq.right label)
+
+private def readFields (keys : Slots) (raw : TypeAssignment) : RowAssignment :=
+  fun name label => decode (raw (keys.idxOf (name, label)))
+
+private theorem decode_tail (keys : Slots) (expr : RowExpression) (label : String)
+    (raw : TypeAssignment) :
+    decode ((tailAt keys expr.tail label).substitute raw) = expr.rest (readFields keys raw) label := by
+  unfold RowExpression.rest
+  cases expr.tail <;> rfl
+
+private theorem decode_entry (keys : Slots) (expr : RowExpression) (label : String)
+    (raw : TypeAssignment) :
+    decode ((entry keys expr label).substitute raw) =
+      (expr.head.atType (unpack keys raw) label).or (expr.rest (readFields keys raw) label) := by
+  cases field : expr.head.field label with
+  | none => simpa [entry, RowHead.atType, field, Option.or] using decode_tail keys expr label raw
+  | some type =>
+    simp [entry, RowHead.atType, field, Option.or, encode, Monotype.substitute, decode, shifted_substitute]
+
+private theorem lacks_sound (keys : Slots) (expr : RowExpression) (label : String)
+    (raw : TypeAssignment) (valid : ∀ e ∈ lacks keys expr label, e.Holds raw)
+    (present : expr.head.atType (unpack keys raw) label ≠ none) :
+    expr.rest (readFields keys raw) label = none := by
+  obtain ⟨type, field⟩ := Option.ne_none_iff_exists'.mp (show expr.head.field label ≠ none from
+    fun absent => present (by simp [RowHead.atType, absent]))
+  have eq := valid ⟨tailAt keys expr.tail label, absent⟩ (by simp [lacks, field])
+  rw [← decode_tail keys expr label raw]
+  exact congrArg decode eq
+
+private theorem entry_packed (keys : Slots) (expr : RowExpression) (label : String)
+    (covered : ∀ name, expr.tail = some name → (name, label) ∈ keys)
+    (types : TypeAssignment) (rows : RowAssignment) :
+    (entry keys expr label).substitute (packed keys types rows) =
+      encode ((expr.head.atType types label).or (expr.rest rows label)) := by
+  cases field : expr.head.field label with
+  | none => simpa [entry, RowHead.atType, field, Option.or] using
+      tailAt_packed keys expr label covered types rows
+  | some type =>
+    simp [entry, RowHead.atType, field, Option.or, encode, Monotype.substitute,
+      shifted_substitute, unpack_packed, absent]
+
+private theorem lacks_complete (keys : Slots) (expr : RowExpression) (label : String)
+    (covered : ∀ name, expr.tail = some name → (name, label) ∈ keys)
+    (types : TypeAssignment) (rows : RowAssignment)
+    (disjoint : expr.head.atType types label ≠ none → expr.rest rows label = none) :
+    ∀ e ∈ lacks keys expr label, e.Holds (packed keys types rows) := by
+  cases field : expr.head.field label with
+  | none => simp [lacks, field]
+  | some type =>
+    have missing := disjoint (by simp [RowHead.atType, field])
+    simp only [lacks, field, List.forall_mem_singleton, TypeEquation.Holds,
+      tailAt_packed keys expr label covered types rows, missing]
+    rfl
+
+def compile (system : List RowEquation) (equations : List TypeEquation) : List TypeEquation :=
+  let keys := slots system
+  (equations.map fun eq => ⟨shifted keys eq.left, shifted keys eq.right⟩) ++
+    system.flatMap fun eq => (labels system).flatMap (atLabel keys eq)
+
+private theorem compile_iff (system : List RowEquation) (equations : List TypeEquation)
+    (raw : TypeAssignment) :
+    (∀ e ∈ compile system equations, e.Holds raw) ↔
+      (∀ e ∈ equations, e.Holds (unpack (slots system) raw)) ∧
+      ∀ eq ∈ system, ∀ label ∈ labels system,
+        ∀ e ∈ atLabel (slots system) eq label, e.Holds raw := by
+  simp only [compile, List.forall_mem_append, List.forall_mem_map, TypeEquation.Holds,
+    shifted_substitute, List.mem_flatMap]
+  grind
+
+private theorem covered (system : List RowEquation) (eq : RowEquation) (member : eq ∈ system)
+    (label : String) (included : label ∈ labels system) (name : Nat)
+    (belongs : eq.left.tail = some name ∨ eq.right.tail = some name) :
+    (name, label) ∈ slots system := by
+  apply List.mem_flatMap.mpr
+  refine ⟨name, ?_, List.mem_map.mpr ⟨label, included, rfl⟩⟩
+  rw [List.mem_eraseDups]
+  exact List.mem_flatMap.mpr ⟨eq, member, by simpa using belongs⟩
+
+private theorem outside (system : List RowEquation) (eq : RowEquation) (member : eq ∈ system)
+    (label : String) (absent : label ∉ labels system) (types : TypeAssignment) :
+    eq.left.head.atType types label = none ∧ eq.right.head.atType types label = none := by
+  have missing : label ∉ eq.left.head.labels ++ eq.right.head.labels := by
+    intro present
+    exact absent (List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨eq, member, present⟩))
+  have l : eq.left.head.field label = none := by
+    apply Decidable.byContradiction
+    intro present
+    exact missing (List.mem_append_left _ (eq.left.head.covers _ present))
+  have r : eq.right.head.field label = none := by
+    apply Decidable.byContradiction
+    intro present
+    exact missing (List.mem_append_right _ (eq.right.head.covers _ present))
+  simp [RowHead.atType, l, r]
+
+-- Preserve every tail field outside the finite support. For a feasibility
+-- test the all-empty extension always works, but it is not principal.
+def Outside (system : List RowEquation) (rows : RowAssignment) : Prop :=
+  ∀ eq ∈ system, ∀ label ∉ labels system, eq.left.rest rows label = eq.right.rest rows label
+
+def extend (system : List RowEquation) (raw : TypeAssignment) (extra : RowAssignment) :
+    RowAssignment :=
+  fun name label => if (name, label) ∈ slots system then readFields (slots system) raw name label
+    else extra name label
+
+private theorem rest_extend (system : List RowEquation) (raw : TypeAssignment)
+    (extra : RowAssignment) (expr : RowExpression) (label : String)
+    (support : ∀ name, expr.tail = some name → (name, label) ∈ slots system) :
+    expr.rest (extend system raw extra) label = expr.rest (readFields (slots system) raw) label := by
+  unfold RowExpression.rest
+  cases h : expr.tail with
+  | none => rfl
+  | some name => simp [extend, support name h]
+
+private theorem extend_outside (system : List RowEquation) (raw : TypeAssignment)
+    (extra : RowAssignment) (expr : RowExpression) (label : String) (absent : label ∉ labels system) :
+    expr.rest (extend system raw extra) label = expr.rest extra label := by
+  unfold RowExpression.rest
+  cases expr.tail <;> simp [extend, slots, absent]
+
+theorem extend_finite (system : List RowEquation) (raw : TypeAssignment)
+    (extra : RowAssignment) (finite : ∀ name, (extra name).Finite) (name : Nat) :
+    (extend system raw extra name).Finite := by
+  obtain ⟨support, covers⟩ := finite name
+  refine ⟨labels system ++ support, ?_⟩
+  intro label present
+  by_cases inside : label ∈ labels system
+  · exact List.mem_append_left _ inside
+  · exact List.mem_append_right _ (covers label (by simpa [extend, slots, inside] using present))
+
+def projectTypes (system : List RowEquation) (raw : TypeAssignment) : TypeAssignment :=
+  unpack (slots system) raw
+
+private theorem project_packed (system : List RowEquation) (types : TypeAssignment)
+    (rows : RowAssignment) :
+    extend system (packed (slots system) types rows) rows = rows := by
+  funext name label
+  by_cases member : (name, label) ∈ slots system
+  · have found : (slots system)[(slots system).idxOf (name, label)]? = some (name, label) := by
+      rw [List.getElem?_eq_getElem (List.idxOf_lt_length_iff.mpr member), List.getElem_idxOf]
+    simp only [extend, member, ite_true, readFields, packed, found]
+    cases rows name label <;> rfl
+  · simp [extend, member]
+
+theorem compile_sound (system : List RowEquation) (equations : List TypeEquation)
+    (raw : TypeAssignment) (extra : RowAssignment) (outsideValid : Outside system extra)
+    (valid : ∀ e ∈ compile system equations, e.Holds raw) :
+    (∀ e ∈ equations, e.Holds (projectTypes system raw)) ∧
+    ∀ eq ∈ system, eq.Holds (projectTypes system raw) (extend system raw extra) := by
+  obtain ⟨ordinary, fields⟩ := (compile_iff system equations raw).mp valid
+  refine ⟨ordinary, ?_⟩
+  intro eq member label
+  by_cases inside : label ∈ labels system
+  · have covers := covered system eq member label inside
+    rw [rest_extend system raw extra eq.left label (fun n h => covers n (.inl h)),
+      rest_extend system raw extra eq.right label (fun n h => covers n (.inr h))]
+    have slot := fields eq member label inside
+    simp only [atLabel, List.forall_mem_cons, List.forall_mem_append] at slot
+    refine ⟨lacks_sound _ _ _ _ slot.2.1, lacks_sound _ _ _ _ slot.2.2, ?_⟩
+    have equal := congrArg decode slot.1
+    rw [decode_entry, decode_entry] at equal
+    exact equal
+  · obtain ⟨left, right⟩ := outside system eq member label inside (projectTypes system raw)
+    simp only [left, right, extend_outside system raw extra _ label inside,
+      outsideValid eq member label inside, ne_eq, not_true_eq_false, false_implies, and_self]
+
+private theorem compile_complete (system : List RowEquation) (equations : List TypeEquation)
+    (types : TypeAssignment) (rows : RowAssignment)
+    (ordinary : ∀ e ∈ equations, e.Holds types)
+    (valid : ∀ eq ∈ system, eq.Holds types rows) :
+    Outside system rows ∧ ∀ e ∈ compile system equations, e.Holds (packed (slots system) types rows) := by
+  constructor
+  · intro eq member label beyond
+    obtain ⟨left, right⟩ := outside system eq member label beyond types
+    simpa [left, right, Option.or] using (valid eq member label).2.2
+  · apply (compile_iff _ _ _).mpr
+    rw [unpack_packed]
+    refine ⟨ordinary, ?_⟩
+    intro eq member label inside
+    have covers := covered system eq member label inside
+    obtain ⟨lacksL, lacksR, same⟩ := valid eq member label
+    simp only [atLabel, List.forall_mem_cons, List.forall_mem_append]
+    refine ⟨?_, lacks_complete _ _ _ (fun n h => covers n (.inl h)) _ _ lacksL,
+      lacks_complete _ _ _ (fun n h => covers n (.inr h)) _ _ lacksR⟩
+    unfold TypeEquation.Holds
+    rw [entry_packed _ _ _ (fun n h => covers n (.inl h)),
+      entry_packed _ _ _ (fun n h => covers n (.inr h)), same]
+
+-- An instance assigns the remaining ordinary variables and supplies the
+-- unmentioned fields. Equalities between those fields persist even when
+-- every explicit field was eliminated.
+theorem principal (system : List RowEquation) (equations : List TypeEquation)
+    (types : TypeAssignment) (rows : RowAssignment) :
+    ((∀ name, (rows name).Finite) ∧ (∀ e ∈ equations, e.Holds types) ∧
+      ∀ eq ∈ system, eq.Holds types rows) ↔
+    ∃ solved, solveTypeEquationsTotal (compile system equations) = .ok solved ∧
+      ∃ (replace : TypeAssignment) (extra : RowAssignment),
+        (∀ name, (extra name).Finite) ∧ Outside system extra ∧
+        let raw := fun name => (solved.assignment name).substitute replace
+        projectTypes system raw = types ∧ extend system raw extra = rows := by
+  constructor
+  · rintro ⟨finite, ordinary, valid⟩
+    obtain ⟨outsideValid, compiled⟩ := compile_complete system equations types rows ordinary valid
+    obtain ⟨solved, accepted, replace, factor⟩ := (solveTypeEquationsTotal_factors _ _).mp compiled
+    refine ⟨solved, accepted, replace, rows, finite, outsideValid, ?_⟩
+    dsimp only
+    rw [← factor]
+    exact ⟨unpack_packed _ _ _, project_packed system types rows⟩
+  · rintro ⟨solved, accepted, replace, extra, finite, valid, rfl, rfl⟩
+    exact ⟨extend_finite system _ extra finite, compile_sound system equations _ extra valid
+      ((solveTypeEquationsTotal_factors _ _).mpr ⟨solved, accepted, replace, rfl⟩)⟩
+
+theorem solvable_iff (system : List RowEquation) (equations : List TypeEquation) :
+    (∃ solved, solveTypeEquationsTotal (compile system equations) = .ok solved) ↔
+      ∃ (types : TypeAssignment) (rows : RowAssignment), (∀ name, (rows name).Finite) ∧
+        (∀ e ∈ equations, e.Holds types) ∧ ∀ eq ∈ system, eq.Holds types rows := by
+  constructor
+  · rintro ⟨solved, _⟩
+    let empty : RowAssignment := fun _ _ => none
+    have finite : ∀ name, (empty name).Finite := fun _ => ⟨[], by simp [empty]⟩
+    have valid : Outside system empty := by
+      intro eq _ label _
+      unfold RowExpression.rest
+      cases eq.left.tail <;> cases eq.right.tail <;> rfl
+    exact ⟨_, _, extend_finite system solved.assignment empty finite,
+      compile_sound system equations solved.assignment empty valid solved.sound⟩
+  · rintro ⟨types, rows, valid⟩
+    obtain ⟨solved, accepted, _⟩ := (principal system equations types rows).mp valid
+    exact ⟨solved, accepted⟩
+
+end RowEquation
+
 end Rupam

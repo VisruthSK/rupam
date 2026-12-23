@@ -16,9 +16,15 @@ instantiation of the two residual schemes.
 
 ## Open rows
 
-Prove the row equation rewrite for two extensible records, including
-disjointness of the fresh tail. Connect shared fields to the existing
-principal type solver. Record types compare by field name.
+`RowEquation.principal` in `Unification.lean` and
+`IndexedRowEquation.principal` in `IndexConstraints.lean` cover arbitrary
+finite systems of flat row equations with shared tails, ordinary field
+equations and index guards. Unmentioned fields must satisfy `Outside`.
+An empty extension witnesses feasibility but loses generality if fixed.
+The field-slot encoding separates the absence tag from present values
+and reserves disjoint variables for the ordinary solver. `checkRows` in
+`Fixtures.lean` exercises conflicts, duplicate labels and projection.
+Nested record constructors and source generation still need a connection.
 
 ## Execution
 

@@ -682,4 +682,97 @@ theorem IndexedTypeProblem.reordered_branches (first second : IndexedTypeProblem
   exact first.branch_principal context bound values l found r.assignment
     ((equivalent _).mpr (second.branch_sound context otherBound values r accepted))
 
+structure IndexedRowEquation (shapes presences : Nat) where
+  when : List (IndexConstraint shapes presences)
+  equation : RowEquation
+
+namespace IndexedRowEquation
+
+def active (system : List (IndexedRowEquation shapes presences))
+    (context : PolicyContext) (values : IndexValuation shapes presences) : List RowEquation :=
+  (system.filter fun entry => entry.when.all fun premise =>
+    decide (premise.Holds context values)).map IndexedRowEquation.equation
+
+def Admits (system : List (IndexedRowEquation shapes presences))
+    (problem : IndexedTypeProblem shapes presences) (context : PolicyContext)
+    (values : IndexValuation shapes presences) (types : TypeAssignment) (rows : RowAssignment) : Prop :=
+  problem.Admits context values types ∧ (∀ name, (rows name).Finite) ∧
+    ∀ entry ∈ system,
+      (∀ premise ∈ entry.when, premise.Holds context values) → entry.equation.Holds types rows
+
+private theorem admits_iff (system : List (IndexedRowEquation shapes presences))
+    (problem : IndexedTypeProblem shapes presences) (context : PolicyContext)
+    (values : IndexValuation shapes presences) (types : TypeAssignment) (rows : RowAssignment) :
+    Admits system problem context values types rows ↔
+      values ∈ IndexConstraint.solve context problem.constraints ∧
+      (∀ name, (rows name).Finite) ∧
+      (∀ e ∈ problem.active context values, e.Holds types) ∧
+      ∀ e ∈ active system context values, e.Holds types rows := by
+  simp only [Admits, problem.admits_iff, active, List.forall_mem_map, List.mem_filter,
+    List.all_eq_true, decide_eq_true_eq]
+  grind
+
+-- The row solver and ordinary solver share one substitution in each
+-- surviving index branch. Different branches may expose different fields.
+def solve (system : List (IndexedRowEquation shapes presences))
+    (problem : IndexedTypeProblem shapes presences) (context : PolicyContext) :
+    List (IndexValuation shapes presences × TypeAssignment) :=
+  (IndexConstraint.solve context problem.constraints).filterMap fun values =>
+    let equations := RowEquation.compile (active system context values) (problem.active context values)
+    (solveTypeEquationsTotal equations).toOption.map fun result => (values, result.assignment)
+
+private theorem mem_solve (system : List (IndexedRowEquation shapes presences))
+    (problem : IndexedTypeProblem shapes presences) (context : PolicyContext)
+    (values : IndexValuation shapes presences) (assignment : TypeAssignment) :
+    (values, assignment) ∈ solve system problem context ↔
+      values ∈ IndexConstraint.solve context problem.constraints ∧
+      ∃ solved, solveTypeEquationsTotal (RowEquation.compile (active system context values)
+        (problem.active context values)) = .ok solved ∧ solved.assignment = assignment := by
+  rw [solve, List.mem_filterMap]
+  constructor
+  · rintro ⟨indices, member, found⟩
+    obtain ⟨solved, accepted, equal⟩ := Option.map_eq_some_iff.mp found
+    cases equal
+    refine ⟨member, solved, ?_, rfl⟩
+    cases result : solveTypeEquationsTotal
+        (RowEquation.compile (active system context values) (problem.active context values)) <;>
+      simp [result, Except.toOption] at accepted ⊢
+    exact accepted
+  · rintro ⟨member, solved, accepted, rfl⟩
+    exact ⟨values, member, by simp [accepted, Except.toOption]⟩
+
+theorem principal (system : List (IndexedRowEquation shapes presences))
+    (problem : IndexedTypeProblem shapes presences) (context : PolicyContext)
+    (values : IndexValuation shapes presences) (types : TypeAssignment) (rows : RowAssignment) :
+    Admits system problem context values types rows ↔
+      ∃ assignment, (values, assignment) ∈ solve system problem context ∧
+        ∃ (replace : TypeAssignment) (extra : RowAssignment),
+          (∀ name, (extra name).Finite) ∧ RowEquation.Outside (active system context values) extra ∧
+          let raw := fun name => (assignment name).substitute replace
+          RowEquation.projectTypes (active system context values) raw = types ∧
+            RowEquation.extend (active system context values) raw extra = rows := by
+  rw [admits_iff, RowEquation.principal]
+  constructor
+  · rintro ⟨indices, solved, accepted, factors⟩
+    exact ⟨_, (mem_solve system problem context values _).mpr ⟨indices, solved, accepted, rfl⟩, factors⟩
+  · rintro ⟨assignment, member, factors⟩
+    obtain ⟨indices, solved, accepted, rfl⟩ := (mem_solve system problem context values assignment).mp member
+    exact ⟨indices, solved, accepted, factors⟩
+
+theorem solvable_iff (system : List (IndexedRowEquation shapes presences))
+    (problem : IndexedTypeProblem shapes presences) (context : PolicyContext)
+    (values : IndexValuation shapes presences) :
+    (∃ assignment, (values, assignment) ∈ solve system problem context) ↔
+      ∃ types rows, Admits system problem context values types rows := by
+  constructor
+  · rintro ⟨assignment, member⟩
+    obtain ⟨indices, solved, accepted, _⟩ := (mem_solve system problem context values assignment).mp member
+    obtain ⟨types, rows, valid⟩ := (RowEquation.solvable_iff _ _).mp ⟨solved, accepted⟩
+    exact ⟨types, rows, (admits_iff _ _ _ _ _ _).mpr ⟨indices, valid⟩⟩
+  · rintro ⟨types, rows, valid⟩
+    obtain ⟨assignment, member, _⟩ := (principal _ _ _ _ _ _).mp valid
+    exact ⟨assignment, member⟩
+
+end IndexedRowEquation
+
 end Rupam

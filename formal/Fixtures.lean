@@ -1050,7 +1050,32 @@ example :
         input .nil (vectorScope.members.take 1) = .ok [integer 1] :=
   ⟨rfl, rfl, rfl⟩
 
+private def rowField (label : String) (type : Monotype) (tail : Option Nat) : RowExpression :=
+  ⟨⟨fun name => if name = label then some type else none, [label], by
+      intro name present
+      by_cases same : name = label <;> simp [same] at *⟩, tail⟩
+
+private def checkRows : IO Unit := do
+  let int := Monotype.cell (.required .int)
+  let bool := Monotype.cell (.required .bool)
+  let tail : RowExpression := ⟨⟨fun _ => none, [], by simp⟩, some 0⟩
+  let field := rowField "x" (.variable 0) none
+  let system : List (IndexedRowEquation 1 0) :=
+    [⟨[], ⟨tail, field⟩⟩,
+     ⟨[.allows 0 [.vector]], ⟨tail, rowField "x" bool none⟩⟩,
+     ⟨[.allows 0 [.scalar]], ⟨rowField "x" int (some 0), field⟩⟩]
+  let problem : IndexedTypeProblem 1 0 := ⟨[], [⟨[], ⟨.variable 0, int⟩⟩]⟩
+  match IndexedRowEquation.solve system problem {} with
+  | [(values, raw)] =>
+    let active := IndexedRowEquation.active system {} values
+    let rows := RowEquation.extend active raw (fun _ _ => none)
+    unless values.shape 0 = .column ∧ rows 0 "x" = some int ∧
+        RowEquation.projectTypes active raw 0 = int do
+      throw (IO.userError "incorrect row, index or shared type substitution")
+  | _ => throw (IO.userError "shared tail must reject conflicting fields and duplicate labels")
+
 def main : IO Unit := do
+  checkRows
   let typeVar := Monotype.variable 0
   let expected := Monotype.cell (.required .int)
   match solveTypeEquationsTotal [⟨.arrow typeVar typeVar, .arrow expected expected⟩] with
