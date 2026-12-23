@@ -1,0 +1,14 @@
+status = "active"
+title = "An overflowing sum named like its column"
+section = "tables.md#column-names"
+program = '''`summarize(x := sum(x), by = g)` where the two values of `x` in a group add up past the largest `Int`'''
+expected = '''`arithmetic-overflow`: the check reads the original column'''
+
+[run]
+source = '''
+rows := Table([{g = 1, x = 9007199254740991}, {g = 1, x = 9007199254740991}, {g = 2, x = 3}])
+result := rows |> summarize(x := sum(x), by = g)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"
