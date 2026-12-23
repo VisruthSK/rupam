@@ -542,6 +542,9 @@ results are compared. A pending case is specified but not yet implemented.
 | lag-in-helper | Lag in a helper | `change(x, when) := x - lag(x, order_by = when)` used per patient | the helper reads its columns in the given order | active |
 | lag-of-lag | Lag of a lag | `lag(lag(id, order_by = month), order_by = month)` per patient | the id two rows earlier; `None` for the first two | active |
 | lead-offset-and-default | Lead, offset and default | `lead(value, n = 2, default = 0, order_by = desc(month))` per patient | descending order; rows past the end take the default, missing values stay missing | active |
+| percent-rank-missing-policy | Percent rank under a missing policy | `percent_rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks and counts the present rows, keep leaves the whole column missing | active |
+| percent-rank-ties | Percent rank with ties and a singleton group | `percent_rank(x)` by group, where one group has tied values and another has one row | ties share the lowest rank, from 0 to 1; `None` in the group of one | active |
+| percent-rank-vector | Percent rank of a vector | `percent_rank([30, 10, 20])` and `percent_rank([5])` | positions in input order; `None` for a single value | active |
 | rank-text-by-bytes | Rank text by its bytes | `rank(s)` on `["b", "B", "é", "a"]` | uppercase first, accented letters last | active |
 | rank-tie-methods | Rank with each way to break ties | `rank(x)` with `ties = average`, `min`, `max` and `dense` on `[3, 1, 3, 7]` | average is Float, the rest are Int | active |
 | rank-under-missing-policy | Rank under a missing policy | `rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks the present rows, keep leaves the whole column missing | active |
@@ -551,6 +554,7 @@ results are compared. A pending case is specified but not yet implemented.
 | vector-prefix-means | Running means use vector order | Average successive prefixes of an integer vector | Each result is a Float | active |
 | vector-prefix-sums | Running sums preserve missing positions in vectors | Sum a vector with a gap | The accumulator resumes after the gap | active |
 | vector-rank-missing-error | Rank rejects a missing vector element under error | Rank a vector containing None with missing = error | The missing element stops the run | active |
+| vector-rank-ties | Tie methods rank a vector | `rank` of a vector with `ties = min` and `dense`, of text, and with a missing item under `keep` | the ranks a column gets, with no table in the program | active |
 | vector-ranks | Ranks share ties in a vector | Rank three observations with a tie | Tied values receive their average rank | active |
 | vector-sum-overflow | A vector prefix sum checks integer overflow | Accumulate past the largest Int | The checked sum fails | active |
 
