@@ -73,16 +73,20 @@ Dates are limited to the years Python scalars can hold.
   invalid-date.rp:1:12  parse-failure
     "0000-02-30" is not a date written YYYY-MM-DD
   [123]
-  $ for expr in 'd"0001-01-01" - days(1)' 'd"9999-12-31" + days(1)' 'd"2026-03-14" + months(9999999)'; do
-  >   printf '%s\n' "$expr" > boundary.rp
-  >   rupam run --target python-polars boundary.rp 2>&1 || test $? = 123
+
+The session checks the date range. A compiled script leaves it to Python.
+
+  $ for expr in 'd\"0001-01-01\" - days(1)' 'd\"9999-12-31\" + days(1)' 'd\"2026-03-14\" + months(9999999)'; do
+  >   printf '{"jsonrpc":"2.0","id":1,"method":"submit","params":{"revision":0,"source":"%s"}}\n' "$expr" | rupam session --target python-polars | grep -o '"code":"[^"]*"'
   > done
-  dialect-capability
-    Dates are limited to 0001-01-01 to 9999-12-31
-  dialect-capability
-    Dates are limited to 0001-01-01 to 9999-12-31
-  dialect-capability
-    Dates are limited to 0001-01-01 to 9999-12-31
+  "code":"dialect-capability"
+  "code":"dialect-capability"
+  "code":"dialect-capability"
+  $ printf 'start := d"2026-01-31"\nafter := start + days(3)\nbefore := start - days(3)\n' > shift.rp
+  $ rupam compile --target python-polars shift.rp | grep -E 'rp_|start'
+  start = datetime.date(2026, 1, 31)
+  after = start + datetime.timedelta(days=3)
+  before = start - datetime.timedelta(days=3)
 
 The session reports the capability error without advancing the revision.
 
