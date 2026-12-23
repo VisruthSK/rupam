@@ -218,4 +218,47 @@ theorem ContextInferred.linked_value_iff (checked : ContextInferred locals sourc
       rw [other.unique supply] at same
       exact congrArg Except.ok same
 
+-- Compare a linked helper call with interpreting its argument and body
+-- separately at the consuming stage. No readiness or discharge assumption
+-- is needed, and the argument may itself have contextual requirements.
+theorem ContextElaborates.linked_extraction_iff
+    (body : ContextElaborates (input :: locals) bodySource output latent)
+    (argument : ContextElaborates locals argumentSource input argumentNeeds)
+    (arguments : StageInputs context locals) (stage : Stage)
+    (aligned : context.scope.shape = .column stage.domain)
+    (linked direct : StageEnvironment context locals)
+    (plan : Except Requirement (output.denote Ty.denote context)) :
+    let call := ContextElaborates.apply (.lambda body) argument
+    let used := call.core.uses
+    call.core.linkedRun (arguments.forUses used linked) stage aligned = .ok plan ↔
+      ∃ ready : arguments.ReadyFor stage used,
+        let valid := (arguments.forUses_ready_iff stage used direct).mpr ready
+        let env := (arguments.forUses used direct).direct stage aligned valid
+        (do
+          let value ← argument.runSource context env.lookup
+          body.runSource context (ContextEnvironment.push value env.lookup)) = plan := by
+  intro call used
+  let checked : ContextInferred locals _ := ⟨output, _, call⟩
+  refine Iff.trans (checked.linked_iff arguments stage aligned linked direct plan) ?_
+  apply exists_congr
+  intro ready
+  let valid := (arguments.forUses_ready_iff stage used direct).mpr ready
+  let env := (arguments.forUses used direct).direct stage aligned valid
+  exact iff_of_eq (congrArg (· = plan) ((call.run_preserves_source context env.lookup).symm.trans
+    (body.extraction_preserves_execution argument context env.lookup)))
+
+theorem ContextInferred.linked_schema_failure_iff (checked : ContextInferred locals source)
+    (arguments : StageInputs context locals) (stage : Stage)
+    (aligned : context.scope.shape = .column stage.domain)
+    (unused : StageEnvironment context locals) :
+    let used := checked.derivation.core.uses
+    (∃ failure, checked.derivation.core.linkedRun (arguments.forUses used unused) stage aligned =
+      .error failure) ↔ ¬ arguments.ReadyFor stage used := by
+  intro used
+  rw [← arguments.forUses_ready_iff stage used unused,
+      ← (arguments.forUses used unused).link_succeeds_iff stage aligned]
+  unfold ContextTerm.linkedRun
+  cases (arguments.forUses used unused).link stage aligned <;>
+    simp [Bind.bind, Except.bind, Pure.pure, Except.pure]
+
 end Rupam
