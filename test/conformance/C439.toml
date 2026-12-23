@@ -1,0 +1,16 @@
+id = "C439"
+status = "active"
+title = "A helper called on a reduction checks Int arithmetic"
+section = "types.md#inference-core"
+program = '''`up(a) := a + 1` called on the largest x of a group, which is the largest Int'''
+expected = '''arithmetic-overflow on every target'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/overflow.csv")
+up(a) := a + 1
+t := s |> summarize(k := up(max(x)), by = g)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"
