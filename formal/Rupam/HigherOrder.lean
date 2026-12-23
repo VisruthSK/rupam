@@ -183,6 +183,59 @@ theorem ContextTerm.forwarded_application
     (ContextTerm.apply fn argument).eval context environment supplies :=
   rfl
 
+-- A forwarded reducer sees the argument's original scope, even when a
+-- surrounding conditional demands only a proper subset of its rows.
+theorem ContextTerm.forwarded_reducer_scope {atom : Type} {payload : atom → Type}
+    {input output : atom} {locals : List (ContextType atom)}
+    {needs : List Requirement} (kind : CollectionKind) (demand : PolicyDemand)
+    (operation : MissingPolicy → List (payload input) → Outcome (payload output))
+    (argument : ContextTerm payload locals (.calculation input) needs)
+    (context : ConsumptionContext) (environment : ContextEnvironment payload context locals)
+    (supplies : Supplies context (needs ++ [Requirement.collection kind, Requirement.missing demand])) :
+    let reducer := ContextTerm.reducer (payload := payload) (locals := locals) kind demand operation
+    let call := ContextTerm.apply (.apply (.forward _ _ _) reducer) argument
+    let source := argument.eval context environment (supplies.split needs).1
+    ∃ policy, DischargesPolicy context.policy demand policy ∧
+      call.eval context environment supplies = source.reduce (operation policy) := by
+  dsimp only
+  rw [forwarded_application]
+  simp only [ContextTerm.eval, Supplies.split]
+  generalize supplies.split needs = evidence
+  obtain ⟨argumentSupply, latent⟩ := evidence
+  cases latent with | cons collection rest =>
+  cases rest with | cons policy tail =>
+  cases tail
+  dsimp only
+  exact ⟨_, Requirement.policyValue_matches demand context policy, rfl⟩
+
+theorem ContextTerm.forwarded_reducer_failure_iff {atom : Type} {payload : atom → Type}
+    {input output : atom} {locals : List (ContextType atom)}
+    {needs : List Requirement} (kind : CollectionKind) (demand : PolicyDemand)
+    (operation : MissingPolicy → List (payload input) → Outcome (payload output))
+    (argument : ContextTerm payload locals (.calculation input) needs)
+    (context : ConsumptionContext) (environment : ContextEnvironment payload context locals)
+    (supplies : Supplies context (needs ++ [Requirement.collection kind, Requirement.missing demand]))
+    (rows : List context.scope.Member) (failure : Failure) :
+    let reducer := ContextTerm.reducer (payload := payload) (locals := locals) kind demand operation
+    let call := ContextTerm.apply (.apply (.forward _ _ _) reducer) argument
+    let source := argument.eval context environment (supplies.split needs).1
+    (call.eval context environment supplies).run rows = .error failure ↔
+      rows ≠ [] ∧ (source.run context.scope.members = .error failure ∨
+        ∃ values policy, source.run context.scope.members = .ok values ∧
+          DischargesPolicy context.policy demand policy ∧
+          operation policy values.toList = .error failure) := by
+  dsimp only
+  obtain ⟨policy, chosen, evaluated⟩ :=
+    forwarded_reducer_scope kind demand operation argument context environment supplies
+  erw [evaluated, ScopedCalculation.reduce_failure_iff]
+  constructor
+  · rintro ⟨active, failed | ⟨values, read, failed⟩⟩
+    · exact ⟨active, .inl failed⟩
+    · exact ⟨active, .inr ⟨values, _, read, chosen, failed⟩⟩
+  · rintro ⟨active, failed | ⟨values, other, read, resolved, failed⟩⟩
+    · exact ⟨active, .inl failed⟩
+    · exact ⟨active, .inr ⟨values, read, by rw [chosen.unique resolved]; exact failed⟩⟩
+
 theorem ContextTerm.vector_reducer_reads_its_argument {atom : Type} {payload : atom → Type}
     {input output : atom} {locals : List (ContextType atom)} (demand : PolicyDemand)
     (operation : MissingPolicy → List (payload input) → Outcome (payload output))

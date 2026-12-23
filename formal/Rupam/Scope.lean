@@ -364,6 +364,61 @@ def ifThenElse (condition : ScopedCalculation scope Bool) (yes no : ScopedCalcul
           | false => rfl
           | true => exact False.elim (selected flag)))⟩
 
+theorem ifThenElse_result (condition : ScopedCalculation scope Bool)
+    (yes no : ScopedCalculation scope α) (first : scope.Member) (rest : List scope.Member)
+    {flags : ValuesAt (first :: rest) Bool}
+    {positive : ValuesAt (flags.select id) α} {negative : ValuesAt (flags.select (! ·)) α}
+    (mask : condition.run (first :: rest) = .ok flags)
+    (pos : yes.run (flags.select id) = .ok positive)
+    (neg : no.run (flags.select (! ·)) = .ok negative) :
+    ∃ output, (condition.ifThenElse yes no).run (first :: rest) = .ok output ∧
+      ∀ row member,
+        (∀ selected, output row member = positive row selected) ∧
+        (∀ selected, output row member = negative row selected) := by
+  rw [run.eq_2]
+  simp only [ifThenElse, Bind.bind, Except.bind, mask, pos, neg, Pure.pure, Except.pure]
+  refine ⟨_, rfl, ?_⟩
+  intro row member
+  constructor
+  · intro selected
+    obtain ⟨_, passed⟩ := (flags.mem_select_iff id row).mp selected
+    exact dite_eq_left passed
+  · intro selected
+    obtain ⟨_, failed⟩ := (flags.mem_select_iff (! ·) row).mp selected
+    exact dite_eq_right (by simpa using failed)
+
+theorem ifThenElse_failure_iff (condition : ScopedCalculation scope Bool)
+    (yes no : ScopedCalculation scope α) (first : scope.Member) (rest : List scope.Member)
+    (failure : Failure) :
+    (condition.ifThenElse yes no).run (first :: rest) = .error failure ↔
+      condition.run (first :: rest) = .error failure ∨
+      ∃ flags, condition.run (first :: rest) = .ok flags ∧
+        (yes.run (flags.select id) = .error failure ∨
+          (∃ values, yes.run (flags.select id) = .ok values) ∧
+            no.run (flags.select (! ·)) = .error failure) := by
+  rw [run.eq_2]
+  unfold ifThenElse
+  cases mask : condition.run (first :: rest) with
+  | error => simp [mask, Bind.bind, Except.bind]
+  | ok flags =>
+    cases pos : yes.run (flags.select id) <;>
+      cases neg : no.run (flags.select (! ·)) <;>
+      simp [Bind.bind, Except.bind, mask, pos, neg, Pure.pure, Except.pure]
+
+theorem reduce_failure_iff (input : ScopedCalculation scope α) (operation : List α → Outcome β)
+    (rows : List scope.Member) (failure : Failure) :
+    (input.reduce operation).run rows = .error failure ↔
+      rows ≠ [] ∧ (input.run scope.members = .error failure ∨
+        ∃ values, input.run scope.members = .ok values ∧ operation values.toList = .error failure) := by
+  cases rows with
+  | nil => simp [run]
+  | cons first rest =>
+    rw [reduce_demanded]
+    cases input.run scope.members with
+    | error => simp [Bind.bind, Except.bind]
+    | ok values =>
+      cases reduced : operation values.toList <;> simp [reduced, Bind.bind, Except.bind, Pure.pure, Except.pure]
+
 -- Use `id` for a required fallback and `some` for an optional fallback.
 def coalesce (left : ScopedCalculation scope (Option α)) (right : ScopedCalculation scope β)
     (present : α → β) : ScopedCalculation scope β :=
@@ -375,6 +430,33 @@ def coalesce (left : ScopedCalculation scope (Option α)) (right : ScopedCalcula
       | some value => present value
       | none =>
         fallback row (values.mem_select Option.isNone member (by rw [cell]; rfl))⟩
+
+theorem coalesce_failure_iff (left : ScopedCalculation scope (Option α))
+    (right : ScopedCalculation scope β) (present : α → β)
+    (first : scope.Member) (rest : List scope.Member) (failure : Failure) :
+    (left.coalesce right present).run (first :: rest) = .error failure ↔
+      left.run (first :: rest) = .error failure ∨
+      ∃ values, left.run (first :: rest) = .ok values ∧
+        right.run (values.select Option.isNone) = .error failure := by
+  rw [run.eq_2]
+  unfold coalesce
+  cases read : left.run (first :: rest) with
+  | error => simp [read, Bind.bind, Except.bind]
+  | ok values =>
+    cases fallback : right.run (values.select Option.isNone) <;>
+      simp [read, fallback, Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+theorem coalesce_reduction_failure_iff (left : ScopedCalculation scope (Option α))
+    (input : ScopedCalculation scope β) (operation : List β → Outcome γ) (present : α → γ)
+    (first : scope.Member) (rest : List scope.Member) (failure : Failure) :
+    (left.coalesce (input.reduce operation) present).run (first :: rest) = .error failure ↔
+      left.run (first :: rest) = .error failure ∨
+      ∃ values, left.run (first :: rest) = .ok values ∧
+        (∃ row member, values row member = none) ∧
+        (input.run scope.members = .error failure ∨
+          ∃ group, input.run scope.members = .ok group ∧ operation group.toList = .error failure) := by
+  simp only [coalesce_failure_iff, reduce_failure_iff, ne_eq, ValuesAt.select_empty_iff]
+  simp
 
 def boolean (decisive : Bool)
     (left right : ScopedCalculation scope (Option Bool)) : ScopedCalculation scope (Option Bool) :=
@@ -388,6 +470,21 @@ def boolean (decisive : Bool)
         combineTruth decisive value (fallback row (values.mem_select needed member demandsRight))
       else
         some decisive⟩
+
+theorem boolean_failure_iff (decisive : Bool)
+    (left right : ScopedCalculation scope (Option Bool))
+    (first : scope.Member) (rest : List scope.Member) (failure : Failure) :
+    (boolean decisive left right).run (first :: rest) = .error failure ↔
+      left.run (first :: rest) = .error failure ∨
+      ∃ values, left.run (first :: rest) = .ok values ∧
+        right.run (values.select (· != some decisive)) = .error failure := by
+  rw [run.eq_2]
+  unfold boolean
+  cases read : left.run (first :: rest) with
+  | error => simp [read, Bind.bind, Except.bind]
+  | ok values =>
+    cases fallback : right.run (values.select (· != some decisive)) <;>
+      simp [read, fallback, Bind.bind, Except.bind, Pure.pure, Except.pure]
 
 end ScopedCalculation
 
