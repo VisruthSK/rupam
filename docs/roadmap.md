@@ -218,7 +218,8 @@ Windows.
     requirement that each call discharges with a constant, so helpers can
     take a `Regex` (`constant-parameter`,
     `constant-through-two-helpers`, `invalid-constant-to-helper`).
-13. **Numeric interpolation**. Redesign the grammar after `::` and define
+13. **Numeric interpolation** ([brief](briefs/numeric-format-grammar.md)).
+    Redesign the grammar after `::` and define
     portable rendering and allocation limits for width, precision and
     multibyte padding across the reference evaluator, Python and R.
 14. **A smaller runtime library in target programs**
