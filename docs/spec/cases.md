@@ -369,6 +369,7 @@ results are compared. A pending case is specified but not yet implemented.
 | products-per-group | Products per group | `prod(x, missing = skip)` per group, with a group that has no present value | a `Float` product per group, and `None` where no value is present | active |
 | reduction-beside-another-vector | A reduction beside a different vector | `x - median(y)` | `[Float?]`: `y` may be empty while `x` is not | active |
 | reduction-beside-its-vector | A reduction beside the vector it reads | `x - median(x)` and `median(abs(x - median(x)))` over `[1.0, 2.0, 4.0]` | `[-1.0, 0.0, 2.0]`, whose entries are all present, so the outer `median` needs no policy | active |
+| sum-overflow-under-keep | A kept missing value before an overflowing sum | `sum(x, missing = keep)` over a group whose present values overflow and one item is missing | `None`: the missing value decides the result, so there is no sum to overflow | active |
 
 ## Tables
 
