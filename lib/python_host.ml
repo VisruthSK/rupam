@@ -468,6 +468,29 @@ let operator : Syntax.binary -> P.operator = function
   | Or -> Or
 ;;
 
+let in_domain names (e : C.expr) go =
+  let broken : Fact.domain -> P.operator = function
+    | Nonzero -> Equal
+    | Nonnegative -> Less
+    | Positive -> Less_equal
+  in
+  let obligations = if Host.checked names then Fact.unproven e else [] in
+  fun x ->
+    List.find_map
+      (function
+        | Fact.Domain (y, domain) as o when y == x ->
+          Some
+            (P.call
+               "rp_domain"
+               [ go x
+               ; P.Lambda ([ "rp_x" ], P.Binary (broken domain, P.Name "rp_x", P.Int "0"))
+               ; P.Str (Fact.violation_text o)
+               ])
+        | Domain _ | Power _ -> None)
+      obligations
+    |> Option.value ~default:(go x)
+;;
+
 let format_date value picture =
   let template =
     List.map
@@ -531,7 +554,7 @@ and node names (e : C.expr) : P.expr =
       ~checked:(Host.checked names)
       ~integers:(List.for_all (fun (a : C.expr) -> T.repr (T.scalar a.typ) = Int) args)
       row
-      (List.map go (Host.patterns Python row args))
+      (List.map (in_domain names e go) (Host.patterns Python row args))
   | Unary (Not, x) -> P.Unary (Not, go x)
   | Unary (Negate, x) -> P.Unary (Negate, go x)
   | Binary (Approx, a, b) ->
@@ -566,8 +589,11 @@ and node names (e : C.expr) : P.expr =
     else if integer
     then P.call "rp_int" [ v ]
     else P.call "rp_real" [ v ]
+  | Binary (Power, a, b) when Host.checked names && Fact.unproven e <> [] ->
+    as_float
+      (P.call "rp_power" [ go a; go b; P.Str (Fact.violation_text (Fact.Power (a, b))) ])
   | Binary (Power, a, b) -> as_float (P.Binary (Power, go a, go b))
-  | Binary (op, a, b) -> P.Binary (operator op, go a, go b)
+  | Binary (op, a, b) -> P.Binary (operator op, go a, in_domain names e go b)
   | Convert { node = Builtin (((Floor | Ceiling | Trunc | Round) as rounding), [ x ]); _ }
     when integer && not (Host.checked names) ->
     (match rounding with

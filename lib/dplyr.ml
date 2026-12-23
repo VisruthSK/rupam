@@ -1110,6 +1110,11 @@ module Make (Tables : TABLES) = struct
           "rp_unparsed"
       | Condition_present x -> failing (missing (go x)) "rp_missing"
       | Values_present x -> failing (missing (go x)) "rp_missing_value"
+      | In_domain o ->
+        failing
+          ~arguments:[ R.String (Fact.violation_text o) ]
+          (go (Fact.violation o))
+          "rp_outside_domain"
     in
     let every = function
       | [] -> None

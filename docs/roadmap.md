@@ -180,14 +180,10 @@ Windows.
    represented together, with their Core semantics fixed before the interface
    is written (`inactive-branch-overflow`, `reduction-inside-conditional`,
    `lag-within-entry-groups`, `reduction-inside-coalesce`; fixes
-   `standardize-reads-whole-column` on dplyr). With it, the dynamic checks name
-   the violated requirement of `/`, `%`, `sqrt`, `log` and `^` and suggest a
-   filter or safe helper, instead of reporting a non-finite result, without
-   failing on rows a guard excludes. Until then a dynamic check on a column
-   also covers rows that `if` or `match` does not select: in `if (n == 1) d +
-   days(1) else d`, a row with another `n` and the date 9999-12-31 is reported
-   as out of range. `Int` overflow, date ranges and `parse_date` are all
-   affected. Unchecked execution is not.
+   `standardize-reads-whole-column` on dplyr). The dynamic checks are
+   done: they cover only the rows that reach an operation, and they name the
+   violated requirement of `/`, `%`, `sqrt`, `log` and `^` and suggest a filter
+   or safe helper. The Core representation remains.
 7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
    combines columns from different stages or filters is rejected at the call.

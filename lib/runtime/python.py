@@ -42,6 +42,22 @@ def rp_unparsed(expected):
     raise RupamError("parse-failure", f"Text is not {expected}")
 
 
+def rp_outside_domain(message):
+    raise RupamError("refinement-required", message)
+
+
+def rp_domain(x, broken, message):
+    if broken(x):
+        rp_outside_domain(message)
+    return x
+
+
+def rp_power(a, b, message):
+    if (a < 0 and b != math.floor(b)) or (a == 0 and b < 0):
+        rp_outside_domain(message)
+    return a**b
+
+
 def rp_parsed(value, expected):
     if value is None:
         rp_unparsed(expected)

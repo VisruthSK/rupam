@@ -217,7 +217,9 @@ let explanation = function
   | Invalid_policy -> "A missing-value policy is `skip`, `keep` or `error`."
   | Refinement_required ->
     "A refined parameter or annotation needs a value whose interval is known to lie \
-     inside the required one. Filter or branch on the condition first."
+     inside the required one, and `/`, `%`, `sqrt`, `log` and `^` need operands inside \
+     their domain. Filter or branch on the condition first, or use `ratio`, `nonzero`, \
+     `nonnegative` or `positive`, which give `None` instead."
   | Missing_policy_required ->
     "A reduction or grouping reads values that can be missing. Choose `missing =` (or \
      `group_missing =` for grouping keys): `skip` leaves them out, `keep` makes the \

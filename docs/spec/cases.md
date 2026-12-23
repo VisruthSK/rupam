@@ -208,28 +208,38 @@ results are compared. A pending case is specified but not yet implemented.
 | bounds-through-arithmetic | Bounds through arithmetic | `filter(x >= 1 and x <= 3) \|> mutate(r := 10 - x)` | bounds from the filter flow through arithmetic: `x in 1..3`, `r in 7..9` | active |
 | call-inside-domain | Call inside the domain | `inverse(x) := 1.0 / x`; `inverse(4.0)` | a call inside the domain is accepted: `0.25` | active |
 | comparison-with-named-zero | Comparison with a named zero | `zero := 0.0; x == zero` versus `x == 0.0`, including signed zero and tiny nonzero | identical exact results and refinements | active |
+| divide-by-zero-row | A zero divisor in the data | `mutate(r := 1 / x)` where a row holds `x = 0` | `refinement-required`, which names the domain and the safe helpers, not an overflow | active |
+| divide-by-zero-scalar | A column divided by a value that is zero | `n := sum([1, -1]) ?? 0`, then `mutate(r := x / n)` | `refinement-required`, as when the divisor is a column | active |
 | division-by-unknown-sign | Division by a column of unknown sign | `mutate(rate := cases / population)` on unknown population; locked population containing zero or all nonzero | pending domain obligation; zero fails; all nonzero accepted on explicit lock; filter or ratio works without snapshot proof | pending |
 | division-by-zero | Division by zero | `3.0 / 0.0` | `refinement-required`: the divisor is known to be 0 | active |
 | filter-learns-through-helper | A filter learns through a helper | `debt(b) := -b` and `above(a, b) := -1 + b > a`, then `filter(debt(c) < 0 and above(c, b))`, `sqrt(c)` and `sqrt(b - c)` | accepted: the filter proves `c` and `b - c` positive, as it does with both helpers written out | active |
+| float-remainder-by-zero-row | A Float remainder by zero in the data | `mutate(r := 6.5 % x)` where a row holds `x = 0` | `refinement-required` | active |
 | fractional-power-of-negative | Fractional power of a negative | `(-8.0) ^ 0.5` | `refinement-required`: a negative base with a fractional exponent | active |
 | group-count-positive | Group count is positive | `summarize(s := sqrt(-n()), by = x)` | `n()` is at least 1 in a group, so the operand is negative: `refinement-required` | active |
 | guard-protects-arm | Guard protects its arm | `match x { _ if x > 0.0 => log(x), _ => 0.0 }` called with `-1.0` and with an unguarded arm | the guard protects its arm: `0.0`; without it, `refinement-required` | active |
+| guarded-domain-rows | A guard excludes the invalid rows | `if`, `and` and `filter` that keep `/`, `%`, `sqrt`, `log` and `^` away from the rows outside their domain | the values, with no error | active |
 | guarded-log | Guarded log | `if (x > 0.0) log(x) else None` | type-checks; `log` receives only positive values | active |
 | helper-predicate-refines | Helper predicate refines | `big(v) := v >= 2`; `filter(big(x))` | the helper's proposition refines `x` exactly as `filter(x >= 2)` does | active |
 | interval-parameter | Interval parameter | `p(x: Float in 0..1) := x`; `p(0.5)`, `p(1.5)`, `p(mean(probs))` where `probs` has contract bounds [0, 1] | 0.5; `refinement-required` naming (1, 1.5]; checks | pending |
 | interval-shown-as-written | Interval shown as written | `Float in 0<..<1` written as a parameter and displayed by `:type` | displayed as written | pending |
 | log-of-nonpositive | Log of a nonpositive | `log(0.0)` | `refinement-required`: the operand is known not to be positive | active |
+| log-of-zero-row | A log of zero in the data | `mutate(r := log(x))` where a row holds `x = 0` | `refinement-required` | active |
 | nonzero-from-comparison | Nonzero from exact comparison | `x != 0` and `zero := 0.0; x != zero`, x is `1e-300` | both TRUE, nonzero refinement from exact comparison to known zero | active |
 | pending-obligation-over-data | Pending obligation over data | `mutate(q := 8.0 / x)` over data whose `x` is not proved nonzero | a pending obligation over the snapshot, not a type error; the values are computed | active |
+| power-outside-domain-row | A fractional power of a negative in the data | `mutate(r := y ^ 0.5)` where a row holds `y = -4.0` | `refinement-required` | active |
 | refined-alias | Refined alias | `type Probability = Float in 0..1`; `p(x: Probability) := x`; `p(1.5)` | `refinement-required` naming the alias's interval | active |
 | refinement-comparison-shorthand | Comparison shorthand in a refinement | `type Negative = Float < 0`; `f(x: Negative) := x`; `f(1.0)` | `refinement-required`: `< 0` is `in ..<0` | active |
 | relation-tightens-interval | Relation tightens an interval | `filter(x < y and y < 1000)` | relation and interval tighten each other: `x <= 998` | active |
+| remainder-by-zero-row | A remainder by zero in the data | `mutate(r := 7 % x)` where a row holds `x = 0` | `refinement-required`: the result is never `None` or NaN | active |
 | requirement-through-nested-helpers | Requirement through nested helpers | `inverse(x) := { d := x - 1.0; 1.0 / d }`; `twice(y) := inverse(y + 1.0)`; `twice(0.0)` | the helper's requirement reaches through the local binding and the outer helper to the call: `refinement-required` | active |
 | residue-classes | Residue classes | `filter(x % 2 == 1) \|> mutate(q := 6 / x, next := x + 1, r := x % 2)` | odd `x` is nonzero, so the division needs no proof; `next` is even and `r` is 1 | active |
+| root-of-negative-row | A negative root in the data | `filter(sqrt(y) > 0)` where a row holds `y = -4.0` | `refinement-required`, though the comparison would hide the invalid value | active |
+| scalar-domain-values | Operands inside their domain pass the check | `3 / n`, `7 % n`, `sqrt(n)`, `log(n)`, `(-n) ^ n` and `n ^ 0.5` where `n` is 1 but not known to be | the values: a check changes no result | active |
 | square-root-negative | Square root of a negative | `sqrt(-4.0)` | `refinement-required`: the operand is known to be negative | active |
 | sum-bound | Sum bound | `filter(x + y <= 5 and y >= 2)` | a sum bound with a column bound gives `x <= 3` | active |
 | underflow-is-not-nonzero | Underflow to zero is not nonzero | `x := 1e-200 * 1e-200; 1.0 / x` | x is zero; divisor refinement not established, type error | active |
 | underflow-not-positive | Underflow is not positive | `exp(-1000.0)` | `0.0`, no positive refinement | active |
+| vector-divide-by-zero | A zero divisor in a vector | `map([1, 0], fn(x) 1 / x)` | `refinement-required` in a session, for one element as for a column | active |
 | zero-times-column | Zero times a column is zero | `1.0 / (0 * id)` over an Int column `id` | refinement-required: the divisor is exactly 0 | active |
 
 ### [Conversions](types.md#conversions)

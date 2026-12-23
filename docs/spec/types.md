@@ -539,7 +539,10 @@ foreign call is a `refinement-required` error, since no snapshot can establish
 it. During exploration, inspect all relevant present operands at the
 operation's actual evaluation scope, respecting guards. Explicit locking accepts
 successful snapshot-specific proofs; failed obligations identify the invalid
-domain and suggest a filter or safe helper. A known-invalid constant is rejected
+domain and suggest a filter or safe helper. Checked execution reports a failed
+obligation as `refinement-required`, the code of the static error, before it
+reports any overflow of the same operation. This includes `%` by zero, whose result
+would otherwise be missing or NaN. A known-invalid constant is rejected
 immediately. Unknown generic inputs retain domain constraints until instantiated.
 Snapshot evidence cannot generalise into a function promise or establish a
 refinement on unrelated rows, stages or inputs. The schema and diagnostics

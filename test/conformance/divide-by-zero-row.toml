@@ -1,0 +1,14 @@
+status = "active"
+title = "A zero divisor in the data"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`mutate(r := 1 / x)` where a row holds `x = 0`'''
+expected = '''`refinement-required`, which names the domain and the safe helpers, not an overflow'''
+
+[run]
+source = '''
+d := Table([{x = 0, y = 1.0}, {x = 2, y = -4.0}])
+result := d |> mutate(r := 1 / x)
+'''
+
+[expect]
+diagnostic = "refinement-required"

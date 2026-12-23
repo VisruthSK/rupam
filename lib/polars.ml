@@ -461,6 +461,9 @@ let flag ~scalar (c : Checks.t) =
       , P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ]) )
     | Condition_present x -> on (go x) "is_null", failing "rp_condition_missing"
     | Values_present x -> on (go x) "is_null", failing "rp_value_missing"
+    | In_domain o ->
+      ( go (Fact.violation o)
+      , P.Lambda ([], P.call "rp_outside_domain" [ P.Str (Fact.violation_text o) ]) )
   in
   let every = function
     | [] -> None

@@ -576,8 +576,13 @@ let with_known known t =
   }
 ;;
 
+type domain =
+  | Nonzero
+  | Nonnegative
+  | Positive
+
 type obligation =
-  | Within of C.expr * Interval.t
+  | Domain of C.expr * domain
   | Power of C.expr * C.expr
 
 type verdict =
@@ -585,31 +590,40 @@ type verdict =
   | Invalid
   | Unknown
 
+let positive = Interval.above ~integral:false ~closed:false 0.0
+let nonnegative = Interval.above ~integral:false ~closed:true 0.0
+
+let required x = function
+  | Nonzero -> Interval.nonzero ~integral:(integral x)
+  | Nonnegative -> nonnegative
+  | Positive -> positive
+;;
+
 let obligation (e : C.expr) =
-  let positive = Interval.above ~integral:false ~closed:false 0.0
-  and nonnegative = Interval.above ~integral:false ~closed:true 0.0 in
   match (C.inlined e).node with
-  | Binary ((Div | Mod), _, b) -> [ Within (b, Interval.nonzero ~integral:(integral b)) ]
+  | Binary ((Div | Mod), _, b) -> [ Domain (b, Nonzero) ]
   | Binary (Power, a, b) -> [ Power (a, b) ]
-  | Builtin (Sqrt, [ x ]) -> [ Within (x, nonnegative) ]
-  | Builtin ((Log | Log2 | Log10), [ x ]) -> [ Within (x, positive) ]
+  | Builtin (Sqrt, [ x ]) -> [ Domain (x, Nonnegative) ]
+  | Builtin ((Log | Log2 | Log10), [ x ]) -> [ Domain (x, Positive) ]
   | _ -> []
 ;;
 
 let operands = function
-  | Within (x, _) -> [ x ]
+  | Domain (x, _) -> [ x ]
   | Power (a, b) -> [ a; b ]
 ;;
 
 let map_obligation f = function
-  | Within (x, required) -> Within (f x, required)
+  | Domain (x, domain) -> Domain (f x, domain)
   | Power (a, b) -> Power (f a, f b)
 ;;
 
 let check t = function
-  | Within (x, required) ->
+  | Domain (x, domain) ->
     let known = interval t x in
-    let required = Interval.for_values ~integral:(Interval.integral known) required in
+    let required =
+      Interval.for_values ~integral:(Interval.integral known) (required x domain)
+    in
     if Interval.subset known ~of_:required
     then Proven
     else if Interval.is_empty (Interval.meet known required)
@@ -618,8 +632,6 @@ let check t = function
   | Power (a, b) ->
     let ia = interval t a
     and ib = interval t b in
-    let positive = Interval.above ~integral:false ~closed:false 0.0
-    and nonnegative = Interval.above ~integral:false ~closed:true 0.0 in
     let inside i r = Interval.subset (Interval.to_float i) ~of_:r
     and meets i r = not (Interval.is_empty (Interval.meet (Interval.to_float i) r)) in
     let whole_point = Option.map (fun v -> Float.is_integer v) (Interval.as_point ib) in
@@ -641,17 +653,62 @@ let check t = function
 ;;
 
 let requirement_text = function
-  | Within (_, required) -> Interval.notation required
+  | Domain (x, domain) -> Interval.notation (required x domain)
   | Power _ ->
     "a base above 0, or a base and exponent both at least 0, or a whole exponent with a \
      nonzero base or an exponent at least 0"
 ;;
 
 let known_text t = function
-  | Within (x, _) -> Interval.notation (interval t x)
+  | Domain (x, _) -> Interval.notation (interval t x)
   | Power (a, b) ->
     Printf.sprintf
       "base %s, exponent %s"
       (Interval.notation (interval t a))
       (Interval.notation (interval t b))
+;;
+
+let unproven e = List.filter (fun o -> check empty o <> Proven) (obligation e)
+
+let violation_text obligation =
+  let instead =
+    match obligation with
+    | Domain (_, Nonzero) -> ", or use ratio(a, b) or nonzero(x)"
+    | Domain (_, Nonnegative) -> ", or use nonnegative(x)"
+    | Domain (_, Positive) -> ", or use positive(x)"
+    | Power _ -> ""
+  in
+  Printf.sprintf
+    "This operation needs %s, and a value here is outside that. Filter or branch on the \
+     condition first%s"
+    (requirement_text obligation)
+    instead
+;;
+
+let violation obligation =
+  let bool (like : C.expr) node =
+    { like with C.typ = { like.typ with base = Bool }; node }
+  in
+  let compare op (x : C.expr) =
+    let zero : C.constant =
+      match T.repr (T.scalar x.typ) with
+      | Int -> Int Integer.zero
+      | _ -> Float 0.0
+    in
+    let typ = T.single (T.scalar x.typ) in
+    bool x (Binary (op, x, { x with typ; node = Constant zero }))
+  in
+  match obligation with
+  | Domain (x, Nonzero) -> compare Equal x
+  | Domain (x, Nonnegative) -> compare Less x
+  | Domain (x, Positive) -> compare Less_equal x
+  | Power (a, b) ->
+    let fractional =
+      bool b (Binary (Not_equal, { b with node = Builtin (Floor, [ b ]) }, b))
+    in
+    let both x y = bool a (Binary (And, x, y)) in
+    bool
+      a
+      (Binary
+         (Or, both (compare Less a) fractional, both (compare Equal a) (compare Less b)))
 ;;
