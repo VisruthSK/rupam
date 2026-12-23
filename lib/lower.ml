@@ -316,18 +316,19 @@ let decide
   in
   let one = Ground.single Bool in
   let truth value = make span one (C.Constant (Bool value)) in
-  let test node =
+  let test ?(at = span) ?(missing = false) node =
+    let one = if missing then Ground.optional one else one in
     let each =
       match node with
       | C.Binary (_, a, b) | Coalesce (a, b) -> is_list a.typ || is_list b.typ
       | Builtin (_, xs) -> List.exists (fun (x : C.expr) -> is_list x.typ) xs
       | _ -> false
     in
-    build span (if each then Ground.vector one else Ground.column one) node
+    build at (if each then Ground.vector one else Ground.column one) node
   in
   let known (e : C.expr) =
     let absent = make e.span one (C.Constant (Bool false)) in
-    { (test (Coalesce (e, absent))) with span = e.span }
+    test ~at:e.span (Coalesce (e, absent))
   in
   (* Beside a vector, a test of a single value still decides at each element. *)
   let at_each t =
@@ -350,14 +351,9 @@ let decide
       | _ -> s.typ.base
     in
     let against = Ground.single base in
-    let holds =
-      test (Binary (op, s, make span against (C.Constant (literal against c))))
-    in
-    (* Comparing a missing item gives None, which matches no literal or range. *)
-    match Ground.vector_element holds.typ with
-    | Some each when not (Ground.never_optional s.typ) ->
-      known { holds with typ = Ground.vector (Ground.optional each) }
-    | _ -> known holds
+    let missing = is_list s.typ && not (Ground.never_optional s.typ) in
+    known
+      (test ~missing (Binary (op, s, make span against (C.Constant (literal against c)))))
   in
   (* Inside a vector match, a subject that is never missing needs no test. *)
   let surely (s : C.expr) = vector <> None && Ground.never_optional s.typ in

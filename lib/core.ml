@@ -59,7 +59,7 @@ type ties =
 type ('t, 'g) expression =
   { node : ('t, 'g) form
   ; typ : 't
-  ; span : (Syntax.span[@sexp.opaque])
+  ; span : Syntax.span
   }
 
 and ('t, 'g) form =
