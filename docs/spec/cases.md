@@ -94,6 +94,8 @@ results are compared. A pending case is specified but not yet implemented.
 | C391 | Extraction keeps Int arithmetic | `extracted(d, c, b) := d * c * b` called with two Int arguments whose product is outside the Int range and a Float | arithmetic-overflow, as when the product is written inline | active |
 | C394 | A shared helper checks Int arithmetic | `square(x) := x * x` called on one Int whose square is outside the Int range | arithmetic-overflow on every target, as when the product is written inline | active |
 | C396 | A helper passed as a value checks Int arithmetic | `map(xs, square)` where `square(x) := x * x` and a square is outside the Int range | arithmetic-overflow on every target | active |
+| C438 | A helper called on reductions | `span(a, b) := b - a + 1` called on the smallest and largest x of each group | the same values as when the arithmetic is written inline | active |
+| C439 | A helper called on a reduction checks Int arithmetic | `up(a) := a + 1` called on the largest x of a group, which is the largest Int | arithmetic-overflow on every target | active |
 
 ### [Contextual requirements](types.md#contextual-requirements)
 
