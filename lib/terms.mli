@@ -36,6 +36,7 @@ type setting =
 val setting : ?span:Diagnostic.span -> string -> string -> setting
 val with_setting : Scope.env -> setting -> Scope.env
 val to_float : TransformIR.expr -> TransformIR.expr
+val converted : TransformIR.expr -> Types.base -> TransformIR.expr
 
 val common
   :  ?allowed:Types.shape list

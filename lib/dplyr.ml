@@ -200,6 +200,43 @@ let parse_date s picture =
       ] )
 ;;
 
+let read_primitive (kind : Primitive_text.kind) text =
+  match kind with
+  | Int | Float -> double text
+  | Bool -> R.Binary (Equal, text, R.String "TRUE")
+;;
+
+let parse_primitive ~inline (kind : Primitive_text.kind) text =
+  let keep accepted value =
+    if inline
+    then if_else (accepted value) value R.Na
+    else (
+      let parsed = R.Name "parsed" in
+      R.Call
+        ( R.Function ([ "parsed" ], if_else (accepted parsed) parsed R.Na)
+        , [ R.Positional value ] ))
+  in
+  let matching pattern =
+    double
+      (if_else
+         (R.call "grepl" [ R.String ("^" ^ pattern ^ "$"); text ])
+         text
+         missing_text)
+  in
+  match kind with
+  | Int ->
+    keep
+      (fun v ->
+         R.Binary
+           (Less_equal, R.call "abs" [ v ], R.Number (Integer.to_string Integer.max)))
+      (matching Primitive_text.integer_pattern)
+  | Float ->
+    keep (fun v -> R.call "is.finite" [ v ]) (matching Primitive_text.decimal_pattern)
+  | Bool ->
+    let is value = R.Binary (Equal, text, R.String value) in
+    if_else (R.Binary (Either, is "TRUE", is "FALSE")) (is "TRUE") R.Na
+;;
+
 let dates (row : Prelude.row) args =
   match row, args with
   | Wday, [ a ] -> Some (double (weekday a))
@@ -311,6 +348,8 @@ module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
   val dialect : Regex.dialect
+  val integer_text : R.expr -> R.expr
+  val float_text : R.expr -> R.expr
   val read : C.file -> path:R.expr -> R.expr
   val write : R.expr -> path:R.expr -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
@@ -360,13 +399,13 @@ type checking =
       ; guard : R.expr option
       }
 
-let gather checking condition failure =
+let gather ?(arguments = []) checking condition failure =
   match checking with
   | Gathered { sites; guard } ->
     let condition =
       Option.fold ~none:condition ~some:(fun g -> R.Binary (Both, g, condition)) guard
     in
-    sites := { condition; failure = R.call failure [] } :: !sites
+    sites := { condition; failure = R.call failure arguments } :: !sites
   | Unchecked | Wrapped -> ()
 ;;
 
@@ -387,6 +426,14 @@ let int_range checking =
     "rp_overflow"
 ;;
 
+let whole_range checking =
+  checked
+    checking
+    "rp_whole"
+    (fun v -> any_of (beyond_int (R.call "abs" [ v ])))
+    "rp_beyond_int"
+;;
+
 let date_range checking =
   let bound text = R.call "as.Date" [ R.String text ] in
   checked
@@ -401,18 +448,38 @@ let date_range checking =
     "rp_date_range"
 ;;
 
-let parsed checking text v =
+let parsed checking parsed text v =
+  let expected = R.String (Prelude.expected parsed) in
   match checking with
   | Unchecked -> v
-  | Wrapped -> R.call "rp_parsed" [ text; v ]
+  | Wrapped -> R.call "rp_parsed" [ text; v; expected ]
   | Gathered _ ->
     let missing x = R.call "is.na" [ x ] in
     gather
+      ~arguments:[ expected ]
       checking
       (any_of (R.Binary (Both, R.Not (missing text), missing v)))
       "rp_unparsed";
     v
 ;;
+
+let primitive
+      ~inline
+      checking
+      (kind : Primitive_text.kind)
+      (invalid : Prelude.invalid)
+      text
+  =
+  match invalid, checking with
+  | Is_missing, _ -> parse_primitive ~inline kind text
+  | Fails, Unchecked -> read_primitive kind text
+  | Fails, (Wrapped | Gathered _) ->
+    parsed checking (Primitive_text kind) text (parse_primitive ~inline kind text)
+;;
+
+let alone checked = if checked then Wrapped else Unchecked
+let parsed_value ~checked = parsed (alone checked)
+let primitive_value ~checked = primitive ~inline:false (alone checked)
 
 let present checking =
   checked checking "rp_present" (fun v -> any_of (R.call "is.na" [ v ])) "rp_missing"
@@ -510,7 +577,7 @@ let reduction
 let vector_reduction ~checked r policy x value =
   reduction
     ~choose:(fun c a b -> R.If (c, a, b))
-    (if checked then Wrapped else Unchecked)
+    (alone checked)
     (Dialect.reduction ~checked r (C.Decided policy) x)
     value
 ;;
@@ -600,15 +667,24 @@ module Make (Tables : TABLES) = struct
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
     | Absolute_path location -> file_path names location
-    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+    | Builtin (Parse (Date_text, invalid), [ s; { node = Constant (Picture p); _ } ]) ->
       let text = go s in
-      date_range checking (parsed checking text (parse_date text p))
-    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
-      date_range checking (parse_date (go s) p)
+      let day = parse_date text p in
+      date_range
+        checking
+        (match invalid with
+         | Fails -> parsed checking Date_text text day
+         | Is_missing -> day)
+    | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
+      primitive ~inline:Tables.inline_helpers checking kind invalid (go s)
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
-    | Convert x -> go x
+    | Convert x ->
+      (match T.repr (T.scalar x.typ), T.repr (T.scalar e.typ) with
+       | Bool, _ -> double (go x)
+       | Float, Int -> whole_range checking (go x)
+       | _ -> go x)
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> approximately (go a) (go b)
@@ -740,8 +816,8 @@ module Make (Tables : TABLES) = struct
              ; R.Positional (R.Number "10")
              ; R.Named ("pad", R.String "0")
              ]
-         | None, Int -> integer_text v
-         | None, Float -> R.call "rp_float" [ v ]
+         | None, Int -> Tables.integer_text v
+         | None, Float -> Tables.float_text v
          | None, Bool -> if_else v (R.String "TRUE") (R.String "FALSE")
          | None, _ -> R.call "as.character" [ v ])
     in
@@ -1177,6 +1253,8 @@ module Tibbles = struct
   let adapters = Adapters.dplyr
   let inline_helpers = false
   let dialect = Regex.Icu
+  let integer_text = integer_text
+  let float_text v = R.call "rp_float" [ v ]
 
   let read (f : C.file) ~path =
     let path = R.Positional path in
@@ -1357,6 +1435,30 @@ module Tidypolars = struct
   let adapters = Adapters.dplyr ^ Adapters.tidypolars
   let inline_helpers = true
   let dialect = Regex.Rust
+
+  let rewritten f text (pattern, replacement) =
+    R.qualified
+      "stringr"
+      f
+      (R.Positional text
+       :: List.map
+            (fun s -> R.Positional (R.String s))
+            (pattern :: Option.to_list replacement))
+  ;;
+
+  let integer_text v =
+    rewritten "str_remove" (R.call "as.character" [ v ]) ({|\.0$|}, None)
+  ;;
+
+  let float_text v =
+    List.fold_left
+      (rewritten "str_replace")
+      (R.call "as.character" [ v ])
+      [ {|e-(\d)$|}, Some "e-0${1}"
+      ; {|^(-?)0\.0000(\d)$|}, Some "${1}${2}e-05"
+      ; {|^(-?)0\.0000(\d)(\d+)$|}, Some "${1}${2}.${3}e-05"
+      ]
+  ;;
 
   let read (f : C.file) ~path =
     let schema = List.map (fun (n, t) -> R.Named (n, polars_type t)) f.columns in

@@ -128,18 +128,18 @@ let combination t a b =
 
 let relation t x y = combination t (1, x) (-1, y)
 
-let rec subject_of (e : C.expr) =
-  match (C.inlined e).node with
-  | Column n -> Some (Column n)
-  | Variable id -> Some (Variable id)
-  | Convert x -> subject_of x
-  | _ -> None
-;;
-
 let numeric typ =
   match T.repr (T.present typ).base with
   | T.Int | T.Float | T.Var { contents = T.Unbound { kind = T.Number; _ } } -> true
   | _ -> false
+;;
+
+let rec subject_of (e : C.expr) =
+  match (C.inlined e).node with
+  | Column n -> Some (Column n)
+  | Variable id -> Some (Variable id)
+  | Convert x when numeric x.typ -> subject_of x
+  | _ -> None
 ;;
 
 let integral (e : C.expr) =
@@ -201,6 +201,26 @@ let rec interval t (e : C.expr) =
         ~closed:(not (Interval.subset (Interval.to_float (interval t a)) ~of_:positive))
         0.0
     | Builtin (Exp, [ _ ]) -> Interval.above ~integral:false ~closed:true 0.0
+    | Builtin (Floor, [ a ]) ->
+      Interval.rounded ~low:Float.floor ~high:Float.floor (interval t a)
+    | Builtin (Ceiling, [ a ]) ->
+      Interval.rounded ~low:Float.ceil ~high:Float.ceil (interval t a)
+    | Builtin (Trunc, [ a ]) ->
+      Interval.rounded ~low:Float.trunc ~high:Float.trunc (interval t a)
+    | Builtin (Round, [ a ]) ->
+      Interval.rounded ~low:Float.floor ~high:Float.ceil (interval t a)
+    | Builtin (Round_digits, [ _; digits ])
+      when Interval.subset
+             (interval t digits)
+             ~of_:(Interval.below ~integral:true ~closed:true 0.0) ->
+      Interval.whole_values
+    | Convert { node = Constant (Bool b); _ } ->
+      Interval.point ~integral (if b then 1.0 else 0.0)
+    | Convert a when not (numeric a.typ) ->
+      Interval.meet
+        (Interval.above ~integral:true ~closed:true 0.0)
+        (Interval.below ~integral:true ~closed:true 1.0)
+    | Convert a when integral -> interval t a
     | Convert a -> Interval.to_float (interval t a)
     | Count ->
       Interval.above ~integral:true ~closed:true (if t.nonempty then 1.0 else 0.0)

@@ -219,6 +219,32 @@ let white_space =
   Buffer.contents b
 ;;
 
+let primitive (kind : Primitive_text.kind) text =
+  let s = P.Name "s" in
+  let reads pattern =
+    P.Call
+      ( P.Attribute (P.Name "re", "fullmatch")
+      , [ P.Positional (P.Str pattern); P.Positional s ] )
+  in
+  let read name pattern bounded =
+    let value = P.call name [ s ] in
+    P.Call
+      ( P.Lambda
+          ([ "s" ], P.If (P.Binary (And, reads pattern, bounded value), value, P.Null))
+      , [ P.Positional text ] )
+  in
+  match kind with
+  | Int ->
+    read "int" Primitive_text.integer_pattern (fun v ->
+      P.Binary (Less_equal, P.call "abs" [ v ], P.Int (Integer.to_string Integer.max)))
+  | Float -> read "float" Primitive_text.decimal_pattern (fun v -> math "isfinite" v)
+  | Bool ->
+    P.meth
+      (P.Dict [ P.Str "TRUE", P.Bool true; P.Str "FALSE", P.Bool false ])
+      "get"
+      [ P.Positional text ]
+;;
+
 let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   match row, args with
   | Abs, [ a ] -> P.call "abs" [ a ]
@@ -316,7 +342,17 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Floor_week, [ a ] -> P.Binary (Subtract, a, days (P.meth a "weekday" []))
   | Days, [ n ] -> days n
   | Months, [ n ] -> n
-  | Parse_date, [ s; f ] when not checked ->
+  | Parse (Primitive_text kind, Fails), [ s ] when not checked ->
+    (match kind with
+     | Int -> P.call "int" [ s ]
+     | Float -> P.call "float" [ s ]
+     | Bool -> P.Binary (Equal, s, P.Str "TRUE"))
+  | Parse (Primitive_text kind, invalid), [ s ] ->
+    let parsed = primitive kind s in
+    if invalid = Fails
+    then P.call "rp_parsed" [ parsed; P.Str (Primitive_text.expected kind) ]
+    else parsed
+  | Parse (Date_text, Fails), [ s; f ] when not checked ->
     P.meth
       (P.meth
          (P.Attribute (P.Name "datetime", "datetime"))
@@ -324,14 +360,16 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
          [ P.Positional s; P.Positional f ])
       "date"
       []
-  | (Parse_date | Parse_date_or_none), [ s; f ] ->
+  | Parse (Date_text, invalid), [ s; f ] ->
     let parsed =
       scalar_date
         (Polars.parse_date
            (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
            f)
     in
-    if row = Parse_date then P.call "rp_parsed" [ parsed ] else parsed
+    if invalid = Fails
+    then P.call "rp_parsed" [ parsed; P.Str (Prelude.expected Date_text) ]
+    else parsed
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -453,6 +491,17 @@ and node names (e : C.expr) : P.expr =
     else P.call "rp_real" [ v ]
   | Binary (Power, a, b) -> as_float (P.Binary (Power, go a, go b))
   | Binary (op, a, b) -> P.Binary (operator op, go a, go b)
+  | Convert { node = Builtin (((Floor | Ceiling | Trunc | Round) as rounding), [ x ]); _ }
+    when integer && not (Host.checked names) ->
+    (match rounding with
+     | Floor -> math "floor" (go x)
+     | Ceiling -> math "ceil" (go x)
+     | Trunc -> math "trunc" (go x)
+     | _ -> P.call "round" [ go x ])
+  | Convert x when integer ->
+    P.call
+      (if Host.checked names && T.repr (T.scalar x.typ) = Float then "rp_whole" else "int")
+      [ go x ]
   | Convert x -> as_float (go x)
   | Lift (bound, body) ->
     let tests =

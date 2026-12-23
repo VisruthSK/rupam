@@ -73,10 +73,16 @@ def rp_int_column(series):
     return series.cast(pl.Int64)
 
 
-def rp_parsed_column(columns):
+def rp_whole_column(series):
+    if (series.abs() >= 2**53).any():
+        rp_beyond_int()
+    return series.cast(pl.Int64)
+
+
+def rp_parsed_column(columns, expected):
     text, values = columns
     if (text.is_not_null() & values.is_null()).any():
-        rp_unparsed()
+        rp_unparsed(expected)
     return values
 
 

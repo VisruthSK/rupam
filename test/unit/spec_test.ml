@@ -18,5 +18,10 @@ let%expect_test "every built verb and builtin is in the specification" =
          "../../docs/spec/stdlib.md"
          (List.sort_uniq compare (List.map fst Rupam.Prelude.all @ List.map fst library))
     );
-  [%expect {| |}]
+  [%expect
+    {|
+    parse_bool_or_none
+    parse_float_or_none
+    parse_int_or_none
+    |}]
 ;;

@@ -755,8 +755,23 @@ let extraction_preserves (p : Program.program) =
          | Error (reason, message) ->
            fail (Printf.sprintf "is rejected with %s: %s" reason message)
          | Ok _ as schemes ->
+           let described =
+             Result.fold ~error:(Fun.const "") ~ok:(fun bindings ->
+               String.concat
+                 "\n"
+                 (List.map
+                    (fun (name, description) -> name ^ " : " ^ description)
+                    bindings))
+           in
            (without_helper schemes = original
-            || fail "binds different schemes from the program with the helper inlined")
+            || fail
+                 (Printf.sprintf
+                    "binds different schemes from the program with the helper inlined:\n\
+                     %s\n\
+                     inlined:\n\
+                     %s"
+                    (described (without_helper schemes))
+                    (described original)))
            &&
            let actual = F.evaluate extracted_source in
            agree (Program.ordering p) (Lazy.force expected) actual

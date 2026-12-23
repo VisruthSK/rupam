@@ -1,3 +1,18 @@
+type parsed =
+  | Date_text
+  | Primitive_text of Primitive_text.kind
+[@@deriving sexp_of]
+
+type invalid =
+  | Fails
+  | Is_missing
+[@@deriving sexp_of]
+
+type conversion =
+  | To_int
+  | To_float
+  | To_string
+
 type row =
   | Abs
   | Sign
@@ -44,8 +59,7 @@ type row =
   | Floor_week
   | Days
   | Months
-  | Parse_date
-  | Parse_date_or_none
+  | Parse of parsed * invalid
 [@@deriving sexp_of]
 
 type combine =
@@ -71,6 +85,29 @@ type builtin =
   | Row of row
   | Reduction of reduction
   | Coalesce
+
+let parsers =
+  List.concat_map
+    (fun (name, parsed) ->
+       [ name, Parse (parsed, Fails); name ^ "_or_none", Parse (parsed, Is_missing) ])
+    [ "parse_date", Date_text
+    ; "parse_int", Primitive_text Int
+    ; "parse_float", Primitive_text Float
+    ; "parse_bool", Primitive_text Bool
+    ]
+;;
+
+let conversion = function
+  | "Int" -> Some To_int
+  | "Float" -> Some To_float
+  | "String" -> Some To_string
+  | _ -> None
+;;
+
+let expected = function
+  | Date_text -> "a date in the given format"
+  | Primitive_text kind -> Primitive_text.expected kind
+;;
 
 let rows =
   [ "abs", Abs
@@ -116,9 +153,8 @@ let rows =
   ; "floor_date", Floor_month
   ; "days", Days
   ; "months", Months
-  ; "parse_date", Parse_date
-  ; "parse_date_or_none", Parse_date_or_none
   ]
+  @ parsers
 ;;
 
 let row_name row = fst (List.find (fun (_, r) -> r = row) rows)

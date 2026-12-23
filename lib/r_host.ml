@@ -267,7 +267,7 @@ let conjunction = function
     Some (List.fold_left (fun a b -> R.Binary (R.Both_scalar, a, b)) first rest)
 ;;
 
-let builtin (row : Prelude.row) ~types ~result args =
+let builtin (row : Prelude.row) ~checked ~types ~result args =
   let typ i = List.nth types i in
   match Dplyr.scalars row args with
   | Some e -> e
@@ -277,6 +277,8 @@ let builtin (row : Prelude.row) ~types ~result args =
      | Pmax, [ a; b ] -> R.call "max" [ a; b ]
      | Present, [ a ] -> R.Not (absent (typ 0) a)
      | Absent, [ a ] -> absent (typ 0) a
+     | Parse (Primitive_text kind, invalid), [ a ] ->
+       Dplyr.primitive_value ~checked kind invalid a
      | Size, [ a ] -> Dplyr.double (R.call "length" [ a ])
      | Reverse, [ a ] -> R.call "rev" [ a ]
      | Sorted, [ a ] ->
@@ -345,21 +347,28 @@ module Make (Tables : Dplyr.TABLES) = struct
        | Some (Row row), Arrow (params, result) ->
          let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
          R.Function
-           (ps, builtin row ~types:params ~result (List.map (fun p -> R.Name p) ps))
+           ( ps
+           , builtin
+               row
+               ~checked:(Host.checked names)
+               ~types:params
+               ~result
+               (List.map (fun p -> R.Name p) ps) )
        | _ -> R.Name name)
     | Variable id -> name id
     | Absolute_path location -> Dplyr.file_path names location
-    | Builtin (Parse_date, [ s; { node = Constant (Picture p); _ } ]) ->
+    | Builtin (Parse (Date_text, invalid), [ s; { node = Constant (Picture p); _ } ]) ->
       let text = go s in
       let day = Dplyr.parse_date text p in
-      if Host.checked names
-      then R.call "rp_date" [ R.call "rp_parsed" [ text; day ] ]
-      else day
-    | Builtin (Parse_date_or_none, [ s; { node = Constant (Picture p); _ } ]) ->
-      dated names (Dplyr.parse_date (go s) p)
+      dated
+        names
+        (match invalid with
+         | Fails -> Dplyr.parsed_value ~checked:(Host.checked names) Date_text text day
+         | Is_missing -> day)
     | Builtin (row, args) ->
       builtin
         row
+        ~checked:(Host.checked names)
         ~types:(List.map (fun (a : C.expr) -> a.typ) args)
         ~result:e.typ
         (List.map go (Host.patterns Icu row args))
@@ -386,7 +395,11 @@ module Make (Tables : Dplyr.TABLES) = struct
        | Some v when T.repr (T.scalar e.typ) = Date -> dated names v
        | Some v -> v
        | None -> R.Binary (operator op, go a, go b))
-    | Convert x -> go x
+    | Convert x ->
+      (match T.repr (T.scalar x.typ), T.repr (T.scalar e.typ) with
+       | Bool, _ -> Dplyr.double (go x)
+       | Float, Int when Host.checked names -> R.call "rp_whole" [ go x ]
+       | _ -> go x)
     | Lift (bound, body)
       when strict body
            && List.for_all

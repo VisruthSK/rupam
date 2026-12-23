@@ -258,6 +258,7 @@ let policy (x : Syntax.expr) =
 ;;
 
 let with_base (x : C.expr) base = { (T.parts x.typ) with base }
+let converted (x : C.expr) base = { x with node = Convert x; typ = with_base x base }
 
 let to_float (x : C.expr) =
   let p = T.parts x.typ in
@@ -270,21 +271,21 @@ let to_float (x : C.expr) =
     { x with node = Constant (Float (Integer.to_float i)); typ = with_base x T.Float }
   | (Int | Var _), _ ->
     expect_base x.span (T.fresh_base ~kind:Number max_int) p.base;
-    { x with node = Convert x; typ = with_base x T.Float }
+    converted x T.Float
   | _ ->
     expect_base x.span T.Float p.base;
     x
 ;;
 
-let literal (x : C.expr) =
+let undetermined (x : C.expr) =
   match x.node with
-  | Constant (Number _) -> true
+  | Constant (Number _) | Absent -> true
   | _ -> false
 ;;
 
 let promote span (x : C.expr) target =
   expect_base span (T.fresh_base ~kind:Number max_int) target;
-  { x with node = Convert x; typ = with_base x target }
+  converted x target
 ;;
 
 let common ?allowed span (a : C.expr) (b : C.expr) =
@@ -293,8 +294,10 @@ let common ?allowed span (a : C.expr) (b : C.expr) =
   match T.repr ea, T.repr eb with
   | Int, Float -> to_float a, b, T.Float
   | Float, Int -> a, to_float b, T.Float
-  | Int, Var { contents = Unbound _ } when not (literal b) -> promote span a eb, b, eb
-  | Var { contents = Unbound _ }, Int when not (literal a) -> a, promote span b ea, ea
+  | Int, Var { contents = Unbound _ } when not (undetermined b) ->
+    promote span a eb, b, eb
+  | Var { contents = Unbound _ }, Int when not (undetermined a) ->
+    a, promote span b ea, ea
   | _ ->
     expect_base span ea eb;
     a, b, ea

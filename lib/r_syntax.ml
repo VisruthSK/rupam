@@ -233,14 +233,13 @@ let rec expr d indent level e =
      Document.text d (if op = Range then ":" else " " ^ symbol op ^ " ");
      expr d indent right b
    | Not e ->
-     Document.text d "!";
-     (* Tidyverse verbs read !!x as unquoting. *)
-     let nested =
+     let operand =
        match unlocated e with
        | Not _ -> p + 1
        | _ -> p
      in
-     expr d indent nested e
+     Document.text d "!";
+     expr d indent operand e
    | Negate e ->
      Document.text d "-";
      expr d indent p e
