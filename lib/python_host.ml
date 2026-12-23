@@ -676,7 +676,7 @@ and node names (e : C.expr) : P.expr =
   | If (c, a, b) -> P.If (go c, go a, go b)
   | Coalesce (a, b) ->
     P.If (is_none (P.Walrus ("rp_fallback", go a)), go b, P.Name "rp_fallback")
-  | Require x | Guarded (_, x) -> go x
+  | Require x -> go x
   | Match (subject, arms) -> match_ names subject arms
   | Lambda (ids, body) ->
     (match C.called ids body with

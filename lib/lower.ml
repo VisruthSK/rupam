@@ -183,7 +183,7 @@ let rec expr env (e : C.expr) : C.expr =
   | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ | Coalesce _ ->
     let e = C.map go e in
     (match e.node with
-     | If (c, a, b) when (not (is_list c.typ)) && C.shape c = Columnar -> guarded e c a b
+     | If (c, a, b) when (not (is_list c.typ)) && C.shape c = Columnar -> choice e c a b
      | _ ->
        (match operands e with
         | Some (operands, build) -> lift env e operands build
@@ -283,15 +283,7 @@ let rec expr env (e : C.expr) : C.expr =
     seal { e with node = Reduce (r, d, x) }
   | _ -> seal (C.map go e)
 
-and guarded (e : C.expr) c a b =
-  let guard selects (x : C.expr) =
-    match x.node with
-    | Guarded _ -> x
-    | _ when C.reduces x -> seal { x with node = Guarded (selects, x) }
-    | _ -> x
-  in
-  let a = guard c a
-  and b = guard (sealed c.span c.typ (Unary (Not, c))) b in
+and choice (e : C.expr) c a b =
   let chosen = seal { e with node = If (c, a, b) } in
   if T.is_optional c.typ
   then (

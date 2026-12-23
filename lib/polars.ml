@@ -188,7 +188,6 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     match e.node with
     | Column n -> col n
     | If (c, a, b) -> choose (go c) (go a) (go b)
-    | Guarded (selects, value) -> choose (P.meth (go selects) "any" []) (go value) P.Null
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
     | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
       let text = go s in

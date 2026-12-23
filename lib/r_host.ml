@@ -587,7 +587,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Coalesce (a, b) ->
       let value = go a in
       R.If (absent a.typ value, go b, value)
-    | Require x | Guarded (_, x) -> go x
+    | Require x -> go x
     | Match (subject, arms) -> match_ names subject arms
     | Lambda (ids, body) ->
       (match C.called ids body with

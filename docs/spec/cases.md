@@ -821,7 +821,8 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | guarded-conversion | Guarded conversion | guarded whole conversion of `[None,2.0]`; inactive elements of a well-typed guarded branch | `[0,2]` for `if (some(x)) Int(round(x)) else 0`; no failure from inactive elements | active |
 | inactive-branch-overflow | Overflow in an inactive branch | fully inactive conditional branch containing integer sum of `[MAX,1]` | no overflow; if any row selects branch, full-group sum runs and fails | active |
-| reduction-inside-coalesce | Reduction inside coalesce | `mutate(r := coalesce(x, mean(y)), by = g)` | `mean(y)` runs only in groups with a missing `x`, over all of that group's `y` | active |
+| nested-inactive-overflow | Overflow in a nested inactive branch | `if (a) (if (b) sum(x) else 0) else 1` where some row has `a` and another has `b`, but none has both, and `sum(x)` overflows | no overflow; a row demands the sum only when both conditions hold | active |
+| reduction-inside-coalesce | Reduction inside coalesce | `mutate(r := coalesce(x, mean(y)), by = g)` | `mean(y)` is demanded only in groups with a missing `x`, over all of that group's `y` | active |
 | reduction-inside-conditional | Reduction inside a conditional | `if (flag) mean(x) else 0.0` for group x `[2.0,4.0]`, flag `[TRUE,FALSE]` | `[3.0,0.0]`; full-group reduction, not selected subset | active |
 
 ### [Execution](guarantees.md#execution)

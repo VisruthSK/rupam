@@ -1,0 +1,19 @@
+status = "active"
+title = "Overflow in a nested inactive branch"
+section = "guarantees.md#control-flow"
+program = '''`if (a) (if (b) sum(x) else 0) else 1` where some row has `a` and another has `b`, but none has both, and `sum(x)` overflows'''
+expected = '''no overflow; a row demands the sum only when both conditions hold'''
+
+[run]
+source = '''
+s := Table([
+  {g = 1, a = TRUE, b = FALSE, x = 9007199254740991},
+  {g = 1, a = FALSE, b = TRUE, x = 9007199254740991},
+])
+t := s |> mutate(r := if (a) (if (b) sum(x) else 0) else 1, by = g) |> select(g, a, b, r)
+'''
+
+[expect]
+value = '''g,a,b,r
+1,TRUE,FALSE,0
+1,FALSE,TRUE,1'''

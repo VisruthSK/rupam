@@ -2,7 +2,7 @@ status = "active"
 title = "Reduction inside coalesce"
 section = "guarantees.md#control-flow"
 program = '''`mutate(r := coalesce(x, mean(y)), by = g)`'''
-expected = '''`mean(y)` runs only in groups with a missing `x`, over all of that group's `y`'''
+expected = '''`mean(y)` is demanded only in groups with a missing `x`, over all of that group's `y`'''
 
 [run]
 source = '''
