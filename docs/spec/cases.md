@@ -210,6 +210,8 @@ results are compared. A pending case is specified but not yet implemented.
 | divide-by-zero-scalar | A column divided by a value that is zero | `n := sum([1, -1]) ?? 0`, then `mutate(r := x / n)` | `refinement-required`, as when the divisor is a column | active |
 | division-by-unknown-sign | Division by a column of unknown sign | `mutate(rate := cases / population)` on unknown population; locked population containing zero or all nonzero | pending domain obligation; zero fails; all nonzero accepted on explicit lock; filter or ratio works without snapshot proof | pending |
 | division-by-zero | Division by zero | `3.0 / 0.0` | `refinement-required`: the divisor is known to be 0 | active |
+| domain-check-in-empty-summary | A summary of an empty table divides once | `summarize(r := 1 / n())` on an empty table | `refinement-required`: the summary has one row, whose divisor is 0 | active |
+| domain-check-without-rows | No row reaches the operation | `mutate(q := x / size, r := x / n_distinct(x), total := sum(x / size))` on an empty table, where `size` is 0 | an empty table: nothing is divided, so no check fails | active |
 | filter-learns-through-helper | A filter learns through a helper | `debt(b) := -b` and `above(a, b) := -1 + b > a`, then `filter(debt(c) < 0 and above(c, b))`, `sqrt(c)` and `sqrt(b - c)` | accepted: the filter proves `c` and `b - c` positive, as it does with both helpers written out | active |
 | float-remainder-by-zero-row | A Float remainder by zero in the data | `mutate(r := 6.5 % x)` where a row holds `x = 0` | `refinement-required` | active |
 | fractional-power-of-negative | Fractional power of a negative | `(-8.0) ^ 0.5` | `refinement-required`: a negative base with a fractional exponent | active |

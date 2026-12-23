@@ -1263,7 +1263,13 @@ module Make (Tables : TABLES) = struct
           | Expand grid | Complete { grid; _ } -> Checks.domain_conditions ~stops grid
           | _ -> []
         in
-        List.concat_map (Checks.conditions ~stops) (step_expressions s.step) @ domains)
+        let each_row =
+          match s.step with
+          | Summarize _ -> false
+          | _ -> true
+        in
+        List.concat_map (Checks.conditions ~each_row ~stops) (step_expressions s.step)
+        @ domains)
       else []
     in
     let sites =

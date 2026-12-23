@@ -46,6 +46,7 @@ type binary =
   | Sub
   | Mul
   | Div
+  | Mod
   | Less
   | Less_equal
   | Equal
@@ -214,6 +215,7 @@ let operator = function
   | Sub -> "-"
   | Mul -> "*"
   | Div -> "/"
+  | Mod -> "%"
   | Less -> "<"
   | Less_equal -> "<="
   | Equal -> "=="
