@@ -273,15 +273,16 @@ from observation order. Vectors have an intrinsic position order.
     Inactive operands cannot fail. All operands must type-check under their
     guards, including inactive ones.
   - A reduction inside an operand keeps its full enclosing group scope. It
-    runs once per group, on the whole group's input, if any row of that group
-    selects the operand, and does not run otherwise.
+    reads the whole group's input. It is demanded if any row of that group
+    selects the operand, and only a demanded reduction may fail. A target
+    program may compute one that is not demanded, because nothing reads it.
   - A guard refines the values it tests at the selected rows. It never refines
     the input of a reduction, which spans rows the guard did not select.
   - Nested guarded choices compose.
 
   For `mutate(result := coalesce(x, mean(y)), by = g)`: in a group where every
-  `x` is present, `mean(y)` does not run; in a group with a missing `x`, it
-  runs once over all of that group's `y`.
+  `x` is present, `mean(y)` is not demanded; in a group with a missing `x`, it
+  reads all of that group's `y`.
 
 ## Optional values
 

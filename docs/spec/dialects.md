@@ -93,10 +93,11 @@ The manifest is derived from the TransformIR, lock and capability table.
   Boolean short-circuiting preserve guarded evaluation: an eager host
   conditional must mask operands or use another safe lowering. In a lifted
   branch, inactive elements cannot cause arithmetic or conversion failure;
-  reductions keep their specified group scope. Evaluate a branch reduction
-  for a group only if at least one element in that group selects that branch;
-  compute it on the full group, not just selected rows. Masking a reduction's
-  input by branch membership is not a valid lowering.
+  reductions keep their specified group scope. Compute a branch reduction on
+  the full group, not just selected rows. Masking a reduction's input by branch
+  membership is not a valid lowering. Emit no guard around a reduction that no
+  row selects: its value is unused, and a session checks a reduction only where
+  a row demands it.
 - Prefer one readable pipeline per table expression. Hygienic intermediate
   bindings are allowed to avoid duplicate work, preserve evaluation order,
   express necessary host stages or improve clarity. Do not generate

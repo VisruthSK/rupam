@@ -89,7 +89,6 @@ let conditions ~each_row ~stops e =
           let a = through (at [ c ] scope) a in
           let b = through (at [ { c with node = Unary (Not, c) } ] scope) b in
           a || b
-        | Guarded (_, value) -> through scope value
         | Coalesce (a, b) ->
           absorbed scope a;
           through (at [ bool_absent a ] scope) b

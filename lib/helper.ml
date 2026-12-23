@@ -96,7 +96,6 @@ let propagates (id : C.id) body =
           | If _
           | Coalesce _
           | Require _
-          | Guarded _
           | Match _
           | Lambda _
           | Construct _

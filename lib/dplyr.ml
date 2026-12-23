@@ -663,7 +663,6 @@ module Make (Tables : TABLES) = struct
       Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (go a) (go b)
     | If (c, a, b) when C.shape c = Scalar -> Tables.choose (go c) (go a) (go b)
     | If (c, a, b) -> if_else (go c) (go a) (go b)
-    | Guarded (selects, value) -> Tables.choose (any_of (go selects)) (go value) R.Na
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
     | Absolute_path location -> file_path names location
