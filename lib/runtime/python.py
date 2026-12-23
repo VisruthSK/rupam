@@ -286,11 +286,16 @@ def rp_vreduce(kind, policy, xs):
         )
     if (
         policy == "keep"
-        and kind not in ("n_distinct", "first", "last")
+        and kind not in ("n_distinct", "first", "last", "any", "all")
         and len(present) < len(xs)
     ):
         return None
     kept = xs if policy == "keep" else present
+    if kind in ("any", "all"):
+        decisive = kind == "any"
+        if decisive in kept:
+            return decisive
+        return None if None in kept else not decisive
     if kind in ("first", "last"):
         return (kept[0] if kind == "first" else kept[-1]) if kept else None
     if kind == "n_distinct":

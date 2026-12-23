@@ -10,6 +10,7 @@ type t =
   { stamp : int
   ; kind : kind
   ; reduced : T.t
+  ; result : T.presence_var option
   ; depends : C.id list
   ; origin : Syntax.span
   ; reader : string
@@ -64,20 +65,36 @@ let record ledger r =
   C.Pending r.stamp
 ;;
 
-let decided policy (reduced : T.t) =
+let flag presence = { (T.single T.Bool) with presence }
+
+let decided ?result (policy : C.policy) (reduced : T.t) =
+  Option.iter
+    (fun result ->
+       match policy with
+       | Skip | Fail -> T.set_presence result false
+       | Keep -> T.unify (flag result) (flag reduced.presence))
+    result;
   C.Decided (if T.presence_now reduced.presence = Some false then Skip else policy)
 ;;
 
-let transform ledger origin ~name ~positional missing (v : C.expr) =
+let reading ?result ledger origin ~name ~positional missing (v : C.expr) =
   let depends = depends ledger v in
   let record kind =
     record
       ledger
-      { stamp = 0; kind; reduced = v.typ; depends; origin; reader = name; via = None }
+      { stamp = 0
+      ; kind
+      ; reduced = v.typ
+      ; result
+      ; depends
+      ; origin
+      ; reader = name
+      ; via = None
+      }
   in
   let policy =
     match missing with
-    | Some p -> decided p v.typ
+    | Some p -> decided ?result p v.typ
     | None -> record Policy
   in
   if positional then ignore (record Order);
@@ -85,8 +102,11 @@ let transform ledger origin ~name ~positional missing (v : C.expr) =
   policy
 ;;
 
-let reduction ledger origin reduction =
-  transform
+let transform ledger = reading ledger
+
+let reduction ?result ledger origin reduction =
+  reading
+    ?result
     ledger
     origin
     ~name:(Prelude.reduction_name reduction)
@@ -112,6 +132,7 @@ let discharge decisions =
 ;;
 
 let instantiate ledger ~via ~parameters ~arguments ~copy ~missing requirements =
+  let settled r = Option.map (fun p -> (copy (flag p)).T.presence) r.result in
   let again r =
     let sources =
       List.concat_map
@@ -122,6 +143,7 @@ let instantiate ledger ~via ~parameters ~arguments ~copy ~missing requirements =
       ledger
       { r with
         reduced = copy r.reduced
+      ; result = settled r
       ; depends = List.sort_uniq by_stamp sources
       ; via = (if defining ledger then None else Some via)
       }
@@ -130,7 +152,7 @@ let instantiate ledger ~via ~parameters ~arguments ~copy ~missing requirements =
     List.filter_map
       (fun r ->
          match r.kind, missing with
-         | Policy, Some p -> Some (r.stamp, decided p (copy r.reduced))
+         | Policy, Some p -> Some (r.stamp, decided ?result:(settled r) p (copy r.reduced))
          | Policy, None -> Some (r.stamp, again r)
          | Order, _ ->
            ignore (again r);
@@ -153,7 +175,8 @@ let policy_message ?helper name =
 
 let decide r =
   match r.via with
-  | _ when not (T.is_optional r.reduced) -> r.stamp, C.Decided C.Skip
+  | _ when not (T.is_optional r.reduced) ->
+    r.stamp, decided ?result:r.result Skip r.reduced
   | Some (helper, site) ->
     Diagnostic.fail
       ~span:site

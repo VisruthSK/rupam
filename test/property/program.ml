@@ -38,6 +38,8 @@ type reduction =
   | Min
   | Max
   | Median
+  | Any
+  | All
   | Distinct
   | Rows
 
@@ -231,6 +233,8 @@ let reduction_name = function
   | Min -> "min"
   | Max -> "max"
   | Median -> "median"
+  | Any -> "any"
+  | All -> "all"
   | Distinct -> "n_distinct"
   | Rows -> "n"
 ;;
@@ -588,6 +592,49 @@ let rebuild e parts =
 
 let rec subexpressions e = e :: List.concat_map subexpressions (children e)
 
+let rec strict e =
+  match e.form with
+  | Column n -> [ n ]
+  | Literal _ | Binary ((And | Or), _, _) | If _ | Coalesce _ | Reduce _ -> []
+  | Binary _ | Not _ | Negate _ | Call _ | Shift _ -> List.concat_map strict (children e)
+;;
+
+let rec proved_present condition truth =
+  match condition.form, truth with
+  | Not a, _ -> proved_present a (not truth)
+  | Binary (And, a, b), true | Binary (Or, a, b), false ->
+    proved_present a truth @ proved_present b truth
+  | Binary (And, a, b), false | Binary (Or, a, b), true ->
+    let left = proved_present a truth in
+    List.filter (fun n -> List.mem n left) (proved_present b truth)
+  | Binary ((Less | Less_equal | Equal | Not_equal), _, _), _ -> strict condition
+  | Coalesce (a, { form = Literal (Logical fallback); _ }), _ ->
+    if fallback <> truth then proved_present a truth else []
+  | _ -> if truth then strict condition else []
+;;
+
+let rec proved_by_operand left truth =
+  match left.form, truth with
+  | Binary (And, a, b), true | Binary (Or, a, b), false ->
+    proved_by_operand a truth @ proved_by_operand b truth
+  | Not a, _ -> proved_by_operand a (not truth)
+  | _ -> if left.nullable then [] else proved_present left truth
+;;
+
+let rec occurrences present e =
+  let parts =
+    match e.form with
+    | If (c, a, b) ->
+      occurrences present c
+      @ occurrences (proved_present c true @ present) a
+      @ occurrences (proved_present c false @ present) b
+    | Binary (((And | Or) as op), a, b) ->
+      occurrences present a @ occurrences (proved_by_operand a (op = And) @ present) b
+    | _ -> List.concat_map (occurrences present) (children e)
+  in
+  (present, e) :: parts
+;;
+
 let columns e =
   List.fold_left
     (fun names sub ->
@@ -620,7 +667,7 @@ let rec undetermined e =
   | _ -> []
 ;;
 
-let parameter sub name =
+let parameter present sub name =
   let converted =
     List.concat_map
       (fun e ->
@@ -631,7 +678,8 @@ let parameter sub name =
   in
   match List.assoc_opt name converted with
   | Some column ->
-    name ^ ": " ^ scalar_name column.result ^ if column.nullable then "?" else ""
+    let optional = column.nullable && not (List.mem name present) in
+    name ^ ": " ^ scalar_name column.result ^ if optional then "?" else ""
   | None -> name
 ;;
 
@@ -675,7 +723,7 @@ let extractions p =
                (fun s site ->
                   List.concat
                     (List.mapi
-                       (fun k sub ->
+                       (fun k (present, sub) ->
                           match sub.form, columns sub with
                           | Column _, _ | _, [] -> []
                           | _, parameters ->
@@ -702,7 +750,9 @@ let extractions p =
                               Printf.sprintf
                                 "%s(%s) := %s"
                                 helper_name
-                                (String.concat ", " (List.map (parameter sub) parameters))
+                                (String.concat
+                                   ", "
+                                   (List.map (parameter present sub) parameters))
                                 (expression sub)
                             in
                             [ ( definition
@@ -713,7 +763,7 @@ let extractions p =
                                       p.verbs
                                 } )
                             ])
-                       (subexpressions site)))
+                       (occurrences [] site)))
                sites))
        p.verbs)
 ;;

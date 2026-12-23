@@ -1,0 +1,15 @@
+status = "active"
+title = "Any and all of an empty table"
+section = "missing.md#results"
+program = '''`summarize(some_big := any(x > 1), all_big := all(x > 1))` on no rows'''
+expected = '''one row, `FALSE` and `TRUE`; both are `Bool`, not `Bool?`'''
+
+[run]
+source = '''
+result := Table([{x = 1}]) |> filter(x > 5) |> summarize(some_big := any(x > 1), all_big := all(x > 1))
+'''
+
+[expect]
+type = '''Table<{some_big: Bool, all_big: Bool}>'''
+value = '''some_big,all_big
+FALSE,TRUE'''

@@ -191,7 +191,7 @@ The author settled these on 2026-12-22:
    vector, which may be the only empty one (`reduction-beside-another-vector`).
 5. Definitions must not slow the compiler or the generated code.
 6. The combine functions are a closed set (`Prelude.combine`: add, multiply,
-   least and greatest), and the fold is internal. It has no surface syntax, and
+   least, greatest, or and and), and the fold is internal. It has no surface syntax, and
    messages and user documentation do not mention it.
 
 Each combine function is associative, as `reduceSkip_append` requires, and has a
@@ -252,10 +252,14 @@ and vectors on every target.
 The definition gives the `None` for a group of one, the count of present rows under
 `skip`, and the missing group under `keep`, each without a rule of its own.
 
-`any` and `all` do not follow as easily. Under `missing = keep` they use
+`any` and `all` could not be definitions. Under `missing = keep` they use
 three-valued logic (`any` is `TRUE` when a present value is `TRUE`, even beside
-a missing one), and a definition cannot read the policy it runs under. They need
-their own reductions.
+a missing one), and a definition cannot read the policy it runs under. The author
+approved `or` and `and` as combine functions for them on 2026-12-22. They differ
+from the other four in two ways, and `Prelude.reads_missing` marks both: their
+identity is `FALSE` or `TRUE` rather than `None`, and under `keep` they read the
+missing values themselves. `kleene_assoc` and `reduceKeep_append` prove that they
+can still be computed in parts.
 
 Testing definitions over vectors turned up wrong results that the property
 tests had missed, because the generator never applied an operation to a vector.

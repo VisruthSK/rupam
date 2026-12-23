@@ -38,6 +38,8 @@ type reduction =
   | Min
   | Max
   | Median
+  | Any
+  | All
   | Distinct
   | Rows
 
