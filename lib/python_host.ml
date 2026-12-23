@@ -695,9 +695,9 @@ and node names (e : C.expr) : P.expr =
       `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
     in
     let values = P.Tuple (P.Str tag :: List.map go args) in
-    if Host.describes_variants names
-    then P.call "rp_variant" [ values; P.Str (Yojson.Basic.to_string shapes) ]
-    else values
+    if Host.prints_natively names
+    then values
+    else P.call "rp_variant" [ values; P.Str (Yojson.Basic.to_string shapes) ]
   | Let (id, v, body) ->
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])
   | Tuple xs -> P.Tuple (List.map go xs)
@@ -814,9 +814,7 @@ and match_ names subject arms =
       let tests, bound = elements path 1 ps in
       ( P.call
           "isinstance"
-          [ path
-          ; P.Name (if Host.describes_variants names then "rp_variant" else "tuple")
-          ]
+          [ path; P.Name (if Host.prints_natively names then "tuple" else "rp_variant") ]
         :: P.Binary (Equal, P.Subscript (path, P.Int "0"), P.Str tag)
         :: tests
       , bound )
@@ -955,7 +953,7 @@ let script_output =
 ;;
 
 let script ?(printing = Host.Native) root items =
-  let names = Host.compiling printing (names root) items in
+  let names = Host.printing printing (names root) in
   let body = statements names items in
   let body =
     match Host.uses_root names, Host.root names with

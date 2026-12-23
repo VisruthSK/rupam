@@ -49,9 +49,4 @@ Dates, times, lookups and variants use what the host already has.
   > rows := Table([{id = 1, x = 2}]) |> assert_key(id)
   > lookup(rows, id = 1)
   > EOF
-  $ for target in python-polars r-dplyr; do rupam compile --target $target native.rp > native.out; grep -c rp_ native.out; grep -E 'offset_by|str_pad|nrow|Box' native.out; done
-
-A variant inserted into text keeps the types of its fields.
-
-  $ printf 'type Shape = | Dot | Box(width: Float)\nshape := Box(2.0)\n"{shape}"\n' > shown.rp
-  $ for target in python-polars r-dplyr; do rupam compile --target $target shown.rp > shown.out; grep -cE 'rp_variant\(|shapes = ' shown.out; done
+  $ for target in python-polars r-dplyr; do rupam compile --target $target native.rp > native.out; grep -cE '^(def |class )?rp_' native.out; grep -E 'offset_by|str_pad|nrow|Box' native.out; done

@@ -612,9 +612,9 @@ module Make (Tables : Dplyr.TABLES) = struct
           ; R.Named ("tag", R.String tag)
           ]
           @
-          if Host.describes_variants names
-          then [ R.Named ("shapes", R.String (Yojson.Basic.to_string shapes)) ]
-          else [] )
+          if Host.prints_natively names
+          then []
+          else [ R.Named ("shapes", R.String (Yojson.Basic.to_string shapes)) ] )
     | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
     | Tuple xs -> R.call "list" (List.map go xs)
     | List xs -> vector e.typ (List.map go xs)
@@ -858,7 +858,7 @@ module Make (Tables : Dplyr.TABLES) = struct
   ;;
 
   let script ?(printing = Host.Native) root items =
-    let names = Host.compiling printing (names root) items in
+    let names = Host.printing printing (names root) in
     let body = statements names items in
     let body =
       match Host.uses_root names, Host.root names with

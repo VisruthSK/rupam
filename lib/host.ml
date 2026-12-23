@@ -15,7 +15,6 @@ type names =
   ; rooted_files : bool ref
   ; digits : int
   ; printing : printing
-  ; describes_variants : bool
   }
 
 let names ?(digits = Display.default_digits) root reserved =
@@ -28,7 +27,6 @@ let names ?(digits = Display.default_digits) root reserved =
   ; rooted_files = ref false
   ; digits
   ; printing = Rupam
-  ; describes_variants = true
   }
 ;;
 
@@ -36,15 +34,7 @@ let digits names = names.digits
 let checking names = { names with checked = true }
 let unchecked names = { names with checked = false }
 let checked names = names.checked
-
-let compiling printing names items =
-  { names with
-    printing
-  ; describes_variants = printing = Rupam || C.inserts_structures items
-  }
-;;
-
-let describes_variants names = names.describes_variants
+let printing printing names = { names with printing }
 let prints_natively names = names.printing = Native
 let rooted root names = { names with root }
 let root names = names.root
