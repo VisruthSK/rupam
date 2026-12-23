@@ -186,6 +186,26 @@ and written digits shape v =
 
 let pl name = P.Attribute (P.Name "pl", name)
 
+let literal e =
+  match P.unlocated e with
+  | P.Int s -> int_of_string_opt s
+  | P.Unary (Negate, e) ->
+    (match P.unlocated e with
+     | P.Int s -> Option.map Int.neg (int_of_string_opt s)
+     | _ -> None)
+  | _ -> None
+;;
+
+let rec whole_months e =
+  match P.unlocated e with
+  | P.Binary (Multiply, years, months) ->
+    (match whole_months years, whole_months months with
+     | Some years, Some months -> Some (years * months)
+     | _ -> None)
+  | P.Unary (Negate, e) -> Option.map Int.neg (whole_months e)
+  | _ -> literal e
+;;
+
 let scalar_date ~checked e =
   if checked
   then P.call "rp_scalar_date" [ e ]
@@ -208,7 +228,16 @@ let add_days ~checked date days =
 let add_months ~checked date months =
   if checked
   then P.call "rp_dated" [ P.Name "rp_add_months"; date; months ]
-  else P.call "rp_add_months" [ date; months ]
+  else (
+    let text =
+      match whole_months months with
+      | Some n -> P.Str (string_of_int n ^ "mo")
+      | None -> P.Binary (P.Add, P.call "str" [ months ], P.Str "mo")
+    in
+    let date = P.Call (pl "lit", [ P.Positional date ]) in
+    scalar_date
+      ~checked
+      (P.meth (P.Attribute (date, "dt")) "offset_by" [ P.Positional text ]))
 ;;
 
 let vector_reduction (plan : Dialect.reduction) input =
@@ -276,16 +305,6 @@ let vector_reduction (plan : Dialect.reduction) input =
 
 let days n =
   P.Call (P.Attribute (P.Name "datetime", "timedelta"), [ P.Keyword ("days", n) ])
-;;
-
-let literal e =
-  match P.unlocated e with
-  | P.Int s -> int_of_string_opt s
-  | P.Unary (Negate, e) ->
-    (match P.unlocated e with
-     | P.Int s -> Option.map Int.neg (int_of_string_opt s)
-     | _ -> None)
-  | _ -> None
 ;;
 
 let sign e =
@@ -675,9 +694,10 @@ and node names (e : C.expr) : P.expr =
     let shapes =
       `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
     in
-    P.call
-      "rp_variant"
-      [ P.Tuple (P.Str tag :: List.map go args); P.Str (Yojson.Basic.to_string shapes) ]
+    let values = P.Tuple (P.Str tag :: List.map go args) in
+    if Host.describes_variants names
+    then P.call "rp_variant" [ values; P.Str (Yojson.Basic.to_string shapes) ]
+    else values
   | Let (id, v, body) ->
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])
   | Tuple xs -> P.Tuple (List.map go xs)
@@ -792,7 +812,11 @@ and match_ names subject arms =
       , [] )
     | Tag (tag, ps) ->
       let tests, bound = elements path 1 ps in
-      ( P.call "isinstance" [ path; P.Name "rp_variant" ]
+      ( P.call
+          "isinstance"
+          [ path
+          ; P.Name (if Host.describes_variants names then "rp_variant" else "tuple")
+          ]
         :: P.Binary (Equal, P.Subscript (path, P.Int "0"), P.Str tag)
         :: tests
       , bound )
@@ -915,8 +939,23 @@ let here_root =
        "pathlib.Path.cwd()")
 ;;
 
+let session_streams =
+  {|
+for stream in (sys.stdout, sys.stderr):
+    if isinstance(stream, io.TextIOWrapper):
+        stream.reconfigure(encoding="utf-8")
+|}
+;;
+
+let script_output =
+  P.Verbatim
+    {|if isinstance(sys.stdout, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8")
+|}
+;;
+
 let script ?(printing = Host.Native) root items =
-  let names = Host.printing printing (names root) in
+  let names = Host.compiling printing (names root) items in
   let body = statements names items in
   let body =
     match Host.uses_root names, Host.root names with
@@ -924,6 +963,11 @@ let script ?(printing = Host.Native) root items =
     | true, Here -> here_root :: body
     | _ -> body
   in
+  let shows = function
+    | C.Show _ -> true
+    | Define _ | Variant _ | Write _ -> false
+  in
+  let body = if List.exists shows items then script_output :: body else body in
   let adapters = Adapters.python ^ Adapters.polars in
   let code = fst (P.program body) in
   P.program (P.Verbatim (Preamble.used adapters code) :: body)

@@ -66,20 +66,6 @@ rp_dynamic <- function(v, digits = 17) {
   paste(format(v), collapse = " ")
 }
 
-rp_clock <- function(v) {
-  s <- as.numeric(v)
-  sprintf("%02d:%02d:%02d", s %/% 3600, s %/% 60 %% 60, s %% 60)
-}
-
-rp_date_text <- function(v, picture = "%1$04d-%2$02d-%3$02d") {
-  parts <- as.POSIXlt(v, tz = "UTC")
-  ifelse(
-    is.na(v),
-    NA_character_,
-    sprintf(picture, parts$year + 1900L, parts$mon + 1L, parts$mday)
-  )
-}
-
 rp_format <- function(v, shape, digits = 17) {
   if (is.character(shape)) {
     return(switch(
@@ -88,8 +74,12 @@ rp_format <- function(v, shape, digits = 17) {
       float = rp_float(v, digits),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
       string = rp_quote(v),
-      date = paste0('d"', rp_date_text(v), '"'),
-      time = paste0('t"', rp_clock(v), '"'),
+      date = paste0(
+        'd"',
+        stringr::str_pad(as.character(v), 10, pad = "0"),
+        '"'
+      ),
+      time = paste0('t"', as.character(v), '"'),
       regex = paste0('r"', v, '"'),
       duration = paste0("days(", v, ")"),
       period = paste0("months(", v, ")"),
@@ -183,8 +173,4 @@ rp_slice <- function(x, a, b) {
     stop("slice ", a, "..=", b, " is outside 1..", n, call. = FALSE)
   }
   if (a > b) x[0] else x[a:b]
-}
-
-rp_lookup <- function(rows) {
-  if (nrow(rows) == 0) NULL else as.list(rows)
 }

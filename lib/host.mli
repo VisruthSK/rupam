@@ -9,8 +9,9 @@ val digits : names -> int
 val checking : names -> names
 val unchecked : names -> names
 val checked : names -> bool
-val printing : printing -> names -> names
 val prints_natively : names -> bool
+val compiling : printing -> names -> TransformIR.item list -> names
+val describes_variants : names -> bool
 val rooted : Location.root -> names -> names
 val root : names -> Location.root
 

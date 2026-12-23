@@ -30,7 +30,7 @@ module R_tidypolars = R_tables (Dplyr.Tidypolars)
 
 module Python_polars = struct
   let names = Python_host.names
-  let preamble = Adapters.python ^ Adapters.polars
+  let preamble = Adapters.python ^ Adapters.polars ^ Python_host.session_streams
   let script = Python_host.script
   let render statements = fst (Python_syntax.program statements)
   let statements names items = render (Python_host.statements names items)

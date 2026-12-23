@@ -11,10 +11,6 @@ import re
 import statistics
 import sys
 
-for stream in (sys.stdout, sys.stderr):
-    if isinstance(stream, io.TextIOWrapper):
-        stream.reconfigure(encoding="utf-8")
-
 
 class RupamError(Exception):
     def __init__(self, code, message=None):

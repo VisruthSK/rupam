@@ -1,7 +1,7 @@
 let definition =
   Re.compile
     (Re.Perl.re
-       {|^(?:def\s+([A-Za-z_][A-Za-z0-9_]*)|class\s+([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_.]*)\s*(?:<-|=)\s)|})
+       {|^(?:def\s+([A-Za-z_][A-Za-z0-9_]*)|class\s+([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_.]*)\s*(?:<-|=)\s|import\s+(?:\w+\s+as\s+)?(\w+))|})
 ;;
 
 let word = Re.compile (Re.Perl.re {|[A-Za-z_.][A-Za-z0-9_.]*|})
@@ -18,7 +18,7 @@ let blocks adapters =
        | _ ->
          let name =
            Option.bind (Re.exec_opt definition line) (fun g ->
-             List.find_map (fun i -> Re.Group.get_opt g i) [ 1; 2; 3 ])
+             List.find_map (fun i -> Re.Group.get_opt g i) [ 1; 2; 3; 4 ])
          in
          (name, [ line ]) :: blocks)
     []
@@ -26,7 +26,15 @@ let blocks adapters =
   |> List.rev_map (fun (name, body) -> name, String.concat "\n" (List.rev body))
 ;;
 
-let words text = List.map (fun g -> Re.Group.get g 0) (Re.all word text)
+let words text =
+  List.concat_map
+    (fun g ->
+       let word = Re.Group.get g 0 in
+       match String.index_opt word '.' with
+       | Some i when i > 0 -> [ word; String.sub word 0 i ]
+       | _ -> [ word ])
+    (Re.all word text)
+;;
 
 let used adapters code =
   let blocks = blocks adapters in

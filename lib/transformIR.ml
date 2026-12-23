@@ -912,6 +912,29 @@ let rec bounds_text = function
   | Wildcard | Bind _ | Equals _ | Missing | Fields _ -> false
 ;;
 
+let inserts_structures =
+  any_expression (fun e ->
+    match e.node with
+    | Text pieces ->
+      List.exists
+        (function
+          | Shown (x, None) ->
+            (match Types.repr (Types.scalar x.typ) with
+             | String | Path | Regex | Int | Float | Bool | Date | Time -> false
+             | Duration
+             | Period
+             | Tuple _
+             | Record _
+             | Table _
+             | Variant _
+             | Arrow _
+             | Nested _
+             | Var _ -> true)
+          | Shown (_, Some _) | Fixed _ -> false)
+        pieces
+    | _ -> false)
+;;
+
 let orders_text =
   any_expression (fun e ->
     match e.node with

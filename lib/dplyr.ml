@@ -81,19 +81,26 @@ let format_spec =
     (Re.Perl.re {|^(?:(.)?([<>^=]))?([-+ ])?(0)?([0-9]+)?(,)?(?:\.([0-9]+))?([dfeg%])$|})
 ;;
 
+let padded value width =
+  R.qualified
+    "stringr"
+    "str_pad"
+    [ R.Positional value
+    ; R.Positional (R.Number (string_of_int width))
+    ; R.Named ("pad", R.String "0")
+    ]
+;;
+
+let date_text value = padded (R.call "as.character" [ value ]) 10
+
 let format_date value picture =
-  let pattern =
-    List.map
-      (function
-        | Date_format.Field Year -> "%1$04d"
-        | Field Month -> "%2$02d"
-        | Field Day -> "%3$02d"
-        | Literal "%" -> "%%"
-        | Literal text -> text)
-      (Date_format.pieces picture)
-    |> String.concat ""
-  in
-  R.call "rp_date_text" [ value; R.String pattern ]
+  List.map
+    (function
+      | Date_format.Field Year -> padded (lubridate "year" [ value ]) 4
+      | Field Month -> padded (lubridate "month" [ value ]) 2
+      | Field Day -> padded (lubridate "day" [ value ]) 2
+      | Literal text -> R.String text)
+    (Date_format.pieces picture)
 ;;
 
 let format_number v spec =
@@ -828,17 +835,10 @@ module Make (Tables : TABLES) = struct
       | Shown (x, format) ->
         let v = go x in
         (match format, T.repr (T.scalar x.typ) with
-         | Some (Date_picture p), _ -> format_date v p
+         | Some (Date_picture p), _ -> R.call "paste0" (format_date v p)
          | Some (Number_format spec), _ -> format_number v (Host.number_format x spec)
          | None, (String | Path | Regex) -> v
-         | None, Date ->
-           R.qualified
-             "stringr"
-             "str_pad"
-             [ R.Positional (R.call "as.character" [ v ])
-             ; R.Positional (R.Number "10")
-             ; R.Named ("pad", R.String "0")
-             ]
+         | None, Date -> date_text v
          | None, Int -> Tables.integer_text v
          | None, Float -> Tables.float_text v
          | None, Bool -> if_else v (R.String "TRUE") (R.String "FALSE")
