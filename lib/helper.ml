@@ -12,6 +12,39 @@ let flag presence = { (T.single Bool) with presence }
 let scope copy (h : helper) = copy (flag h.empty)
 let retype copy = C.rewrite (fun (e : C.expr) -> { e with typ = copy e.typ })
 
+let generic_number (t : T.t) =
+  match T.repr (T.present t).base with
+  | Var { contents = Unbound { kind = Number; _ } } -> true
+  | _ -> false
+;;
+
+let host_promoted =
+  let operand (e : C.expr) =
+    match e.node with
+    | Convert x when generic_number x.typ || generic_number e.typ -> x
+    | _ -> e
+  in
+  C.rewrite (fun (e : C.expr) ->
+    match e.node with
+    | Binary
+        ( (( Add
+           | Sub
+           | Mul
+           | Mod
+           | Div
+           | Power
+           | Approx
+           | Equal
+           | Not_equal
+           | Less
+           | Greater
+           | Less_equal
+           | Greater_equal ) as op)
+        , a
+        , b ) -> { e with node = Binary (op, operand a, operand b) }
+    | _ -> e)
+;;
+
 let at span (h : helper) =
   { h with
     body = C.rewrite (fun (e : C.expr) -> { e with span }) h.body

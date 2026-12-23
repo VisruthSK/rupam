@@ -726,6 +726,10 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
         Type_mismatch
         "Dates take + or - with days(), months() or years(), and - with another Date"
     | (Add | Sub), (Duration | Period), _ -> common ~allowed span a b
+    | (Add | Sub | Mul | Mod), _, _ ->
+      number pa.base;
+      number pb.base;
+      common ~allowed span a b
     | _ ->
       let a, b, t = common ~allowed span a b in
       ( a
@@ -738,10 +742,7 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
          | Less | Greater | Less_equal | Greater_equal ->
            expect_base span (T.fresh_base ~kind:Comparable level) t;
            T.Bool
-         | Add | Sub | Mul | Mod ->
-           number t;
-           t
-         | Div | Power | Approx -> assert false) )
+         | Add | Sub | Mul | Mod | Div | Power | Approx -> assert false) )
   in
   obligate
     ctx

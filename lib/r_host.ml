@@ -441,8 +441,14 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.If (absent a.typ value, go b, value)
     | Require x | Guarded (_, x) -> go x
     | Match (subject, arms) -> match_ names subject arms
-    | Lambda (ids, body) -> R.Function (List.map (Host.name names) ids, go body)
+    | Lambda (ids, body) ->
+      (match C.called ids body with
+       | Some helper when not (Host.checked names && C.integer_arithmetic body) ->
+         go { e with node = Variable helper }
+       | _ -> R.Function (List.map (Host.name names) ids, go body))
     | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
+    | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body
+      -> go body
     | Call { helper; args; body = None; _ } ->
       R.Call
         ( go { e with node = Variable helper }

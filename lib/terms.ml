@@ -277,27 +277,40 @@ let to_float (x : C.expr) =
     x
 ;;
 
-let undetermined (x : C.expr) =
+let rec undetermined (x : C.expr) =
   match x.node with
   | Constant (Number _) | Absent -> true
+  | Unary (Negate, x) -> undetermined x
+  | Binary ((Add | Sub | Mul | Mod), a, b) -> undetermined a && undetermined b
   | _ -> false
 ;;
 
-let promote span (x : C.expr) target =
-  expect_base span (T.fresh_base ~kind:Number max_int) target;
-  converted x target
+let widened (x : C.expr) base =
+  if T.same_width (T.parts x.typ).base base then x else converted x base
 ;;
+
+let number span base = expect_base span (T.fresh_base ~kind:Number max_int) base
 
 let common ?allowed span (a : C.expr) (b : C.expr) =
   let ea = (T.parts ?allowed a.typ).base
   and eb = (T.parts ?allowed b.typ).base in
+  let settled = not (undetermined a || undetermined b) in
+  let widen () =
+    let base = T.widest max_int [ ea; eb ] in
+    widened a base, widened b base, base
+  in
   match T.repr ea, T.repr eb with
   | Int, Float -> to_float a, b, T.Float
   | Float, Int -> a, to_float b, T.Float
-  | Int, Var { contents = Unbound _ } when not (undetermined b) ->
-    promote span a eb, b, eb
-  | Var { contents = Unbound _ }, Int when not (undetermined a) ->
-    a, promote span b ea, ea
+  | (Int | Float), Var _ when settled ->
+    number span eb;
+    widen ()
+  | Var _, (Int | Float) when settled ->
+    number span ea;
+    widen ()
+  | Var _, Var _
+    when settled && T.has_width ea && T.has_width eb && not (T.same_width ea eb) ->
+    widen ()
   | _ ->
     expect_base span ea eb;
     a, b, ea

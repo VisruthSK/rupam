@@ -115,7 +115,7 @@ let helper env name (params : Syntax.parameter list) body =
     C.exists
       (fun x ->
          match x.node with
-         | Convert _ -> T.generic 0 x.typ
+         | Convert inner -> T.generic 0 x.typ || T.generic 0 inner.typ
          | Text pieces ->
            List.exists
              (function
@@ -130,7 +130,7 @@ let helper env name (params : Syntax.parameter list) body =
            let tested = entries [] c in
            List.exists (fun id -> not (List.mem id tested)) (entries [] a @ entries [] b)
          | _ -> false)
-      body
+      (Helper.host_promoted body)
   in
   let shifts_generically =
     List.exists
