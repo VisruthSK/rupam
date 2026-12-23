@@ -31,8 +31,6 @@ def rp_kind(code):
 
 
 def rp_date_range_error():
-    if "rp_date_range_exit" in globals():
-        raise SystemExit(rp_date_range_exit)
     raise RupamError(
         "dialect-capability", "Dates are limited to 0001-01-01 to 9999-12-31"
     ) from None
@@ -76,17 +74,15 @@ def rp_whole(x):
     return int(x)
 
 
-def rp_add_days(date, delta):
+def rp_dated(compute, date, change):
     try:
-        return date + delta
-    except OverflowError:
+        return compute(date, change)
+    except (OverflowError, ValueError):
         rp_date_range_error()
 
 
 def rp_add_months(date, months):
     year, month = divmod(date.year * 12 + date.month - 1 + months, 12)
-    if not datetime.MINYEAR <= year <= datetime.MAXYEAR:
-        rp_date_range_error()
     last = calendar.monthrange(year, month + 1)[1]
     return date.replace(year=year, month=month + 1, day=min(date.day, last))
 
