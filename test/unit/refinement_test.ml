@@ -45,6 +45,31 @@ helped := people |> filter(adult(age))|};
     |}]
 ;;
 
+let%expect_test "arithmetic in a helper refines like arithmetic in the filter" =
+  show
+    {|offset(a) := -3 + a == 18
+negated(a) := -a
+above(a, b) := a + 1 > b
+direct := people |> filter(-3 + age == 18)
+helped := people |> filter(offset(age))
+turned := people |> filter(negated(age) <= -18)
+related := people |> filter(above(age, income), missing = skip)
+written := people |> filter(age + 1 > income, missing = skip)
+shifted := people |> mutate(z := -3 + age) |> select(z)|};
+  [%expect
+    {|
+    offset : (Number) -> Bool
+    negated : (Number) -> Number
+    above : (Number, Number) -> Bool
+    direct : Table<{age: Int, income: Int?, score: Float}> where age in 21..21
+    helped : Table<{age: Int, income: Int?, score: Float}> where age in 21..21
+    turned : Table<{age: Int, income: Int?, score: Float}> where age in 18..
+    related : Table<{age: Int, income: Int, score: Float}> where age - income in 0..
+    written : Table<{age: Int, income: Int, score: Float}> where age - income in 0..
+    shifted : Table<{z: Int}>
+    |}]
+;;
+
 let%expect_test "a presence helper refines the column" =
   show
     {|has(x) := some(x)

@@ -173,7 +173,10 @@ results are compared. A pending case is specified but not yet implemented.
 | C285 | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
 | C343 | A product over a vector | `prod([2, 3, -4])` | `-24.0`, a `Float` even for `Int` input | active |
 | C344 | A product too large for a Float | `prod([1e200, 1e200])` | `arithmetic-overflow`: a nonfinite result fails | active |
-| C354 | Overflow behind a Bool or Int result | `d \|> filter(x * x > 1.0)` or `mutate(big := x * x > 1.0)` in a session, where a row holds `1e300`; `filter(c < 2 and c * 9007199254740991 > 5)`, where `c` is 3 in some row | `arithmetic-overflow` for the first two, as `mutate(y := x * x)` gives, but both targets keep the row; no error for the third, whose guard excludes that row, but both targets report one | pending |
+| C354 | Overflow behind a Bool or Int result | `filter(x * x > 1.0)` in a session, where a row holds `1e300` | `arithmetic-overflow`, as `mutate(y := x * x)` gives | active |
+| C367 | Overflow at rows a guard excludes | `filter(c < 2 and c * 9007199254740991 > 5)` and `if (b < 10) b + 5 else 0`, where the arithmetic overflows only in rows the guards exclude | the rows and values, with no error | active |
+| C368 | Overflow behind a comparison in a new column | `mutate(big := x * x > 1.0)`, where a row holds `1e300` | `arithmetic-overflow`: the comparison hides no infinite value | active |
+| C369 | Overflow in a group no row asks for | a grouped `if (b < 10) sum(b) else 0`, where the sum overflows only in the group whose rows all take the other branch | the values, with no error; without `by`, some row asks for the sum and it is `arithmetic-overflow` | active |
 | C372 | An overflow before a missing-value check | `mutate(w := Int(round(reading)) * 9007199254740991)`, then `mean(w)` with `missing = error`, where one row overflows and another is missing | arithmetic-overflow, from the earlier step | active |
 | C388 | Negative zero from Int arithmetic | `Float(v * -1)` where `v` is the Int `0` | `[0.0]` on every target: an Int has no negative zero | only python-polars |
 
@@ -218,6 +221,7 @@ results are compared. A pending case is specified but not yet implemented.
 | C193 | Group count is positive | `summarize(s := sqrt(-n()), by = x)` | `n()` is at least 1 in a group, so the operand is negative: `refinement-required` | active |
 | C195 | Bound variable carries a requirement | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` | active |
 | C236 | Comparison shorthand in a refinement | `type Negative = Float < 0`; `f(x: Negative) := x`; `f(1.0)` | `refinement-required`: `< 0` is `in ..<0` | active |
+| C370 | A filter learns through a helper | `debt(b) := -b` and `above(a, b) := -1 + b > a`, then `filter(debt(c) < 0 and above(c, b))`, `sqrt(c)` and `sqrt(b - c)` | accepted: the filter proves `c` and `b - c` positive, as it does with both helpers written out | active |
 | C390 | Zero times a column is zero | `1.0 / (0 * id)` over an Int column `id` | refinement-required: the divisor is exactly 0 | active |
 
 ### [Conversions](types.md#conversions)

@@ -386,85 +386,27 @@ module type TABLES = sig
     -> R.expr
 end
 
-type site =
-  { condition : R.expr
-  ; failure : R.expr
-  }
-
 type checking =
   | Unchecked
   | Wrapped
-  | Gathered of
-      { sites : site list ref
-      ; guard : R.expr option
-      }
 
-let gather ?(arguments = []) checking condition failure =
-  match checking with
-  | Gathered { sites; guard } ->
-    let condition =
-      Option.fold ~none:condition ~some:(fun g -> R.Binary (Both, g, condition)) guard
-    in
-    sites := { condition; failure = R.call failure arguments } :: !sites
-  | Unchecked | Wrapped -> ()
-;;
-
-let checked checking helper condition failure v =
+let wrapped checking helper arguments v =
   match checking with
   | Unchecked -> v
-  | Wrapped -> R.call helper [ v ]
-  | Gathered _ ->
-    gather checking (condition v) failure;
-    v
+  | Wrapped -> R.call helper arguments
 ;;
 
-let int_range checking =
-  checked
-    checking
-    "rp_int"
-    (fun v -> any_of (beyond_int (R.call "abs" [ v ])))
-    "rp_overflow"
-;;
-
-let whole_range checking =
-  checked
-    checking
-    "rp_whole"
-    (fun v -> any_of (beyond_int (R.call "abs" [ v ])))
-    "rp_beyond_int"
-;;
-
-let date_range checking =
-  let bound text = R.call "as.Date" [ R.String text ] in
-  checked
-    checking
-    "rp_date"
-    (fun v ->
-       any_of
-         (R.Binary
-            ( Either
-            , R.Binary (Less, v, bound "0001-01-01")
-            , R.Binary (Greater, v, bound "9999-12-31") )))
-    "rp_date_range"
-;;
+let int_range checking v = wrapped checking "rp_int" [ v ] v
+let whole_range checking v = wrapped checking "rp_whole" [ v ] v
+let date_range checking v = wrapped checking "rp_date" [ v ] v
 
 let parsed checking parsed text v =
-  let expected = R.String (Prelude.expected parsed) in
-  match checking with
-  | Unchecked -> v
-  | Wrapped -> R.call "rp_parsed" [ text; v; expected ]
-  | Gathered _ ->
-    let missing x = R.call "is.na" [ x ] in
-    gather
-      ~arguments:[ expected ]
-      checking
-      (any_of (R.Binary (Both, R.Not (missing text), missing v)))
-      "rp_unparsed";
-    v
+  wrapped checking "rp_parsed" [ text; v; R.String (Prelude.expected parsed) ] v
 ;;
 
 let primitive
       ~inline
+      ~session
       checking
       (kind : Primitive_text.kind)
       (invalid : Prelude.invalid)
@@ -472,26 +414,17 @@ let primitive
   =
   match invalid, checking with
   | Is_missing, _ -> parse_primitive ~inline kind text
-  | Fails, Unchecked -> read_primitive kind text
-  | Fails, (Wrapped | Gathered _) ->
+  | Fails, Unchecked when not session -> read_primitive kind text
+  | Fails, Unchecked -> parse_primitive ~inline kind text
+  | Fails, Wrapped ->
     parsed checking (Primitive_text kind) text (parse_primitive ~inline kind text)
 ;;
 
 let alone checked = if checked then Wrapped else Unchecked
 let parsed_value ~checked = parsed (alone checked)
-let primitive_value ~checked = primitive ~inline:false (alone checked)
-
-let present checking =
-  checked checking "rp_present" (fun v -> any_of (R.call "is.na" [ v ])) "rp_missing"
-;;
-
-let complete checking =
-  checked
-    checking
-    "rp_complete"
-    (fun v -> any_of (R.call "is.na" [ v ]))
-    "rp_missing_value"
-;;
+let primitive_value ~checked = primitive ~inline:false ~session:false (alone checked)
+let present checking v = wrapped checking "rp_present" [ v ] v
+let complete checking v = wrapped checking "rp_complete" [ v ] v
 
 let missing_like (e : C.expr) =
   match Types.repr (Types.scalar e.typ) with
@@ -548,17 +481,7 @@ let reduction
       unless_empty
         (match checking with
          | Wrapped -> R.call "rp_int_sum" [ x ]
-         | Unchecked | Gathered _ ->
-           gather
-             checking
-             (beyond_int
-                (R.Call
-                   ( R.Name "sum"
-                   , [ R.Positional (R.call "abs" [ x ])
-                     ; R.Named ("na.rm", R.Logical true)
-                     ] )))
-             "rp_overflow";
-           present (R.Name "sum"))
+         | Unchecked -> present (R.Name "sum"))
     | Fold Add -> unless_empty (present (R.Name "sum"))
     | Fold Multiply -> unless_empty (product x)
     | Fold Least -> unless_empty (present (R.Name "min"))
@@ -580,15 +503,6 @@ let vector_reduction ~checked r policy x value =
     (alone checked)
     (Dialect.reduction ~checked r (C.Decided policy) x)
     value
-;;
-
-let finite checking =
-  checked
-    checking
-    "rp_finite"
-    (fun v ->
-       any_of (R.Binary (Either, R.call "is.infinite" [ v ], R.call "is.nan" [ v ])))
-    "rp_not_finite"
 ;;
 
 let order_columns =
@@ -647,23 +561,7 @@ module Make (Tables : TABLES) = struct
       Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (go a) (go b)
     | If (c, a, b) when C.shape c = Scalar -> Tables.choose (go c) (go a) (go b)
     | If (c, a, b) -> if_else (go c) (go a) (go b)
-    | Guarded (selects, value) ->
-      let selected = any_of (go selects) in
-      let checking =
-        match checking with
-        | Gathered { sites; guard } ->
-          Gathered
-            { sites
-            ; guard =
-                Some
-                  (Option.fold
-                     ~none:selected
-                     ~some:(fun g -> R.Binary (Both, g, selected))
-                     guard)
-            }
-        | Unchecked | Wrapped -> checking
-      in
-      Tables.choose selected (expression checking names value) R.Na
+    | Guarded (selects, value) -> Tables.choose (any_of (go selects)) (go value) R.Na
     | Coalesce (a, b) ->
       R.qualified "dplyr" "coalesce" [ R.Positional (go a); R.Positional (go b) ]
     | Absolute_path location -> file_path names location
@@ -676,7 +574,13 @@ module Make (Tables : TABLES) = struct
          | Fails -> parsed checking Date_text text day
          | Is_missing -> day)
     | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
-      primitive ~inline:Tables.inline_helpers checking kind invalid (go s)
+      primitive
+        ~inline:Tables.inline_helpers
+        ~session:(Host.checked names)
+        checking
+        kind
+        invalid
+        (go s)
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
@@ -836,11 +740,6 @@ module Make (Tables : TABLES) = struct
         joined
   ;;
 
-  let value checking names e =
-    let v = expression checking names e in
-    if Host.risky e && Host.float e then finite checking v else v
-  ;;
-
   let deferred_counts measures =
     List.filter_map
       (fun (name, (x : C.expr)) ->
@@ -853,7 +752,8 @@ module Make (Tables : TABLES) = struct
   let step checking names : C.step -> R.expr = function
     | Filter x -> R.call "filter" [ expression checking names x ]
     | Mutate { name; value = v; by } ->
-      R.Call (R.Name "mutate", R.Named (name, value checking names v) :: by_columns by)
+      R.Call
+        (R.Name "mutate", R.Named (name, expression checking names v) :: by_columns by)
     | Select columns -> R.call "select" [ all_of columns ]
     | Rename changes ->
       R.Call
@@ -1001,6 +901,60 @@ module Make (Tables : TABLES) = struct
     | Pivot_wider _ -> []
   ;;
 
+  (* One condition a session verifies, as a flag for each group, and what a failure
+     raises. *)
+  let flag names (c : Checks.t) =
+    let go = expression Unchecked names in
+    let missing x = R.call "is.na" [ x ] in
+    let bound text = R.call "as.Date" [ R.String text ] in
+    let failing ?(arguments = []) broken name = broken, R.call name arguments in
+    let broken, failure =
+      match c.condition with
+      | Int_range x -> failing (beyond_int (R.call "abs" [ go x ])) "rp_overflow"
+      | Whole_range x -> failing (beyond_int (R.call "abs" [ go x ])) "rp_beyond_int"
+      | Int_sum x ->
+        failing
+          (beyond_int
+             (R.Call
+                ( R.Name "sum"
+                , [ R.Positional (R.call "abs" [ go x ])
+                  ; R.Named ("na.rm", R.Logical true)
+                  ] )))
+          "rp_overflow"
+      | Finite x ->
+        let x = go x in
+        failing
+          (R.Binary (Either, R.call "is.infinite" [ x ], R.call "is.nan" [ x ]))
+          "rp_not_finite"
+      | Date_range x ->
+        let x = go x in
+        failing
+          (R.Binary
+             ( Either
+             , R.Binary (Less, x, bound "0001-01-01")
+             , R.Binary (Greater, x, bound "9999-12-31") ))
+          "rp_date_range"
+      | Parsed { text; value; expected } ->
+        failing
+          ~arguments:[ R.String (Prelude.expected expected) ]
+          (R.Binary (Both, R.Not (missing (go text)), missing (go value)))
+          "rp_unparsed"
+      | Condition_present x -> failing (missing (go x)) "rp_missing"
+      | Values_present x -> failing (missing (go x)) "rp_missing_value"
+    in
+    let every = function
+      | [] -> None
+      | first :: rest ->
+        Some (List.fold_left (fun a b -> R.Binary (R.Both, a, b)) first rest)
+    in
+    let any rows = Option.to_list (Option.map any_of (every rows)) in
+    let flags =
+      List.concat_map (fun rows -> any (List.map go rows)) c.groups
+      @ any (List.map go c.rows @ [ broken ])
+    in
+    Option.get (every flags), failure
+  ;;
+
   let separated (s : C.stage) =
     let windows = ref [] in
     let rec separate (e : C.expr) =
@@ -1040,27 +994,20 @@ module Make (Tables : TABLES) = struct
       | Summarize _, _ | _, [] -> output
       | _, added -> Tables.drop output added
     in
-    let checking, gathered =
-      if not (Host.checked names)
-      then Unchecked, []
-      else (
-        let sites = ref [] in
-        Gathered { sites; guard = None }, [ sites ])
-    in
     let located e = R.Located (s.at, e) in
     let output =
-      match checking, s.step with
-      | _, (Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _) -> input
-      | _, Pivot_wider { ids; names_from; values_from; levels } ->
+      match s.step with
+      | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ -> input
+      | Pivot_wider { ids; names_from; values_from; levels } ->
         located (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels)
-      | _, Summarize { by; measures } ->
+      | Summarize { by; measures } ->
         let deferred = deferred_counts measures in
         let measure (n, x) =
           R.Named
             ( n
             , if List.mem n deferred
               then R.qualified "dplyr" "n" []
-              else value checking names x )
+              else expression Unchecked names x )
         in
         let summarised =
           located (Tables.summarise input ~by (List.map measure measures))
@@ -1074,22 +1021,24 @@ module Make (Tables : TABLES) = struct
                 (R.Call
                    ( R.Name "mutate"
                    , List.map (fun n -> R.Named (n, double (R.Name n))) counts ))))
-      | _, kind -> R.pipe input (located (step checking names kind))
+      | kind -> R.pipe input (located (step Unchecked names kind))
+    in
+    let conditions =
+      if Host.checked names
+      then
+        List.concat_map
+          (Checks.conditions ~stops:(fun _ -> false))
+          (step_expressions s.step)
+      else []
     in
     let sites =
-      List.concat_map
-        (fun sites ->
-           List.rev_map
-             (fun { condition; failure } ->
-                flagged input ~by:(grouping s.step) condition failure)
-             !sites)
-        gathered
+      List.map
+        (fun c ->
+           let condition, failure = flag names c in
+           flagged input ~by:(grouping s.step) condition failure)
+        conditions
     in
-    let tables =
-      match checking with
-      | Gathered _ -> table_checks input s.step
-      | Unchecked | Wrapped -> []
-    in
+    let tables = if Host.checked names then table_checks input s.step else [] in
     restored output, sites @ tables
   ;;
 

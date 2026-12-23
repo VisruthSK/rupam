@@ -1,6 +1,15 @@
 id = "C354"
-status = "pending"
+status = "active"
 title = "Overflow behind a Bool or Int result"
 section = "types.md#numbers"
-program = '''`d |> filter(x * x > 1.0)` or `mutate(big := x * x > 1.0)` in a session, where a row holds `1e300`; `filter(c < 2 and c * 9007199254740991 > 5)`, where `c` is 3 in some row'''
-expected = '''`arithmetic-overflow` for the first two, as `mutate(y := x * x)` gives, but both targets keep the row; no error for the third, whose guard excludes that row, but both targets report one'''
+program = '''`filter(x * x > 1.0)` in a session, where a row holds `1e300`'''
+expected = '''`arithmetic-overflow`, as `mutate(y := x * x)` gives'''
+
+[run]
+source = '''
+d := read_csv("conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
+d |> filter(x * x > 1.0)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"
