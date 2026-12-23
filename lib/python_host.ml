@@ -1,4 +1,4 @@
-module C = TransformIR
+module C = Program
 module T = Types
 module P = Python_syntax
 
@@ -740,8 +740,8 @@ and node names (e : C.expr) : P.expr =
     (match List.map part (Host.inserted_text pieces) with
      | [] -> P.Str ""
      | first :: rest -> List.fold_left (fun a b -> P.Binary (Add, a, b)) first rest)
-  | Table t -> table names t
-  | Lookup t ->
+  | Embedded (Transform (Table t)) -> table names t
+  | Embedded (Transform (Lookup t)) ->
     P.call "next" [ P.call "iter" [ P.meth (collected names t) "to_dicts" [] ]; P.Null ]
   | Foreign (m, f, _) ->
     Diagnostic.fail
@@ -873,7 +873,7 @@ and collected names (t : C.table) =
 let statement names : C.item -> P.statement option = function
   | Define (id, e) -> Some (P.Assign (Host.name names id, value names e))
   | Variant _ -> None
-  | Show { node = Table t; _ } ->
+  | Show { node = Embedded (Transform (Table t)); _ } ->
     Some (P.Expression (P.call "print" [ collected names t ]))
   | Show e when Host.prints_natively names ->
     Some (P.Expression (P.call "print" [ value names e ]))
@@ -890,7 +890,7 @@ let statement names : C.item -> P.statement option = function
                | None, shape ->
                  written (P.Int (string_of_int (Host.digits names))) shape v)
             ]))
-  | Write ({ node = Table t; _ }, path) ->
+  | Write ({ node = Embedded (Transform (Table t)); _ }, path) ->
     Some
       (P.Expression
          (let write = P.link "write_parquet" [ P.Positional (file_path names path) ] in

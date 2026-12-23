@@ -1,5 +1,5 @@
 type t =
-  { check : TransformIR.check
+  { check : Program.check
   ; passed : int
   ; failed : int
   ; unknown : int
@@ -62,7 +62,7 @@ let enforce r =
     (above r.check.stop_above r)
 ;;
 
-let to_json (c : TransformIR.check) =
+let to_json (c : Program.check) =
   let limit = function
     | None -> `Null
     | Some x -> `Float x
@@ -70,19 +70,19 @@ let to_json (c : TransformIR.check) =
   Yojson.Basic.to_string
     (`List
         [ `String c.condition
-        ; `String (TransformIR.policy_name c.policy)
+        ; `String (Program.policy_name c.policy)
         ; limit c.warn_above
         ; limit c.stop_above
         ])
 ;;
 
-let of_json text : TransformIR.check =
+let of_json text : Program.check =
   let limit = Yojson.Basic.Util.(to_option to_number) in
   match Yojson.Basic.from_string text with
   | `List [ `String condition; `String policy; warn; stop ]
-    when List.mem_assoc policy TransformIR.policies ->
+    when List.mem_assoc policy Program.policies ->
     { condition
-    ; policy = List.assoc policy TransformIR.policies
+    ; policy = List.assoc policy Program.policies
     ; warn_above = limit warn
     ; stop_above = limit stop
     }

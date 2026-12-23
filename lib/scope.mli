@@ -2,17 +2,17 @@ module Stamps : Map.S with type key = int
 
 type parameter =
   { name : string
-  ; id : TransformIR.id
+  ; id : Program.id
   }
 
 type helper =
-  { id : TransformIR.id
+  { id : Program.id
   ; parameters : parameter list
   ; scheme : Types.scheme
-  ; body : TransformIR.expr
+  ; body : Program.expr
   ; requirements : Requirement.t list
-  ; requires : (TransformIR.id * Interval.t) list
-  ; constants : (TransformIR.id * Prelude.row) list
+  ; requires : (Program.id * Interval.t) list
+  ; constants : (Program.id * Prelude.row) list
   ; obligations : Fact.obligation list
   ; empty : Types.presence_var
   ; shared : bool
@@ -34,12 +34,12 @@ type template =
 
 and binding =
   | Value of
-      { id : TransformIR.id
+      { id : Program.id
       ; scheme : Types.scheme
       }
   | Table_value of
-      { id : TransformIR.id
-      ; table : TransformIR.table
+      { id : Program.id
+      ; table : Program.table
       }
   | Helper of helper
   | Table_function of template
@@ -47,7 +47,7 @@ and binding =
       { scheme : Types.scheme
       ; arity : int
       }
-  | Inline of TransformIR.expr
+  | Inline of Program.expr
   | Contract of Contract.t
   | Module of string
 
@@ -60,16 +60,16 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
-  ; constants : TransformIR.constant Stamps.t
+  ; constants : Program.constant Stamps.t
   ; variants : (string * (string * Types.scheme) list) list
-  ; missing : TransformIR.policy option
-  ; group_missing : TransformIR.policy option
+  ; missing : Program.policy option
+  ; group_missing : Program.policy option
   ; directory : string
   ; strict : bool
   ; supply : int ref
   ; elaborated : int ref
   ; binding : string option
-  ; pending_rev : TransformIR.item list
+  ; pending_rev : Program.item list
   }
 
 and inputs =
@@ -77,11 +77,11 @@ and inputs =
   ; digest : string -> string
   ; contract : string -> Contract.t
   ; absent : string -> string list option
-  ; levels : env -> TransformIR.table -> string -> string list
+  ; levels : env -> Program.table -> string -> string list
   }
 
 (** Rejects a pivot whose columns depend on data that has not been read. *)
-val undiscovered : env -> TransformIR.table -> string -> string list
+val undiscovered : env -> Program.table -> string -> string list
 
 val offline : inputs
 
@@ -94,14 +94,14 @@ val empty
   -> unit
   -> env
 
-val fresh_id : env -> string -> TransformIR.id
+val fresh_id : env -> string -> Program.id
 val fail : Diagnostic.span -> Diagnostic.code -> string -> 'a
 val bind : env -> string -> binding -> env
 val lookup : env -> string -> binding option
-val helper : env -> TransformIR.id -> helper option
+val helper : env -> Program.id -> helper option
 val constant_role : helper -> parameter -> Prelude.row option
 val signature : helper -> string
 val parameter_types : helper -> Types.t list
 val bindings : env -> (string * binding * string) list
 val describe : binding -> string option
-val origin : env -> TransformIR.table -> string
+val origin : env -> Program.table -> string

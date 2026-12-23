@@ -1,7 +1,7 @@
 type reduction =
   { reduction : Prelude.reduction
-  ; input : TransformIR.expr
-  ; policy : TransformIR.policy
+  ; input : Program.expr
+  ; policy : Program.policy
   ; require_present : bool
   ; drop_missing : bool
   ; missing_if_any : bool
@@ -10,13 +10,9 @@ type reduction =
 val reduction
   :  checked:bool
   -> Prelude.reduction
-  -> TransformIR.decision
-  -> TransformIR.expr
+  -> Program.decision
+  -> Program.expr
   -> reduction
 
-val lifted
-  :  (TransformIR.id * TransformIR.expr) list
-  -> TransformIR.expr
-  -> TransformIR.expr
-
-val table : checked:bool -> TransformIR.table -> TransformIR.table
+val lifted : (Program.id * Program.expr) list -> Program.expr -> Program.expr
+val table : checked:bool -> Program.table -> Program.table

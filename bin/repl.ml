@@ -166,7 +166,7 @@ let print_columns columns =
     columns
 ;;
 
-let print_schema r (t : TransformIR.table) =
+let print_schema r (t : Program.table) =
   print_columns t.schema;
   Printf.printf
     "%d columns from %s\n"
@@ -527,7 +527,7 @@ let dispatch r = function
       match Frontend.read source with
       | [ ({ declaration = Evaluate _; _ } as d) ] ->
         (match Session.check r.session d with
-         | [ Show { node = Table t; _ } ] -> print_schema r t
+         | [ Show { node = Embedded (Transform (Table t)); _ } ] -> print_schema r t
          | [ Show e ] -> print_endline (Types.display e.typ)
          | _ -> ())
       | _ -> Diagnostic.fail Wrong_arguments "Expected one expression");
@@ -557,7 +557,7 @@ let dispatch r = function
          | Schema -> inspect_schema r source
          | Contract -> print_endline (Scope.origin env t)
          | Validate ->
-           List.iter Data_dict.validate (List.sort_uniq compare (TransformIR.contracts t));
+           List.iter Data_dict.validate (List.sort_uniq compare (Program.contracts t));
            print_endline "The data matches its contract"
          | Explain ->
            List.iteri (fun i s -> Printf.printf "%2d  %s\n" (i + 1) s) (Plan.explain t)

@@ -1,4 +1,4 @@
-module C = TransformIR
+module C = Program
 module T = Types
 module P = Python_syntax
 

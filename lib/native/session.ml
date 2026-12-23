@@ -1,6 +1,6 @@
 type accepted =
   { source : Syntax.item
-  ; items : TransformIR.item list
+  ; items : Program.item list
   }
 
 type revision =
@@ -18,7 +18,7 @@ type host =
   }
 
 type result =
-  { table : TransformIR.table
+  { table : Program.table
   ; file : string
   ; arrow : Arrow_result.t
   ; ordering : Page.ordering
@@ -217,13 +217,13 @@ let run h items =
   match items with
   | [] -> "", []
   | _ ->
-    validate h (TransformIR.loaded items);
+    validate h (Program.loaded items);
     let module B = (val Backend.of_target h.target) in
     Worker.evaluate h.worker (B.statements h.names items)
 ;;
 
 let defined = function
-  | TransformIR.Define (id, _) -> Some id.TransformIR.stamp
+  | Program.Define (id, _) -> Some id.Program.stamp
   | _ -> None
 ;;
 
@@ -233,7 +233,7 @@ let establish ?started t =
     List.filter
       (fun item ->
          match item with
-         | TransformIR.Define (id, _) -> not (Hashtbl.mem h.established id.stamp)
+         | Program.Define (id, _) -> not (Hashtbl.mem h.established id.stamp)
          | _ -> false)
       (items t)
   in
@@ -250,11 +250,11 @@ let commit t revision =
   t.current <- revision
 ;;
 
-let ordering (table : TransformIR.table) =
+let ordering (table : Program.table) =
   let rec visible_prefix = function
     | [] -> []
     | (id, direction) :: rest ->
-      let name = TransformIR.column_name table id in
+      let name = Program.column_name table id in
       if List.mem name table.restricted
       then []
       else (name, direction) :: visible_prefix rest
@@ -264,9 +264,9 @@ let ordering (table : TransformIR.table) =
   | Some { sorted; _ } -> Page.Ordered (visible_prefix sorted)
 ;;
 
-let materialize h ~ordering (table : TransformIR.table) =
+let materialize h ~ordering (table : Program.table) =
   Work.record Results_materialized;
-  validate h (TransformIR.loaded_by table);
+  validate h (Program.loaded_by table);
   let file = Filename.temp_file "rupam" ".arrow" in
   match
     let module B = (val Backend.of_target h.target) in
@@ -279,10 +279,10 @@ let materialize h ~ordering (table : TransformIR.table) =
     raise exn
 ;;
 
-let result t (table : TransformIR.table) =
+let result t (table : Program.table) =
   let h = establish t in
   let key =
-    Target.name h.target ^ Sexplib0.Sexp.to_string (TransformIR.sexp_of_table table)
+    Target.name h.target ^ Sexplib0.Sexp.to_string (Program.sexp_of_table table)
     |> Digest.string
     |> Digest.to_hex
   in
@@ -313,10 +313,8 @@ let discover ?started t (env : Scope.env) table column =
     (fun i -> Option.iter (fun s -> Hashtbl.replace h.established s ()) (defined i))
     undefined;
   let table =
-    match
-      (Lower.expr env (Infer.table_value (TransformIR.table_span table) table)).node
-    with
-    | Table t -> TransformIR.distinct_values t column
+    match (Lower.expr env (Infer.table_value (Program.table_span table) table)).node with
+    | Embedded (Transform (Table t)) -> Program.distinct_values t column
     | _ -> invalid_arg "A table lowered to something else"
   in
   let r = materialize h ~ordering:Page.Unordered table in
@@ -434,7 +432,7 @@ let declare t (env, accepted, events) (source : Syntax.item) =
   let effects =
     List.filter
       (function
-        | TransformIR.Define _ | Write _ -> true
+        | Program.Define _ | Write _ -> true
         | Show _ | Variant _ -> false)
       items
   in
@@ -442,7 +440,7 @@ let declare t (env, accepted, events) (source : Syntax.item) =
     target t = None
     && List.for_all
          (function
-           | TransformIR.Define _ -> true
+           | Program.Define _ -> true
            | _ -> false)
          effects
   in
@@ -470,9 +468,9 @@ let declare t (env, accepted, events) (source : Syntax.item) =
   in
   let events =
     List.fold_left
-      (fun events (item : TransformIR.item) ->
+      (fun events (item : Program.item) ->
          match item with
-         | Show { node = Table table; _ } ->
+         | Show { node = Embedded (Transform (Table table)); _ } ->
            let r = result t table in
            validated r.validations (Table (page r ~offset:0 ~limit:20) :: events)
          | Show e ->
@@ -489,7 +487,7 @@ let declare t (env, accepted, events) (source : Syntax.item) =
       when not
              (List.exists
                 (function
-                  | TransformIR.Write _ -> true
+                  | Program.Write _ -> true
                   | _ -> false)
                 items) -> accepted
     | _ -> { source; items } :: accepted
@@ -504,19 +502,23 @@ let inspect t env (tap : Tap.t) =
       { declaration = Evaluate tap.subject; span = tap.subject.span }
   in
   match tap.kind, shown, tap.arguments with
-  | Print, [ Show { node = Table table; _ } ], [] ->
+  | Print, [ Show { node = Embedded (Transform (Table table)); _ } ], [] ->
     Table (preview t table ~offset:0 ~limit:20)
   | Print, [ (Show e as item) ], [] ->
     Value (String.trim (fst (run (establish t) [ item ])), e.typ)
-  | View, [ Show { node = Table table; _ } ], [] -> Viewed (tap.subject, result t table)
-  | Schema, [ Show { node = Table table; _ } ], [] ->
+  | View, [ Show { node = Embedded (Transform (Table table)); _ } ], [] ->
+    Viewed (tap.subject, result t table)
+  | Schema, [ Show { node = Embedded (Transform (Table table)); _ } ], [] ->
     Schema (total (result t table), table.schema)
   | Schema, [ Show e ], [] -> Typed e.typ
-  | Hist, [ Show { node = Table table; _ } ], [ (None, { form = Name (_, column); _ }) ]
-    ->
+  | ( Hist
+    , [ Show { node = Embedded (Transform (Table table)); _ } ]
+    , [ (None, { form = Name (_, column); _ }) ] ) ->
     let r = result t table in
     Histogram (column, histogram r column)
-  | Bar, [ Show { node = Table table; _ } ], [ (None, { form = Name (_, column); _ }) ] ->
+  | ( Bar
+    , [ Show { node = Embedded (Transform (Table table)); _ } ]
+    , [ (None, { form = Name (_, column); _ }) ] ) ->
     let r = result t table in
     Bars (column, Arrow_result.frequencies r.arrow ~column:(column_index r column))
   | (View | Hist | Bar), _, _ ->
@@ -567,14 +569,14 @@ let verify t items =
   let definitions =
     List.filter
       (function
-        | TransformIR.Define _ -> true
+        | Program.Define _ -> true
         | _ -> false)
       items
   in
   ignore (run h definitions);
   List.iter
     (function
-      | TransformIR.Define (id, { node = Table table; _ }) ->
+      | Program.Define (id, { node = Embedded (Transform (Table table)); _ }) ->
         let r =
           materialize
             h
@@ -596,7 +598,7 @@ let table ?running t source =
   match Frontend.read source with
   | [ ({ declaration = Evaluate _; _ } as i) ] ->
     (match check ?running t i with
-     | [ Show { node = Table table; _ } ] -> table
+     | [ Show { node = Embedded (Transform (Table table)); _ } ] -> table
      | _ -> Diagnostic.fail Not_a_table "Expected a table expression")
   | _ -> Diagnostic.fail Not_a_table "Expected a table expression"
 ;;
@@ -637,7 +639,7 @@ let preview_draft draft source =
   let _, expr = Frontend.table_draft source in
   let env = discovering ~started t env in
   match snd (Elaborate.item env { declaration = Evaluate expr; span = expr.span }) with
-  | [ Show { node = Table table; _ } ] ->
+  | [ Show { node = Embedded (Transform (Table table)); _ } ] ->
     materialize (establish ~started t) ~ordering:(ordering table) table
   | _ -> Diagnostic.fail ~span:expr.span Not_a_table "Expected a table expression"
 ;;
@@ -663,7 +665,7 @@ let code t ?(mode = Definition) target source =
   let defined name =
     List.find_index
       (function
-        | TransformIR.Define (id, _) -> id.name = name
+        | Program.Define (id, _) -> id.name = name
         | _ -> false)
       (List.rev items)
     |> Option.map (fun i -> List.length items - 1 - i)

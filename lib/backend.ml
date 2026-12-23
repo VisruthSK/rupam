@@ -5,12 +5,12 @@ module type BACKEND = sig
   val script
     :  ?printing:Host.printing
     -> Location.root
-    -> TransformIR.item list
+    -> Program.item list
     -> string * Document.location list
 
-  val statements : Host.names -> TransformIR.item list -> string
-  val result : Host.names -> TransformIR.table -> path:string -> string
-  val table : Host.names -> TransformIR.table -> string
+  val statements : Host.names -> Program.item list -> string
+  val result : Host.names -> Program.table -> path:string -> string
+  val table : Host.names -> Program.table -> string
 end
 
 module R_tables (Tables : Dplyr.TABLES) = struct

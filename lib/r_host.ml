@@ -1,4 +1,4 @@
-module C = TransformIR
+module C = Program
 module T = Types
 module R = R_syntax
 
@@ -667,8 +667,8 @@ module Make (Tables : Dplyr.TABLES) = struct
                   | _ -> R.call "rp_dynamic" [ go x ])
                ])
            (Host.inserted_text pieces))
-    | Table t -> D.table ~scalar:(value names) names t
-    | Lookup t ->
+    | Embedded (Transform (Table t)) -> D.table ~scalar:(value names) names t
+    | Embedded (Transform (Lookup t)) ->
       named_once
         "row"
         (R.call "as_tibble" [ D.table ~scalar:(value names) names t ])
@@ -799,7 +799,7 @@ module Make (Tables : Dplyr.TABLES) = struct
 
   let show names (e : C.expr) =
     match e.node with
-    | Table t ->
+    | Embedded (Transform (Table t)) ->
       R.call "print" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
     | _ when Host.prints_natively names -> R.call "print" [ value names e ]
     | _ ->
@@ -822,7 +822,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Define (id, e) ->
       let v =
         match e.node with
-        | Lambda _ | Table _ -> value names e
+        | Lambda _ | Embedded _ -> value names e
         | _ -> checked names (value names e)
       in
       Some (R.Assign (Host.name names id, v))
@@ -830,7 +830,8 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Show e -> Some (R.Expression (show names e))
     | Write (e, path) ->
       (match e.node with
-       | Table t -> Some (R.Expression (D.write ~scalar:(value names) names t ~path))
+       | Embedded (Transform (Table t)) ->
+         Some (R.Expression (D.write ~scalar:(value names) names t ~path))
        | _ -> None)
   ;;
 
@@ -872,7 +873,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     let code = fst (R.program body) in
     let setup = [ R.Verbatim (Preamble.used adapters code) ] in
     let setup =
-      if C.orders_text items then setup @ [ R.Verbatim byte_order ] else setup
+      if C.texts_ordered items then setup @ [ R.Verbatim byte_order ] else setup
     in
     R.program (setup @ body)
   ;;

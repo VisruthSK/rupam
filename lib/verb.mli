@@ -16,7 +16,7 @@ type t =
   | Validate
   | Expand
   | Complete
-  | Join of TransformIR.join_kind
+  | Join of Program.join_kind
   | Bind_rows
 
 type output =
@@ -28,15 +28,15 @@ type ties =
   | Drop_ties
 
 type _ option_ =
-  | Missing : TransformIR.policy option_
-  | Group_missing : TransformIR.policy option_
+  | Missing : Program.policy option_
+  | Group_missing : Program.policy option_
   | By : string list option_
   | Join_by : (string * string) option_
-  | Relationship : TransformIR.relationship option_
+  | Relationship : Program.relationship option_
   | Unmatched : bool option_
   | N : int option_
   | Ties : ties option_
-  | Order_by : (string * TransformIR.direction) list option_
+  | Order_by : (string * Program.direction) list option_
   | Cols : string list option_
   | Names_to : string option_
   | Values_to : string option_

@@ -1,28 +1,23 @@
 type subject =
   | Column of string
-  | Variable of TransformIR.id
+  | Variable of Program.id
 
 type t
 
 val empty : t
 val with_rows : nonempty:bool -> t -> t
-
-val with_helpers
-  :  (TransformIR.id -> (TransformIR.id list * TransformIR.expr) option)
-  -> t
-  -> t
-
-val with_known : (TransformIR.id -> Interval.t option) -> t -> t
+val with_helpers : (Program.id -> (Program.id list * Program.expr) option) -> t -> t
+val with_known : (Program.id -> Interval.t option) -> t -> t
 val numeric : Types.t -> bool
 val same : subject -> subject -> bool
-val subject_of : TransformIR.expr -> subject option
-val of_table : TransformIR.table -> t
+val subject_of : Program.expr -> subject option
+val of_table : Program.table -> t
 val columns : t -> (string * Interval.t) list
-val relations : t -> (string * TransformIR.combination * string * Interval.t) list
+val relations : t -> (string * Program.combination * string * Interval.t) list
 val present_columns : t -> string list
 val present_subjects : t -> subject list
-val interval : t -> TransformIR.expr -> Interval.t
-val assume : t -> TransformIR.expr -> bool -> t
+val interval : t -> Program.expr -> Interval.t
+val assume : t -> Program.expr -> bool -> t
 val restrict : t -> subject -> Interval.t -> t
 
 type domain =
@@ -31,20 +26,20 @@ type domain =
   | Positive
 
 type obligation =
-  | Domain of TransformIR.expr * domain
-  | Power of TransformIR.expr * TransformIR.expr
+  | Domain of Program.expr * domain
+  | Power of Program.expr * Program.expr
 
 type verdict =
   | Proven
   | Invalid
   | Unknown
 
-val obligation : TransformIR.expr -> obligation list
-val operands : obligation -> TransformIR.expr list
-val map_obligation : (TransformIR.expr -> TransformIR.expr) -> obligation -> obligation
+val obligation : Program.expr -> obligation list
+val operands : obligation -> Program.expr list
+val map_obligation : (Program.expr -> Program.expr) -> obligation -> obligation
 val check : t -> obligation -> verdict
 val requirement_text : obligation -> string
 val known_text : t -> obligation -> string
-val unproven : TransformIR.expr -> obligation list
-val violation : obligation -> TransformIR.expr
+val unproven : Program.expr -> obligation list
+val violation : obligation -> Program.expr
 val violation_text : obligation -> string

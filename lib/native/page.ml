@@ -6,7 +6,7 @@ type column =
 
 type ordering =
   | Unordered
-  | Ordered of (string * TransformIR.direction) list
+  | Ordered of (string * Program.direction) list
 
 type t =
   { columns : column list
@@ -37,7 +37,7 @@ let ordering_text = function
   | Ordered [] -> "ordered"
   | Ordered keys ->
     let key (name, direction) =
-      Identifier.quote name ^ " " ^ TransformIR.direction_name direction
+      Identifier.quote name ^ " " ^ Program.direction_name direction
     in
     "ordered by (" ^ String.concat ", " (List.map key keys) ^ ")"
 ;;

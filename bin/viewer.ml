@@ -11,11 +11,11 @@ type move =
   | Bottom
 
 type action =
-  | Sort of TransformIR.direction
+  | Sort of Program.direction
   | Keep_value
   | Undo
   | Distribution
-  | Missing_policy of TransformIR.policy
+  | Missing_policy of Program.policy
 
 type t =
   { text : string
@@ -116,7 +116,7 @@ let layout result =
   let table = Session.table_of_result result in
   let restricted = Names.of_list table.restricted in
   let names =
-    List.filter (fun name -> not (Names.mem name restricted)) (TransformIR.names table)
+    List.filter (fun name -> not (Names.mem name restricted)) (Program.names table)
   in
   let pinned =
     match table.keys with
@@ -296,7 +296,7 @@ let filter t condition policy =
          (Option.map
             (fun p ->
                ( Some (Syntax.Configures (Syntax.Plain "missing"))
-               , name (TransformIR.policy_name p) ))
+               , name (Program.policy_name p) ))
             policy)
   in
   let base = expression t in
@@ -313,7 +313,7 @@ let sort t col direction =
   let sorted =
     arg
       (match direction with
-       | TransformIR.Ascending -> key
+       | Program.Ascending -> key
        | Descending -> call "desc" [ arg key ])
   in
   let matches = function

@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module C = Program
 open Scope
 open Terms
 
@@ -211,7 +211,7 @@ let evaluate env (x : Syntax.expr) =
   | _ ->
     let e = Infer.expr ctx x in
     (match e.node with
-     | Table t -> [ C.Show (finish (shown t)) ]
+     | Embedded (Transform (Table t)) -> [ C.Show (finish (shown t)) ]
      | _ -> [ C.Show (finish e) ])
 ;;
 
@@ -283,7 +283,7 @@ let rec declaration env (d : Syntax.declaration) =
     let id = fresh_id env name in
     let binding =
       match e.node with
-      | Table table -> Table_value { id; table }
+      | Embedded (Transform (Table table)) -> Table_value { id; table }
       | _ -> Value { id; scheme = T.generalize 0 e.typ }
     in
     let interval = Fact.interval (Infer.facts ctx) e in

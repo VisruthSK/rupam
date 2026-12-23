@@ -8,11 +8,11 @@ type move =
   | Bottom
 
 type action =
-  | Sort of Rupam.TransformIR.direction
+  | Sort of Rupam.Program.direction
   | Keep_value
   | Undo
   | Distribution
-  | Missing_policy of Rupam.TransformIR.policy
+  | Missing_policy of Rupam.Program.policy
 
 type t =
   { text : string

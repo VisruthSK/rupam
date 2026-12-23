@@ -3,33 +3,29 @@
     Exported code carries none of them. *)
 
 type condition =
-  | Int_range of TransformIR.expr
-  | Int_sum of TransformIR.expr
-  | Finite of TransformIR.expr
-  | Date_range of TransformIR.expr
-  | Whole_range of TransformIR.expr
+  | Int_range of Program.expr
+  | Int_sum of Program.expr
+  | Finite of Program.expr
+  | Date_range of Program.expr
+  | Whole_range of Program.expr
   | Parsed of
-      { text : TransformIR.expr
-      ; value : TransformIR.expr
+      { text : Program.expr
+      ; value : Program.expr
       ; expected : Prelude.parsed
       }
-  | Condition_present of TransformIR.expr
-  | Values_present of TransformIR.expr
+  | Condition_present of Program.expr
+  | Values_present of Program.expr
   | In_domain of Fact.obligation
 
 type t =
   { condition : condition
-  ; rows : TransformIR.expr list (** Holds only at rows where all of these are TRUE. *)
-  ; groups : TransformIR.expr list list
+  ; rows : Program.expr list (** Holds only at rows where all of these are TRUE. *)
+  ; groups : Program.expr list list
     (** Holds only in groups where, for each list, some row makes all of it TRUE. *)
   }
 
 (** [stops e] leaves out a subexpression that the backend evaluates, and verifies,
     outside the table. The conditions come in evaluation order. *)
-val conditions
-  :  each_row:bool
-  -> stops:(TransformIR.expr -> bool)
-  -> TransformIR.expr
-  -> t list
+val conditions : each_row:bool -> stops:(Program.expr -> bool) -> Program.expr -> t list
 
-val domain_conditions : stops:(TransformIR.expr -> bool) -> TransformIR.grid -> t list
+val domain_conditions : stops:(Program.expr -> bool) -> Program.grid -> t list

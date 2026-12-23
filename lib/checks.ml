@@ -1,5 +1,5 @@
 module T = Types
-module C = TransformIR
+module C = Program
 
 type condition =
   | Int_range of C.expr
