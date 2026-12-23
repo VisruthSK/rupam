@@ -1,0 +1,18 @@
+id = "C438"
+status = "active"
+title = "A helper called on reductions"
+section = "types.md#inference-core"
+program = '''`span(a, b) := b - a + 1` called on the smallest and largest x of each group'''
+expected = '''the same values as when the arithmetic is written inline'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/coalesce.csv")
+span(a, b) := b - a + 1
+t := s |> summarize(k := span(min(y), max(y)), by = g) |> arrange(g)
+'''
+
+[expect]
+value = '''g,k
+"A",3.0
+"B",1.0'''
