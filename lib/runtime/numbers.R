@@ -18,14 +18,14 @@ rp_outside_domain <- function(message) {
 }
 
 rp_domain <- function(x, broken, message) {
-  if (broken(x)) {
+  if (isTRUE(broken(x))) {
     rp_outside_domain(message)
   }
   x
 }
 
 rp_power <- function(a, b, message) {
-  if ((a < 0 && b != floor(b)) || (a == 0 && b < 0)) {
+  if (isTRUE((a < 0 && b != floor(b)) || (a == 0 && b < 0))) {
     rp_outside_domain(message)
   }
   a^b
