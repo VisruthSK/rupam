@@ -50,6 +50,15 @@ Dates, times, lookups and variants use what the host already has.
   > lookup(rows, id = 1)
   > EOF
   $ for target in python-polars r-dplyr; do rupam compile --target $target native.rp > native.out; grep -cE '^(def |class )?rp_' native.out; grep -E 'offset_by|str_pad|nrow|Box' native.out; done
+  0
+  later = pl.select(pl.lit(day).dt.offset_by("1mo")).item()
+  shape = ("Box", 2.0)
+      ) if isinstance(rp_subject, tuple) and rp_subject[0] == "Box" else None)(
+  0
+      stringr::str_pad(as.character(day), 10, pad = "0"),
+  shape <- structure(list(2), tag = "Box")
+      "Box"
+    (function(row) if (nrow(row) == 0) NULL else as.list(row))(
 `rupam run` prints in Rupam's format on every target.
 
   $ printf '9007199254740991\n2.0 / 3.0\nTRUE\n"text"\n' > shown.rp
