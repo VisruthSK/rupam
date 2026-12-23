@@ -50,3 +50,19 @@ Dates, times, lookups and variants use what the host already has.
   > lookup(rows, id = 1)
   > EOF
   $ for target in python-polars r-dplyr; do rupam compile --target $target native.rp > native.out; grep -cE '^(def |class )?rp_' native.out; grep -E 'offset_by|str_pad|nrow|Box' native.out; done
+`rupam run` prints in Rupam's format on every target.
+
+  $ printf '9007199254740991\n2.0 / 3.0\nTRUE\n"text"\n' > shown.rp
+  $ for target in python-polars r-dplyr r-tidypolars; do rupam run --target $target shown.rp; done
+  9007199254740991
+  0.6667
+  TRUE
+  "text"
+  9007199254740991
+  0.6667
+  TRUE
+  "text"
+  9007199254740991
+  0.6667
+  TRUE
+  "text"

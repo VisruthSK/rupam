@@ -2,7 +2,7 @@ type names
 
 type printing =
   | Native
-  | Rupam
+  | Rupam of { digits : int }
 
 val names : ?digits:int -> Location.root -> string list -> names
 val digits : names -> int
