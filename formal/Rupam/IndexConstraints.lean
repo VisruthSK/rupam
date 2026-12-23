@@ -541,4 +541,88 @@ theorem IndexedTypeProblem.late_scalar_preserves_wrapped_solution :
   exact ⟨solved, (vectorChoice.mem_branch {} 1 values (.ok solved)).mpr ⟨indices, accepted⟩,
     congrArg (fun replace : TypeAssignment => replace 0) same⟩
 
+-- Erase proof witnesses and failures only after solving all guarded branches.
+def IndexedTypeProblem.solutions (problem : IndexedTypeProblem shapes presences)
+    (context : PolicyContext) : List (IndexValuation shapes presences × TypeAssignment) :=
+  (problem.solveTotal context).filterMap fun branch =>
+    match branch.2 with
+    | .ok solved => some (branch.1, solved.assignment)
+    | .error _ => none
+
+theorem IndexedTypeProblem.mem_solutions (problem : IndexedTypeProblem shapes presences)
+    (context : PolicyContext) (values : IndexValuation shapes presences) (principal : TypeAssignment) :
+    (values, principal) ∈ problem.solutions context ↔
+      ∃ solved : SolvedEquations (problem.active context values),
+        (⟨values, .ok solved⟩ : problem.Branch context) ∈ problem.solveTotal context ∧
+        solved.assignment = principal := by
+  rw [solutions, List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨indices, result⟩, member, same⟩
+    cases result with
+    | error => cases same
+    | ok solved =>
+      cases same
+      exact ⟨solved, member, rfl⟩
+  · rintro ⟨solved, member, rfl⟩
+    exact ⟨⟨values, .ok solved⟩, member, rfl⟩
+
+theorem IndexedTypeProblem.instance_sound (problem : IndexedTypeProblem shapes presences)
+    (context : PolicyContext) {values : IndexValuation shapes presences} {principal : TypeAssignment}
+    (member : (values, principal) ∈ problem.solutions context) (replace : TypeAssignment) :
+    problem.Admits context values (fun name => (principal name).substitute replace) := by
+  obtain ⟨solved, found, rfl⟩ := (problem.mem_solutions context values principal).mp member
+  obtain ⟨bound, stable⟩ := problem.solveTotal_eq context
+  rw [← stable bound (Nat.le_refl _)] at found
+  obtain ⟨indices, equations⟩ := (problem.admits_iff context values solved.assignment).mp
+    (problem.branch_sound context bound values solved found)
+  refine (problem.admits_iff context values _).mpr ⟨indices, ?_⟩
+  intro equation active
+  unfold TypeEquation.Holds
+  rw [← Monotype.substitute_comp, ← Monotype.substitute_comp, equations equation active]
+
+-- Project away internal variables only after instantiation. The lexical
+-- environment and the visible interface can both observe shared indices.
+theorem IndexedTypeProblem.projected_principal (problem : IndexedTypeProblem shapes presences)
+    (context : PolicyContext)
+    (lexical : IndexValuation shapes presences → TypeAssignment → Γ)
+    (interface : IndexValuation shapes presences → TypeAssignment → τ)
+    (given : ρ → Prop) (environment : ρ → Γ) (candidate : ρ → τ) :
+    (∀ valuation, given valuation → ∃ values assignment,
+      problem.Admits context values assignment ∧
+      lexical values assignment = environment valuation ∧
+      interface values assignment = candidate valuation) ↔
+    (∀ valuation, given valuation → ∃ values principal, ∃ replace : TypeAssignment,
+      (values, principal) ∈ problem.solutions context ∧
+      let instanceOf := fun name => (principal name).substitute replace
+      lexical values instanceOf = environment valuation ∧
+      interface values instanceOf = candidate valuation) := by
+  constructor
+  · intro sound valuation valid
+    obtain ⟨values, assignment, admitted, fixed, same⟩ := sound valuation valid
+    obtain ⟨solved, member, factors⟩ := (problem.solveTotal_principal context values assignment).mp admitted
+    refine ⟨values, solved.assignment, assignment,
+      (problem.mem_solutions context values _).mpr ⟨solved, member, rfl⟩, ?_⟩
+    dsimp only
+    rw [funext factors]
+    exact ⟨fixed, same⟩
+  · intro instances valuation valid
+    obtain ⟨values, principal, replace, member, fixed, same⟩ := instances valuation valid
+    exact ⟨values, _, problem.instance_sound context member replace, fixed, same⟩
+
+theorem IndexedTypeProblem.rejects_iff (problem : IndexedTypeProblem shapes presences)
+    (context : PolicyContext) :
+    problem.solutions context = [] ↔ ¬ ∃ values assignment, problem.Admits context values assignment := by
+  constructor
+  · rintro empty ⟨values, assignment, admitted⟩
+    obtain ⟨solved, found, _⟩ := (problem.solveTotal_principal context values assignment).mp admitted
+    have member := (problem.mem_solutions context values _).mpr ⟨solved, found, rfl⟩
+    rw [empty] at member
+    cases member
+  · intro impossible
+    cases result : problem.solutions context with
+    | nil => rfl
+    | cons head tail =>
+      have member : (head.1, head.2) ∈ problem.solutions context := by rw [result]; exact List.mem_cons_self
+      exact False.elim (impossible ⟨_, _, problem.instance_sound context member Monotype.variable⟩)
+
 end Rupam

@@ -142,4 +142,80 @@ theorem ContextElaborates.link_uses_preserves_inlining
   rw [(ContextElaborates.apply (.lambda body) argument).link_uses_preserves_source
     arguments stage aligned unused unused ready, ContextElaborates.inlining_preserves_source]
 
+-- Selective linking succeeds exactly at the schemas used by the source.
+-- The direct interpretation may fill dead slots differently from the linker.
+theorem ContextInferred.linked_iff (checked : ContextInferred locals source)
+    (arguments : StageInputs context locals) (stage : Stage)
+    (aligned : context.scope.shape = .column stage.domain)
+    (linked direct : StageEnvironment context locals)
+    (plan : Except Requirement (checked.type.denote Ty.denote context)) :
+    let used := checked.derivation.core.uses
+    checked.derivation.core.linkedRun (arguments.forUses used linked) stage aligned = .ok plan ↔
+      ∃ ready : arguments.ReadyFor stage used,
+        let valid := (arguments.forUses_ready_iff stage used direct).mpr ready
+        checked.derivation.runSource context
+          ((arguments.forUses used direct).direct stage aligned valid).lookup = plan := by
+  intro used
+  constructor
+  · intro observed
+    have ready : arguments.ReadyFor stage used := by
+      apply (arguments.forUses_ready_iff stage used linked).mp
+      apply ((arguments.forUses used linked).link_succeeds_iff stage aligned).mp
+      unfold ContextTerm.linkedRun at observed
+      cases result : (arguments.forUses used linked).link stage aligned with
+      | error failure => rw [result] at observed; cases observed
+      | ok env => exact ⟨env, rfl⟩
+    exact ⟨ready, Except.ok.inj ((checked.derivation.link_uses_preserves_source
+      arguments stage aligned linked direct ready).symm.trans observed)⟩
+  · rintro ⟨ready, same⟩
+    exact (checked.derivation.link_uses_preserves_source arguments stage aligned linked direct ready).trans
+      (congrArg Except.ok same)
+
+theorem ContextInferred.linked_missing_iff (checked : ContextInferred locals source)
+    (arguments : StageInputs context locals) (stage : Stage)
+    (aligned : context.scope.shape = .column stage.domain)
+    (unused : StageEnvironment context locals) (missing : Requirement) :
+    let used := checked.derivation.core.uses
+    checked.derivation.core.linkedRun (arguments.forUses used unused) stage aligned =
+      .ok (.error missing) ↔
+      arguments.ReadyFor stage used ∧
+        ∃ before after, checked.needs = before ++ missing :: after ∧
+          Nonempty (Supplies context before) ∧ ¬ missing.Holds context := by
+  dsimp only
+  refine Iff.trans (checked.linked_iff arguments stage aligned unused unused _) ?_
+  simp only [← ContextElaborates.run_preserves_source, ContextTerm.run_error_iff, exists_prop]
+
+theorem ContextInferred.linked_value_iff (checked : ContextInferred locals source)
+    (arguments : StageInputs context locals) (stage : Stage)
+    (aligned : context.scope.shape = .column stage.domain)
+    (linked direct : StageEnvironment context locals)
+    (value : checked.type.denote Ty.denote context) :
+    let used := checked.derivation.core.uses
+    checked.derivation.core.linkedRun (arguments.forUses used linked) stage aligned =
+      .ok (.ok value) ↔
+      ∃ (ready : arguments.ReadyFor stage used) (supply : Supplies context checked.needs),
+        let valid := (arguments.forUses_ready_iff stage used direct).mpr ready
+        checked.derivation.sourceEval context
+          ((arguments.forUses used direct).direct stage aligned valid).lookup supply = value := by
+  dsimp only
+  refine Iff.trans (checked.linked_iff arguments stage aligned linked direct _) ?_
+  apply exists_congr
+  intro ready
+  unfold ContextElaborates.runSource
+  cases result : Supplies.discharge context checked.needs with
+  | error failure =>
+    constructor
+    · intro impossible; cases impossible
+    · rintro ⟨supply, _⟩
+      obtain ⟨_, ok⟩ := supply.discharge_complete
+      rw [result] at ok
+      cases ok
+  | ok supply =>
+    constructor
+    · intro observed
+      exact ⟨supply, Except.ok.inj observed⟩
+    · rintro ⟨other, same⟩
+      rw [other.unique supply] at same
+      exact congrArg Except.ok same
+
 end Rupam
