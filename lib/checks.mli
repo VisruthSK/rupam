@@ -15,6 +15,7 @@ type condition =
       }
   | Condition_present of TransformIR.expr
   | Values_present of TransformIR.expr
+  | In_domain of Fact.obligation
 
 type t =
   { condition : condition

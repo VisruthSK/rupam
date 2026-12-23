@@ -140,6 +140,10 @@ let rec equal_values a b =
   | _ -> compare_values a b = 0
 ;;
 
+let outside_domain e obligation =
+  fail e Refinement_required (Fact.violation_text obligation)
+;;
+
 let binary e (op : Syntax.binary) a b =
   match op, a, b with
   | And, Bool false, _ | And, _, Bool false -> Bool false
@@ -172,6 +176,10 @@ let binary e (op : Syntax.binary) a b =
   | Add, Int a, Int b -> checked e (fun () -> Int (Integer.add a b))
   | Sub, Int a, Int b -> checked e (fun () -> Int (Integer.sub a b))
   | Mul, Int a, Int b -> checked e (fun () -> Int (Integer.mul a b))
+  | (Div | Mod), _, b when number b = 0. -> outside_domain e (Fact.Domain (e, Nonzero))
+  | Power, a, b
+    when (number a < 0. && not (Float.is_integer (number b)))
+         || (number a = 0. && number b < 0.) -> outside_domain e (Fact.Power (e, e))
   | Mod, Int a, Int b -> Int (Integer.modulo a b)
   | Add, a, b -> checked e (fun () -> Float (number a +. number b))
   | Sub, a, b -> checked e (fun () -> Float (number a -. number b))
@@ -314,6 +322,9 @@ let builtin e call (row : Prelude.row) args =
   | Sign, [ v ] ->
     let x = number v in
     Int (Integer.of_int (if x > 0. then 1 else if x < 0. then -1 else 0))
+  | Sqrt, [ v ] when number v < 0. -> outside_domain e (Fact.Domain (e, Nonnegative))
+  | (Log | Log2 | Log10), [ v ] when number v <= 0. ->
+    outside_domain e (Fact.Domain (e, Positive))
   | Sqrt, [ v ] -> checked e (fun () -> Float (sqrt (number v)))
   | Exp, [ v ] -> checked e (fun () -> Float (exp (number v)))
   | Log, [ v ] -> checked e (fun () -> Float (log (number v)))

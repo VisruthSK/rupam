@@ -1,0 +1,15 @@
+status = "active"
+title = "A column divided by a value that is zero"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`n := sum([1, -1]) ?? 0`, then `mutate(r := x / n)`'''
+expected = '''`refinement-required`, as when the divisor is a column'''
+
+[run]
+source = '''
+n := sum([1, -1]) ?? 0
+d := Table([{x = 0}, {x = 2}])
+result := d |> mutate(r := x / n)
+'''
+
+[expect]
+diagnostic = "refinement-required"

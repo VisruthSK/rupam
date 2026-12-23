@@ -14,6 +14,7 @@ type condition =
       }
   | Condition_present of C.expr
   | Values_present of C.expr
+  | In_domain of Fact.obligation
 
 type t =
   { condition : condition
@@ -88,8 +89,9 @@ let conditions ~stops e =
         | Convert x | Unary (Negate, x) -> through scope x
         | Builtin ((Abs | Floor | Ceiling | Trunc | Round), [ x ]) -> through scope x
         | Builtin ((Sqrt | Log | Log2 | Log10), [ x ]) ->
-          ignore (through scope x);
-          true
+          absorbed scope x;
+          in_domain scope e;
+          false
         | Builtin (Exp, [ x ]) ->
           absorbed scope x;
           true
@@ -130,14 +132,11 @@ let conditions ~stops e =
              absorbed scope a;
              absorbed scope b;
              false)
-        | Binary (Div, a, b) ->
-          ignore (through scope a);
-          absorbed scope b;
-          true
-        | Binary (Power, a, b) ->
+        | Binary (((Div | Mod | Power) as op), a, b) ->
           absorbed scope a;
           absorbed scope b;
-          true
+          in_domain scope e;
+          op <> Mod
         | Require x ->
           absorbed scope x;
           note scope (Condition_present x);
@@ -179,6 +178,7 @@ let conditions ~stops e =
       note scope (Finite e);
       false)
     else overflows
+  and in_domain scope e = List.iter (fun o -> note scope (In_domain o)) (Fact.unproven e)
   and bool_absent (a : C.expr) =
     { a with
       C.typ = { a.typ with base = T.Bool; presence = T.known_presence false }

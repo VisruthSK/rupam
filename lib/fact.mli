@@ -25,8 +25,13 @@ val interval : t -> TransformIR.expr -> Interval.t
 val assume : t -> TransformIR.expr -> bool -> t
 val restrict : t -> subject -> Interval.t -> t
 
+type domain =
+  | Nonzero
+  | Nonnegative
+  | Positive
+
 type obligation =
-  | Within of TransformIR.expr * Interval.t
+  | Domain of TransformIR.expr * domain
   | Power of TransformIR.expr * TransformIR.expr
 
 type verdict =
@@ -40,3 +45,12 @@ val map_obligation : (TransformIR.expr -> TransformIR.expr) -> obligation -> obl
 val check : t -> obligation -> verdict
 val requirement_text : obligation -> string
 val known_text : t -> obligation -> string
+
+(** The obligations of [e] that its operands' own form does not prove. A session checks
+    these on the data. *)
+val unproven : TransformIR.expr -> obligation list
+
+(** TRUE where the operands break the obligation. *)
+val violation : obligation -> TransformIR.expr
+
+val violation_text : obligation -> string
