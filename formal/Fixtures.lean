@@ -704,6 +704,10 @@ private def sumEnvironment (context : ConsumptionContext) :
     ContextEnvironment Ty.denote context [optionalInt]
   | _, .first => .broadcast (fun _ => .ok (some (integer 2)))
 
+private def qualifiedSumEnvironment (context : ConsumptionContext) :
+    QualifiedLocals context [optionalInt]
+  | _, .first => .broadcast (fun _ => .ok (some (integer 2)))
+
 private def acceptedContext : ConsumptionContext :=
   { scope := groupScope, policy := { verb := some .skip } }
 
@@ -1027,7 +1031,7 @@ example :
       .apply (.forward sumNeeds optionalInt optionalInt) (.reducer .group .unresolved sumInt)
     let argument : ContextTerm Ty.denote [optionalInt] optionalInt [] := .variable .first
     (Supplies.discharge acceptedContext sumNeeds).map (fun supplies =>
-      function.runQualifiedApplication argument acceptedContext (sumEnvironment acceptedContext)
+      function.runQualifiedApplication argument acceptedContext (qualifiedSumEnvironment acceptedContext)
         supplies groupScope.members) = .ok (.ok [some (integer 4), some (integer 4)]) := rfl
 
 example :
@@ -1046,9 +1050,19 @@ example :
       (List.take 1 <$> call.run acceptedContext square input .nil [0, 1]) =
         .error .arithmeticOverflow ∧
       forwarded.run context (fun _ values =>
-        checked.asCalculation body (ArgumentValues.cons values ArgumentValues.nil))
+        .ok (checked.asCalculation body (ArgumentValues.cons values ArgumentValues.nil)))
         input .nil (vectorScope.members.take 1) = .ok [integer 1] :=
   ⟨rfl, rfl, rfl⟩
+
+example :
+    let cell := Ty.required .int
+    let call := QualifiedApplies.contextual (latent := []) (input := .data .scalar cell)
+      (output := .calculation cell)
+    let fail := fun (_ : Supplies acceptedContext []) (_ : RInt) =>
+      (Except.error Failure.arithmeticOverflow : Outcome (ScopedCalculation groupScope RInt))
+    call.run acceptedContext fail (integer 1) .nil [] = .ok [] ∧
+    call.run acceptedContext fail (integer 1) .nil groupScope.members = .error .arithmeticOverflow :=
+  ⟨rfl, rfl⟩
 
 private def rowField (label : String) (type : Monotype) (tail : Option Nat) : RowExpression :=
   ⟨⟨fun name => if name = label then some type else none, [label], by

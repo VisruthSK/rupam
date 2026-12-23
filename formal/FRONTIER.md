@@ -28,12 +28,14 @@ Nested record constructors and source generation still need a connection.
 
 ## Execution
 
-`QualifiedType.contextual` can currently return only a pure value. An
-ordinary result can fail before a scoped consumer requests a row. The author
-approved using `Outcome` for such calls. Preserve inactive demand for
-deferred calculations and check higher-order arguments in both directions.
-The type equality in `ContextType.qualified_denote` currently assumes pure
-arrows. Changing just one side breaks the embedding.
+`QualifiedType.contextual` returns an `Outcome`, as the author approved, so a
+call can fail before a scoped consumer requests a row.
+`QualifiedType.observeCall` skips the call when the demand is empty.
+`ContextTerm.evalQualified` evaluates contextual terms with these arrows, and
+`evalQualified_preserves` relates it to the pure evaluation. The relation
+`ContextType.RepresentsQualified` covers higher-order inputs whose closures
+succeed on represented arguments. Eager failures inside a scoped operand
+become failures at its demanded rows.
 
 ## Scope
 

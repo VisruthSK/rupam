@@ -252,8 +252,12 @@ output arrows. `forwarder_retains_pointwise` gives the specialization that
 preserves the pointwise interface, including whole collection parameters.
 The composed source proofs send a lifted vector or scoped
 calculation through that forwarder to a checked contextual operation.
-`ContextTerm.runQualifiedApplication_eq` preserves existing contextual
-execution under the shared call rule. `QualifiedApplies.run_lifted_reduction`
+`ContextTerm.evalQualified_preserves` relates contextual execution to
+evaluation with closures that can fail, given related environments.
+`ContextTerm.runQualifiedApplication_eq` reduces an application to the shared
+call rule when its function and argument evaluate successfully.
+`QualifiedApplies.contextual_failure` reports a failing call at nonempty
+demand. `QualifiedApplies.run_lifted_reduction`
 proves that a demanded reduction reads the lifted inputs across the full
 enclosing scope and broadcasts to the demanded positions, preserving
 failures. `run_contextual_inactive` covers empty demand for a scoped result.

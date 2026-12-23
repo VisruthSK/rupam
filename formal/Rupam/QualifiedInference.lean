@@ -17,7 +17,7 @@ def QualifiedType.denote (context : ConsumptionContext) : QualifiedType → Type
   | .calculation result => ScopedCalculation context.scope result.denote
   | .pointwise input output => input.denote → Outcome output.denote
   | .contextual latent input output =>
-    Supplies context latent → input.denote context → output.denote context
+    Supplies context latent → input.denote context → Outcome (output.denote context)
 
 def QualifiedType.Demand (context : ConsumptionContext) : QualifiedType → Type
   | .data shape _ => List (Position shape)
@@ -48,13 +48,20 @@ def ContextType.qualified : ContextType Ty → QualifiedType
   | .vectorValue size element => .data (.vector size) element
   | .function latent input output => .contextual latent input.qualified output.qualified
 
-theorem ContextType.qualified_denote (type : ContextType Ty) (context : ConsumptionContext) :
-    type.qualified.denote context = type.denote Ty.denote context := by
-  induction type with
-  | calculation => rfl
-  | vectorValue => rfl
-  | function latent input output inputSame outputSame =>
-    simp only [qualified, QualifiedType.denote, denote, inputSame, outputSame]
+def QualifiedType.observeCall (context : ConsumptionContext) :
+    (type : QualifiedType) → (Unit → Outcome (type.denote context)) →
+      type.Demand context → Outcome (type.Observation context)
+  | .data .., _, [] | .calculation _, _, [] => .ok []
+  | .data shape cell, call, first :: rest =>
+    call () >>= fun value => observe context (.data shape cell) value (first :: rest)
+  | .calculation cell, call, first :: rest =>
+    call () >>= fun value => observe context (.calculation cell) value (first :: rest)
+  | .pointwise .., call, _ | .contextual .., call, _ => call ()
+
+theorem QualifiedType.observeCall_ok (context : ConsumptionContext) (type : QualifiedType)
+    (value : type.denote context) (demand : type.Demand context) :
+    type.observeCall context (fun _ => .ok value) demand = type.observe context value demand := by
+  cases type <;> cases demand <;> rfl
 
 inductive QualifiedApplies :
     QualifiedType → QualifiedType → QualifiedType → List Requirement → Bool → Type where
@@ -126,7 +133,7 @@ def QualifiedApplies.run (context : ConsumptionContext) :
   | .calculation (output := output), fn, input, _, positions =>
     (QualifiedType.calculation output).observe context (input.map fn) positions
   | .contextual (output := output), fn, value, supplies, positions =>
-    output.observe context (fn supplies value) positions
+    output.observeCall context (fun _ => fn supplies value) positions
 
 theorem QualifiedApplies.run_pointwise {shape : Shape} {cell output : Ty}
     (call : CheckedCall [shape.valueType cell] [input] result) (context : ConsumptionContext)
@@ -174,7 +181,7 @@ theorem QualifiedApplies.run_contextual (context : ConsumptionContext)
     (argument : input.denote context) (supplies : Supplies context latent)
     (positions : output.Demand context) :
     QualifiedApplies.contextual.run context function argument supplies positions =
-      output.observe context (function supplies argument) positions := rfl
+      output.observeCall context (fun _ => function supplies argument) positions := rfl
 
 -- A forwarded closure can return the lifted calculation to its caller.
 -- The result's scope and demand then stay identical to lifting at the call.
@@ -185,10 +192,11 @@ theorem QualifiedApplies.forward_pointwise_preserves_demand {shape : Shape} {cel
     (demanded : List context.scope.Member) :
     (QualifiedApplies.contextual (input := .data shape cell) (output := .calculation output)).run
         context (fun _ value =>
-          call.asCalculation (pointwiseBody function) (ArgumentValues.cons value ArgumentValues.nil))
+          .ok (call.asCalculation (pointwiseBody function) (ArgumentValues.cons value ArgumentValues.nil)))
         argument .nil demanded =
       (QualifiedApplies.pointwise call).run context function argument .nil
         (demanded.map Subtype.val) := by
+  erw [run_contextual, QualifiedType.observeCall_ok]
   exact call.asCalculation_toList (pointwiseBody function)
     (ArgumentValues.cons argument ArgumentValues.nil) demanded
 
@@ -205,7 +213,7 @@ theorem QualifiedApplies.run_lifted_reduction {input cell output : Ty}
     (supplies : Supplies context latent) (first : context.scope.Member)
     (rest : List context.scope.Member) :
     (QualifiedApplies.contextual (input := .calculation input) (output := .calculation output)).run
-        context (fun supplied calculation => (calculation.map pointwise).reduce (reduce supplied))
+        context (fun supplied calculation => .ok ((calculation.map pointwise).reduce (reduce supplied)))
         argument supplies (first :: rest) =
       (do
         let cells ← (argument.map pointwise).run context.scope.members
@@ -243,33 +251,58 @@ theorem QualifiedApplication.run_requires_exactly (call : QualifiedApplication f
     obtain ⟨checked, accepted⟩ := supplied.discharge_complete
     exact ⟨call.proof.run context fn value checked demand, by rw [run, accepted]; rfl⟩
 
-def ContextTerm.runQualifiedApplication
-    (function : ContextTerm Ty.denote locals (.function latent input output) functionNeeds)
-    (argument : ContextTerm Ty.denote locals input argumentNeeds)
-    (context : ConsumptionContext) (environment : ContextEnvironment Ty.denote context locals)
-    (supplies : Supplies context (functionNeeds ++ (argumentNeeds ++ latent)))
-    (positions : output.qualified.Demand context) :
-    Outcome (output.qualified.Observation context) :=
-  let (forFunction, rest) := supplies.split functionNeeds
-  let (forArgument, forCall) := rest.split argumentNeeds
-  let invoke : (QualifiedType.contextual latent input.qualified output.qualified).denote context :=
-    fun caller value => cast (output.qualified_denote context).symm
-      (function.eval context environment forFunction caller (cast (input.qualified_denote context) value))
-  QualifiedApplies.contextual.run context invoke
-    (cast (input.qualified_denote context).symm (argument.eval context environment forArgument))
-    forCall positions
+abbrev QualifiedLocals (context : ConsumptionContext) (locals : List (ContextType Ty)) :=
+  ∀ {t}, Local locals t → t.qualified.denote context
 
-theorem ContextTerm.runQualifiedApplication_eq
-    (function : ContextTerm Ty.denote locals (.function latent input output) functionNeeds)
-    (argument : ContextTerm Ty.denote locals input argumentNeeds)
-    (context : ConsumptionContext) (environment : ContextEnvironment Ty.denote context locals)
-    (supplies : Supplies context (functionNeeds ++ (argumentNeeds ++ latent)))
-    (positions : output.qualified.Demand context) :
-    function.runQualifiedApplication argument context environment supplies positions =
-      output.qualified.observe context
-        (cast (output.qualified_denote context).symm
-          ((ContextTerm.apply function argument).eval context environment supplies)) positions := by
-  simp [runQualifiedApplication, QualifiedApplies.run, ContextTerm.eval]
+def QualifiedLocals.push (value : input.qualified.denote context)
+    (environment : QualifiedLocals context locals) : QualifiedLocals context (input :: locals)
+  | _, .first => value
+  | _, .next binding => environment binding
+
+private def scopedResult : Outcome (ScopedCalculation scope α) → ScopedCalculation scope α
+  | .ok calculation => calculation
+  | .error failure => .broadcast (fun _ => .error failure)
+
+def ContextTerm.evalQualified (context : ConsumptionContext)
+    (environment : QualifiedLocals context locals) :
+    ContextTerm Ty.denote locals t needs → Supplies context needs → Outcome (t.qualified.denote context)
+  | .variable binding, _ => .ok (environment binding)
+  | .scalar value, _ => .ok (.broadcast (fun _ => .ok value))
+  | .vector values, _ => .ok values
+  | .pointwise operation, _ => .ok fun _ input => .ok (input.map operation)
+  | .reducer _ demand operation, _ => .ok fun evidence input =>
+    match evidence with
+    | .cons _ (.cons policy .nil) =>
+      .ok (input.reduce (operation (Requirement.policyValue demand context policy)))
+  | .vectorReducer demand operation, _ => .ok fun evidence input =>
+    match evidence with
+    | .cons policy .nil =>
+      .ok (.broadcast (fun _ => operation (Requirement.policyValue demand context policy) input.toList))
+  | .orderedReducer _ demand operation, _ => .ok fun evidence input =>
+    match evidence with
+    | .cons _ (.cons _ (.cons policy .nil)) =>
+      .ok (input.reduce (operation (Requirement.policyValue demand context policy)))
+  | .mapResult operation input, supply =>
+    .ok ((scopedResult (input.evalQualified context environment supply)).map operation)
+  | .combine (leftNeeds := ln) operation left right, supply =>
+    let (l, r) := supply.split ln
+    .ok ((scopedResult (left.evalQualified context environment l)).zipWith
+      (scopedResult (right.evalQualified context environment r)) operation)
+  | .conditional (conditionNeeds := cn) (yesNeeds := yn) test condition yes no, supply =>
+    let (c, branches) := supply.split cn
+    let (y, n) := branches.split yn
+    let flags := scopedResult (condition.evalQualified context environment c)
+    .ok ((flags.map (fun flag => .ok (test flag))).ifThenElse
+      (scopedResult (yes.evalQualified context environment y))
+      (scopedResult (no.evalQualified context environment n)))
+  | .lambda body, _ =>
+    .ok fun supplied argument => body.evalQualified context (environment.push argument) supplied
+  | .apply (functionNeeds := fnNeeds) (argumentNeeds := argNeeds) fn argument, supply => do
+    let (f, rest) := supply.split fnNeeds
+    let (a, call) := rest.split argNeeds
+    let closure ← fn.evalQualified context environment f
+    let value ← argument.evalQualified context environment a
+    closure call value
 
 structure QualifiedJudgment where
   type : QualifiedType
@@ -806,5 +839,150 @@ theorem QualifiedSource.let_inline_iff (body value : QualifiedSource)
   simp only [generated, inlineValue_iff body value eligible, generate, eligible,
     ite_true, Qualification.Holds, exists_and_right]
   rfl
+
+def ContextType.RepresentsQualified (context : ConsumptionContext) :
+    (type : ContextType Ty) → type.denote Ty.denote context →
+      Outcome (type.qualified.denote context) → Prop
+  | .calculation _, value, result => result = .ok value
+  | .vectorValue .., value, result => result = .ok value
+  | .function latent input output, fn, result =>
+    ∃ closure, result = .ok closure ∧
+      ∀ (supply : Supplies context latent) (a : input.denote Ty.denote context)
+        (b : input.qualified.denote context), input.RepresentsQualified context a (.ok b) →
+        output.RepresentsQualified context (fn supply a) (closure supply b)
+
+theorem ContextType.RepresentsQualified.success
+    {type : ContextType Ty} {value : type.denote Ty.denote context}
+    {result : Outcome (type.qualified.denote context)}
+    (related : type.RepresentsQualified context value result) :
+    ∃ actual, result = .ok actual ∧ type.RepresentsQualified context value (.ok actual) := by
+  suffices h : ∃ actual, result = .ok actual by
+    obtain ⟨actual, rfl⟩ := h
+    exact ⟨actual, rfl, related⟩
+  cases type with
+  | calculation _ | vectorValue _ _ => exact ⟨value, related⟩
+  | function _ _ _ =>
+    obtain ⟨closure, ok, _⟩ := related
+    exact ⟨closure, ok⟩
+
+theorem ContextTerm.evalQualified_preserves
+    (term : ContextTerm Ty.denote locals t needs) (context : ConsumptionContext)
+    (source : ContextEnvironment Ty.denote context locals) (target : QualifiedLocals context locals)
+    (supply : Supplies context needs)
+    (related : ∀ {type} (binding : Local locals type),
+      type.RepresentsQualified context (source binding) (.ok (target binding))) :
+    t.RepresentsQualified context (term.eval context source supply)
+      (term.evalQualified context target supply) := by
+  induction term with
+  | «variable» binding => exact related binding
+  | scalar | vector => rfl
+  | pointwise operation =>
+    refine ⟨_, rfl, ?_⟩
+    intro _ a b same
+    cases Except.ok.inj same
+    rfl
+  | reducer kind demand operation =>
+    refine ⟨_, rfl, ?_⟩
+    intro supplied a b same
+    cases Except.ok.inj same
+    cases supplied with | cons _ rest =>
+    cases rest with | cons _ tail =>
+    cases tail
+    rfl
+  | vectorReducer demand operation =>
+    refine ⟨_, rfl, ?_⟩
+    intro supplied a b same
+    cases Except.ok.inj same
+    cases supplied with | cons _ tail =>
+    cases tail
+    rfl
+  | orderedReducer kind demand operation =>
+    refine ⟨_, rfl, ?_⟩
+    intro supplied a b same
+    cases Except.ok.inj same
+    cases supplied with | cons _ rest =>
+    cases rest with | cons _ rest =>
+    cases rest with | cons _ tail =>
+    cases tail
+    rfl
+  | mapResult operation input ih =>
+    have same := ih source target supply related
+    simp only [ContextType.RepresentsQualified] at same ⊢
+    simp only [evalQualified, eval, same, scopedResult]
+  | @combine _ _ _ _ ln rn operation left right leftIH rightIH =>
+    have a := leftIH source target (supply.split ln).1 related
+    have b := rightIH source target (supply.split ln).2 related
+    simp only [ContextType.RepresentsQualified] at a b ⊢
+    simp only [evalQualified, eval, a, b, scopedResult]
+  | @conditional _ _ cn _ yn nn test condition yes no conditionIH yesIH noIH =>
+    have a := conditionIH source target (supply.split cn).1 related
+    have b := yesIH source target ((supply.split cn).2.split yn).1 related
+    have c := noIH source target ((supply.split cn).2.split yn).2 related
+    simp only [ContextType.RepresentsQualified] at a b c ⊢
+    simp only [evalQualified, eval, a, b, c, scopedResult]
+  | lambda body ih =>
+    refine ⟨_, rfl, ?_⟩
+    intro supplied a b same
+    apply ih (source.push a) (target.push b) supplied
+    intro type binding
+    cases binding with
+    | first => exact same
+    | next binding => exact related binding
+  | @apply _ _ _ _ fnNeeds argNeeds fn arg fnIH argIH =>
+    obtain ⟨closure, accepted, applies⟩ := fnIH source target (supply.split fnNeeds).1 related
+    obtain ⟨value, evaluated, same⟩ :=
+      (argIH source target ((supply.split fnNeeds).2.split argNeeds).1 related).success
+    simp only [evalQualified, eval, accepted, evaluated, Bind.bind, Except.bind]
+    exact applies _ _ value same
+
+def ContextTerm.runQualifiedApplication
+    (function : ContextTerm Ty.denote locals (.function latent input output) functionNeeds)
+    (argument : ContextTerm Ty.denote locals input argumentNeeds)
+    (context : ConsumptionContext) (environment : QualifiedLocals context locals)
+    (supplies : Supplies context (functionNeeds ++ (argumentNeeds ++ latent)))
+    (positions : output.qualified.Demand context) :
+    Outcome (output.qualified.Observation context) :=
+  output.qualified.observeCall context (fun _ =>
+    (ContextTerm.apply function argument).evalQualified context environment supplies) positions
+
+theorem ContextTerm.runQualifiedApplication_eq
+    (function : ContextTerm Ty.denote locals (.function latent input output) functionNeeds)
+    (argument : ContextTerm Ty.denote locals input argumentNeeds)
+    (context : ConsumptionContext) (environment : QualifiedLocals context locals)
+    (supplies : Supplies context (functionNeeds ++ (argumentNeeds ++ latent)))
+    (positions : output.qualified.Demand context)
+    (closure : (ContextType.function latent input output).qualified.denote context)
+    (value : input.qualified.denote context)
+    (fn : function.evalQualified context environment (supplies.split functionNeeds).1 = .ok closure)
+    (arg : argument.evalQualified context environment
+      ((supplies.split functionNeeds).2.split argumentNeeds).1 = .ok value) :
+    function.runQualifiedApplication argument context environment supplies positions =
+      (QualifiedApplies.contextual (input := input.qualified) (output := output.qualified)).run
+        context closure value ((supplies.split functionNeeds).2.split argumentNeeds).2 positions := by
+  simp only [runQualifiedApplication, evalQualified, fn, arg, Bind.bind, Except.bind, QualifiedApplies.run]
+
+theorem ContextTerm.qualified_observation
+    (term : ContextTerm Ty.denote locals (.calculation t) needs) (context : ConsumptionContext)
+    (source : ContextEnvironment Ty.denote context locals) (target : QualifiedLocals context locals)
+    (supply : Supplies context needs) (rows : List context.scope.Member)
+    (related : ∀ {type} (binding : Local locals type),
+      type.RepresentsQualified context (source binding) (.ok (target binding))) :
+    (QualifiedType.calculation t).observeCall context
+        (fun _ => term.evalQualified context target supply) rows =
+      (ValuesAt.toList <$> (term.eval context source supply).run rows) := by
+  have same := term.evalQualified_preserves context source target supply related
+  simp only [ContextType.RepresentsQualified] at same
+  rw [same]
+  cases rows <;> rfl
+
+theorem QualifiedApplies.contextual_failure {input : QualifiedType} {output : Ty}
+    (context : ConsumptionContext)
+    (function : (QualifiedType.contextual latent input (.calculation output)).denote context)
+    (argument : input.denote context) (supplies : Supplies context latent)
+    (first : context.scope.Member) (rest : List context.scope.Member)
+    (failed : function supplies argument = .error reason) :
+    QualifiedApplies.contextual.run context function argument supplies (first :: rest) =
+      .error reason := by
+  simp [run, QualifiedType.observeCall, failed, Bind.bind, Except.bind]
 
 end Rupam
