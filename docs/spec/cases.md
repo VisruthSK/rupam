@@ -240,6 +240,7 @@ results are compared. A pending case is specified but not yet implemented.
 | underflow-is-not-nonzero | Underflow to zero is not nonzero | `x := 1e-200 * 1e-200; 1.0 / x` | x is zero; divisor refinement not established, type error | active |
 | underflow-not-positive | Underflow is not positive | `exp(-1000.0)` | `0.0`, no positive refinement | active |
 | vector-divide-by-zero | A zero divisor in a vector | `map([1, 0], fn(x) 1 / x)` | `refinement-required` in a session, for one element as for a column | active |
+| vector-domain-missing | A missing operand breaks no requirement | `8 / xs`, `7 % xs`, `sqrt(xs)`, `log2(xs)`, `xs ^ 0.5` and `2 ^ xs` over `xs := [4, None]` | the missing item stays missing, with no error | active |
 | zero-times-column | Zero times a column is zero | `1.0 / (0 * id)` over an Int column `id` | refinement-required: the divisor is exactly 0 | active |
 
 ### [Conversions](types.md#conversions)
