@@ -204,6 +204,20 @@ let rec pattern_ids = function
   | Tag (_, ps) | Elements ps | Either ps -> List.concat_map pattern_ids ps
 ;;
 
+type selection =
+  | Holds
+  | Fails
+  | Is_missing
+  | Is_present
+  | Not_false
+  | Not_true
+
+type ('t, 'g) demand =
+  | Same_rows
+  | Selected of (('t, 'g) expression * selection) list
+  | Matched of int
+  | Whole_group
+
 type ('t, 'g) computed_domain =
   | Domain_range of ('t, 'g) expression * ('t, 'g) expression
   | Domain_items of ('t, 'g) expression list
@@ -238,6 +252,7 @@ module type TRAVERSAL = sig
   val rename : (id -> id) -> 't tree -> 't tree
   val substitute : id -> 't tree -> 't tree -> 't tree
   val replace : (id * 't tree) list -> 't tree -> 't tree
+  val operands : 't tree -> (('t, 't grammar) demand * 't tree) list
   val mentions : id list -> 't tree -> bool
   val unnamed : Ground.t tree -> Ground.t tree
 
@@ -503,6 +518,23 @@ module Traversal (Grammar : GRAMMAR) = struct
        | Some (_, value) -> value
        | None -> e)
     | _ -> map (replace bindings) e
+  ;;
+
+  let operands (type t) (e : t tree) : ((t, t Grammar.t) demand * t tree) list =
+    let all demand = List.map (fun x -> demand, x) in
+    match e.node with
+    | If (c, a, b) -> [ Same_rows, c; Selected [ c, Holds ], a; Selected [ c, Fails ], b ]
+    | Coalesce (a, b) -> [ Same_rows, a; Selected [ a, Is_missing ], b ]
+    | Binary (And, a, b) -> [ Same_rows, a; Selected [ a, Not_false ], b ]
+    | Binary (Or, a, b) -> [ Same_rows, a; Selected [ a, Not_true ], b ]
+    | Lift (bound, body) ->
+      let values = List.map snd bound in
+      all Same_rows values @ [ Selected (List.map (fun x -> x, Is_present) values), body ]
+    | Match (subject, arms) ->
+      let arm i (a : _ branch) = all (Matched i) (Option.to_list a.guard @ [ a.body ]) in
+      (Same_rows, subject) :: List.concat (List.mapi arm arms)
+    | Reduce _ | Window _ -> all Whole_group (children_of e)
+    | _ -> all Same_rows (children_of e)
   ;;
 
   let mentions (type t) ids (e : t tree) =

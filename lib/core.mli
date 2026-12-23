@@ -158,6 +158,20 @@ val sexp_of_expression
   -> ('t, 'g) expression
   -> Sexplib0.Sexp.t
 
+type selection =
+  | Holds
+  | Fails
+  | Is_missing
+  | Is_present
+  | Not_false
+  | Not_true
+
+type ('t, 'g) demand =
+  | Same_rows
+  | Selected of (('t, 'g) expression * selection) list
+  | Matched of int
+  | Whole_group
+
 type ('t, 'g) computed_domain =
   | Domain_range of ('t, 'g) expression * ('t, 'g) expression
   | Domain_items of ('t, 'g) expression list
@@ -192,6 +206,7 @@ module type TRAVERSAL = sig
   val rename : (id -> id) -> 't tree -> 't tree
   val substitute : id -> 't tree -> 't tree -> 't tree
   val replace : (id * 't tree) list -> 't tree -> 't tree
+  val operands : 't tree -> (('t, 't grammar) demand * 't tree) list
   val mentions : id list -> 't tree -> bool
   val unnamed : Ground.t tree -> Ground.t tree
 

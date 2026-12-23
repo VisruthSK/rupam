@@ -513,6 +513,30 @@ let definition =
       d
 ;;
 
+let selects (selection : C.selection) v =
+  match selection with
+  | Holds -> truth v
+  | Fails -> not (truth v)
+  | Is_missing -> v = Missing
+  | Is_present -> v <> Missing
+  | Not_false -> v <> Bool false
+  | Not_true -> v <> Bool true
+;;
+
+let decided eval e =
+  match C.operands e with
+  | (Same_rows, decider) :: sides ->
+    let v = eval decider in
+    let active (demand, side) =
+      match (demand : _ C.demand) with
+      | Selected decisions when List.for_all (fun (_, s) -> selects s v) decisions ->
+        Some side
+      | _ -> None
+    in
+    v, List.find_map active sides
+  | _ -> invalid_arg "Nothing decides this expression"
+;;
+
 let rec eval env ?rows (e : C.expr) =
   let here = eval env ?rows in
   match e.node with
@@ -630,11 +654,10 @@ let rec eval env ?rows (e : C.expr) =
      | Negate, Int i -> Int (Integer.neg i)
      | Negate, Float f -> Float (-.f)
      | _ -> invalid_arg "Wrong operand")
-  | Binary (((And | Or) as op), a, b) ->
-    (match op, here a with
-     | And, Bool false -> Bool false
-     | Or, Bool true -> Bool true
-     | _, va -> binary e op va (here b))
+  | Binary (((And | Or) as op), _, _) ->
+    (match decided here e with
+     | v, Some side -> binary e op v (here side)
+     | v, None -> v)
   | Binary (op, a, b) -> binary e op (here a) (here b)
   | Convert x ->
     (match here x, T.scalar e.typ with
@@ -671,11 +694,10 @@ let rec eval env ?rows (e : C.expr) =
            (List.map (fun (stamp, xs) -> stamp, List.nth xs i) vectors @ env)
            ?rows
            body))
-  | If (c, a, b) -> if truth (here c) then here a else here b
-  | Coalesce (a, b) ->
-    (match here a with
-     | Missing -> here b
-     | v -> v)
+  | If _ | Coalesce _ ->
+    (match decided here e with
+     | _, Some side -> here side
+     | v, None -> v)
   | Require x ->
     (match here x with
      | Missing -> fail e Missing_under_error "A condition is missing and missing = error"
