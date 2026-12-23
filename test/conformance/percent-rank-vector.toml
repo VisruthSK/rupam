@@ -1,0 +1,13 @@
+status = "active"
+title = "Percent rank of a vector"
+section = "stdlib.md#transforms"
+program = '''`percent_rank([30, 10, 20])` and `percent_rank([5])`'''
+expected = '''positions in input order; `None` for a single value'''
+
+[run]
+source = '''
+(percent_rank([30, 10, 20]), percent_rank([5]))
+'''
+
+[expect]
+value = '''([1.0, 0.0, 0.5], [None])'''

@@ -42,6 +42,7 @@ let%expect_test "the types derived from the library's definitions" =
     nonzero : (Number) -> Number?
     ratio : (Number, Number) -> Float?
     years : (Int) -> Period
+    percent_rank : (Column<Comparable>) -> Float?; reduces x per group (rank, sum); needs missing = when x can be missing
     center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     scale : (Column<Number>) -> Float?; reduces x per group (sd); needs missing = when x can be missing
     standardize : (Column<Number>) -> Float?; reduces x per group (mean, sd); needs missing = when x can be missing

@@ -542,15 +542,18 @@ let vector_reduction ~checked r policy x value =
     value
 ;;
 
-let ranking (ties : C.ties) (input : C.expr) decision x =
+let ranking ?(vector = false) (ties : C.ties) (input : C.expr) decision x =
+  let ranked name =
+    if vector then R.qualified "dplyr" name [ R.Positional x ] else R.call name [ x ]
+  in
   let rank =
     match ties with
-    | Min_ties -> R.call "min_rank" [ x ]
-    | Dense_ties -> R.call "dense_rank" [ x ]
+    | Min_ties -> ranked "min_rank"
+    | Dense_ties -> ranked "dense_rank"
     | Average_ties | Max_ties ->
       (* Base R would order text by the locale. *)
       let ordered =
-        if T.repr (T.scalar input.typ) = String then R.call "min_rank" [ x ] else x
+        if T.repr (T.scalar input.typ) = String then ranked "min_rank" else x
       in
       R.Call
         ( R.Name "rank"

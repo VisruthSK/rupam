@@ -6,6 +6,7 @@ nonnegative(x) := if (coalesce(x >= 0, FALSE)) x else None
 nonzero(x) := if (coalesce(x != 0, FALSE)) x else None
 ratio(a, b) := if (coalesce(b != 0, FALSE)) a / b else None
 years(n) := months(n * 12)
+percent_rank(x) := (rank(x, ties = min) - 1) / nonzero(sum(some(x)) - 1)
 
 center(x) := {
   middle := mean(x)

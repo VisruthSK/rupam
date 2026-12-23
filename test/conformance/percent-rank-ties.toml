@@ -1,0 +1,21 @@
+status = "active"
+title = "Percent rank with ties and a singleton group"
+section = "stdlib.md#transforms"
+program = '''`percent_rank(x)` by group, where one group has tied values and another has one row'''
+expected = '''ties share the lowest rank, from 0 to 1; `None` in the group of one'''
+
+[run]
+source = '''
+scores := Table([{g = "a", x = 3}, {g = "a", x = 1}, {g = "a", x = 3}, {g = "a", x = 7}, {g = "a", x = 5}, {g = "b", x = 2}])
+result := scores |> mutate(p := percent_rank(x), by = g)
+'''
+
+[expect]
+type = '''Table<{g: String, x: Int, p: Float?}>'''
+value = '''g,x,p
+"a",3,0.25
+"a",1,0.0
+"a",3,0.25
+"a",7,1.0
+"a",5,0.75
+"b",2,None'''

@@ -248,6 +248,10 @@ hosts in more than their name, such as `round`, `str_length` and `wday`.
 `lib/library.rp`, with no change to the compiler, and works on columns, groups
 and vectors on every target.
 
+`percent_rank` is the second: `(rank(x, ties = min) - 1) / nonzero(sum(some(x)) - 1)`.
+The definition gives the `None` for a group of one, the count of present rows under
+`skip`, and the missing group under `keep`, each without a rule of its own.
+
 `any` and `all` do not follow as easily. Under `missing = keep` they use
 three-valued logic (`any` is `TRUE` when a present value is `TRUE`, even beside
 a missing one), and a definition cannot read the policy it runs under. They need
