@@ -204,10 +204,6 @@ def rp_format(v, shape, digits=17):
     return rp_dynamic(v, digits)
 
 
-def rp_show(value, shape, digits):
-    return rp_format(value, json.loads(shape), digits)
-
-
 def rp_each(f, *vectors):
     if len({len(v) for v in vectors}) > 1:
         raise RupamError(

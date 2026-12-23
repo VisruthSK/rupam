@@ -1,0 +1,15 @@
+id = "C435"
+status = "active"
+title = "A compared value is computed once"
+section = "types.md#value-types"
+program = '''a helper that returns a tuple, compared with another call of it'''
+expected = '''both sides are full tuples and compare part by part'''
+
+[run]
+source = '''
+pair(k) := (k + 1, "p{k}")
+v := (pair(1) == pair(1), pair(1) == pair(2), pair(1) != pair(2))
+'''
+
+[expect]
+value = '''(TRUE, FALSE, TRUE)'''

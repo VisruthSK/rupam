@@ -89,7 +89,13 @@ let declared env span format (c : Input.column) annotation =
           (display physical)
           (display base))
    | physical, _ -> ignore (supported span c.name physical : T.t));
-  if c.nullable && not optional
+  let missing =
+    match c.missing, base with
+    | Never, _ -> false
+    | Only_nan, String when text -> false
+    | (Only_nan | Blank), _ -> true
+  in
+  if missing && not optional
   then
     fail
       span
@@ -168,7 +174,7 @@ let read env span reader written schema =
       List.map
         (fun (c : Input.column) ->
            let t = supported span c.name c.typ in
-           c.name, if c.nullable then T.optional t else t)
+           c.name, if c.missing = Never then t else T.optional t)
         file
   in
   let t =
