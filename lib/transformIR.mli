@@ -27,11 +27,11 @@ type check =
   ; stop_above : float option
   }
 
-type 'e relation =
-  { source : 'e origin
-  ; stages_rev : 'e staged list
-  ; schema : (string * Types.t) list
-  ; rest : Types.base option
+type ('t, 'e) relation =
+  { source : ('t, 'e) origin
+  ; stages_rev : ('t, 'e) staged list
+  ; schema : (string * 't) list
+  ; rest : 't option
   ; keys : string list list
   ; order : order option
   ; restricted : string list
@@ -45,67 +45,67 @@ and order =
   ; total : bool
   }
 
-and 'e origin =
-  | Read of file
+and ('t, 'e) origin =
+  | Read of 't file
   | Load of
       { contract : Contract.t
       ; table : Contract.table
-      ; file : file
+      ; file : 't file
       }
   | Bound of id
-  | Join of 'e pairing
-  | Bind_rows of 'e relation list
-  | Rows of 'e literal list
+  | Join of ('t, 'e) pairing
+  | Bind_rows of ('t, 'e) relation list
+  | Rows of ('t, 'e) literal list
 
-and 'e axis =
+and ('t, 'e) axis =
   | Observed of string list
   | Supplied of
       { name : string
-      ; holds : Types.t
+      ; holds : 't
       ; values : 'e
       }
 
-and 'e cross =
+and ('t, 'e) cross =
   { among : string list
   ; within : string list
-  ; domains : 'e axis list
+  ; domains : ('t, 'e) axis list
   ; present : bool
   }
 
-and 'e literal =
+and ('t, 'e) literal =
   { column : string
-  ; holds : Types.t
+  ; holds : 't
   ; cells : 'e list
   }
 
-and file =
+and 't file =
   { path : string
   ; location : string
   ; digest : string
   ; format : Input.format
-  ; columns : (string * Types.t) list
+  ; columns : (string * 't) list
   }
 
-and 'e pairing =
-  { left : 'e relation
-  ; right : 'e relation
+and ('t, 'e) pairing =
+  { left : ('t, 'e) relation
+  ; right : ('t, 'e) relation
   ; key : string
   ; kind : join_kind
   ; relationship : relationship option
   ; covered : bool
   }
 
-and 'e staged =
-  { step : 'e operation
+and ('t, 'e) staged =
+  { step : ('t, 'e) operation
   ; at : Syntax.span
   }
 
-and 'e filling =
+and ('t, 'e) filling =
   { cell : 'e
   ; beside_missing : bool
   }
 
-and 'e operation =
+and ('t, 'e) operation =
   | Filter of 'e
   | Mutate of
       { name : string
@@ -133,12 +133,12 @@ and 'e operation =
       ; names_from : string
       ; values_from : string
       ; levels : string list
-      ; fill : 'e filling option
+      ; fill : ('t, 'e) filling option
       ; discovered : bool
       }
-  | Expand of 'e cross
+  | Expand of ('t, 'e) cross
   | Complete of
-      { grid : 'e cross
+      { grid : ('t, 'e) cross
       ; fill : (string * 'e) list
       ; everywhere : bool
       }
@@ -152,9 +152,9 @@ and 'e operation =
       ; columns : string list
       }
 
-type 'e query =
-  | Table of 'e relation
-  | Lookup of 'e relation
+type ('t, 'e) query =
+  | Table of ('t, 'e) relation
+  | Lookup of ('t, 'e) relation
 
 type totality =
   | Unordered
@@ -165,28 +165,45 @@ type totality =
 val join_name : join_kind -> string
 val relationship_name : relationship -> string
 val relationships : (string * relationship) list
-val names : 'e relation -> string list
-val grid_columns : 'e cross -> string list
-val grid_expressions : 'e cross -> 'e list
-val stages : 'e relation -> 'e staged list
-val add_stage : Syntax.span -> 'e operation -> 'e relation -> 'e relation
-val table_span : 'e relation -> Syntax.span
-val distinct_values : 'e relation -> string -> 'e relation
-val column_id : 'e relation -> string -> column_id option
-val column_name : 'e relation -> column_id -> string
-val unique : 'e relation -> string list -> bool
-val sorted_by : 'e relation -> string list option
-val totality : ?by:string list -> 'e relation -> totality
-val keep_order : 'e relation -> (column_id -> column_id option) -> order option
-val project_order : 'e relation -> column_id list -> order option
-val row : 'e relation -> Types.row
-val sources : 'e relation -> string list
-val files : 'e relation -> file list
-val contracts : 'e relation -> string list
-val loaded_by : 'e relation -> Contract.t list
-val exists_table : ('e -> bool) -> 'e relation -> bool
-val map_table : ('e -> 'e) -> 'e relation -> 'e relation
-val exists : ('e -> bool) -> 'e query -> bool
-val map : ('e -> 'e) -> 'e query -> 'e query
-val sexp_of_relation : ('e -> Sexplib0.Sexp.t) -> 'e relation -> Sexplib0.Sexp.t
-val sexp_of_query : ('e -> Sexplib0.Sexp.t) -> 'e query -> Sexplib0.Sexp.t
+val names : ('t, 'e) relation -> string list
+val grid_columns : ('t, 'e) cross -> string list
+val grid_expressions : ('t, 'e) cross -> 'e list
+val stages : ('t, 'e) relation -> ('t, 'e) staged list
+
+val add_stage
+  :  Syntax.span
+  -> ('t, 'e) operation
+  -> ('t, 'e) relation
+  -> ('t, 'e) relation
+
+val table_span : ('t, 'e) relation -> Syntax.span
+val distinct_values : ('t, 'e) relation -> string -> ('t, 'e) relation
+val column_id : ('t, 'e) relation -> string -> column_id option
+val column_name : ('t, 'e) relation -> column_id -> string
+val unique : ('t, 'e) relation -> string list -> bool
+val sorted_by : ('t, 'e) relation -> string list option
+val totality : ?by:string list -> ('t, 'e) relation -> totality
+val keep_order : ('t, 'e) relation -> (column_id -> column_id option) -> order option
+val project_order : ('t, 'e) relation -> column_id list -> order option
+val sources : ('t, 'e) relation -> string list
+val files : ('t, 'e) relation -> 't file list
+val contracts : ('t, 'e) relation -> string list
+val loaded_by : ('t, 'e) relation -> Contract.t list
+val exists_table : ('e -> bool) -> ('t, 'e) relation -> bool
+val exists : ('e -> bool) -> ('t, 'e) query -> bool
+val map_table : ('e -> 'f) -> ('t, 'e) relation -> ('t, 'f) relation
+val convert_table : typ:('s -> 't) -> ('e -> 'f) -> ('s, 'e) relation -> ('t, 'f) relation
+val map : ('e -> 'f) -> ('t, 'e) query -> ('t, 'f) query
+val convert : typ:('s -> 't) -> ('e -> 'f) -> ('s, 'e) query -> ('t, 'f) query
+
+val sexp_of_relation
+  :  ('t -> Sexplib0.Sexp.t)
+  -> ('e -> Sexplib0.Sexp.t)
+  -> ('t, 'e) relation
+  -> Sexplib0.Sexp.t
+
+val sexp_of_query
+  :  ('t -> Sexplib0.Sexp.t)
+  -> ('e -> Sexplib0.Sexp.t)
+  -> ('t, 'e) query
+  -> Sexplib0.Sexp.t

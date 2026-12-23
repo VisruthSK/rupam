@@ -1,5 +1,5 @@
 module T = Types
-module C = Program
+module C = Draft
 open Scope
 
 let signature (h : helper) copy =
@@ -63,9 +63,10 @@ let freshen env e =
       e
 ;;
 
+let opened env (h : helper) copy = freshen env (retype copy h.body)
+
 let body env (h : helper) copy args =
-  retype copy h.body
-  |> freshen env
+  opened env h copy
   |> C.replace (List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args)
 ;;
 
@@ -81,10 +82,9 @@ let propagates (id : C.id) body =
           | Unary _
           | Convert _
           | Field _
-          | Lift _
           | Let _
           | Apply _
-          | Call _ -> false
+          | Use _ -> false
           | Binary (op, _, _) -> op = And || op = Or
           | Builtin (row, _) -> row = Present || row = Absent
           | Absent
@@ -92,7 +92,6 @@ let propagates (id : C.id) body =
           | Reduce _
           | Window _
           | Count
-          | Each _
           | If _
           | Coalesce _
           | Require _

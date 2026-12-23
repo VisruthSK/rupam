@@ -32,11 +32,11 @@ type check =
   }
 [@@deriving sexp_of]
 
-type 'e relation =
-  { source : 'e origin
-  ; stages_rev : 'e staged list
-  ; schema : (string * Types.t) list
-  ; rest : Types.base option
+type ('t, 'e) relation =
+  { source : ('t, 'e) origin
+  ; stages_rev : ('t, 'e) staged list
+  ; schema : (string * 't) list
+  ; rest : 't option
   ; keys : string list list
   ; order : order option
   ; restricted : string list
@@ -50,67 +50,67 @@ and order =
   ; total : bool
   }
 
-and 'e origin =
-  | Read of file
+and ('t, 'e) origin =
+  | Read of 't file
   | Load of
       { contract : (Contract.t[@sexp.opaque])
       ; table : (Contract.table[@sexp.opaque])
-      ; file : file
+      ; file : 't file
       }
   | Bound of id
-  | Join of 'e pairing
-  | Bind_rows of 'e relation list
-  | Rows of 'e literal list
+  | Join of ('t, 'e) pairing
+  | Bind_rows of ('t, 'e) relation list
+  | Rows of ('t, 'e) literal list
 
-and 'e axis =
+and ('t, 'e) axis =
   | Observed of string list
   | Supplied of
       { name : string
-      ; holds : Types.t
+      ; holds : 't
       ; values : 'e
       }
 
-and 'e cross =
+and ('t, 'e) cross =
   { among : string list
   ; within : string list
-  ; domains : 'e axis list
+  ; domains : ('t, 'e) axis list
   ; present : bool
   }
 
-and 'e literal =
+and ('t, 'e) literal =
   { column : string
-  ; holds : Types.t
+  ; holds : 't
   ; cells : 'e list
   }
 
-and file =
+and 't file =
   { path : string
   ; location : string
   ; digest : string
   ; format : Input.format
-  ; columns : (string * Types.t) list
+  ; columns : (string * 't) list
   }
 
-and 'e pairing =
-  { left : 'e relation
-  ; right : 'e relation
+and ('t, 'e) pairing =
+  { left : ('t, 'e) relation
+  ; right : ('t, 'e) relation
   ; key : string
   ; kind : join_kind
   ; relationship : relationship option
   ; covered : bool
   }
 
-and 'e staged =
-  { step : 'e operation
+and ('t, 'e) staged =
+  { step : ('t, 'e) operation
   ; at : Syntax.span
   }
 
-and 'e filling =
+and ('t, 'e) filling =
   { cell : 'e
   ; beside_missing : bool
   }
 
-and 'e operation =
+and ('t, 'e) operation =
   | Filter of 'e
   | Mutate of
       { name : string
@@ -138,12 +138,12 @@ and 'e operation =
       ; names_from : string
       ; values_from : string
       ; levels : string list
-      ; fill : 'e filling option
+      ; fill : ('t, 'e) filling option
       ; discovered : bool
       }
-  | Expand of 'e cross
+  | Expand of ('t, 'e) cross
   | Complete of
-      { grid : 'e cross
+      { grid : ('t, 'e) cross
       ; fill : (string * 'e) list
       ; everywhere : bool
       }
@@ -158,9 +158,9 @@ and 'e operation =
       }
 [@@deriving sexp_of]
 
-type 'e query =
-  | Table of 'e relation
-  | Lookup of 'e relation
+type ('t, 'e) query =
+  | Table of ('t, 'e) relation
+  | Lookup of ('t, 'e) relation
 [@@deriving sexp_of]
 
 let join_name = function
@@ -204,14 +204,17 @@ let grid_expressions g =
     g.domains
 ;;
 
-let map_grid f g =
-  { g with
-    domains =
+let convert_grid ~typ f { among; within; domains; present } =
+  { among
+  ; within
+  ; present
+  ; domains =
       List.map
         (function
-          | Observed _ as d -> d
-          | Supplied s -> Supplied { s with values = f s.values })
-        g.domains
+          | Observed names -> Observed names
+          | Supplied { name; holds; values } ->
+            Supplied { name; holds = typ holds; values = f values })
+        domains
   }
 ;;
 
@@ -289,8 +292,6 @@ let project_order table columns =
   keep_order table (fun id -> List.find_index (( = ) id) columns)
 ;;
 
-let row table = { Types.fields = table.schema; rest = table.rest }
-
 let rec exists_table f t =
   (match t.source with
    | Join j -> exists_table f j.left || exists_table f j.right
@@ -342,50 +343,91 @@ let rec loaded_by table =
 
 let contracts table = List.map (fun (c : Contract.t) -> c.path) (loaded_by table)
 
-let rec map_table f t =
-  let step = function
-    | Filter x -> Filter (f x)
-    | Mutate m -> Mutate { m with value = f m.value }
-    | Summarize s ->
-      Summarize { s with measures = List.map (fun (n, x) -> n, f x) s.measures }
-    | Arrange keys -> Arrange (List.map (fun (x, d) -> f x, d) keys)
-    | Pivot_wider p ->
-      Pivot_wider
-        { p with fill = Option.map (fun fill -> { fill with cell = f fill.cell }) p.fill }
-    | Validate checks -> Validate (List.map (fun (c, x) -> c, f x) checks)
-    | Expand grid -> Expand (map_grid f grid)
-    | Complete c ->
-      Complete
-        { c with grid = map_grid f c.grid; fill = List.map (fun (n, x) -> n, f x) c.fill }
-    | ( Select _
-      | Rename _
-      | Take _
-      | Distinct _
-      | Pivot_longer _
-      | Assert_key _
-      | Assert_present _
-      | Assert_total _
-      | Assert_cutoff _ ) as s -> s
-  in
+let convert_step ~typ f = function
+  | Filter x -> Filter (f x)
+  | Mutate { name; value; by } -> Mutate { name; value = f value; by }
+  | Summarize { by; measures } ->
+    Summarize { by; measures = List.map (fun (n, x) -> n, f x) measures }
+  | Arrange keys -> Arrange (List.map (fun (x, d) -> f x, d) keys)
+  | Pivot_wider { ids; names_from; values_from; levels; fill; discovered } ->
+    let fill =
+      Option.map (fun { cell; beside_missing } -> { cell = f cell; beside_missing }) fill
+    in
+    Pivot_wider { ids; names_from; values_from; levels; fill; discovered }
+  | Validate checks -> Validate (List.map (fun (c, x) -> c, f x) checks)
+  | Expand grid -> Expand (convert_grid ~typ f grid)
+  | Complete { grid; fill; everywhere } ->
+    Complete
+      { grid = convert_grid ~typ f grid
+      ; fill = List.map (fun (n, x) -> n, f x) fill
+      ; everywhere
+      }
+  | ( Select _
+    | Rename _
+    | Take _
+    | Distinct _
+    | Pivot_longer _
+    | Assert_key _
+    | Assert_present _
+    | Assert_total _
+    | Assert_cutoff _ ) as s -> s
+;;
+
+let convert_schema typ = List.map (fun (name, t) -> name, typ t)
+
+let convert_file ~typ { path; location; digest; format; columns } =
+  { path; location; digest; format; columns = convert_schema typ columns }
+;;
+
+let rec convert_table ~typ f t =
   let source =
     match t.source with
-    | Join j -> Join { j with left = map_table f j.left; right = map_table f j.right }
-    | Bind_rows tables -> Bind_rows (List.map (map_table f) tables)
+    | Read file -> Read (convert_file ~typ file)
+    | Load { contract; table; file } ->
+      Load { contract; table; file = convert_file ~typ file }
+    | Bound id -> Bound id
+    | Join { left; right; key; kind; relationship; covered } ->
+      Join
+        { left = convert_table ~typ f left
+        ; right = convert_table ~typ f right
+        ; key
+        ; kind
+        ; relationship
+        ; covered
+        }
+    | Bind_rows tables -> Bind_rows (List.map (convert_table ~typ f) tables)
     | Rows columns ->
-      Rows (List.map (fun c -> { c with cells = List.map f c.cells }) columns)
-    | (Read _ | Load _ | Bound _) as s -> s
+      Rows
+        (List.map
+           (fun { column; holds; cells } ->
+              { column; holds = typ holds; cells = List.map f cells })
+           columns)
   in
-  let stages_rev =
-    List.fold_left (fun rev s -> { s with step = step s.step } :: rev) [] (stages t)
-  in
-  { t with source; stages_rev }
+  { source
+  ; stages_rev =
+      List.fold_left
+        (fun rev { step; at } -> { step = convert_step ~typ f step; at } :: rev)
+        []
+        (stages t)
+  ; schema = convert_schema typ t.schema
+  ; rest = Option.map typ t.rest
+  ; keys = t.keys
+  ; order = t.order
+  ; restricted = t.restricted
+  ; refinements = t.refinements
+  ; relations = t.relations
+  }
 ;;
+
+let map_table f = convert_table ~typ:Fun.id f
 
 let exists f = function
   | Table t | Lookup t -> exists_table f t
 ;;
 
-let map f = function
-  | Table t -> Table (map_table f t)
-  | Lookup t -> Lookup (map_table f t)
+let convert ~typ f = function
+  | Table t -> Table (convert_table ~typ f t)
+  | Lookup t -> Lookup (convert_table ~typ f t)
 ;;
+
+let map f = convert ~typ:Fun.id f

@@ -63,9 +63,9 @@ let transform_ir binding path =
 let typed_lines items =
   List.map
     (function
-      | Program.Define (id, e) -> Printf.sprintf "%s : %s" id.name (Types.display e.typ)
-      | Show e -> Printf.sprintf "show : %s" (Types.display e.typ)
-      | Write (e, file) -> Printf.sprintf "write %s : %s" file (Types.display e.typ)
+      | Program.Define (id, e) -> Printf.sprintf "%s : %s" id.name (Ground.display e.typ)
+      | Show e -> Printf.sprintf "show : %s" (Ground.display e.typ)
+      | Write (e, file) -> Printf.sprintf "write %s : %s" file (Ground.display e.typ)
       | Variant (name, tags) ->
         Printf.sprintf "type %s = %s" name (String.concat " | " (List.map fst tags)))
     items
@@ -151,7 +151,7 @@ let mcp () =
            let env, shown = Reference.run ~root:(Sys.getcwd ()) [] checked in
            let value (e : Program.expr) v =
              `Assoc
-               [ "type", `String (Types.display e.typ)
+               [ "type", `String (Ground.display e.typ)
                ; "value", `String (Reference.display v)
                ]
            in

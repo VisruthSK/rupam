@@ -1,5 +1,5 @@
 module C = Program
-module T = Types
+module T = Ground
 module P = Python_syntax
 
 let pl name = P.Attribute (P.Name "pl", name)
@@ -18,7 +18,7 @@ let choose condition yes no =
 ;;
 
 let dtype t =
-  match T.repr (T.scalar t) with
+  match T.scalar t with
   | Int -> "Int64"
   | Float -> "Float64"
   | Bool -> "Boolean"
@@ -212,7 +212,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
-    | Convert x when T.repr (T.scalar e.typ) = Int -> cast (go x) "Int64"
+    | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
     | Count -> length
     | Unary (Not, x) -> P.Unary (Invert, go x)
@@ -228,7 +228,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
             , P.Call
                 (pl "max_horizontal", positional [ magnitude (go a); magnitude (go b) ])
             ) )
-    | Binary (((Add | Sub) as op), a, b) when T.repr (T.scalar a.typ) = Date ->
+    | Binary (((Add | Sub) as op), a, b) when T.scalar a.typ = Date ->
       let offset sign =
         P.meth
           (P.Attribute (go a, "dt"))
@@ -239,7 +239,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
                  , [ P.Positional (P.Str (sign ^ "{}mo")); P.Positional (go b) ] ))
           ]
       in
-      (match op, T.repr (T.scalar b.typ) with
+      (match op, T.scalar b.typ with
        | Add, Period -> offset ""
        | Sub, Period -> offset "-"
        | Sub, Date ->
@@ -256,7 +256,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
         | C.Fixed s -> P.Call (pl "lit", [ P.Positional (P.Str s) ])
         | Shown (x, format) ->
           let v = go x in
-          (match format, T.repr (T.scalar x.typ) with
+          (match format, T.scalar x.typ with
            | Some (Date_picture p), _ ->
              P.meth
                (P.Attribute (v, "dt"))
@@ -364,7 +364,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     | Reduce (r, decision, x) ->
       reduce ~checked ~scalar (Dialect.reduction ~checked r decision x)
     | Let (id, v, body) -> go (C.substitute id v body)
-    | Call { inline = Some body; _ } -> go body
+    | Call { inline = body; _ } -> go body
     | Lift (bound, body) -> go (Dialect.lifted bound body)
     | Foreign (m, f, _) ->
       Diagnostic.fail
@@ -741,7 +741,7 @@ let step ~checked ~scalar span : C.step -> P.link list =
          ])
 ;;
 
-let file (f : C.file) ~path =
+let file (f : Ground.t C.file) ~path =
   let scan =
     match f.format with
     | Parquet ->

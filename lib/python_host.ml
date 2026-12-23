@@ -1,5 +1,5 @@
 module C = Program
-module T = Types
+module T = Ground
 module P = Python_syntax
 
 let reserved =
@@ -587,12 +587,12 @@ let rec value names (e : C.expr) = P.Located (e.span, node names e)
 and node names (e : C.expr) : P.expr =
   let go = value names in
   let name id = P.Name (Host.name names id) in
-  let integer = T.repr (T.scalar e.typ) = Int in
+  let integer = T.scalar e.typ = Int in
   match e.node with
   | Constant c -> constant c
   | Absent -> P.Null
   | Variable { stamp = 0; name } ->
-    (match Prelude.find name, T.repr e.typ.base with
+    (match Prelude.find name, e.typ.base with
      | Some (Row row), Arrow (params, _) ->
        let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
        P.Lambda
@@ -603,7 +603,7 @@ and node names (e : C.expr) : P.expr =
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)
-      ~integers:(List.for_all (fun (a : C.expr) -> T.repr (T.scalar a.typ) = Int) args)
+      ~integers:(List.for_all (fun (a : C.expr) -> T.scalar a.typ = Int) args)
       row
       (List.map (in_domain names e go) (Host.patterns Python row args))
   | Unary (Not, x) -> P.Unary (Not, go x)
@@ -625,9 +625,9 @@ and node names (e : C.expr) : P.expr =
             ("key", P.Attribute (P.Tuple [ P.Bool false; P.Null; P.Bool true ], "index"))
         ] )
   | Binary (((Add | Sub) as op), a, b)
-    when List.mem (T.repr (T.scalar a.typ)) [ T.Date; T.Duration; T.Period ] ->
+    when List.mem (T.scalar a.typ) [ T.Date; T.Duration; T.Period ] ->
     let checked = Host.checked names in
-    (match op, T.repr (T.scalar a.typ), T.repr (T.scalar b.typ) with
+    (match op, T.scalar a.typ, T.scalar b.typ with
      | Add, Date, Period -> add_months ~checked (go a) (go b)
      | Sub, Date, Period -> add_months ~checked (go a) (P.Unary (Negate, go b))
      | Add, Date, Duration -> add_days ~checked (go a) (go b)
@@ -656,7 +656,7 @@ and node names (e : C.expr) : P.expr =
      | _ -> P.call "round" [ go x ])
   | Convert x when integer ->
     P.call
-      (if Host.checked names && T.repr (T.scalar x.typ) = Float then "rp_whole" else "int")
+      (if Host.checked names && T.scalar x.typ = Float then "rp_whole" else "int")
       [ go x ]
   | Convert x -> as_float (go x)
   | Lift (bound, body) ->
@@ -684,12 +684,11 @@ and node names (e : C.expr) : P.expr =
        go { e with node = Variable helper }
      | _ -> P.Lambda (List.map (Host.name names) ids, go body))
   | Apply (f, args) -> P.Call (go f, List.map (fun a -> P.Positional (go a)) args)
-  | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body ->
+  | Call { inline = body; _ } when Host.checked names && C.integer_arithmetic body ->
     go body
-  | Call { helper; args; body = None; _ } ->
+  | Call { helper; args; _ } ->
     P.Call
       (go { e with node = Variable helper }, List.map (fun a -> P.Positional (go a)) args)
-  | Call _ -> invalid_arg "A helper call reached the Python host before lowering"
   | Construct (tag, args) ->
     let shapes =
       `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
@@ -729,7 +728,7 @@ and node names (e : C.expr) : P.expr =
       | Shown (x, Some (Date_picture p)) -> format_date (go x) p
       | Shown (x, Some (Number_format spec)) -> P.call "format" [ go x; P.Str spec ]
       | Shown (x, None) ->
-        (match T.repr (T.scalar x.typ) with
+        (match T.scalar x.typ with
          | String | Path | Regex -> go x
          | Int -> P.call "str" [ go x ]
          | Float -> P.call "repr" [ go x ]

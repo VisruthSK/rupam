@@ -1,7 +1,7 @@
 open Rupam
 open Rupam_native
 module C = Program
-module T = Types
+module T = Ground
 
 type value =
   | Int of Integer.t
@@ -517,7 +517,7 @@ let rec eval env ?rows (e : C.expr) =
   let here = eval env ?rows in
   match e.node with
   | Constant c ->
-    (match c, T.repr (T.scalar e.typ) with
+    (match c, T.scalar e.typ with
      | Number i, Float -> Float (Integer.to_float i)
      | c, _ -> constant c)
   | Absent -> Missing
@@ -637,7 +637,7 @@ let rec eval env ?rows (e : C.expr) =
      | _, va -> binary e op va (here b))
   | Binary (op, a, b) -> binary e op (here a) (here b)
   | Convert x ->
-    (match here x, T.repr (T.scalar e.typ) with
+    (match here x, T.scalar e.typ with
      | Int i, Float -> Float (Integer.to_float i)
      | Bool b, Float -> Float (if b then 1. else 0.)
      | Bool b, Int -> Int (if b then Integer.one else Integer.zero)
@@ -695,9 +695,8 @@ let rec eval env ?rows (e : C.expr) =
      | None -> fail e Nonexhaustive_match "No match arm applies")
   | Lambda (ids, body) -> Closure (ids, body, env)
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
-  | Call { helper; args; body = None; _ } ->
+  | Call { helper; args; _ } ->
     apply e (here { e with node = Variable helper }) (List.map here args)
-  | Call _ -> invalid_arg "A helper call reached the reference evaluator before lowering"
   | Construct (n, xs) -> Variant (n, List.map here xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body
   | Tuple xs -> Tuple (List.map here xs)
@@ -844,7 +843,7 @@ and bind env tables =
   ; columns = List.map column names
   }
 
-and read (file : C.file) =
+and read (file : Ground.t C.file) =
   let reader =
     match file.format with
     | Parquet -> "read_parquet"
@@ -853,7 +852,7 @@ and read (file : C.file) =
   let texts =
     List.filter_map
       (fun (n, typ) ->
-         match T.repr (T.scalar typ), file.format with
+         match T.scalar typ, file.format with
          | String, (Csv | Tsv) -> Some (Data_file.literal n ^ ": 'VARCHAR'")
          | _ -> None)
       file.columns
@@ -868,7 +867,7 @@ and read (file : C.file) =
   let parse typ = function
     | None -> Missing
     | Some s ->
-      (match T.repr (T.scalar typ) with
+      (match T.scalar typ with
        | Int ->
          (match Integer.of_string s with
           | Some i -> Int i

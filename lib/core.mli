@@ -12,9 +12,9 @@ type policy =
   | Keep
   | Fail
 
-type decision =
+type 't decision =
   | Decided of policy
-  | Pending of int
+  | Pending : int -> Types.t decision
 
 type constant =
   | Int of Integer.t
@@ -42,78 +42,88 @@ type ties =
   | Max_ties
   | Dense_ties
 
-type 'g expression =
-  { node : 'g form
-  ; typ : Types.t
+type ('t, 'g) expression =
+  { node : ('t, 'g) form
+  ; typ : 't
   ; span : Syntax.span
   }
 
-and 'g form =
+and ('t, 'g) form =
   | Constant of constant
   | Absent
   | Variable of id
   | Column of string
-  | Builtin of Prelude.row * 'g expression list
+  | Builtin of Prelude.row * ('t, 'g) expression list
   | Absolute_path of string
-  | Reduce of Prelude.reduction * decision * 'g expression
-  | Window of 'g windowed * ('g expression * direction) list
+  | Reduce of Prelude.reduction * 't decision * ('t, 'g) expression
+  | Window of ('t, 'g) windowed * (('t, 'g) expression * direction) list
   | Count
-  | Unary of Syntax.unary * 'g expression
-  | Binary of Syntax.binary * 'g expression * 'g expression
-  | Convert of 'g expression
-  | Lift of (id * 'g expression) list * 'g expression
-  | Each of (id * 'g expression) list * 'g expression
-  | If of 'g expression * 'g expression * 'g expression
-  | Coalesce of 'g expression * 'g expression
-  | Require of 'g expression
-  | Match of 'g expression * 'g branch list
-  | Lambda of id list * 'g expression
-  | Apply of 'g expression * 'g expression list
-  | Call of 'g application
-  | Construct of string * 'g expression list
-  | Let of id * 'g expression * 'g expression
-  | Tuple of 'g expression list
-  | List of 'g expression list
-  | Record of (string * 'g expression) list
-  | Field of 'g expression * string
-  | Member of 'g expression * 'g expression
-  | Sequence of 'g expression * 'g expression
-  | Element of 'g expression * 'g expression option
-  | Slice of 'g expression * 'g expression option * 'g expression option
-  | Foreign of string * string * 'g expression list
-  | Text of 'g part list
+  | Unary of Syntax.unary * ('t, 'g) expression
+  | Binary of Syntax.binary * ('t, 'g) expression * ('t, 'g) expression
+  | Convert of ('t, 'g) expression
+  | Lift :
+      (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
+      -> (Ground.t, 'g) form
+  | Each :
+      (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
+      -> (Ground.t, 'g) form
+  | If of ('t, 'g) expression * ('t, 'g) expression * ('t, 'g) expression
+  | Coalesce of ('t, 'g) expression * ('t, 'g) expression
+  | Require of ('t, 'g) expression
+  | Match of ('t, 'g) expression * ('t, 'g) branch list
+  | Lambda of id list * ('t, 'g) expression
+  | Apply of ('t, 'g) expression * ('t, 'g) expression list
+  | Call : (Ground.t, 'g) call -> (Ground.t, 'g) form
+  | Use : (Types.t, 'g) use -> (Types.t, 'g) form
+  | Construct of string * ('t, 'g) expression list
+  | Let of id * ('t, 'g) expression * ('t, 'g) expression
+  | Tuple of ('t, 'g) expression list
+  | List of ('t, 'g) expression list
+  | Record of (string * ('t, 'g) expression) list
+  | Field of ('t, 'g) expression * string
+  | Member of ('t, 'g) expression * ('t, 'g) expression
+  | Sequence of ('t, 'g) expression * ('t, 'g) expression
+  | Element of ('t, 'g) expression * ('t, 'g) expression option
+  | Slice of ('t, 'g) expression * ('t, 'g) expression option * ('t, 'g) expression option
+  | Foreign of string * string * ('t, 'g) expression list
+  | Text of ('t, 'g) part list
   | Embedded of 'g
 
-and 'g windowed =
+and ('t, 'g) windowed =
   | Shift of
       { positions : int
-      ; input : 'g expression
-      ; default : 'g expression option
+      ; input : ('t, 'g) expression
+      ; default : ('t, 'g) expression option
       }
   | Position
   | Rank
   | Ranking of
       { ties : ties
-      ; input : 'g expression
-      ; decision : decision
+      ; input : ('t, 'g) expression
+      ; decision : 't decision
       }
   | Running of
       { average : bool
-      ; input : 'g expression
-      ; decision : decision
+      ; input : ('t, 'g) expression
+      ; decision : 't decision
       }
 
-and 'g application =
+and ('t, 'g) call =
   { helper : id
-  ; args : 'g expression list
-  ; body : 'g expression option
-  ; inline : 'g expression option
+  ; args : ('t, 'g) expression list
+  ; inline : ('t, 'g) expression
   }
 
-and 'g branch =
+and ('t, 'g) use =
+  { used : id
+  ; given : ('t, 'g) expression list
+  ; instance : ('t, 'g) expression option
+  }
+
+and ('t, 'g) branch =
   { pattern : pattern
-  ; guard : 'g expression option
-  ; body : 'g expression
+  ; guard : ('t, 'g) expression option
+  ; body : ('t, 'g) expression
   }
 
 and pattern =
@@ -129,58 +139,70 @@ and pattern =
   | Either of pattern list
   | Named of id * pattern
 
-and 'g part =
+and ('t, 'g) part =
   | Fixed of string
-  | Shown of 'g expression * format option
-
-type 'g computed_domain =
-  | Domain_range of 'g expression * 'g expression
-  | Domain_items of 'g expression list
+  | Shown of ('t, 'g) expression * format option
 
 val direction_name : direction -> string
 val policy_name : policy -> string
 val policies : (string * policy) list
-val decided : decision -> policy
-val shape : 'g expression -> shape
+val decided : Ground.t decision -> policy
 val constant_text : constant -> string
 val sexp_of_id : id -> Sexplib0.Sexp.t
 val sexp_of_policy : policy -> Sexplib0.Sexp.t
 val sexp_of_direction : direction -> Sexplib0.Sexp.t
-val sexp_of_expression : ('g -> Sexplib0.Sexp.t) -> 'g expression -> Sexplib0.Sexp.t
+
+val sexp_of_expression
+  :  ('t -> Sexplib0.Sexp.t)
+  -> ('g -> Sexplib0.Sexp.t)
+  -> ('t, 'g) expression
+  -> Sexplib0.Sexp.t
+
+type ('t, 'g) computed_domain =
+  | Domain_range of ('t, 'g) expression * ('t, 'g) expression
+  | Domain_items of ('t, 'g) expression list
 
 module type GRAMMAR = sig
-  type t
+  type 't t
 
-  val exists : (t expression -> bool) -> t -> bool
-  val map : (t expression -> t expression) -> t -> t
+  val exists : (('t, 't t) expression -> bool) -> 't t -> bool
+  val map : (('t, 't t) expression -> ('t, 't t) expression) -> 't t -> 't t
 end
 
 module type TRAVERSAL = sig
-  type grammar
-  type expr = grammar expression
-  type node = grammar form
-  type arm = grammar branch
+  type 't grammar
+  type 't tree = ('t, 't grammar) expression
 
-  val exists : (expr -> bool) -> expr -> bool
-  val columns : expr -> string list
-  val reads_rows : expr -> bool
-  val reduces : expr -> bool
-  val inlined : expr -> expr
-  val computed_domain : expr -> grammar computed_domain option
-  val map : (expr -> expr) -> expr -> expr
-  val map_arms : (expr -> expr) -> arm list -> arm list
-  val children : expr -> expr list
-  val rewrite : (expr -> expr) -> expr -> expr
-  val iter : (expr -> unit) -> expr -> unit
-  val binders : expr -> id list
-  val rename : (id -> id) -> expr -> expr
-  val substitute : id -> expr -> expr -> expr
-  val unnamed : expr -> expr
-  val integer_arithmetic : expr -> bool
-  val called : id list -> expr -> id option
-  val replace : (id * expr) list -> expr -> expr
-  val mentions : id list -> expr -> bool
-  val orders_text : expr -> bool
+  val exists : ('t tree -> bool) -> 't tree -> bool
+  val columns : 't tree -> string list
+  val reads_rows : 't tree -> bool
+  val reduces : 't tree -> bool
+  val inlined : 't tree -> 't tree
+  val map : ('t tree -> 't tree) -> 't tree -> 't tree
+
+  val map_arms
+    :  ('s tree -> 't tree)
+    -> ('s, 's grammar) branch list
+    -> ('t, 't grammar) branch list
+
+  val children : 't tree -> 't tree list
+  val rewrite : ('t tree -> 't tree) -> 't tree -> 't tree
+  val iter : ('t tree -> unit) -> 't tree -> unit
+  val binders : 't tree -> id list
+  val rename : (id -> id) -> 't tree -> 't tree
+  val substitute : id -> 't tree -> 't tree -> 't tree
+  val replace : (id * 't tree) list -> 't tree -> 't tree
+  val mentions : id list -> 't tree -> bool
+  val unnamed : Ground.t tree -> Ground.t tree
+
+  val computed_domain
+    :  vector:('t -> bool)
+    -> 't tree
+    -> ('t, 't grammar) computed_domain option
+
+  val integer_arithmetic : Ground.t tree -> bool
+  val called : id list -> Ground.t tree -> id option
+  val orders_text : Ground.t tree -> bool
 end
 
-module Traversal (Grammar : GRAMMAR) : TRAVERSAL with type grammar := Grammar.t
+module Traversal (Grammar : GRAMMAR) : TRAVERSAL with type 't grammar := 't Grammar.t

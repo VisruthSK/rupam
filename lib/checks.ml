@@ -1,4 +1,4 @@
-module T = Types
+module T = Ground
 module C = Program
 
 type condition =
@@ -14,7 +14,7 @@ type condition =
       }
   | Condition_present of C.expr
   | Values_present of C.expr
-  | In_domain of Fact.obligation
+  | In_domain of Ground.t Fact.obligation
 
 type t =
   { condition : condition
@@ -29,7 +29,7 @@ type scope =
   }
 
 let bool (like : C.expr) node =
-  { like with C.typ = { like.typ with presence = T.known_presence false }; node }
+  { like with C.typ = { like.typ with optional = Some false }; node }
 ;;
 
 let truth like b = bool like (C.Constant (Bool b))
@@ -94,10 +94,8 @@ let conditions ~each_row ~stops e =
           through (at [ bool_absent a ] scope) b
         | Let (id, v, body) -> through scope (C.substitute id v body)
         | Lift (bound, body) -> through scope (Dialect.lifted bound body)
-        | Call { inline = Some body; _ } | Call { body = Some body; _ } ->
-          through scope body
-        | Convert x when T.repr (T.scalar x.typ) = Float && T.repr (T.scalar e.typ) = Int
-          ->
+        | Call { inline; _ } -> through scope inline
+        | Convert x when T.scalar x.typ = Float && T.scalar e.typ = Int ->
           absorbed scope x;
           note scope (Whole_range x);
           false
@@ -128,7 +126,7 @@ let conditions ~each_row ~stops e =
           absorbed (at [ undecided ~by:(op = Or) a ] scope) b;
           false
         | Binary (((Add | Sub | Mul) as op), a, b) ->
-          (match T.repr (T.scalar e.typ) with
+          (match T.scalar e.typ with
            | Float ->
              ignore (through scope a);
              ignore (through scope b);
@@ -179,7 +177,7 @@ let conditions ~each_row ~stops e =
           (match e.node with
            | Window (Running _, _) when Host.integer input -> note inside (Int_sum input)
            | Window (Running _, _) ->
-             let typ = { input.typ with shape = T.known_shape Scalar } in
+             let typ = { input.typ with shape = Some Scalar } in
              note
                inside
                (Finite { e with typ; node = Reduce (Fold Add, Decided Skip, input) })
@@ -192,7 +190,7 @@ let conditions ~each_row ~stops e =
           C.children e |> List.iter (absorbed scope);
           false)
     in
-    if hidden && overflows && T.repr (T.scalar e.typ) = Float
+    if hidden && overflows && T.scalar e.typ = Float
     then (
       note scope (Finite e);
       false)
@@ -210,7 +208,7 @@ let conditions ~each_row ~stops e =
     { absent with node = Unary (Not, some_absent) }
   and bool_absent (a : C.expr) =
     { a with
-      C.typ = { a.typ with base = T.Bool; presence = T.known_presence false }
+      C.typ = { a.typ with base = T.Bool; optional = Some false }
     ; node = Builtin (Absent, [ a ])
     }
   in

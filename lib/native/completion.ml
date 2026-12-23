@@ -103,7 +103,7 @@ let piped session line pipe =
 ;;
 
 let columns (t : Program.table) =
-  List.map (fun (n, typ) -> suggestion n (Types.display typ)) t.schema
+  List.map (fun (n, typ) -> suggestion n (Ground.display typ)) t.schema
 ;;
 
 let bindings session =

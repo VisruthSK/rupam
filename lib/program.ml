@@ -1,40 +1,23 @@
 open Sexplib0.Sexp_conv
-include Core
-include TransformIR
+include Grammar
 
-type grammar = Transform of grammar Core.expression TransformIR.query
+type expr = Ground.t tree
+type node = (Ground.t, Ground.t grammar) Core.form
+type arm = (Ground.t, Ground.t grammar) Core.branch
+type window = (Ground.t, Ground.t grammar) Core.windowed
+type piece = (Ground.t, Ground.t grammar) Core.part
+type table = (Ground.t, expr) TransformIR.relation
+type source = (Ground.t, expr) TransformIR.origin
+type domain = (Ground.t, expr) TransformIR.axis
+type grid = (Ground.t, expr) TransformIR.cross
+type literal_column = (Ground.t, expr) TransformIR.literal
+type join = (Ground.t, expr) TransformIR.pairing
+type stage = (Ground.t, expr) TransformIR.staged
+type fill = (Ground.t, expr) TransformIR.filling
+type step = (Ground.t, expr) TransformIR.operation
 
-let rec sexp_of_grammar (Transform q) =
-  Sexplib0.Sexp.List
-    [ Atom "Transform"
-    ; TransformIR.sexp_of_query (Core.sexp_of_expression sexp_of_grammar) q
-    ]
-;;
-
-let map_grammar f (Transform q) = Transform (TransformIR.map f q)
-
-include Core.Traversal (struct
-    type t = grammar
-
-    let exists f (Transform q) = TransformIR.exists f q
-    let map = map_grammar
-  end)
-
-type window = grammar Core.windowed
-type call = grammar Core.application
-type piece = grammar Core.part
-type table = expr TransformIR.relation
-type source = expr TransformIR.origin
-type domain = expr TransformIR.axis
-type grid = expr TransformIR.cross
-type literal_column = expr TransformIR.literal
-type join = expr TransformIR.pairing
-type stage = expr TransformIR.staged
-type fill = expr TransformIR.filling
-type step = expr TransformIR.operation
-
-let sexp_of_expr = Core.sexp_of_expression sexp_of_grammar
-let sexp_of_table = TransformIR.sexp_of_relation sexp_of_expr
+let sexp_of_expr = sexp_of_tree Ground.sexp_of_t
+let sexp_of_table = TransformIR.sexp_of_relation Ground.sexp_of_t sexp_of_expr
 
 type item =
   | Define of id * expr
@@ -43,13 +26,12 @@ type item =
   | Write of expr * string
 [@@deriving sexp_of]
 
-let table t = Embedded (Transform (Table t))
-let lookup t = Embedded (Transform (Lookup t))
+let computed_domain e = computed_domain ~vector:Ground.is_vector e
 
-let table_of e =
-  match e.node with
-  | Embedded (Transform (Table t)) -> Some t
-  | _ -> None
+let shape e =
+  match e.typ.Ground.shape with
+  | Some Column -> Columnar
+  | Some (Scalar | Vector) | None -> Scalar
 ;;
 
 let any_expression f items =

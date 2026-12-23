@@ -3,16 +3,16 @@ type context =
   ; in_table : bool
   ; ledger : Requirement.ledger
   ; empty : Types.presence_var
-  ; expr : Syntax.expr -> Program.expr
-  ; lambda : Syntax.span -> string list -> Syntax.expr -> Types.t list -> Program.expr
-  ; locals : (Program.id * Program.expr) list
+  ; expr : Syntax.expr -> Draft.expr
+  ; lambda : Syntax.span -> string list -> Syntax.expr -> Types.t list -> Draft.expr
+  ; locals : (Draft.id * Draft.expr) list
   ; reduced : bool ref
   ; defined : (string * Scope.defined) list
-  ; constant : Program.expr -> Program.constant option
-  ; promised : Prelude.row -> Program.expr -> bool
+  ; constant : Draft.expr -> Draft.constant option
+  ; promised : Prelude.row -> Draft.expr -> bool
   }
 
-val settle : context -> Program.expr -> Program.expr
+val settle : context -> Draft.expr -> Draft.expr
 val signature : int -> Prelude.row -> Types.t list * Types.t
 val constant_argument : Prelude.row -> (string * string) option
 val elementwise : Types.t -> bool
@@ -23,11 +23,11 @@ val apply
   -> Syntax.span
   -> string
   -> Prelude.builtin
-  -> missing:Program.policy option
+  -> missing:Draft.policy option
   -> Syntax.expr list
-  -> Program.expr
+  -> Draft.expr
 
-val fallback : int -> Syntax.span -> Program.expr -> Program.expr -> Program.expr
+val fallback : int -> Syntax.span -> Draft.expr -> Draft.expr -> Draft.expr
 
 type window =
   | Lag
@@ -44,6 +44,6 @@ val windowed
   -> Syntax.span
   -> string
   -> window
-  -> missing:Program.policy option
+  -> missing:Draft.policy option
   -> (Syntax.argument option * Syntax.expr) list
-  -> Program.expr
+  -> Draft.expr

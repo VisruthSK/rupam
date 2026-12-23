@@ -1,5 +1,5 @@
 module T = Types
-module C = Program
+module C = Draft
 
 type kind =
   | Policy

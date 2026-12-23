@@ -48,11 +48,11 @@ type draft =
 type event =
   | Bound of string * string
   | Output of string
-  | Value of string * Types.t
+  | Value of string * Ground.t
   | Table of Page.t
   | Viewed of Syntax.expr * result
-  | Schema of int * (string * Types.t) list
-  | Typed of Types.t
+  | Schema of int * (string * Ground.t) list
+  | Typed of Ground.t
   | Histogram of string * Arrow_result.summary
   | Bars of string * Arrow_result.frequencies
   | Validated of Validation.t list
@@ -312,11 +312,7 @@ let discover ?started t (env : Scope.env) table column =
   List.iter
     (fun i -> Option.iter (fun s -> Hashtbl.replace h.established s ()) (defined i))
     undefined;
-  let table =
-    match (Lower.expr env (Infer.table_value (Program.table_span table) table)).node with
-    | Embedded (Transform (Table t)) -> Program.distinct_values t column
-    | _ -> invalid_arg "A table lowered to something else"
-  in
+  let table = Program.distinct_values table column in
   let r = materialize h ~ordering:Page.Unordered table in
   Fun.protect
     ~finally:(fun () -> discard r)
@@ -360,7 +356,7 @@ let column_summary r name =
   Fun.protect
     ~finally:(fun () -> Arrow_result.close arrow)
     (fun () ->
-       match Types.scalar (List.assoc name r.table.schema) with
+       match Ground.scalar (List.assoc name r.table.schema) with
        | Float -> Arrow_result.Numeric (Arrow_result.summary arrow ~column)
        | Int ->
          let summary = Arrow_result.summary arrow ~column in
@@ -399,7 +395,7 @@ let cell r ~row name =
   then Diagnostic.fail Restricted_output "This column is restricted";
   let typ = List.assoc name r.table.schema in
   ( typ
-  , match Types.scalar typ, Arrow_result.value r.arrow row (column_index r name) with
+  , match Ground.scalar typ, Arrow_result.value r.arrow row (column_index r name) with
     | Date, Int days -> Arrow_result.Date (Int64.to_int days)
     | Time, Int seconds -> Arrow_result.Time (Int64.to_int seconds)
     | _, value -> value )
@@ -461,6 +457,7 @@ let declare t (env, accepted, events) (source : Syntax.item) =
     | Let (name, _, _), false ->
       (match Scope.lookup env name with
        | Some (Table_value { table; _ }) ->
+         let table = Lower.table env table in
          let r = result t table in
          validated r.validations (Schema (total r, table.schema) :: events)
        | _ -> events)

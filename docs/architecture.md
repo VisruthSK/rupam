@@ -3,14 +3,14 @@
 One pipeline serves the REPL, the compiler and the reference evaluator:
 
 ```text
-source ─ Frontend ─▶ Syntax ─ Elaborate ─▶ Core items ─┬─ Reference ─▶ values
-                                    ▲                  ├─ R host + dplyr ─▶ R
-                              Elaborate.env            └─ Python host + Polars ─▶ Python
+source ─ Frontend ─▶ Syntax ─ Infer ─▶ Draft ─ Lower ─▶ Core items ─┬─ Reference ─▶ values
+                                ▲                                   ├─ R host + dplyr ─▶ R
+                          Elaborate.env                             └─ Python host + Polars ─▶ Python
 ```
 
 ## Types
 
-`Types.t` is the only type language. Scalars, vectors, options, tuples,
+`Types.t` is the solver's type language. Scalars, vectors, options, tuples,
 records, tables, variants and functions are Hindley–Milner types with
 unification variables. Records and tables share one row representation; a row
 is a set of named fields with an optional row variable, so column order is not
@@ -25,9 +25,21 @@ term of a grammar, and `Core.Traversal` walks through that term once the grammar
 says how to visit the expressions inside it.
 
 `TransformIR` is the grammar of tables and verbs. It holds expressions without
-knowing what they are. `Program` ties the two together: its `grammar` type lists
+knowing what they are. `Grammar` ties the two together: its `grammar` type lists
 every grammar a program can use, so adding one is a compile error wherever it is
-not yet handled. Every other module works on `Program`.
+not yet handled.
+
+The tree has two forms, told apart by the type each expression carries:
+
+- `Draft` is the checker's private form, with `Types.t`. Its types can still hold
+  unknowns, its missing policies can be pending, and a call to a generic helper
+  carries the instance it opened.
+- `Program` is Core proper, with `Ground.t`. Its types are solved, so it has no
+  unification variables: what stays generic in a definition is a named
+  parameter. Only Core has `Lift`, `Each` and shared `Call` nodes.
+
+`Lower` is the only way from one to the other. Traversals work on both, and the
+constructors that belong to one form cannot be written in the other.
 
 Each expression carries its type, its shape (a scalar or a column of a row
 domain) and its source span.
@@ -56,15 +68,16 @@ runner all call it.
 
 The judgment is split by stage:
 
-- `Infer` elaborates expressions to Core. It calls `Verbs` for table verbs,
+- `Infer` elaborates expressions to a draft. It calls `Verbs` for table verbs,
   `Builtins` for builtins, `Pattern` for match patterns, `Source` for files
   and contracts, and `Template` to expand table functions.
 - `Requirement` keeps the ledger of requirements an elaboration raises
   (missing policy, order, group scope), reraises them through helpers, and
   decides and discharges them when the item closes.
 - `Solve` holds the shape and presence indices under `Types`.
-- `Helper` instantiates helpers.
-- `Lower` turns solved Core into the Core the dialects read.
+- `Helper` instantiates helpers. Their bodies stay drafts, so each use gets its
+  own Core.
+- `Lower` turns a solved draft into Core.
 - `Elaborate` handles declarations and helper definitions. It also checks
   `lib/library.rp`, the standard-library functions written in Rupam, once per
   process. A call to one is an ordinary helper call.

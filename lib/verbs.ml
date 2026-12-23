@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = Program
+module C = Draft
 
 type rows =
   | Nonempty
@@ -14,7 +14,7 @@ type context =
       -> C.table
       -> Syntax.expr
       -> C.expr
-  ; facts : C.table -> Fact.t
+  ; facts : C.table -> Types.t Fact.t
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -801,7 +801,7 @@ let summarize context span t g =
 ;;
 
 let computed_refinement name facts (value : C.expr) =
-  if Fact.numeric value.typ && not (C.reduces value)
+  if Fact.numeric Fact.draft value.typ && not (C.reduces value)
   then (
     let interval = Fact.interval facts value in
     if Interval.is_top interval then [] else [ name, interval ])

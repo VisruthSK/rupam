@@ -162,7 +162,7 @@ let digits r = (Session.project r.session).preview_digits.value
 let print_columns columns =
   let width = List.fold_left (fun w (n, _) -> max w (String.length n)) 0 columns in
   List.iter
-    (fun (n, typ) -> Printf.printf "  %-*s  %s\n" width n (Types.display typ))
+    (fun (n, typ) -> Printf.printf "  %-*s  %s\n" width n (Ground.display typ))
     columns
 ;;
 
@@ -320,7 +320,7 @@ let present r (event : Session.event) =
   match event with
   | Bound (name, description) -> Printf.printf "%s : %s\n" name description
   | Output text -> print_string text
-  | Value (text, typ) -> Printf.printf "%s : %s\n" text (Types.display typ)
+  | Value (text, typ) -> Printf.printf "%s : %s\n" text (Ground.display typ)
   | Table page -> r.show ~digits:(digits r) page
   | Viewed (subject, result) -> r.view subject result
   | Validated found -> List.iter (fun v -> print_endline (Validation.summary v)) found
@@ -331,7 +331,7 @@ let present r (event : Session.event) =
       (Display.count rows "row")
       (Display.count (List.length columns) "column");
     print_columns columns
-  | Typed t -> print_endline (Types.display t)
+  | Typed t -> print_endline (Ground.display t)
   | Bars (column, f) -> List.iter print_endline (bars column f)
   | Histogram (_, s) -> List.iter print_endline (histogram ~digits:(digits r) s)
 ;;
@@ -528,7 +528,7 @@ let dispatch r = function
       | [ ({ declaration = Evaluate _; _ } as d) ] ->
         (match Session.check r.session d with
          | [ Show { node = Embedded (Transform (Table t)); _ } ] -> print_schema r t
-         | [ Show e ] -> print_endline (Types.display e.typ)
+         | [ Show e ] -> print_endline (Ground.display e.typ)
          | _ -> ())
       | _ -> Diagnostic.fail Wrong_arguments "Expected one expression");
     true

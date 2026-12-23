@@ -5,11 +5,11 @@ type draft
 type event =
   | Bound of string * string
   | Output of string
-  | Value of string * Types.t
+  | Value of string * Ground.t
   | Table of Page.t
   | Viewed of Syntax.expr * result
-  | Schema of int * (string * Types.t) list
-  | Typed of Types.t
+  | Schema of int * (string * Ground.t) list
+  | Typed of Ground.t
   | Histogram of string * Arrow_result.summary
   | Bars of string * Arrow_result.frequencies
   | Validated of Validation.t list
@@ -50,7 +50,7 @@ val release_draft : result -> unit
 val result : t -> Program.table -> result
 val page : ?columns:string list -> result -> offset:int -> limit:int -> Page.t
 val column_summary : result -> string -> Arrow_result.profile
-val cell : result -> row:int -> string -> Types.t * Arrow_result.value
+val cell : result -> row:int -> string -> Ground.t * Arrow_result.value
 val total : result -> int
 val table_of_result : result -> Program.table
 val preview : t -> Program.table -> offset:int -> limit:int -> Page.t

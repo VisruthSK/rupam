@@ -15,7 +15,7 @@ type condition =
       }
   | Condition_present of Program.expr
   | Values_present of Program.expr
-  | In_domain of Fact.obligation
+  | In_domain of Ground.t Fact.obligation
 
 type t =
   { condition : condition

@@ -4,18 +4,18 @@ type rows =
 
 type context =
   { expression :
-      ?missing:Program.policy
-      -> ?earlier:(string * Program.expr) list
+      ?missing:Draft.policy
+      -> ?earlier:(string * Draft.expr) list
       -> rows:rows
-      -> Program.table
+      -> Draft.table
       -> Syntax.expr
-      -> Program.expr
-  ; facts : Program.table -> Fact.t
-  ; table : Syntax.expr -> Program.table
-  ; missing : Program.policy option
-  ; group_missing : Program.policy option
-  ; constant : Syntax.expr -> Program.constant option
-  ; levels : Program.table -> string -> string list
+      -> Draft.expr
+  ; facts : Draft.table -> Types.t Fact.t
+  ; table : Syntax.expr -> Draft.table
+  ; missing : Draft.policy option
+  ; group_missing : Draft.policy option
+  ; constant : Syntax.expr -> Draft.constant option
+  ; levels : Draft.table -> string -> string list
   }
 
 type arguments = (Syntax.argument option * Syntax.expr) list
@@ -24,6 +24,6 @@ val apply
   :  context
   -> Diagnostic.span
   -> Verb.t
-  -> Program.table
+  -> Draft.table
   -> arguments
-  -> Program.table
+  -> Draft.table

@@ -1,6 +1,6 @@
 type column =
   { name : string
-  ; typ : Types.t
+  ; typ : Ground.t
   ; cells : string option array
   }
 
@@ -24,10 +24,10 @@ type part =
   | Index
   | Note
 
-let element (c : column) = Types.scalar c.typ
+let element (c : column) = Ground.scalar c.typ
 
 let format_cell ~digits typ =
-  match Types.scalar typ with
+  match Ground.scalar typ with
   | Float -> Option.map (fun s -> Display.rounded ~digits (float_of_string s))
   | _ -> Fun.id
 ;;
@@ -54,7 +54,7 @@ let cell t = function
   | None -> None
   | Some text ->
     Some
-      (match Types.scalar t with
+      (match Ground.scalar t with
        | Bool -> Display.bool (String.lowercase_ascii text = "true")
        | Date -> Option.fold ~none:text ~some:Calendar.to_iso (int_of_string_opt text)
        | Time -> Option.fold ~none:text ~some:Time_of_day.to_iso (int_of_string_opt text)
@@ -102,12 +102,12 @@ let lines ?(limit = 100) ~digits page =
     | [] -> 0
     | c :: _ -> Array.length c.cells
   in
-  let numeric (c : column) = Types.numeric (element c) in
+  let numeric (c : column) = Ground.numeric (element c) in
   let index = string_of_int (page.offset + shown) |> String.length in
   let rec fit first used = function
     | [] -> [], []
     | c :: rest as remaining ->
-      let minimum = max (width c.name) (width (Types.display c.typ) + 2) in
+      let minimum = max (width c.name) (width (Ground.display c.typ) + 2) in
       if (not first) && used + minimum + 2 > limit
       then [], remaining
       else (
@@ -142,7 +142,7 @@ let lines ?(limit = 100) ~digits page =
       (separated
          (List.map
             (fun (c, size) ->
-               Types, pad (numeric c) size ("<" ^ Types.display c.typ ^ ">"))
+               Types, pad (numeric c) size ("<" ^ Ground.display c.typ ^ ">"))
             visible))
   in
   let body =
@@ -169,7 +169,7 @@ let lines ?(limit = 100) ~digits page =
           , "… and "
             ^ String.concat
                 ", "
-                (List.map (fun c -> c.name ^ " <" ^ Types.display c.typ ^ ">") hidden) )
+                (List.map (fun c -> c.name ^ " <" ^ Ground.display c.typ ^ ">") hidden) )
         ]
       ]
   in
