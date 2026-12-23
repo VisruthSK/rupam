@@ -1,0 +1,16 @@
+status = "active"
+title = "A skipped group does not compute its domain"
+section = "tables.md#reshaping-and-combining"
+program = '''Expand with a domain that would overflow only where the group is missing'''
+expected = '''The skipped group reports no overflow'''
+
+[run]
+source = '''
+t := Table([{g = "a", y = 1}, {g = None, y = 9007199254740991}])
+result := t |> expand(k = [max(y) + 1], by = g, missing = skip)
+'''
+
+[expect]
+type = '''Table<{g: String, k: Int}>'''
+value = '''g,k
+"a",2'''

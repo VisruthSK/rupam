@@ -56,6 +56,22 @@ type relationship =
   | One_to_many
   | Many_to_many
 
+(** One condition of [validate], as written, and what its failures lead to. *)
+type check =
+  { condition : string
+  ; policy : policy
+  ; warn_above : float option
+  ; stop_above : float option
+  }
+[@@deriving sexp_of]
+
+type ties =
+  | Average_ties
+  | Min_ties
+  | Max_ties
+  | Dense_ties
+[@@deriving sexp_of]
+
 type expr =
   { node : node
   ; typ : Types.t
@@ -98,6 +114,7 @@ and node =
   | Foreign of string * string * expr list
   | Text of piece list
   | Table of table
+  | Lookup of table
 
 and window =
   | Shift of
@@ -107,6 +124,16 @@ and window =
       }
   | Position
   | Rank
+  | Ranking of
+      { ties : ties
+      ; input : expr
+      ; decision : decision
+      }
+  | Running of
+      { average : bool
+      ; input : expr
+      ; decision : decision
+      }
 
 and call =
   { helper : id
@@ -165,6 +192,29 @@ and source =
       }
   | Bound of id
   | Join of join
+  | Bind_rows of table list
+  | Rows of literal_column list
+
+and domain =
+  | Observed of string list
+  | Supplied of
+      { name : string
+      ; holds : Types.t
+      ; values : expr
+      }
+
+and grid =
+  { among : string list
+  ; within : string list
+  ; domains : domain list
+  ; present : bool
+  }
+
+and literal_column =
+  { column : string
+  ; holds : Types.t
+  ; cells : expr list
+  }
 
 and file =
   { path : string
@@ -186,6 +236,12 @@ and join =
 and stage =
   { step : step
   ; at : Syntax.span
+  }
+
+(* What an absent pivot cell holds, and whether an observed cell can be missing. *)
+and fill =
+  { cell : expr
+  ; beside_missing : bool
   }
 
 and step =
@@ -216,7 +272,16 @@ and step =
       ; names_from : string
       ; values_from : string
       ; levels : string list
+      ; fill : fill option
+      ; discovered : bool
       }
+  | Expand of grid
+  | Complete of
+      { grid : grid
+      ; fill : (string * expr) list
+      ; everywhere : bool
+      }
+  | Validate of (check * expr) list
   | Assert_key of string list
   | Assert_present of string list
   | Assert_total of string list
@@ -241,13 +306,22 @@ val policies : (string * policy) list
 val decided : decision -> policy
 val shape : expr -> shape
 val names : table -> string list
+val grid_columns : grid -> string list
+val grid_expressions : grid -> expr list
 val stages : table -> stage list
 val add_stage : Syntax.span -> step -> table -> table
 val row : table -> Types.row
 val exists : (expr -> bool) -> expr -> bool
 val columns : expr -> string list
+val reads_rows : expr -> bool
 val reduces : expr -> bool
 val inlined : expr -> expr
+
+type computed_domain =
+  | Domain_range of expr * expr
+  | Domain_items of expr list
+
+val computed_domain : expr -> computed_domain option
 val sources : table -> string list
 val files : table -> file list
 val contracts : table -> string list
@@ -271,6 +345,11 @@ val tabular : item list -> bool
 val orders_text : item list -> bool
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_table : table -> Sexplib0.Sexp.t
+val table_span : table -> Syntax.span
+
+(** One column of a table, with each value once. *)
+val distinct_values : table -> string -> table
+
 val column_id : table -> string -> column_id option
 val column_name : table -> column_id -> string
 val constant_text : constant -> string

@@ -22,6 +22,7 @@ type result =
   ; file : string
   ; arrow : Arrow_result.t
   ; ordering : Page.ordering
+  ; validations : Validation.t list
   }
 
 type t =
@@ -54,6 +55,7 @@ type event =
   | Typed of Types.t
   | Histogram of string * Arrow_result.summary
   | Bars of string * Arrow_result.frequencies
+  | Validated of Validation.t list
   | Inspection_failed of Diagnostic.t
 
 let history_limit = 100
@@ -213,7 +215,7 @@ let validate h contracts =
 
 let run h items =
   match items with
-  | [] -> ""
+  | [] -> "", []
   | _ ->
     validate h (TransformIR.loaded items);
     let module B = (val Backend.of_target h.target) in
@@ -268,8 +270,8 @@ let materialize h ~ordering (table : TransformIR.table) =
   let file = Filename.temp_file "rupam" ".arrow" in
   match
     let module B = (val Backend.of_target h.target) in
-    ignore (Worker.evaluate h.worker (B.result h.names table ~path:file));
-    { table; file; arrow = Arrow_result.open_ipc file; ordering }
+    let _, validations = Worker.evaluate h.worker (B.result h.names table ~path:file) in
+    { table; file; arrow = Arrow_result.open_ipc file; ordering; validations }
   with
   | result -> result
   | exception exn ->
@@ -293,6 +295,47 @@ let result t (table : TransformIR.table) =
     List.iteri (fun i (_, old) -> if i >= result_limit - 1 then discard old) t.results;
     t.results <- (key, r) :: List.filteri (fun i _ -> i < result_limit - 1) t.results;
     r
+;;
+
+(* The values that name a pivot's columns, found by running what comes before it. *)
+let discover ?started t (env : Scope.env) table column =
+  let h = establish ?started t in
+  let undefined =
+    List.filter
+      (fun item ->
+         match defined item with
+         | Some stamp -> not (Hashtbl.mem h.established stamp)
+         | None -> false)
+      (List.rev env.pending_rev)
+  in
+  ignore (run h undefined);
+  List.iter
+    (fun i -> Option.iter (fun s -> Hashtbl.replace h.established s ()) (defined i))
+    undefined;
+  let table =
+    match
+      (Lower.expr env (Infer.table_value (TransformIR.table_span table) table)).node
+    with
+    | Table t -> TransformIR.distinct_values t column
+    | _ -> invalid_arg "A table lowered to something else"
+  in
+  let r = materialize h ~ordering:Page.Unordered table in
+  Fun.protect
+    ~finally:(fun () -> discard r)
+    (fun () ->
+       List.init (Arrow_result.rows r.arrow) (fun row -> Arrow_result.value r.arrow row 0)
+       |> List.filter_map (function
+         | Arrow_result.Text s -> Some s
+         | _ -> None)
+       |> List.sort String.compare)
+;;
+
+let discovering ?started t (env : Scope.env) =
+  { env with inputs = { env.inputs with levels = discover ?started t } }
+;;
+
+let resting (env : Scope.env) =
+  { env with inputs = { env.inputs with levels = Scope.undiscovered } }
 ;;
 
 let column_index r name =
@@ -368,6 +411,12 @@ let total r = Arrow_result.rows r.arrow
 let table_of_result r = r.table
 let preview t table ~offset ~limit = page (result t table) ~offset ~limit
 
+let validated found events =
+  match found with
+  | [] -> events
+  | _ -> Validated found :: events
+;;
+
 let describe env (d : Syntax.declaration) =
   match d with
   | Let (name, _, _) ->
@@ -380,7 +429,8 @@ let describe env (d : Syntax.declaration) =
 
 let declare t (env, accepted, events) (source : Syntax.item) =
   let d = source.declaration in
-  let env, items = Elaborate.item env source in
+  let env, items = Elaborate.item (discovering t env) source in
+  let env = { (resting env) with pending_rev = [] } in
   let effects =
     List.filter
       (function
@@ -401,11 +451,11 @@ let declare t (env, accepted, events) (source : Syntax.item) =
     then events
     else (
       let h = establish t in
-      let output = run h effects in
+      let output, found = run h effects in
       List.iter
         (fun i -> Option.iter (fun s -> Hashtbl.replace h.established s ()) (defined i))
         effects;
-      if output = "" then events else Output output :: events)
+      validated found (if output = "" then events else Output output :: events))
   in
   let events = List.rev_append (describe env d) events in
   let events =
@@ -413,7 +463,8 @@ let declare t (env, accepted, events) (source : Syntax.item) =
     | Let (name, _, _), false ->
       (match Scope.lookup env name with
        | Some (Table_value { table; _ }) ->
-         Schema (total (result t table), table.schema) :: events
+         let r = result t table in
+         validated r.validations (Schema (total r, table.schema) :: events)
        | _ -> events)
     | _ -> events
   in
@@ -422,10 +473,12 @@ let declare t (env, accepted, events) (source : Syntax.item) =
       (fun events (item : TransformIR.item) ->
          match item with
          | Show { node = Table table; _ } ->
-           Table (preview t table ~offset:0 ~limit:20) :: events
+           let r = result t table in
+           validated r.validations (Table (page r ~offset:0 ~limit:20) :: events)
          | Show e ->
            let h = establish t in
-           Value (String.trim (run h [ item ]), e.typ) :: events
+           let output, found = run h [ item ] in
+           validated found (Value (String.trim output, e.typ) :: events)
          | Define _ | Write _ | Variant _ -> events)
       events
       items
@@ -446,13 +499,15 @@ let declare t (env, accepted, events) (source : Syntax.item) =
 
 let inspect t env (tap : Tap.t) =
   let _, shown =
-    Elaborate.item env { declaration = Evaluate tap.subject; span = tap.subject.span }
+    Elaborate.item
+      (discovering t env)
+      { declaration = Evaluate tap.subject; span = tap.subject.span }
   in
   match tap.kind, shown, tap.arguments with
   | Print, [ Show { node = Table table; _ } ], [] ->
     Table (preview t table ~offset:0 ~limit:20)
   | Print, [ (Show e as item) ], [] ->
-    Value (String.trim (run (establish t) [ item ]), e.typ)
+    Value (String.trim (fst (run (establish t) [ item ])), e.typ)
   | View, [ Show { node = Table table; _ } ], [] -> Viewed (tap.subject, result t table)
   | Schema, [ Show { node = Table table; _ } ], [] ->
     Schema (total (result t table), table.schema)
@@ -532,12 +587,15 @@ let verify t items =
     definitions
 ;;
 
-let check t (i : Syntax.item) = snd (Elaborate.item t.current.env i)
+let check ?(running = false) t (i : Syntax.item) =
+  let env = t.current.env in
+  snd (Elaborate.item (if running then discovering t env else env) i)
+;;
 
-let table t source =
+let table ?running t source =
   match Frontend.read source with
   | [ ({ declaration = Evaluate _; _ } as i) ] ->
-    (match check t i with
+    (match check ?running t i with
      | [ Show { node = Table table; _ } ] -> table
      | _ -> Diagnostic.fail Not_a_table "Expected a table expression")
   | _ -> Diagnostic.fail Not_a_table "Expected a table expression"
@@ -577,6 +635,7 @@ let preview_draft draft source =
   in
   let env = { t.current.env with supply = ref !(t.current.env.supply) } in
   let _, expr = Frontend.table_draft source in
+  let env = discovering ~started t env in
   match snd (Elaborate.item env { declaration = Evaluate expr; span = expr.span }) with
   | [ Show { node = Table table; _ } ] ->
     materialize (establish ~started t) ~ordering:(ordering table) table

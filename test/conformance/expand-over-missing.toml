@@ -1,0 +1,17 @@
+status = "active"
+title = "Expand over missing values"
+section = "tables.md#reshaping-and-combining"
+program = '''`expand(g, m, missing = skip)` where both columns can be missing'''
+expected = '''missing values leave each domain, and the output is present'''
+
+[run]
+source = '''
+gaps := Table([{g = None, m = 1}, {g = "b", m = None}, {g = "b", m = 2}])
+result := gaps |> expand(g, m, missing = skip)
+'''
+
+[expect]
+type = '''Table<{g: String, m: Int}>'''
+value = '''g,m
+"b",1
+"b",2'''

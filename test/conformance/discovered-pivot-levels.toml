@@ -1,5 +1,16 @@
-status = "pending"
+status = "active"
 title = "Pivot levels discovered from data"
 section = "session.md#evidence-and-locking"
 program = '''discover pivot levels B,A in full exploration without explicit levels'''
 expected = '''provisional A,B schema; explicit lock commits; changed levels require relock and downstream check'''
+
+[run]
+source = '''
+d := read_csv("conformance/data/cells.csv") |> filter(some(k), v > 5, missing = skip) |> arrange(desc(k))
+t := d |> pivot_wider(names_from = k, values_from = v, values_fn = max, missing = skip)
+'''
+
+[expect]
+value = '''id,a
+1,10
+2,30'''

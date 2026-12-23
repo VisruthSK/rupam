@@ -474,6 +474,17 @@ and constant : C.constant -> value = function
   | Picture p -> Picture p
 ;;
 
+type _ Effect.t += Validated : Validation.t -> unit Effect.t
+
+(* What a transform gives at a row holding [mine], having read [read]. *)
+let absent_under e decision ~mine ~read result =
+  match C.decided decision with
+  | C.Fail when List.mem Missing read ->
+    fail e Missing_under_error "A reduction met a missing value and missing = error"
+  | Keep when List.mem Missing read -> Missing
+  | Fail | Keep | Skip -> if mine = Missing then Missing else result ()
+;;
+
 let definition =
   let kept = Hashtbl.create 4 in
   fun ((r, policy) as key) ->
@@ -506,6 +517,17 @@ let rec eval env ?rows (e : C.expr) =
     (match rows with
      | Some { group; _ } -> Int (Integer.of_int (Array.length group))
      | None -> invalid_arg "n() outside a table")
+  | Window ((Ranking { input; _ } | Running { input; _ }), []) when C.shape e = Scalar ->
+    let xs =
+      match here input with
+      | List xs -> Array.of_list xs
+      | _ -> invalid_arg "A vector transform needs a vector"
+    in
+    let frame = { columns = [ "x", xs ]; rows = Array.length xs } in
+    let group = Array.init frame.rows Fun.id in
+    let column = { input with node = Column "x"; typ = T.column input.typ } in
+    let window = C.map (fun _ -> column) { e with typ = T.column e.typ } in
+    List (List.init frame.rows (fun row -> eval env ~rows:{ frame; group; row } window))
   | Window (window, order) ->
     (match rows with
      | None -> invalid_arg "A window outside a table"
@@ -522,6 +544,37 @@ let rec eval env ?rows (e : C.expr) =
             Option.get (Array.find_index (fun i -> compare_rows keys i row = 0) sorted)
           in
           Int (Integer.of_int (first + 1))
+        | Ranking { ties; input; decision } ->
+          let mine = value input row in
+          let xs = Array.to_list (Array.map (value input) group) in
+          let present = List.filter (( <> ) Missing) xs in
+          absent_under e decision ~mine ~read:xs (fun () ->
+            let count f = List.length (List.filter f present) in
+            let below = count (fun x -> compare_values x mine < 0)
+            and same = count (fun x -> compare_values x mine = 0) in
+            match ties with
+            | Average_ties -> Float (float_of_int ((2 * below) + same + 1) /. 2.)
+            | Min_ties -> Int (Integer.of_int (below + 1))
+            | Max_ties -> Int (Integer.of_int (below + same))
+            | Dense_ties ->
+              let smaller = List.filter (fun x -> compare_values x mine < 0) present in
+              Int
+                (Integer.of_int (List.length (List.sort_uniq compare_values smaller) + 1)))
+        | Running { average; input; decision } ->
+          let mine = value input row in
+          let xs = List.map (value input) (Array.to_list sorted) in
+          (match C.decided decision with
+           | Fail when List.mem Missing xs ->
+             fail
+               e
+               Missing_under_error
+               "A reduction met a missing value and missing = error"
+           | _ -> ());
+          let read = List.filteri (fun i _ -> i <= place) xs in
+          absent_under e decision ~mine ~read (fun () ->
+            let total = aggregate e (Fold Add) Skip (Array.of_list read) in
+            let present = List.length (List.filter (( <> ) Missing) read) in
+            if average then Float (number total /. float_of_int present) else total)
         | Shift { positions; input; default } ->
           let source = place - positions in
           if source >= 0 && source < Array.length sorted
@@ -709,6 +762,11 @@ let rec eval env ?rows (e : C.expr) =
     then Missing
     else Text (String.concat "" (List.filter_map Fun.id parts))
   | Table t -> Frame (table env t)
+  | Lookup t ->
+    let frame = table env t in
+    if frame.rows = 0
+    then Missing
+    else Record (List.map (fun (n, cells) -> n, cells.(0)) frame.columns)
   | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
 
 and apply e f args =
@@ -735,8 +793,49 @@ and table env (t : C.table) : frame =
        | Some (Frame f) -> f
        | _ -> invalid_arg ("Unbound table " ^ id.name))
     | Join j -> join env j
+    | Bind_rows tables -> bind env tables
+    | Rows columns ->
+      let column (c : C.literal_column) =
+        c.column, Array.of_list (List.map (fun e -> eval env e) c.cells)
+      in
+      { rows = List.length (List.hd columns).cells; columns = List.map column columns }
   in
   List.fold_left (fun frame (s : C.stage) -> stage env frame s.step) frame (C.stages t)
+
+and bind env tables =
+  let frames = List.map (table env) tables in
+  let names =
+    List.fold_left
+      (fun names (t : C.table) ->
+         names @ List.filter (fun n -> not (List.mem n names)) (C.names t))
+      []
+      tables
+  in
+  let column name =
+    let widened =
+      List.exists
+        (fun (t : C.table) ->
+           match List.assoc_opt name t.schema with
+           | Some typ -> T.scalar typ = Float
+           | None -> false)
+        tables
+    in
+    let promoted = function
+      | Int i when widened -> Float (Integer.to_float i)
+      | v -> v
+    in
+    ( name
+    , Array.concat
+        (List.map
+           (fun frame ->
+              match List.assoc_opt name frame.columns with
+              | Some values -> Array.map promoted values
+              | None -> Array.make frame.rows Missing)
+           frames) )
+  in
+  { rows = List.fold_left (fun n frame -> n + frame.rows) 0 frames
+  ; columns = List.map column names
+  }
 
 and read (file : C.file) =
   let reader =
@@ -1093,13 +1192,18 @@ and stage env frame (step : C.step) =
                 promoted (List.assoc (which i) frame.columns).(at i)) )
           ]
     }
-  | Pivot_wider { ids; names_from; values_from; levels } ->
+  | Pivot_wider { ids; names_from; values_from; levels; fill; discovered = _ } ->
+    let absent =
+      match fill with
+      | Some { cell; _ } -> eval env cell
+      | None -> Missing
+    in
     let groups = groups ids in
     let names = List.assoc names_from frame.columns
     and values = List.assoc values_from frame.columns in
     let cell group level =
       match List.filter (fun i -> names.(i) = Text level) (Array.to_list group) with
-      | [] -> Missing
+      | [] -> absent
       | [ i ] -> values.(i)
       | _ -> Diagnostic.fail Duplicate_pivot_cell "Two rows produce the same pivot cell"
     in
@@ -1118,9 +1222,121 @@ and stage env frame (step : C.step) =
             (fun l -> l, Array.of_list (List.map (fun (_, g) -> cell g l) groups))
             levels
     }
+  | Validate checks ->
+    List.map (fun (check, x) -> check, Array.to_list (column x)) checks
+    |> List.iter (fun (check, found) ->
+      let count v = List.length (List.filter (( = ) v) found) in
+      let report : Validation.t =
+        { check
+        ; passed = count (Bool true)
+        ; failed = count (Bool false)
+        ; unknown = count Missing
+        }
+      in
+      Effect.perform (Validated report);
+      Validation.enforce report);
+    frame
+  | Expand grid -> expand env frame grid
+  | Complete { grid; fill; everywhere } ->
+    let names = C.grid_columns grid in
+    let combinations = expand env frame grid in
+    let at (f : frame) names i = List.map (fun n -> (List.assoc n f.columns).(i)) names in
+    let same = List.for_all2 (fun a b -> equal_values a b) in
+    let existing = List.map (at frame names) (Array.to_list all) in
+    let fresh =
+      List.init combinations.rows (at combinations names)
+      |> List.filter (fun key -> not (List.exists (same key) existing))
+    in
+    let fill = List.map (fun (n, x) -> n, eval env x) fill in
+    let filled n = Option.value (List.assoc_opt n fill) ~default:Missing in
+    { rows = frame.rows + List.length fresh
+    ; columns =
+        List.map
+          (fun (n, vs) ->
+             let old =
+               if everywhere && not (List.mem n names)
+               then Array.map (fun v -> if v = Missing then filled n else v) vs
+               else vs
+             in
+             let added =
+               List.map
+                 (fun key ->
+                    match List.assoc_opt n (List.combine names key) with
+                    | Some v -> v
+                    | None -> filled n)
+                 fresh
+             in
+             n, Array.append old (Array.of_list added))
+          frame.columns
+    }
+
+and expand env frame (grid : C.grid) =
+  let same = List.for_all2 (fun a b -> equal_values a b) in
+  let once keys =
+    List.fold_left
+      (fun seen key -> if List.exists (same key) seen then seen else key :: seen)
+      []
+      keys
+    |> List.rev
+  in
+  let read names i = List.map (fun n -> (List.assoc n frame.columns).(i)) names in
+  let rows = List.init frame.rows Fun.id in
+  let kept keys =
+    if grid.present then List.filter (fun k -> not (List.mem Missing k)) keys else keys
+  in
+  let groups =
+    if grid.within = [] then [ [] ] else kept (once (List.map (read grid.within) rows))
+  in
+  let combinations group =
+    let mine = List.filter (fun i -> same (read grid.within i) group) rows in
+    List.fold_left
+      (fun partial domain ->
+         let values =
+           match (domain : C.domain) with
+           | Observed names -> kept (once (List.map (read names) mine))
+           | Supplied { values; _ } when mine = [] && C.reads_rows values -> []
+           | Supplied { values; _ } ->
+             let rows =
+               match mine with
+               | row :: _ when C.reads_rows values ->
+                 Some { frame; group = Array.of_list mine; row }
+               | _ -> None
+             in
+             (match eval env ?rows values with
+              | List vs -> once (List.map (fun v -> [ v ]) vs)
+              | _ -> invalid_arg "A domain is a vector")
+         in
+         List.concat_map (fun row -> List.map (fun v -> row @ v) values) partial)
+      [ group ]
+      grid.domains
+  in
+  let found = List.concat_map combinations groups in
+  { rows = List.length found
+  ; columns =
+      List.mapi
+        (fun k n -> n, Array.of_list (List.map (fun row -> List.nth row k) found))
+        (C.grid_columns grid)
+  }
 ;;
 
-let run ~root env items =
+let run ?(report = ignore) ~root env items =
+  let reporting work =
+    Effect.Deep.try_with
+      work
+      ()
+      { effc =
+          (fun (type a) (e : a Effect.t) ->
+            match e with
+            | Validated r ->
+              Some
+                (fun (k : (a, _) Effect.Deep.continuation) ->
+                  report r;
+                  Effect.Deep.continue k ())
+            | _ -> None)
+      }
+  in
+  reporting
+  @@ fun () ->
   let resolve =
     C.rewrite (fun e ->
       match e.node with

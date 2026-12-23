@@ -68,6 +68,8 @@ and env =
   ; strict : bool
   ; supply : int ref
   ; elaborated : int ref
+  ; binding : string option
+  ; pending_rev : TransformIR.item list
   }
 
 and inputs =
@@ -75,7 +77,11 @@ and inputs =
   ; digest : string -> string
   ; contract : string -> Contract.t
   ; absent : string -> string list option
+  ; levels : env -> TransformIR.table -> string -> string list
   }
+
+(** Rejects a pivot whose columns depend on data that has not been read. *)
+val undiscovered : env -> TransformIR.table -> string -> string list
 
 val offline : inputs
 

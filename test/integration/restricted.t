@@ -8,6 +8,12 @@ Restricted columns and values derived from them never reach an output.
   > RP
   $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"preview","params":{"source":"sorted","offset":0,"limit":1}}' | rupam session --target python-polars sorted.rp
   {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":[{"column":"region","direction":"desc"}],"columns":[{"name":"region","type":"String","cells":["South"]}]}}}
+  $ cat > counts.rp <<'RP'
+  > import contract "data-dict.yaml" as shop
+  > checked := load(shop.orders) |> validate(cost > 0, missing = skip)
+  > RP
+  $ rupam repl --target python-polars < counts.rp | tail -1
+  cost > 0: 2 passed, 1 failed, 1 unknown
   $ cat > private.rp <<'RP'
   > import contract "data-dict.yaml" as shop
   > orders := load(shop.orders) |> mutate(discount := cost * 0.5)

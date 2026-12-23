@@ -661,11 +661,30 @@ and node names (e : C.expr) : P.expr =
      | [] -> P.Str ""
      | first :: rest -> List.fold_left (fun a b -> P.Binary (Add, a, b)) first rest)
   | Table t -> table names t
+  | Lookup t ->
+    P.call "next" [ P.call "iter" [ P.meth (collected names t) "to_dicts" [] ]; P.Null ]
   | Foreign (m, f, _) ->
     Diagnostic.fail
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
+  | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
+    when C.shape e = Scalar ->
+    let values = go input in
+    let values =
+      if Host.checked names
+      then (
+        match w with
+        | Running _ ->
+          P.call
+            "rp_prefix_input"
+            [ values; P.Bool (C.decided decision = Fail); P.Bool (Host.integer input) ]
+        | Ranking _ when C.decided decision = Fail ->
+          P.call "rp_present_vector" [ values ]
+        | _ -> values)
+      else values
+    in
+    Polars.vector_window e input values
   | Reduce (r, decision, x) when C.shape x = Scalar && not (Host.checked names) ->
     vector_reduction (Dialect.reduction ~checked:false r decision x) (go x)
   | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
@@ -761,9 +780,8 @@ and match_ names subject arms =
   P.Call
     ( P.Lambda ([ "rp_subject" ], List.fold_right branch arms P.Null)
     , [ P.Positional (go subject) ] )
-;;
 
-let collected names (t : C.table) =
+and collected names (t : C.table) =
   match table names t with
   | frame when Host.checked names -> P.call "rp_collect" [ frame ]
   | P.Chain (base, links) -> P.Chain (base, links @ [ P.link "collect" [] ])

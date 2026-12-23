@@ -1,5 +1,16 @@
-status = "pending"
+status = "active"
 title = "Duplicate pivot cell"
 section = "tables.md#reshaping-and-combining"
 program = '''`pivot_wider` duplicate id/level cell; explicit `values_fn = sum`'''
 expected = '''error without aggregation; sum with aggregation'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/cells.csv")
+t := s |> pivot_wider(names_from = k, values_from = v, levels = [a, b], values_fn = sum, missing = skip)
+'''
+
+[expect]
+value = '''id,a,b
+1,15,None
+2,30,None'''

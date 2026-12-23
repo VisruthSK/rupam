@@ -54,9 +54,11 @@ type code =
   | Unsaved_analysis
   | Unsupported_column_type
   | Contract_failure
+  | Validation_failed
   | Invalid_config
   | Missing_target
   | Stale_lock
+  | Pending_schema
   | Host_failure
   | R_range
   | Internal_error

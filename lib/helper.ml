@@ -110,7 +110,8 @@ let propagates (id : C.id) body =
           | Foreign _
           | Text _
           | Absolute_path _
-          | Table _ -> true)
+          | Table _
+          | Lookup _ -> true)
        body)
 ;;
 

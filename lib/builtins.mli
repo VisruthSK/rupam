@@ -34,7 +34,12 @@ val fallback
   -> TransformIR.expr
   -> TransformIR.expr
 
-type window
+type window =
+  | Lag
+  | Lead
+  | Row_number
+  | Rank
+  | Cumulative of { average : bool }
 
 val window : string -> window option
 val window_names : string list
@@ -44,5 +49,6 @@ val windowed
   -> Syntax.span
   -> string
   -> window
+  -> missing:TransformIR.policy option
   -> (Syntax.argument option * Syntax.expr) list
   -> TransformIR.expr

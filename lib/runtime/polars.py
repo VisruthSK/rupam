@@ -31,6 +31,39 @@ def rp_checked(apply, by, conditions):
     return stage
 
 
+rp_reports = []
+
+
+def rp_validate(stage, conditions):
+    state = {"told": False}
+    counts = [
+        count.alias(f"{name}{i}")
+        for i, (_, condition) in enumerate(conditions)
+        for name, count in (
+            ("passed", condition.sum()),
+            ("failed", (~condition).sum()),
+            ("unknown", condition.is_null().sum()),
+        )
+    ]
+
+    def report(row):
+        if not state["told"]:
+            found = [
+                {"check": check, "passed": passed, "failed": failed, "unknown": unknown}
+                for (check, _), passed, failed, unknown in zip(
+                    conditions, row[::3], row[1::3], row[2::3]
+                )
+            ]
+            rp_reports.append((state, found))
+
+    def validated(frame, checks):
+        frame = stage(frame, checks).cache()
+        checks.append((frame.select(counts), report))
+        return frame
+
+    return validated
+
+
 def rp_unchecked(apply):
     return lambda frame, checks: apply(frame)
 
@@ -54,7 +87,16 @@ def rp_joined(left, right, key, covered, relationship, join):
     return frame
 
 
+def rp_bound(frames):
+    frame = pl.concat(frames, how="diagonal_relaxed")
+    frame._rp_checks = [check for each in frames for check in rp_inherited(each)]
+    return frame
+
+
 def rp_raise(flagged, failures):
+    if callable(failures):
+        failures(flagged.row(0))
+        return
     for broken, failure in zip(flagged.row(0), failures):
         if broken:
             failure()

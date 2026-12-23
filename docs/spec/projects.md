@@ -73,7 +73,13 @@ per source and target, including:
   [Dialects](dialects.md#checks-and-adapters)), keyed to
   the TransformIR, target, exact input/environment fingerprints and evaluation
   scope; explicitly committed discovered source and pivot schemas, including
-  the stage identity, parsing rules, ordered levels and provenance.
+  the stage identity, parsing rules, ordered levels and provenance. A pivot
+  without `levels =` is recorded under the binding that contains it:
+  `"pivots": [{ "binding": "wide", "names_from": "k", "levels": ["A", "B"] }]`.
+  Accepting an item, previewing a draft, tapping and `rupam lock` run the steps
+  before the pivot to find its levels. `:type`, completion, the language server,
+  `rupam check` and `rupam compile` only read the lock, and report
+  `pending-schema` when it has no entry.
 
 Only a target-independent proof may be shared across dialects. A successful
 R computation cannot certify a Python computation with different numerical

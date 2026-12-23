@@ -625,12 +625,39 @@ module Make (Tables : Dplyr.TABLES) = struct
                 | Time -> R.call "rp_clock" [ go x ]
                 | _ -> R.call "rp_dynamic" [ go x ]))
            (Host.inserted_text pieces))
-    | Table t -> D.table names t
+    | Table t -> D.table ~scalar:(value names) names t
+    | Lookup t ->
+      R.call "rp_lookup" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
         Dialect_capability
         ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
+    | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
+      when C.shape e = Scalar ->
+      let checked = Host.checked names in
+      let x = R.Name "rp_x" in
+      let checks =
+        if checked && C.decided decision = Fail && T.is_optional input.typ
+        then [ "rp_x", R.call "rp_complete" [ x ] ]
+        else []
+      in
+      let checks, result =
+        match w with
+        | Ranking { ties; _ } -> checks, Dplyr.ranking ties input decision x
+        | Running { average; _ } ->
+          let skips = T.is_optional input.typ && C.decided decision <> Keep in
+          let checks =
+            if checked && Host.integer input
+            then checks @ [ "rp_total", R.call "rp_int_sum" [ x ] ]
+            else checks
+          in
+          let result = Dplyr.running ~vector:true ~average ~skips x in
+          checks, if checked then R.call "rp_finite" [ result ] else result
+        | _ -> assert false
+      in
+      R.Call
+        (R.Function ([ "rp_x" ], R.Block (checks, result)), [ R.Positional (go input) ])
     | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
       Dplyr.vector_reduction ~checked:(Host.checked names) r policy x (go x)
     | Column _ | Reduce _ | Window _ | Count ->
@@ -723,7 +750,8 @@ module Make (Tables : Dplyr.TABLES) = struct
 
   let show names (e : C.expr) =
     match e.node with
-    | Table t -> R.call "print" [ R.call "as_tibble" [ D.table names t ] ]
+    | Table t ->
+      R.call "print" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
     | _ ->
       let v = checked names (value names e) in
       R.Call
@@ -752,7 +780,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Show e -> Some (R.Expression (show names e))
     | Write (e, path) ->
       (match e.node with
-       | Table t -> Some (R.Expression (D.write names t ~path))
+       | Table t -> Some (R.Expression (D.write ~scalar:(value names) names t ~path))
        | _ -> None)
   ;;
 
@@ -805,9 +833,12 @@ module Make (Tables : Dplyr.TABLES) = struct
          "cat"
          [ R.call
              "rp_result"
-             [ D.table names t; R.String path; R.strings (Dplyr.integer_columns t) ]
+             [ D.table ~scalar:(value names) names t
+             ; R.String path
+             ; R.strings (Dplyr.integer_columns t)
+             ]
          ])
   ;;
 
-  let table = D.table
+  let table names t = D.table ~scalar:(value names) names t
 end

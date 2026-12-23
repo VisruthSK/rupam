@@ -23,6 +23,7 @@ type table =
   { file : string
   ; columns : column list
   ; rows : value list list
+  ; inline : bool
   }
 
 type policy =
@@ -97,8 +98,44 @@ type joining =
   ; coverage : coverage
   }
 
+type domain =
+  | Observed of string list
+  | Supplied of string * value list
+
+type combining =
+  { domains : domain list
+  ; within : string option
+  ; completes : ((string * expr) list * bool) option
+  ; policy : policy option
+  }
+
+type transform =
+  | Rank of string option
+  | Cumulative_sum
+  | Cumulative_mean
+
+type transforming =
+  { output : string
+  ; transform : transform
+  ; input : string
+  ; order : (string * bool) list
+  ; per : string option
+  ; missing : policy option
+  }
+
+type widening =
+  { names_from : string
+  ; values_from : string
+  ; levels : string list option
+  ; ids : string list option
+  ; reduction : string option
+  ; fill : expr option
+  ; missing : policy option
+  }
+
 type verb =
   | Filter of expr * policy option
+  | Validate of expr * policy option * string option
   | Mutate of (string * expr) list * string list * policy option
   | Across of string list * string * string list * policy option
   | Select of string list
@@ -108,10 +145,13 @@ type verb =
   | Count of string list * policy option
   | Summarize of (string * expr) list * string list * policy option
   | Join of joining
+  | Bind_rows of table
   | Assert_key of string list
   | Head of int
   | Pivot_longer of string list * string * string
-  | Pivot_wider of string * string * string list
+  | Pivot_wider of widening
+  | Combine of combining
+  | Transform of transforming
 
 type program =
   { input : table
@@ -233,7 +273,31 @@ let schema t =
   ^ "}"
 ;;
 
-let read t = Printf.sprintf "read_csv(%S, schema = %s)" t.file (schema t)
+(* A table whose every column shows a value can be written out instead of read. *)
+let written t =
+  let shown i = List.exists (fun row -> List.nth row i <> Missing) t.rows in
+  if
+    t.inline
+    && t.columns <> []
+    && List.for_all shown (List.init (List.length t.columns) Fun.id)
+  then Some t.rows
+  else None
+;;
+
+let read t =
+  match written t with
+  | None -> Printf.sprintf "read_csv(%S, schema = %s)" t.file (schema t)
+  | Some rows ->
+    let record row =
+      "{"
+      ^ String.concat
+          ", "
+          (List.map2 (fun c v -> c.name ^ " = " ^ literal v) t.columns row)
+      ^ "}"
+    in
+    "Table([" ^ String.concat ", " (List.map record rows) ^ "])"
+;;
+
 let arguments parts = "(" ^ String.concat ", " parts ^ ")"
 let binding (n, e) = n ^ " := " ^ expression e
 
@@ -256,7 +320,9 @@ let relationship_name = function
 let verb_name v =
   match v with
   | Join { kind; _ } -> join_name kind
+  | Bind_rows _ -> "bind_rows"
   | Filter _ -> "filter"
+  | Validate _ -> "validate"
   | Mutate (_, [], _) -> "mutate"
   | Mutate _ -> "grouped mutate"
   | Across _ -> "across"
@@ -271,10 +337,16 @@ let verb_name v =
   | Head _ -> "slice_head"
   | Pivot_longer _ -> "pivot_longer"
   | Pivot_wider _ -> "pivot_wider"
+  | Transform { transform = Rank _; _ } -> "rank"
+  | Transform { transform = Cumulative_sum; _ } -> "cumsum"
+  | Transform { transform = Cumulative_mean; _ } -> "cummean"
+  | Combine { completes = None; _ } -> "expand"
+  | Combine { completes = Some _; _ } -> "complete"
 ;;
 
 let verb_names =
   [ "filter"
+  ; "validate"
   ; "mutate"
   ; "grouped mutate"
   ; "across"
@@ -291,15 +363,24 @@ let verb_names =
   ; "full_join"
   ; "semi_join"
   ; "anti_join"
+  ; "bind_rows"
   ; "assert_key"
   ; "slice_head"
   ; "pivot_longer"
   ; "pivot_wider"
+  ; "expand"
+  ; "complete"
+  ; "rank"
+  ; "cumsum"
+  ; "cummean"
   ]
 ;;
 
 let verb = function
   | Filter (p, policy) -> "filter" ^ arguments (expression p :: options policy)
+  | Validate (p, policy, limit) ->
+    let limit = Option.map (fun x -> "stop_above = " ^ x) limit in
+    "validate" ^ arguments ((expression p :: options policy) @ Option.to_list limit)
   | Mutate (bindings, by, policy) ->
     "mutate" ^ arguments (List.map binding bindings @ options ~by policy)
   | Across (columns, f, by, policy) ->
@@ -314,6 +395,7 @@ let verb = function
   | Count (keys, policy) -> "count" ^ arguments (keys @ options policy)
   | Summarize (bindings, by, policy) ->
     "summarize" ^ arguments (List.map binding bindings @ options ~by policy)
+  | Bind_rows other -> "bind_rows" ^ arguments [ read other ]
   | Join { kind; right; key; missing; relationship; coverage } ->
     join_name kind
     ^ arguments
@@ -334,12 +416,65 @@ let verb = function
       (String.concat ", " columns)
       names_to
       values_to
-  | Pivot_wider (names_from, values_from, levels) ->
-    Printf.sprintf
-      "pivot_wider(names_from = %s, values_from = %s, levels = [%s])"
-      names_from
-      values_from
-      (String.concat ", " (List.map (fun l -> "\"" ^ l ^ "\"") levels))
+  | Pivot_wider w ->
+    let given name show =
+      Option.fold ~none:[] ~some:(fun x -> [ name ^ " = " ^ show x ])
+    in
+    let listed items = "[" ^ String.concat ", " items ^ "]" in
+    "pivot_wider"
+    ^ arguments
+        ([ "names_from = " ^ w.names_from; "values_from = " ^ w.values_from ]
+         @ given
+             "levels"
+             (fun levels -> listed (List.map (fun l -> "\"" ^ l ^ "\"") levels))
+             w.levels
+         @ given "id_cols" listed w.ids
+         @ given "values_fn" Fun.id w.reduction
+         @ given "values_fill" expression w.fill
+         @ options w.missing)
+  | Transform t ->
+    let name, ties =
+      match t.transform with
+      | Rank ties -> "rank", Option.to_list (Option.map (fun t -> "ties = " ^ t) ties)
+      | Cumulative_sum -> "cumsum", []
+      | Cumulative_mean -> "cummean", []
+    in
+    let key (n, descending) = if descending then "desc(" ^ n ^ ")" else n in
+    let order =
+      if t.order = []
+      then []
+      else [ "order_by = [" ^ String.concat ", " (List.map key t.order) ^ "]" ]
+    in
+    let value = name ^ arguments ((t.input :: ties) @ order) in
+    "mutate"
+    ^ arguments
+        ((t.output ^ " := " ^ value)
+         :: options ?by:(Option.map (fun n -> [ n ]) t.per) t.missing)
+  | Combine c ->
+    let domain = function
+      | Observed [ name ] -> name
+      | Observed names -> "nesting" ^ arguments names
+      | Supplied (name, values) ->
+        name ^ " = [" ^ String.concat ", " (List.map literal values) ^ "]"
+    in
+    let given =
+      match c.completes with
+      | None -> []
+      | Some (fill, everywhere) ->
+        (if fill = []
+         then []
+         else
+           [ "fill = {"
+             ^ String.concat ", " (List.map (fun (n, x) -> n ^ " = " ^ expression x) fill)
+             ^ "}"
+           ])
+        @ if everywhere then [ "explicit = all" ] else []
+    in
+    (if c.completes = None then "expand" else "complete")
+    ^ arguments
+        (List.map domain c.domains
+         @ given
+         @ options ?by:(Option.map (fun n -> [ n ]) c.within) c.policy)
 ;;
 
 let source p =
@@ -350,7 +485,7 @@ let tables p =
   p.input
   :: List.filter_map
        (function
-         | Join { right; _ } -> Some right
+         | Join { right; _ } | Bind_rows right -> Some right
          | _ -> None)
        p.verbs
 ;;
@@ -384,8 +519,10 @@ let ordering p =
        match order, v with
        | _, Arrange keys -> Sorted (List.map fst keys)
        | Unordered, _ -> Unordered
-       | Sorted _, (Filter _ | Join { kind = Semi | Anti; _ } | Assert_key _ | Head _) ->
-         order
+       | ( Sorted _
+         , ( Filter _ | Validate _
+           | Join { kind = Semi | Anti; _ }
+           | Assert_key _ | Head _ | Transform _ ) ) -> order
        | Sorted keys, Mutate (bindings, _, _) ->
          if mentions keys (List.map fst bindings) then Unordered else order
        | Sorted keys, Across (columns, _, _, _) ->
@@ -401,8 +538,14 @@ let ordering p =
                  | None -> k)
               keys)
        | ( Sorted _
-         , (Distinct _ | Count _ | Summarize _ | Join _ | Pivot_longer _ | Pivot_wider _)
-         ) -> Unordered)
+         , ( Distinct _
+           | Count _
+           | Summarize _
+           | Join _
+           | Bind_rows _
+           | Pivot_longer _
+           | Pivot_wider _
+           | Combine _ ) ) -> Unordered)
     Unordered
     p.verbs
 ;;
@@ -468,8 +611,30 @@ let replace_nth n replacement e =
 
 let helper_name = "extracted"
 
+let rec undetermined e =
+  match e.form with
+  | Column n -> [ n, e ]
+  | Coalesce (a, b) | If (_, a, b) -> undetermined a @ undetermined b
+  | _ -> []
+;;
+
+let parameter sub name =
+  let converted =
+    List.concat_map
+      (fun e ->
+         match e.form with
+         | Call (("Int" | "Float" | "String"), [ x ]) -> undetermined x
+         | _ -> [])
+      (subexpressions sub)
+  in
+  match List.assoc_opt name converted with
+  | Some column ->
+    name ^ ": " ^ scalar_name column.result ^ if column.nullable then "?" else ""
+  | None -> name
+;;
+
 let expression_sites = function
-  | Filter (p, _) -> [ p ]
+  | Filter (p, _) | Validate (p, _, _) -> [ p ]
   | Mutate (bindings, _, _) | Summarize (bindings, _, _) -> List.map snd bindings
   | Across _
   | Select _
@@ -478,15 +643,19 @@ let expression_sites = function
   | Distinct _
   | Count _
   | Join _
+  | Bind_rows _
   | Assert_key _
   | Head _
   | Pivot_longer _
-  | Pivot_wider _ -> []
+  | Pivot_wider _
+  | Combine _
+  | Transform _ -> []
 ;;
 
 let with_sites verb sites =
   match verb, sites with
   | Filter (_, policy), [ p ] -> Filter (p, policy)
+  | Validate (_, policy, limit), [ p ] -> Validate (p, policy, limit)
   | Mutate (bindings, by, policy), es ->
     Mutate (List.map2 (fun (n, _) e -> n, e) bindings es, by, policy)
   | Summarize (bindings, by, policy), es ->
@@ -531,7 +700,7 @@ let extractions p =
                               Printf.sprintf
                                 "%s(%s) := %s"
                                 helper_name
-                                (String.concat ", " parameters)
+                                (String.concat ", " (List.map (parameter sub) parameters))
                                 (expression sub)
                             in
                             [ ( definition
@@ -608,6 +777,8 @@ let shrink_bindings bindings =
 
 let shrink_verb = function
   | Filter (p, policy) -> Seq.map (fun p -> Filter (p, policy)) (smaller p)
+  | Validate (p, policy, limit) ->
+    Seq.map (fun p -> Validate (p, policy, limit)) (smaller p)
   | Mutate (bindings, by, policy) ->
     Seq.map (fun b -> Mutate (b, by, policy)) (shrink_bindings bindings)
   | Summarize (bindings, by, policy) ->
@@ -620,6 +791,8 @@ let shrink_verb = function
       (Seq.map
          (fun rows -> Join { j with right = { j.right with rows } })
          (removals j.right.rows))
+  | Bind_rows other ->
+    Seq.map (fun rows -> Bind_rows { other with rows }) (removals other.rows)
   | Across (columns, f, by, policy) ->
     Seq.filter_map
       (fun columns ->
@@ -632,8 +805,31 @@ let shrink_verb = function
   | Count _
   | Assert_key _
   | Head _
-  | Pivot_longer _
-  | Pivot_wider _ -> Seq.empty
+  | Pivot_longer _ -> Seq.empty
+  | Transform t ->
+    List.to_seq [ { t with per = None }; { t with missing = None } ]
+    |> Seq.filter (fun smaller -> smaller <> t)
+    |> Seq.map (fun t -> Transform t)
+  | Combine c ->
+    let without =
+      List.mapi
+        (fun i _ -> { c with domains = List.filteri (fun j _ -> i <> j) c.domains })
+        c.domains
+      |> List.filter (fun c -> c.domains <> [])
+    in
+    List.to_seq ({ c with within = None } :: without)
+    |> Seq.filter (fun smaller -> smaller <> c)
+    |> Seq.map (fun c -> Combine c)
+  | Pivot_wider w ->
+    List.to_seq
+      (List.filter
+         (( <> ) w)
+         [ { w with ids = None }
+         ; { w with fill = None }
+         ; { w with reduction = None }
+         ; { w with missing = None }
+         ])
+    |> Seq.map (fun w -> Pivot_wider w)
 ;;
 
 let shrink p yield =

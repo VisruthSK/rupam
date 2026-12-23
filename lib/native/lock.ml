@@ -21,6 +21,13 @@ type schema =
   }
 [@@deriving yojson]
 
+type pivot =
+  { binding : string option [@yojson.option]
+  ; names_from : string
+  ; levels : string list
+  }
+[@@deriving yojson]
+
 type entry =
   { source : string
   ; target : Target.t
@@ -28,6 +35,7 @@ type entry =
   ; strict : bool
   ; inputs : input list
   ; schemas : schema list
+  ; pivots : pivot list [@default []] [@yojson_drop_if fun pivots -> pivots = []]
   }
 [@@deriving yojson]
 
@@ -67,7 +75,57 @@ let print_schemas entry =
     (fun schema ->
        print_endline schema.path;
        List.iter (fun c -> Printf.printf "  %s  %s\n" c.name c.type_) schema.columns)
-    entry.schemas
+    entry.schemas;
+  List.iter
+    (fun p ->
+       Printf.printf
+         "%s: columns from %s\n  %s\n"
+         (Option.value p.binding ~default:"unnamed pivot")
+         p.names_from
+         (String.concat ", " p.levels))
+    entry.pivots
+;;
+
+let pivots items =
+  let found = ref [] in
+  let note binding (step : TransformIR.step) =
+    match step with
+    | Pivot_wider { names_from; levels; discovered = true; _ } ->
+      (match
+         List.find_opt (fun p -> p.binding = binding && p.names_from = names_from) !found
+       with
+       | None -> found := { binding; names_from; levels } :: !found
+       | Some p when p.levels = levels -> ()
+       | Some _ ->
+         Diagnostic.fail
+           Pivot_shape
+           (Printf.sprintf
+              "Two pivots%s take their columns from %s, so the lock cannot tell them \
+               apart. Give each its own name"
+              (Option.fold ~none:"" ~some:(fun n -> " in " ^ n) binding)
+              names_from))
+    | _ -> ()
+  in
+  let search binding e =
+    ignore
+      (TransformIR.exists
+         (fun e ->
+            (match e.node with
+             | Table t ->
+               List.iter
+                 (fun (s : TransformIR.stage) -> note binding s.step)
+                 (TransformIR.stages t)
+             | _ -> ());
+            false)
+         e)
+  in
+  List.iter
+    (function
+      | TransformIR.Define (id, e) -> search (Some id.name) e
+      | Show e | Write (e, _) -> search None e
+      | Variant _ -> ())
+    items;
+  List.rev !found
 ;;
 
 let tables items =
@@ -111,6 +169,7 @@ let analysis ~(project : Project.t) ~source items =
              { path = Rupam.Location.relative ~root path; sha256 = Data_file.digest path })
           (unique TransformIR.sources)
     ; schemas
+    ; pivots = pivots items
     }
   in
   root, entry, unique TransformIR.contracts
@@ -185,4 +244,26 @@ let require ~project ~source items =
           run rupam lock %s to commit them."
          current.source
          current.source)
+;;
+
+let levels ~(project : Project.t) ~source (env : Rupam.Scope.env) table column =
+  let root = directory project source in
+  let source = Rupam.Location.relative ~root source in
+  let entries =
+    List.filter
+      (fun e ->
+         e.source = source
+         && Option.fold
+              ~none:true
+              ~some:(fun target -> e.target = target)
+              project.target.value)
+      (Option.value (load root) ~default:[])
+  in
+  match
+    List.find_opt
+      (fun p -> p.binding = env.binding && p.names_from = column)
+      (List.concat_map (fun e -> e.pivots) entries)
+  with
+  | Some p -> p.levels
+  | None -> Rupam.Scope.undiscovered env table column
 ;;

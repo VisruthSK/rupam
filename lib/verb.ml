@@ -15,7 +15,11 @@ type t =
   | Assert_key
   | Pivot_longer
   | Pivot_wider
+  | Validate
+  | Expand
+  | Complete
   | Join of C.join_kind
+  | Bind_rows
 
 type output =
   | Print
@@ -41,12 +45,20 @@ type _ option_ =
   | Names_from : string option_
   | Values_from : string option_
   | Levels : string list option_
+  | Id_cols : string list option_
+  | Values_fn : Syntax.expr option_
+  | Values_fill : Syntax.expr option_
+  | Fill : (string * Syntax.expr) list option_
+  | Explicit : bool option_
+  | Warn_above : float option_
+  | Stop_above : float option_
 
 type any_option = Option : 'a option_ -> any_option
 
 type labels =
   | Options_only
   | Column_names
+  | Domains
 
 type declaration =
   { name : string
@@ -71,6 +83,13 @@ let label : type a. a option_ -> string = function
   | Names_from -> "names_from"
   | Values_from -> "values_from"
   | Levels -> "levels"
+  | Id_cols -> "id_cols"
+  | Values_fn -> "values_fn"
+  | Values_fill -> "values_fill"
+  | Fill -> "fill"
+  | Explicit -> "explicit"
+  | Warn_above -> "warn_above"
+  | Stop_above -> "stop_above"
 ;;
 
 let labels d = List.map (fun (Option o) -> label o) d.options
@@ -250,11 +269,69 @@ let declaration = function
       [ Option Cols; Option Names_to; Option Values_to ]
   | Pivot_wider ->
     declare
-      ~cases:[ "pivot-wider" ]
+      ~cases:
+        [ "pivot-wider"
+        ; "duplicate-pivot-cell"
+        ; "duplicate-pivot-without-reduction"
+        ; "pivot-fills-absent-cells"
+        ]
       "pivot_wider"
-      "names_from = k, values_from = v, levels = [..]"
-      [ Option Names_from; Option Values_from; Option Levels ]
+      "names_from = k, values_from = v, levels = [..], values_fn = reduction"
+      [ Option Names_from
+      ; Option Values_from
+      ; Option Levels
+      ; Option Id_cols
+      ; Option Values_fn
+      ; Option Values_fill
+      ; Option Missing
+      ]
+  | Validate ->
+    declare
+      ~cases:
+        [ "validation-fractions"
+        ; "failure-fraction-per-check"
+        ; "unknown-row-under-keep"
+        ; "unknown-row-under-error"
+        ; "optional-check-needs-policy"
+        ]
+      "validate"
+      "condition, ..., warn_above = fraction, stop_above = fraction, missing = skip | \
+       keep | error"
+      [ Option Warn_above; Option Stop_above; Option Missing ]
+  | Expand ->
+    declare
+      ~cases:
+        [ "expand-crosses-columns"
+        ; "nesting-keeps-observed-combinations"
+        ; "expand-over-missing"
+        ]
+      ~labels:Domains
+      "expand"
+      "columns, nesting(a, b), name = values, by = key"
+      grouped
+  | Complete ->
+    declare
+      ~cases:
+        [ "complete-fills-absent-rows"
+        ; "complete-inside-groups"
+        ; "complete-fills-existing-gaps"
+        ; "complete-retains-skipped-rows"
+        ]
+      ~labels:Domains
+      "complete"
+      "columns, name = values, fill = {name = value}, explicit = new_only | all, by = key"
+      (Option Fill :: Option Explicit :: grouped)
   | Join kind -> join kind
+  | Bind_rows ->
+    declare
+      ~cases:
+        [ "bind-different-columns"
+        ; "bind-promotes-int-to-float"
+        ; "bind-incompatible-columns"
+        ]
+      "bind_rows"
+      "other, ..."
+      []
 ;;
 
 let output = function
@@ -277,7 +354,7 @@ let all =
   ; Assert_key
   ]
   @ List.map (fun k -> Join k) [ Left; Inner; Right; Full; Semi; Anti ]
-  @ [ Pivot_longer; Pivot_wider ]
+  @ [ Bind_rows; Pivot_longer; Pivot_wider; Expand; Complete; Validate ]
 ;;
 
 let outputs = [ Print; Write_parquet ]

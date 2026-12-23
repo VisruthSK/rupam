@@ -153,6 +153,20 @@ let conditions ~stops e =
              false
            | Fold (Add | Multiply) | Mean | Median | Var | Sd -> true
            | Fold (Least | Greatest) | First | Last | Count | Distinct -> false)
+        | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->
+          let inside = whole scope in
+          ignore (through inside input);
+          if C.decided decision = Fail && T.is_optional input.typ
+          then note inside (Values_present input);
+          (match e.node with
+           | Window (Running _, _) when Host.integer input -> note inside (Int_sum input)
+           | Window (Running _, _) ->
+             let typ = { input.typ with shape = T.known_shape Scalar } in
+             note
+               inside
+               (Finite { e with typ; node = Reduce (Fold Add, Decided Skip, input) })
+           | _ -> ());
+          false
         | Window _ ->
           C.children e |> List.iter (absorbed (whole scope));
           false
@@ -173,4 +187,22 @@ let conditions ~stops e =
   in
   ignore (visit { within_rows = []; within_groups = [] } e);
   List.rev !found
+;;
+
+let domain_conditions ~stops (grid : C.grid) =
+  let present (like : C.expr) name =
+    let typ = T.optional (T.column (T.single T.Bool)) in
+    let column = { like with C.typ; node = Column name } in
+    bool column (Unary (Not, bool column (Builtin (Absent, [ column ]))))
+  in
+  C.grid_expressions grid
+  |> List.filter C.reads_rows
+  |> List.concat_map (fun values ->
+    let kept = if grid.present then List.map (present values) grid.within else [] in
+    (match C.computed_domain values with
+     | Some (Domain_range (first, last)) -> [ first; last ]
+     | Some (Domain_items items) -> items
+     | None -> invalid_arg "A computed domain is a range or list")
+    |> List.concat_map (conditions ~stops)
+    |> List.map (fun c -> { c with rows = kept @ c.rows }))
 ;;

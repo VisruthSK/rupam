@@ -178,6 +178,7 @@ let rec expr env (e : C.expr) : C.expr =
      | _ -> seal e)
   | Constant _ | Absent | Column _ | Count -> seal e
   | Table t -> seal { e with node = Table (C.map_table go t) }
+  | Lookup t -> seal { e with node = Lookup (C.map_table go t) }
   | Convert x when T.repr (element_base x.typ) = T.repr (element_base e.typ) -> go x
   | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ | Coalesce _ ->
     let e = C.map go e in

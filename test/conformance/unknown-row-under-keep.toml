@@ -1,0 +1,20 @@
+status = "active"
+title = "An unknown row leaves the fraction undefined under keep"
+section = "contracts.md#validation"
+program = '''`validate(ok, missing = keep, stop_above = 0)` where two rows are missing'''
+expected = '''the rows pass through and no threshold applies'''
+
+[run]
+source = '''
+t := Table([{id = 1, ok = TRUE}, {id = 2, ok = FALSE}, {id = 3, ok = None}, {id = 4, ok = None}]) |> assert_key(id)
+result := t |> validate(ok, missing = keep, stop_above = 0)
+'''
+
+[expect]
+type = '''Table<{id: Int, ok: Bool?}>'''
+value = '''id,ok
+1,TRUE
+2,FALSE
+3,None
+4,None'''
+validations = '''ok: 1 passed, 1 failed, 2 unknown, so no failure fraction'''

@@ -256,7 +256,7 @@ results are compared. A pending case is specified but not yet implemented.
 | non-record-alias-as-schema | Non-record alias as a schema | `type Id = Int` used as `read_csv(..., schema = Id)` | rejected: a schema is a record type, `wrong-arguments` | active |
 | record-alias-as-schema | Record alias as a schema | `type Customer = {customer_id: Int, name: String}` used as `read_csv(..., schema = Customer)` and as the annotation `Table<Customer>` | accepted: the alias means the same as the record type it names | active |
 | table-annotation-column-order | Table annotation and column order | helper annotated `(t: Table<{a: Int, b: String}>)` applied to a table whose columns are `b, a` | accepted; the result keeps the order `b, a` | active |
-| table-from-records | Table from records | `Table([{a = 1}, {a = 2.5}])` | table `{a:Float}`; unordered, no inferred uniqueness solely from construction | pending |
+| table-from-records | Table from records | `Table([{a = 1}, {a = 2.5}])` | table `{a:Float}`; unordered, no inferred uniqueness solely from construction | active |
 
 ### [Variants and enums](types.md#variants-and-enums)
 
@@ -420,7 +420,8 @@ results are compared. A pending case is specified but not yet implemented.
 | left-join-coverage | Coverage of a left join | left join with unmatched left order, `unmatched = error` | coverage error; unrelated unused right rows alone do not fail | active |
 | left-join-missing-keys | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
-| lookup-by-key | Lookup by key | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error | pending |
+| lookup-by-key | Lookup by key | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error | active |
+| lookup-on-non-key | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
 | many-to-one-relationship-violated | Many-to-one relationship violated | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | the run fails with `join-relationship` before output | active |
 | one-to-one-relationship-duplicates | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | optional-and-required-keys | Optional and required keys of one type | required `customer_id` joined to optional `customer_id` with `missing = skip` | compatible keys; a missing key never matches | active |
@@ -435,15 +436,39 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| bind-different-columns | Row bind with different columns | row bind `{id:Int, x:Int}` with `{id:Int, y:Float}` | schema id:Int, x:Int?, y:Float?; missing cells added | pending |
-| complete-fills-absent-rows | Complete fills absent rows | complete January and March cases to months `1..3` | February row created with None; fill changes only new cells by default | pending |
-| duplicate-pivot-cell | Duplicate pivot cell | `pivot_wider` duplicate id/level cell; explicit `values_fn = sum` | error without aggregation; sum with aggregation | pending |
+| bind-different-columns | Row bind with different columns | row bind `{id:Int, x:Int}` with `{id:Int, y:Float}` | schema id:Int, x:Int?, y:Float?; missing cells added | active |
+| bind-incompatible-columns | Row bind of incompatible columns | bind a table whose `v` is `Int` with one whose `v` is `String` | `type-mismatch` that names the column | active |
+| bind-promotes-int-to-float | Row bind promotes Int to Float | bind a table whose `v` is `Int` with two whose `v` is `Float` | `v` is `Float`; every row of every table, with no key and no order | active |
+| complete-fills-absent-rows | Complete fills absent rows | complete January and March cases to months `1..3` | February row created with None; fill changes only new cells by default | active |
+| complete-fills-existing-gaps | Complete fills existing gaps on request | `complete(k, fill = {v = 0}, explicit = all)` where a retained cell is None | the retained None becomes 0 and the column is present | active |
+| complete-inside-groups | Complete inside groups with fill | `complete(month = 1..3, by = site, fill = {cases = 0})` | each site has three months, and new cells hold 0 | active |
+| complete-observed-range | Complete a range within each group | Fill gaps between the first and last year at each site | Only the first site has a gap | active |
+| complete-retains-skipped-rows | Complete retains rows its domains skip | `complete(m = 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
+| complete-widens-bound-integers | Complete widens a bound integer vector | Complete Float doses from integer lengths | The domain matches the existing dose and adds the second dose | active |
+| complete-widens-observed-range | Complete widens a range read from Int columns | Complete a Float column from the range of an Int column in each group | The range matches stored doses and adds the absent one | active |
+| computed-domain-form | A domain read from the table is a range or a list | Choose between a range and a list with `if` in each group | `unsupported-feature`: a domain that reads the table is a range or a list | active |
+| duplicate-pivot-cell | Duplicate pivot cell | `pivot_wider` duplicate id/level cell; explicit `values_fn = sum` | error without aggregation; sum with aggregation | active |
+| duplicate-pivot-without-reduction | Duplicate pivot cell without a reduction | the same pivot without `values_fn` | `duplicate-pivot-cell` | active |
+| expand-crosses-columns | Expand crosses the values of columns | `expand(site, month)` on two sites and two months | all four combinations, unique on both columns | active |
+| expand-empty-observed-range | An empty table has no observed range | Expand a range on an empty input | No combinations are generated | active |
 | expand-over-enum-levels | Expand over enum levels | `expand` over known enum with an unobserved level and year `2025..2026` | complete Cartesian product, including unobserved level | pending |
+| expand-over-missing | Expand over missing values | `expand(g, m, missing = skip)` where both columns can be missing | missing values leave each domain, and the output is present | active |
+| nesting-keeps-observed-combinations | Nesting keeps observed combinations together | `expand(nesting(site, month), year = [2020, 2021])` | each observed pair with each year | active |
+| observed-domain-overflow | A domain read from a column can overflow | Complete with one more than the largest Int in a group | `arithmetic-overflow`: the sum is outside the range of Int | active |
+| optional-domain-needs-policy | A domain that can be missing needs a policy | `expand(g, m)` where `g` can be missing | `missing-policy-required` | active |
 | pivot-cell-duplicate-at-run | Duplicate pivot cell at run time | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key | the run fails with `duplicate-pivot-cell` | active |
+| pivot-fill-reads-binding | A pivot fill reads a binding | `pivot_wider(..., values_fill = n)` | absent cells hold the binding's value | active |
+| pivot-fills-absent-cells | Filling absent pivot cells | `values_fill = 0` where one cell is absent and another holds `None` | only the absent cell is filled | active |
+| pivot-id-columns | Pivot id columns | `id_cols =` naming some of the remaining columns, and naming none | one row per id combination; one row without ids | active |
 | pivot-levels-from-enum | Pivot levels from an enum | enum-derived levels Height, Weight, only Height observed | both output columns in declared order; missing Weight cell optional | pending |
 | pivot-longer-promotes-values | Pivot longer promotes values | `pivot_longer` over integer and float measurements | common Float with exact checked promotion | active |
 | pivot-longer | Pivot longer | `pivot_longer(cols = [x, y], names_to := k, values_to := v)` | one row per cell: the column name in `k`, its value in `v` | active |
+| pivot-reduction-over-missing | Pivot reduction over missing values | `values_fn = sum` over a value column that can be missing, with no policy | `missing-policy-required` | active |
 | pivot-wider | Pivot wider | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell | one row per id; the absent cell is `None` | active |
+| records-with-different-fields | Records with different fields | `Table([{a = 1}, {b = 2}])` | `type-mismatch` that lists the first record's fields | active |
+| skipped-group-domain-overflow | A skipped group does not compute its domain | Expand with a domain that would overflow only where the group is missing | The skipped group reports no overflow | active |
+| supplied-domain-reads-binding | A supplied domain reads a binding named like a column | `complete(k = [^k, 1], fill = {v = n})` beside a binding `k` | the binding supplies the value | active |
+| table-with-missing-fields | Table from records with missing fields and bindings | records whose fields hold `None`, a date, a binding and a field order of their own | fields match by name, a field that holds `None` is optional | active |
 | unlisted-pivot-level | Unlisted pivot level | `pivot_wider(names_from = k, values_from = v, levels = [a])` where a key is not a level | the run fails with `pivot-shape` | active |
 
 ### [Reading and writing](tables.md#reading-and-writing)
@@ -508,14 +533,26 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| cumulative-int-sum-overflow | A cumulative sum of Int is checked | `cumsum(x, order_by = id)` past the largest Int | `arithmetic-overflow` | active |
+| cumulative-mean-within-groups | Cumulative mean within groups | `cummean(y, order_by = desc(o))` with `by = g` | each group averages from its own last row back, in the original rows | active |
+| cumulative-sum-missing-policy | Cumulative sums under a missing policy | `cumsum(x, order_by = id)` under `skip` and `keep` where one `x` is missing | skip continues past the gap, keep stays missing from it on | active |
+| cumulative-sum-needs-order | A cumulative sum needs an order | `cumsum(x)` on rows with no order | `unordered-slice` | active |
 | lag-by-optional-column | Lag ordered by a column that can be missing | `lag(id, order_by = value)` where one `value` is missing | the row with a missing `value` comes last | active |
 | lag-in-expression | Lag inside an expression | `value - lag(value, order_by = month)` per patient, and `lag` in a `filter` | the change since the previous row; `None` for the first | active |
 | lag-in-helper | Lag in a helper | `change(x, when) := x - lag(x, order_by = when)` used per patient | the helper reads its columns in the given order | active |
 | lag-of-lag | Lag of a lag | `lag(lag(id, order_by = month), order_by = month)` per patient | the id two rows earlier; `None` for the first two | active |
 | lead-offset-and-default | Lead, offset and default | `lead(value, n = 2, default = 0, order_by = desc(month))` per patient | descending order; rows past the end take the default, missing values stay missing | active |
+| rank-text-by-bytes | Rank text by its bytes | `rank(s)` on `["b", "B", "é", "a"]` | uppercase first, accented letters last | active |
+| rank-tie-methods | Rank with each way to break ties | `rank(x)` with `ties = average`, `min`, `max` and `dense` on `[3, 1, 3, 7]` | average is Float, the rest are Int | active |
+| rank-under-missing-policy | Rank under a missing policy | `rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks the present rows, keep leaves the whole column missing | active |
 | row-numbers | Row numbers | `row_number(order_by = [month, desc(id)])` over the table and `row_number(order_by = month)` per patient | positions from 1 in the given order | active |
 | standardize-missing-values | Standardize with missing values | `standardize([2.0,None,4.0], missing = skip)` | `[-0.70710678,None,0.70710678]` | active |
 | standardize-reads-whole-column | Standardize reads the whole column | `standardize(revenue)` | whole-column; `Float?` | active |
+| vector-prefix-means | Running means use vector order | Average successive prefixes of an integer vector | Each result is a Float | active |
+| vector-prefix-sums | Running sums preserve missing positions in vectors | Sum a vector with a gap | The accumulator resumes after the gap | active |
+| vector-rank-missing-error | Rank rejects a missing vector element under error | Rank a vector containing None with missing = error | The missing element stops the run | active |
+| vector-ranks | Ranks share ties in a vector | Rank three observations with a tie | Tied values receive their average rank | active |
+| vector-sum-overflow | A vector prefix sum checks integer overflow | Accumulate past the largest Int | The checked sum fails | active |
 
 ### [Numbers](stdlib.md#numbers)
 
@@ -600,9 +637,13 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | contract-range-not-enforced | Contract range is not enforced | `range: [0, 100]` with a value of 101 | no failure | pending |
+| failure-fraction-per-check | Each check has its own failure fraction | `validate(id > 1, id > 2, stop_above = 0.4)` on ids 1 to 4 | `validation-failed` for `id > 2` alone | active |
+| optional-check-needs-policy | A check that can be missing needs a policy | `validate(ok)` where `ok` is a `Bool?` | `optional-condition` | active |
 | required-contract-column-missing | Missing value in a required contract column | contracted source with `None` in a required column | validation fails before output | pending |
 | required-contract-column-nan | NaN in a required contract column | required contracted float with NaN; conditional assertion `not active or population > 0` | requiredness fails after normalisation; no unconditional positive refinement | pending |
-| validation-fractions | Validation fractions with missing predicates | validate predicates `[TRUE,FALSE,None,None]`, `[None,None]`, empty under skip | counts 1/1/2 and fraction 0.5; all unknown and empty yield undefined fraction, thresholds not applied | pending |
+| unknown-row-under-error | An unknown row fails before the thresholds under error | `validate(ok, missing = error, stop_above = 0)` where two rows are missing | `missing-under-error` | active |
+| unknown-row-under-keep | An unknown row leaves the fraction undefined under keep | `validate(ok, missing = keep, stop_above = 0)` where two rows are missing | the rows pass through and no threshold applies | active |
+| validation-fractions | Validation fractions with missing predicates | validate predicates `[TRUE,FALSE,None,None]`, `[None,None]`, empty under skip | counts 1/1/2 and fraction 0.5; all unknown and empty yield undefined fraction, thresholds not applied | active |
 
 ## Dialects
 
@@ -688,7 +729,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| discovered-pivot-levels | Pivot levels discovered from data | discover pivot levels B,A in full exploration without explicit levels | provisional A,B schema; explicit lock commits; changed levels require relock and downstream check | pending |
+| discovered-pivot-levels | Pivot levels discovered from data | discover pivot levels B,A in full exploration without explicit levels | provisional A,B schema; explicit lock commits; changed levels require relock and downstream check | active |
 | inferred-source-schema | Inferred source schema | source schema discovery accepted by explicit lock | no manual schema declaration needed; inferred schema remains provisional before acceptance | pending |
 | input-changes-during-analysis | Input changes during analysis | input changes between verification and reading during Rupam analysis | use the pinned snapshot or report a consistency error before export | pending |
 | proofs-do-not-cross-snapshots | Proofs do not cross snapshots | unknown domain in a generic helper instantiated on two different snapshots | successful proof for first cannot justify second; second rechecks | pending |

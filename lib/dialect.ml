@@ -42,11 +42,13 @@ let rec table ~checked (t : C.table) =
              | Some Many_to_many -> j.relationship
              | relationship -> if checked then relationship else None)
         }
-    | source -> source
+    | Bind_rows tables -> Bind_rows (List.map (table ~checked) tables)
+    | (Read _ | Load _ | Bound _ | Rows _) as source -> source
   in
   let kept (s : C.stage) =
     match s.step with
-    | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ -> checked
+    | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ | Validate _ ->
+      checked
     | _ -> true
   in
   { t with source; stages_rev = List.filter kept t.stages_rev }

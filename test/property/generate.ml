@@ -53,10 +53,13 @@ let rows columns =
   G.list_size (G.return count) (G.flatten_list (List.map cell columns))
 ;;
 
+let inline = G.oneof_weighted [ 3, G.return false; 1, G.return true ]
+
 let table ~file =
   let* columns = columns [ "a"; "b"; "c"; "d" ] in
   let* rows = rows columns in
-  G.return { file; columns; rows }
+  let* inline = inline in
+  G.return { file; columns; rows; inline }
 ;;
 
 let literal (scalar : scalar) =
@@ -224,6 +227,7 @@ type state =
   { columns : column list
   ; fresh : int
   ; pivots : (string * string * string list) list
+  ; combined : bool
   }
 
 let fresh state prefix =
@@ -298,21 +302,26 @@ let rec mentions_column e =
 let step state =
   let columns = state.columns in
   let filter =
-    ( 3
-    , let rec condition attempts =
-        let* p = expression columns Bool 2 in
-        if mentions_column p
-        then G.return p
-        else if attempts > 0
-        then condition (attempts - 1)
-        else (
-          let c = List.hd columns in
-          let column = make (Column c.name) c.scalar c.optional in
-          G.return (make (Binary (Equal, column, column)) Bool c.optional))
-      in
-      let* p = condition 4 in
+    let rec condition attempts =
+      let* p = expression columns Bool 2 in
+      if mentions_column p
+      then G.return p
+      else if attempts > 0
+      then condition (attempts - 1)
+      else (
+        let c = List.hd columns in
+        let column = make (Column c.name) c.scalar c.optional in
+        G.return (make (Binary (Equal, column, column)) Bool c.optional))
+    in
+    ( 4
+    , let* p = condition 4 in
       let* policy = policy p.nullable in
-      G.return (Filter (p, policy), state) )
+      let* limit = G.oneof_list [ None; Some "0"; Some "0.5"; Some "0.9" ] in
+      let* step =
+        G.oneof_weighted
+          [ 3, G.return (Filter (p, policy)); 1, G.return (Validate (p, policy, limit)) ]
+      in
+      G.return (step, state) )
   in
   let mutate =
     ( 3
@@ -472,6 +481,51 @@ let step state =
               } ) )
       ]
   in
+  let bind =
+    [ ( 3
+      , let* shared = subset columns in
+        let name, state = fresh state "u" in
+        let number, state = state.fresh, { state with fresh = state.fresh + 1 } in
+        let* own = pick [ []; [ { name; scalar = Text; optional = false } ] ] in
+        let* own_first = G.bool in
+        let* shared =
+          G.flatten_list
+            (List.map
+               (fun c ->
+                  let* scalar =
+                    if numeric c.scalar then pick [ Int; Float ] else G.return c.scalar
+                  in
+                  let* optional = G.bool in
+                  G.return { c with scalar; optional })
+               shared)
+        in
+        let others = if own_first then own @ shared else shared @ own in
+        let* rows = rows others in
+        let* inline = inline in
+        let find name = List.find_opt (fun c -> c.name = name) in
+        let merged c =
+          match find c.name shared with
+          | None -> { c with optional = true }
+          | Some o ->
+            { c with
+              scalar = (if o.scalar = Float then Float else c.scalar)
+            ; optional = c.optional || o.optional
+            }
+        in
+        G.return
+          ( Bind_rows
+              { file = Printf.sprintf "right%d.csv" number
+              ; columns = others
+              ; rows
+              ; inline
+              }
+          , { state with
+              columns =
+                List.map merged columns
+                @ List.map (fun c -> { c with optional = true }) own
+            } ) )
+    ]
+  in
   let join =
     match keys columns with
     | [] -> []
@@ -539,7 +593,8 @@ let step state =
             else G.return None
           in
           let file, state = fresh state "right" in
-          let right = { file = file ^ ".csv"; columns = right_columns; rows } in
+          let* inline = inline in
+          let right = { file = file ^ ".csv"; columns = right_columns; rows; inline } in
           let optional c = { c with optional = true } in
           let joined =
             match kind with
@@ -568,13 +623,18 @@ let step state =
   let single =
     List.map
       (fun (w, g) -> w, G.map (fun (v, s) -> [ v ], s) g)
-      ([ filter; mutate; select; rename; arrange ] @ grouped @ across @ grouping @ join)
+      ([ filter; mutate; select; rename; arrange ]
+       @ grouped
+       @ across
+       @ grouping
+       @ join
+       @ bind)
   in
   let top =
     match List.filter (fun c -> not c.optional) (keys columns) with
     | [] -> []
     | candidates ->
-      [ ( 1
+      [ ( 2
         , let* chosen = subset candidates in
           let names =
             List.map (fun c -> c.name) (List.filteri (fun i _ -> i < 2) chosen)
@@ -634,6 +694,51 @@ let step state =
                 } )) )
       ]
   in
+  let widened key value levels columns state =
+    let v = List.find (fun c -> c.name = value) columns in
+    let keyed = List.exists (fun c -> c.name = key && c.optional) columns in
+    let others = List.filter (fun c -> c.name <> key && c.name <> value) columns in
+    let* ids =
+      if others = []
+      then G.return None
+      else
+        G.oneof_weighted
+          [ 3, G.return None
+          ; 1, G.map Option.some (subset others)
+          ; 1, G.return (Some [])
+          ]
+    in
+    let* reduction =
+      match v.scalar with
+      | Int | Float ->
+        G.oneof_weighted
+          [ 2, G.return None
+          ; 3, G.map Option.some (pick [ "sum"; "mean"; "min"; "max" ])
+          ]
+      | Date -> G.oneof_weighted [ 2, G.return None; 1, G.return (Some "max") ]
+      | Bool | Text -> G.return None
+    in
+    let scalar = if reduction = Some "mean" then Program.Float else v.scalar in
+    let* fill =
+      G.oneof_weighted [ 2, G.return None; 1, G.map Option.some (literal scalar) ]
+    in
+    let* missing = policy (keyed || (v.optional && reduction <> None)) in
+    let* listed = G.oneof_weighted [ 2, G.return true; 1, G.return false ] in
+    let kept = Option.value ids ~default:others in
+    let cell name = { name; scalar; optional = v.optional || fill = None } in
+    G.return
+      ( [ Program.Pivot_wider
+            { names_from = key
+            ; values_from = value
+            ; levels = (if listed then Some levels else None)
+            ; ids = Option.map (List.map (fun c -> c.name)) ids
+            ; reduction
+            ; fill
+            ; missing
+            }
+        ]
+      , { state with columns = kept @ List.map cell levels } )
+  in
   let wider =
     let present name = List.exists (fun c -> c.name = name) columns in
     match
@@ -648,21 +753,160 @@ let step state =
     | pivots ->
       [ ( 8
         , let* key, value, levels = G.oneof_list pivots in
-          let v = List.find (fun c -> c.name = value) columns in
           let ids = List.filter (fun c -> c.name <> key && c.name <> value) columns in
           let clashes = List.exists (fun c -> List.mem c.name levels) ids in
           if clashes
           then G.return ([ Select (List.map (fun c -> c.name) columns) ], state)
-          else
-            G.return
-              ( [ Pivot_wider (key, value, levels) ]
-              , { state with
-                  columns =
-                    ids
-                    @ List.map
-                        (fun l -> { name = l; scalar = v.scalar; optional = true })
-                        levels
-                } ) )
+          else widened key value levels columns state )
+      ]
+  in
+  let transforms =
+    let ordered = List.filteri (fun i _ -> i < 4) (keys columns) in
+    let numbers = List.filter (fun c -> numeric c.scalar) columns in
+    let ranked = List.filter (fun c -> c.scalar <> Bool) columns in
+    let transform input (transform : Program.transform) result order =
+      let others = List.filter (fun c -> c.name <> input.name) (keys columns) in
+      let* per =
+        if others = []
+        then G.return None
+        else
+          G.oneof_weighted
+            [ 2, G.return None; 1, G.map Option.some (G.oneof_list others) ]
+      in
+      let grouped = Option.fold ~none:false ~some:(fun c -> c.optional) per in
+      let* missing = policy (input.optional || grouped) in
+      let output, state = fresh state "w" in
+      let optional = input.optional || (missing = Some Skip && grouped) in
+      G.return
+        ( [ Program.Transform
+              { output
+              ; transform
+              ; input = input.name
+              ; order
+              ; per = Option.map (fun c -> c.name) per
+              ; missing
+              }
+          ]
+        , { state with
+            columns = replace columns { name = output; scalar = result; optional }
+          } )
+    in
+    (if ranked = []
+     then []
+     else
+       [ ( 2
+         , let* input = G.oneof_list ranked in
+           let* ties =
+             pick [ None; Some "average"; Some "min"; Some "max"; Some "dense" ]
+           in
+           let result : Program.scalar =
+             match ties with
+             | None | Some "average" -> Float
+             | Some _ -> Int
+           in
+           transform input (Rank ties) result [] )
+       ])
+    @
+    if numbers = [] || ordered = []
+    then []
+    else
+      [ ( 4
+        , let* input = G.oneof_list numbers in
+          let* average = G.bool in
+          let* directions = G.list_size (G.return (List.length ordered)) G.bool in
+          let order = List.map2 (fun c d -> c.name, d) ordered directions in
+          if average
+          then transform input Cumulative_mean Float order
+          else transform input Cumulative_sum input.scalar order )
+      ]
+  in
+  let combine =
+    let candidates = keys columns in
+    if state.combined || candidates = []
+    then []
+    else
+      [ ( 3
+        , let* chosen = subset candidates in
+          let chosen = List.filteri (fun i _ -> i < 3) chosen in
+          let* completes = G.bool in
+          let* domains =
+            match chosen with
+            | [ a; b ] -> G.oneof_list [ [ [ a ]; [ b ] ]; [ [ a; b ] ]; [ [ a ] ] ]
+            | [ a; b; c ] -> G.oneof_list [ [ [ a; b ]; [ c ] ]; [ [ c ]; [ a ] ] ]
+            | one -> G.return [ one ]
+          in
+          let used = List.concat domains in
+          let spare = List.filter (fun c -> not (List.memq c used)) candidates in
+          let* within =
+            if spare = []
+            then G.return None
+            else
+              G.oneof_weighted
+                [ 2, G.return None; 1, G.map Option.some (G.oneof_list spare) ]
+          in
+          let left =
+            List.filter
+              (fun c -> not (List.exists (( == ) c) used || within = Some c))
+              candidates
+          in
+          let given c =
+            G.map (fun vs -> c, vs) (G.list_size (G.int_range 1 3) (value c.scalar))
+          in
+          let* supplied =
+            if left <> []
+            then
+              G.oneof_weighted
+                [ 1, G.return None; 1, G.map Option.some (G.oneof_list left) ]
+            else G.return None
+          in
+          let* supplied =
+            match supplied with
+            | None -> G.return None
+            | Some c -> G.map Option.some (given c)
+          in
+          let read = Option.to_list within @ used in
+          let* policy = policy (List.exists (fun c -> c.optional) read) in
+          let taken = read @ Option.to_list (Option.map fst supplied) in
+          let others = List.filter (fun c -> not (List.memq c taken)) columns in
+          let* filled = if others = [] then G.return [] else subset others in
+          let* fill =
+            G.flatten_list
+              (List.map (fun c -> G.map (fun e -> c.name, e) (literal c.scalar)) filled)
+          in
+          let* everywhere = G.bool in
+          let present c = if policy = Some Skip then { c with optional = false } else c in
+          let step : Program.combining =
+            { domains =
+                List.map
+                  (fun cs -> Program.Observed (List.map (fun c -> c.name) cs))
+                  domains
+                @ List.map
+                    (fun (c, vs) -> Program.Supplied (c.name, vs))
+                    (Option.to_list supplied)
+            ; within = Option.map (fun c -> c.name) within
+            ; completes = (if completes then Some (fill, everywhere) else None)
+            ; policy
+            }
+          in
+          let after =
+            if completes
+            then
+              List.map
+                (fun c ->
+                   if List.memq c taken
+                   then c
+                   else if List.mem_assoc c.name fill
+                   then { c with optional = c.optional && not everywhere }
+                   else { c with optional = true })
+                columns
+            else
+              List.map present read
+              @ List.map
+                  (fun (c, _) -> { c with optional = false })
+                  (Option.to_list supplied)
+          in
+          G.return
+            ([ Program.Combine step ], { state with columns = after; combined = true }) )
       ]
   in
   let reshape =
@@ -672,23 +916,12 @@ let step state =
          , let* verbs, state = longer in
            match verbs with
            | [ Pivot_longer (names, key, value) ] ->
-             let v = List.find (fun c -> c.name = value) state.columns in
-             let ids =
-               List.filter (fun c -> c.name <> key && c.name <> value) state.columns
-             in
-             G.return
-               ( verbs @ [ Pivot_wider (key, value, names) ]
-               , { state with
-                   columns =
-                     ids
-                     @ List.map
-                         (fun l -> { name = l; scalar = v.scalar; optional = true })
-                         names
-                 } )
+             let* wide, state = widened key value names state.columns state in
+             G.return (verbs @ wide, state)
            | _ -> G.return (verbs, state) ))
       longer
   in
-  G.oneof_weighted (single @ top @ longer @ wider @ reshape)
+  G.oneof_weighted (single @ top @ longer @ wider @ reshape @ transforms @ combine)
 ;;
 
 let program =
@@ -701,6 +934,8 @@ let program =
       let* step_verbs, state = step state in
       go state (n - 1) (List.rev_append step_verbs verbs)
   in
-  let* verbs = go { columns = input.columns; fresh = 1; pivots = [] } count [] in
+  let* verbs =
+    go { columns = input.columns; fresh = 1; pivots = []; combined = false } count []
+  in
   G.return { input; verbs }
 ;;

@@ -928,8 +928,123 @@ and call ctx span (f : Syntax.expr) args =
      | Some _, _ -> fail span Wrong_arguments (n ^ " needs a table")
      | None, _ when Source.mem n ->
        table_value span (Source.table ctx.env span n ~location:(location ctx) args)
+     | None, (None, rows) :: rest when n = "Table" -> rows_table ctx span rows rest
+     | None, (None, t) :: rest when n = "lookup" -> lookup_row ctx span t rest
      | None, _ -> named_call ctx span f n args)
   | _ -> apply_syntax ctx span f args
+
+and rows_table ctx span (rows : Syntax.expr) rest =
+  if rest <> [] then fail span Wrong_arguments "Table takes one vector of records";
+  let fields (row : Syntax.expr) =
+    match row.form with
+    | Record fields -> row.span, fields
+    | _ -> fail row.span Unsupported_feature "Write each row as a record, {name = value}"
+  in
+  match rows.form with
+  | List [] ->
+    fail
+      rows.span
+      Wrong_arguments
+      "A table with no records has no columns to infer. Read or filter one instead"
+  | List items ->
+    let items = List.map fields items in
+    let names = List.map fst (snd (List.hd items)) in
+    if List.length names <> List.length (List.sort_uniq compare names)
+    then fail rows.span Duplicate_name "A record repeats a field name";
+    if names = []
+    then fail rows.span Wrong_arguments "A record needs a field to make a table";
+    List.iter
+      (fun (span, fields) ->
+         if List.sort compare (List.map fst fields) <> List.sort compare names
+         then
+           fail
+             span
+             Type_mismatch
+             ("Every record of a table has the same fields. The first has "
+              ^ String.concat ", " names))
+      items;
+    let column name : C.literal_column =
+      let cells = List.map (fun (_, fields) -> expr ctx (List.assoc name fields)) items in
+      if List.for_all (fun (c : C.expr) -> c.node = Absent) cells
+      then
+        fail
+          rows.span
+          Wrong_arguments
+          (Printf.sprintf "Every record holds None for %s, so its type is unknown" name);
+      List.iter (fun (c : C.expr) -> ignore (single c)) cells;
+      match (list ctx rows.span cells).node with
+      | List cells ->
+        let base = T.scalar (List.hd cells).typ in
+        let typ =
+          if List.exists (fun (c : C.expr) -> T.is_optional c.typ) cells
+          then T.optional (T.single base)
+          else T.single base
+        in
+        { column = name; holds = typ; cells }
+      | _ -> assert false
+    in
+    let columns = List.map column names in
+    table_value
+      span
+      { source = Rows columns
+      ; stages_rev = []
+      ; schema = List.map (fun (c : C.literal_column) -> c.column, c.holds) columns
+      ; rest = None
+      ; keys = []
+      ; order = None
+      ; restricted = []
+      ; refinements = []
+      ; relations = []
+      }
+  | _ ->
+    fail
+      rows.span
+      Unsupported_feature
+      "Table takes the records themselves, [{a = 1}, {a = 2}], not a vector by name"
+
+and lookup_row ctx span t rest =
+  let t = table ctx t in
+  match rest with
+  | [ (Some (Configures (Plain key) | Defines (Plain key)), value) ] ->
+    let typ =
+      match List.assoc_opt key t.schema with
+      | Some typ -> typ
+      | None -> fail span Unknown_column ("No column named " ^ key)
+    in
+    if not (C.unique t [ key ])
+    then
+      fail
+        span
+        Not_a_key
+        (Printf.sprintf
+           "lookup returns one row, and nothing shows that %s is a key of this table. \
+            Check it first with assert_key(%s)"
+           key
+           key);
+    if t.restricted <> []
+    then
+      fail
+        span
+        Restricted_output
+        ("This row would show restricted columns: " ^ String.concat ", " t.restricted);
+    let value = expr { ctx with columns = None } value in
+    ignore (single value);
+    expect_base value.span (T.scalar typ) (T.scalar value.typ);
+    let column = make span (T.column typ) (Column key) in
+    let optional = T.is_optional typ || T.is_optional value.typ in
+    let same = T.column (T.single Bool) in
+    let matches =
+      make
+        span
+        (if optional then T.optional same else same)
+        (Binary (Equal, column, value))
+    in
+    make
+      span
+      (T.optional (T.single (Record (T.closed t.schema))))
+      (Lookup (C.add_stage span (Filter matches) t))
+  | _ ->
+    fail span Wrong_arguments "lookup takes a table and one key, lookup(t, k = value)"
 
 and named_call ctx span f n args =
   let helper (h : helper) =
@@ -941,12 +1056,19 @@ and named_call ctx span f n args =
   match lookup ctx.env n, Prelude.find n, List.assoc_opt n ctx.env.library with
   | None, None, Some h -> helper (Helper.at span h)
   | None, None, None when Builtins.window n <> None ->
-    Builtins.windowed
-      (builtins (unguarded ctx))
-      span
-      n
-      (Option.get (Builtins.window n))
-      args
+    let given, args =
+      List.partition (fun (label, _) -> label = Some (Configures (Plain "missing"))) args
+    in
+    let kind = Option.get (Builtins.window n) in
+    let missing =
+      match kind, given with
+      | (Rank | Cumulative _), (_, p) :: _ -> Some (policy p)
+      | (Rank | Cumulative _), [] -> ctx.missing
+      | (Lag | Lead | Row_number), [] -> None
+      | (Lag | Lead | Row_number), _ :: _ ->
+        fail span Unknown_option (n ^ " takes no argument named missing")
+    in
+    Builtins.windowed (builtins (unguarded ctx)) span n kind ~missing args
   | None, None, None when Prelude.conversion n <> None ->
     convert ctx span n (Option.get (Prelude.conversion n)) args
   | None, Some b, _ ->
@@ -1038,7 +1160,11 @@ and expand ctx span n (template : template) args =
   let env =
     List.fold_left
       (fun env (p, x) -> bind env p (Inline (expr ctx x)))
-      expansion.closure
+      { expansion.closure with
+        inputs = ctx.env.inputs
+      ; binding = ctx.env.binding
+      ; pending_rev = ctx.env.pending_rev
+      }
       expansion.tables
   in
   let missing =
@@ -1478,5 +1604,10 @@ and stage_context ctx : Verbs.context =
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
   ; constant = (fun x -> constant_value ctx (expr { ctx with columns = None } x))
+  ; levels =
+      (fun t name ->
+        match (close ctx (table_value (C.table_span t) t)).node with
+        | Table t -> ctx.env.inputs.levels ctx.env t name
+        | _ -> assert false)
   }
 ;;

@@ -228,6 +228,27 @@ let event : Session.event -> Yojson.Safe.t = function
         )
       ]
   | Typed t -> `Assoc [ "kind", `String "type"; "type", typ t ]
+  | Validated found ->
+    `Assoc
+      [ "kind", `String "validated"
+      ; ( "checks"
+        , `List
+            (List.map
+               (fun (v : Validation.t) ->
+                  `Assoc
+                    [ "condition", `String v.check.condition
+                    ; "passed", `Int v.passed
+                    ; "failed", `Int v.failed
+                    ; "unknown", `Int v.unknown
+                    ; ( "fraction"
+                      , Option.fold
+                          ~none:`Null
+                          ~some:(fun x -> `Float x)
+                          (Validation.fraction v) )
+                    ; "warning", `Bool (Validation.warns v)
+                    ])
+               found) )
+      ]
   | Inspection_failed d ->
     `Assoc [ "kind", `String "inspection-failed"; "diagnostic", snd (diagnostic d) ]
   | Bars (column, f) ->

@@ -1,0 +1,14 @@
+status = "active"
+title = "A domain read from the table is a range or a list"
+section = "tables.md#reshaping-and-combining"
+program = '''Choose between a range and a list with `if` in each group'''
+expected = '''`unsupported-feature`: a domain that reads the table is a range or a list'''
+
+[run]
+source = '''
+t := Table([{g = "a", y = 1}, {g = "a", y = 3}, {g = "b", y = 5}])
+result := t |> expand(k = if (n() > 1) min(y)..max(y) else [0], by = g)
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

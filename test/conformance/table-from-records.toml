@@ -1,5 +1,16 @@
-status = "pending"
+status = "active"
 title = "Table from records"
 section = "types.md#records-and-rows"
 program = '''`Table([{a = 1}, {a = 2.5}])`'''
 expected = '''table `{a:Float}`; unordered, no inferred uniqueness solely from construction'''
+
+[run]
+source = '''
+t := Table([{a = 1}, {a = 2.5}])
+'''
+
+[expect]
+type = '''Table<{a: Float}>'''
+value = '''a
+1.0
+2.5'''

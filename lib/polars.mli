@@ -1,3 +1,9 @@
+val vector_window
+  :  TransformIR.expr
+  -> TransformIR.expr
+  -> Python_syntax.expr
+  -> Python_syntax.expr
+
 val table
   :  checked:bool
   -> scalar:(TransformIR.expr -> Python_syntax.expr)

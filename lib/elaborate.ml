@@ -278,7 +278,7 @@ let rec declaration env (d : Syntax.declaration) =
     ( { (bind env name binding) with known = inner.known; constants = inner.constants }
     , items )
   | Let (name, None, x) ->
-    let ctx = Infer.context env in
+    let ctx = Infer.context { env with binding = Some name } in
     let e = finish env ctx (Infer.expr ctx x) in
     let id = fresh_id env name in
     let binding =
@@ -329,7 +329,12 @@ and block_items env name (x : Syntax.expr) =
   match x.form with
   | Local (local, value, rest) ->
     let env, items = declaration env (Let (local, None, value)) in
-    let env, more = block_items env name rest in
+    let env, more =
+      block_items
+        { env with pending_rev = List.rev_append items env.pending_rev }
+        name
+        rest
+    in
     env, items @ more
   | Set (setting_name, value, rest) ->
     block_items (with_setting env (setting ~span:x.span setting_name value)) name rest
@@ -345,7 +350,7 @@ let program env declarations =
   List.fold_left
     (fun (env, items) d ->
        let env, more = item env d in
-       env, items @ more)
+       { env with pending_rev = List.rev_append more env.pending_rev }, items @ more)
     (env, [])
     declarations
 ;;

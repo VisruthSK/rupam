@@ -57,16 +57,15 @@ let targeted directory target strict action =
     action project)
 ;;
 
-let elaborate (project : Project.t) path ds =
-  snd
-    (Elaborate.program
-       (Elaborate.environment
-          ~inputs:Native.inputs
-          ~directory:(Project.base project (Filename.dirname path))
-          ~strict:project.strict.value
-          ())
-       ds)
+let scope (project : Project.t) path =
+  Elaborate.environment
+    ~inputs:{ Native.inputs with levels = Lock.levels ~project ~source:path }
+    ~directory:(Project.base project (Filename.dirname path))
+    ~strict:project.strict.value
+    ()
 ;;
+
+let elaborate project path ds = snd (Elaborate.program (scope project path) ds)
 
 let generate (project : Project.t) root items =
   let module B = (val Backend.of_target (Project.require_target project)) in
@@ -94,15 +93,33 @@ let lock target strict path =
   targeted (Filename.dirname path) target strict
   @@ fun project ->
   with_program path (fun ds ->
-    let items = elaborate project path ds in
     let target = Project.require_target project in
-    if Target.runs_sessions target
-    then (
-      let session = Session.create ~project ~directory:(Filename.dirname path) in
+    let runs = Target.runs_sessions target in
+    let session =
+      (* A dialect that only compiles finds a pivot's columns through the one that runs. *)
+      Session.create
+        ~directory:(Filename.dirname path)
+        ~project:
+          (if runs
+           then project
+           else
+             { project with
+               target =
+                 { project.target with value = Some (Target.default target.language) }
+             })
+    in
+    let items =
       Fun.protect
         ~finally:(fun () -> Session.close session)
-        (fun () -> Session.verify session items))
-    else
+        (fun () ->
+           let items =
+             snd (Elaborate.program (Session.discovering session (scope project path)) ds)
+           in
+           if runs then Session.verify session items;
+           items)
+    in
+    if not runs
+    then
       Runtime.run
         (Runtime.resolve project target.language)
         target.language

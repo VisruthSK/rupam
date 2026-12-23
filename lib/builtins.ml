@@ -117,8 +117,23 @@ type window =
   | Lag
   | Lead
   | Row_number
+  | Rank
+  | Cumulative of { average : bool }
 
-let windows = [ "lag", Lag; "lead", Lead; "row_number", Row_number ]
+let windows =
+  [ "lag", Lag
+  ; "lead", Lead
+  ; "row_number", Row_number
+  ; "rank", Rank
+  ; "cumsum", Cumulative { average = false }
+  ; "cummean", Cumulative { average = true }
+  ]
+;;
+
+let ties =
+  [ "average", C.Average_ties; "min", Min_ties; "max", Max_ties; "dense", Dense_ties ]
+;;
+
 let window_names = List.map fst windows
 let window n = List.assoc_opt n windows
 
@@ -133,11 +148,12 @@ let ordering ctx (x : Syntax.expr) =
   | _ -> [ key x ]
 ;;
 
-let windowed ctx span name kind args =
+let windowed ctx span name kind ~missing args =
   let accepted =
     match kind with
     | Lag | Lead -> [ "n"; "default"; "order_by" ]
-    | Row_number -> [ "order_by" ]
+    | Row_number | Cumulative _ -> [ "order_by" ]
+    | Rank -> [ "ties" ]
   in
   let named, given =
     List.partition_map
@@ -151,7 +167,47 @@ let windowed ctx span name kind args =
   in
   let option label = List.assoc_opt label named in
   let order = Option.fold ~none:[] ~some:(ordering ctx) (option "order_by") in
+  let read (x : Syntax.expr) =
+    let input = ctx.expr x in
+    let parts =
+      try T.parts ~at:span ~allowed:T.collection input.typ with
+      | T.Shapes (earlier, later) -> shape_failure span earlier later
+      | T.Mismatch -> fail span Column_required (name ^ " reads a column or vector")
+    in
+    input, parts
+  in
   match kind, given with
+  | Rank, [ x ] ->
+    let input, parts = read x in
+    expect_base x.span (T.fresh_base ~kind:Comparable ctx.level) parts.base;
+    let ties =
+      match option "ties" with
+      | None -> C.Average_ties
+      | Some { form = Name (_, n); _ } when List.mem_assoc n ties -> List.assoc n ties
+      | Some x -> fail x.span Wrong_arguments "ties is average, min, max or dense"
+    in
+    let decision =
+      Requirement.transform ctx.ledger span ~name ~positional:false missing input
+    in
+    make
+      span
+      { parts with base = (if ties = Average_ties then T.Float else Int) }
+      (Window (Ranking { ties; input; decision }, []))
+  | Cumulative { average }, [ x ] ->
+    let input, parts = read x in
+    if order <> []
+    then Terms.constrain span (fun () -> T.restrict ~at:span [ T.Column ] input.typ.shape);
+    expect_base x.span (T.fresh_base ~kind:Number ctx.level) parts.base;
+    let decision =
+      Requirement.transform ctx.ledger span ~name ~positional:(order = []) missing input
+    in
+    let input = if average then to_float input else input in
+    make
+      span
+      { parts with base = (T.parts input.typ).base }
+      (Window (Running { average; input; decision }, order))
+  | (Rank | Cumulative _), _ ->
+    fail span Wrong_arguments (name ^ " takes one column or vector")
   | Row_number, [] ->
     if not ctx.in_table
     then fail span Column_required "row_number() numbers the rows of a table";

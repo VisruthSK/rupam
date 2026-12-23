@@ -1,0 +1,14 @@
+status = "active"
+title = "A cumulative sum of Int is checked"
+section = "stdlib.md#transforms"
+program = '''`cumsum(x, order_by = id)` past the largest Int'''
+expected = '''`arithmetic-overflow`'''
+
+[run]
+source = '''
+t := Table([{id = 1, x = 9007199254740991}, {id = 2, x = 1}]) |> assert_key(id)
+result := t |> mutate(a := cumsum(x, order_by = id))
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

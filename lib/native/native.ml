@@ -12,5 +12,6 @@ let inputs : Scope.inputs =
   ; digest = Data_file.digest
   ; contract = Data_dict.import
   ; absent
+  ; levels = Scope.undiscovered
   }
 ;;
