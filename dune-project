@@ -35,4 +35,6 @@
  (name rupam-dev)
  (synopsis "Internal tools for developing Rupam")
  (allow_empty)
- (depends rupam))
+ (depends
+  rupam
+  bechamel))

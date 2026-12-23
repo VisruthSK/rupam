@@ -16,7 +16,7 @@ private def renderOption (render : α → String) : Option α → String
 private def tuple (cells : List String) : String :=
   "(" ++ String.intercalate ", " cells ++ ")"
 
-private def c52 : Outcome String := do
+private def kleeneLogic : Outcome String := do
   let missing := boolLit none
   let falsity := boolLit (some false)
   let truth := boolLit (some true)
@@ -373,20 +373,29 @@ private def c110 : Outcome String := do
       s!"{(Lean.Json.str label).compress},{(x.get row).val},{renderOption (fun n => toString n.val) value}") results
   pure (String.intercalate "\n" ("g,x,r" :: (render "A" groupA.rows a ++ render "B" groupB.rows b)))
 
-private def c119 : Outcome String := do
+private def renderBool (value : Bool) : String := if value then "TRUE" else "FALSE"
+
+private def quote (text : String) : String := "\"" ++ text ++ "\""
+
+private def renderTable (header : List String) (rows : List (List String)) : String :=
+  String.intercalate "\n" ((header :: rows).map (String.intercalate ","))
+
+private def reductionInsideConditional : Outcome String := do
   let group : Group ⟨0, 2⟩ := ⟨[0, 1], by decide⟩
   let scope := EvaluationScope.group group
+  let g := ["A", "A"]
   let x : Vector Float 2 := #v[2.0, 4.0]
-  let flags : ScopedCalculation scope Bool := .pointwise (fun row => .ok (row.val == 0))
+  let flag : Vector Bool 2 := #v[true, false]
+  let flags : ScopedCalculation scope Bool := .pointwise (fun row => .ok (flag.get row))
   let values : ScopedCalculation scope Float := .pointwise (fun row => .ok (x.get row))
   let zero : ScopedCalculation scope (Option Float) := .broadcast (fun _ => .ok (some 0.0))
   let result ← (flags.ifThenElse (values.reduce fixtureMean) zero).run scope.members
-  let rows := group.rows.zipWith (fun row value =>
-    let flag := if row.val == 0 then "TRUE" else "FALSE"
-    s!"\"A\",{renderFloat (x.get row)},{flag},{renderOption renderFloat value}") result.toList
-  pure (String.intercalate "\n" ("g,x,flag,r" :: rows))
+  let rows := ((g.zip x.toList).zip (flag.toList.zip result.toList)).map
+    fun ((label, value), (bit, r)) =>
+      [quote label, renderFloat value, renderBool bit, renderOption renderFloat r]
+  pure (renderTable ["g", "x", "flag", "r"] rows)
 
-private def c123 : Outcome String := do
+private def reductionInsideCoalesce : Outcome String := do
   let x : Vector (Option Float) 3 := #v[none, some 5.0, some 2.0]
   let y : Vector Float 3 := #v[1.0, 3.0, 7.0]
   let groupA : Group ⟨1, 3⟩ := ⟨[0, 1], by decide⟩
@@ -400,11 +409,12 @@ private def c123 : Outcome String := do
     pure cells.toList
   let a ← evaluate groupA
   let b ← evaluate groupB
-  let render (label : String) (rows : List (Row ⟨1, 3⟩)) (results : List (Option Float)) :=
-    rows.zipWith (fun row value =>
-      s!"{(Lean.Json.str label).compress},{renderOption renderFloat (x.get row)},{renderFloat (y.get row)},{renderOption renderFloat value}")
-      results
-  pure (String.intercalate "\n" ("g,x,y,r" :: (render "A" groupA.rows a ++ render "B" groupB.rows b)))
+  let g := ["A", "A", "B"]
+  let rows := ((g.zip x.toList).zip (y.toList.zip (a ++ b))).map
+    fun ((label, left), (value, r)) =>
+      [quote label, renderOption renderFloat left, renderFloat value,
+        renderOption renderFloat r]
+  pure (renderTable ["g", "x", "y", "r"] rows)
 
 private def floatType : ContextType Unit := .calculation ()
 private def centerNeeds := [Requirement.collection .group, .missing (.fixed .skip)]
@@ -417,7 +427,7 @@ private def centerHelper :
       if values.isEmpty then .error .missingValue else .ok (values.sum / values.length.toFloat))
       (.variable .first)))
 
-private def c124 : Outcome String := do
+private def contextualHigherOrderHelper : Outcome String := do
   let cells : Vector Float 3 := #v[1.0, 3.0, 5.0]
   let groupA : Group ⟨2, 3⟩ := ⟨[0, 1], by decide⟩
   let groupB : Group ⟨2, 3⟩ := ⟨[2], by decide⟩
@@ -457,7 +467,7 @@ private def c138 : Outcome String := do
   let skipped ← values.reduceWhole (distinctCount .skip)
   pure (tuple [toString kept.val, toString skipped.val])
 
--- C110 exercises both paths with the same overflowing group.
+-- inactive-branch-overflow exercises both paths with the same overflowing group.
 private def group : Group ⟨0, 2⟩ := ⟨[0, 1], by decide⟩
 
 private def groupSum (rows : List (Row ⟨0, 2⟩)) : Outcome (Option RInt) :=
@@ -468,14 +478,14 @@ example : guardedReduction group (fun _ => false) groupSum = .ok [] := rfl
 example : guardedReduction group (fun row => row.val = 0) groupSum =
     .error .arithmeticOverflow := rfl
 
--- C111 checks the final exact sum, even when a prefix exceeds the Int range.
+-- int-sum-overflow-any-order: the magnitudes sum past the Int range, so the sum overflows in any order.
 example : sumInt .skip [some (integer intMax), some (integer 1), some (integer (-intMax))] =
-    .ok (some (integer 1)) := rfl
+    .error .arithmeticOverflow := rfl
 
 example : sumInt .keep [some (integer 2), none] = .ok none := rfl
 example : sumInt .error [some (integer 2), none] = .error .missingValue := rfl
 
--- C100's two helpers share a caller but differ in lexical capture.
+-- lexical-policy-against-verb-policy's two helpers share a caller but differ in lexical capture.
 private def caller : PolicyContext := { verb := some .keep }
 
 example : (PolicyDemand.capture none (some .skip)).resolve caller = .ok .skip := rfl
@@ -801,9 +811,9 @@ example :
     ((NamedOrdinary.apply identity value).infer [] 12).map (·.inferred.type) =
       .ok (.cell (.required .int)) := rfl
 
-example : (encodeIntegerExactly (integer 9007199254740992)).isSome = true := by decide
-example : (encodeIntegerExactly (integer 9007199254740993)).isSome = false := by decide
-example : (encodeIntegerExactly (integer (-9007199254740994))).isSome = true := by decide
+example : (encodeIntegerExactly (integer intMax)).isSome = true := by decide
+example : (encodeIntegerExactly (integer (-intMax))).isSome = true := by decide
+example : ¬ Portable 9007199254740992 := by decide
 
 -- Moving a guarded expression into an ordinary argument can expose failure.
 private def overflowingConstant : Expr .scalar (.required .int) :=
@@ -1052,25 +1062,25 @@ def main : IO Unit := do
   | .error (.infiniteType 0) => pure ()
   | _ => throw (IO.userError "total unification failed to reject a recursive type")
   match c08 with
-  | some value => IO.println (Lean.Json.arr #[.str "C08", .str "value", .str value]).compress
-  | none => throw (IO.userError "C08: could not project the resolved column range")
+  | some value => IO.println (Lean.Json.arr #[.str "select-column-range", .str "value", .str value]).compress
+  | none => throw (IO.userError "select-column-range: could not project the resolved column range")
   let orderColumns := ["order", "customer_id", "amount"]
   if JoinKeys.checkOutputNames orderColumns orderColumns ["order"] .coalesced then
-    throw (IO.userError "C16: self-join accepted duplicate non-key columns")
+    throw (IO.userError "join-duplicated-non-key: self-join accepted duplicate non-key columns")
   else
-    IO.println (Lean.Json.arr #[.str "C16", .str "diagnostic", .str "join-collision"]).compress
+    IO.println (Lean.Json.arr #[.str "join-duplicated-non-key", .str "diagnostic", .str "join-collision"]).compress
   let optional := ([none, some 1, none, some 3] : List (Option Nat))
   unless optional.mergeSort (optionalBefore (fun a b => a ≤ b) true) ==
       [some 3, some 1, none, none] do
     throw (IO.userError "descending arrangement failed to sort missing values last")
   match c15 with
-  | some value => IO.println (Lean.Json.arr #[.str "C15", .str "value", .str value]).compress
-  | none => throw (IO.userError "C15: left join did not produce a left source for every result")
+  | some value => IO.println (Lean.Json.arr #[.str "left-join-missing-keys", .str "value", .str value]).compress
+  | none => throw (IO.userError "left-join-missing-keys: left join did not produce a left source for every result")
   if ordersCustomers.checkRelationship .manyToOne && !ordersCustomers.checkCoverage .left &&
       (ordersCustomers.run .left .manyToOne .skip true).isNone then
-    IO.println (Lean.Json.arr #[.str "C67", .str "diagnostic", .str "join-keys"]).compress
+    IO.println (Lean.Json.arr #[.str "left-join-coverage", .str "diagnostic", .str "join-keys"]).compress
   else
-    throw (IO.userError "C67: left join accepted an uncovered left input")
+    throw (IO.userError "left-join-coverage: left join accepted an uncovered left input")
   unless liftedHigherOrder == some [1, 4, 9] do
     throw (IO.userError "pointwise forwarding failed to lift the vector argument")
   match mixedScopeResult with
@@ -1080,21 +1090,21 @@ def main : IO Unit := do
   | _ => throw (IO.userError "group and materialized vector reductions failed")
   match vectorArithmeticSource.infer emptySourceContext with
   | .error (.misaligned (.vector 3) (.vector 2)) =>
-    IO.println (Lean.Json.arr #[.str "C37", .str "diagnostic", .str "type-mismatch"]).compress
-  | _ => throw (IO.userError "C37: expected rejection of unequal vector lengths")
+    IO.println (Lean.Json.arr #[.str "vectors-different-lengths", .str "diagnostic", .str "type-mismatch"]).compress
+  | _ => throw (IO.userError "vectors-different-lengths: expected rejection of unequal vector lengths")
   match c55 with
   | .ok value =>
-    IO.println (Lean.Json.arr #[.str "C55", .str "type", .str "Int"]).compress
-    IO.println (Lean.Json.arr #[.str "C55", .str "value", .str (toString value.val)]).compress
-  | .error failure => throw (IO.userError s!"C55: {repr failure}")
+    IO.println (Lean.Json.arr #[.str "presence-test-refines-branch", .str "type", .str "Int"]).compress
+    IO.println (Lean.Json.arr #[.str "presence-test-refines-branch", .str "value", .str (toString value.val)]).compress
+  | .error failure => throw (IO.userError s!"presence-test-refines-branch: {repr failure}")
   match c165 with
-  | .ok value => IO.println (Lean.Json.arr #[.str "C165", .str "value", .str value]).compress
-  | .error failure => throw (IO.userError s!"C165: {failure}")
-  for (id, result) in [("C14", c14), ("C17", c17), ("C18", c18), ("C32", c32),
-      ("C36", c36), ("C38", c38), ("C52", c52), ("C53", c53),
-      ("C54", c54), ("C56", c56), ("C57", c57), ("C70", c70),
-      ("C100", c100), ("C101", c101), ("C105", c105), ("C107", c107), ("C110", c110), ("C119", c119),
-      ("C123", c123), ("C124", c124), ("C138", c138), ("C139", c139), ("C152", c152)] do
+  | .ok value => IO.println (Lean.Json.arr #[.str "lifting-over-vectors", .str "value", .str value]).compress
+  | .error failure => throw (IO.userError s!"lifting-over-vectors: {failure}")
+  for (id, result) in [("count-empty-table", c14), ("distinct-keeps-one-missing-row", c17), ("sort-then-head", c18), ("month-arithmetic-clamps", c32),
+      ("empty-and-reversed-ranges", c36), ("text-order-by-bytes", c38), ("kleene-logic", kleeneLogic), ("presence-predicates", c53),
+      ("filter-optional-condition", c54), ("sums-empty-and-missing-vectors", c56), ("grouped-mutate-missing-key", c57), ("distinct-keeps-only-columns", c70),
+      ("lexical-policy-against-verb-policy", c100), ("helper-through-higher-order-helper", c101), ("skipping-missing-group", c105), ("groups-fixed-at-verb-entry", c107), ("inactive-branch-overflow", c110), ("reduction-inside-conditional", reductionInsideConditional),
+      ("reduction-inside-coalesce", reductionInsideCoalesce), ("contextual-higher-order-helper", contextualHigherOrderHelper), ("distinct-count-with-missing", c138), ("first-and-last-with-missing", c139), ("calendar-arithmetic", c152)] do
     match result with
     | .ok value => IO.println (Lean.Json.arr #[.str id, .str "value", .str value]).compress
     | .error failure => throw (IO.userError s!"{id}: {repr failure}")

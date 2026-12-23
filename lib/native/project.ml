@@ -13,6 +13,7 @@ type t =
   { root : string option
   ; target : Target.t option setting
   ; preview_digits : int setting
+  ; display_digits : int setting
   ; strict : bool setting
   }
 
@@ -23,6 +24,7 @@ let standalone =
   { root = None
   ; target = default None
   ; preview_digits = default 2
+  ; display_digits = default Display.default_digits
   ; strict = default true
   }
 ;;
@@ -66,15 +68,25 @@ let options t =
       t.target
   ; row "check.strict" Display.bool t.strict
   ; row "preview.digits" string_of_int t.preview_digits
+  ; row "display.digits" string_of_int t.display_digits
   ]
 ;;
 
-let rec locate directory =
-  if Sys.file_exists (Filename.concat directory file)
+let rec find_up found directory =
+  if found directory
   then Some directory
   else (
     let parent = Filename.dirname directory in
-    if parent = directory then None else locate parent)
+    if parent = directory then None else find_up found parent)
+;;
+
+let locate directory =
+  let global = global_file () in
+  find_up
+    (fun directory ->
+       let candidate = Filename.concat directory file in
+       Sys.file_exists candidate && global <> Some candidate)
+    directory
 ;;
 
 let read path origin previous =
@@ -116,10 +128,7 @@ let read path origin previous =
     let invalid message = Diagnostic.fail Invalid_config (path ^ ": " ^ message) in
     match language.value, dialect.value with
     | None, None -> previous.target
-    | Some l, None ->
-      (match Target.dialects_of l with
-       | [ d ] -> { value = Target.make l d; origin }
-       | _ -> invalid "target.language needs a target.dialect")
+    | Some l, None -> { value = Some (Target.default l); origin }
     | None, Some d -> { value = Target.make (Target.language_of d) d; origin }
     | Some l, Some d ->
       (match Target.make l d with
@@ -151,16 +160,26 @@ let read path origin previous =
            | Toml.Types.TInt n when n >= 0 && n <= 17 -> n
            | _ -> invalid "an integer from 0 to 17")
         previous.preview_digits
+  ; display_digits =
+      field
+        "display"
+        "digits"
+        (fun raw invalid ->
+           match origin, raw with
+           | Global _, Toml.Types.TInt n when n >= 1 && n <= 17 -> n
+           | Global _, _ -> invalid "an integer from 1 to 17"
+           | _ ->
+             Diagnostic.fail
+               Invalid_config
+               (path
+                ^ ": display.digits is a personal setting; set it in the user rupam.toml"
+               ))
+        previous.display_digits
   }
 ;;
 
 let load directory =
-  let directory =
-    match directory with
-    | "." | "" -> Sys.getcwd ()
-    | d when Filename.is_relative d -> Filename.concat (Sys.getcwd ()) d
-    | d -> d
-  in
+  let directory = Location.from_cwd directory in
   let base =
     match global_file () with
     | Some path when Sys.file_exists path -> read path (Global path) standalone
@@ -173,12 +192,44 @@ let load directory =
     read path (Project_file path) { base with root = Some root }
 ;;
 
+let marked directory =
+  List.exists
+    (fun marker -> Sys.file_exists (Filename.concat directory marker))
+    Location.here_markers
+  ||
+  try
+    Array.exists
+      (fun f -> Filename.check_suffix f Location.here_suffix)
+      (Sys.readdir directory)
+  with
+  | Sys_error _ -> false
+;;
+
+let base project directory =
+  match project.root with
+  | Some root -> root
+  | None ->
+    let directory = Location.from_cwd directory in
+    Option.value (find_up marked directory) ~default:directory
+;;
+
+let unmarked project directory =
+  let directory = Location.from_cwd directory in
+  if project.root = None && find_up marked directory = None then Some directory else None
+;;
+
+let exported project : Location.root =
+  match project.root with
+  | Some _ -> Project
+  | None -> Here
+;;
+
 let require_target project =
   match project.target.value with
   | Some d -> d
   | None ->
     Diagnostic.fail
       Missing_target
-      "No target. Pass --target r-dplyr or python-polars, or set [target] language and \
-       dialect in rupam.toml"
+      "No target. Pass --target r-tidypolars, r-dplyr or python-polars, or set [target] \
+       language and dialect in rupam.toml"
 ;;

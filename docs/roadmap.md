@@ -12,7 +12,7 @@ complete Rupam for serious analysis: every conformance case active and passing
 on every target where it applies, agent-protocol fixtures included, and the
 acceptance analyses at the end of the milestone run end to end. `1.0.0`
 additionally requires full formal verification within a declared trust
-boundary (see Before 1.0.0). Today 83 of 159 cases are active on `main`.
+boundary (see Before 1.0.0). Today 388 of 443 cases are active.
 
 From alpha.4, formal verification is continuous, not a backlog. Every new
 construct gets formal semantics. A change to existing semantics
@@ -34,104 +34,140 @@ Windows.
    [pull request 20](https://github.com/VisruthSK/rupam/pull/20): every
    platform from `scripts/dev`, a shared dune cache, benchmarks with `foil`,
    and CI on standard cached steps.
-1. **Principal types for helpers** ([pull request 9](https://github.com/VisruthSK/rupam/pull/9),
-   [brief](briefs/helper-inference.md)): one HM(X) solver over types, shapes
-   and presence, with missing policies as implicit parameters
-   ([theory](theory/inference.md); C62, C101, C160, C161, C162, C165, C37).
-2. **A smaller checker** ([pull request 12](https://github.com/VisruthSK/rupam/pull/12), [brief](briefs/smaller-checker.md)): one index solver,
+1. **Principal types for helpers** ([pull request
+   9](https://github.com/VisruthSK/rupam/pull/9)): one HM(X) solver over types,
+   shapes and presence, with missing policies as implicit parameters
+   ([theory](theory/inference.md); `nested-reduction-group-scope`,
+   `helper-through-higher-order-helper`, `helper-over-captured-int`,
+   `number-parameter`, `column-helper-type`, `lifting-over-vectors`,
+   `vectors-different-lengths`).
+2. **A smaller checker** ([pull request 12](https://github.com/VisruthSK/rupam/pull/12)): one index solver,
    one type representation, one requirement mechanism, each requirement with
    its origin.
 3. **Refinement-carrying predicates**: a helper that returns a Boolean carries
    the propositions its body establishes, as latent propositions do in Typed
-   Racket. So `let adult(age) = age >= 18` used in `filter(adult(age))` refines
+   Racket. So `adult(age) := age >= 18` used in `filter(adult(age))` refines
    `age` exactly as `filter(age >= 18)` does, and the same holds for presence
    tests, numeric bounds and relations between columns. Extracting a predicate
-   never loses what the checker knew.
-   With it come **inferred refinements without annotations**: interval and
-   relational facts flow through filters and arithmetic, so after
-   `filter(age >= 18 and age <= 65)` the checker knows `18 <= age <= 65`, and
-   after `mutate(remaining = 100 - age)` that `35 <= remaining <= 82`. The
-   facts come from a decidable abstract domain (intervals, then congruences
-   and linear relations), never from user-written predicates, and keep
-   interactive latency. Toward the research goal of one calculus combining
-   Hindley–Milner, inferred (Liquid-style) refinements, coeffects, row
-   polymorphism, cardinality and snapshot evidence
-   ([future](spec/future.md), the working paper).
-   Done in [pull request 26](https://github.com/VisruthSK/rupam/pull/26):
-   propositions in helper schemes; interval, nonzero and residue-class facts
-   through filters, branches and `mutate`; octagon relations between columns
-   that tighten column intervals; refined parameter and alias annotations
-   with `refinement-required`; and the domain requirements of `/`, `%`,
-   `sqrt`, `log` and `^` checked against the facts, with invalid operands
-   rejected and helpers passing unproven requirements to their calls; the
-   safe helpers `positive`, `nonnegative`, `nonzero` and `ratio`; `n()`
-   facts; and match arms refined by their patterns, with known bounds
-   counting toward exhaustiveness.
-   Still open: contract bounds as intervals (C147, waits for contract
-   validation in alpha.3 item 4); discharging pending domain obligations
-   from ingestion evidence and the lock (C27, with the evidence work); a
-   runtime check that names the violated domain, which needs guarded
-   evaluation (alpha.3 item 7) so that it never fails on rows a guard
-   excludes; and the formal semantics of the refinement rules, part of the
-   Refinements row of full formal verification (Before 1.0.0).
-4. **Many-group summaries in dplyr**: `summarize(..., by = id)` over 60,000
-   groups ran for minutes in R. Time it on `main`, profile the per-group
-   wrappers, and lower grouped reductions to vectorised dplyr. Counts are
-   done ([pull request 21](https://github.com/VisruthSK/rupam/pull/21));
-   reductions over `Int` wait on C helpers in a Rupam R package
-   ([issue 23](https://github.com/VisruthSK/rupam/issues/23)).
-5. **Property-based testing** ([brief](briefs/property-testing.md)) with
-   QCheck: type-directed generators, targets against the reference,
-   extraction and round trips, failures shrunk to pending fixtures.
-6. **One definition per rule** ([brief](briefs/language-core.md)). Done in
-   [pull request 12](https://github.com/VisruthSK/rupam/pull/12): the checker
-   split into `Solve`, `Types`, `Requirement`, `Infer`, `Builtins`,
-   `Template`, `Pattern`, `Source`, `Helper`, `Lower` and `Elaborate`; verbs
-   declared once in `Verb` with typed options, and builtins in `Prelude`,
-   with a test that the spec lists each one; the decisions dplyr
-   and Polars share made once in `Dialect`; each verb declaration lists its
-   conformance cases (C168–C176 added so every verb has one). Left: the
-   reread.
-7. **Theory: a contextual modal calculus** for helpers' latent requirements
-   (group scope, missing policies, order), stated in `docs/theory/` and the
-   Lean model alongside pull requests [9](https://github.com/VisruthSK/rupam/pull/9) and [12](https://github.com/VisruthSK/rupam/pull/12),
-   continuing in alpha.3.
-8. **Reread and simplify** the whole workspace, breaking changes allowed, with
-   every module behind an `.mli`.
+   never loses what the checker knew. With it come **inferred refinements
+   without annotations**: interval and relational facts flow through filters
+   and arithmetic, so after `filter(age >= 18 and age <= 65)` the checker knows
+   `18 <= age <= 65`, and after `mutate(remaining = 100 - age)` that `35 <=
+   remaining <= 82`. The facts come from a decidable abstract domain
+   (intervals, then congruences and linear relations), never from user-written
+   predicates, and keep interactive latency. Toward the research goal of one
+   calculus combining Hindley–Milner, inferred (Liquid-style) refinements,
+   coeffects, row polymorphism, cardinality and snapshot evidence
+   ([future](spec/future.md), the working paper). Done in [pull request
+   26](https://github.com/VisruthSK/rupam/pull/26): propositions in helper
+   schemes; interval, nonzero and residue-class facts through filters, branches
+   and `mutate`; octagon relations between columns that tighten column
+   intervals; refined parameter and alias annotations with
+   `refinement-required`; and the domain requirements of `/`, `%`, `sqrt`,
+   `log` and `^` checked against the facts, with invalid operands rejected and
+   helpers passing unproven requirements to their calls; the safe helpers
+   `positive`, `nonnegative`, `nonzero` and `ratio`; `n()` facts; and match
+   arms refined by their patterns, with known bounds counting toward
+   exhaustiveness. Still open: contract bounds as intervals
+   (`interval-parameter`, waits for contract validation in alpha.3 item 4);
+   discharging pending domain obligations from ingestion evidence and the lock
+   (`division-by-unknown-sign`, with the evidence work); a dynamic check that
+   names the violated domain, which needs guarded evaluation (alpha.3 item 6)
+   so that it never fails on rows a guard excludes; and the formal semantics of
+   the refinement rules, part of the Refinements row of full formal
+   verification (Before 1.0.0).
+4. **Many-group summaries in dplyr**: done in
+   [pull request 40](https://github.com/VisruthSK/rupam/pull/40). Over
+   60,000 groups and 600,000 rows, a script with seven summaries took 21 to
+   24 seconds in R on Linux with dplyr 1.1.4 and 9.3 seconds on Windows with
+   dplyr 1.2.1; it now takes 5.2 to 6.8 seconds on Windows, against 1.7 to
+   1.9 seconds for r-tidypolars. Grouped reductions keep the idiomatic per-group
+   `summarise`, with typed missing values in place of `if_else(all(is.na))`
+   wrappers. `r-dplyr` is now a compile target: sessions run on
+   `r-tidypolars` and `python-polars`, and CI runs each compiled `r-dplyr`
+   case against the reference evaluator. Counts were done in
+   [pull request 21](https://github.com/VisruthSK/rupam/pull/21).
+5. **Property-based testing** with QCheck. Done in pull requests
+   [32](https://github.com/VisruthSK/rupam/pull/32) and
+   [39](https://github.com/VisruthSK/rupam/pull/39): type-directed generators
+   for every implemented verb, every dialect against the reference, format
+   round trips, definition order, helper extraction and inlining, `:save` and
+   reload, paged results against the whole, the lock against the session's
+   schemas, and mutation fuzzing of the source parser and the Arrow result
+   reader. A failure is shrunk and recorded with its data, and `scripts/dev
+   fixture ID DIR` makes it a pending fixture. Extraction found two checker
+   bugs (`extracted-helper-presence`, `extracted-helper-promotion`). Left for
+   later: the CSV reader against Arrow's reader waits for the Talon readers
+   (pull request 5), and coverage-guided fuzzing with Crowbar and AFL needs the
+   dependency added to the switches.
+6. **One definition per rule**. Done in [pull request
+   12](https://github.com/VisruthSK/rupam/pull/12): the checker split into
+   `Solve`, `Types`, `Requirement`, `Infer`, `Builtins`, `Template`, `Pattern`,
+   `Source`, `Helper`, `Lower` and `Elaborate`; verbs declared once in `Verb`
+   with typed options, and builtins in `Prelude`, with a test that the spec
+   lists each one; the decisions dplyr and Polars share made once in `Dialect`;
+   each verb declaration lists its conformance cases, and every verb has at
+   least one. Conformance
+   cases are written once, in [pull request
+   48](https://github.com/VisruthSK/rupam/pull/48): each fixture carries its
+   title and the spec section it tests, and `docs/spec/cases.md` is generated
+   from the fixtures.
+7. **Reread and simplify** the whole workspace, done in [pull request
+   44](https://github.com/VisruthSK/rupam/pull/44) and the pull requests
+   stacked on it, through [53](https://github.com/VisruthSK/rupam/pull/53):
+   every library module, the lexer and the unit tests behind an `.mli`
+   (executables have dune's implicit empty one), dead entry points removed,
+   values used only inside their module hidden, and name-keyed dispatch
+   replaced by variants. The spec's regex dialect ([pull request
+   50](https://github.com/VisruthSK/rupam/pull/50)), path literals and the
+   string escape set ([pull requests
+   51](https://github.com/VisruthSK/rupam/pull/51) and
+   [52](https://github.com/VisruthSK/rupam/pull/52)), ISO 8601 date formats for
+   `parse_date`, `Time` values written `t"09:30"` (`time-literal`,
+   `time-values`, `time-literal-checked-statically`), and `Regex` as a value
+   usable wherever a pattern is (`regex-value`, `regex-name-in-str-detect`,
+   `regex-name-in-matches`) landed with it.
+8. **tidypolars as R's default dialect**, done in pull requests
+   [29](https://github.com/VisruthSK/rupam/pull/29) and
+   [31](https://github.com/VisruthSK/rupam/pull/31): `r-tidypolars` emits the dplyr
+   pipelines of `r-dplyr` over polars lazy scans, and the session gathers its
+   checks into the same polars query as the result. Vectors of scalars are
+   atomic R vectors with typed `NA` for `None`, so sequences, indexing,
+   slices, `sort`, `unique`, `coalesce`, Boolean operators, vector
+   reductions, variants, `~=`, `parse_date`, number formats, and r-dplyr's
+   reads, writes and pivots all lower to native R. python-polars reads,
+   pivots, dates, Kleene logic, sequences and vector reductions lower to
+   native Polars and Python. The runtime library remains only for dynamic checks and
+   for printing values in Rupam's own text form.
 
-## 0.0.0-alpha.3: the full grammar, and the elevator demo
+## 0.0.0-alpha.3: the full grammar
 
-1. **The full transformation grammar** ([brief](briefs/transformation-grammar.md)):
-   order and windows, `across`, reshaping, `bind_rows`, `expand` and
-   `complete`, table literals and `lookup`, `validate`. The order witness
-   (C73) also lets the conformance runner compare tied rows as the spec
-   asks; until then it compares every sorted result exactly.
+1. **The full transformation grammar**
+   ([brief](briefs/transformation-grammar.md)): order and windows, `across`,
+   reshaping, `bind_rows`, `expand` and `complete`, table literals and
+   `lookup`, `validate`. The order witness (`order-survives-filter-and-select`)
+   also lets the conformance runner compare tied rows as the spec asks; until
+   then it compares every sorted result exactly.
 2. **B2T2 in full**: every program in the
    [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs on
    every target, and [the datasheet](b2t2.md) records each as supported.
-3. **The data analysts actually have**: `DateTime` and `Time` with zones
-   (C33, C34, C95); explicit conversions with wholeness from `floor`,
-   `ceiling`, `trunc` and `round` (C40, C49, C64); strings and regex;
-   categorical columns as data-discovered enums.
+3. **The data analysts actually have**: `DateTime` with zones
+   (`datetimes-different-zones`, `joining-different-key-types`,
+   `newtype-needs-unwrapping`), stored as a UTC instant with the zone name in
+   the type, never an offset. Zones are `"UTC"` or IANA names; a fixed offset
+   such as `"+05:30"` is a static error. Full `Time` support in tables: `Time`
+   columns read from files and made by `mutate` and `summarise` on every
+   dialect, which alpha.2 rejects with `unsupported-column-type`; explicit
+   conversions with wholeness from `floor`, `ceiling`, `trunc` and `round`
+   (`float-to-int`, `conversion-out-of-range`, `guarded-conversion`); strings
+   and regex; categorical columns as data-discovered enums.
 4. **data-dict, exemplary**: contracts imported, validated and locked from a
    YAML data dictionary with no manual schema, and the contract validation
    cases active (required, ranges, NaN and infinity, keys and foreign keys,
    malformed fields). Validated contract bounds become intervals the checker
    uses, so a contracted column discharges refinement and domain
-   requirements (C147).
-5. **The elevator demo**, first version: reproduce Hadley Wickham's
-   [Data dictionaries, parquet, & Claude](https://www.youtube.com/watch?v=jVqArueBFqA)
-   (Data Science Lab, 23 June 2026), which cleans NYC elevator data while
-   keeping an R script, a YAML data dictionary and a cleaned Parquet file in
-   step. In Rupam the analysis infers types from the dictionary, states each
-   analytical decision explicitly, and exports native R. It needs only the
-   locking that exists today: `rupam lock` records the inputs' digests and
-   schemas, and compiling refuses a changed input. The analysis lives in
-   `examples/elevators` as an integration test, and every later release
-   extends it to show that release's capabilities: the generated reference
-   (alpha.4), the agent and the browser (alpha.5), Quarto (beta.1), evidence
-   and exhaustiveness (beta.2), and transparent inference (beta.3).
-6. **Typed Core as the language's definition**: Core states what a checked
+   requirements (`interval-parameter`).
+5. **Typed Core as the language's definition**: Core states what a checked
    program means (types, functions, domains, refinements, effects), and
    specialised IRs implement it: TransformIR for relational operations now,
    then GraphIR and ModelIR. Each IR has a typed interface to Core, so a
@@ -140,33 +176,69 @@ Windows.
    in the spec and the code before alpha.4, so neither the interface nor the
    formalization assumes every computation is a table transformation.
 
-7. **Guarded evaluation in Core**: active rows and the enclosing group
+6. **Guarded evaluation in Core**: active rows and the enclosing group
    represented together, with their Core semantics fixed before the interface
-   is written (C110, C119, C121, C123; fixes C11 on dplyr). With it, the
-   development checks name the violated requirement of `/`, `%`, `sqrt`,
-   `log` and `^` and suggest a filter or safe helper, instead of reporting a
-   non-finite result, without failing on rows a guard excludes.
-8. **Row domains for helpers**, on guarded evaluation's active rows: a
+   is written (`inactive-branch-overflow`, `reduction-inside-conditional`,
+   `lag-within-entry-groups`, `reduction-inside-coalesce`; fixes
+   `standardize-reads-whole-column` on dplyr). With it, the dynamic checks name
+   the violated requirement of `/`, `%`, `sqrt`, `log` and `^` and suggest a
+   filter or safe helper, instead of reporting a non-finite result, without
+   failing on rows a guard excludes. Until then a dynamic check on a column
+   also covers rows that `if` or `match` does not select: in `if (n == 1) d +
+   days(1) else d`, a row with another `n` and the date 9999-12-31 is reported
+   as out of range. `Int` overflow, date ranges and `parse_date` are all
+   affected. Unchecked execution is not.
+7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
-   combines columns from different stages or filters is rejected at the call
-   ([brief](briefs/principal-helper-types.md), design item 4).
-9. **An intrinsically typed Core**: Core values exist only through checked
+   combines columns from different stages or filters is rejected at the call.
+8. **An intrinsically typed Core**: Core values exist only through checked
    constructors behind abstract types (GADTs where they pay), so an addition
    needs compatible operands and an aligned column operation needs domain
    evidence, and invalid Core cannot be built. The same holds at the
    interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
    works this way for its fragments.
-10. **A verified semantic kernel, designed**: a small checker that validates
+9. **A verified semantic kernel, designed**: a small checker that validates
     checked programs and each transformation's result. The large inference
     and optimisation code then needs no trust for soundness: only the kernel
     is proved. Completeness and principality still need their own proofs.
     Settle the design before alpha.4, so the interface feeds the kernel.
 
-11. **A self-defining statistical language** (high priority,
+10. **A self-defining statistical language** (high priority,
     [brief](briefs/self-defining-language.md)): statistical operations defined
     in Rupam on a small verified set of Core primitives, native code derived
     from semantics through verified rewrites, and a total Core. It decides
     whether the alpha.4 interface declares primitives only.
+11. **Theory: a contextual modal calculus** for helpers' latent requirements
+    (group scope, missing policies, order), stated in `docs/theory/` and the
+    Lean model, begun alongside pull requests
+    [9](https://github.com/VisruthSK/rupam/pull/9) and
+    [12](https://github.com/VisruthSK/rupam/pull/12). Missing policies are
+    proved, including through nested helpers; group scope, order and general
+    extraction equivalence remain ([metatheory](theory/metatheory.md)).
+12. **Constant parameters**, done in pull request
+    [73](https://github.com/VisruthSK/rupam/pull/73): a helper parameter used
+    where a [constant](spec/types.md#constants) is required (a regex pattern, a
+    `parse_date` format, a `floor_date` unit, a path) becomes a latent
+    requirement that each call discharges with a constant, so helpers can
+    take a `Regex` (`constant-parameter`,
+    `constant-through-two-helpers`, `invalid-constant-to-helper`).
+13. **Numeric interpolation**. Redesign the grammar after `::` and define
+    portable rendering and allocation limits for width, precision and
+    multibyte padding across the reference evaluator, Python and R.
+14. **A smaller runtime library in target programs**
+    ([rule](spec/dialects.md#dialect-modules)). Remove each `rp_*` function the
+    compiler can resolve from types. Values of known types print and compare
+    without `rp_show` and `rp_equal`. Still open: generate one named function
+    for each type a helper is used with, so a helper such as
+    `render(x) := "<{x}>"` keeps its name.
+15. **The remaining parsers**: `parse_int`, `parse_float`, `parse_bool`,
+    `parse_datetime` and `parse_enum`, each an error on invalid text with an
+    `_or_none` alias, as `parse_date` is now.
+16. **A console that stays responsive**
+    ([brief](briefs/result-architecture.md)): a submitted entry runs without
+    blocking the interface, so finished results still scroll, summarize and
+    complete while it runs; a column summary does not wait for a running
+    preview; and latency budgets for each are tested.
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 
@@ -256,8 +328,8 @@ before and after.
    - fast: no transition scans data or blocks input;
    - its invariants stated in Lean and tested against the implementation;
    - the MCP and the browser worker moved onto it;
-   - save and export by backward slicing (C164), `:probe`, `??term` search
-     and comment-preserving `:save` built on it.
+   - save and export by backward slicing (`save-one-binding`), `:probe`,
+     `??term` search and comment-preserving `:save` built on it.
 2. **Detached sessions by default** ([brief](briefs/detached-session.md)), so
    Rupam runs before any target is installed.
 3. **Quarto documents compiled from Rupam**: author a `.qmd` with Rupam code
@@ -270,18 +342,20 @@ before and after.
 ## 0.1.0-beta.2: locked analysis and source maps
 
 1. **One snapshot, evidence from the single read**: one canonical input
-   snapshot across preview, proof checking and export (C22, C90, C96), with
-   the evidence obligations demand recorded in the lock. The evidence comes
-   from one fused scan when a file is read (presence, bounds, nonzero,
-   positivity, exact representability), run asynchronously so input and
-   rendering never wait on it.
+   snapshot across preview, proof checking and export
+   (`input-changed-after-validation`, `input-changes-during-analysis`,
+   `proved-obligations-emit-no-checks`), with the evidence obligations demand
+   recorded in the lock. The evidence comes from one fused scan when a file is
+   read (presence, bounds, nonzero, positivity, exact representability), run
+   asynchronously so input and rendering never wait on it.
 2. **Evidence and locking**: incremental `:lock`, `:unlock`, `:refresh`,
    schema discovery accepted by lock, obligations discharged by locked
    evidence, and presence from evidence. Pending domain obligations over
    data, such as an unproven divisor, are listed by the session, discharged
-   by that evidence, recorded by `:lock`, and block a strict export while
-   unresolved (C27).
-3. **Exhaustiveness from evidence** (C158, C159).
+   by that evidence, recorded by `:lock`, and block strict code generation while
+   unresolved (`division-by-unknown-sign`).
+3. **Exhaustiveness from evidence** (`overlapping-range-patterns`,
+   `gap-between-range-patterns`).
 4. **Complete semantic source maps**: generated R, Python and SQL, host
    failures and Quarto cells map back to the Rupam expressions they came
    from, for every construct.
@@ -301,8 +375,8 @@ before and after.
    extension.
 5. **Diagnostics for people coming from R and OCaml**: every diagnostic
    reviewed, with mechanical fixes for R habits (`na.rm`, `%>%`, `$`, `NA`,
-   `<-`, C131) and OCaml habits (`let ... in` where a block is meant, `fun`,
-   `|>` precedence, `;;`).
+   `<-`, `r-idioms`), OCaml habits (`let ... in` where a block is meant, `fun`,
+   `|>` precedence, `;;`) and Windows paths (`backslash-in-path`).
 
 ## 0.1.0: complete Rupam
 
@@ -331,7 +405,7 @@ and passes on every target where it applies (agent-protocol fixtures
 included, since alpha.5 runs them), and when every acceptance analysis runs
 from raw files to a locked, compiled program with identical results:
 
-- The elevator analysis, in its final form.
+
 - Clean a messy CSV: types, missing tokens, strings and regex, timestamps in
   several zones, conversions, and a contract that rejects bad rows.
 - Join several tables on contracted keys, with coverage and cardinality
@@ -393,6 +467,9 @@ Entirely about working with data interactively:
 
 ## Before 1.0.0
 
+- **No assumed locale, by 0.6.0.** Until then Rupam assumes an en-US locale
+  wherever a host's behavior depends on one. Remove the assumption: every
+  result, parse and display is the same in any locale.
 - **The graphics grammar first (GraphIR)**, then **the modelling grammar
   (ModelIR)**, each specified and checked like the transformation grammar,
   lowered natively to each target, and designed with its proofs in mind.

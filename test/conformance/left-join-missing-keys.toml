@@ -1,0 +1,18 @@
+status = "active"
+title = "Left join with missing keys"
+section = "tables.md#keys-and-joins"
+program = '''`left_join` with missing keys and unmatched rows'''
+expected = '''missing keys never match; right columns optional'''
+
+[run]
+source = '''
+o := read_csv("conformance/data/orders.csv")
+c := read_csv("conformance/data/customers.csv")
+t := o |> left_join(c, by = customer_id, missing = skip, relationship = many_to_one) |> select(order, name)
+'''
+
+[expect]
+value = '''order,name
+10,"Ann"
+11,None
+12,None'''

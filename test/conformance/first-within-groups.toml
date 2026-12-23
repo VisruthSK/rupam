@@ -1,0 +1,15 @@
+status = "active"
+title = "First within groups"
+section = "tables.md#order"
+program = '''`arrange(a) |> summarize(f := first(a, missing = keep), by = d)`'''
+expected = '''accepted: only rows of one group must not tie'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/repeated_match.csv") |> arrange(a) |> summarize(f := first(a, missing = keep), by = d) |> arrange(d)
+'''
+
+[expect]
+value = '''d,f
+1,"x"
+2,"z"'''

@@ -1,4 +1,0 @@
-id = "C29"
-status = "pending"
-case = '''source file with infinity in a float column'''
-expected = '''read fails'''

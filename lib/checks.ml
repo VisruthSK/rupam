@@ -1,0 +1,208 @@
+module T = Types
+module C = TransformIR
+
+type condition =
+  | Int_range of C.expr
+  | Int_sum of C.expr
+  | Finite of C.expr
+  | Date_range of C.expr
+  | Whole_range of C.expr
+  | Parsed of
+      { text : C.expr
+      ; value : C.expr
+      ; expected : Prelude.parsed
+      }
+  | Condition_present of C.expr
+  | Values_present of C.expr
+
+type t =
+  { condition : condition
+  ; rows : C.expr list
+  ; groups : C.expr list list
+  }
+
+type scope =
+  { within_rows : C.expr list
+  ; within_groups : C.expr list list
+  }
+
+let bool (like : C.expr) node =
+  { like with C.typ = { like.typ with presence = T.known_presence false }; node }
+;;
+
+let truth like b = bool like (C.Constant (Bool b))
+
+(* The rows where a condition is not FALSE, or not TRUE: those that go on to the
+   second side of [and], or of [or]. *)
+let undecided ~by (a : C.expr) =
+  let present value =
+    if T.is_optional a.typ then bool a (Coalesce (a, truth a value)) else a
+  in
+  if by then bool a (Unary (Not, present false)) else present true
+;;
+
+let at rows scope = { scope with within_rows = scope.within_rows @ rows }
+
+(* A reduction reads whole groups, wherever the rows that asked for it are. *)
+let whole scope =
+  match scope.within_rows with
+  | [] -> scope
+  | rows -> { within_rows = []; within_groups = scope.within_groups @ [ rows ] }
+;;
+
+let conditions ~stops e =
+  let found = ref [] in
+  let note scope condition =
+    found
+    := { condition; rows = scope.within_rows; groups = scope.within_groups } :: !found
+  in
+  (* [visit] says whether the value can be infinite or NaN. With [hidden], what reads
+     it can turn such a value into an ordinary one, so it is verified here. *)
+  let rec visit ?(hidden = true) scope (e : C.expr) =
+    let absorbed scope x = ignore (visit scope x) in
+    let through scope x = visit ~hidden:false scope x in
+    let overflows =
+      if stops e
+      then false
+      else (
+        match e.node with
+        | Column _ | Variable _ | Constant _ | Absent | Count | Absolute_path _ -> false
+        | If (c, a, b) ->
+          absorbed scope c;
+          let a = through (at [ c ] scope) a in
+          let b = through (at [ { c with node = Unary (Not, c) } ] scope) b in
+          a || b
+        | Guarded (_, value) -> through scope value
+        | Coalesce (a, b) ->
+          absorbed scope a;
+          through (at [ bool_absent a ] scope) b
+        | Let (id, v, body) -> through scope (C.substitute id v body)
+        | Lift (bound, body) -> through scope (Dialect.lifted bound body)
+        | Call { inline = Some body; _ } | Call { body = Some body; _ } ->
+          through scope body
+        | Convert x when T.repr (T.scalar x.typ) = Float && T.repr (T.scalar e.typ) = Int
+          ->
+          absorbed scope x;
+          note scope (Whole_range x);
+          false
+        | Convert x | Unary (Negate, x) -> through scope x
+        | Builtin ((Abs | Floor | Ceiling | Trunc | Round), [ x ]) -> through scope x
+        | Builtin ((Sqrt | Log | Log2 | Log10), [ x ]) ->
+          ignore (through scope x);
+          true
+        | Builtin (Exp, [ x ]) ->
+          absorbed scope x;
+          true
+        | Builtin (Parse (Date_text, Fails), [ s; _ ]) ->
+          absorbed scope s;
+          note scope (Parsed { text = s; value = e; expected = Date_text });
+          note scope (Date_range e);
+          false
+        | Builtin (Parse (Date_text, Is_missing), [ s; _ ]) ->
+          absorbed scope s;
+          note scope (Date_range e);
+          false
+        | Builtin (Parse ((Primitive_text _ as expected), Fails), [ s ]) ->
+          absorbed scope s;
+          note scope (Parsed { text = s; value = e; expected });
+          false
+        | Binary (((And | Or) as op), a, b) ->
+          absorbed scope a;
+          absorbed (at [ undecided ~by:(op = Or) a ] scope) b;
+          false
+        | Binary (((Add | Sub | Mul) as op), a, b) ->
+          (match T.repr (T.scalar e.typ) with
+           | Float ->
+             ignore (through scope a);
+             ignore (through scope b);
+             true
+           | Int when Host.integer a && Host.integer b ->
+             absorbed scope a;
+             absorbed scope b;
+             note scope (Int_range e);
+             false
+           | Date ->
+             absorbed scope a;
+             absorbed scope b;
+             if op <> Mul then note scope (Date_range e);
+             false
+           | _ ->
+             absorbed scope a;
+             absorbed scope b;
+             false)
+        | Binary (Div, a, b) ->
+          ignore (through scope a);
+          absorbed scope b;
+          true
+        | Binary (Power, a, b) ->
+          absorbed scope a;
+          absorbed scope b;
+          true
+        | Require x ->
+          absorbed scope x;
+          note scope (Condition_present x);
+          false
+        | Reduce (r, decision, x) ->
+          let inside = whole scope in
+          absorbed inside x;
+          if C.decided decision = Fail && T.is_optional x.typ
+          then note inside (Values_present x);
+          (match r with
+           | Fold Add when Host.integer x ->
+             note inside (Int_sum x);
+             false
+           | Fold (Add | Multiply) | Mean | Median | Var | Sd -> true
+           | Fold (Least | Greatest) | First | Last | Count | Distinct -> false)
+        | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->
+          let inside = whole scope in
+          ignore (through inside input);
+          if C.decided decision = Fail && T.is_optional input.typ
+          then note inside (Values_present input);
+          (match e.node with
+           | Window (Running _, _) when Host.integer input -> note inside (Int_sum input)
+           | Window (Running _, _) ->
+             let typ = { input.typ with shape = T.known_shape Scalar } in
+             note
+               inside
+               (Finite { e with typ; node = Reduce (Fold Add, Decided Skip, input) })
+           | _ -> ());
+          false
+        | Window _ ->
+          C.children e |> List.iter (absorbed (whole scope));
+          false
+        | _ ->
+          C.children e |> List.iter (absorbed scope);
+          false)
+    in
+    if hidden && overflows && T.repr (T.scalar e.typ) = Float
+    then (
+      note scope (Finite e);
+      false)
+    else overflows
+  and bool_absent (a : C.expr) =
+    { a with
+      C.typ = { a.typ with base = T.Bool; presence = T.known_presence false }
+    ; node = Builtin (Absent, [ a ])
+    }
+  in
+  ignore (visit { within_rows = []; within_groups = [] } e);
+  List.rev !found
+;;
+
+let domain_conditions ~stops (grid : C.grid) =
+  let present (like : C.expr) name =
+    let typ = T.optional (T.column (T.single T.Bool)) in
+    let column = { like with C.typ; node = Column name } in
+    bool column (Unary (Not, bool column (Builtin (Absent, [ column ]))))
+  in
+  C.grid_expressions grid
+  |> List.filter C.reads_rows
+  |> List.concat_map (fun values ->
+    let kept = if grid.present then List.map (present values) grid.within else [] in
+    (match C.computed_domain values with
+     | Some (Domain_range (first, last)) -> [ first; last ]
+     | Some (Domain_items items) -> items
+     | None -> invalid_arg "A computed domain is a range or list")
+    |> List.concat_map (conditions ~stops)
+    |> List.map (fun c -> { c with rows = kept @ c.rows }))
+;;

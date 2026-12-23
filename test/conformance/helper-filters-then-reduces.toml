@@ -1,0 +1,16 @@
+status = "active"
+title = "Helper filters then reduces an expression"
+section = "types.md#contextual-requirements"
+program = '''`mean_active(data, x)` filters active then reduces x; call with `revenue - cost`, rows as `(active, revenue, cost)` = `(TRUE,100,60),(FALSE,200,20),(TRUE,300,250)`'''
+expected = '''`45.0`, not `90.0` or a length error'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/active.csv")
+mean_active(data, x) := data |> filter(active) |> summarize(m := mean(x))
+t := mean_active(s, revenue - cost)
+'''
+
+[expect]
+value = '''m
+45.0'''

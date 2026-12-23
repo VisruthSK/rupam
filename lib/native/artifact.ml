@@ -34,8 +34,10 @@ let point (p : Lexing.position) =
 
 let dependencies (target : Target.t) ~tabular =
   match target.dialect, tabular with
-  | Dplyr, true -> [ "dplyr"; "tidyr"; "bit64"; "jsonlite"; "arrow" ]
-  | Dplyr, false -> [ "bit64"; "jsonlite" ]
+  | Tidypolars, true ->
+    [ "dplyr"; "tidyr"; "jsonlite"; "arrow"; "lubridate"; "hms"; "polars"; "tidypolars" ]
+  | Dplyr, true -> [ "dplyr"; "tidyr"; "jsonlite"; "arrow"; "lubridate"; "hms" ]
+  | (Tidypolars | Dplyr), false -> [ "jsonlite"; "lubridate"; "hms" ]
   | Polars, true -> [ "polars"; "pyarrow" ]
   | Polars, false -> []
 ;;

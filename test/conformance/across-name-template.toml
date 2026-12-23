@@ -1,0 +1,16 @@
+status = "active"
+title = "Across with a name template"
+section = "tables.md#selectors-and-across"
+program = '''`summarize(across([score_a, score_b], fn(x) max(x) - min(x), names = "{col}_range"), by = year)`'''
+expected = '''the template names the results of an anonymous function'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/across.csv")
+t := s |> summarize(across([score_a, score_b], fn(x) max(x) - min(x), names = "{col}_range"), by = year)
+'''
+
+[expect]
+value = '''year,score_a_range,score_b_range
+1,2.0,20.0
+2,4.0,0.0'''

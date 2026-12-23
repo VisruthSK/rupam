@@ -21,11 +21,13 @@ type result =
   { table : TransformIR.table
   ; file : string
   ; arrow : Arrow_result.t
-  ; ordering : string
+  ; ordering : Page.ordering
+  ; validations : Validation.t list
   }
 
 type t =
   { directory : string
+  ; digits : int
   ; mutable project : Project.t
   ; mutable path : string option
   ; mutable current : revision
@@ -53,6 +55,7 @@ type event =
   | Typed of Types.t
   | Histogram of string * Arrow_result.summary
   | Bars of string * Arrow_result.frequencies
+  | Validated of Validation.t list
   | Inspection_failed of Diagnostic.t
 
 let history_limit = 100
@@ -64,20 +67,25 @@ let discard r =
   remove r.file
 ;;
 
-let create ~project ~directory =
+let initial ~(project : Project.t) ~directory =
+  { number = 0
+  ; env =
+      Elaborate.environment
+        ~inputs:Native.inputs
+        ~directory
+        ~strict:project.strict.value
+        ()
+  ; accepted = []
+  }
+;;
+
+let create_with_digits digits ~project ~directory =
+  let directory = Project.base project directory in
   { directory
+  ; digits
   ; project
   ; path = None
-  ; current =
-      { number = 0
-      ; env =
-          Scope.empty
-            ~inputs:Native.inputs
-            ~directory
-            ~strict:project.Project.strict.value
-            ()
-      ; accepted = []
-      }
+  ; current = initial ~project ~directory
   ; past = []
   ; future = []
   ; host = None
@@ -87,6 +95,11 @@ let create ~project ~directory =
   }
 ;;
 
+let create ~(project : Project.t) ~directory =
+  create_with_digits project.display_digits.value ~project ~directory
+;;
+
+let create_exact = create_with_digits 17
 let env t = t.current.env
 let directory t = t.directory
 let project t = t.project
@@ -106,8 +119,52 @@ let stop t =
   t.host <- None
 ;;
 
+let fresh_host t worker target =
+  let module B = (val Backend.of_target target) in
+  { worker
+  ; names = Host.checking (B.names ~digits:t.digits (Resolved t.directory))
+  ; established = Hashtbl.create 64
+  ; validated = Hashtbl.create 8
+  ; target
+  }
+;;
+
+module Dev = struct
+  let reset t =
+    List.iter (fun (_, r) -> discard r) t.results;
+    t.results <- [];
+    t.current <- initial ~project:t.project ~directory:t.directory;
+    t.past <- [];
+    t.future <- [];
+    t.path <- None;
+    t.saved <- None;
+    t.counter <- 0;
+    Option.iter
+      (fun h ->
+         Worker.clear h.worker;
+         t.host <- Some (fresh_host t h.worker h.target);
+         let module B = (val Backend.of_target h.target) in
+         Worker.send h.worker B.preamble)
+      t.host
+  ;;
+end
+
+let session_target target =
+  if not (Target.runs_sessions target)
+  then
+    Diagnostic.fail
+      Dialect_capability
+      (Printf.sprintf
+         "%s is a compile target: sessions run on %s. rupam compile --target %s still \
+          writes its code"
+         (Target.name target)
+         (String.concat " or " (List.map Target.name Target.sessions))
+         (Target.name target));
+  target
+;;
+
 let host ?(started = fun _ -> ()) t =
-  let target = Project.require_target t.project in
+  let target = session_target (Project.require_target t.project) in
   match t.host with
   | Some h when h.target.language = target.language ->
     started h.worker;
@@ -123,14 +180,7 @@ let host ?(started = fun _ -> ()) t =
       Worker.start (Runtime.resolve t.project target.language) target.language
     in
     let module B = (val Backend.of_target target) in
-    let h =
-      { worker
-      ; names = Host.checking (B.names ())
-      ; established = Hashtbl.create 64
-      ; validated = Hashtbl.create 8
-      ; target
-      }
-    in
+    let h = fresh_host t worker target in
     t.host <- Some h;
     started worker;
     Worker.send worker B.preamble;
@@ -138,7 +188,6 @@ let host ?(started = fun _ -> ()) t =
 ;;
 
 let fingerprint (contract : Contract.t) =
-  let directory = Filename.dirname contract.path in
   let state path =
     match Unix.stat path with
     | s -> Printf.sprintf "%s %d %d %h %h" path s.st_size s.st_ino s.st_mtime s.st_ctime
@@ -146,10 +195,7 @@ let fingerprint (contract : Contract.t) =
   in
   let sources =
     List.filter_map
-      (fun (table : Contract.table) ->
-         Option.map
-           (fun parquet -> state (Filename.concat directory parquet))
-           table.parquet)
+      (fun (table : Contract.table) -> Option.map state table.parquet)
       contract.tables
   in
   Digest.string (String.concat "\n" (state contract.path :: sources))
@@ -161,6 +207,7 @@ let validate h contracts =
        let current = fingerprint contract in
        if Hashtbl.find_opt h.validated contract.path <> Some current
        then (
+         Work.record Contracts_validated;
          Data_dict.validate contract.path;
          Hashtbl.replace h.validated contract.path current))
     contracts
@@ -168,7 +215,7 @@ let validate h contracts =
 
 let run h items =
   match items with
-  | [] -> ""
+  | [] -> "", []
   | _ ->
     validate h (TransformIR.loaded items);
     let module B = (val Backend.of_target h.target) in
@@ -203,61 +250,28 @@ let commit t revision =
   t.current <- revision
 ;;
 
-let ordering t (table : TransformIR.table) =
-  let open TransformIR in
-  let rec directions table =
-    match
-      List.find_map
-        (function
-          | { step = Arrange keys; _ } -> Some (List.map snd keys)
-          | _ -> None)
-        (List.rev table.stages)
-    with
-    | Some keys -> keys
-    | None ->
-      (match table.source with
-       | Bound source ->
-         List.find_map
-           (function
-             | Define (id, { node = Table table; _ }) when id = source ->
-               Some (directions table)
-             | _ -> None)
-           (items t)
-         |> Option.value ~default:[]
-       | Read _ | Load _ | Join _ -> [])
+let ordering (table : TransformIR.table) =
+  let rec visible_prefix = function
+    | [] -> []
+    | (id, direction) :: rest ->
+      let name = TransformIR.column_name table id in
+      if List.mem name table.restricted
+      then []
+      else (name, direction) :: visible_prefix rest
   in
   match table.order with
-  | None -> "unordered"
-  | Some names ->
-    let order = directions table in
-    let keys =
-      List.map2
-        (fun name direction ->
-           if List.mem name table.restricted
-           then None
-           else
-             Some
-               (Identifier.quote name
-                ^
-                match direction with
-                | Ascending -> " asc"
-                | Descending -> " desc"))
-        (List.filteri (fun i _ -> i < List.length order) names)
-        (List.filteri (fun i _ -> i < List.length names) order)
-      |> List.filter_map Fun.id
-    in
-    (match keys with
-     | [] -> "ordered"
-     | _ -> "ordered by (" ^ String.concat ", " keys ^ ")")
+  | None -> Page.Unordered
+  | Some { sorted; _ } -> Page.Ordered (visible_prefix sorted)
 ;;
 
 let materialize h ~ordering (table : TransformIR.table) =
+  Work.record Results_materialized;
   validate h (TransformIR.loaded_by table);
   let file = Filename.temp_file "rupam" ".arrow" in
   match
     let module B = (val Backend.of_target h.target) in
-    ignore (Worker.evaluate h.worker (B.result h.names table ~path:file));
-    { table; file; arrow = Arrow_result.open_ipc file; ordering }
+    let _, validations = Worker.evaluate h.worker (B.result h.names table ~path:file) in
+    { table; file; arrow = Arrow_result.open_ipc file; ordering; validations }
   with
   | result -> result
   | exception exn ->
@@ -273,12 +287,55 @@ let result t (table : TransformIR.table) =
     |> Digest.to_hex
   in
   match List.assoc_opt key t.results with
-  | Some r -> r
+  | Some r ->
+    Work.record Results_reused;
+    r
   | None ->
-    let r = materialize h ~ordering:(ordering t table) table in
+    let r = materialize h ~ordering:(ordering table) table in
     List.iteri (fun i (_, old) -> if i >= result_limit - 1 then discard old) t.results;
     t.results <- (key, r) :: List.filteri (fun i _ -> i < result_limit - 1) t.results;
     r
+;;
+
+(* The values that name a pivot's columns, found by running what comes before it. *)
+let discover ?started t (env : Scope.env) table column =
+  let h = establish ?started t in
+  let undefined =
+    List.filter
+      (fun item ->
+         match defined item with
+         | Some stamp -> not (Hashtbl.mem h.established stamp)
+         | None -> false)
+      (List.rev env.pending_rev)
+  in
+  ignore (run h undefined);
+  List.iter
+    (fun i -> Option.iter (fun s -> Hashtbl.replace h.established s ()) (defined i))
+    undefined;
+  let table =
+    match
+      (Lower.expr env (Infer.table_value (TransformIR.table_span table) table)).node
+    with
+    | Table t -> TransformIR.distinct_values t column
+    | _ -> invalid_arg "A table lowered to something else"
+  in
+  let r = materialize h ~ordering:Page.Unordered table in
+  Fun.protect
+    ~finally:(fun () -> discard r)
+    (fun () ->
+       List.init (Arrow_result.rows r.arrow) (fun row -> Arrow_result.value r.arrow row 0)
+       |> List.filter_map (function
+         | Arrow_result.Text s -> Some s
+         | _ -> None)
+       |> List.sort String.compare)
+;;
+
+let discovering ?started t (env : Scope.env) =
+  { env with inputs = { env.inputs with levels = discover ?started t } }
+;;
+
+let resting (env : Scope.env) =
+  { env with inputs = { env.inputs with levels = Scope.undiscovered } }
 ;;
 
 let column_index r name =
@@ -292,8 +349,6 @@ let column_index r name =
   in
   find 0
 ;;
-
-let ordering_of r = r.ordering
 
 let page ?columns r ~offset ~limit =
   Page.of_arrow ?columns r.arrow ~ordering:r.ordering ~offset ~limit r.table.schema
@@ -348,12 +403,19 @@ let cell r ~row name =
   ( typ
   , match Types.scalar typ, Arrow_result.value r.arrow row (column_index r name) with
     | Date, Int days -> Arrow_result.Date (Int64.to_int days)
+    | Time, Int seconds -> Arrow_result.Time (Int64.to_int seconds)
     | _, value -> value )
 ;;
 
 let total r = Arrow_result.rows r.arrow
 let table_of_result r = r.table
 let preview t table ~offset ~limit = page (result t table) ~offset ~limit
+
+let validated found events =
+  match found with
+  | [] -> events
+  | _ -> Validated found :: events
+;;
 
 let describe env (d : Syntax.declaration) =
   match d with
@@ -367,7 +429,8 @@ let describe env (d : Syntax.declaration) =
 
 let declare t (env, accepted, events) (source : Syntax.item) =
   let d = source.declaration in
-  let env, items = Elaborate.item env source in
+  let env, items = Elaborate.item (discovering t env) source in
+  let env = { (resting env) with pending_rev = [] } in
   let effects =
     List.filter
       (function
@@ -388,11 +451,11 @@ let declare t (env, accepted, events) (source : Syntax.item) =
     then events
     else (
       let h = establish t in
-      let output = run h effects in
+      let output, found = run h effects in
       List.iter
         (fun i -> Option.iter (fun s -> Hashtbl.replace h.established s ()) (defined i))
         effects;
-      if output = "" then events else Output output :: events)
+      validated found (if output = "" then events else Output output :: events))
   in
   let events = List.rev_append (describe env d) events in
   let events =
@@ -400,7 +463,8 @@ let declare t (env, accepted, events) (source : Syntax.item) =
     | Let (name, _, _), false ->
       (match Scope.lookup env name with
        | Some (Table_value { table; _ }) ->
-         Schema (total (result t table), table.schema) :: events
+         let r = result t table in
+         validated r.validations (Schema (total r, table.schema) :: events)
        | _ -> events)
     | _ -> events
   in
@@ -409,10 +473,12 @@ let declare t (env, accepted, events) (source : Syntax.item) =
       (fun events (item : TransformIR.item) ->
          match item with
          | Show { node = Table table; _ } ->
-           Table (preview t table ~offset:0 ~limit:20) :: events
+           let r = result t table in
+           validated r.validations (Table (page r ~offset:0 ~limit:20) :: events)
          | Show e ->
            let h = establish t in
-           Value (String.trim (run h [ item ]), e.typ) :: events
+           let output, found = run h [ item ] in
+           validated found (Value (String.trim output, e.typ) :: events)
          | Define _ | Write _ | Variant _ -> events)
       events
       items
@@ -433,13 +499,15 @@ let declare t (env, accepted, events) (source : Syntax.item) =
 
 let inspect t env (tap : Tap.t) =
   let _, shown =
-    Elaborate.item env { declaration = Evaluate tap.subject; span = tap.subject.span }
+    Elaborate.item
+      (discovering t env)
+      { declaration = Evaluate tap.subject; span = tap.subject.span }
   in
   match tap.kind, shown, tap.arguments with
   | Print, [ Show { node = Table table; _ } ], [] ->
     Table (preview t table ~offset:0 ~limit:20)
   | Print, [ (Show e as item) ], [] ->
-    Value (String.trim (run (establish t) [ item ]), e.typ)
+    Value (String.trim (fst (run (establish t) [ item ])), e.typ)
   | View, [ Show { node = Table table; _ } ], [] -> Viewed (tap.subject, result t table)
   | Schema, [ Show { node = Table table; _ } ], [] ->
     Schema (total (result t table), table.schema)
@@ -508,7 +576,10 @@ let verify t items =
     (function
       | TransformIR.Define (id, { node = Table table; _ }) ->
         let r =
-          materialize h ~ordering:"" { table with source = Bound id; stages = [] }
+          materialize
+            h
+            ~ordering:Page.Unordered
+            { table with source = Bound id; stages_rev = [] }
         in
         Arrow_result.close r.arrow;
         remove r.file
@@ -516,18 +587,15 @@ let verify t items =
     definitions
 ;;
 
-let check t (i : Syntax.item) = snd (Elaborate.item t.current.env i)
-
-let table_of t (e : Syntax.expr) =
-  match check t { declaration = Evaluate e; span = e.span } with
-  | [ Show { node = Table table; _ } ] -> table
-  | _ -> Diagnostic.fail ~span:e.span Not_a_table "Expected a table expression"
+let check ?(running = false) t (i : Syntax.item) =
+  let env = t.current.env in
+  snd (Elaborate.item (if running then discovering t env else env) i)
 ;;
 
-let table t source =
+let table ?running t source =
   match Frontend.read source with
   | [ ({ declaration = Evaluate _; _ } as i) ] ->
-    (match check t i with
+    (match check ?running t i with
      | [ Show { node = Table table; _ } ] -> table
      | _ -> Diagnostic.fail Not_a_table "Expected a table expression")
   | _ -> Diagnostic.fail Not_a_table "Expected a table expression"
@@ -567,9 +635,10 @@ let preview_draft draft source =
   in
   let env = { t.current.env with supply = ref !(t.current.env.supply) } in
   let _, expr = Frontend.table_draft source in
+  let env = discovering ~started t env in
   match snd (Elaborate.item env { declaration = Evaluate expr; span = expr.span }) with
   | [ Show { node = Table table; _ } ] ->
-    materialize (establish ~started t) ~ordering:(ordering t table) table
+    materialize (establish ~started t) ~ordering:(ordering table) table
   | _ -> Diagnostic.fail ~span:expr.span Not_a_table "Expected a table expression"
 ;;
 
@@ -583,10 +652,12 @@ type code =
 let code t ?(mode = Definition) target source =
   let target = Option.value target ~default:(Project.require_target t.project) in
   let module B = (val Backend.of_target target) in
+  let root = Project.exported t.project in
   let names =
     match t.host with
-    | Some h when h.target.language = target.language -> Host.unchecked h.names
-    | _ -> B.names ()
+    | Some h when h.target.language = target.language ->
+      Host.rooted root (Host.unchecked h.names)
+    | _ -> B.names ~digits:t.project.display_digits.value root
   in
   let items = items t in
   let defined name =
@@ -599,7 +670,12 @@ let code t ?(mode = Definition) target source =
   in
   match mode, defined (String.trim source) with
   | Definition, Some i -> B.statements names [ List.nth items i ]
-  | Full, Some i -> fst (B.script (List.filteri (fun j _ -> j <= i) items))
+  | Full, Some i ->
+    fst
+      (B.script
+         ~digits:t.project.display_digits.value
+         root
+         (List.filteri (fun j _ -> j <= i) items))
   | (Definition | Full | Expression), _ -> B.table names (table t source)
 ;;
 
@@ -610,6 +686,7 @@ let warm t =
 ;;
 
 let set_target t target ~origin =
+  ignore (session_target target);
   t.project
   <- { t.project with target = { value = Some target; origin = Project.Session origin } };
   warm t
@@ -649,5 +726,3 @@ let lock t =
     Lock.establish ~project:t.project ~source (items t)
   | _ -> Diagnostic.fail Unsaved_analysis "Save the analysis with :save before locking it"
 ;;
-
-let unsaved t = t.saved <> Some t.current.number

@@ -19,7 +19,12 @@ preservation of unmatched rows follows the join kind.
 
 An explicit policy on a decision point or verb is lexical. A file directive
 `set missing = skip` supplies a lexical default for subsequent definitions
-and expressions. An explicitly set policy, including a definition's lexical
+and expressions. The same directive as an item of a block supplies the
+default for the rest of that block only, overriding the file's and any
+enclosing block's or verb's, and expires at the block's closing brace; it
+is the lexical default of every definition in the block, so moving
+calculations into a helper whose body is that block keeps their policy.
+An explicitly set policy, including a definition's lexical
 file default, remains fixed when a function is passed or called elsewhere.
 A helper defined without a policy for a required decision point carries an
 unresolved requirement in its inferred scheme. At a call site, supply that
@@ -39,7 +44,7 @@ policy for both reductions and grouping when no group-specific policy is set.
 A grouping decision does not supply a reduction policy on its own. For example:
 
 ```text
-data |> summarize(average = mean(x), by = region,
+data |> summarize(average := mean(x), by = region,
                   missing = skip, group_missing = keep)
 ```
 
@@ -87,7 +92,10 @@ would otherwise be guaranteed present.
   `x - mean(x)` every entry that exists is present, because a column over no
   rows has no entries, so `mean(x - mean(x))` needs no policy. Without
   `by =`, `summarize` may see no rows and the result stays optional, as does
-  a reduction of a vector, which may be empty. `var` and `sd` need two
+  a reduction of a vector on its own, which may be empty. Beside the vector it
+  reads, the reduction is present: every entry of `x - median(x)` is present
+  when every entry of `x` is. In `x - median(y)` the result stays optional,
+  because `y` may be empty when `x` is not. `var` and `sd` need two
   present values and stay optional. The result type never changes in
   response to actual values.
 - Length-preserving transforms retain missing positions. For reductions used

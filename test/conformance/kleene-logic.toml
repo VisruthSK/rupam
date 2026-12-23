@@ -1,0 +1,14 @@
+status = "active"
+title = "Kleene logic"
+section = "types.md#optional-values"
+program = '''`FALSE and None`, `TRUE or None`, `TRUE and None`, `FALSE or None`, `not None` with Bool? operands'''
+expected = '''FALSE, TRUE, None, None, None'''
+
+[run]
+source = '''
+n: Bool? := None
+(FALSE and n, TRUE or n, TRUE and n, FALSE or n, not n)
+'''
+
+[expect]
+value = '''(FALSE, TRUE, None, None, None)'''

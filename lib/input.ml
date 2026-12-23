@@ -6,12 +6,20 @@ type format =
 
 type physical =
   | Supported of Types.base
+  | Beyond_int_range
+  | Beyond_whole_seconds
+  | Empty
   | Unsupported of string
+
+type missing =
+  | Never
+  | Only_nan
+  | Blank
 
 type column =
   { name : string
   ; typ : physical
-  ; nullable : bool
+  ; missing : missing
   }
 
 let format path =
@@ -21,10 +29,4 @@ let format path =
   | ".tsv" | ".tab" -> Tsv
   | extension ->
     Diagnostic.fail Unreadable_input ("Unsupported data file extension " ^ extension)
-;;
-
-let format_name = function
-  | Parquet -> "parquet"
-  | Csv -> "csv"
-  | Tsv -> "tsv"
 ;;

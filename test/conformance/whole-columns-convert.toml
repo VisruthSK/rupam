@@ -1,0 +1,21 @@
+status = "active"
+title = "Whole columns convert"
+section = "types.md#conversions"
+program = '''a rounded column, its sum with a whole number, and a Bool, converted in a later `mutate`'''
+expected = '''the checker remembers that the column is whole; missing stays missing'''
+
+[run]
+source = '''
+r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
+t := r |>
+  mutate(rounded := round(reading)) |>
+  mutate(whole := Int(rounded), next := Int(rounded + 1.0), large := Int(reading > 1.0)) |>
+  select(whole, next, large)
+'''
+
+[expect]
+value = '''whole,next,large
+2,3,1
+None,None,None
+-4,-3,0
+0,1,0'''

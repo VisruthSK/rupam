@@ -21,10 +21,14 @@ let shape_failure span (earlier : T.use) (later : T.use) =
     | allowed when not (List.mem T.Scalar allowed) -> "as a column or vector to reduce"
     | _ -> "element by element"
   in
-  let here = if later.at = (Lexing.dummy_pos, Lexing.dummy_pos) then span else later.at in
+  let located (u : T.use) = u.at <> (Lexing.dummy_pos, Lexing.dummy_pos) in
+  let here = if located later then later.at else span in
   Diagnostic.fail
     ~span:here
-    ~related:[ earlier.at, "and " ^ described earlier ^ " here" ]
+    ~related:
+      (if located earlier
+       then [ earlier.at, "and " ^ described earlier ^ " here" ]
+       else [])
     code
     (match code with
      | Shape_conflict ->
@@ -72,6 +76,76 @@ let pointwise ?(shaped = []) span level (operands : T.t list) base : T.t =
   }
 ;;
 
+(* The variables whose entries an expression reads one by one. *)
+let rec entries locals (e : C.expr) =
+  let all = List.concat_map (entries locals) in
+  if T.shape_now e.typ.shape = Some Scalar
+  then []
+  else (
+    match e.node with
+    | Variable id ->
+      id.stamp
+      :: Option.fold
+           ~none:[]
+           ~some:(fun (_, v) -> entries locals v)
+           (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
+    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> entries locals x
+    | Binary (_, a, b) -> all [ a; b ]
+    | If (c, a, b) -> all [ c; a; b ]
+    | Builtin
+        ( ( Size
+          | Reverse
+          | Sorted
+          | Deduplicate
+          | Map_each
+          | Retain
+          | Accumulate
+          | Sequence )
+        , _ ) -> []
+    | Builtin (_, xs) -> all xs
+    | _ -> [])
+;;
+
+(* The presence of [e] when it differs from its type's, because a reduction in it
+   reads one of the variables in [read]. *)
+let rec found_beside locals read level (e : C.expr) =
+  let go = found_beside locals read level in
+  if T.presence_now e.typ.presence = Some false
+  then None
+  else (
+    match e.node with
+    | Reduce ((Fold _ | Mean | Median | First | Last), _, x)
+      when List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
+      Some x.typ.presence
+    | Variable id ->
+      Option.bind
+        (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
+        (fun (_, v) -> go v)
+    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> go x
+    | Let (id, v, body) -> found_beside ((id, v) :: locals) read level body
+    | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
+      (match go a, go b with
+       | None, None -> None
+       | pa, pb ->
+         let either p (x : C.expr) = Option.value p ~default:x.typ.presence in
+         Some (T.join_presence level [ either pa a; either pb b ]))
+    | _ -> None)
+;;
+
+(* An entry of [x] shows that [x] is not empty, so [median(x)] has a value
+   beside it. *)
+let beside locals level operands =
+  match List.concat_map (fun (e, _) -> entries locals e) operands with
+  | [] -> List.map snd operands
+  | read ->
+    List.map
+      (fun (e, (t : T.t)) ->
+         { t with
+           presence = Option.value (found_beside locals read level e) ~default:t.presence
+         })
+      operands
+;;
+
 let closest name candidates =
   List.filter (( <> ) name) candidates
   |> List.map (fun n -> Distance.between n name, n)
@@ -98,25 +172,41 @@ let column level span row name =
        ^ did_you_mean (closest name (List.map fst (T.known row))))
 ;;
 
-let exact_float span s =
-  match Int64.of_string_opt s with
-  | Some i when Int64.to_float i < 2. ** 63. && Int64.of_float (Int64.to_float i) = i ->
-    Int64.to_float i
-  | _ -> fail span Inexact_float (s ^ " is not exactly representable as Float64")
+let regex span source =
+  match Regex.parse source with
+  | Ok regex -> regex
+  | Error problem ->
+    fail span Syntax_error ("Invalid regular expression " ^ source ^ ": " ^ problem)
 ;;
 
 let constant span = function
   | Syntax.Int s ->
-    (match Int64.of_string_opt s with
-     | Some _ -> C.Number s
-     | None -> fail span Int_range "Integer literal is outside the Int range")
+    (match Integer.of_string s with
+     | Some i -> C.Number i
+     | None ->
+       fail span Int_range ("Integer literal is outside the Int range " ^ Integer.range))
   | Float s -> Float (float_of_string s)
   | Text s -> Text s
   | Bool b -> Bool b
   | Date s ->
-    (match Calendar.of_iso s with
-     | Some d -> Date d
-     | None -> fail span Syntax_error ("Invalid date " ^ s ^ "; write d\"YYYY-MM-DD\""))
+    (match Date_format.of_iso s with
+     | Some d when Calendar.in_range d -> Date d
+     | Some _ | None ->
+       fail
+         span
+         Syntax_error
+         ("Invalid date " ^ s ^ "; write d\"YYYY-MM-DD\" from " ^ Calendar.range))
+  | Time s ->
+    (match Time_of_day.of_iso s with
+     | Some t -> Time t
+     | None ->
+       fail
+         span
+         Syntax_error
+         ("Invalid time "
+          ^ s
+          ^ "; write t\"hh:mm\" or t\"hh:mm:ss\" from 00:00 to 23:59:59"))
+  | Regex s -> Regex (regex span s)
   | Absent -> assert false
 ;;
 
@@ -125,13 +215,38 @@ let constant_base level : C.constant -> T.base = function
   | Int _ -> Int
   | Float _ -> Float
   | Text _ -> String
+  | Path _ -> Path
   | Bool _ -> Bool
   | Date _ -> Date
+  | Time _ -> Time
+  | Regex _ -> Regex
+  | Picture _ -> String
 ;;
 
 let policy_of ?span = function
   | Some p -> p
   | None -> Diagnostic.fail ?span Invalid_policy "A missing policy is skip, keep or error"
+;;
+
+type setting =
+  | Missing of C.policy
+  | Group_missing of C.policy
+
+let setting ?span name value =
+  let policy = policy_of ?span (List.assoc_opt value C.policies) in
+  match name with
+  | "missing" -> Missing policy
+  | "group_missing" -> Group_missing policy
+  | _ ->
+    Diagnostic.fail
+      ?span
+      Unknown_setting
+      ("Unknown setting " ^ name ^ ". Expected missing or group_missing")
+;;
+
+let with_setting (env : Scope.env) = function
+  | Missing policy -> { env with missing = Some policy }
+  | Group_missing policy -> { env with group_missing = Some policy }
 ;;
 
 let policy (x : Syntax.expr) =
@@ -143,6 +258,7 @@ let policy (x : Syntax.expr) =
 ;;
 
 let with_base (x : C.expr) base = { (T.parts x.typ) with base }
+let converted (x : C.expr) base = { x with node = Convert x; typ = with_base x base }
 
 let to_float (x : C.expr) =
   let p = T.parts x.typ in
@@ -152,40 +268,62 @@ let to_float (x : C.expr) =
     expect_base x.span T.Float p.base;
     x
   | Int, Constant (Int i) ->
-    { x with
-      node = Constant (Float (exact_float x.span (Int64.to_string i)))
-    ; typ = with_base x T.Float
-    }
+    { x with node = Constant (Float (Integer.to_float i)); typ = with_base x T.Float }
   | (Int | Var _), _ ->
     expect_base x.span (T.fresh_base ~kind:Number max_int) p.base;
-    { x with node = Convert x; typ = with_base x T.Float }
+    converted x T.Float
   | _ ->
     expect_base x.span T.Float p.base;
     x
 ;;
 
-let literal (x : C.expr) =
+let rec undetermined (x : C.expr) =
   match x.node with
-  | Constant (Number _) -> true
+  | Constant (Number _) | Absent -> true
+  | Unary (Negate, x) -> undetermined x
+  | Binary ((Add | Sub | Mul | Mod), a, b) -> undetermined a && undetermined b
   | _ -> false
 ;;
 
-let promote span (x : C.expr) target =
-  expect_base span (T.fresh_base ~kind:Number max_int) target;
-  { x with node = Convert x; typ = with_base x target }
+let widened (x : C.expr) base =
+  if T.same_width (T.parts x.typ).base base then x else converted x base
 ;;
+
+let number span base = expect_base span (T.fresh_base ~kind:Number max_int) base
 
 let common ?allowed span (a : C.expr) (b : C.expr) =
   let ea = (T.parts ?allowed a.typ).base
   and eb = (T.parts ?allowed b.typ).base in
+  let settled = not (undetermined a || undetermined b) in
+  let widen () =
+    let base = T.widest max_int [ ea; eb ] in
+    widened a base, widened b base, base
+  in
   match T.repr ea, T.repr eb with
   | Int, Float -> to_float a, b, T.Float
   | Float, Int -> a, to_float b, T.Float
-  | Int, Var { contents = Unbound _ } when not (literal b) -> promote span a eb, b, eb
-  | Var { contents = Unbound _ }, Int when not (literal a) -> a, promote span b ea, ea
+  | (Int | Float), Var _ when settled ->
+    number span eb;
+    widen ()
+  | Var _, (Int | Float) when settled ->
+    number span ea;
+    widen ()
+  | Var _, Var _
+    when settled && T.has_width ea && T.has_width eb && not (T.same_width ea eb) ->
+    widen ()
   | _ ->
     expect_base span ea eb;
     a, b, ea
+;;
+
+(* One value on its own type's terms: it cannot be a whole vector. *)
+let single_valued (t : T.t) =
+  T.shape_now t.shape = Some Scalar
+  &&
+  match T.repr t.base with
+  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period -> true
+  | Var { contents = Unbound { kind; _ } } -> kind <> Any && kind <> Comparable
+  | _ -> false
 ;;
 
 let vector_operator : Syntax.binary -> bool = function
@@ -219,6 +357,10 @@ let rec annotation env params level : Syntax.annotation -> T.t = function
      | "Float", [] -> T.single Float
      | "String", [] -> T.single String
      | "Bool", [] -> T.single Bool
+     | "Date", [] -> T.single Date
+     | "Time", [] -> T.single Time
+     | "Regex", [] -> T.single Regex
+     | "Path", [] -> T.single Path
      | "List", [ t ] -> T.vector t
      | "Option", [ t ] -> T.optional t
      | "Table", [ { base = Record row; _ } ] -> T.single (Table row)
@@ -268,13 +410,17 @@ let rec requirement env params level (a : Syntax.annotation) =
         Interval.nonzero ~integral
       | Within { low; high } ->
         let side make = function
-          | Some ({ value; closed } : Syntax.bound) ->
+          | Some ({ value; edge = { closed; _ } } : Syntax.bound) ->
             make ~integral ~closed (bound value)
           | None -> Interval.top ~integral
         in
         Interval.meet
           (side (fun ~integral ~closed v -> Interval.above ~integral ~closed v) low)
           (side (fun ~integral ~closed v -> Interval.below ~integral ~closed v) high)
+      | Compared (Above, value) -> Interval.above ~integral ~closed:false (bound value)
+      | Compared (At_least, value) -> Interval.above ~integral ~closed:true (bound value)
+      | Compared (Below, value) -> Interval.below ~integral ~closed:false (bound value)
+      | Compared (At_most, value) -> Interval.below ~integral ~closed:true (bound value)
     in
     Some
       (match requirement env params level inner with

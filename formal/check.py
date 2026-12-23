@@ -15,6 +15,7 @@ def main() -> None:
         cwd=formal,
         capture_output=True,
         text=True,
+        check=False,
     )
     if run.returncode:
         raise SystemExit(run.stdout + run.stderr)
@@ -26,9 +27,36 @@ def main() -> None:
             raise SystemExit(f"{case}: duplicate outcome field {field}")
         observed[field] = value
     if set(cases) != {
-        "C08", "C100", "C101", "C105", "C107", "C110", "C119", "C123", "C124", "C138", "C139", "C14", "C15",
-        "C152", "C16", "C165", "C17", "C18", "C32", "C36", "C37", "C38", "C52", "C53", "C54", "C55",
-        "C56", "C57", "C67", "C70",
+        "calendar-arithmetic",
+        "contextual-higher-order-helper",
+        "count-empty-table",
+        "distinct-count-with-missing",
+        "distinct-keeps-one-missing-row",
+        "distinct-keeps-only-columns",
+        "empty-and-reversed-ranges",
+        "filter-optional-condition",
+        "first-and-last-with-missing",
+        "grouped-mutate-missing-key",
+        "groups-fixed-at-verb-entry",
+        "helper-through-higher-order-helper",
+        "inactive-branch-overflow",
+        "join-duplicated-non-key",
+        "kleene-logic",
+        "left-join-coverage",
+        "left-join-missing-keys",
+        "lexical-policy-against-verb-policy",
+        "lifting-over-vectors",
+        "month-arithmetic-clamps",
+        "presence-predicates",
+        "presence-test-refines-branch",
+        "reduction-inside-coalesce",
+        "reduction-inside-conditional",
+        "select-column-range",
+        "skipping-missing-group",
+        "sort-then-head",
+        "sums-empty-and-missing-vectors",
+        "text-order-by-bytes",
+        "vectors-different-lengths",
     }:
         raise SystemExit(f"Unexpected Lean fixtures: {cases}")
     for case, observed in cases.items():

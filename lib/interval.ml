@@ -8,12 +8,13 @@ type t =
   ; high : bound option
   ; nonzero : bool
   ; integral : bool
+  ; whole : bool
   ; modulus : int
   ; residue : int
   }
 
 let exact_limit = 4503599627370496.0
-let representable value = Float.abs value <= exact_limit
+let int_limit = Integer.to_float Integer.max
 let modulus_limit = 1 lsl 40
 let rec gcd a b = if b = 0 then Int.abs a else gcd b (a mod b)
 let floor_mod a m = ((a mod m) + m) mod m
@@ -72,7 +73,7 @@ let tighten_low ~integral = function
       let value =
         if closed || not (Float.is_integer value) then Float.ceil value else value +. 1.0
       in
-      if representable value then Some { value; closed = true } else None)
+      Some { value; closed = true })
     else Some { value; closed }
 ;;
 
@@ -84,28 +85,40 @@ let tighten_high ~integral = function
       let value =
         if closed || not (Float.is_integer value) then Float.floor value else value -. 1.0
       in
-      if representable value then Some { value; closed = true } else None)
+      Some { value; closed = true })
     else Some { value; closed }
 ;;
 
 let align_low m r = function
   | Some { value; _ } when m > 1 ->
     let l = Float.to_int value in
-    let v = Float.of_int (l + floor_mod (r - l) m) in
-    if representable v then Some { value = v; closed = true } else None
+    Some { value = Float.of_int (l + floor_mod (r - l) m); closed = true }
   | b -> b
 ;;
 
 let align_high m r = function
   | Some { value; _ } when m > 1 ->
     let h = Float.to_int value in
-    let v = Float.of_int (h - floor_mod (h - r) m) in
-    if representable v then Some { value = v; closed = true } else None
+    Some { value = Float.of_int (h - floor_mod (h - r) m); closed = true }
   | b -> b
 ;;
 
 let empty_bounds =
   Some { value = 1.0; closed = true }, Some { value = 0.0; closed = true }
+;;
+
+let within_int_range = function
+  | Some l, _ when l.value > int_limit -> empty_bounds
+  | _, Some h when h.value < -.int_limit -> empty_bounds
+  | (Some l as end_), _ when l.value = int_limit -> end_, end_
+  | _, (Some h as end_) when h.value = -.int_limit -> end_, end_
+  | low, high ->
+    ( (match low with
+       | Some l when l.value <= -.int_limit -> None
+       | low -> low)
+    , (match high with
+       | Some h when h.value >= int_limit -> None
+       | high -> high) )
 ;;
 
 let contains low high v =
@@ -118,7 +131,7 @@ let contains low high v =
   | Some h -> v < h.value || (v = h.value && h.closed)
 ;;
 
-let make ~integral ~nonzero ?(modulus = 1) ?(residue = 0) low high =
+let make ~integral ~nonzero ?(whole = false) ?(modulus = 1) ?(residue = 0) low high =
   let modulus, residue = if integral then congruence ~modulus ~residue else 1, 0 in
   let nonzero = nonzero || (modulus <> 1 && residue <> 0) in
   let open_at_zero = function
@@ -133,6 +146,8 @@ let make ~integral ~nonzero ?(modulus = 1) ?(residue = 0) low high =
   in
   let low = tighten_low ~integral (open_at_zero (finite low))
   and high = tighten_high ~integral (open_at_zero (finite high)) in
+  let in_range bounds = if integral then within_int_range bounds else bounds in
+  let low, high = in_range (low, high) in
   let low, high =
     if modulus = 0
     then (
@@ -140,7 +155,7 @@ let make ~integral ~nonzero ?(modulus = 1) ?(residue = 0) low high =
       if contains low high v
       then Some { value = v; closed = true }, Some { value = v; closed = true }
       else empty_bounds)
-    else align_low modulus residue low, align_high modulus residue high
+    else in_range (align_low modulus residue low, align_high modulus residue high)
   in
   let modulus, residue =
     match low, high with
@@ -148,7 +163,16 @@ let make ~integral ~nonzero ?(modulus = 1) ?(residue = 0) low high =
       when integral && l = h -> 0, Float.to_int l
     | _ -> modulus, residue
   in
-  { low; high; nonzero; integral; modulus; residue }
+  let whole =
+    integral
+    || whole
+    ||
+    match low, high with
+    | Some { value = l; closed = true }, Some { value = h; closed = true } ->
+      l = h && Float.is_integer l
+    | _ -> false
+  in
+  { low; high; nonzero; integral; whole; modulus; residue }
 ;;
 
 let top ~integral = make ~integral ~nonzero:false None None
@@ -176,9 +200,25 @@ let congruent ~modulus ~residue =
 ;;
 
 let integral t = t.integral
+let whole t = t.whole
+let whole_values = make ~integral:false ~nonzero:false ~whole:true None None
 
 let for_values ~integral t =
-  make ~integral ~nonzero:t.nonzero ~modulus:t.modulus ~residue:t.residue t.low t.high
+  make
+    ~integral
+    ~nonzero:t.nonzero
+    ~whole:t.whole
+    ~modulus:t.modulus
+    ~residue:t.residue
+    t.low
+    t.high
+;;
+
+let rounded ~low ~high t =
+  let bound rounding =
+    Option.map (fun b -> { value = rounding b.value; closed = true })
+  in
+  make ~integral:false ~nonzero:false ~whole:true (bound low t.low) (bound high t.high)
 ;;
 
 let low t = t.low
@@ -193,7 +233,13 @@ let is_empty t =
   | _ -> false
 ;;
 
-let is_top t = t.low = None && t.high = None && (not t.nonzero) && t.modulus = 1
+let is_top t =
+  t.low = None
+  && t.high = None
+  && (not t.nonzero)
+  && t.modulus = 1
+  && t.whole = t.integral
+;;
 
 let excludes_zero t =
   t.nonzero
@@ -261,7 +307,7 @@ let meet a b =
   and high = tighter_high a.high b.high in
   let nonzero = a.nonzero || b.nonzero in
   if not integral
-  then make ~integral ~nonzero low high
+  then make ~integral ~nonzero ~whole:(a.whole || b.whole) low high
   else (
     match combine (a.modulus, a.residue) (b.modulus, b.residue) with
     | Some (modulus, residue) -> make ~integral ~nonzero ~modulus ~residue low high
@@ -280,6 +326,7 @@ let join a b =
   make
     ~integral
     ~nonzero:(excludes_zero a && excludes_zero b)
+    ~whole:(a.whole && b.whole)
     ~modulus
     ~residue:a.residue
     (looser_low a.low b.low)
@@ -314,6 +361,7 @@ let subset a ~of_ =
   || (low_within a.low of_.low
       && high_within a.high of_.high
       && ((not of_.nonzero) || excludes_zero a)
+      && ((not of_.whole) || a.whole)
       && congruent_within a of_)
 ;;
 
@@ -322,6 +370,7 @@ let negate t =
   make
     ~integral:t.integral
     ~nonzero:t.nonzero
+    ~whole:t.whole
     ~modulus:t.modulus
     ~residue:(-t.residue)
     (mirrored t.high)
@@ -337,16 +386,15 @@ let abs t =
     make
       ~integral:t.integral
       ~nonzero:t.nonzero
+      ~whole:t.whole
       ~modulus:(if t.modulus = 1 then 1 else gcd t.modulus (2 * t.residue))
       ~residue:t.residue
       (Some { value = 0.0; closed = true })
       (looser_high mirrored high)
 ;;
 
-let infinite_low = { value = neg_infinity; closed = false }
-let infinite_high = { value = infinity; closed = false }
-let low_or_infinite = Option.value ~default:infinite_low
-let high_or_infinite = Option.value ~default:infinite_high
+let low_end t = Option.value t.low ~default:{ value = neg_infinity; closed = false }
+let high_end t = Option.value t.high ~default:{ value = infinity; closed = false }
 
 let settle ~integral ~strict_zero { value; closed } =
   { value
@@ -356,15 +404,16 @@ let settle ~integral ~strict_zero { value; closed } =
 
 let add a b =
   let integral = a.integral && b.integral in
-  let la = low_or_infinite a.low
-  and lb = low_or_infinite b.low
-  and ha = high_or_infinite a.high
-  and hb = high_or_infinite b.high in
+  let la = low_end a
+  and lb = low_end b
+  and ha = high_end a
+  and hb = high_end b in
   let low = { value = la.value +. lb.value; closed = la.closed && lb.closed } in
   let high = { value = ha.value +. hb.value; closed = ha.closed && hb.closed } in
   make
     ~integral
     ~nonzero:false
+    ~whole:(a.whole && b.whole)
     ~modulus:(gcd a.modulus b.modulus)
     ~residue:(a.residue + b.residue)
     (Some (settle ~integral ~strict_zero:true low))
@@ -375,7 +424,7 @@ let sub a b = add a (negate b)
 
 let mul a b =
   let integral = a.integral && b.integral in
-  let ends t = [ low_or_infinite t.low; high_or_infinite t.high ] in
+  let ends t = [ low_end t; high_end t ] in
   let corners =
     List.concat_map
       (fun x ->
@@ -384,7 +433,10 @@ let mul a b =
               let value =
                 if x.value = 0.0 || y.value = 0.0 then 0.0 else x.value *. y.value
               in
-              { value; closed = x.closed && y.closed })
+              let attains_zero end_ = end_.value = 0.0 && end_.closed in
+              { value
+              ; closed = (x.closed && y.closed) || attains_zero x || attains_zero y
+              })
            (ends b))
       (ends a)
   in
@@ -416,13 +468,14 @@ let mul a b =
   make
     ~integral
     ~nonzero:(integral && excludes_zero a && excludes_zero b)
+    ~whole:(a.whole && b.whole)
     ~modulus
     ~residue
     (settle_corner (extreme ( < )))
     (settle_corner (extreme ( > )))
 ;;
 
-let to_float t = make ~integral:false ~nonzero:t.nonzero t.low t.high
+let to_float t = make ~integral:false ~nonzero:t.nonzero ~whole:t.whole t.low t.high
 
 let complement t =
   let flipped = Option.map (fun b -> { b with closed = not b.closed }) in
@@ -468,8 +521,6 @@ let modulo a b =
   | _ -> top ~integral
 ;;
 
-let equal a b = a = b
-
 let number value =
   let value = value +. 0.0 in
   if Float.is_integer value && Float.abs value < 1e16
@@ -503,12 +554,12 @@ let range_text t =
     let lower =
       match low with
       | None -> ""
-      | Some { value; closed } -> number value ^ if closed then "=" else "<"
+      | Some { value; closed } -> number value ^ if closed then "" else "<"
     in
     let upper =
       match high with
       | None -> ""
-      | Some { value; closed } -> (if closed then "=" else "<") ^ number value
+      | Some { value; closed } -> (if closed then "" else "<") ^ number value
     in
     Some (lower ^ ".." ^ upper)
 ;;
@@ -519,6 +570,8 @@ let strictly_nonzero t =
   && not (t.modulus > 1 && t.residue <> 0)
 ;;
 
+let only_whole t = t.whole && (not t.integral) && as_point t = None
+
 let stride t =
   if t.modulus > 1 then Some (Printf.sprintf "%% %d == %d" t.modulus t.residue) else None
 ;;
@@ -527,7 +580,11 @@ let notation t =
   let parts =
     List.filter_map
       Fun.id
-      [ range_text t; (if strictly_nonzero t then Some "!= 0" else None); stride t ]
+      [ range_text t
+      ; (if strictly_nonzero t then Some "!= 0" else None)
+      ; (if only_whole t then Some "whole" else None)
+      ; stride t
+      ]
   in
   if parts = [] then "any value" else String.concat " and " parts
 ;;
@@ -539,6 +596,7 @@ let describe ~subject t =
        Fun.id
        [ Option.map (fun range -> subject ^ " in " ^ range) (range_text t)
        ; (if strictly_nonzero t then Some (subject ^ " != 0") else None)
+       ; (if only_whole t then Some (subject ^ " whole") else None)
        ; Option.map (fun s -> subject ^ " " ^ s) (stride t)
        ])
 ;;

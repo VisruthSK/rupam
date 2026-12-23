@@ -3,24 +3,21 @@
 Each brief is a self-contained task for one pull request or one stack. The
 [roadmap](../roadmap.md) orders them; this page groups them.
 
-## 0.0.0-alpha.2: a checker to trust
-
-- [Helper inference](helper-inference.md) and principal types (pull request 9)
-- [A smaller checker](smaller-checker.md) ([pull request 12](https://github.com/VisruthSK/rupam/pull/12))
-- [Property-based testing](property-testing.md)
-- [One definition per rule](language-core.md)
-
-## 0.0.0-alpha.3: the full grammar, and the elevator demo
+## 0.0.0-alpha.3: the full grammar
 
 - [The full transformation grammar](transformation-grammar.md)
 - [A self-defining statistical language](self-defining-language.md) (high priority)
+- Scheme simplification for deep helper chains, with its proof
+  ([performance brief](performance-remaining.md#deep-helper-chains))
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 
 - Fast files and fast results: [lazy execution](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/lazy-execution.md)
   and [instant open](https://github.com/VisruthSK/rupam/blob/lazy/docs/briefs/instant-open.md) on [stack 17](https://github.com/VisruthSK/rupam/stack/17); [parallel ingestion](parallel-ingestion.md)
-- [A memory-safe native layer](native-safety.md)
+- [A memory-safe native layer](native-safety.md), and the proposed
+  alternative, [a portable Rust data layer](portable-data-layer.md)
 - [Interactive performance](interactive-performance.md)
+- [Fix what the benchmark suite measured](performance-fixes.md)
 - [Results that exploit what the compiler knows](result-architecture.md)
 - [The language as an interface](language-interface.md)
 - [The website](website.md)
@@ -33,7 +30,9 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 - [Detached sessions](detached-session.md)
 
-## Done
+## Not tied to a milestone
 
-- [Talon columnar extraction](talon-columnar-extraction.md): superseded by
-  pull request 5.
+- [Typed IR for checked literals](typed-ir-literals.md) (#54; stringly typed follow-ups)
+
+- [Performance: what is left](performance-remaining.md), apart from deep helper
+  chains in alpha.3

@@ -12,17 +12,17 @@ structure IntegerEncoding (n : RInt) where
   fits : significand < 2 ^ 53
   exactMagnitude : n.val.natAbs = significand * 2 ^ shift.val
 
-private theorem portable_magnitude (n : RInt) : n.val.natAbs < 2 ^ 63 := by
+private theorem portable_magnitude (n : RInt) : n.val.natAbs < 2 ^ 53 := by
   obtain ⟨value, portable⟩ := n
   unfold Portable intMax at portable
   cases value with
   | ofNat magnitude =>
-    change -9223372036854775807 ≤ (magnitude : Int) ∧
-      (magnitude : Int) ≤ 9223372036854775807 at portable
-    change magnitude < 9223372036854775808
+    change -9007199254740991 ≤ (magnitude : Int) ∧
+      (magnitude : Int) ≤ 9007199254740991 at portable
+    change magnitude < 9007199254740992
     omega
   | negSucc magnitude =>
-    change magnitude + 1 < 9223372036854775808
+    change magnitude + 1 < 9007199254740992
     omega
 
 theorem integer_encoding_iff (n : RInt) :
@@ -47,7 +47,7 @@ theorem integer_encoding_iff (n : RInt) :
           have tooLarge := Nat.le_trans power magnitude
           have portable := portable_magnitude n
           change 18446744073709551616 ≤ n.val.natAbs at tooLarge
-          change n.val.natAbs < 9223372036854775808 at portable
+          change n.val.natAbs < 9007199254740992 at portable
           omega
       exact ⟨⟨⟨shift, bounded⟩, significand, fits, exactMagnitude⟩⟩
 
@@ -99,5 +99,10 @@ theorem rejects_inexact_integer (n : RInt) :
     cases checked : encodeIntegerExactly n with
     | none => rfl
     | some encoding => exact False.elim (impossible ⟨encoding⟩)
+
+theorem portable_integer_encodes_exactly (n : RInt) :
+    ∃ encoding, encodeIntegerExactly n = some encoding := by
+  apply (exact_encoding_exists_iff n).mpr
+  exact ⟨⟨0, n.val.natAbs, portable_magnitude n, by simp⟩⟩
 
 end Rupam

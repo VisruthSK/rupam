@@ -12,9 +12,13 @@ checked operations are errors, not silent fallback values.
 - Missing data is `None`; no value is NaN or infinity. Arithmetic overflow
   fails; IEEE subnormal numbers and underflow to zero are valid.
 - Numeric domain requirements are established by sound refinements or accepted
-  full-snapshot proofs, with necessary checks for unpinned effects. Only
-  selected guarded computations consume guarded operands. Integer arithmetic
-  is exact in the portable range.
+  full-snapshot proofs. Only selected guarded computations consume guarded
+  operands. `Int` arithmetic is exact in the Int range, ±(2^53 − 1).
+- Guarantees are established by static checking and checked execution, while the
+  analyst writes the program.
+  Target programs run no checks and carry almost no overhead. This is the
+  design, not a gap: what a target program does with data that would have
+  failed a check is whatever the host does.
 - `==` and `!=` use exact equality for equatable values, including Float;
   `~=` is symmetric approximate numerical comparison. Relational keys use
   exact equivalence. Binding a constant does not change equality semantics.
@@ -68,9 +72,10 @@ checked operations are errors, not silent fallback values.
 - All sources and relevant dependencies are locked; changed inputs require
   reanalysis, relocking and recompilation. Contract and schema obligations
   are checked before relying on their properties.
-- Proven obligations emit no redundant checks; necessary checks are never
-  disabled. Rupam verifies inputs before export. A standalone script assumes
-  the supplied inputs are the locked snapshot ([Runtime](runtime.md#adapters)).
-- A check removed on the strength of a numerical proof stays removed only if
-  the proof holds for every execution the locked environment permits,
-  including any accumulation order of floating-point reductions.
+- Target programs contain no checks. Every obligation is discharged before code
+  generation; one Rupam cannot discharge blocks strict code generation. Rupam
+  verifies inputs first. A target program assumes the supplied
+  inputs are the locked snapshot ([Runtime](runtime.md#adapters)).
+- A numerical proof discharges an obligation only if it holds for every
+  execution the locked environment permits, including any accumulation order
+  of floating-point reductions.

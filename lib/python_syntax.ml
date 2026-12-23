@@ -39,6 +39,7 @@ type expr =
   | Dict of (expr * expr) list
   | Tuple of expr list
   | Subscript of expr * expr
+  | Slice of expr * expr option * expr option
   | Walrus of string * expr
   | Lambda of string list * expr
   | If of expr * expr * expr
@@ -111,6 +112,11 @@ let rec precedence = function
 ;;
 
 let link ?span name arguments = { span; name; arguments }
+
+let rec unlocated = function
+  | Located (_, e) -> unlocated e
+  | e -> e
+;;
 
 let float f =
   let shortest =
@@ -189,6 +195,13 @@ let rec expr d indent level e =
      Document.text d "[";
      expr d indent 0 index;
      Document.text d "]"
+   | Slice (e, first, last) ->
+     expr d indent 15 e;
+     Document.text d "[";
+     Option.iter (expr d indent 0) first;
+     Document.text d ":";
+     Option.iter (expr d indent 0) last;
+     Document.text d "]"
    | Walrus (name, e) ->
      Document.text d ("(" ^ name ^ " := ");
      expr d indent 0 e;
@@ -209,7 +222,8 @@ let rec expr d indent level e =
        pairs;
      Document.text d "}"
    | Lambda (params, body) ->
-     Document.text d ("lambda " ^ String.concat ", " params ^ ": ");
+     let named = if params = [] then "" else " " ^ String.concat ", " params in
+     Document.text d ("lambda" ^ named ^ ": ");
      expr d indent 0 body
    | If (test, yes, no) ->
      expr d indent 2 yes;

@@ -4,8 +4,31 @@ A dialect is a host language and table library.
 
 | Dialect | Host | Libraries |
 | --- | --- | --- |
-| `r-dplyr` | R | dplyr, tidyr, bit64, arrow |
+| `r-tidypolars` | R | tidypolars, polars, dplyr, tidyr, arrow, lubridate, stringr, here |
+| `r-dplyr` | R | dplyr, tidyr, arrow, lubridate, stringr, here |
 | `python-polars` | Python | polars, pyarrow |
+
+`r-dplyr` is a compile target. Sessions, the REPL and the viewer run on
+`r-tidypolars` and `python-polars` only, and choosing `r-dplyr` for one fails
+with `dialect-capability`. `rupam compile --target r-dplyr` writes its code,
+and `rupam lock --target r-dplyr` runs the compiled definitions once in R, so
+`r-dplyr` code never carries dynamic checks. The conformance runner verifies
+`r-dplyr` by running each compiled case and comparing its value with the
+reference evaluator; cases whose expected outcome is a diagnostic do not apply,
+since target programs run no checks.
+
+`r-tidypolars` emits the same dplyr pipelines as `r-dplyr`, reading with
+polars lazy scans, writing with `sink_parquet` and widening with polars
+`pivot`, so a pipeline in a target program stays a polars lazy query until a result is
+written or shown. Grouped summaries keep groups in order of first appearance
+with `group_by(..., maintain_order = TRUE)`. A shared helper called inside a
+table verb is inlined there, since tidypolars translates only the calls it
+knows and cannot run an R function body. In the session each check is a
+polars aggregate over the stage it guards; the first failing check, in source
+order, raises its diagnostic. A shown result is collected in one `collect_all`
+with its checks. A write collects its checks first and then streams the result
+with `sink_parquet`, so a failed check writes nothing and a write never holds
+the table in memory.
 
 ## Compilation
 
@@ -39,9 +62,21 @@ The host language owns worker startup, host syntax printing and source mapping. 
 Each target is one module satisfying a single `BACKEND` signature: its
 reserved names, worker preamble, script generation, statement and result
 lowering, and table rendering. The session selects the module once per
-target; no other code dispatches on the target. Runtime helpers exist only
-where the host has no direct equivalent (for example `rp_seq`); everything
-else lowers to native host functions. The viewer compiles Rupam expressions through the same selected dialect as the REPL and script compiler.
+target; no other code dispatches on the target.
+
+Generated code avoids the runtime library, the `rp_*` functions, wherever possible. The compiler
+knows every type, so it resolves type-dependent behavior while compiling and
+emits native host code: equality on numbers is the host's `==`, and a constant
+is written out as text instead of being formatted when the script runs. A
+runtime library function is a last resort, allowed only where the host has no direct
+equivalent (for example `rp_seq`), and a target program carries only the functions it
+calls. Checked execution may use more of them, for the dynamic checks that code
+generation erases.
+A dynamic check on a column currently covers every row, including rows that an
+`if` or `match` does not select, so it can report an error that unchecked
+execution would not reach.
+
+The viewer compiles Rupam expressions through the same selected dialect as the REPL and script compiler.
 The manifest is derived from the TransformIR, lock and capability table.
 
 ## Lowering
@@ -68,26 +103,31 @@ The manifest is derived from the TransformIR, lock and capability table.
 
 ## Checks and adapters
 
-Checks run during development and never in exported code. The session lowers
-every expression with checks for overflow, exact Int-to-Float conversion,
-finite results, keys, join coverage and `missing = error`, so the REPL,
-viewer and preview report them as diagnostics against the real data. Compiled
-scripts and `:code` lower the same program without those checks: Rupam
+Dynamic checks run in checked execution only. The session lowers
+every expression with checks for Int overflow, finite results, keys, join
+coverage and `missing = error`, so the REPL,
+viewer and preview report them as diagnostics against the real data. Target
+programs and `:code` lower the same program with those checks erased: Rupam
 established the facts during development and at lock time. An obligation
 Rupam cannot discharge (random-dependent arithmetic, foreign returns, effects
-not fixed by the lock) is reported and blocks a strict export rather than
-becoming a runtime check. Use a small adapter only where native semantics
+not fixed by the lock) is reported and blocks strict code generation rather than
+becoming a check in the target program. Use a small adapter only where native semantics
 differ in value; emit it only when used.
+
+For now Rupam assumes an en-US locale wherever a host's behavior depends on
+one. This is temporary and ends by 0.6.0 (see the [roadmap](../roadmap.md)).
+Text order is already independent of the locale: a generated R script that
+orders text sets `LC_COLLATE` to `C`, which is byte order.
 
 | Adapter category | Required behavior |
 | --- | --- |
-| numeric representation | exact Int and finite floats, as established by Rupam |
-| reductions | undefined statistics and empty/all-missing sums return `None`; exact integer accumulation; explicit policies |
+| numeric representation | R stores `Int` and `Float` as doubles, Polars as `Int64` and `Float64`; Rupam's types keep them distinct, and `Int` columns cross Arrow and Parquet boundaries as `int64` |
+| reductions | undefined statistics and empty/all-missing sums return `None`; native `Int` sums, exact under the magnitude bound; explicit policies |
 | table semantics | exact join, ordering, pivot, grouping and schema rules where host defaults differ |
 | ingestion | exact parsing, optionality and normalisation of NaN; reject infinity |
 | display | rupam formatting; omit restricted values |
 
-A proof justifies an export only when it is valid for the target lock and all
+A proof justifies a target program only when it is valid for the target lock and all
 possible unpinned effect outcomes. No new general dataframe runtime is
 required.
 
@@ -121,7 +161,7 @@ order. They lower to the target's seeded RNG. Reproducibility is relative to
 its locked algorithm, versions, input and call order; R and Python need not
 produce the same draws. Randomness and clock effects are allowed in strict
 mode without warnings and recorded in the manifest. Clock results vary with
-time unless captured as explicit inputs. A preview and compiled script agree
+time unless captured as explicit inputs. A preview and a target program agree
 for the same effect inputs, not necessarily for independently drawn values.
 
 Native floating-point algorithms can differ in rounding and reduction order.
@@ -152,11 +192,11 @@ Foreign calls must be pure and deterministic over their explicit inputs;
 functions that read hidden external state or have side effects are outside
 this import mechanism. Record imports and dependencies in the manifest.
 
-## Generated scripts
+## Target programs
 
 - Run without rupam, with the locked target interpreter and dependencies.
 - Deterministic generation and formatter-friendly code. Rupam verifies the lock
-  before export. Generated scripts contain no verification preamble, input
+  before code generation. Target programs contain no verification preamble, input
   hashing or repeated contract and snapshot validation.
 - Accompanied by a source map to `.rp` spans and JSON manifest of lock digest,
   compiler version, dialect, packages, discharged obligations, remaining

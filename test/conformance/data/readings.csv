@@ -1,0 +1,5 @@
+reading,whole_text,decimal_text,flag
+2.5,12,1.5e3,TRUE
+,x,1.2.3,true
+-3.5,+007,.5,FALSE
+0.4,9007199254740992,1e400,

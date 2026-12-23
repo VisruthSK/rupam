@@ -20,8 +20,17 @@ type label =
   | Quoted of string
 [@@deriving sexp_of]
 
+type argument =
+  | Configures of label
+  | Defines of label
+[@@deriving sexp_of]
+
 let label_name = function
   | Plain name | Quoted name -> name
+;;
+
+let argument_label = function
+  | Configures label | Defines label -> label
 ;;
 
 type tap =
@@ -41,6 +50,8 @@ type literal =
   | Text of string
   | Bool of bool
   | Date of string
+  | Time of string
+  | Regex of string
   | Absent
 [@@deriving sexp_of]
 
@@ -86,7 +97,12 @@ and range =
 
 and bound =
   { value : literal
-  ; closed : bool
+  ; edge : edge
+  }
+
+and edge =
+  { closed : bool
+  ; marked : bool
   }
 
 type annotation =
@@ -100,10 +116,19 @@ type annotation =
 
 and refinement =
   | Within of range
+  | Compared of comparison * literal
   | Excludes of literal
+
+and comparison =
+  | Above
+  | At_least
+  | Below
+  | At_most
 [@@deriving sexp_of]
 
 type variant = string * (string * annotation) list [@@deriving sexp_of]
+
+let type_arguments = [ "schema" ]
 
 let american name =
   match name with
@@ -124,15 +149,15 @@ type expr =
 
 and interval =
   { first : expr
-  ; first_closed : bool
+  ; first_edge : edge
   ; last : expr
-  ; last_closed : bool
+  ; last_edge : edge
   }
 
 and index =
   | Element of expr
-  | From of expr * bool
-  | Upto of expr * bool
+  | From of expr * edge
+  | Upto of expr * edge
 
 and arm =
   { pattern : pattern
@@ -142,7 +167,14 @@ and arm =
 
 and piece =
   | Text_piece of string
+  | Hole of hole
   | Slot of slot
+
+and hole =
+  { at : span
+  ; source : string
+  ; spec : string option
+  }
 
 and slot =
   { value : expr
@@ -152,17 +184,20 @@ and slot =
 
 and form =
   | Interpolate of piece list
+  | Path of piece list
   | Match of expr * arm list
   | Member of expr * expr
   | Annotated of expr * annotation
+  | Type_literal of annotation
   | Name of reference * string
   | Tuple of expr list
   | List of expr list
   | Record of (string * expr) list
   | Local of string * expr * expr
+  | Set of string * string * expr
   | Literal of literal
   | Field of expr * string
-  | Call of expr * (label option * expr) list
+  | Call of expr * (argument option * expr) list
   | Pipe of expr * expr
   | Formula of expr option * expr
   | Range of expr * expr
@@ -172,7 +207,7 @@ and form =
   | Sequence of interval
   | Index of expr * index
   | Last
-  | Tap of tap * (label option * expr) list
+  | Tap of tap * (argument option * expr) list
   | Match_present of expr * arm list
   | Unary of unary * expr
   | If of expr * expr * expr
@@ -207,13 +242,10 @@ type item =
 
 let literal_text = function
   | Int s | Float s -> s
-  | Text s ->
-    Printf.sprintf "%S" s
-    |> String.split_on_char '{'
-    |> String.concat "{{"
-    |> String.split_on_char '}'
-    |> String.concat "}}"
-  | Date s -> "d\"" ^ s ^ "\""
+  | Text s -> Display.literal s
+  | Date s -> Display.date_literal s
+  | Time s -> Display.time_literal s
+  | Regex s -> Display.regex_literal s
   | Bool true -> "TRUE"
   | Bool false -> "FALSE"
   | Absent -> "None"
@@ -242,24 +274,26 @@ let binary_symbol = function
   | Or -> "or"
 ;;
 
+let piece f = function
+  | Slot s -> Slot { s with value = f s.value }
+  | (Text_piece _ | Hole _) as piece -> piece
+;;
+
 let map f x =
   let arm a = { a with guard = Option.map f a.guard; body = f a.body } in
   let form =
     match x.form with
     | Match (s, arms) -> Match (f s, List.map arm arms)
-    | Interpolate pieces ->
-      Interpolate
-        (List.map
-           (function
-             | Slot s -> Slot { s with value = f s.value }
-             | piece -> piece)
-           pieces)
+    | Interpolate pieces -> Interpolate (List.map (piece f) pieces)
+    | Path pieces -> Path (List.map (piece f) pieces)
     | Member (a, b) -> Member (f a, f b)
     | Annotated (a, t) -> Annotated (f a, t)
+    | Type_literal _ as form -> form
     | Tuple xs -> Tuple (List.map f xs)
     | List xs -> List (List.map f xs)
     | Record fs -> Record (List.map (fun (n, v) -> n, f v) fs)
     | Local (n, a, b) -> Local (n, f a, f b)
+    | Set (setting, value, body) -> Set (setting, value, f body)
     | Field (a, n) -> Field (f a, n)
     | Call (g, args) -> Call (f g, List.map (fun (n, v) -> n, f v) args)
     | Pipe (a, b) -> Pipe (f a, f b)
@@ -269,16 +303,11 @@ let map f x =
     | Fallback (a, b) -> Fallback (f a, f b)
     | Sequence r -> Sequence { r with first = f r.first; last = f r.last }
     | Index (x, Element i) -> Index (f x, Element (f i))
-    | Index (x, From (i, closed)) -> Index (f x, From (f i, closed))
-    | Index (x, Upto (i, inclusive)) -> Index (f x, Upto (f i, inclusive))
+    | Index (x, From (i, edge)) -> Index (f x, From (f i, edge))
+    | Index (x, Upto (i, edge)) -> Index (f x, Upto (f i, edge))
     | Last -> Last
     | Tap (t, args) -> Tap (t, List.map (fun (n, x) -> n, f x) args)
-    | Match_present (x, arms) ->
-      Match_present
-        ( f x
-        , List.map
-            (fun a -> { a with guard = Option.map f a.guard; body = f a.body })
-            arms )
+    | Match_present (x, arms) -> Match_present (f x, List.map arm arms)
     | Chain (a, links) -> Chain (f a, List.map (fun (op, x) -> op, f x) links)
     | Unary (op, a) -> Unary (op, f a)
     | If (c, a, b) -> If (f c, f a, f b)
@@ -297,3 +326,8 @@ let rec iter f x =
           child)
        x)
 ;;
+
+type comment =
+  { line : int
+  ; text : string
+  }

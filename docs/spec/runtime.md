@@ -14,21 +14,21 @@ not establish them.
   the C Data/Stream interfaces in process, IPC or memory-mapped files across
   processes. Buffer ownership and release are explicit. Batches are bounded
   and inputs may exceed memory.
-- Exact signed 64-bit integers, optionality, finite floats, zero-column
+- Exact Int values, optionality, finite floats, zero-column
   cardinality and order survive every boundary. Intermediate dplyr or Polars
   operations stay native.
 - Sharing Arrow buffers does not establish semantic conformance of a dialect.
 
 ## Adapters
 
-Generated R and Python are readable, idiomatic host code that computes
+Target programs are readable, idiomatic R and Python that compute
 values: conversions, missingness, guarded evaluation and order. They contain
-no checks of any kind. The same lowering with checks runs inside Rupam's
-session during development, where every guarantee is established. Rupam verifies and locks during development. Standalone code
+no checks of any kind. The same lowering with dynamic checks is what checked execution
+runs during development. Rupam verifies and locks during development. A target program
 performs no input hashing, lock, contract, environment or snapshot verification.
-Supply the locked snapshot and backend when running a native export. Changed
-inputs need a fresh Rupam check, lock and export. A format whose standalone reader cannot reproduce canonical ingestion is
-exported through a canonical typed input artifact or rejected. Helpers are
+Supply the locked snapshot and backend when running a target program. Changed
+inputs need fresh static checking, a new lock and code generation. A format whose standalone reader cannot reproduce canonical ingestion is
+read through a canonical typed input artifact or rejected. Runtime library functions are
 emitted only when used; lowering goes through the host ASTs and printers;
 process boundaries return structured errors.
 
@@ -52,7 +52,7 @@ freely, and every file and schema format stays at version 1.
 | dplyr | 1.1.0 | `.by` grouping in generated code |
 | tidyr | 1.0.0 | `pivot_wider` |
 | arrow (R) | current CRAN release | ingestion and Parquet; requires R ≥ 4.2 |
-| bit64 | 4.0 | exact `Int` |
+
 | tzdb | current CRAN release | arrow's time zone database; without it arrow prints a warning on Windows |
 | R | 4.2 | arrow's `Depends`; dplyr 1.1.0 alone needs 3.5 |
 | Polars | 2.2 | 2.x expression API; the locked development environment |

@@ -9,7 +9,7 @@ competing analytical state. Each session owns its workers.
 - Mutations carry an expected revision and commit atomically against it.
   Speculative inference, forks and failed or cancelled work never change
   accepted state. External effects already performed are not rolled back.
-- A new `let x` follows lexical shadowing; references resolved to the earlier
+- A new `x := ...` follows lexical shadowing; references resolved to the earlier
   `x` keep that identity. Editing an accepted item is a separate operation and
   invalidates its dependents.
 - Checking and evaluation are automatic. The session surfaces diagnostics,
@@ -30,19 +30,21 @@ dialect = "dplyr"
 
 | Language | Dialects |
 | --- | --- |
-| `r` | `dplyr` |
-| `python` | `polars` |
+| `r` | `tidypolars` (default), `dplyr` (compile only) |
+| `python` | `polars` (default) |
 
-`--target r-dplyr` and `:target python-polars` choose a pair atomically.
-Every session runs against a target. `rupam repl` takes it from `--target`,
+`--target r-tidypolars` and `:target python-polars` choose a pair atomically.
+Every session runs against a target, and sessions run on `r-tidypolars` and
+`python-polars` only: `r-dplyr` is a compile target ([Dialects](dialects.md)),
+and choosing it for a session fails with `dialect-capability`. `rupam repl` takes it from `--target`,
 then the project, then the user's `rupam.toml`. Without a configured target,
 the terminal REPL opens a numbered picker. Use the Up and Down arrows or
 a number key to move, Enter to select, or Esc to cancel. A non-interactive
 REPL without a target fails with `missing-target`.
 The chosen interpreter is checked before the prompt appears; the worker
 starts on first use.
-`:language` and `:dialect` change one part; a language change that leaves no
-unambiguous dialect requires a choice. `:options` shows both and their origins.
+`:language` and `:dialect` change one part; a language without a dialect
+takes that language's default dialect. `:options` shows both and their origins.
 
 Changing the target keeps accepted source and target-independent checked facts
 and never mutates bindings. A dialect change within a language reuses the
@@ -71,11 +73,11 @@ chosen bindings and compute their backward slice: every binding, contract,
 Exploratory expressions, superseded bindings and unrelated helpers disappear.
 
 ```rupam
-let clean = penguins |> filter(body_mass > 0, missing = skip)
-clean |> summarize(avg = mean(body_mass))
-let heavy = clean |> filter(body_mass > 4000)
-heavy |> summarize(count = n())
-let result = heavy |> summarize(avg = mean(body_mass), by = species)
+clean := penguins |> filter(body_mass > 0, missing = skip)
+clean |> summarize(avg := mean(body_mass))
+heavy := clean |> filter(body_mass > 4000)
+heavy |> summarize(count := n())
+result := heavy |> summarize(avg := mean(body_mass), by = species)
 ```
 
 Saving `result` keeps `penguins`, `clean`, `heavy` and `result`. The export
@@ -90,7 +92,7 @@ names visible to the user and evaluation semantics.
 - The saved `.rp` source and the data lock are kept alongside generated code;
   the lock records exactly the inputs the slice reads.
 - The full exploratory history may be saved separately, on request, for
-  transparency. It is never part of the exported program.
+  transparency. It is never part of the target program.
 
 ## Inspection taps
 
@@ -98,12 +100,12 @@ A tap is an identity-preserving presentation effect usable at any stage of a
 top-level interactive pipeline:
 
 ```rupam
-let regional = sales
-  |> !view()
-  |> filter(some(revenue))
-  |> !hist(revenue)
-  |> summarize(average = mean(revenue), by = region)
-  |> !print()
+regional := sales |>
+  !view() |>
+  filter(some(revenue)) |>
+  !hist(revenue) |>
+  summarize(average := mean(revenue), by = region) |>
+  !print()
 ```
 
 | Tap | Shows |
@@ -172,12 +174,10 @@ result never has to fit in memory. A bounded set of results is kept; evicted
 ones are unmapped and deleted. Viewer sorting and filtering run as Rupam
 expressions through the selected backend, never as separate SQL.
 
-Compatible full-column checks fuse into one scan: presence, bounds, nonzero,
-positivity and exact integer-to-float representability. Implied facts are
-derived only under their exact conditions (positive implies nonzero for
-present finite values); min and max alone never prove representability above
-2^53. Keys, composite keys and join coverage use dedicated algorithms over
-shared decoded inputs.
+Compatible full-column checks fuse into one scan: presence, bounds, nonzero
+and positivity. Implied facts are derived only under their exact conditions
+(positive implies nonzero for present finite values). Keys, composite keys
+and join coverage use dedicated algorithms over shared decoded inputs.
 
 - `:lock` commits valid accumulated evidence and performs only missing or
   invalidated work. On failure the old lock is kept and marked stale.

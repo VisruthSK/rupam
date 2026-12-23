@@ -1,6 +1,6 @@
 type t
 
-external open_ipc : string -> t = "rupam_arrow_open"
+external open_file : string -> t = "rupam_arrow_open"
 external rows : t -> int = "rupam_arrow_rows"
 external names : t -> string array = "rupam_arrow_names"
 
@@ -12,6 +12,7 @@ type value =
   | Float of float
   | Text of string
   | Date of int
+  | Time of int
 
 external value : t -> int -> int -> value = "rupam_arrow_value"
 
@@ -22,6 +23,11 @@ external cells_
   -> int array
   -> string option array array
   = "rupam_arrow_cells"
+
+let open_ipc path =
+  Work.record Results_opened;
+  open_file path
+;;
 
 let cells t ~columns ~offset ~limit = cells_ t offset limit columns
 
@@ -40,6 +46,7 @@ external histogram_
   = "rupam_arrow_histogram"
 
 let histogram t ~column ~bins =
+  Work.record Column_passes;
   let low, high, counts, missing = histogram_ t column bins in
   { low; high; counts; missing }
 ;;
@@ -105,6 +112,7 @@ let quantile (values : float array) p =
 let summary t ~column =
   let histogram = histogram t ~column ~bins:20 in
   let n = rows t - histogram.missing in
+  Work.record Column_passes;
   let values = numbers t column n in
   let distinct = ref (distinct_floats values) in
   let quantile = quantile values in
@@ -168,6 +176,7 @@ type profile =
   | Frequencies of frequencies
 
 let frequencies t ~column =
+  Work.record Column_passes;
   let counts = Hashtbl.create 32 in
   let missing = ref 0 in
   let total = rows t in

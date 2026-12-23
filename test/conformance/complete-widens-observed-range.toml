@@ -1,0 +1,19 @@
+status = "active"
+title = "Complete widens a range read from Int columns"
+section = "tables.md#reshaping-and-combining"
+program = '''Complete a Float column from the range of an Int column in each group'''
+expected = '''The range matches stored doses and adds the absent one'''
+
+[run]
+source = '''
+t := Table([{g = "a", y = 1, d = 1.0}, {g = "a", y = 3, d = 2.0}, {g = "b", y = 5, d = 5.0}])
+result := t |> complete(d = min(y)..max(y), by = g)
+'''
+
+[expect]
+type = '''Table<{g: String, y: Int?, d: Float}>'''
+value = '''g,y,d
+"a",1,1.0
+"a",3,2.0
+"a",None,3.0
+"b",5,5.0'''

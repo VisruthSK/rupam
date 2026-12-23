@@ -1,7 +1,7 @@
 # Separate Rupam's compiler from the platform runtime
 
 **Status:** Remaining work
-**Related brief:** [Extract a minimal Talon-based columnar library](talon-columnar-extraction.md)
+**Related work:** the Talon readers in [pull request 5](https://github.com/VisruthSK/rupam/pull/5)
 
 ## Objective
 
@@ -96,8 +96,8 @@ missingness, order, effects, target-specific evidence) are unchanged.
   registered with duckdb-wasm as files, without copying whole datasets
   between JavaScript, OCaml and the worker to discover schemas.
 - Keep results in the worker or transfer columnar IPC once; paging addresses
-  completed results and never re-runs the query. Preserve Int64 exactly with
-  typed buffers or BigInt.
+  completed results and never re-runs the query. Every `Int` fits a
+  JavaScript number exactly, so decode `int64` buffers to numbers.
 - Generate strict R, Python and SQL exports without launching R or Python.
   Defer Pyodide (Polars), webR, MCP and data-dict execution in the browser.
 
@@ -110,7 +110,7 @@ missingness, order, effects, target-specific evidence) are unchanged.
 4. WASM compiler, browser worker and virtual inputs; strict exports and
    browser conformance.
 
-The [Talon brief](talon-columnar-extraction.md) proceeds against the service
+The Talon work ([pull request 5](https://github.com/VisruthSK/rupam/pull/5)) proceeds against the service
 interfaces from step 1.
 
 ## Acceptance

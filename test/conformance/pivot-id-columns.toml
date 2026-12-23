@@ -1,0 +1,16 @@
+status = "active"
+title = "Pivot id columns"
+section = "tables.md#reshaping-and-combining"
+program = '''`id_cols =` naming some of the remaining columns, and naming none'''
+expected = '''one row per id combination; one row without ids'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/cells.csv")
+long := s |> filter(some(k), some(v)) |> mutate(seen := 1)
+t := long |> pivot_wider(id_cols = [], names_from = k, values_from = seen, levels = [a, b], values_fn = sum, values_fill = 0)
+'''
+
+[expect]
+value = '''a,b
+3,0'''

@@ -50,7 +50,8 @@ let rec mentions_arrow (t : T.t) =
   | Nested t -> mentions_arrow t
   | Tuple ts | Variant (_, ts) -> List.exists mentions_arrow ts
   | Record row | Table row -> List.exists (fun (_, t) -> mentions_arrow t) row.fields
-  | _ -> false
+  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _
+    -> false
 ;;
 
 let rec scalar_compatible (t : T.t) =
@@ -64,7 +65,8 @@ let rec scalar_compatible (t : T.t) =
   | Tuple ts | Variant (_, ts) -> List.for_all scalar_compatible ts
   | Arrow (ts, t) -> List.for_all scalar_compatible (t :: ts)
   | Record row | Table row -> List.for_all (fun (_, t) -> scalar_compatible t) row.fields
-  | _ -> true
+  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _
+    -> true
 ;;
 
 let helper env name (params : Syntax.parameter list) body =
@@ -109,21 +111,44 @@ let helper env name (params : Syntax.parameter list) body =
        @ List.map (fun (r : Requirement.t) -> r.reduced) requirements)
   in
   let id = fresh_id env name in
-  let converts_generically =
+  let needs_specialization =
     C.exists
       (fun x ->
          match x.node with
-         | Convert _ -> T.generic 0 x.typ
+         | Convert inner -> T.generic 0 x.typ || T.generic 0 inner.typ
+         | Text pieces ->
+           List.exists
+             (function
+               | C.Shown (value, _) -> T.generic 0 value.typ
+               | Fixed _ -> false)
+             pieces
+         | Construct (_, fields) ->
+           List.exists (fun (field : C.expr) -> T.generic 0 field.typ) fields
+         | Binary ((Equal | Not_equal), a, _) -> T.generic 0 a.typ
+         | If (c, a, b) ->
+           (* The branches may be whole vectors that one condition picks from. *)
+           let tested = entries [] c in
+           List.exists (fun id -> not (List.mem id tested)) (entries [] a @ entries [] b)
          | _ -> false)
-      body
+      (Helper.host_promoted body)
+  in
+  let shifts_generically =
+    List.exists
+      (fun v ->
+         match !v with
+         | T.Unbound { kind = Date_or_duration | Date_or_period; _ } -> true
+         | Unbound _ | Link _ -> false)
+      scheme.quantified
   in
   let shared =
     (not
        (List.exists (fun (r : Requirement.t) -> r.kind = Requirement.Policy) requirements))
     && (not (List.exists mentions_arrow types))
     && scalar_compatible arrow
-    && (not converts_generically)
+    && (not needs_specialization)
+    && (not shifts_generically)
     && Infer.contextual ctx = []
+    && Infer.constants ctx = []
   in
   let helper =
     { id
@@ -132,6 +157,7 @@ let helper env name (params : Syntax.parameter list) body =
     ; body
     ; requirements
     ; requires
+    ; constants = Infer.constants ctx
     ; obligations = Infer.obligations ctx
     ; empty = Infer.scope ctx
     ; shared
@@ -166,9 +192,10 @@ let public span (t : C.table) =
         span
         Restricted_output
         "Every column is restricted, so there is nothing to show";
-    { t with
-      stages = t.stages @ [ { step = Select visible; at = span } ]
-    ; schema = List.filter (fun (n, _) -> List.mem n visible) t.schema
+    { (C.add_stage span (Select visible) t) with
+      schema = List.filter (fun (n, _) -> List.mem n visible) t.schema
+    ; order =
+        C.project_order t (List.map (fun name -> Option.get (C.column_id t name)) visible)
     })
 ;;
 
@@ -177,8 +204,9 @@ let evaluate env (x : Syntax.expr) =
   let shown t = Infer.table_value x.span (public x.span t) in
   let finish = finish env ctx in
   match piped (Verb.output Write_parquet).name x, piped (Verb.output Print).name x with
-  | Some (t, [ (None, { form = Literal (Text path); _ }) ]), _ ->
-    [ C.Write (finish (shown (Infer.table ctx t)), path) ]
+  | Some (t, [ (None, target) ]), _ ->
+    let table = Infer.table ctx t in
+    [ C.Write (finish (shown table), Infer.location ctx target) ]
   | _, Some (t, []) -> [ C.Show (finish (shown (Infer.table ctx t))) ]
   | _ ->
     let e = Infer.expr ctx x in
@@ -187,7 +215,7 @@ let evaluate env (x : Syntax.expr) =
      | _ -> [ C.Show (finish e) ])
 ;;
 
-let type_parameters params = List.map (fun n -> n, T.single (T.fresh_base 1)) params
+let type_parameters params = List.map (fun n -> n, T.fresh_element 1) params
 
 let fresh_type env name =
   if List.mem_assoc name env.types
@@ -231,7 +259,7 @@ let variant env name params constructors =
     ] )
 ;;
 
-let declaration env (d : Syntax.declaration) =
+let rec declaration env (d : Syntax.declaration) =
   match d with
   | Let (name, Some params, body) -> function_ env name params body
   | Let (name, None, { form = Lambda (params, body); _ }) ->
@@ -240,8 +268,17 @@ let declaration env (d : Syntax.declaration) =
       name
       (List.map (fun name -> { Syntax.name; annotation = None }) params)
       body
+  | Let (name, None, ({ form = Local _ | Set _; _ } as block)) ->
+    let inner, items = block_items env name block in
+    let binding =
+      match lookup inner name with
+      | Some binding -> binding
+      | None -> Diagnostic.fail Unknown_name ("Unknown name: " ^ name)
+    in
+    ( { (bind env name binding) with known = inner.known; constants = inner.constants }
+    , items )
   | Let (name, None, x) ->
-    let ctx = Infer.context env in
+    let ctx = Infer.context { env with binding = Some name } in
     let e = finish env ctx (Infer.expr ctx x) in
     let id = fresh_id env name in
     let binding =
@@ -252,8 +289,13 @@ let declaration env (d : Syntax.declaration) =
     let interval = Fact.interval (Infer.facts ctx) e in
     let env =
       if Fact.numeric e.typ && C.shape e <> Columnar && not (Interval.is_top interval)
-      then { env with known = (id, interval) :: env.known }
+      then { env with known = Scope.Stamps.add id.stamp interval env.known }
       else env
+    in
+    let env =
+      match Infer.constant_value ctx e with
+      | Some c -> { env with constants = Scope.Stamps.add id.stamp c env.constants }
+      | None -> env
     in
     bind env name binding, [ C.Define (id, e) ]
   | Evaluate x -> env, evaluate env x
@@ -263,6 +305,7 @@ let declaration env (d : Syntax.declaration) =
     let env =
       declare_type env name (T.single (Arrow (List.map snd ps, annotation env ps 1 body)))
     in
+    let env = { env with aliases = (name, (params, body)) :: env.aliases } in
     ( (match requirement env ps 1 body with
        | Some interval -> { env with refined = (name, interval) :: env.refined }
        | None -> env)
@@ -278,22 +321,28 @@ let declaration env (d : Syntax.declaration) =
     bind env alias (Module "polars"), []
   | Import (n, _) -> Diagnostic.fail Unknown_module ("Unknown module " ^ n)
   | Contract (path, n) ->
-    let path =
-      if Filename.is_relative path then Filename.concat env.directory path else path
-    in
+    let path = Location.absolute ~root:env.directory path in
     bind env n (Contract (env.inputs.contract path)), []
-  | Setting (name, value) ->
-    let policy = policy_of (List.assoc_opt value C.policies) in
-    (match name with
-     | "missing" -> { env with missing = Some policy }, []
-     | "group_missing" -> { env with group_missing = Some policy }, []
-     | _ ->
-       Diagnostic.fail
-         Unknown_setting
-         ("Unknown setting " ^ name ^ ". Expected missing or group_missing"))
+  | Setting (name, value) -> with_setting env (setting name value), []
+
+and block_items env name (x : Syntax.expr) =
+  match x.form with
+  | Local (local, value, rest) ->
+    let env, items = declaration env (Let (local, None, value)) in
+    let env, more =
+      block_items
+        { env with pending_rev = List.rev_append items env.pending_rev }
+        name
+        rest
+    in
+    env, items @ more
+  | Set (setting_name, value, rest) ->
+    block_items (with_setting env (setting ~span:x.span setting_name value)) name rest
+  | _ -> declaration env (Let (name, None, x))
 ;;
 
 let item env (i : Syntax.item) =
+  Work.record Items_elaborated;
   Diagnostic.locate i.span (fun () -> declaration env i.declaration)
 ;;
 
@@ -301,9 +350,65 @@ let program env declarations =
   List.fold_left
     (fun (env, items) d ->
        let env, more = item env d in
-       env, items @ more)
+       { env with pending_rev = List.rev_append more env.pending_rev }, items @ more)
     (env, [])
     declarations
+;;
+
+let defined (h : helper) : Scope.defined =
+  let copy = T.instantiation 1 h.scheme in
+  let params, result = Helper.signature h copy in
+  List.iter (fun p -> T.unify p (T.column (T.single Float))) params;
+  T.unify (Helper.scope copy h) (T.single Bool);
+  { base = T.repr result.base; present = T.presence_now result.presence = Some false }
+;;
+
+let library =
+  let rec unplaced (x : Syntax.expr) =
+    { (Syntax.map unplaced x) with span = Lexing.dummy_pos, Lexing.dummy_pos }
+  in
+  let define (env : Scope.env) (i : Syntax.item) =
+    match i.declaration with
+    | Let (name, Some params, body) ->
+      let h =
+        match lookup (fst (helper env name params (unplaced body))) name with
+        | Some (Helper h) -> { h with shared = false }
+        | _ -> invalid_arg "Elaborate.library: a helper binds its name"
+      in
+      (match Prelude.find name with
+       | Some _ -> { env with defined = (name, defined h) :: env.defined }
+       | None -> { env with library = (name, h) :: env.library })
+    | _ -> invalid_arg "Elaborate.library: the library defines functions"
+  in
+  lazy
+    (let env = Scope.empty ~library:[] ~defined:[] ~directory:"." ~strict:true () in
+     (* A program's stamps count up from 0, so these never meet them. *)
+     env.supply := -0x4000_0000;
+     let env =
+       List.fold_left define env (Frontend.read ~file:"library.rp" Standard.source)
+     in
+     List.rev env.library, env.defined)
+;;
+
+let environment ?inputs ~directory ~strict () =
+  let library, defined = Lazy.force library in
+  Scope.empty ?inputs ~library ~defined ~directory ~strict ()
+;;
+
+let definition name policy =
+  let items = Frontend.read ~file:"library.rp" Standard.source in
+  List.find_map
+    (fun (i : Syntax.item) ->
+       match i.declaration with
+       | Let (n, Some [ p ], body) when n = name ->
+         let env = environment ~directory:"." ~strict:true () in
+         let id = fresh_id env p.name in
+         let scheme = T.mono (T.vector (T.optional (T.single Float))) in
+         let env = bind env p.name (Value { id; scheme }) in
+         let ctx = Infer.context { env with missing = Some policy } in
+         Some (id, finish env ctx (Infer.expr ctx body))
+       | _ -> None)
+    items
 ;;
 
 let builtins () =
@@ -317,4 +422,5 @@ let builtins () =
               argument is optional"
            | b -> T.display (Builtins.typ 1 b) ))
       Prelude.all
+  @ List.map (fun (n, h) -> n, Scope.signature h) (fst (Lazy.force library))
 ;;

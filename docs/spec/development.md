@@ -38,7 +38,8 @@ its MinGW compiler.
 conformance and R and Python integration tests natively, printing one line
 per suite and the tail of a failing suite's log; full logs are kept under the
 build directory. `scripts/dev unit` and `scripts/dev integration` run either
-half. `scripts/dev promote` accepts changed expect and cram output. Each
+half. `scripts/dev diff` shows changed expect and cram output and
+`scripts/dev promote` accepts it, with LF line endings on every platform. Each
 command exits nonzero on any failure.
 
 On Windows, `scripts/dev wsl COMMAND` runs `scripts/dev COMMAND` in WSL
@@ -47,10 +48,13 @@ build directory outside `/mnt/c`. `scripts/dev all` runs `check` natively and
 then in WSL and prints one summary; on Linux and macOS it is `check`.
 
 `scripts/dev test TARGET` runs part of a suite: a test directory
-(`test/cli`), one cram file (`test/integration/lock.t`), a dune alias
-(`@fmt`), or `conformance` with `--target r-dplyr` or `--target
-python-polars` to run the active fixtures on those targets only.
-`scripts/dev watch` rebuilds and reruns affected tests on change.
+(`test/cli`), one cram file (`test/integration/lock.t`) or a dune alias
+(`@fmt`). `scripts/dev watch` rebuilds and reruns affected tests on change.
+
+`scripts/dev eval 'SOURCE'` runs a program on the reference evaluator and
+every target and prints where a target disagrees, with the diagnostic code
+and message. Commands that take a source path resolve it against the current
+directory.
 
 Before a suite starts, `scripts/dev` compares available memory with the
 number of cores and lowers dune's parallelism when memory is short, so a
@@ -70,16 +74,42 @@ results depend on the installed R and Python, which the cache cannot see.
 Every performance claim comes from [foil](https://github.com/VisruthSK/foil),
 which runs two revisions in randomised pairs, each in its own clean worktree,
 and reports the effect with a Bayesian bootstrap interval. `foil.toml` defines
-the benchmarks: `check-csv` and `check-parquet`, each cold (the input evicted
-from the file cache before every run) and warm; `many-groups-r`, the compiled
-R for a 20,000-group summary; and `bind-first-rows`, the REPL binding a
-Parquet file and printing its first page. Run `foil` from the main checkout;
-`foil --benchmark check-csv-cold` runs one. CI runs every benchmark on each
-pull request against its base and posts the report as a comment.
+the benchmarks, each a command a person waits on:
 
-`scripts/dev data SIZE` writes the inputs deterministically under `bench/`,
-so every machine measures the same bytes: a CSV file with quoted fields,
-missing values, dates and long strings, and the same rows as Parquet.
+| Benchmark | Measures |
+| --- | --- |
+| `check-csv-cold` | `rupam check` reading a CSV evicted from the file cache |
+| `check-wide`, `check-long` | `rupam check` on a generated 1,024-column program and a 256-binding, 256-stage one |
+| `compile` | `rupam compile` of a generated 16-binding program |
+| `stage-check-width`, `stage-check-bindings` | `rupam-dev stage`: the checker alone, 20 times, on the 1,024-column and 256-binding programs with their schemas supplied in memory |
+| `stage-results` | `rupam-dev stage`: paging, a numeric summary and frequencies on the taxi trips Arrow file |
+| `first-result-TARGET` | a session binding a Parquet file and fetching its first page, per target |
+| `viewer-sort` | the viewer's sort as a draft, to its first sorted page |
+| `groups-TARGET` | the target program joining trips to their pickup zones and summarizing by zone, per target |
+
+`scripts/dev bench [BASE]` runs them against `BASE` (default `main`), then
+reports two deterministic measurements from each revision's development
+build. `rupam-dev
+work` counts the work each step of a session does: items elaborated, inputs
+scanned and digested, worker requests, results materialized, reused and
+opened, column passes, and cells fetched and formatted. The counts come from
+`rupam_work`, a virtual library whose default implementation, linked into
+`rupam`, records nothing; `rupam-dev` links the counting one. `rupam-dev
+measure` runs each compiler and result stage under bechamel, on programs
+generated at growing width, binding count and pipeline depth, and on each
+shape in `dev/shapes.ml` checked and compiled at 50 and 200 items. The report
+compares the minor words each allocates per run and gives each series'
+growth exponent; time is compared only by `foil`. CI runs the benchmarks in two jobs, one for the R targets and one for
+the rest, on each pull request against its base, and posts everything as one
+comment; nothing in it fails the build.
+
+The inputs are real: `scripts/dev data` downloads the New York City yellow
+taxi trips of January 2024 (2,964,624 rows) and the taxi zone lookup from the
+city's Taxi and Limousine Commission, checks each against a pinned SHA-256,
+and writes them under `bench/taxi/` as CSV, Parquet and Arrow, so every
+machine measures the same bytes. Pickup times become dates and trip durations
+whole minutes; the data keeps its skewed zones, its correlated missing
+values and its out-of-range dates.
 
 A pull request that claims a speed-up includes the `foil` report for each
 machine it ran on, with its CPU, core count, drive and operating system,
@@ -135,6 +165,9 @@ dump to the innermost node at a position. `rupam compile FILE --emit
 transform-ir` prints the same TransformIR dump from the installed compiler
 without lowering or running anything.
 
+`scripts/dev stages code --target NAME --checked FILE.rp` prints the lowering a
+session runs, with its dynamic checks, instead of the target program.
+
 `scripts/dev stages transform-ir --binding view_result FILE.rp` isolates
 the latest emitted definition of a viewer result for reproduction.
 
@@ -164,7 +197,11 @@ tests and `rupam-dev` use it; it is never a target and is not linked into
 `rupam`.
 
 `scripts/dev conformance [ID...]` runs the fixtures
-in `test/conformance/`. A fixture contains source, public inputs, targets and
+in `test/conformance/`, all or the ones named, on the reference evaluator;
+with `--targets`, or `--target NAME` for some, it runs them on the dialects.
+A fixture is the one place its case is written: its title, the spec section
+it tests (`tables.md#keys-and-joins`), the program and expected outcome as
+[Conformance cases](cases.md) lists them, then source, public inputs, targets,
 the expected logical type, value or diagnostic code, and a status:
 
 | Status | Outcome |
@@ -191,7 +228,14 @@ the dialect it occurred in.
 - **Differential tests** (`qcheck`). Generate well-typed TransformIR programs and
   matching tables, run the reference evaluator and each installed dialect, and
   compare by the conformance rules. Shrink a failure and write it as a
-  `pending` fixture.
+  `pending` fixture. Generated programs are table pipelines and closed
+  values alone, in lists and in tuples, so both the table and the value
+  lowerings are compared. `scripts/dev property` runs them against the
+  reference evaluator and `scripts/dev property targets` against every
+  dialect, with seed 0 unless `RUPAM_PROPERTY_SEED` names another or `random`.
+  A run fails when any verb appears in too few checked programs. Pull requests
+  run exactly `scripts/dev property targets`; a nightly run uses a random seed
+  at a larger scale.
 - **Round trips.** `fmt` is idempotent and preserves the syntax tree; printing
   a type and parsing it gives the same type.
 
@@ -206,7 +250,12 @@ this directly. `scripts/dev fixture ID FILE` runs a source file and writes a
 `pending` conformance fixture with its source and, under `[observed]`, the
 logical type, value or diagnostic it produced. The correct outcome goes under
 `[expect]` by hand, so a captured failure never counts as a pass. Restricted
-values are never written.
+values are never written. Given a failure directory from `scripts/dev property`
+instead of a file, it also copies the failure's data into
+`test/conformance/data`, so a shrunk counterexample becomes a pending fixture
+in one step. A captured case has no title, section, program or expected
+outcome until they are written; [Conformance cases](cases.md) lists it as not
+yet described, and it cannot be active without them.
 
 ## Tracing
 

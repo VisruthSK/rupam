@@ -4,11 +4,15 @@ type column =
   ; cells : string option array
   }
 
+type ordering =
+  | Unordered
+  | Ordered of (string * TransformIR.direction) list
+
 type t =
   { columns : column list
   ; offset : int
   ; total : int
-  ; ordering : string
+  ; ordering : ordering
   ; width : int
   }
 
@@ -28,12 +32,22 @@ let format_cell ~digits typ =
   | _ -> Fun.id
 ;;
 
+let ordering_text = function
+  | Unordered -> "unordered"
+  | Ordered [] -> "ordered"
+  | Ordered keys ->
+    let key (name, direction) =
+      Identifier.quote name ^ " " ^ TransformIR.direction_name direction
+    in
+    "ordered by (" ^ String.concat ", " (List.map key keys) ^ ")"
+;;
+
 let summary page =
   Printf.sprintf
     "%s × %s, %s"
     (Display.count page.total "row")
     (Display.count page.width "column")
-    page.ordering
+    (ordering_text page.ordering)
 ;;
 
 let cell t = function
@@ -43,6 +57,7 @@ let cell t = function
       (match Types.scalar t with
        | Bool -> Display.bool (String.lowercase_ascii text = "true")
        | Date -> Option.fold ~none:text ~some:Calendar.to_iso (int_of_string_opt text)
+       | Time -> Option.fold ~none:text ~some:Time_of_day.to_iso (int_of_string_opt text)
        | _ -> text)
 ;;
 
@@ -60,6 +75,7 @@ let of_arrow ?columns arrow ~ordering ~offset ~limit fields =
       ~offset
       ~limit
   in
+  Work.add Cells_fetched (Array.fold_left (fun n c -> n + Array.length c) 0 cells);
   { columns =
       List.mapi
         (fun i name ->
@@ -113,6 +129,7 @@ let lines ?(limit = 100) ~digits page =
           (c, size) :: visible, hidden))
   in
   let visible, hidden = fit true index page.columns in
+  Work.add Cells_formatted (shown * List.length visible);
   let row cells = (Note, String.make index ' ') :: cells in
   let separated parts = List.concat_map (fun p -> [ Plain, "  "; p ]) parts in
   let header =

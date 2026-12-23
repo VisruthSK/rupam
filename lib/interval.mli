@@ -12,7 +12,10 @@ val below : integral:bool -> closed:bool -> float -> t
 val nonzero : integral:bool -> t
 val congruent : modulus:int -> residue:int -> t
 val integral : t -> bool
+val whole : t -> bool
+val whole_values : t
 val for_values : integral:bool -> t -> t
+val rounded : low:(float -> float) -> high:(float -> float) -> t -> t
 val low : t -> bound option
 val high : t -> bound option
 val is_empty : t -> bool
@@ -30,7 +33,6 @@ val mul : t -> t -> t
 val to_float : t -> t
 val modulo : t -> t -> t
 val complement : t -> t option
-val equal : t -> t -> bool
 val display : t -> string
 val describe : subject:string -> t -> string
 val notation : t -> string

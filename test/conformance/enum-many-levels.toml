@@ -1,0 +1,5 @@
+status = "pending"
+title = "Enum with many levels"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(x)` over 51 distinct values'''
+expected = '''enum of 51 levels with the `many-levels` warning'''

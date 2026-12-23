@@ -8,7 +8,7 @@ order properties, and refinements. Bindings generalise over unsolved type and
 shape variables and their constraints; each use instantiates them independently:
 
 ```text
-let station(note) = note.station      # ({station: a, ..r}) -> a
+station(note) := note.station      # ({station: a, ..r}) -> a
 ```
 
 ## Inference core
@@ -35,7 +35,7 @@ at each expression use. When a parameter's shape constraints have no
 solution, for example a range bound and a reduction of the same parameter,
 checking fails with `shape-conflict`, naming both uses. Split the parameter
 into two, or annotate it with a shape every use accepts.
-`let first_share(x) = x[1] / sum(x)` needs neither: both uses hold for a
+`first_share(x) := x[1] / sum(x)` needs neither: both uses hold for a
 vector, so it is `([Number]) -> Float?`.
 A scalar operand broadcasts in pointwise operations inside a verb, but a
 single value is never reinterpreted as a column: a reduction of an
@@ -80,7 +80,7 @@ For a key used as an expression, retain the name and resolve its value
 at the consuming stage. These annotations may appear only on parameters.
 The existing type-argument grammar covers their spelling. Ordinary annotations
 constrain value types and presence without fixing the shape, so
-`let f(x: Float) = x * 2.0` still lifts over vectors and columns. At a higher-order call, instantiate the function argument's scheme as for an
+`f(x: Float) := x * 2.0` still lifts over vectors and columns. At a higher-order call, instantiate the function argument's scheme as for an
 ordinary HM use, preserving its contextual constraints in the instantiated
 type. The receiving function must supply those requirements. This does not
 introduce first-class polymorphism or require rank-N types.
@@ -108,18 +108,18 @@ never written. Syntax-directed rules:
    that site.
 
 ```text
-let center(x) = x - mean(x)        # requires: group scope over x's domain
-let apply(f, x) = f(x)             # requires: whatever f requires
-data |> mutate(z = apply(center, value), by = group)
+center(x) := x - mean(x)        # requires: group scope over x's domain
+apply(f, x) := f(x)             # requires: whatever f requires
+data |> mutate(z := apply(center, value), by = group)
 ```
 
 Here `apply(center, value)` inherits `center`'s group-scope requirement,
 which `mutate(..., by = group)` discharges, so `mean` runs per group exactly
-as in `mutate(z = value - mean(value), by = group)`.
+as in `mutate(z := value - mean(value), by = group)`.
 
 Displayed signatures must show these requirements. A function whose body
 reduces a parameter needs a column, so `center` shows as
-`center : (Column<Float>) -> Column<Float>`, not `(Float) -> Float`, and
+`center : (Column<Number>) -> Column<Float>`, not `(Number) -> Float`, and
 `center(2.5)` is rejected with a message that refers to that signature. Its
 result has no `?` because `mean` over a column with no missing values is
 missing only when there are no rows, and then `x - mean(x)` has no entries
@@ -130,7 +130,7 @@ annotation syntax; on a parameter it is also the annotation above.
 Signatures are simplified before display: shape and presence variables that
 leave the choice to the caller are not shown, so `square` is
 `(Number) -> Number`. A parameter that must be a collection shows as
-`Column<T>`, the same as its annotation: `let total(x) = sum(x)` is
+`Column<T>`, the same as its annotation: `total(x) := sum(x)` is
 `total : (Column<Float>) -> Float?` and accepts a column, or a whole vector
 outside a table.
 
@@ -141,11 +141,15 @@ responsible; a missing-policy clause omits them when they are the ones
 already listed for the same parameters:
 
 ```text
-center : (Column<Float>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
+center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
 opening : (Column<a>) -> a?; reduces v per group (first); needs row order (first)
-gap : (Column<Number>, Column<Number2>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
-shift : (Column<Float>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
+gap : (Column<Number>, Column<Number>) -> Float?; reduces x and y per group (mean); needs missing = when x or y can be missing
+shift : (Column<Number>) -> Float?; reduces x per group (mean, sum); needs missing = when x can be missing (sum)
 ```
+
+Each `Number` in a signature is its own number type, so the parameters of one
+call can mix `Int` and `Float`. A `Number` result is `Float` when any number it
+is computed from is `Float`, and `Int` otherwise.
 
 A parameter that only takes a vector has no group scope, so
 `first_share : ([Number]) -> Float?; needs missing = when x can be missing (sum)`
@@ -194,9 +198,10 @@ site are errors. The compiler must not depend on backend-specific inference.
 | Type | Values |
 | --- | --- |
 | `Bool` | `TRUE`, `FALSE` |
-| `Int` | integers from `-9_223_372_036_854_775_807` through `9_223_372_036_854_775_807` |
+| `Int` | integers from `-9_007_199_254_740_991` through `9_007_199_254_740_991`, that is ±(2^53 − 1) |
 | `Float` | finite 64-bit floating-point numbers |
 | `String` | UTF-8 text |
+| `Path` | a file location relative to the project root ([Reading and writing](tables.md#reading-and-writing)) |
 | `Date`, `Time`, `DateTime<Z>`, `Duration`, `Period` | [Dates and times](#dates-and-times) |
 | `Regex` | patterns in the regex dialect ([Standard library](stdlib.md#regex)) |
 | `T?` | a `T` or `None` |
@@ -235,8 +240,15 @@ from observation order. Vectors have an intrinsic position order.
   result has the join of its operands' shapes. A function whose parameter
   must be a vector receives one whole, because its most general instance
   already matches.
+  `==` and `!=` lift when one side is known to be a single number, string,
+  Bool, date or time: `[1, 2] == 2` is `[FALSE, TRUE]`. Between two vectors
+  they compare the whole vectors and return one `Bool`. `if` with a vector
+  condition chooses at each element; `if` with a scalar condition returns
+  either branch whole. `match` and `match?` choose at each element of a vector
+  or column subject, and several subjects lift together. A name bound to the
+  subject stands for all of it, so a reduction in an arm reads every element.
   Lifted vectors must have equal lengths: a mismatch is a type error when
-  both lengths are known statically and a runtime `length-mismatch` error
+  both lengths are known statically and a dynamic `length-mismatch` error
   otherwise.
 - Reduction and transform constraints propagate through calls and higher-order
   functions, separately for each parameter. A consumed collection is the
@@ -255,7 +267,7 @@ from observation order. Vectors have an intrinsic position order.
   instantiation preserve these properties; no user-visible lifting annotations
   are required. Hover shows the chosen lifting.
 - Every conditional construct elaborates to one guarded choice in the typed
-  core: `if`, `match`, `let ... else`, `coalesce`, `and` and `or`. A guarded
+  core: `if`, `match`, `:= ... else`, `coalesce`, `and` and `or`. A guarded
   choice selects an operand per element for lifted expressions, and once per
   group for scalar conditions. The rules below apply to all of them alike.
   - Only selected element-wise computations run, and only they may fail.
@@ -268,7 +280,7 @@ from observation order. Vectors have an intrinsic position order.
     the input of a reduction, which spans rows the guard did not select.
   - Nested guarded choices compose.
 
-  For `mutate(result = coalesce(x, mean(y)), by = g)`: in a group where every
+  For `mutate(result := coalesce(x, mean(y)), by = g)`: in a group where every
   `x` is present, `mean(y)` does not run; in a group with a missing `x`, it
   runs once over all of that group's `y`.
 
@@ -304,9 +316,11 @@ from observation order. Vectors have an intrinsic position order.
 
 ## Numbers
 
-- `Int` arithmetic is exact within the symmetric portable range in the value
-  type table (the excluded minimum signed value is reserved by R bit64).
-  Out-of-range results fail with `arithmetic-overflow`.
+- `Int` is the exact integers of the range in the value type table, every one
+  of which binary64 represents exactly. `Int` and `Float` stay distinct types
+  whatever a host stores them as. `Int` arithmetic is exact; a result outside
+  the range fails with `arithmetic-overflow` and never rounds, wraps or
+  becomes `None`. An integer literal outside the range is an `int-range` error.
 - `Float` uses IEEE 754 binary64, round-to-nearest ties-to-even. Nonfinite
   arithmetic results fail; subnormal results and underflow to signed zero are
   valid. The checker never infers a nonzero result when rounding may erase it.
@@ -314,22 +328,33 @@ from observation order. Vectors have an intrinsic position order.
   remains `Int`; a mix with `Float` promotes to `Float`. Promotion is
   implicit in arithmetic, numeric comparisons, numeric function arguments,
   compatible record/vector fields and common-type contexts (branches,
-  reshaping, row binding). An integer converted to float must be exactly
-  representable or fail with `precision-loss`. No implicit conversion from
-  floats to integers (except exactly adaptable literals), booleans to numbers,
+  reshaping, row binding). Every `Int` converts to `Float` exactly. No
+  implicit conversion from floats to integers (except exactly adaptable
+  literals), booleans to numbers,
   or between nominal types. Join keys
   do not promote. Inference chooses the result type independently of values.
 - Numeric literals adapt exactly to their inferred context and default to
-  their lexical type only when unconstrained. `let inc(x) = x + 1` remains
+  their lexical type only when unconstrained. `inc(x) := x + 1` remains
   polymorphic over numeric inputs. A captured binding promotes like a
-  literal: with `let m = 3`, `let f(x) = x * m` is `(Number) -> Number`, so
+  literal: with `m := 3`, `f(x) := x * m` is `(Number) -> Number`, so
   `f(2.5)` is `7.5`, as `2.5 * m` is. Arithmetic never forces a parameter to
-  the type of a captured value.
-- `Number` may annotate a parameter or result: `let f(x: Number) = x * 3`
+  the type of a captured value or of another parameter. Each operation in a
+  helper takes its type from the arguments of the call, exactly as it does
+  written inline: with `f(a, b, c) := a * b * c`, `f(i, j, x)` multiplies the
+  `Int`s `i` and `j` exactly, reports `arithmetic-overflow` if that product
+  leaves the range, and only then promotes it to multiply by the `Float` `x`.
+  The same holds when a helper is passed as a value.
+- `Number` may annotate a parameter or result: `f(x: Number) := x * 3`
   accepts `Int` and `Float` and returns the promoted type. It names the
   constraint in the table above, not a runtime type; values are always `Int`
   or `Float`. A decimal literal may round to its nearest
   finite binary64 value; adaptation of an integer literal to Float is exact.
+- A helper parameter added to or subtracted from a `Duration` (`days(n)`) is
+  `DateOrDuration`, and one added to or subtracted from a `Period`
+  (`months(n)`, `years(n)`) is `DateOrPeriod`; the result has the
+  parameter's type. Each call settles it: `shift(d) := d + days(1)` gives a
+  `Date` for a `Date` and a `Duration` for a `Duration`, as the inlined
+  expression does. A parameter from which a `Date` is subtracted is a `Date`.
 - `/` returns `Float`; `div(a, b)` takes integers and truncates toward zero.
   `%` is modulo with the sign of the divisor. Both operands of integer-to-float
   arithmetic use checked promotion. `div` and `%` require nonzero divisors.
@@ -339,7 +364,8 @@ from observation order. Vectors have an intrinsic position order.
   Negative integer powers are fractional. Domain requirements must be
   established as below; overflow is an arithmetic error.
 - `==` and `!=` always use exact value equality and its negation, including
-  Float and named constants. For scientific comparisons with rounding
+  Float and named constants. Vectors and tuples compare by position, records
+  by field name and variants by constructor and fields, giving one Bool. For scientific comparisons with rounding
   tolerance, use `a ~= b` (also `a ≈ b`), which uses
   `abs(a-b) <= max(atol, rtol * max(abs(a), abs(b)))`, with `atol = 0.0` and
   `rtol = sqrt(eps(Float))` (about `1.49e-8`). This is Julia's symmetric
@@ -365,11 +391,11 @@ argument's facts or is rejected with `nonexhaustive-match` naming the
 uncovered interval. There is no new syntax.
 
 ```rupam
-let elevation(x) = match? x {
-  1=..<1000 => "Low",
-  1000=..<1500 => "Medium",
-  1500=..<2000 => "High",
-  2000=..=3000 => "Very high",
+elevation(x) := match? x {
+  1..<1000 => "Low",
+  1000..<1500 => "Medium",
+  1500..<2000 => "High",
+  2000..3000 => "Very high",
 }
 ```
 
@@ -377,38 +403,49 @@ let elevation(x) = match? x {
 
 ### Sign, interval and presence refinements
 
-A numeric type may carry `> 0`, `>= 0` or `!= 0` after the type, e.g.
-`Float > 0` or `Float? > 0` (every present value is positive), or an interval
-written in range notation after `in`:
+A numeric type may carry a comparison with a numeric literal after the type,
+or an interval written in range notation after `in`:
+
+```rupam
+type Positive = Float > 0
+type Negative = Float < 0
+type SmallCount = Int <= 100
+type Adult = Int >= 18
+type NonZero = Float != 0
+```
+
+`Float? > 0` means every present value is positive. `T > n` is `T in n<..`,
+`T >= n` is `T in n..`, `T < n` is `T in ..<n` and `T <= n` is `T in ..n`;
+`!= 0` excludes zero and takes no other literal. `rupam fmt` keeps the form
+written.
 
 | Interval | Rupam |
 | --- | --- |
-| [0, 1] | `Float in 0=..=1` |
-| [0, 1) | `Float in 0=..<1` |
-| (0, 1] | `Float in 0<..=1` |
+| [0, 1] | `Float in 0..1` |
+| [0, 1) | `Float in 0..<1` |
+| (0, 1] | `Float in 0<..1` |
 | (0, 1) | `Float in 0<..<1` |
-| [0, ∞) | `Int in 0=..` |
-| (−∞, 1] | `Float in ..=1` |
+| [0, ∞) | `Int in 0..` |
+| (−∞, 1] | `Float in ..1` |
 
 Bounds use the symmetric interval notation of [Syntax](syntax.md#ranges-and-indexing)
 and are numeric literals. Common domains:
 
 ```rupam
-type Probability = Float in 0=..=1
-type Correlation = Float in -1=..=1
-type Percentage = Float in 0=..=100
-type Latitude = Float in -90=..=90
-type Longitude = Float in -180=..=180
-type Count = Int in 0=..
+type Probability = Float in 0..1
+type Correlation = Float in -1..1
+type Percentage = Float in 0..100
+type Latitude = Float in -90..90
+type Longitude = Float in -180..180
+type Count = Int in 0..
 ```
 
-The sign forms are `> n` and `>= n` with a numeric literal `n`, and `!= 0`;
-upper bounds are written with `in`, as in `Float in ..=100`. A refined
+A refined
 annotation on a helper parameter is a latent requirement recorded with the
 helper's propositions: each call checks the argument's known interval against
 it, and the body may assume it. A refined annotation on a binding is checked
 where it is written. A type alias carries its interval, so
-`type Probability = Float in 0=..=1` refines every use.
+`type Probability = Float in 0..1` refines every use.
 
 An interval is a refinement like the sign forms (`Float > 0` is
 `Float in 0<..`): it has no runtime representation, flows through inference,
@@ -438,12 +475,15 @@ Sources:
   only when valid for the actual representation;
 - interval arithmetic on a table's columns: a column carries an interval and
   a nonzero fact, `filter` adds them, and `mutate` computes them for the new
-  column from `+`, `-`, `*`, negation, `abs` and `Int` to `Float` conversion.
-  After `filter(age >= 18 and age <= 65)`, `mutate(remaining = 100 - age)`
-  gives `remaining` the interval `35=..=82`. `Int` intervals have closed
+  column from `+`, `-`, `*`, negation, `abs`, rounding, and conversion between
+  `Int` and `Float`.
+  After `filter(age >= 18 and age <= 65)`, `mutate(remaining := 100 - age)`
+  gives `remaining` the interval `35..82`. `Int` intervals have closed
   integer bounds; `Float` bounds are closed unless an exact zero bound
   survives addition, so a sum of positive `Float` values is positive and a
-  product may underflow to zero. Bounds beyond 2^52 are dropped. `select` and
+  product may underflow to zero. `Int` intervals lie within the Int range: an
+  unbounded side ends at the range limit, a bound past a limit is that limit,
+  and an interval wholly outside the range is empty. `select` and
   `rename` carry intervals, `summarize` and the pivots keep those of the
   columns they keep unchanged, and joins keep none;
 - relations between columns, kept as octagon bounds: `x - y` or `x + y` lies
@@ -464,19 +504,19 @@ Sources:
   nonzero residue makes the value nonzero, so after `filter(x % 2 == 1)`,
   `10 / x` needs no further proof. Interval bounds round to the class, and
   `x % m` is the constant residue when the class determines it, otherwise
-  `0=..<m` for positive `m` and `m<..=0` for negative `m`;
+  `0..<m` for positive `m` and `m<..0` for negative `m`;
 - `n()` is `> 0` within a nonempty group and `>= 0` over an arbitrary table;
 - comparisons and presence tests in filters, `if` branches and match guards;
 - match patterns: a range or numeric literal arm knows its bounds, an arm
-  after an unguarded half-line arm (`..<18`, `65=..`) knows the complement,
+  after an unguarded half-line arm (`..<18`, `65..`) knows the complement,
   and a variable bound to the whole subject carries the subject's facts and
   requirements. Known bounds count toward exhaustiveness, so after
-  `filter(age >= 0)` the arms `0=..<18` and `18=..` cover `age`;
+  `filter(age >= 0)` the arms `0..<18` and `18..` cover `age`;
 - calls of helpers that return a Boolean. A helper's scheme records two
   propositions about its parameters: what holds when it returns `TRUE` and what
   holds when it returns `FALSE`, each a conjunction of presence, interval and
   nonzero facts, inferred from the body and instantiated at the arguments.
-  `let adult(age) = age >= 18` used in `filter(adult(age))` refines `age`
+  `adult(age) := age >= 18` used in `filter(adult(age))` refines `age`
   exactly as `filter(age >= 18)` does. `and`, `or` and `not` combine
   propositions: a disjunction keeps only what both alternatives establish.
   Facts about non-column arguments are not retained;
@@ -488,10 +528,9 @@ Sources:
   `if c then x else None` carries what `c` establishes about `x`.
 
 A missing domain proof is a pending obligation if it concerns a concrete,
-pure computation over a fully known snapshot; otherwise it is a type error
-unless a necessary dynamic check is explicitly supported for an effect-dependent
-operation. An operand whose known interval and residue class exclude every
-valid value is a `refinement-required` error where it is written. Inside a
+pure computation over a fully known snapshot; otherwise it is a type error.
+An operand whose known interval and residue class exclude every valid value
+is a `refinement-required` error where it is written. Inside a
 helper, an unproven requirement on an operand that mentions the helper's
 parameters becomes a latent requirement of the helper: each call substitutes
 its arguments and checks it again, so it becomes an error at a call that
@@ -506,8 +545,8 @@ immediately. Unknown generic inputs retain domain constraints until instantiated
 Snapshot evidence cannot generalise into a function promise or establish a
 refinement on unrelated rows, stages or inputs. The schema and diagnostics
 identify static, contractual and snapshot-specific evidence separately.
-Overflow and representability obligations follow the same proof lifecycle
-(see [Dialects](dialects.md)); safe helpers do not turn overflow into missing data.
+Overflow obligations follow the same proof lifecycle (see
+[Dialects](dialects.md)); safe helpers do not turn overflow into missing data.
 
 ### Conversions
 
@@ -517,23 +556,45 @@ rounding. Optional lifting preserves missing positions.
 
 | From | To | Result |
 | --- | --- | --- |
-| `Int` | `Float` | exact value or precision-loss error |
-| `Float` known to be whole | `Int` | same value, checked portable range |
+| `Int` | `Float` | exact value |
+| `Float` known to be whole | `Int` | same value, checked Int range |
 | `Bool` | `Int`, `Float` | `FALSE` is 0, `TRUE` is 1 |
 | any `showable` type | `String` | rupam display format |
+| newtype | its base type | unwrapped value |
+| base type | newtype | wrapped value |
 
 The rupam display format writes `Int` in decimal, `Float` as the shortest
 decimal that reads back to the same value, with `.0` on whole values and an
 exponent from `1e16` up or below `1e-4` (`2.0`, `0.30000000000000004`,
-`1e+300`), `Bool` as `TRUE` or `FALSE`, and `String` unchanged. REPL values
-and interpolation use it in every dialect.
-| newtype | its base type | unwrapped value |
-| base type | newtype | wrapped value |
+`1e+300`), `Bool` as `TRUE` or `FALSE`, and `String` unchanged. Printing
+rounds a `Float` to 4 significant digits first, so the REPL and `show`
+print `0.1 + 0.2` as `0.3` and `1.0 / 3.0` as `0.3333`. Printing never
+changes a value: interpolation, written files and the agent interface keep
+every digit. REPL values
+and interpolation use it in every dialect. Where a shown value contains text,
+as a REPL value or inside a list, tuple, record or table, the text is written
+in double quotes, UTF-8 unchanged, with `\\`, `\"`, `\n`, `\t` and `\r`
+escaped and other control characters as `\u{hex}` in lowercase hex. Braces
+are shown as they are, so data such as JSON keeps its shape. A `Path` is shown
+the same way, as the text it was written with. `Date`, `Time` and `Regex`
+values are shown as their literals (`d"2026-07-04"`, `t"09:30:00"`,
+`r"^\d+$"`). Unformatted interpolation inserts the ISO date `2026-07-04`,
+the time `09:30:00` or the pattern text `^\d+$` without literal delimiters.
+`fmt` writes text literals
+that read back to the same text: the same escapes, plus `\{` and `\}`.
 
 `floor`, `ceiling`, `round` with nonpositive digits, and `trunc` establish
 whole Float results. `Int(round(x))` type-checks; `Int(x)` on an
-arbitrary Float does not. Parsers explicitly return `T?` on invalid input
-([Standard library](stdlib.md#parsing)).
+arbitrary Float is a type error. Being whole is a fact like an interval: it
+follows a value through bindings, columns and later stages, and through
+`+`, `-`, `*`, `%`, negation and `abs` of whole values. An `Int` converted to
+`Float` and a whole constant such as `2.0` are whole.
+
+A whole value outside the Int range is a `conversion-range` error: a static
+error when the value is a [constant](#constants) and a dynamic error
+otherwise. `Int` does not read text: that is what the
+[parsers](stdlib.md#parsing) do. A helper parameter that `Int(x)` converts
+needs a type annotation unless its use already makes it a number.
 
 ## Records and rows
 
@@ -548,6 +609,9 @@ type Quality = | Absent | Invalid | Zero | Valid
 type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
 ```
 
+- A type parameter stands for any element type, optional ones included:
+  `type Box<a> = | Boxed(value: a)` makes `Boxed(Some(1.5))` a `Box<Float?>`,
+  and `Boxed(Some(v))` and `Boxed(None)` are patterns over it.
 - A variant whose constructors have no fields is an enum. Enums are ordered
   by declaration. Their identity is nominal and stored values are distinct
   values of a single primitive type, normally constructor-name strings;
@@ -568,7 +632,7 @@ type Usd = new Float deriving (comparable)
 
 - A newtype is distinct from its base type and from other newtypes, with the
   same representation.
-- `PatientId(5)` constructs; `let PatientId(n) = id` deconstructs.
+- `PatientId(5)` constructs; `PatientId(n) := id` deconstructs.
 - A newtype is `equatable` if its base is. Ordering requires `deriving (comparable)` and a comparable base.
   Nominal values do not derive `number`; arithmetic and mathematical
   functions require explicit unwrapping. `deriving` supports only the
@@ -592,11 +656,52 @@ type Usd = new Float deriving (comparable)
 - `Date` and `DateTime` do not compare.
 - `DateTime + Duration` is exact. `+ Period` is calendar arithmetic; month
   arithmetic clamps to the last day of the month.
+- A `Time` is a wall-clock time of day in whole seconds. Times compare in
+  clock order; `hour`, `minute` and `second` take them apart. A time column in a
+  file is a `Time` column. One that holds a fraction of a second, or 24:00:00, is
+  an `unsupported-column-type` error; nothing is rounded.
 - `Date ± days(n)` moves whole days; `Date ± months(n)` and `± years(n)` clamp
   to the month's last day. `Date - Date` is the `Int` number of days between.
   Dates compare in calendar order.
 - Constructing a date-time from a wall-clock reading in a daylight-saving gap
   or overlap requires `nonexistent =` and `ambiguous =`.
+
+## Constants
+
+A constant is a value known while Rupam checks the program: a literal; a name
+bound at top level to a constant; a string or path whose interpolated pieces
+are constants without format specs; or a number whose value the checker knows
+exactly. A branch of `if` or `match` and a value
+computed from data are not constants. A regex pattern (`str_detect`,
+`matches()`), the text of `starts_with()`, `ends_with()` and `contains()`, a
+`parse_date` format, a `floor_date` unit, the path a reader, a writer or
+`absolute` takes, and each interpolated piece of a path must be constants;
+anything else there is `needs-constant`. For the same reason `str_detect`,
+`parse_date`, `floor_date` and `absolute` cannot be passed as function values.
+
+A helper parameter used as a pattern, a `parse_date` format, a `floor_date`
+unit or the whole path of `absolute` is a *constant parameter*. Its type is
+marked `constant` in the signature, which is a property of the parameter, like
+`?`, and not another type:
+
+```rupam
+has(x, p) := str_detect(x, p)
+```
+
+```text
+has : (String, constant Regex) -> Bool
+```
+
+Each call must give a constant parameter a constant, and the call is where that
+constant is checked: `has(name, r"^A")` and `has(name, "A")` are accepted, and
+`has(name, other)` is `needs-constant` at `other`. A constant that is not valid
+for its use, such as the format `"YYYY-mm-DD"`, is the error that the call written
+in place reports. A helper that passes its own parameter on to a
+constant parameter has a constant parameter too. A helper with a constant
+parameter cannot be passed as a value, like `str_detect`; write
+`fn(x) has(x, r"^A")`. The parameters of a function inside an expression are not
+constant parameters. The path a reader or a writer takes, a piece of a path, and
+the text of a selector still need a constant where they are written.
 
 ## Effects
 
@@ -608,5 +713,5 @@ no effect is repeated by lifting or inlining.
 
 ## Bindings
 
-Values are immutable. `let` binds a name; a later `let` with the same name
+Values are immutable. `name := value` binds a name; a later binding of the same name
 shadows it.

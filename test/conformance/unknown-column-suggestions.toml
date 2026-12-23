@@ -1,0 +1,14 @@
+status = "active"
+title = "Unknown column with suggestions"
+section = "tables.md#column-names"
+program = '''`select(typo)`'''
+expected = '''unknown column, with suggestions'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+t := s |> select(typo)
+'''
+
+[expect]
+diagnostic = "unknown-column"

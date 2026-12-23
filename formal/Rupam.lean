@@ -53,3 +53,4 @@ import Rupam.Vectors
 import Rupam.ScopedMatch
 import Rupam.LinkedMatch
 import Rupam.Specification
+import Rupam.Library

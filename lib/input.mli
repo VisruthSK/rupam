@@ -6,13 +6,20 @@ type format =
 
 type physical =
   | Supported of Types.base
+  | Beyond_int_range
+  | Beyond_whole_seconds
+  | Empty
   | Unsupported of string
+
+type missing =
+  | Never
+  | Only_nan
+  | Blank
 
 type column =
   { name : string
   ; typ : physical
-  ; nullable : bool
+  ; missing : missing
   }
 
 val format : string -> format
-val format_name : format -> string

@@ -1,0 +1,14 @@
+status = "active"
+title = "A domain read from a column can overflow"
+section = "tables.md#reshaping-and-combining"
+program = '''Complete with one more than the largest Int in a group'''
+expected = '''`arithmetic-overflow`: the sum is outside the range of Int'''
+
+[run]
+source = '''
+t := Table([{g = "a", y = 1}, {g = "b", y = 9007199254740991}])
+result := t |> complete(y = [min(y), max(y) + 1], by = g)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

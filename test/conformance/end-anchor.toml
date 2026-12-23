@@ -1,0 +1,13 @@
+status = "active"
+title = "End anchor is the end of the string"
+section = "stdlib.md#regex"
+program = '''`[str_detect("a\n", r"a$"), str_detect("\n", r"^$"), str_detect("a", r"a$")]`'''
+expected = '''`[FALSE, FALSE, TRUE]`: `$` does not match before a final newline'''
+
+[run]
+source = '''
+[str_detect("a\n", r"a$"), str_detect("\n", r"^$"), str_detect("a", r"a$")]
+'''
+
+[expect]
+value = '''[FALSE, FALSE, TRUE]'''

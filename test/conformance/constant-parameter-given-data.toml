@@ -1,0 +1,15 @@
+status = "active"
+title = "A constant parameter given data"
+section = "types.md#constants"
+program = '''`has(name, other)` where `other` is a column'''
+expected = '''`needs-constant` at the argument'''
+
+[run]
+source = '''
+has(x, p) := str_detect(x, p)
+s := read_csv("conformance/data/sales.csv")
+t := s |> mutate(hit := has(region, region))
+'''
+
+[expect]
+diagnostic = "needs-constant"

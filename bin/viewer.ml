@@ -276,6 +276,7 @@ let cell_literal typ value =
   | Float, Float f -> lit (Float (Display.float f))
   | String, Text s -> lit (Text s)
   | Date, Date d -> lit (Date (Calendar.to_iso d))
+  | Time, Time t -> lit (Time (Time_of_day.to_iso t))
   | Variant _, Text tag -> node (Syntax.Name (Lexical, tag))
   | _ -> Diagnostic.fail Unsupported_column_type "This cell has no Rupam scalar literal"
 ;;
@@ -293,7 +294,9 @@ let filter t condition policy =
     arg condition
     :: Option.to_list
          (Option.map
-            (fun p -> Some (Syntax.Plain "missing"), name (TransformIR.policy_name p))
+            (fun p ->
+               ( Some (Syntax.Configures (Syntax.Plain "missing"))
+               , name (TransformIR.policy_name p) ))
             policy)
   in
   let base = expression t in

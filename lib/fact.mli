@@ -12,6 +12,7 @@ val with_helpers
   -> t
   -> t
 
+val with_known : (TransformIR.id -> Interval.t option) -> t -> t
 val numeric : Types.t -> bool
 val same : subject -> subject -> bool
 val subject_of : TransformIR.expr -> subject option
@@ -20,7 +21,6 @@ val columns : t -> (string * Interval.t) list
 val relations : t -> (string * TransformIR.combination * string * Interval.t) list
 val present_columns : t -> string list
 val present_subjects : t -> subject list
-val interval_of : t -> subject -> Interval.t option
 val interval : t -> TransformIR.expr -> Interval.t
 val assume : t -> TransformIR.expr -> bool -> t
 val restrict : t -> subject -> Interval.t -> t
@@ -40,7 +40,3 @@ val map_obligation : (TransformIR.expr -> TransformIR.expr) -> obligation -> obl
 val check : t -> obligation -> verdict
 val requirement_text : obligation -> string
 val known_text : t -> obligation -> string
-val drop_columns : t -> string list -> t
-val keep_columns : t -> string list -> t
-val rename_columns : t -> (string -> string) -> t
-val set_column : t -> string -> Interval.t -> t

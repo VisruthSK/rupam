@@ -54,7 +54,9 @@ let decode path metadata =
       match J.member "source" metadata with
       | `Null -> None
       | source ->
-        Option.map (Filename.concat (Filename.dirname path)) (optional "parquet" source)
+        Option.map
+          (Location.absolute ~root:(Filename.dirname path))
+          (optional "parquet" source)
     in
     { name = string "name" metadata
     ; parquet

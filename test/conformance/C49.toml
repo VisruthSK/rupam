@@ -1,4 +1,0 @@
-id = "C49"
-status = "pending"
-case = '''`Int(round(1e100))`'''
-expected = '''conversion-range error, not wrap or None'''

@@ -12,7 +12,7 @@ type t =
   ; reduced : T.t
   ; depends : C.id list
   ; origin : Syntax.span
-  ; reduction : Prelude.reduction
+  ; reader : string
   ; via : (string * Syntax.span) option
   }
 
@@ -22,8 +22,6 @@ type ledger =
   ; pending : t list ref
   ; fresh : unit -> int
   }
-
-type mark = t list
 
 let ledger ?parameters ~stamp () =
   { parameters; locals = ref []; pending = ref []; fresh = stamp }
@@ -60,7 +58,7 @@ let remember ledger (id : C.id) value =
   | sources -> ledger.locals := (id.stamp, sources) :: !(ledger.locals)
 ;;
 
-let raise ledger r =
+let record ledger r =
   let r = { r with stamp = ledger.fresh () } in
   ledger.pending := r :: !(ledger.pending);
   C.Pending r.stamp
@@ -70,21 +68,29 @@ let decided policy (reduced : T.t) =
   C.Decided (if T.presence_now reduced.presence = Some false then Skip else policy)
 ;;
 
-let reduction ledger origin reduction missing (v : C.expr) =
+let transform ledger origin ~name ~positional missing (v : C.expr) =
   let depends = depends ledger v in
-  let raise kind =
-    raise
+  let record kind =
+    record
       ledger
-      { stamp = 0; kind; reduced = v.typ; depends; origin; reduction; via = None }
+      { stamp = 0; kind; reduced = v.typ; depends; origin; reader = name; via = None }
   in
   let policy =
     match missing with
     | Some p -> decided p v.typ
-    | None -> raise Policy
+    | None -> record Policy
   in
-  if Prelude.positional reduction then ignore (raise Order);
-  if defining ledger && depends <> [] then ignore (raise Group);
+  if positional then ignore (record Order);
+  if defining ledger && depends <> [] then ignore (record Group);
   policy
+;;
+
+let reduction ledger origin reduction =
+  transform
+    ledger
+    origin
+    ~name:(Prelude.reduction_name reduction)
+    ~positional:(Prelude.positional reduction)
 ;;
 
 let discharge decisions =
@@ -92,6 +98,16 @@ let discharge decisions =
     match e.node with
     | Reduce (r, Pending stamp, x) when List.mem_assoc stamp decisions ->
       { e with node = Reduce (r, List.assoc stamp decisions, x) }
+    | Window (Ranking ({ decision = Pending stamp; _ } as r), order)
+      when List.mem_assoc stamp decisions ->
+      { e with
+        node = Window (Ranking { r with decision = List.assoc stamp decisions }, order)
+      }
+    | Window (Running ({ decision = Pending stamp; _ } as r), order)
+      when List.mem_assoc stamp decisions ->
+      { e with
+        node = Window (Running { r with decision = List.assoc stamp decisions }, order)
+      }
     | _ -> e)
 ;;
 
@@ -102,7 +118,7 @@ let instantiate ledger ~via ~parameters ~arguments ~copy ~missing requirements =
         (fun (p, v) -> if List.exists (same p) r.depends then depends ledger v else [])
         (List.combine parameters arguments)
     in
-    raise
+    record
       ledger
       { r with
         reduced = copy r.reduced
@@ -127,21 +143,7 @@ let instantiate ledger ~via ~parameters ~arguments ~copy ~missing requirements =
   discharge decisions
 ;;
 
-let mark ledger = !(ledger.pending)
-
-let raised_since ledger mark kind =
-  let rec since = function
-    | rs when rs == mark -> false
-    | r :: rest -> r.kind = kind || since rest
-    | [] -> false
-  in
-  since !(ledger.pending)
-;;
-
-let fail span code message = Diagnostic.fail ~span code message
-
-let policy_message ?helper reduction =
-  let name = Prelude.name (Reduction reduction) in
+let policy_message ?helper name =
   (match helper with
    | Some h -> h ^ " reduces a column that can be missing, through " ^ name ^ ". "
    | None -> name ^ " reads a column that can be missing. ")
@@ -155,18 +157,18 @@ let decide r =
   | Some (helper, site) ->
     Diagnostic.fail
       ~span:site
-      ~related:
-        [ r.origin, Prelude.name (Reduction r.reduction) ^ " reduces the column here" ]
+      ~related:[ r.origin, r.reader ^ " reduces the column here" ]
       Missing_policy_required
-      (policy_message ~helper r.reduction)
+      (policy_message ~helper r.reader)
   | None when T.shape_now r.reduced.shape = Some Vector ->
-    fail
-      r.origin
+    Diagnostic.fail
+      ~span:r.origin
       Missing_policy_required
-      (Prelude.name (Reduction r.reduction)
+      (r.reader
        ^ " reads a vector that can hold None. Say what to do with them: missing = skip, \
           keep or error")
-  | None -> fail r.origin Missing_policy_required (policy_message r.reduction)
+  | None ->
+    Diagnostic.fail ~span:r.origin Missing_policy_required (policy_message r.reader)
 ;;
 
 let close ledger (e : C.expr) =

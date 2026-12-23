@@ -2,9 +2,21 @@ Restricted columns and values derived from them never reach an output.
 
   $ cp ../../examples/orders.parquet .
   $ sed 's/- name: cost/- name: cost\n        display: restricted/' ../../examples/data-dict.yaml > data-dict.yaml
+  $ cat > sorted.rp <<'RP'
+  > import contract "data-dict.yaml" as shop
+  > sorted := load(shop.orders) |> select(cost, region) |> arrange(desc(region))
+  > RP
+  $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"preview","params":{"source":"sorted","offset":0,"limit":1}}' | rupam session --target python-polars sorted.rp
+  {"jsonrpc":"2.0","id":1,"result":{"revision":1,"value":{"total":4,"offset":0,"ordering":[{"column":"region","direction":"desc"}],"columns":[{"name":"region","type":"String","cells":["South"]}]}}}
+  $ cat > counts.rp <<'RP'
+  > import contract "data-dict.yaml" as shop
+  > checked := load(shop.orders) |> validate(cost > 0, missing = skip)
+  > RP
+  $ rupam repl --target python-polars < counts.rp | tail -1
+  cost > 0: 2 passed, 1 failed, 1 unknown
   $ cat > private.rp <<'RP'
-  > use contract "data-dict.yaml" as shop
-  > let orders = load(shop.orders) |> mutate(discount = cost * 0.5)
+  > import contract "data-dict.yaml" as shop
+  > orders := load(shop.orders) |> mutate(discount := cost * 0.5)
   > write_parquet(orders, "result.parquet")
   > RP
   $ rupam compile --target python-polars private.rp > private.py && python private.py && rupam-dev show result.parquet

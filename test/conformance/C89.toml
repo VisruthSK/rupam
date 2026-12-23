@@ -1,4 +1,0 @@
-id = "C89"
-status = "pending"
-case = '''change input data, contract, dependency or compiler fingerprint; edit program text without changing lock requirements'''
-expected = '''Rupam rejects the changed lock fingerprint; text-only edits keep the lock; the old manifest retains its original fingerprints'''

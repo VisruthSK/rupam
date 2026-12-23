@@ -5,6 +5,8 @@
  (libraries
   rupam
   rupam_native
+  rupam_work_counting
+  bechamel
   reference
   rupam_fixture
   cmdliner

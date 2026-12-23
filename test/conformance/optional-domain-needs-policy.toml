@@ -1,0 +1,14 @@
+status = "active"
+title = "A domain that can be missing needs a policy"
+section = "tables.md#reshaping-and-combining"
+program = '''`expand(g, m)` where `g` can be missing'''
+expected = '''`missing-policy-required`'''
+
+[run]
+source = '''
+gaps := Table([{g = None, m = 1}, {g = "b", m = None}, {g = "b", m = 2}])
+gaps |> expand(g, m)
+'''
+
+[expect]
+diagnostic = "missing-policy-required"

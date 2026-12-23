@@ -1,9 +1,7 @@
 # The full transformation grammar
 
-**Status:** Not started; step 1 of `0.0.0-alpha.3`, after alpha.2's smaller
-checker and verb table. Build it on `main`
-after pull request 9 (helpers) and the smaller checker land, so new verbs use
-one solver and one requirement mechanism.
+**Status:** Built for `0.0.0-alpha.3`, except the two cases that need enums; see
+[Handoff](#handoff).
 
 ## Objective
 
@@ -14,7 +12,7 @@ conformance case on table verbs is active on every target.
 
 Read first: `docs/spec/tables.md` (all of it), `docs/spec/missing.md`,
 `docs/spec/stdlib.md` (Reductions, Transforms), `docs/spec/conformance.md`,
-the [smaller checker](smaller-checker.md) brief, `AGENTS.md`.
+[pull request 12](https://github.com/VisruthSK/rupam/pull/12) (the smaller checker), `AGENTS.md`.
 
 ## Where it stands
 
@@ -23,16 +21,54 @@ the [smaller checker](smaller-checker.md) brief, `AGENTS.md`.
     `summarize`, `count` and `distinct`;
   - the six joins with keys, cardinality and coverage;
   - basic `pivot_longer` and `pivot_wider`.
-- **Missing**, with the cases each step activates:
+- **Built since**, with the cases each step activated:
 
 | Step | Grammar | Cases |
 |---|---|---|
-| 1. Order | ordered windows: `lag` and `lead` with `order_by`, cumulative sums, `row_number`, rank; `slice_min` and `slice_max` with tie semantics; order witnesses carried through `filter` and projections | C71, C72, C73, C108, C121 |
-| 2. Selectors | `across` with `starts_with`, `where(is_number)` and others: static expansion, collisions rejected, zero matches a no-op, the grouping column excluded | C77, C106 |
-| 3. Reshaping | `pivot_wider` with duplicate cells and `values_fn`, enum-derived levels, discovered levels committed by lock; `pivot_longer` with numeric promotion | C74, C75, C76, C115 |
-| 4. Combining | `bind_rows` by name with missing cells; `expand` and `complete` over observed, enum and range domains, with `fill` | C78, C80, C81 |
-| 5. Tables as values | `Table([...])` literals; `lookup` on a key returning an optional row; helpers over table parameters that keep column order | C79, C126, C137 |
-| 6. Validation | `validate` counts and thresholds (experimental) | C109 |
+| 1. Order | ordered windows: `lag` and `lead` with `order_by`, cumulative sums, `row_number`, rank; `slice_min` and `slice_max` with tie semantics; order witnesses carried through `filter` and projections | `lag-over-tied-rows`, `lag-ordered-within-groups`, `order-survives-filter-and-select`, `slice-drops-ties-inside`, `lag-within-entry-groups` |
+| 2. Selectors | `across` with `starts_with`, `where(is_number)` and others: static expansion, collisions rejected, zero matches a no-op, the grouping column excluded | `across-with-selector`, `across-within-groups` |
+| 3. Reshaping | `pivot_wider` with duplicate cells and `values_fn`, enum-derived levels, discovered levels committed by lock; `pivot_longer` with numeric promotion | `duplicate-pivot-cell`, `pivot-levels-from-enum`, `pivot-longer-promotes-values`, `discovered-pivot-levels` |
+| 4. Combining | `bind_rows` by name with missing cells; `expand` and `complete` over observed, enum and range domains, with `fill` | `bind-different-columns`, `complete-fills-absent-rows`, `expand-over-enum-levels` |
+| 5. Tables as values | `Table([...])` literals; `lookup` on a key returning an optional row; helpers over table parameters that keep column order | `table-from-records`, `lookup-by-key`, `table-annotation-column-order` |
+| 6. Validation | `validate` counts and thresholds (experimental) | `validation-fractions` |
+
+## Handoff
+
+Every step of the table above is built except `pivot-levels-from-enum` and
+`expand-over-enum-levels`, which need enums. The property generator produces
+every verb.
+
+Decided by the author:
+
+- A join or grouping key that can be missing needs a policy, and
+  `missing = error` stops in the same way for both.
+- Order the checker cannot prove is accepted and checked on the data. Ties are
+  `unordered-slice`. Target programs carry no check.
+- `across` rejects a column name it would create twice.
+- Generated R orders text by its bytes. Everything else assumes an en-US
+  locale until 0.6.0.
+
+- A pivot without `levels =` finds them by running the steps before it, and
+  `rupam lock` commits them under `pivots`. `rupam check` on an unlocked file
+  reports `pending-schema`.
+- One `missing =` on `pivot_wider` covers missing names and the values
+  `values_fn` reads.
+- Each check of `validate` has its own failure fraction. Its report is a note
+  beside the result, and exports leave the step out.
+
+Behavior of tidypolars 0.20 that lowering must avoid:
+
+- `lag(order_by = desc(x))` ignores `desc`, and puts missing keys first.
+  Prepared `.order_*` columns replace the sort key.
+- `min_rank(desc(x))` is wrong for text. A second `min_rank` over the negated
+  first one works, but ranks are unsigned, so convert with `as.integer` before
+  negating.
+- `value - lag(value, order_by = x)` is wrong inside groups. An ordered window
+  inside an expression is computed in a `.window*` column of its own first.
+
+A step that only checks data (`Assert_total`, `Assert_present`,
+`Assert_cutoff`) must be dropped in `Dialect.table` when the code is not for a
+session, or it reaches target programs.
 
 ## Design rules
 
@@ -45,8 +81,9 @@ the [smaller checker](smaller-checker.md) brief, `AGENTS.md`.
 - **Order is a requirement, like a missing policy.** A positional operation
   (`lag`, `slice_min`, `first`) demands a total order within its group. An
   `arrange` on a key, a `by =` group and a unique column discharge it. The
-  order witness survives `filter` and projections (C73). The smaller checker
-  already plans `Order` as a requirement kind, so this step completes it.
+  order witness survives `filter` and projections
+  (`order-survives-filter-and-select`). The smaller checker already plans
+  `Order` as a requirement kind, so this step completes it.
 - **The order witness also serves the conformance runner.** Today a table
   records only the sort columns still visible, so after `arrange(a, b)`
   drops `b` it reads as sorted by `a` with ties, though the spec keeps the
@@ -54,9 +91,9 @@ the [smaller checker](smaller-checker.md) brief, `AGENTS.md`.
   exactly. Once the witness records the full sort key, compare sorted
   results with ties as ordered tie blocks, as `docs/spec/conformance.md`
   asks, and add a case with genuine ties.
-- **Static schemas.** `across` and pivots expand at check time from schemas,
+- **Static schemas.** `across` and pivots expand statically from schemas,
   enums or locked levels. Levels discovered at run time are provisional
-  until a lock commits them (C115).
+  until a lock commits them (`discovered-pivot-levels`).
 - **Native lowering.** Each verb lowers to the idiomatic dplyr or Polars
   form: `dplyr::lag` and `pl.col().shift().over()`, `tidyr::complete` and a
   cross join plus a left join, `bind_rows` and `pl.concat(how =

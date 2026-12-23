@@ -1,7 +1,7 @@
 open Rupam
 open Rupam_native
 
-type status =
+type status = Rupam_case.Case.status =
   | Active
   | Pending
   | Dialect of Target.t list
@@ -12,6 +12,7 @@ type outcome =
   ; diagnostic : string option
   ; message : string option
   ; refinements : string option
+  ; validations : string option
   }
 
 type t =
@@ -34,26 +35,9 @@ let load file =
   in
   let get path = Toml.Lenses.get document path in
   let expected name = get Toml.Lenses.(key "expect" |-- table |-- key name |-- string) in
-  { id = Option.get (get Toml.Lenses.(key "id" |-- string))
-  ; status =
-      (match get Toml.Lenses.(key "status" |-- string) with
-       | Some "active" -> Active
-       | Some "pending" -> Pending
-       | Some "dialect" ->
-         (match
-            ( get Toml.Lenses.(key "dialects" |-- array |-- strings)
-            , get Toml.Lenses.(key "reason" |-- string) )
-          with
-          | Some names, Some _ ->
-            Dialect
-              (List.map
-                 (fun name ->
-                    match List.assoc_opt name Target.targets with
-                    | Some target -> target
-                    | None -> failwith (file ^ ": unknown dialect " ^ name))
-                 names)
-          | _ -> failwith (file ^ ": a dialect fixture lists dialects and a reason"))
-       | _ -> failwith (file ^ ": status must be active, pending or dialect"))
+  let case = Rupam_case.Case.of_document ~file document in
+  { id = case.id
+  ; status = case.status
   ; source = get Toml.Lenses.(key "run" |-- table |-- key "source" |-- string)
   ; expect =
       { typ = expected "type"
@@ -61,6 +45,7 @@ let load file =
       ; diagnostic = expected "diagnostic"
       ; message = expected "message"
       ; refinements = expected "refinements"
+      ; validations = expected "validations"
       }
   }
 ;;
@@ -75,15 +60,46 @@ let all directory =
 
 let csv (names, rows) = String.concat "\n" (List.map (String.concat ",") (names :: rows))
 
-let evaluate source =
+(* The reference finds a pivot's columns as a session does, by running what precedes it. *)
+let levels (env : Scope.env) table column =
+  let found = TransformIR.distinct_values table column in
+  let show =
+    TransformIR.Show
+      (Lower.expr env (Infer.table_value (TransformIR.table_span table) found))
+  in
+  let _, shown =
+    Reference.run ~root:env.directory [] (List.rev (show :: env.pending_rev))
+  in
+  match List.map (fun (_, v) -> Reference.rows v) shown with
+  | [ Some (_, rows) ] ->
+    List.concat rows
+    |> List.filter_map (fun cell ->
+      match Yojson.Safe.from_string cell with
+      | `String s -> Some s
+      | _ | (exception Yojson.Json_error _) -> None)
+    |> List.sort String.compare
+  | _ -> invalid_arg "A pivot's levels are one table"
+;;
+
+let inputs = { Native.inputs with levels }
+
+let shown_validations found =
+  if found = []
+  then None
+  else Some (String.concat "\n" (List.map Validation.summary found))
+;;
+
+let evaluate ?(root = Sys.getcwd ()) source =
+  let found = ref [] in
+  let report v = found := v :: !found in
   match
     let declarations = Frontend.parse (Lexing.from_string source) in
     let scope, items =
       Elaborate.program
-        (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+        (Elaborate.environment ~inputs ~directory:root ~strict:true ())
         declarations
     in
-    let env, shown = Reference.run [] items in
+    let env, shown = Reference.run ~report ~root [] items in
     match List.rev declarations, List.rev items with
     | { declaration = Let (name, Some _, _); _ } :: _, _ ->
       ( (match Scope.lookup scope name with
@@ -107,7 +123,14 @@ let evaluate source =
              (List.nth_opt (List.rev shown) 0) )
        | Variant _ :: _ | [] -> None, None)
   with
-  | typ, value -> { typ; value; diagnostic = None; message = None; refinements = None }
+  | typ, value ->
+    { typ
+    ; value
+    ; diagnostic = None
+    ; message = None
+    ; refinements = None
+    ; validations = shown_validations (List.rev !found)
+    }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
@@ -115,6 +138,7 @@ let evaluate source =
     ; diagnostic = Some (Diagnostic.name d.code)
     ; message = Some d.message
     ; refinements = None
+    ; validations = None
     }
 ;;
 
@@ -124,8 +148,9 @@ let cell = function
   | Bool b -> Display.bool b
   | Int i -> Int64.to_string i
   | Float f -> Display.float f
-  | Text s -> Printf.sprintf "%S" s
-  | Date d -> Printf.sprintf {|d"%s"|} (Calendar.to_iso d)
+  | Text s -> Display.quote s
+  | Date d -> Display.date_literal (Calendar.to_iso d)
+  | Time t -> Display.time_literal (Time_of_day.to_iso t)
 ;;
 
 let rows session name =
@@ -136,24 +161,88 @@ let rows session name =
       List.map (fun n -> cell (snd (Session.cell result ~row n))) names) )
 ;;
 
+let fits typ (value : Arrow_result.value) =
+  match value, Types.repr (Types.scalar typ) with
+  | Missing, _ -> Types.is_optional typ
+  | Bool _, Bool
+  | Int _, Int
+  | Float _, Float
+  | Text _, (String | Variant _)
+  | Date _, Date
+  | Time _, Time -> true
+  | (Unsupported | Bool _ | Int _ | Float _ | Text _ | Date _ | Time _), _ -> false
+;;
+
+let misfit session name =
+  let table = Session.table session name in
+  let result = Session.result session table in
+  List.find_map
+    (fun (column, _) ->
+       Seq.find_map
+         (fun row ->
+            let typ, value = Session.cell result ~row column in
+            if fits typ value
+            then None
+            else
+              Some
+                (Printf.sprintf
+                   "%s in row %d of %s holds %s, which is not %s"
+                   column
+                   (row + 1)
+                   name
+                   (cell value)
+                   (Types.display typ)))
+         (Seq.init (Session.total result) Fun.id))
+    table.schema
+;;
+
+let advertised session name =
+  List.find_map
+    (function
+      | TransformIR.Define (id, e) when id.name = name -> Some (Types.display e.typ)
+      | Define _ | Variant _ | Show _ | Write _ -> None)
+    (List.rev (Session.items session))
+;;
+
 let on_session session source =
+  let last_value events =
+    List.fold_left
+      (fun last -> function
+         | Session.Value (text, typ) -> Some (Types.display typ), Some text
+         | _ -> last)
+      (None, None)
+      events
+  in
+  let found = ref [] in
   match
     let items = Frontend.read source in
     let events = Session.submit session items in
+    List.iter
+      (function
+        | Session.Validated checks -> found := List.rev_append checks !found
+        | _ -> ())
+      events;
     match List.rev items with
+    | { declaration = Let (name, Some _, _); _ } :: _ ->
+      ( (match Scope.lookup (Session.env session) name with
+         | Some (Helper h) -> Some (Scope.signature h)
+         | binding -> Option.bind binding Scope.describe)
+      , None )
     | { declaration = Let (name, _, _); _ } :: _ ->
       (match Session.table session name with
-       | _ -> Some (csv (rows session name))
-       | exception Diagnostic.Error _ -> None)
-    | _ ->
-      List.fold_left
-        (fun last -> function
-           | Session.Value (text, _) -> Some text
-           | _ -> last)
-        None
-        events
+       | _ -> advertised session name, Some (csv (rows session name))
+       | exception Diagnostic.Error _ ->
+         last_value (Session.submit session (Frontend.read name)))
+    | _ -> last_value events
   with
-  | value -> { typ = None; value; diagnostic = None; message = None; refinements = None }
+  | typ, value ->
+    { typ
+    ; value
+    ; diagnostic = None
+    ; message = None
+    ; refinements = None
+    ; validations = shown_validations (List.rev !found)
+    }
   | exception exn ->
     let d = Diagnostic.of_exn exn in
     { typ = None
@@ -161,13 +250,18 @@ let on_session session source =
     ; diagnostic = Some (Diagnostic.name d.code)
     ; message = Some d.message
     ; refinements = None
+    ; validations = None
     }
 ;;
 
-let unordered source =
+type ordering =
+  | Total
+  | Sorted_by of string list
+
+let ordering source =
   match
     Elaborate.program
-      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Elaborate.environment ~inputs ~directory:"." ~strict:true ())
       (Frontend.parse (Lexing.from_string source))
   with
   | _, items ->
@@ -175,15 +269,19 @@ let unordered source =
      | ( Define (_, { node = Table t; _ })
        | Show { node = Table t; _ }
        | Write ({ node = Table t; _ }, _) )
-       :: _ -> t.order = None
-     | _ -> false)
-  | exception _ -> false
+       :: _ ->
+       (match TransformIR.totality t, TransformIR.sorted_by t with
+        | Total, _ -> Total
+        | (Unordered | Unproved _ | Unprovable), sorted ->
+          Sorted_by (Option.value sorted ~default:[]))
+     | _ -> Total)
+  | exception _ -> Total
 ;;
 
 let refinements source =
   match
     Elaborate.program
-      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Elaborate.environment ~inputs ~directory:"." ~strict:true ())
       (Frontend.parse (Lexing.from_string source))
   with
   | env, _ ->
@@ -214,17 +312,132 @@ let contains text part =
   from 0
 ;;
 
-let rows_as_bag text =
+let split_row row =
+  let rec cells cell quoted = function
+    | [] -> [ List.rev cell ]
+    | '\\' :: c :: rest when quoted -> cells (c :: '\\' :: cell) quoted rest
+    | '"' :: rest -> cells ('"' :: cell) (not quoted) rest
+    | ',' :: rest when not quoted -> List.rev cell :: cells [] quoted rest
+    | c :: rest -> cells (c :: cell) quoted rest
+  in
+  List.map
+    (fun cs -> String.of_seq (List.to_seq cs))
+    (cells [] false (List.of_seq (String.to_seq row)))
+;;
+
+let tie_blocks sorted text =
   match String.split_on_char '\n' text with
-  | header :: rows -> header :: List.sort compare rows
   | [] -> []
+  | header :: rows ->
+    let names = split_row header in
+    let key row =
+      List.filter_map
+        (fun (name, cell) -> if List.mem name sorted then Some cell else None)
+        (List.combine names (split_row row))
+    in
+    let blocks =
+      List.fold_left
+        (fun blocks row ->
+           match blocks with
+           | (k, rows) :: rest when k = key row -> (k, row :: rows) :: rest
+           | _ -> (key row, [ row ]) :: blocks)
+        []
+        rows
+    in
+    [ header ] :: List.rev_map (fun (_, rows) -> List.sort compare rows) blocks
 ;;
 
-let same ~unordered expected actual =
-  if unordered then rows_as_bag expected = rows_as_bag actual else expected = actual
+let same ordering expected actual =
+  match ordering with
+  | Total -> expected = actual
+  | Sorted_by sorted -> tie_blocks sorted expected = tie_blocks sorted actual
 ;;
 
-let check ?session fixture =
+let parquet_cell typ = function
+  | None -> "None"
+  | Some text ->
+    (match Types.repr (Types.scalar typ) with
+     | Bool -> Display.bool (text = "true")
+     | Float -> Display.float (float_of_string text)
+     | String | Path | Variant _ -> Display.quote text
+     | Date -> Display.date_literal text
+     | Time -> Display.time_literal text
+     | Regex -> Display.regex_literal text
+     | Int | Duration | Period | Tuple _ | Record _ | Table _ | Arrow _ | Nested _ | Var _
+       -> text)
+;;
+
+let script_rows schema path =
+  let names, rows =
+    Data_file.query ("SELECT * FROM read_parquet(" ^ Data_file.literal path ^ ")")
+  in
+  let names = Array.to_list names in
+  let types = List.map (fun n -> List.assoc n schema) names in
+  csv
+    ( names
+    , Array.to_list
+        (Array.map (fun row -> List.map2 parquet_cell types (Array.to_list row)) rows) )
+;;
+
+let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
+  match
+    let env, items =
+      Elaborate.program
+        (Elaborate.environment ~inputs ~directory:root ~strict:true ())
+        (Frontend.parse (Lexing.from_string source))
+    in
+    let module B = (val Backend.of_target target) in
+    let run program =
+      Runtime.output
+        (Runtime.resolve Project.standalone target.language)
+        target.language
+        (fst (B.script (Resolved root) program))
+    in
+    let printed program typ =
+      let lines = String.split_on_char '\n' (run program) in
+      typ, List.find_opt (fun line -> line <> "") (List.rev_map String.trim lines)
+    in
+    match List.rev items with
+    | TransformIR.Define (id, e) :: _ ->
+      let span = e.span in
+      let subject : Syntax.expr = { form = Name (Bare, id.name); span } in
+      let _, show = Elaborate.item env { declaration = Evaluate subject; span } in
+      let typ = Some (Types.display e.typ) in
+      (match show with
+       | [ Show ({ node = Table t; _ } as visible) ] ->
+         let path = Filename.temp_file "rupam-script-result-" ".parquet" in
+         Fun.protect
+           ~finally:(fun () -> Sys.remove path)
+           (fun () ->
+              ignore (run (items @ [ Write (visible, Location.from_cwd path) ]));
+              typ, Some (script_rows t.schema path))
+       | _ -> printed (items @ show) typ)
+    | (Show e | Write (e, _)) :: _ -> printed items (Some (Types.display e.typ))
+    | Variant _ :: _ | [] -> printed items None
+  with
+  | typ, value ->
+    { typ
+    ; value
+    ; diagnostic = None
+    ; message = None
+    ; refinements = None
+    ; validations = None
+    }
+  | exception exn ->
+    let d = Diagnostic.of_exn exn in
+    { typ = None
+    ; value = None
+    ; diagnostic = Some (Diagnostic.name d.code)
+    ; message = Some d.message
+    ; refinements = None
+    ; validations = None
+    }
+;;
+
+let rec check ?session fixture =
+  judge ?session ~run:(fun source -> evaluate source) fixture
+
+and judge ?session ~run fixture =
   match fixture.source, fixture.expect with
   | None, _
   | Some _, { typ = None; value = None; diagnostic = None; refinements = None; _ } ->
@@ -232,11 +445,10 @@ let check ?session fixture =
   | Some source, expect ->
     let outcome =
       match session with
-      | None -> evaluate source
+      | None -> run source
       | Some session -> on_session session source
     in
-    let expect = if session = None then expect else { expect with typ = None } in
-    let unordered = expect.value <> None && unordered source in
+    let ordering = if expect.value = None then Total else ordering source in
     let compare ?(equal = String.equal) what expected actual =
       match expected with
       | Some e when not (Option.fold ~none:false ~some:(equal e) actual) ->
@@ -258,7 +470,8 @@ let check ?session fixture =
        List.filter_map
          Fun.id
          [ compare "type" expect.typ outcome.typ
-         ; compare ~equal:(same ~unordered) "value" expect.value outcome.value
+         ; compare ~equal:(same ordering) "value" expect.value outcome.value
+         ; compare "validations" expect.validations outcome.validations
          ; compare "diagnostic" expect.diagnostic outcome.diagnostic
          ; (match expect.message, outcome.message with
             | Some part, Some actual when contains actual part -> None
@@ -273,19 +486,73 @@ let check ?session fixture =
             | Some facts when session = None ->
               compare "refinements" (Some facts) (refinements source)
             | _ -> None)
+         ; (match session, outcome.value with
+            | Some session, Some _ ->
+              (match List.rev (Frontend.read source) with
+               | { declaration = Let (name, _, _); _ } :: _ ->
+                 (match misfit session name with
+                  | misfit -> misfit
+                  | exception Diagnostic.Error _ -> None)
+               | _ -> None)
+            | _ -> None)
          ]
      with
      | [] -> Passed
      | problems -> Failed problems)
 ;;
 
-let on_target target fixture =
-  let session = Session.create ~project:Project.standalone ~directory:"." in
-  Session.set_target session target ~origin:"fixture";
-  Fun.protect
-    ~finally:(fun () -> Session.close session)
-    (fun () -> check ~session fixture)
+let concurrently limit f xs =
+  let items = Array.of_list xs in
+  let results = Array.make (Array.length items) None in
+  let next = Atomic.make 0 in
+  let rec work () =
+    let i = Atomic.fetch_and_add next 1 in
+    if i < Array.length items
+    then (
+      results.(i)
+      <- Some
+           (Result.map_error
+              (fun e -> e, Printexc.get_raw_backtrace ())
+              (try Ok (f items.(i)) with
+               | e -> Error e));
+      work ())
+  in
+  List.iter Thread.join (List.init limit (fun _ -> Thread.create work ()));
+  Array.to_list results
+  |> List.map (function
+    | Some (Ok r) -> r
+    | Some (Error (e, trace)) -> Printexc.raise_with_backtrace e trace
+    | None -> invalid_arg "concurrently: an item was not run")
 ;;
+
+let on_compiled target fixture =
+  match fixture.expect with
+  | { value = Some _; diagnostic = None; _ } ->
+    judge
+      ~run:(on_script target)
+      { fixture with
+        expect = { fixture.expect with refinements = None; validations = None }
+      }
+  | _ -> Unspecified
+;;
+
+let on_targets target fixtures =
+  if Target.runs_sessions target
+  then (
+    let session = Session.create ~project:Project.standalone ~directory:"." in
+    Session.set_target session target ~origin:"fixture";
+    Fun.protect
+      ~finally:(fun () -> Session.close session)
+      (fun () ->
+         List.map
+           (fun fixture ->
+              Session.Dev.reset session;
+              fixture, check ~session fixture)
+           fixtures))
+  else concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures
+;;
+
+let on_target target fixture = snd (List.hd (on_targets target [ fixture ]))
 
 let quote text =
   let escape = function
@@ -319,7 +586,7 @@ let capture ~directory ~id source =
     then (
       if (load path).source <> None then failwith (path ^ " already has a program");
       String.trim (In_channel.with_open_text path In_channel.input_all) ^ "\n")
-    else "id = " ^ quote id ^ "\nstatus = \"pending\"\n"
+    else "status = \"pending\"\n"
   in
   if Astring.String.is_infix ~affix:delimiter source
   then failwith ("a fixture program cannot contain " ^ delimiter);

@@ -5,13 +5,13 @@ the repository and enter `:view penguins`. The grid has focus; move to `body_mas
 its details, or press `i` to edit the pipeline at the prompt below it:
 
 ```rupam
-penguins
-    |> filter(body_mass > 4000, missing = skip)
-    |> arrange(species, desc(body_mass))
+penguins |>
+    filter(body_mass > 4000, missing = skip) |>
+    arrange(species, desc(body_mass))
 ```
 
 The grid follows the draft as you type. Shift+Enter adds a line; Enter runs
-it. A bare pipeline asks for a binding name; `let heavier = …` names it
+it. A bare pipeline asks for a binding name; `heavier := …` names it
 directly. Use `:save examples/penguins-analysis.rp` to write the accepted
 analysis.
 

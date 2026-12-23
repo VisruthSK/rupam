@@ -1,0 +1,14 @@
+status = "active"
+title = "Running means use vector order"
+section = "stdlib.md#transforms"
+program = '''Average successive prefixes of an integer vector'''
+expected = '''Each result is a Float'''
+
+[run]
+source = '''
+cummean([2, 3, 4])
+'''
+
+[expect]
+type = "[Float]"
+value = '''[2.0, 2.5, 3.0]'''

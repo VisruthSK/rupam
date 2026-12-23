@@ -9,16 +9,14 @@ type t =
   ; reduced : Types.t
   ; depends : TransformIR.id list
   ; origin : Syntax.span
-  ; reduction : Prelude.reduction
+  ; reader : string
   ; via : (string * Syntax.span) option
   }
 
 type ledger
-type mark
 
 val ledger : ?parameters:TransformIR.id list -> stamp:(unit -> int) -> unit -> ledger
 val outside : ledger -> ledger
-val defining : ledger -> bool
 val raised : ledger -> t list
 val remember : ledger -> TransformIR.id -> TransformIR.expr -> unit
 
@@ -26,6 +24,17 @@ val reduction
   :  ledger
   -> Syntax.span
   -> Prelude.reduction
+  -> TransformIR.policy option
+  -> TransformIR.expr
+  -> TransformIR.decision
+
+(** The missing-value decision of a transform that reads a whole column, such as
+    [rank], and with [positional] the order it needs. *)
+val transform
+  :  ledger
+  -> Syntax.span
+  -> name:string
+  -> positional:bool
   -> TransformIR.policy option
   -> TransformIR.expr
   -> TransformIR.decision
@@ -41,6 +50,4 @@ val instantiate
   -> TransformIR.expr
   -> TransformIR.expr
 
-val mark : ledger -> mark
-val raised_since : ledger -> mark -> kind -> bool
 val close : ledger -> TransformIR.expr -> TransformIR.expr

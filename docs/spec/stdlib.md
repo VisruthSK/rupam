@@ -37,17 +37,17 @@ at one-based position `1 + (n - 1) * p`. `iqr` is the type-7 upper quartile
 minus the lower quartile. `mad` is `1.4826 * median(abs(x - median(x)))`;
 `mad(x, constant = 1.0)` gives the unscaled MAD. Empty input is missing as
 specified in [Missing values](missing.md), including for `sum` and `prod`.
-Integer sums and counts use exact arithmetic and check the final result
-against the portable range; no order-dependent wraparound or intermediate
-range failure for a representable final integer sum. Use a wider/exact
-accumulator or a proved-safe native reduction. For example `[MAX, 1, -MAX]`
-sums to 1 in any order. Counts use the same final range requirement. For
-Float reductions use numerically stable host algorithms where available;
-if an intermediate overflow can be avoided by a semantics-preserving stable
-algorithm, prefer it. Nonfinite final results are errors. Native floating
-rounding and algorithm limitations remain documented; a backend may fail on
-intermediate overflow rather than silently return a wrong result, and fixtures
-must distinguish this limitation from integer exactness. `first` and `last` are positional; `n_distinct` is `n(distinct(x))` (see
+An `Int` sum is exact. It fails with `arithmetic-overflow` when the sum of
+the absolute values of its present operands leaves the Int range, so no
+partial sum in any order leaves the range and native summation over doubles
+or `Int64` is exact: `[MAX, 1, -MAX]` overflows in every order. Counts are
+`Int`. For Float reductions use numerically stable host algorithms where
+available; if an intermediate overflow can be avoided by a
+semantics-preserving stable algorithm, prefer it. Nonfinite final results are
+errors. Native floating rounding and algorithm limitations remain documented;
+dynamic checks report a nonfinite intermediate result rather than accept a
+wrong one, and fixtures must distinguish this limitation from integer
+exactness. `first` and `last` are positional; `n_distinct` is `n(distinct(x))` (see
 [Missing values](missing.md#results)). Exact relational equivalence, not
 approximate numerical comparison, defines distinctness.
 
@@ -68,6 +68,7 @@ cumulative sums and integer-valued ranks; undefined results are optional.
 | `ntile(x, n)` | one-based integer bucket; sorted ascending by x, ties broken by total observation order |
 | `cumsum(x)`, `cummean(x)` | ordered prefixes |
 | `lag(x, n = 1, default = None)`, `lead(x, n = 1, default = None)` | shift by positions; boundary fill |
+| `row_number()` | one-based position of each row, an Int |
 
 `scale`, `standardize` and `rescale` return `None` for every element when the
 divisor is zero or undefined. `rescale` defaults to `(0.0, 1.0)` and permits
@@ -77,7 +78,9 @@ positive Int bucket count; distribute observations into buckets differing
 in size by at most one, larger buckets first. Distinct values establish the
 rank order directly; only ties require meaningful observation order, not
 arbitrary physical row positions. Positional transforms accept
-operation-local `order_by =` (see [Tables](tables.md#order)).
+operation-local `order_by =` for columns (see [Tables](tables.md#order)).
+On vectors, `rank` returns ranks in input order and `cumsum` and `cummean`
+use the vector's own order.
 
 For centering, scaling, ranking and rescaling, `skip` computes using present
 observations, preserving missing positions; `keep` produces missing
@@ -109,10 +112,22 @@ failures, not arithmetic overflow.
 ## Parsing
 
 `parse_int`, `parse_float`, `parse_bool`, `parse_date(s, format)`,
-`parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T?`:
-`None` where text does not parse or a value cannot be represented. Numeric
-parsers consume the whole string, respect the portable range and finite-float
-rules, and use locale-independent decimal notation. Boolean text is `TRUE`
+`parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T`.
+Text that is not a value of that type is a `parse-failure` error. It is a
+static error when the text is a [constant](types.md#constants),
+and a dynamic error otherwise. Missing input stays missing.
+
+`invalid = none` makes any parser return `T?`, with `None` for text that does
+not parse, to handle with `match` or `??`. Each parser has an alias that does
+this by default: `parse_date_or_none(s, format)` is
+`parse_date(s, format, invalid = none)`. `invalid = error` is the default.
+
+Numeric parsers consume the whole string and do not depend on the locale.
+`Int` text is an optional sign and decimal digits. `Float` text is an optional
+sign, decimal digits with an optional decimal point before, between or after
+them, and an optional exponent such as `e3` or `E-3`. Spaces, digit
+separators, `NaN` and `Inf` are not accepted, and neither is a number outside
+the Int range or too large for a finite `Float`. Boolean text is `TRUE`
 or `FALSE`. Enum parsing matches the declared stored value exactly (parse numeric or
 Boolean stored values with the corresponding primitive parser first). Date
 and time parsers follow the formats and zone rules below; ambiguous or
@@ -139,15 +154,27 @@ for all matches; splitting returns [String], including empty fields.
 Replacement and regex matches use the common regex semantics below. String
 ordering is UTF-8 byte order.
 
+## Paths
+
+`absolute(p)` takes a constant `Path` and returns the `String` it resolves to
+([Reading and writing](tables.md#reading-and-writing)).
+
 ## Regex
 
 Literal characters, `.`, character classes and ranges, `\d \w \s` and
 negations, `^ $`, groups, non-capturing groups, named groups, alternation,
-and `* + ? {m,n}` with lazy forms. No backreferences or lookaround. Patterns
-are validated during checking. Match leftmost-first, nonoverlapping; dot
-excludes newline, anchors match the string boundaries, and shorthand classes
-use ASCII digit/word/whitespace definitions in both dialects. Unicode text
-is otherwise matched by code point. Unmatched extraction is `None`, not an
+and `* + ? {m,n}` with lazy forms. Each explicit repetition count is at most
+1000. A quantified expression may expand to at most 1000 atoms, counting all
+alternatives and nested repetitions. For an unbounded repetition the minimum
+count is used, with at least one copy counted. No backreferences or lookaround.
+`str_detect` and `matches()` take a [constant](types.md#constants) that is either
+a `Regex` or a `String`. `r"..."` is a pattern, and patterns are validated
+statically. `"..."` is plain text and matches exactly that text anywhere in the
+value, so `str_detect("3x5", "3.5")` is `FALSE` and `str_detect("3x5", r"3.5")` is
+`TRUE`. Match leftmost-first,
+nonoverlapping; dot excludes newline, anchors match the string boundaries, and
+shorthand classes use ASCII digit/word/whitespace definitions on every target.
+Unicode text is otherwise matched by code point. Unmatched extraction is `None`, not an
 empty string; all-match functions return empty vectors when no match exists.
 A dialect without a matching lowering rejects the construct rather than
 inheriting conflicting regex semantics.
@@ -163,10 +190,23 @@ month/day/year-day. Calendar operations and formatting use the locked zone
 database; `to_zone` preserves the instant. `floor_date` rounds down to the
 start of the given calendar/time unit in the value's zone. Unsupported date
 ranges or timestamp precision are capability errors, not silent truncation.
+Dates run from 0001-01-01 to 9999-12-31 in every dialect. A date literal
+outside that range is a syntax error. Parsing or computing a date outside it
+is a capability error in the reference evaluator and in sessions. This is a
+limitation of Python's `datetime.date`, not a design choice;
+see [Wider date range](future.md#wider-date-range).
 See [Types](types.md#dates-and-times) for arithmetic and DST rules.
 `floor_date` units are `"year"`, `"month"` and `"week"` (weeks start on
-Monday); the unit is a literal. `parse_date(s, format)` reads `%Y`, `%m` and
-`%d` fields and literal characters, consuming the whole string.
+Monday); the unit is a [constant](types.md#constants). `parse_date(s, format)`
+takes a constant format in ISO 8601 notation: `YYYY` is a four-digit year, `MM` a two-digit
+month and `DD` a two-digit day, each written exactly once, and every other
+character matches itself, as in `"DD/MM/YYYY"`. Any other run of `Y`, `M` or
+`D` is an error, and so are the lowercase letters `y`, `m`, `d`, `h` and `s`:
+ISO 8601 writes dates in uppercase and times in lowercase, so `mm` is
+minutes. The format is checked statically and consumes the whole string.
+Text that does not match, or names no real date such as `2026-02-30`, is a
+[parse failure](#parsing). A real date outside the supported range is a
+capability error even with `invalid = none`.
 
 ## Vectors
 

@@ -1,8 +1,11 @@
 type t
 
 val start : Runtime.t -> Target.language -> t
-val language : t -> Target.language
 val send : t -> string -> unit
-val evaluate : t -> string -> string
+val clear : t -> unit
+
+(** What the script printed, and what each [validate] it ran found. *)
+val evaluate : t -> string -> string * Validation.t list
+
 val stop : t -> unit
 val cancel : t -> unit

@@ -1,0 +1,20 @@
+status = "active"
+title = "Complete widens a bound integer vector"
+section = "tables.md#reshaping-and-combining"
+program = '''Complete Float doses from integer lengths'''
+expected = '''The domain matches the existing dose and adds the second dose'''
+
+[run]
+source = '''
+a := [1]
+b := [1, 2]
+ids := [length(a), length(b)]
+t := Table([{dose = 1.0, n = 5}])
+result := t |> complete(dose = ids)
+'''
+
+[expect]
+type = '''Table<{dose: Float, n: Int?}>'''
+value = '''dose,n
+1.0,5
+2.0,None'''

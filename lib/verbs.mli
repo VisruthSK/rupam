@@ -5,7 +5,7 @@ type rows =
 type context =
   { expression :
       ?missing:TransformIR.policy
-      -> ?ordered:bool
+      -> ?earlier:(string * TransformIR.expr) list
       -> rows:rows
       -> TransformIR.table
       -> Syntax.expr
@@ -14,9 +14,11 @@ type context =
   ; table : Syntax.expr -> TransformIR.table
   ; missing : TransformIR.policy option
   ; group_missing : TransformIR.policy option
+  ; constant : Syntax.expr -> TransformIR.constant option
+  ; levels : TransformIR.table -> string -> string list
   }
 
-type arguments = (Syntax.label option * Syntax.expr) list
+type arguments = (Syntax.argument option * Syntax.expr) list
 
 val apply
   :  context

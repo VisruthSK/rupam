@@ -19,7 +19,7 @@ let reduction ~checked r decision input =
       (match (r : Prelude.reduction) with
        | Distinct -> policy <> Keep
        | First | Last -> policy = Skip
-       | Sum | Mean | Median | Var | Sd | Min | Max | Count -> true)
+       | Fold _ | Mean | Median | Var | Sd | Count -> true)
   ; missing_if_any = policy = Keep && not (Prelude.missing_is_value r)
   }
 ;;
@@ -37,13 +37,19 @@ let rec table ~checked (t : C.table) =
           left = table ~checked j.left
         ; right = table ~checked j.right
         ; covered = j.covered && checked
+        ; relationship =
+            (match j.relationship with
+             | Some Many_to_many -> j.relationship
+             | relationship -> if checked then relationship else None)
         }
-    | source -> source
+    | Bind_rows tables -> Bind_rows (List.map (table ~checked) tables)
+    | (Read _ | Load _ | Bound _ | Rows _) as source -> source
   in
   let kept (s : C.stage) =
     match s.step with
-    | Assert_key _ -> checked
+    | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ | Validate _ ->
+      checked
     | _ -> true
   in
-  { t with source; stages = List.filter kept t.stages }
+  { t with source; stages_rev = List.filter kept t.stages_rev }
 ;;

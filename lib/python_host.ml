@@ -37,18 +37,68 @@ let reserved =
   ; "with"
   ; "yield"
   ; "pl"
-  ; "math"
+  ; "calendar"
   ; "datetime"
   ; "functools"
+  ; "io"
+  ; "itertools"
+  ; "json"
+  ; "math"
+  ; "os"
+  ; "pathlib"
   ; "re"
-  ; "print"
-  ; "len"
-  ; "str"
-  ; "list"
+  ; "statistics"
+  ; "sys"
   ]
+  @ String.split_on_char
+      ' '
+      "ArithmeticError AssertionError AttributeError BaseException BaseExceptionGroup \
+       BlockingIOError BrokenPipeError BufferError BytesWarning ChildProcessError \
+       ConnectionAbortedError ConnectionError ConnectionRefusedError \
+       ConnectionResetError DeprecationWarning EOFError Ellipsis EncodingWarning \
+       EnvironmentError Exception ExceptionGroup FileExistsError FileNotFoundError \
+       FloatingPointError FutureWarning GeneratorExit IOError ImportError ImportWarning \
+       IndentationError IndexError InterruptedError IsADirectoryError KeyError \
+       KeyboardInterrupt LookupError MemoryError ModuleNotFoundError NameError \
+       NotADirectoryError NotImplemented NotImplementedError OSError OverflowError \
+       PendingDeprecationWarning PermissionError ProcessLookupError \
+       PythonFinalizationError RecursionError ReferenceError ResourceWarning \
+       RuntimeError RuntimeWarning StopAsyncIteration StopIteration SyntaxError \
+       SyntaxWarning SystemError SystemExit TabError TimeoutError TypeError \
+       UnboundLocalError UnicodeDecodeError UnicodeEncodeError UnicodeError \
+       UnicodeTranslateError UnicodeWarning UserWarning ValueError Warning WindowsError \
+       ZeroDivisionError abs aiter all anext any ascii bin bool breakpoint bytearray \
+       bytes callable chr classmethod compile complex copyright credits delattr dict dir \
+       divmod enumerate eval exec exit filter float format frozenset getattr globals \
+       hasattr hash help hex id input int isinstance issubclass iter len license list \
+       locals map max memoryview min next object oct open ord pow print property quit \
+       range repr reversed round set setattr slice sorted staticmethod str sum super \
+       tuple type vars zip"
 ;;
 
-let names () = Host.names reserved
+let names ?digits root = Host.names ?digits root reserved
+
+let under_root location =
+  let rec join base = function
+    | ".." :: rest -> join (P.Attribute (base, "parent")) rest
+    | [] | [ "" ] -> base
+    | parts -> P.Binary (Divide, base, P.Str (String.concat "/" parts))
+  in
+  join (P.Name "rp_root") (String.split_on_char '/' location)
+;;
+
+let file_path names location =
+  match Host.file names location with
+  | Fixed s -> P.Str s
+  | Under_root s -> under_root s
+;;
+
+let absolute names location =
+  match Host.file names location with
+  | Fixed s -> P.Str s
+  | Under_root s -> P.meth (under_root s) "as_posix" []
+;;
+
 let math name a = P.Call (P.Attribute (P.Name "math", name), [ P.Positional a ])
 
 let math2 name a b =
@@ -58,11 +108,221 @@ let math2 name a b =
 let as_float e = P.call "float" [ e ]
 let is_none e = P.Binary (Is, e, P.Null)
 
+let concatenated pieces =
+  let rec joined = function
+    | P.Str a :: P.Str b :: rest -> joined (P.Str (a ^ b) :: rest)
+    | piece :: rest -> piece :: joined rest
+    | [] -> []
+  in
+  match joined pieces with
+  | [] -> P.Str ""
+  | first :: rest ->
+    List.fold_left (fun text piece -> P.Binary (Add, text, piece)) first rest
+;;
+
+let separated first last pieces =
+  let rec commas = function
+    | piece :: (_ :: _ as rest) -> piece @ (P.Str ", " :: commas rest)
+    | [ piece ] -> piece
+    | [] -> []
+  in
+  (P.Str first :: commas pieces) @ [ P.Str last ]
+;;
+
+let rec pieces digits (shape : Host.display) v =
+  let around first text last = [ P.Str first; text; P.Str last ] in
+  match shape with
+  | Integer -> [ P.call "str" [ v ] ]
+  | Floating -> [ P.call "rp_float" [ v; digits ] ]
+  | Quoted -> [ P.call "rp_quote" [ v ] ]
+  | Boolean -> [ P.If (v, P.Str "TRUE", P.Str "FALSE") ]
+  | Date -> around "d\"" (P.meth v "isoformat" []) "\""
+  | Time -> around "t\"" (P.meth v "isoformat" []) "\""
+  | Regex -> around "r\"" v "\""
+  | Duration -> around "days(" (P.call "str" [ P.Attribute (v, "days") ]) ")"
+  | Period -> around "months(" (P.call "str" [ v ]) ")"
+  | Function -> [ P.Str "<function>" ]
+  | Dynamic | Option Dynamic -> [ P.call "rp_dynamic" [ v; digits ] ]
+  | Option inner ->
+    [ P.If (is_none v, P.Str "None", concatenated (pieces digits inner v)) ]
+  | List element ->
+    around
+      "["
+      (P.meth
+         (P.Str ", ")
+         "join"
+         [ P.Positional
+             (P.call
+                "map"
+                [ P.Lambda ([ "item" ], written digits element (P.Name "item")); v ])
+         ])
+      "]"
+  | Tuple elements ->
+    separated
+      "("
+      ")"
+      (List.mapi
+         (fun i element ->
+            pieces digits element (P.Subscript (v, P.Int (string_of_int i))))
+         elements)
+  | Record fields ->
+    separated
+      "{"
+      "}"
+      (List.map
+         (fun (name, field) ->
+            P.Str (name ^ " = ") :: pieces digits field (P.Subscript (v, P.Str name)))
+         fields)
+
+and written digits shape v =
+  match shape, P.unlocated v with
+  | (Host.Option _ | Tuple _ | Record _), P.Name _ -> concatenated (pieces digits shape v)
+  | (Option _ | Tuple _ | Record _), _ ->
+    P.Call
+      ( P.Lambda ([ "value" ], concatenated (pieces digits shape (P.Name "value")))
+      , [ P.Positional v ] )
+  | _ -> concatenated (pieces digits shape v)
+;;
+
+let pl name = P.Attribute (P.Name "pl", name)
+let scalar_date e = P.call "rp_scalar_date" [ e ]
+let add_months date months = P.call "rp_add_months" [ date; months ]
+
+let vector_reduction (plan : Dialect.reduction) input =
+  let typ = plan.input.typ in
+  let optional = T.is_optional (Option.value (T.vector_element typ) ~default:typ) in
+  let reduce xs =
+    let values = P.Name "rp_values" in
+    let kept =
+      if plan.drop_missing && optional
+      then
+        P.call
+          "list"
+          [ P.call
+              "filter"
+              [ P.Lambda ([ "v" ], P.Binary (Is_not, P.Name "v", P.Null)); xs ]
+          ]
+      else xs
+    in
+    let bound = P.Walrus ("rp_values", kept) in
+    let nonempty result = P.If (bound, result, P.Null) in
+    let several result =
+      P.If (P.Binary (Greater, P.call "len" [ bound ], P.Int "1"), result, P.Null)
+    in
+    let statistics f =
+      as_float (P.Call (P.Attribute (P.Name "statistics", f), [ P.Positional values ]))
+    in
+    let extreme f =
+      P.Call (P.Name f, [ P.Positional kept; P.Keyword ("default", P.Null) ])
+    in
+    match plan.reduction with
+    | Fold Add -> nonempty (P.call "sum" [ values ])
+    | Mean -> nonempty (statistics "fmean")
+    | Median -> nonempty (statistics "median")
+    | Var -> several (statistics "variance")
+    | Sd -> several (statistics "stdev")
+    | Fold Multiply ->
+      nonempty
+        (as_float (P.Call (P.Attribute (P.Name "math", "prod"), [ P.Positional values ])))
+    | Fold Least -> extreme "min"
+    | Fold Greatest -> extreme "max"
+    | Distinct ->
+      P.call
+        "len"
+        [ P.Call (P.Attribute (P.Name "dict", "fromkeys"), [ P.Positional kept ]) ]
+    | First -> nonempty (P.Subscript (values, P.Int "0"))
+    | Last -> nonempty (P.Subscript (values, P.Int "-1"))
+    | Count -> P.call "len" [ kept ]
+  in
+  if plan.missing_if_any
+  then
+    P.If
+      ( P.Binary (In, P.Null, P.Walrus ("rp_input", input))
+      , P.Null
+      , reduce (P.Name "rp_input") )
+  else reduce input
+;;
+
 let days n =
   P.Call (P.Attribute (P.Name "datetime", "timedelta"), [ P.Keyword ("days", n) ])
 ;;
 
-let builtin (row : Prelude.row) args =
+let literal e =
+  match P.unlocated e with
+  | P.Int s -> int_of_string_opt s
+  | P.Unary (Negate, e) ->
+    (match P.unlocated e with
+     | P.Int s -> Option.map Int.neg (int_of_string_opt s)
+     | _ -> None)
+  | _ -> None
+;;
+
+let sign e =
+  let of_text s =
+    match float_of_string_opt s with
+    | Some f when f > 0. -> 1
+    | Some f when f < 0. -> -1
+    | _ -> 0
+  in
+  match P.unlocated e with
+  | P.Int s | P.Float s -> of_text s
+  | P.Unary (Negate, e) ->
+    (match P.unlocated e with
+     | P.Int s | P.Float s -> -of_text s
+     | _ -> 0)
+  | _ -> 0
+;;
+
+let offset e k =
+  match literal e with
+  | Some n -> P.Int (string_of_int (n + k))
+  | None when k > 0 -> P.Binary (Add, e, P.Int (string_of_int k))
+  | None when k < 0 -> P.Binary (Subtract, e, P.Int (string_of_int (-k)))
+  | None -> e
+;;
+
+let range first last step =
+  P.call "list" [ P.call "range" ([ first; last ] @ Option.to_list step) ]
+;;
+
+let white_space =
+  let b = Buffer.create 32 in
+  List.iter
+    (fun c -> Buffer.add_utf_8_uchar b (Uchar.of_int c))
+    (List.init 5 (fun i -> 0x09 + i)
+     @ [ 0x20; 0x85; 0xA0; 0x1680 ]
+     @ List.init 11 (fun i -> 0x2000 + i)
+     @ [ 0x2028; 0x2029; 0x202F; 0x205F; 0x3000 ]);
+  Buffer.contents b
+;;
+
+let primitive (kind : Primitive_text.kind) text =
+  let s = P.Name "s" in
+  let reads pattern =
+    P.Call
+      ( P.Attribute (P.Name "re", "fullmatch")
+      , [ P.Positional (P.Str pattern); P.Positional s ] )
+  in
+  let read name pattern bounded =
+    let value = P.call name [ s ] in
+    P.Call
+      ( P.Lambda
+          ([ "s" ], P.If (P.Binary (And, reads pattern, bounded value), value, P.Null))
+      , [ P.Positional text ] )
+  in
+  match kind with
+  | Int ->
+    read "int" Primitive_text.integer_pattern (fun v ->
+      P.Binary (Less_equal, P.call "abs" [ v ], P.Int (Integer.to_string Integer.max)))
+  | Float -> read "float" Primitive_text.decimal_pattern (fun v -> math "isfinite" v)
+  | Bool ->
+    P.meth
+      (P.Dict [ P.Str "TRUE", P.Bool true; P.Str "FALSE", P.Bool false ])
+      "get"
+      [ P.Positional text ]
+;;
+
+let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   match row, args with
   | Abs, [ a ] -> P.call "abs" [ a ]
   | Sign, [ a ] ->
@@ -74,11 +334,7 @@ let builtin (row : Prelude.row) args =
               , P.Binary (Greater, P.Name "x", P.Int "0")
               , P.Binary (Less, P.Name "x", P.Int "0") ) )
       , [ P.Positional a ] )
-  | Sqrt, [ a ] -> math "sqrt" a
-  | Exp, [ a ] -> math "exp" a
-  | Log, [ a ] -> math "log" a
-  | Log2, [ a ] -> math "log2" a
-  | Log10, [ a ] -> math "log10" a
+  | (Sqrt | Exp | Log | Log2 | Log10), [ a ] -> math (Prelude.row_name row) a
   | Floor, [ a ] -> as_float (math "floor" a)
   | Ceiling, [ a ] -> as_float (math "ceil" a)
   | Trunc, [ a ] -> as_float (math "trunc" a)
@@ -91,7 +347,7 @@ let builtin (row : Prelude.row) args =
   | Length, [ a ] -> P.call "len" [ a ]
   | Lower, [ a ] -> P.meth a "lower" []
   | Upper, [ a ] -> P.meth a "upper" []
-  | Trim, [ a ] -> P.meth a "strip" []
+  | Trim, [ a ] -> P.meth a "strip" [ P.Positional (P.Str white_space) ]
   | Starts, [ a; b ] -> P.meth a "startswith" [ P.Positional b ]
   | Ends, [ a; b ] -> P.meth a "endswith" [ P.Positional b ]
   | Detect, [ a; b ] ->
@@ -114,14 +370,47 @@ let builtin (row : Prelude.row) args =
     P.call "list" [ P.Call (P.Attribute (P.Name "dict", "fromkeys"), [ P.Positional a ]) ]
   | Map_each, [ a; f ] -> P.call "list" [ P.call "map" [ f; a ] ]
   | Retain, [ a; f ] -> P.call "list" [ P.call "filter" [ f; a ] ]
-  | Fold, [ a; init; f ] ->
+  | Accumulate, [ a; init; f ] ->
     P.Call
       ( P.Attribute (P.Name "functools", "reduce")
       , [ P.Positional f; P.Positional a; P.Positional init ] )
-  | Sequence, [ a; b; s ] -> P.call "rp_seq" [ a; b; s ]
-  | Year_of, [ a ] -> P.Attribute (a, "year")
-  | Month_of, [ a ] -> P.Attribute (a, "month")
-  | Day_of, [ a ] -> P.Attribute (a, "day")
+  | Sequence, [ a; b; s ] ->
+    (match integers, literal s with
+     | true, Some step when step > 0 -> range a (offset b 1) (Some s)
+     | true, Some step when step < 0 -> range a (offset b (-1)) (Some s)
+     | _, _ when sign s <> 0 || not checked ->
+       let continues =
+         P.Lambda
+           ( [ "rp_value" ]
+           , match sign s with
+             | 0 ->
+               P.If
+                 ( P.Binary (Greater, s, P.Int "0")
+                 , P.Binary (Less_equal, P.Name "rp_value", b)
+                 , P.Binary (Greater_equal, P.Name "rp_value", b) )
+             | k ->
+               P.Binary
+                 ((if k > 0 then Less_equal else Greater_equal), P.Name "rp_value", b) )
+       in
+       P.call
+         "list"
+         [ P.Call
+             ( P.Attribute (P.Name "itertools", "takewhile")
+             , [ P.Positional continues
+               ; P.Positional
+                   (P.call
+                      "map"
+                      [ P.Lambda
+                          ( [ "rp_index" ]
+                          , P.Binary (Add, a, P.Binary (Multiply, P.Name "rp_index", s))
+                          )
+                      ; P.Call (P.Attribute (P.Name "itertools", "count"), [])
+                      ])
+               ] )
+         ]
+     | _ -> P.call "rp_seq" [ a; b; s ])
+  | (Year_of | Month_of | Day_of | Hour_of | Minute_of | Second_of), [ a ] ->
+    P.Attribute (a, Prelude.row_name row)
   | Wday, [ a ] -> P.meth a "isoweekday" []
   | Yday, [ a ] -> P.Attribute (P.meth a "timetuple" [], "tm_yday")
   | Floor_year, [ a ] ->
@@ -130,8 +419,34 @@ let builtin (row : Prelude.row) args =
   | Floor_week, [ a ] -> P.Binary (Subtract, a, days (P.meth a "weekday" []))
   | Days, [ n ] -> days n
   | Months, [ n ] -> n
-  | Years, [ n ] -> P.Binary (Multiply, n, P.Int "12")
-  | Parse_date, [ s; f ] -> P.call "rp_parse_date" [ s; f ]
+  | Parse (Primitive_text kind, Fails), [ s ] when not checked ->
+    (match kind with
+     | Int -> P.call "int" [ s ]
+     | Float -> P.call "float" [ s ]
+     | Bool -> P.Binary (Equal, s, P.Str "TRUE"))
+  | Parse (Primitive_text kind, invalid), [ s ] ->
+    let parsed = primitive kind s in
+    if invalid = Fails
+    then P.call "rp_parsed" [ parsed; P.Str (Primitive_text.expected kind) ]
+    else parsed
+  | Parse (Date_text, Fails), [ s; f ] when not checked ->
+    P.meth
+      (P.meth
+         (P.Attribute (P.Name "datetime", "datetime"))
+         "strptime"
+         [ P.Positional s; P.Positional f ])
+      "date"
+      []
+  | Parse (Date_text, invalid), [ s; f ] ->
+    let parsed =
+      scalar_date
+        (Polars.parse_date
+           (P.Call (pl "lit", [ P.Positional s; P.Keyword ("dtype", pl "String") ]))
+           f)
+    in
+    if invalid = Fails
+    then P.call "rp_parsed" [ parsed; P.Str (Prelude.expected Date_text) ]
+    else parsed
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
@@ -153,17 +468,39 @@ let operator : Syntax.binary -> P.operator = function
   | Or -> Or
 ;;
 
+let format_date value picture =
+  let template =
+    List.map
+      (function
+        | Date_format.Field Year -> "{0.year:04d}"
+        | Field Month -> "{0.month:02d}"
+        | Field Day -> "{0.day:02d}"
+        | Literal (("{" | "}") as brace) -> brace ^ brace
+        | Literal text -> text)
+      (Date_format.pieces picture)
+    |> String.concat ""
+  in
+  P.meth (P.Str template) "format" [ P.Positional value ]
+;;
+
 let constant : C.constant -> P.expr = function
-  | Int i -> P.Int (Int64.to_string i)
+  | Int i | Number i -> P.Int (Integer.to_string i)
   | Float f -> P.Float (P.float f)
-  | Number s -> P.Int s
-  | Text s -> P.Str s
+  | Text s | Path s -> P.Str s
+  | Regex r -> P.Str (Regex.source r)
+  | Picture p -> P.Str (Date_format.strftime p)
   | Bool b -> P.Bool b
   | Date d ->
     let y, m, day = Calendar.ymd d in
     P.Call
       ( P.Attribute (P.Name "datetime", "date")
       , List.map (fun n -> P.Positional (P.Int (string_of_int n))) [ y; m; day ] )
+  | Time t ->
+    P.Call
+      ( P.Attribute (P.Name "datetime", "time")
+      , List.map
+          (fun n -> P.Positional (P.Int (string_of_int n)))
+          Time_of_day.[ hour t; minute t; second t ] )
 ;;
 
 let conjunction = function
@@ -184,13 +521,18 @@ and node names (e : C.expr) : P.expr =
     (match Prelude.find name, T.repr e.typ.base with
      | Some (Row row), Arrow (params, _) ->
        let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
-       P.Lambda (ps, builtin row (List.map (fun p -> P.Name p) ps))
+       P.Lambda
+         (ps, builtin ~checked:(Host.checked names) row (List.map (fun p -> P.Name p) ps))
      | _ -> P.Name name)
   | Variable id -> name id
-  | Builtin (row, args) -> builtin row (List.map go args)
+  | Absolute_path location -> absolute names location
+  | Builtin (row, args) ->
+    builtin
+      ~checked:(Host.checked names)
+      ~integers:(List.for_all (fun (a : C.expr) -> T.repr (T.scalar a.typ) = Int) args)
+      row
+      (List.map go (Host.patterns Python row args))
   | Unary (Not, x) -> P.Unary (Not, go x)
-  | Unary (Negate, x) when integer && Host.checked names ->
-    P.call "rp_int" [ P.Unary (Negate, go x) ]
   | Unary (Negate, x) -> P.Unary (Negate, go x)
   | Binary (Approx, a, b) ->
     P.Call
@@ -201,12 +543,20 @@ and node names (e : C.expr) : P.expr =
         ; P.Keyword ("abs_tol", P.Float "0.0")
         ] )
   | Binary (((And | Or) as op), a, b) when T.is_optional a.typ || T.is_optional b.typ ->
-    P.call (if op = And then "rp_and" else "rp_or") [ go a; go b ]
+    P.Call
+      ( P.Name (if op = And then "min" else "max")
+      , [ P.Positional (go a)
+        ; P.Positional (go b)
+        ; P.Keyword
+            ("key", P.Attribute (P.Tuple [ P.Bool false; P.Null; P.Bool true ], "index"))
+        ] )
   | Binary (((Add | Sub) as op), a, b)
     when List.mem (T.repr (T.scalar a.typ)) [ T.Date; T.Duration; T.Period ] ->
     (match op, T.repr (T.scalar a.typ), T.repr (T.scalar b.typ) with
-     | Add, Date, Period -> P.call "rp_add_months" [ go a; go b ]
-     | Sub, Date, Period -> P.call "rp_add_months" [ go a; P.Unary (Negate, go b) ]
+     | Add, Date, Period -> add_months (go a) (go b)
+     | Sub, Date, Period -> add_months (go a) (P.Unary (Negate, go b))
+     | Add, Date, Duration -> P.call "rp_add_days" [ go a; go b ]
+     | Sub, Date, Duration -> P.call "rp_add_days" [ go a; P.Unary (Negate, go b) ]
      | Sub, Date, Date -> P.Attribute (P.Binary (Subtract, go a, go b), "days")
      | _ -> P.Binary (operator op, go a, go b))
   | Binary (((Add | Sub | Mul) as op), a, b) ->
@@ -218,7 +568,17 @@ and node names (e : C.expr) : P.expr =
     else P.call "rp_real" [ v ]
   | Binary (Power, a, b) -> as_float (P.Binary (Power, go a, go b))
   | Binary (op, a, b) -> P.Binary (operator op, go a, go b)
-  | Convert x when Host.checked names -> P.call "rp_exact_float" [ go x ]
+  | Convert { node = Builtin (((Floor | Ceiling | Trunc | Round) as rounding), [ x ]); _ }
+    when integer && not (Host.checked names) ->
+    (match rounding with
+     | Floor -> math "floor" (go x)
+     | Ceiling -> math "ceil" (go x)
+     | Trunc -> math "trunc" (go x)
+     | _ -> P.call "round" [ go x ])
+  | Convert x when integer ->
+    P.call
+      (if Host.checked names && T.repr (T.scalar x.typ) = Float then "rp_whole" else "int")
+      [ go x ]
   | Convert x -> as_float (go x)
   | Lift (bound, body) ->
     let tests =
@@ -229,58 +589,112 @@ and node names (e : C.expr) : P.expr =
       , P.Null
       , go body )
   | Each (bound, body) ->
-    P.call
-      "rp_each"
-      (P.Lambda (List.map (fun (id, _) -> Host.name names id) bound, go body)
-       :: List.map (fun (_, x) -> go x) bound)
+    let f = P.Lambda (List.map (fun (id, _) -> Host.name names id) bound, go body) in
+    let vectors = List.map (fun (_, x) -> go x) bound in
+    if Host.checked names
+    then P.call "rp_each" (f :: vectors)
+    else P.call "list" [ P.call "map" (f :: vectors) ]
   | If (c, a, b) -> P.If (go c, go a, go b)
   | Coalesce (a, b) ->
-    P.If (is_none (P.Walrus ("fallback_value", go a)), go b, P.Name "fallback_value")
+    P.If (is_none (P.Walrus ("rp_fallback", go a)), go b, P.Name "rp_fallback")
   | Require x | Guarded (_, x) -> go x
   | Match (subject, arms) -> match_ names subject arms
-  | Lambda (ids, body) -> P.Lambda (List.map (Host.name names) ids, go body)
+  | Lambda (ids, body) ->
+    (match C.called ids body with
+     | Some helper when not (Host.checked names && C.integer_arithmetic body) ->
+       go { e with node = Variable helper }
+     | _ -> P.Lambda (List.map (Host.name names) ids, go body))
   | Apply (f, args) -> P.Call (go f, List.map (fun a -> P.Positional (go a)) args)
+  | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body ->
+    go body
+  | Call { helper; args; body = None; _ } ->
+    P.Call
+      (go { e with node = Variable helper }, List.map (fun a -> P.Positional (go a)) args)
   | Call _ -> invalid_arg "A helper call reached the Python host before lowering"
-  | Construct (tag, args) -> P.Tuple (P.Str tag :: List.map go args)
+  | Construct (tag, args) ->
+    let shapes =
+      `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
+    in
+    P.call
+      "rp_variant"
+      [ P.Tuple (P.Str tag :: List.map go args); P.Str (Yojson.Basic.to_string shapes) ]
   | Let (id, v, body) ->
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])
   | Tuple xs -> P.Tuple (List.map go xs)
   | List xs -> P.List (List.map go xs)
-  | Sequence (a, b) -> P.call "rp_seq" [ go a; go b ]
-  | Element (x, i) -> P.call "rp_element" [ go x; Option.fold ~none:P.Null ~some:go i ]
-  | Slice (x, a, b) ->
+  | Sequence (a, b) -> range (go a) (offset (go b) 1) None
+  | Element (x, i) when Host.checked names ->
+    P.call "rp_element" [ go x; Option.fold ~none:P.Null ~some:go i ]
+  | Element (x, i) ->
+    P.Subscript
+      (go x, Option.fold ~none:(P.Int "-1") ~some:(fun i -> offset (go i) (-1)) i)
+  | Slice (x, a, b) when Host.checked names ->
     P.call
       "rp_slice"
       [ go x; Option.fold ~none:P.Null ~some:go a; Option.fold ~none:P.Null ~some:go b ]
+  | Slice (x, a, b) ->
+    P.Slice
+      ( go x
+      , Option.bind a (fun a ->
+          match literal (go a) with
+          | Some 1 -> None
+          | _ -> Some (offset (go a) (-1)))
+      , Option.map go b )
   | Record fields -> P.Dict (List.map (fun (n, x) -> P.Str n, go x) fields)
   | Field (x, n) -> P.Subscript (go x, P.Str n)
   | Member (x, set) -> P.Binary (In, go x, go set)
   | Text pieces ->
     let part = function
       | C.Fixed s -> P.Str s
-      | Shown (x, Some spec) -> P.call "format" [ go x; P.Str spec ]
+      | Shown (x, Some (Date_picture p)) -> format_date (go x) p
+      | Shown (x, Some (Number_format spec)) -> P.call "format" [ go x; P.Str spec ]
       | Shown (x, None) ->
         (match T.repr (T.scalar x.typ) with
-         | String -> go x
+         | String | Path | Regex -> go x
          | Int -> P.call "str" [ go x ]
          | Float -> P.call "repr" [ go x ]
          | Bool -> P.If (go x, P.Str "TRUE", P.Str "FALSE")
+         | Date | Time -> P.meth (go x) "isoformat" []
          | _ -> P.call "rp_dynamic" [ go x ])
     in
-    (match List.map part pieces with
+    (match List.map part (Host.inserted_text pieces) with
      | [] -> P.Str ""
      | first :: rest -> List.fold_left (fun a b -> P.Binary (Add, a, b)) first rest)
   | Table t -> table names t
+  | Lookup t ->
+    P.call "next" [ P.call "iter" [ P.meth (collected names t) "to_dicts" [] ]; P.Null ]
   | Foreign (m, f, _) ->
     Diagnostic.fail
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
+  | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
+    when C.shape e = Scalar ->
+    let values = go input in
+    let values =
+      if Host.checked names
+      then (
+        match w with
+        | Running _ ->
+          P.call
+            "rp_prefix_input"
+            [ values; P.Bool (C.decided decision = Fail); P.Bool (Host.integer input) ]
+        | Ranking _ when C.decided decision = Fail ->
+          P.call "rp_present_vector" [ values ]
+        | _ -> values)
+      else values
+    in
+    Polars.vector_window e input values
+  | Reduce (r, decision, x) when C.shape x = Scalar && not (Host.checked names) ->
+    vector_reduction (Dialect.reduction ~checked:false r decision x) (go x)
   | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
     P.call
       "rp_vreduce"
-      [ P.Str (Prelude.name (Reduction r)); P.Str (Host.policy_name names policy); go x ]
-  | Column _ | Reduce _ | Count ->
+      [ P.Str (Host.reduction_kind names r x)
+      ; P.Str (Host.policy_name names policy)
+      ; go x
+      ]
+  | Column _ | Reduce _ | Window _ | Count ->
     Diagnostic.fail ~span:e.span Column_required "A column expression needs a table verb"
 
 and table names t =
@@ -288,6 +702,7 @@ and table names t =
     ~checked:(Host.checked names)
     ~scalar:(value names)
     ~name:(Host.name names)
+    ~path:(file_path names)
     t
 
 and match_ names subject arms =
@@ -317,7 +732,7 @@ and match_ names subject arms =
       , [] )
     | Tag (tag, ps) ->
       let tests, bound = elements path 1 ps in
-      ( P.call "isinstance" [ path; P.Name "tuple" ]
+      ( P.call "isinstance" [ path; P.Name "rp_variant" ]
         :: P.Binary (Equal, P.Subscript (path, P.Int "0"), P.Str tag)
         :: tests
       , bound )
@@ -347,7 +762,7 @@ and match_ names subject arms =
     List.concat tests, List.concat bound
   in
   let branch (arm : C.arm) rest =
-    let tests, bound = pattern (P.Name "subject") arm.pattern in
+    let tests, bound = pattern (P.Name "rp_subject") arm.pattern in
     let bind body =
       match bound with
       | [] -> body
@@ -363,12 +778,12 @@ and match_ names subject arms =
     | Some test -> P.If (test, body, rest)
   in
   P.Call
-    ( P.Lambda ([ "subject" ], List.fold_right branch arms P.Null)
+    ( P.Lambda ([ "rp_subject" ], List.fold_right branch arms P.Null)
     , [ P.Positional (go subject) ] )
-;;
 
-let collected names (t : C.table) =
+and collected names (t : C.table) =
   match table names t with
+  | frame when Host.checked names -> P.call "rp_collect" [ frame ]
   | P.Chain (base, links) -> P.Chain (base, links @ [ P.link "collect" [] ])
   | e -> P.Chain (e, [ P.link "collect" [] ])
 ;;
@@ -379,32 +794,77 @@ let statement names : C.item -> P.statement option = function
   | Show { node = Table t; _ } ->
     Some (P.Expression (P.call "print" [ collected names t ]))
   | Show e ->
+    let v = value names e in
     Some
       (P.Expression
          (P.call
             "print"
-            [ P.call
-                "rp_show"
-                [ value names e; P.Str (Yojson.Basic.to_string (Host.descriptor e.typ)) ]
+            [ (match
+                 Host.printed_constant ~digits:(Host.digits names) e, Host.display e.typ
+               with
+               | Some text, _ -> P.Str text
+               | None, shape ->
+                 written (P.Int (string_of_int (Host.digits names))) shape v)
             ]))
   | Write ({ node = Table t; _ }, path) ->
     Some
       (P.Expression
-         (match collected names t with
-          | P.Chain (base, links) ->
-            P.Chain
-              (base, links @ [ P.link "write_parquet" [ P.Positional (P.Str path) ] ])
-          | e -> e))
+         (let write = P.link "write_parquet" [ P.Positional (file_path names path) ] in
+          match collected names t with
+          | P.Chain (base, links) -> P.Chain (base, links @ [ write ])
+          | e -> P.Chain (e, [ write ])))
   | Write _ -> None
 ;;
 
 let statements names items = List.filter_map (statement names) items
 
-let script items =
-  let body = statements (names ()) items in
-  let adapters = Adapters.python ^ if C.tabular items then Adapters.polars else "" in
+let root_search test fallback =
+  Printf.sprintf
+    "rp_root = next(\n\
+    \    (\n\
+    \        directory\n\
+    \        for directory in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents]\n\
+    \        if %s\n\
+    \    ),\n\
+    \    %s,\n\
+     )\n"
+    test
+    fallback
+;;
+
+let project_root =
+  P.Verbatim
+    (root_search "(directory / \"rupam.toml\").exists()" "None"
+     ^ "if rp_root is None:\n\
+       \    raise FileNotFoundError(\n\
+       \        \"No rupam.toml in the working directory or any folder above it: \"\n\
+       \        \"run this script from inside its project\"\n\
+       \    )\n")
+;;
+
+let here_root =
+  P.Verbatim
+    (root_search
+       (Printf.sprintf
+          "any(directory.glob(\"*%s\"))\n\
+          \        or any((directory / marker).exists() for marker in [%s])"
+          Location.here_suffix
+          (String.concat ", " (List.map (Printf.sprintf "%S") Location.here_markers)))
+       "pathlib.Path.cwd()")
+;;
+
+let script ?digits root items =
+  let names = names ?digits root in
+  let body = statements names items in
+  let body =
+    match Host.uses_root names, Host.root names with
+    | true, Project -> project_root :: body
+    | true, Here -> here_root :: body
+    | _ -> body
+  in
+  let adapters = Adapters.python ^ Adapters.polars in
   let code = fst (P.program body) in
-  P.program (P.Verbatim (Preamble.used adapters code) :: statements (names ()) items)
+  P.program (P.Verbatim (Preamble.used adapters code) :: body)
 ;;
 
 let result names (t : C.table) ~path =

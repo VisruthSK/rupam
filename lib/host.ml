@@ -2,19 +2,51 @@ module C = TransformIR
 module T = Types
 
 type names =
-  { reserved : string list
+  { reserved : (string, unit) Hashtbl.t
   ; bound : (int, string) Hashtbl.t
   ; used : (string, unit) Hashtbl.t
+  ; next : (string, int) Hashtbl.t
   ; checked : bool
+  ; root : Location.root
+  ; rooted_files : bool ref
+  ; digits : int
   }
 
-let names reserved =
-  { reserved; bound = Hashtbl.create 64; used = Hashtbl.create 64; checked = false }
+let names ?(digits = Display.default_digits) root reserved =
+  { reserved = Hashtbl.of_seq (Seq.map (fun n -> n, ()) (List.to_seq reserved))
+  ; bound = Hashtbl.create 64
+  ; used = Hashtbl.create 64
+  ; next = Hashtbl.create 64
+  ; checked = false
+  ; root
+  ; rooted_files = ref false
+  ; digits
+  }
 ;;
 
+let digits names = names.digits
 let checking names = { names with checked = true }
 let unchecked names = { names with checked = false }
 let checked names = names.checked
+let rooted root names = { names with root }
+let root names = names.root
+
+type file =
+  | Fixed of string
+  | Under_root of string
+
+let file names path =
+  if Location.rooted path
+  then Fixed (Location.lexical path)
+  else (
+    match names.root with
+    | Resolved root -> Fixed (Location.absolute ~root path)
+    | Project | Here ->
+      names.rooted_files := true;
+      Under_root (Location.lexical path))
+;;
+
+let uses_root names = !(names.rooted_files)
 
 let policy_name names : C.policy -> string = function
   | Skip -> "skip"
@@ -37,58 +69,111 @@ let name names (id : C.id) =
   | Some n -> n
   | None ->
     let base = identifier id.name in
-    let base = if List.mem base names.reserved then base ^ "_" else base in
+    let base =
+      if Hashtbl.mem names.reserved base || String.starts_with ~prefix:"rp_" base
+      then base ^ "_"
+      else base
+    in
     let rec pick k =
       let candidate = if k = 1 then base else base ^ "_" ^ string_of_int k in
-      if Hashtbl.mem names.used candidate then pick (k + 1) else candidate
+      if Hashtbl.mem names.used candidate
+      then pick (k + 1)
+      else (
+        Hashtbl.replace names.next base (k + 1);
+        candidate)
     in
-    let chosen = pick 1 in
+    let chosen = pick (Option.value (Hashtbl.find_opt names.next base) ~default:1) in
     Hashtbl.replace names.used chosen ();
     Hashtbl.replace names.bound id.stamp chosen;
     chosen
 ;;
 
-let rec descriptor (t : T.t) : Yojson.Basic.t =
-  let value =
-    if T.presence_now t.presence = Some true
-    then `List [ `String "option"; base t.base ]
-    else base t.base
-  in
-  if T.shape_now t.shape = Some Vector then `List [ `String "list"; value ] else value
+type display =
+  | Integer
+  | Floating
+  | Boolean
+  | Quoted
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Function
+  | Dynamic
+  | List of display
+  | Option of display
+  | Tuple of display list
+  | Record of (string * display) list
 
-and base b : Yojson.Basic.t =
+let rec display (t : T.t) =
+  let value =
+    if T.presence_now t.presence = Some true then Option (base t.base) else base t.base
+  in
+  if T.shape_now t.shape = Some Vector then List value else value
+
+and base b =
   match T.repr b with
-  | Int -> `String "int"
-  | Float -> `String "float"
-  | Bool -> `String "bool"
-  | String -> `String "string"
+  | Int -> Integer
+  | Float -> Floating
+  | Bool -> Boolean
+  | String | Path -> Quoted
+  | Date -> Date
+  | Time -> Time
+  | Regex -> Regex
+  | Duration -> Duration
+  | Period -> Period
+  | Nested t -> display t
+  | Tuple ts -> Tuple (List.map display ts)
+  | Record row ->
+    Record (List.map (fun (n, t) -> n, display t) (T.resolve_row row).fields)
+  | Variant _ | Var _ | Table _ -> Dynamic
+  | Arrow _ -> Function
+;;
+
+let rec descriptor : display -> Yojson.Basic.t = function
+  | Integer -> `String "int"
+  | Floating -> `String "float"
+  | Boolean -> `String "bool"
+  | Quoted -> `String "string"
   | Date -> `String "date"
+  | Time -> `String "time"
+  | Regex -> `String "regex"
   | Duration -> `String "duration"
   | Period -> `String "period"
-  | Nested t -> descriptor t
-  | Tuple ts -> `List (`String "tuple" :: List.map descriptor ts)
-  | Record row ->
+  | Function -> `String "function"
+  | Dynamic -> `String "any"
+  | List element -> `List [ `String "list"; descriptor element ]
+  | Option element -> `List [ `String "option"; descriptor element ]
+  | Tuple fields -> `List (`String "tuple" :: List.map descriptor fields)
+  | Record fields ->
     `List
       [ `String "record"
-      ; `List
-          (List.map
-             (fun (n, t) -> `List [ `String n; descriptor t ])
-             (T.resolve_row row).fields)
+      ; `List (List.map (fun (n, field) -> `List [ `String n; descriptor field ]) fields)
       ]
-  | Variant _ | Var _ | Table _ -> `String "any"
-  | Arrow _ -> `String "function"
 ;;
 
 let float e = T.scalar e.C.typ = Float
 let integer e = T.scalar e.C.typ = Int
 
+let reduction_kind names (r : Prelude.reduction) e =
+  if r = Fold Add && names.checked && integer e
+  then "int_sum"
+  else Prelude.reduction_name r
+;;
+
+let number_format e spec =
+  let typed = spec <> "" && String.contains "dfeg%" spec.[String.length spec - 1] in
+  if integer e && not typed then spec ^ "d" else spec
+;;
+
 let risky =
   C.exists (fun e ->
     match e.node with
-    | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e || integer e
-    | Unary (Negate, _) -> integer e
+    | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e
     | Builtin ((Exp | Log | Log2 | Log10 | Sqrt), _) -> true
-    | Reduce ((Sum | Mean | Var | Sd), _, _) -> true
+    | Reduce (Fold (Add | Multiply), _, _) -> float e
+    | Reduce ((Mean | Var | Sd), _, _) -> true
+    | Window (Running _, _) -> float e
     | _ -> false)
 ;;
 
@@ -116,11 +201,37 @@ let nonportable items =
   |> List.sort_uniq compare
 ;;
 
-let column_kind t =
-  match T.scalar t with
-  | Int -> "Int64"
-  | Float -> "Float64"
-  | Bool -> "Bool"
-  | Date -> "Date"
-  | _ -> "String"
+let inserted_text pieces =
+  List.map
+    (function
+      | C.Shown ({ node = Constant c; _ }, None) -> C.Fixed (C.constant_text c)
+      | piece -> piece)
+    pieces
+;;
+
+let printed_constant ~digits (e : C.expr) =
+  match e.node with
+  | Constant (Float f) -> Some (Display.digits digits f)
+  | Constant (Text s | Path s) -> Some (Display.quote s)
+  | Constant (Date _ as c) -> Some (Display.date_literal (C.constant_text c))
+  | Constant (Time _ as c) -> Some (Display.time_literal (C.constant_text c))
+  | Constant (Regex _ as c) -> Some (Display.regex_literal (C.constant_text c))
+  | Constant ((Int _ | Number _ | Bool _) as c) -> Some (C.constant_text c)
+  | Text pieces ->
+    List.fold_right
+      (fun piece rest ->
+         match piece, rest with
+         | C.Fixed s, Some rest -> Some (s ^ rest)
+         | _ -> None)
+      (inserted_text pieces)
+      (Some "")
+    |> Option.map Display.quote
+  | _ -> None
+;;
+
+let patterns dialect (row : Prelude.row) (args : C.expr list) =
+  match row, args with
+  | Detect, [ x; ({ node = Constant (Regex r); _ } as pattern) ] ->
+    [ x; { pattern with node = Constant (Text (Regex.lower dialect r)) } ]
+  | _ -> args
 ;;

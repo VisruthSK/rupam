@@ -15,12 +15,20 @@ strict = true
 
 - `target.language` and `target.dialect` form one valid pair
   ([Session](session.md#language-and-dialect)); `--target r-dplyr` sets both.
+  `r-dplyr` compiles and locks but does not run sessions.
   There is no default; a command that runs or compiles without a target fails. An empty REPL can inspect settings and accept `:target` before execution.
 - `check.strict`: defaults to `true`.
 
 `[preview] digits = 2` sets decimal places for Float grid and preview cells
 and numeric column summaries (0 through 17, default 2). Calculations,
-exports and locks retain full precision.
+target programs and locks retain full precision.
+
+`[display] digits = 4` sets the significant digits a printed `Float` is
+rounded to in REPL values and `show` output (1 through 17, default 4; see
+[Conversions](types.md#conversions)). It is a personal setting: only the
+user's `rupam.toml` may set it, and a project `rupam.toml` that sets it is an
+`invalid-config` error. A target program prints with the value in effect
+when it was generated.
 
 Resolve each key independently in this order, with later values taking precedence:
 
@@ -65,7 +73,13 @@ per source and target, including:
   [Dialects](dialects.md#checks-and-adapters)), keyed to
   the TransformIR, target, exact input/environment fingerprints and evaluation
   scope; explicitly committed discovered source and pivot schemas, including
-  the stage identity, parsing rules, ordered levels and provenance.
+  the stage identity, parsing rules, ordered levels and provenance. A pivot
+  without `levels =` is recorded under the binding that contains it:
+  `"pivots": [{ "binding": "wide", "names_from": "k", "levels": ["A", "B"] }]`.
+  Accepting an item, previewing a draft, tapping and `rupam lock` run the steps
+  before the pivot to find its levels. `:type`, completion, the language server,
+  `rupam check` and `rupam compile` only read the lock, and report
+  `pending-schema` when it has no entry.
 
 Only a target-independent proof may be shared across dialects. A successful
 R computation cannot certify a Python computation with different numerical
@@ -80,7 +94,7 @@ identifies an input. Lock records do not contain raw observations or secrets;
 committed schema names and public pivot levels are schema metadata. Restricted
 values must not be included in discovered names or lock reports.
 Dynamic input paths must resolve to a finite set of declared locked inputs
-before strict export. Network or foreign dependencies must be captured as
+before strict code generation. Network or foreign dependencies must be captured as
 explicit immutable inputs for a reproducible lock. Output paths are not
 inputs; an analysis may not overwrite a locked input.
 
@@ -97,11 +111,11 @@ as provenance only. Recheck downstream expressions against the committed schemas
 `rupam check` may inspect an unlocked program and report pending schema or
 value-dependent obligations without executing it; `run` and `compile`
 require a current lock, an established input schema in strict mode, and all
-necessary obligations discharged or supported by a necessary runtime check.
+obligations discharged, since target programs contain no checks.
 A changed data file, contract, setting, dependency or compiler invalidates the
 relevant entry and cached proofs. `rupam lock FILE` reanalyses it and replaces
 only that entry on success. Failed relocking leaves the old lock marked stale.
-Recompile after relocking; an old generated script remains tied to its own
+Recompile after relocking; an old target program remains tied to its own
 lock digest, not whatever lock is newest on disk.
 
 The REPL maintains an exploratory session snapshot and reports stale locks

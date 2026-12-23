@@ -6,8 +6,8 @@ rupam reads [data-dict](https://data-dict.tidyverse.org/) contracts, version
 keys to `data-dict.yaml`.
 
 ```text
-use contract "data-dict.yaml" as shop
-let orders = load(shop.orders)
+import contract "data-dict.yaml" as shop
+orders := load(shop.orders)
 ```
 
 ## Declarations
@@ -51,8 +51,8 @@ A rupam-side annotation may share or override inferred nominal domains:
 ```text
 type CustomerId = new Int
 type Status = | Active | Inactive
-let customers = load(shop.customers, types = {id: CustomerId, status: Status})
-let orders = load(shop.orders, types = {customer_id: CustomerId})
+customers := load(shop.customers, types = {id: CustomerId, status: Status})
+orders := load(shop.orders, types = {customer_id: CustomerId})
 ```
 
 `types =` is a partial record type literal mapping columns to declared nominal
@@ -79,13 +79,14 @@ distinct enum domains is explicit. No additional data-dict keys are needed.
 - Cache success against the resolved contract, source content, normalisation
   rules and validator/environment versions. Validation and execution use the
   same immutable content. A changed input invalidates the lock; relock and
-  reanalyse before compilation. Rupam verifies the lock before export
+  reanalyse before code generation. Rupam verifies the lock before generating code
   (see [Projects](projects.md#locks)).
 - `display: restricted` follows renames, copies and derived values, including
   aggregates and keys. Do not expose restricted values in error excerpts,
   profiles, previews or output files. This is accidental-disclosure protection,
   not a formal information-flow or confidentiality guarantee. Restricted
-  aggregates remain restricted by default. An explicit audited release policy
+  aggregates remain restricted by default. A `validate` report may show check
+  counts and failure fractions for restricted inputs. An explicit audited release policy
   for approved aggregates is deferred; no implicit declassification based on
   group size or aggregation.
 

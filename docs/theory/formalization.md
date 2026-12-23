@@ -210,9 +210,8 @@ the fold can express the reduction's empty and all-missing results,
 ordered or unordered traversal as specified, and policy-dependent
 failure. A term can terminate with failure. A native rewrite also needs
 a proof about the observable values and failures under the specified
-floating-point and overflow rules. For example, a host sum that
-overflows on an intermediate prefix cannot implement a rule that checks
-only the exact final sum. Keep the structural lowering as the comparison
+floating-point and overflow rules. For example, cancellation can leave a representable
+total even when the sum of magnitudes exceeds the portable range. Keep the structural lowering as the comparison
 case for the experiment. [Operational semantics](semantics.md) · [Backend preservation](metatheory.md#from-language-soundness-to-compiled-correctness)
 
 The semantic kernel can check that a derived definition has a valid Core

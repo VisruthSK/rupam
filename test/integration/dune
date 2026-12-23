@@ -4,6 +4,7 @@
  (deps
   %{bin:rupam}
   %{bin:rupam-dev}
+  .here
   (source_tree ../../docs/spec)
   (source_tree ../conformance)
   (source_tree ../../examples)))

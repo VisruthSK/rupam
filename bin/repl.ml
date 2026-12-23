@@ -47,7 +47,7 @@ let help =
   ; ":validate TABLE", "run data-dict validation now"
   ; ( ":code [TARGET] NAME [--full | --expr]"
     , "generated code: the definition, a standalone script, or the expression" )
-  ; ":target [TARGET]", "show or set the target: r-dplyr or python-polars"
+  ; ":target [TARGET]", "show or set the target: r-tidypolars, r-dplyr or python-polars"
   ; ":language LANGUAGE", "switch the host language: r or python"
   ; ":dialect DIALECT", "switch the dialect: dplyr or polars"
   ; ":options", "effective settings and their sources"
@@ -323,6 +323,7 @@ let present r (event : Session.event) =
   | Value (text, typ) -> Printf.printf "%s : %s\n" text (Types.display typ)
   | Table page -> r.show ~digits:(digits r) page
   | Viewed (subject, result) -> r.view subject result
+  | Validated found -> List.iter (fun v -> print_endline (Validation.summary v)) found
   | Inspection_failed d -> r.fail d
   | Schema (rows, columns) ->
     Printf.printf
@@ -357,7 +358,8 @@ let command_candidates line =
       (fun (usage, text) ->
          Completion.suggestion (List.hd (String.split_on_char ' ' usage)) text)
       help
-  | [ ":target" ], true | [ ":target"; _ ], false -> named Target.targets
+  | [ ":target" ], true | [ ":target"; _ ], false ->
+    named (List.map (fun t -> Target.name t, t) Target.sessions)
   | [ ":language" ], true | [ ":language"; _ ], false -> named Target.languages
   | [ ":dialect" ], true | [ ":dialect"; _ ], false -> named Target.dialects
   | [ ":code" ], true | [ ":code"; _ ], false -> named Target.targets
@@ -486,15 +488,14 @@ let dispatch r = function
       (match Session.target r.session with
        | Some t -> Target.name t
        | None ->
-         "No target yet. Choose one with :target r-dplyr or :target python-polars.");
+         "No target yet. Choose one with :target r-tidypolars, :target r-dplyr or \
+          :target python-polars.");
     true
   | Target (Some target) ->
     retarget r target;
     true
   | Language language ->
-    (match Target.dialects_of language with
-     | [ d ] -> retarget r (Option.get (Target.make language d))
-     | _ -> report "Choose a dialect for this language with :target");
+    retarget r (Target.default language);
     true
   | Dialect dialect ->
     retarget r (Option.get (Target.make (Target.language_of dialect) dialect));
@@ -546,7 +547,12 @@ let dispatch r = function
       | Contract, Some (Table_value { table; _ }) ->
         print_endline (Scope.origin env table)
       | _ ->
-        let t = Session.table r.session source in
+        let running =
+          match view with
+          | Preview | Grid -> true
+          | Schema | Contract | Validate | Explain -> false
+        in
+        let t = Session.table ~running r.session source in
         (match view with
          | Schema -> inspect_schema r source
          | Contract -> print_endline (Scope.origin env t)

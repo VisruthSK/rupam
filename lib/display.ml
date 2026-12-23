@@ -1,14 +1,75 @@
-let float x =
+let largest_exact_power = 22
+let largest_exact_half = 0x1p52
+
+let nearest_even below remainder =
+  if remainder > 0. || (remainder = 0. && Float.rem below 2. = 1.)
+  then below +. 1.
+  else below
+;;
+
+let scaled magnitude places =
+  if places >= 0
+  then (
+    let power = 10. ** Float.of_int places in
+    let below = Float.floor (magnitude *. power) in
+    nearest_even below (Float.fma magnitude power (-.(below +. 0.5))))
+  else (
+    let power = 10. ** Float.of_int (-places) in
+    let below = Float.floor (magnitude /. power) in
+    nearest_even below (-.Float.fma (below +. 0.5) power (-.magnitude)))
+;;
+
+let scientific significant x =
+  let approximate = Printf.sprintf "%.*e" (significant - 1) x in
+  let exponent =
+    match String.split_on_char 'e' (Printf.sprintf "%.16e" x) with
+    | [ _; exponent ] -> int_of_string exponent
+    | _ -> max_int
+  in
+  let places = significant - 1 - exponent in
+  if x = 0. || exponent = max_int || abs places > largest_exact_power
+  then approximate
+  else (
+    let digits = Printf.sprintf "%.0f" (scaled (Float.abs x) places) in
+    let exponent = exponent + String.length digits - significant in
+    Printf.sprintf
+      "%s%c.%se%d"
+      (if Float.sign_bit x then "-" else "")
+      digits.[0]
+      (String.sub digits 1 (significant - 1))
+      exponent)
+;;
+
+let digits significant x =
   let text =
-    List.find
-      (fun t -> float_of_string t = x)
-      (List.init 17 (fun p -> Printf.sprintf "%.*e" p x))
+    if significant = 17
+    then (
+      let rec shortest precision =
+        let text = Printf.sprintf "%.*e" precision x in
+        if precision = 16 || float_of_string text = x
+        then text
+        else shortest (precision + 1)
+      in
+      shortest 0)
+    else scientific significant x
   in
   let negative = String.starts_with ~prefix:"-" text in
   let mantissa, exponent =
     match String.split_on_char 'e' text with
     | [ m; e ] -> m, int_of_string e
     | _ -> text, 0
+  in
+  let mantissa =
+    if not (String.contains mantissa '.')
+    then mantissa
+    else (
+      let rec end_of_digits i =
+        match mantissa.[i - 1] with
+        | '0' -> end_of_digits (i - 1)
+        | '.' -> i - 1
+        | _ -> i
+      in
+      String.sub mantissa 0 (end_of_digits (String.length mantissa)))
   in
   let digits =
     String.concat "" (String.split_on_char '.' mantissa)
@@ -34,7 +95,23 @@ let float x =
     sign ^ whole ^ "." ^ if fraction = "" then "0" else fraction)
 ;;
 
-let rounded ~digits value = Printf.sprintf "%.*f" digits value
+let float = digits 17
+let default_digits = 4
+
+let rounded ~digits value =
+  let magnitude = Float.abs value in
+  if
+    digits > largest_exact_power
+    || not (magnitude *. (10. ** Float.of_int digits) < largest_exact_half)
+  then Printf.sprintf "%.*f" digits value
+  else (
+    let text = Printf.sprintf "%0*.0f" (digits + 1) (scaled magnitude digits) in
+    let whole = String.length text - digits in
+    (if Float.sign_bit value then "-" else "")
+    ^ String.sub text 0 whole
+    ^ if digits = 0 then "" else "." ^ String.sub text whole digits)
+;;
+
 let bool b = if b then "TRUE" else "FALSE"
 
 let width text =
@@ -46,4 +123,28 @@ let width text =
   count 0 0
 ;;
 
+let escaped ~braces text =
+  let b = Buffer.create (String.length text) in
+  String.iter
+    (function
+      | ('{' | '}') as c when not braces -> Buffer.add_char b c
+      | ('\\' | '"' | '{' | '}') as c ->
+        Buffer.add_char b '\\';
+        Buffer.add_char b c
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\t' -> Buffer.add_string b "\\t"
+      | '\r' -> Buffer.add_string b "\\r"
+      | c when Char.code c < 0x20 || Char.code c = 0x7f ->
+        Buffer.add_string b (Printf.sprintf "\\u{%x}" (Char.code c))
+      | c -> Buffer.add_char b c)
+    text;
+  Buffer.contents b
+;;
+
+let source = escaped ~braces:true
+let quote text = "\"" ^ escaped ~braces:false text ^ "\""
+let literal text = "\"" ^ source text ^ "\""
+let date_literal text = "d\"" ^ text ^ "\""
+let time_literal text = "t\"" ^ text ^ "\""
+let regex_literal text = "r\"" ^ text ^ "\""
 let count n noun = Printf.sprintf "%d %s%s" n noun (if n = 1 then "" else "s")

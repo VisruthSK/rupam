@@ -3,18 +3,33 @@ open Rupam_native
 open Rupam_console
 open Cmdliner
 
-let with_program path action =
+let with_source path action =
   match
     Repl.diagnostic (fun () ->
-      action
-        (Frontend.read ~file:path (In_channel.with_open_text path In_channel.input_all)))
+      action (In_channel.with_open_text path In_channel.input_all))
   with
   | Ok () -> Cmd.Exit.ok
   | Error () -> Cmd.Exit.some_error
 ;;
 
+let with_program path action =
+  with_source path (fun source -> action (Frontend.read ~file:path source))
+;;
+
+let unmarked directory =
+  let root = Location.lexical directory in
+  prerr_endline
+    (Printf.sprintf
+       "note: no rupam.toml and no project marker such as .here or .git above %s, so \
+        paths resolve against it. A generated script resolves them against the folder it \
+        runs from; add a .here file to %s to fix the root."
+       root
+       root)
+;;
+
 let settings directory target strict =
   let project = Project.load directory in
+  Option.iter unmarked (Project.unmarked project directory);
   { project with
     target =
       (match target with
@@ -42,20 +57,23 @@ let targeted directory target strict action =
     action project)
 ;;
 
-let elaborate (project : Project.t) path ds =
-  snd
-    (Elaborate.program
-       (Scope.empty
-          ~inputs:Native.inputs
-          ~directory:(Filename.dirname path)
-          ~strict:project.strict.value
-          ())
-       ds)
+let scope (project : Project.t) path =
+  Elaborate.environment
+    ~inputs:{ Native.inputs with levels = Lock.levels ~project ~source:path }
+    ~directory:(Project.base project (Filename.dirname path))
+    ~strict:project.strict.value
+    ()
 ;;
 
-let generate (project : Project.t) items =
+let elaborate project path ds = snd (Elaborate.program (scope project path) ds)
+
+let generate (project : Project.t) root items =
   let module B = (val Backend.of_target (Project.require_target project)) in
-  B.script items
+  B.script ~digits:project.display_digits.value root items
+;;
+
+let resolved project path : Location.root =
+  Resolved (Project.base project (Filename.dirname path))
 ;;
 
 let run target strict path =
@@ -65,18 +83,55 @@ let run target strict path =
     let items = elaborate project path ds in
     ignore (Lock.require ~project ~source:path items);
     let language = (Project.require_target project).language in
-    Runtime.run (Runtime.resolve project language) language (fst (generate project items)))
+    Runtime.run
+      (Runtime.resolve project language)
+      language
+      (fst (generate project (resolved project path) items)))
 ;;
 
 let lock target strict path =
   targeted (Filename.dirname path) target strict
   @@ fun project ->
   with_program path (fun ds ->
-    let items = elaborate project path ds in
-    let session = Session.create ~project ~directory:(Filename.dirname path) in
-    Fun.protect
-      ~finally:(fun () -> Session.close session)
-      (fun () -> Session.verify session items);
+    let target = Project.require_target project in
+    let runs = Target.runs_sessions target in
+    let session =
+      (* A dialect that only compiles finds a pivot's columns through the one that runs. *)
+      Session.create
+        ~directory:(Filename.dirname path)
+        ~project:
+          (if runs
+           then project
+           else
+             { project with
+               target =
+                 { project.target with value = Some (Target.default target.language) }
+             })
+    in
+    let items =
+      Fun.protect
+        ~finally:(fun () -> Session.close session)
+        (fun () ->
+           let items =
+             snd (Elaborate.program (Session.discovering session (scope project path)) ds)
+           in
+           if runs then Session.verify session items;
+           items)
+    in
+    if not runs
+    then
+      Runtime.run
+        (Runtime.resolve project target.language)
+        target.language
+        (fst
+           (generate
+              project
+              (resolved project path)
+              (List.filter
+                 (function
+                   | TransformIR.Define _ -> true
+                   | Show _ | Write _ | Variant _ -> false)
+                 items)));
     let entry = Lock.establish ~project ~source:path items in
     Lock.print_schemas entry;
     Printf.printf
@@ -108,7 +163,7 @@ let compile target strict path output = function
     with_program path (fun ds ->
       let items = elaborate project path ds in
       let entry = Lock.require ~project ~source:path items in
-      let code, locations = generate project items in
+      let code, locations = generate project (Project.exported project) items in
       match output with
       | None -> print_string code
       | Some output ->
@@ -127,7 +182,13 @@ let check strict path =
     with_program path (fun ds -> ignore (elaborate project path ds)))
 ;;
 
-let fmt path = with_program path (fun ds -> print_endline (Format.program ds))
+let fmt path =
+  with_source path (fun source ->
+    let items, comments = Frontend.read_surface ~file:path source in
+    set_binary_mode_out stdout true;
+    print_string (Format.file ~source ~comments items))
+;;
+
 let program = Arg.(required & pos 0 (some file) None & info [] ~docv:"FILE.rp")
 
 let target =
@@ -138,8 +199,8 @@ let target =
         [ "t"; "target" ]
         ~docv:"TARGET"
         ~doc:
-          "Target language and dialect: $(b,r-dplyr) or $(b,python-polars). Overrides \
-           [target] in rupam.toml.")
+          "Target language and dialect: $(b,r-tidypolars), $(b,r-dplyr) or \
+           $(b,python-polars). Overrides [target] in rupam.toml.")
 ;;
 
 let strict =
@@ -164,21 +225,22 @@ let choose (project : Project.t) =
   | None ->
     let label (target : Target.t) =
       match target.dialect with
+      | Tidypolars -> "R (tidypolars)"
       | Dplyr -> "R (dplyr)"
       | Polars -> "Python (Polars)"
     in
     let chosen =
       match
-        Console.pick ~title:"Select an execution target" (List.map label Target.all)
+        Console.pick ~title:"Select an execution target" (List.map label Target.sessions)
       with
-      | Some i -> List.nth Target.all i
+      | Some i -> List.nth Target.sessions i
       | None -> Diagnostic.fail Missing_target "No target chosen"
     in
     { project with target = { value = Some chosen; origin = Session "selection" } }
 ;;
 
 let ready (project : Project.t) =
-  let target = Project.require_target project in
+  let target = Session.session_target (Project.require_target project) in
   if not (Runtime.available (Runtime.resolve project target.language) target.language)
   then
     Diagnostic.fail
@@ -203,7 +265,7 @@ let session target strict path =
   let directory = Option.fold ~none:(Sys.getcwd ()) ~some:Filename.dirname path in
   guarded (fun () ->
     let project = settings directory target strict in
-    let session = Session.create ~project ~directory in
+    let session = Session.create_exact ~project ~directory in
     Option.iter (Session.load session) path;
     Server.run session stdin stdout;
     Cmd.Exit.ok)

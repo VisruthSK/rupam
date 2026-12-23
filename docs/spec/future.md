@@ -12,7 +12,7 @@ Each library adds core nodes, dialect lowerings and preview handlers.
 
 ## Package export
 
-`export let f(...) = ...` and `rupam package r|python` produce an R package
+`export f(...) := ...` and `rupam package r|python` produce an R package
 or Python module callable without rupam. Entry points check incoming columns.
 Documentation is generated from types.
 
@@ -29,9 +29,9 @@ A `Decimal` type for exact decimal arithmetic.
 Typed physical units in the style of F# units of measure and Unitful.jl:
 
 ```rupam
-let height = 1.75 m
-let weight = 72.0 kg
-let bmi = weight / height^2   // Float<kg/m²>
+height := 1.75 m
+weight := 72.0 kg
+bmi := weight / height^2   // Float<kg/m²>
 ```
 
 Compatible units convert (metres plus centimetres), incompatible dimensions
@@ -67,6 +67,23 @@ numerical behaviour is never assumed identical.
 - webR: browser execution of the `r-dplyr` dialect, subject to Arrow, file
   I/O, package availability and numeric conformance.
 
+## Wider date range
+
+Dates are limited to years 0001 through 9999 only because Python scalars are
+`datetime.date` values. Polars columns and R dates hold earlier and later
+years. Investigate lifting the limit, for example with another Python scalar
+representation, including year 0000, negative years and how years outside
+four digits are written and parsed.
+
+## Fractional seconds in Time
+
+A `Time` holds whole seconds, and reading a time column with fractional seconds
+is an error. Investigate a `Time` that holds fractions: `t"09:30:15.250"`,
+printing, comparison and what `second` returns. The targets differ in
+precision: polars `Time` is exact to the nanosecond, a DuckDB `TIME` to the
+microsecond, and R's `hms` stores a `double` count of seconds, so a fraction
+there can be inexact. Allowing fractions later breaks no program.
+
 ## Notebook
 
 A reactive notebook (`rupam notebook`) in the spirit of marimo, specified in
@@ -84,7 +101,7 @@ browser execution backend: the `sql-duckdb` dialect on duckdb-wasm.
 Talon (raven-ml) is evaluated as a replacement for DuckDB in ingestion, schema
 inspection, validation scans and Arrow access. It is adopted only if it
 matches on native Windows builds, full-file CSV/TSV inference, Parquet, Arrow
-IPC and memory mapping, exact 64-bit integers, finite floats, structured
+IPC and memory mapping, exact Int values, finite floats, structured
 errors and buffer lifetimes, and wins on cold and warm ingestion, scans, peak
 memory and packaging. DuckDB stays until then.
 
@@ -119,7 +136,7 @@ Named `test` blocks with inline tables, run on every dialect by `rupam test`.
 Strengthen the internal refinement engine without new syntax, in the spirit of
 Liquid Types (Rondon, Kawaguchi and Jhala, PLDI 2008): Hindley–Milner inference
 plus predicate abstraction over a small decidable domain. After
-`filter(age >= 18 and age <= 65)`, `mutate(remaining = 100 - age)` gives
+`filter(age >= 18 and age <= 65)`, `mutate(remaining := 100 - age)` gives
 `remaining` the interval 35 to 82 without annotations.
 
 | Analysis | Establishes |

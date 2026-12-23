@@ -30,7 +30,11 @@ let elaborate_buffer directory buf =
   let project = Project.load directory in
   snd
     (Elaborate.program
-       (Scope.empty ~inputs:Native.inputs ~directory ~strict:project.strict.value ())
+       (Elaborate.environment
+          ~inputs:Native.inputs
+          ~directory
+          ~strict:project.strict.value
+          ())
        (Frontend.parse buf))
 ;;
 
@@ -72,7 +76,7 @@ let typed path = List.iter print_endline (typed_lines (elaborate path))
 
 let generated dialect items =
   let module B = (val Backend.of_target dialect) in
-  let text, locations = B.script items in
+  let text, locations = B.script Here items in
   let locations =
     List.map
       (fun (l : Document.location) ->
@@ -86,7 +90,14 @@ let generated dialect items =
   String.concat "\n" (text :: "# source map" :: locations)
 ;;
 
-let code dialect path = print_endline (generated dialect (elaborate path))
+let code dialect checked path =
+  let items = elaborate path in
+  if checked
+  then
+    let module B = (val Backend.of_target dialect) in
+    print_endline (B.statements (Host.checking (B.names Here)) items)
+  else print_endline (generated dialect items)
+;;
 
 let mcp () =
   let open Dev_mcp in
@@ -138,7 +149,7 @@ let mcp () =
         "Evaluate using the Rupam reference evaluator."
         (fun args ->
            let checked = items args in
-           let env, shown = Reference.run [] checked in
+           let env, shown = Reference.run ~root:(Sys.getcwd ()) [] checked in
            let value (e : TransformIR.expr) v =
              `Assoc
                [ "type", `String (Types.display e.typ)
@@ -200,99 +211,46 @@ let mcp () =
     stdout
 ;;
 
-let bench examples =
-  let time f =
-    let start = Unix.gettimeofday () in
-    ignore (f ());
-    (Unix.gettimeofday () -. start) *. 1000.
-  in
-  let percentile xs p =
-    let a = Array.of_list (List.sort compare xs) in
-    a.(min (Array.length a - 1) (int_of_float (p *. float_of_int (Array.length a))))
-  in
-  let startup =
-    List.init 10 (fun _ -> time (fun () -> Sys.command "rupam --version > /dev/null"))
-  in
-  Printf.printf "%-28s p50 %7.1f ms\n%!" "rupam --version" (percentile startup 0.5);
-  List.iter
-    (fun target ->
-       let name = Target.name target in
-       let session = Session.create ~project:Project.standalone ~directory:examples in
-       Session.set_target session target ~origin:"bench";
-       let submit source = Session.submit session (Frontend.read source) in
-       let report label ms = Printf.printf "%-28s %7.1f ms\n%!" (name ^ " " ^ label) ms in
-       report "first command, immediate" (time (fun () -> submit "1 + 1"));
-       Session.close session;
-       let session = Session.create ~project:Project.standalone ~directory:examples in
-       Session.set_target session target ~origin:"bench";
-       let submit source = Session.submit session (Frontend.read source) in
-       Unix.sleepf 1.0;
-       report "first command, after 1 s" (time (fun () -> submit "1 + 1"));
-       let warm = List.init 30 (fun _ -> time (fun () -> submit "1 + 1")) in
-       Printf.printf
-         "%-28s p50 %7.1f ms  p95 %7.1f ms\n%!"
-         (name ^ " round trip")
-         (percentile warm 0.5)
-         (percentile warm 0.95);
-       report
-         "read_csv penguins"
-         (time (fun () -> submit {|let p = read_csv("penguins.csv")|}));
-       report "show table" (time (fun () -> submit "p"));
-       let trips = Filename.concat examples "trips.parquet" in
-       if Sys.file_exists trips
-       then (
-         report
-           "read_parquet trips"
-           (time (fun () -> submit {|let trips = read_parquet("trips.parquet")|}));
-         let opened = ref None in
-         report
-           "open trips"
-           (time (fun () ->
-              opened := Some (Session.result session (Session.table session "trips"))));
-         let r = Option.get !opened in
-         report "first page" (time (fun () -> Session.page r ~offset:0 ~limit:40));
-         report "summary fare" (time (fun () -> Session.column_summary r "fare"));
-         report "summary city" (time (fun () -> Session.column_summary r "city"));
-         let draft = Session.open_draft session in
-         let sorted = ref None in
-         report
-           "sort fare (draft)"
-           (time (fun () ->
-              sorted := Some (Session.preview_draft draft "trips |> arrange(fare)")));
-         report
-           "sorted first page"
-           (time (fun () -> Session.page (Option.get !sorted) ~offset:0 ~limit:40));
-         Session.close_draft draft);
-       Session.close session)
-    Target.all
-;;
-
 let eval source =
-  let reference = Rupam_fixture.Fixture.evaluate source in
+  let project = { Project.standalone with root = (Project.load ".").root } in
+  let root = Project.base project "." in
+  let reference = Rupam_fixture.Fixture.evaluate ~root source in
   let show (o : Rupam_fixture.Fixture.outcome) =
     match o.value, o.diagnostic with
     | Some v, _ -> v
-    | None, Some d -> "diagnostic " ^ d
+    | None, Some d ->
+      "diagnostic " ^ d ^ Option.fold ~none:"" ~some:(fun m -> ": " ^ m) o.message
     | None, None -> "nothing"
   in
   Printf.printf "reference\n%s\n" (show reference);
   List.iter
     (fun target ->
-       let session = Session.create ~project:Project.standalone ~directory:"." in
-       Session.set_target session target ~origin:"eval";
-       let actual = Rupam_fixture.Fixture.on_session session source in
-       Session.close session;
-       if actual.value <> reference.value || actual.diagnostic <> reference.diagnostic
+       let actual =
+         if Target.runs_sessions target
+         then (
+           let session = Session.create ~project ~directory:root in
+           Fun.protect
+             ~finally:(fun () -> Session.close session)
+             (fun () ->
+                Session.set_target session target ~origin:"eval";
+                Rupam_fixture.Fixture.on_session session source))
+         else Rupam_fixture.Fixture.on_script ~root target source
+       in
+       if
+         actual.value <> reference.value
+         || actual.diagnostic <> reference.diagnostic
+         || (actual.diagnostic <> None && actual.message <> reference.message)
        then Printf.printf "%s disagrees\n%s\n" (Target.name target) (show actual))
     Target.all
 ;;
 
 let activate id =
-  let path = Printf.sprintf "test/conformance/%s.toml" id in
+  Sys.chdir "test";
+  let path = Printf.sprintf "conformance/%s.toml" id in
   match
     List.find_opt
       (fun (f : Rupam_fixture.Fixture.t) -> f.id = id)
-      (Rupam_fixture.Fixture.all "test/conformance")
+      (Rupam_fixture.Fixture.all "conformance")
   with
   | None -> failwith ("No fixture " ^ id)
   | Some f ->
@@ -320,13 +278,66 @@ let activate id =
     Printf.printf "%s passes everywhere and is active\n" id
 ;;
 
-let fixture id path =
-  let outcome =
-    Rupam_fixture.Fixture.capture
-      ~directory:"test/conformance"
-      ~id
-      (In_channel.with_open_text path In_channel.input_all)
+let replace_all ~sub ~by text =
+  let n = String.length sub in
+  let buffer = Buffer.create (String.length text) in
+  let rec go i =
+    if i > String.length text - n
+    then Buffer.add_string buffer (String.sub text i (String.length text - i))
+    else if String.sub text i n = sub
+    then (
+      Buffer.add_string buffer by;
+      go (i + n))
+    else (
+      Buffer.add_char buffer text.[i];
+      go (i + 1))
   in
+  go 0;
+  Buffer.contents buffer
+;;
+
+let property_prefix = "property-"
+
+let adopt ~id failure =
+  let data = Filename.concat failure "conformance/data" in
+  let source =
+    In_channel.with_open_text (Filename.concat failure "case.rp") In_channel.input_all
+  in
+  let names = if Sys.file_exists data then Array.to_list (Sys.readdir data) else [] in
+  List.fold_left
+    (fun source name ->
+       let file =
+         if String.starts_with ~prefix:property_prefix name
+         then
+           String.sub
+             name
+             (String.length property_prefix)
+             (String.length name - String.length property_prefix)
+         else name
+       in
+       let renamed = id ^ "-" ^ file in
+       let contents =
+         In_channel.with_open_bin (Filename.concat data name) In_channel.input_all
+       in
+       Out_channel.with_open_bin
+         (Filename.concat "test/conformance/data" renamed)
+         (fun oc -> output_string oc contents);
+       replace_all
+         ~sub:("conformance/data/" ^ name)
+         ~by:("conformance/data/" ^ renamed)
+         source)
+    source
+    names
+;;
+
+let fixture id path =
+  let source =
+    if Sys.is_directory path
+    then adopt ~id path
+    else In_channel.with_open_text path In_channel.input_all
+  in
+  Sys.chdir "test";
+  let outcome = Rupam_fixture.Fixture.capture ~directory:"conformance" ~id source in
   let show name = Option.iter (Printf.printf "%s  %s\n" name) in
   Printf.printf "test/conformance/%s.toml\n" id;
   show "type" outcome.typ;
@@ -362,7 +373,10 @@ let show path keys =
     match c.typ with
     | Supported t ->
       let t = Types.single t in
-      Types.display (if c.nullable then Types.optional t else t)
+      Types.display (if c.missing = Never then t else Types.optional t)
+    | Beyond_int_range -> "BIGINT"
+    | Beyond_whole_seconds -> "TIME"
+    | Empty -> "no values"
     | Unsupported raw -> raw
   in
   print_endline (String.concat ", " (List.map typed (Data_file.columns path)));
@@ -412,6 +426,30 @@ let binding =
         ~doc:"Dump the latest emitted definition of this binding.")
 ;;
 
+let print_json json = print_endline (Yojson.Safe.pretty_to_string json)
+
+let programs directory =
+  let write name contents =
+    Out_channel.with_open_bin (Filename.concat directory name) (fun oc ->
+      output_string oc contents)
+  in
+  List.iter
+    (fun (name, shape) ->
+       write (name ^ ".csv") (Scaled.csv shape);
+       write (name ^ ".rp") (Scaled.source ~file:(name ^ ".csv") shape))
+    [ "scaled", Scaled.base
+    ; "wide", { Scaled.base with width = 1024 }
+    ; "long", { Scaled.base with bindings = 256; depth = 256 }
+    ]
+;;
+
+let target_option =
+  Arg.(
+    value
+    & opt (enum Target.targets) Target.r_tidypolars
+    & info [ "t"; "target" ] ~docv:"TARGET")
+;;
+
 let dialect =
   Arg.(
     value
@@ -450,7 +488,16 @@ let () =
               Term.(const (fun name -> guarded (transform_ir name)) $ binding $ file)
           ; Cmd.v
               (Cmd.info "code" ~doc:"Generated code and source map.")
-              Term.(const (fun d -> guarded (code d)) $ dialect $ file)
+              Term.(
+                const (fun d c -> guarded (code d c))
+                $ dialect
+                $ Arg.(
+                    value
+                    & flag
+                    & info
+                        [ "checked" ]
+                        ~doc:"Print the session's lowering, with its checks, instead.")
+                $ file)
           ; Cmd.v
               (Cmd.info "mcp" ~doc:"Serve read-only compiler tools over stdio.")
               Term.(const (guarded mcp) $ const ())
@@ -465,11 +512,74 @@ let () =
                 $ Arg.(required & pos 0 (some string) None & info [] ~docv:"SOURCE"))
           ; Cmd.v
               (Cmd.info
-                 "bench"
-                 ~doc:"Time startup, worker start and round trips on every target.")
+                 "programs"
+                 ~doc:"Write the generated benchmark programs and their inputs to DIR.")
               Term.(
-                const (fun d -> guarded bench d)
-                $ Arg.(value & pos 0 dir "examples" & info [] ~docv:"EXAMPLES"))
+                const (fun d -> guarded programs d)
+                $ Arg.(required & pos 0 (some dir) None & info [] ~docv:"DIR"))
+          ; Cmd.v
+              (Cmd.info
+                 "measure"
+                 ~doc:
+                   "Time and count allocations of each compiler and result stage, as \
+                    JSON.")
+              Term.(
+                const (fun quota arrow ->
+                  guarded (fun () -> print_json (Measure.run ~quota ~arrow)) ())
+                $ Arg.(
+                    value
+                    & opt float 1.0
+                    & info [ "quota" ] ~docv:"SECONDS" ~doc:"Time spent on each stage.")
+                $ Arg.(
+                    value
+                    & opt (some file) None
+                    & info
+                        [ "arrow" ]
+                        ~docv:"FILE"
+                        ~doc:
+                          "An Arrow IPC file, beside a Parquet file of the same name, \
+                           for the result stages."))
+          ; Cmd.v
+              (Cmd.info
+                 "stage"
+                 ~doc:"Run one compiler or result stage repeatedly, for foil.")
+              Term.(
+                const (fun stage arrow ->
+                  guarded (fun () -> Measure.repeat stage ~arrow) ())
+                $ Arg.(
+                    required
+                    & pos 0 (some (enum Measure.stages)) None
+                    & info [] ~docv:"STAGE")
+                $ Arg.(
+                    value
+                    & opt (some file) None
+                    & info
+                        [ "arrow" ]
+                        ~docv:"FILE"
+                        ~doc:
+                          "An Arrow IPC file, beside a Parquet file of the same name, \
+                           for the results stage."))
+          ; Cmd.v
+              (Cmd.info
+                 "work"
+                 ~doc:"Count the work each step of a session does, as JSON.")
+              Term.(
+                const (fun target data scaled ->
+                  guarded (fun () -> print_json (Scenario.work ~target ~data ~scaled)) ())
+                $ target_option
+                $ Arg.(required & pos 0 (some file) None & info [] ~docv:"TAXI.rp")
+                $ Arg.(required & pos 1 (some file) None & info [] ~docv:"SCALED.rp"))
+          ; Cmd.v
+              (Cmd.info "scenario" ~doc:"Run one benchmark scenario on FILE.")
+              Term.(
+                const (fun scenario target path ->
+                  guarded (fun () -> Scenario.run scenario ~target path) ())
+                $ Arg.(
+                    required
+                    & pos 0 (some (enum Scenario.all)) None
+                    & info [] ~docv:"SCENARIO")
+                $ target_option
+                $ Arg.(required & pos 1 (some file) None & info [] ~docv:"FILE"))
           ; Cmd.v
               (Cmd.info
                  "activate"
@@ -481,8 +591,8 @@ let () =
               (Cmd.info
                  "fixture"
                  ~doc:
-                   "Record a source file as a pending conformance fixture with its \
-                    observed outcome.")
+                   "Record a source file, or a failure directory written by the property \
+                    suite, as a pending conformance fixture with its observed outcome.")
               Term.(
                 const (fun id -> guarded (fixture id))
                 $ Arg.(required & pos 0 (some string) None & info [] ~docv:"ID")

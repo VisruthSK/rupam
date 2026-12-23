@@ -1,6 +1,8 @@
 # A self-defining statistical language (experiment)
 
-**Status:** High priority: step 10 of `0.0.0-alpha.3`, after the smaller
+**Status:** Pilot and [fold primitive](#the-fold-primitive) built, and the
+two checker gaps that blocked the row builtins closed. High
+priority: step 10 of `0.0.0-alpha.3`, after the smaller
 checker and alongside the Typed Core and kernel work, before the alpha.4
 interface. If any part does not work (primitives that do not suffice, facts
 a definition loses, native lowering that cannot be justified), stop and talk
@@ -20,16 +22,13 @@ each function.
 
 ## Where it stands
 
-- Core names each reduction in a closed variant
-  (`Reduce of Prelude.reduction * policy * expr` in `lib/transformIR.ml`).
-  Each one's missing-value behaviour is a per-reduction table
-  (`Prelude.missing_is_value`), and every backend lowers each one by hand.
-  A primitive fold with an identity and a combine function would replace the
-  variant. `first` and `last` need order, which alpha.3 makes a requirement.
-- `center`, `scale`, `standardize` and `rescale` are a desugaring in the
-  checker (`standardize` in `lib/builtins.ml`). They are the first candidates
-  to become Rupam definitions, deferred from pull request 12 to this
-  experiment.
+- In Core, `sum`, `prod`, `min` and `max` are one reduction, `Fold`, with a combine
+  function from a closed set. `mean` and `sd` are defined in
+  `lib/library.rp`. `median`, `var`, `n_distinct`, `first` and `last` are
+  still built in. Every backend prints the native operation for each one.
+- `center`, `scale`, `standardize`, `rescale`, `positive`, `nonnegative`,
+  `nonzero` and `ratio` are Rupam definitions in `lib/library.rp`. The checker
+  has no rule for any of them.
 - [Future](../spec/future.md) defers recursion as host functions without
   vectorisation, so a total, vectorised Core matches the current design. A
   recursive helper would lower to a host function, outside the total fragment.
@@ -106,15 +105,157 @@ To cut this down, in order of payoff:
    Then the special cases in `Builtins.apply` go too.
 4. **The standardizers first.** Deleting `Builtins.standardize` (about 50
    lines) is the cheapest pilot for the whole approach.
-5. **Derived verbs after typed table functions.** `count` is
-   `summarize(n = n(), by = ...)`; `distinct` and `slice_head` are similar
-   compositions. Once table functions are typed (C137, which replaces
+5. **Derived verbs after typed table functions.** `count` is `summarize(n =
+   n(), by = ...)`; `distinct` and `slice_head` are similar compositions. Once
+   table functions are typed (`table-annotation-column-order`, which replaces
    `Template`), define such verbs in Rupam. Their arms in `Verbs`, `Dplyr` and
    `Polars` then disappear, and `Template` with them.
 
 Report the result as lines removed from `lib/builtins.ml`, `lib/dialect.ml`,
 the four backend files, `lib/prelude.ml` and `reference/reference.ml`,
 against the lines of Rupam definitions added.
+
+## First results
+
+`lib/library.rp` replaces `Builtins.standardize` and the safe helpers in
+`Infer`. Adding a function there needs no other change to the compiler.
+
+### Precision
+
+`test/unit/library_test.ml` records the types. All eight library functions
+derive the types and facts the handwritten rules gave: `positive(i)` is still
+known to be at least 1, and `ratio` proves its own divisor nonzero, so the
+switch that turned domain checks off inside these helpers is gone.
+
+Three reductions and row functions were also written as definitions, to see
+what they lose:
+
+| Definition | Compared with the built-in rule |
+|---|---|
+| `mean(x)` as `sum(x) / sum(some(x))` | Same type everywhere tried: `Float` in a group, `Float?` without `by =` or on optional input |
+| `abs(x)` as `if (x < 0) -x else x` | Same type and the same `0..` fact on a required column. Rejected then on an optional column and on a vector |
+| `pmin(a, b)` as `if (a < b) a else b` | Same type on a required column, and also accepts text and dates. It branches the same way as `abs`, so it has the same two gaps |
+
+The spec says a function of scalar operations lifts over vectors and that
+`match?` propagates `None`, so both gaps were in the checker. Both are now
+closed (`branching-helper-over-vector`, `match-on-helper-parameter`): `if`,
+comparisons, `and`, `or`, `not` and `coalesce` lift over vectors, and `match?`
+carries its subject's presence into the result. `match` and `match?` also lift
+over vectors, alone or with several subjects (`match-over-vector`,
+`match-several-vectors`). A vector of tuples, records or variants cannot be
+taken apart by a pattern yet; `map` with a `match` inside does that.
+
+A definition of `mad` as `median(abs(x - median(x)))` works on columns and on
+complete vectors.
+
+### Cost
+
+Measured with `rupam-dev measure` on one Linux machine, release build. The
+timings are noisy; allocation is not.
+
+| Checking 64 calls | Handwritten, words | Defined in Rupam, words |
+|---|---|---|
+| `mean(y)`, a control | 116,776 | 116,776 |
+| `nonzero(y)` | 701,157 | 443,883 |
+| `standardize(y)` | 874,214 | 619,446 |
+
+Checking the whole library takes about 0.24 ms, once per process. A call
+instantiates the checked definition and never checks it again.
+
+### Generated code
+
+For the same program, the R from both versions has the same shape, except that
+the guard now sits on the divisor. `divide_by_nonzero` in
+`formal/Rupam/Library.lean` proves the two forms equal. Getting there needed
+two general improvements in `Lower`, which user helpers share: a conversion
+from a type to itself emits nothing, and nested element-wise operations over a
+vector become one loop.
+
+### Compiler code
+
+The compiler's OCaml, `.mli` and dune files shrank by 23 lines (126 added, 149
+removed) and the library is 26 lines of Rupam. Eight functions are too few to
+pay for much. The reductions and row builtins hold most of the arms counted
+above.
+
+## The fold primitive
+
+The author settled these on 2026-12-22:
+
+1. A fold has a combine function alone, and `None` is its identity. The
+   presence rule follows (`reduceSkip_isSome`).
+2. `median`, `quantile` and `n_distinct` stay externs.
+3. `var` stays an extern, and `sd(x)` is `sqrt(var(x))`.
+4. A reduction is present beside the vector it reads
+   (`reduction-beside-its-vector`). It stays optional beside a different
+   vector, which may be the only empty one (`reduction-beside-another-vector`).
+5. Definitions must not slow the compiler or the generated code.
+6. The combine functions are a closed set (`Prelude.combine`: add, multiply,
+   least and greatest), and the fold is internal. It has no surface syntax, and
+   messages and user documentation do not mention it.
+
+Each combine function is associative, as `reduceSkip_append` requires, and has a
+native operation on every target. An arbitrary function would have neither
+guarantee. Float addition and multiplication are associative only up to
+rounding. `reduce(xs, init, f)` remains the general fold over a vector.
+
+### Definitions with a native operation
+
+`mean` and `sd` stay single nodes in Core. The checker reads their result
+types from `lib/library.rp` once per process, the reference evaluator runs the
+definitions, and the backends print `mean`, `stats::sd`, `pl.std` and so on. The
+conformance and differential tests compare the two. Two alternatives cost more:
+
+- Expanding `mean` to a sum over a count at each call would leave every
+  backend to recognise the quotient again.
+- Instantiating the definition's type at each call made 64 calls of `mean`
+  allocate 65% more. Reading it once brought them back to the handwritten
+  rule's cost (116,036 words against 115,503).
+
+### Generated code
+
+For columns the output is unchanged. For vectors, `x - median(x)` used to
+compute the median again for every element. A reduction now runs once, before
+the loop. On 4,000 elements the exported Python went from 2.0 s to 0.2 s,
+including interpreter startup. Python also no longer filters `None` out of a
+vector that cannot hold it.
+
+### Compiler code
+
+This step made the compiler larger. Most of the new code is the presence rule
+for vectors (`Terms.beside`) and moving reductions out of loops. The brief
+expected the backends' reduction arms to disappear. They stay, because each
+one names a native operation.
+
+## Row functions
+
+Most row functions have the same name in R, Python and Polars as in Rupam, so
+one arm in each backend prints the declared name (`Prelude.row_name`), where
+each function used to have its own arm. `years(n)` is now
+`months(n * 12)` in the library. This removed 38 lines net, counting the
+library, and left the generated code unchanged apart from where `years`
+multiplies.
+
+`abs`, `sign`, `pmin` and `pmax` could be definitions now that
+`branching-helper-over-vector` and `match-on-helper-parameter` pass, but each
+backend would still name the native operation, so moving them would delete only
+a signature and an evaluation rule. The functions that remain differ between
+hosts in more than their name, such as `round`, `str_length` and `wday`.
+
+## Adding a function
+
+`mad` was in the specification and not built. It is now one line of
+`lib/library.rp`, with no change to the compiler, and works on columns, groups
+and vectors on every target.
+
+`any` and `all` do not follow as easily. Under `missing = keep` they use
+three-valued logic (`any` is `TRUE` when a present value is `TRUE`, even beside
+a missing one), and a definition cannot read the policy it runs under. They need
+their own reductions.
+
+Testing definitions over vectors turned up wrong results that the property
+tests had missed, because the generator never applied an operation to a vector.
+It now does.
 
 ## Questions to answer first
 

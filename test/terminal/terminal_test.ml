@@ -119,10 +119,19 @@ let project dir args =
     { project with target = { value = Some chosen; origin = Session "--target" } }
 ;;
 
+let r_user_library =
+  let home key = Option.value (Sys.getenv_opt key) ~default:"" in
+  match Sys.getenv_opt "R_LIBS_USER" with
+  | Some library -> library
+  | None when Sys.win32 -> Filename.concat (home "LOCALAPPDATA") "R/win-library/%v"
+  | None -> Filename.concat (home "HOME") "R/%p-library/%v"
+;;
+
 let session ?(env = []) ~dir args f =
   let path = List.find_opt (fun a -> Filename.check_suffix a ".rp") args in
   let base =
-    [ "HOME", dir
+    [ "R_LIBS_USER", r_user_library
+    ; "HOME", dir
     ; "USERPROFILE", dir
     ; "LOCALAPPDATA", Filename.concat dir "state"
     ; "XDG_CONFIG_HOME", Filename.concat dir "config"
@@ -273,7 +282,7 @@ let grid_pipeline () =
   let saved =
     In_channel.with_open_text (Filename.concat dir "saved.rp") In_channel.input_all
   in
-  let viewer = List.nth (Astring.String.cuts ~sep:"let kept_orders" saved) 1 in
+  let viewer = List.nth (Astring.String.cuts ~sep:"kept_orders :=" saved) 1 in
   check "one arrange" (count "arrange(" viewer = 1);
   check "sort keys" (contains ~affix:"desc($region), desc($customer_id)" viewer);
   check "exact filter" (contains ~affix:"filter($cost == 1.0, missing = skip)" viewer);
@@ -295,7 +304,7 @@ let grid_pipeline () =
        check
          (target ^ ": " ^ out)
          (code = 0 && contains ~affix:"South" out && contains ~affix:"1 row" out))
-    [ "python-polars"; "r-dplyr" ]
+    [ "python-polars"; "r-tidypolars" ]
 ;;
 
 let multiline_draft () =
@@ -318,7 +327,7 @@ let multiline_draft () =
            (fun l ->
               contains ~affix:"rows × 8 columns" l && not (contains ~affix:"344 rows" l))
            (lines term));
-       paste c term "\n    |> write_parquet(\"unapproved.parquet\")";
+       paste c term " |>\n    write_parquet(\"unapproved.parquet\")";
        see c "not-a-table";
        check "no write" (not (Sys.file_exists (Filename.concat dir "unapproved.parquet")));
        press c term K.Escape;
@@ -336,7 +345,7 @@ let exact_cell () =
   Out_channel.with_open_text (Filename.concat dir "exact.csv") (fun oc ->
     output_string oc "measurement\n0.30000000000000004\n0.3\n");
   session ~dir [ "--target"; "python-polars" ] (fun c term ->
-    submit c term "let exact = read_csv(\"exact.csv\")";
+    submit c term "exact := read_csv(\"exact.csv\")";
     submit c term ":view exact";
     until c (highlighted "0.300");
     type_ c term "d";
@@ -365,7 +374,7 @@ if "-u" in sys.orig_argv and os.path.exists(os.environ.get("TEST_SLOW", "")):
 |}
 ;;
 
-let cancellation () =
+let with_slow_worker f =
   let dir = fresh [ "viewer-penguins.rp"; "penguins.csv" ] in
   let slow = Filename.concat dir "slow"
   and started = Filename.concat dir "started"
@@ -408,33 +417,57 @@ let cancellation () =
     ~dir
     [ "repl"; "--target"; "python-polars"; "viewer-penguins.rp" ]
     (fun c term ->
+       let start () =
+         touch slow;
+         type_ c term "s";
+         let pid, ready = started_pid () in
+         poll c ready;
+         Option.get !pid
+       in
+       let release () = Sys.remove slow in
+       let forget () = Sys.remove started in
        submit c term ":view penguins";
        see c "╭";
-       touch slow;
-       type_ c term "s";
-       let pid, ready = started_pid () in
-       poll c ready;
-       let first = Option.get !pid in
-       Sys.remove slow;
-       type_ c term "S";
-       see c "ordered by (species desc)";
-       check "superseded worker killed" (not (alive first));
-       type_ c term "q";
-       gone c "╭";
-       submit c term ":view penguins";
-       see c "╭";
-       Sys.remove started;
-       touch slow;
-       type_ c term "s";
-       let pid, ready = started_pid () in
-       poll c ready;
-       let second = Option.get !pid in
-       press c term K.Escape;
-       gone c "╭";
-       check "cancelled worker killed" (not (alive second));
-       Sys.remove slow;
-       submit c term ":preview penguins";
-       see c "344 rows")
+       f c term ~start ~release ~forget ~alive)
+;;
+
+let cancellation () =
+  with_slow_worker (fun c term ~start ~release ~forget ~alive ->
+    let first = start () in
+    release ();
+    type_ c term "S";
+    see c "ordered by (species desc)";
+    check "superseded worker killed" (not (alive first));
+    type_ c term "q";
+    gone c "╭";
+    submit c term ":view penguins";
+    see c "╭";
+    forget ();
+    let second = start () in
+    press c term K.Escape;
+    gone c "╭";
+    check "cancelled worker killed" (not (alive second));
+    release ();
+    submit c term ":preview penguins";
+    see c "344 rows")
+;;
+
+let paging_while_busy () =
+  with_slow_worker (fun c term ~start ~release ~forget:_ ~alive ->
+    let busy = start () in
+    see c "│  1 Adelie";
+    press c term K.Page_down;
+    gone c "│  1 Adelie";
+    see c "│ 13 Adelie";
+    check "the worker is still busy" (alive busy);
+    press c term K.Tab;
+    type_ c term " |> filter(flipper";
+    press c term K.Tab;
+    see c "filter(flipper_len";
+    press c term K.Escape;
+    press c term K.Escape;
+    gone c "╭";
+    release ())
 ;;
 
 let paste_keeps_input () =
@@ -459,23 +492,27 @@ let target_menu () =
     (fun c term ->
        type_ c term ":target ";
        press c term K.Tab;
-       see c "python-polars";
+       see c "r-tidypolars";
        check
          "no tables offered"
          (not (List.exists (contains ~affix:"  penguins") (lines term)));
-       check "no kind label" (not (shows "target" term && shows "r-dplyr  target" term));
+       check
+         "no kind label"
+         (not (shows "target" term && shows "r-tidypolars  target" term));
+       check "no compile-only target" (not (shows "r-dplyr" term));
        press c term K.Down;
-       see c ":target r-dplyr";
+       see c ":target r-tidypolars";
        press c term K.Enter;
-       check "accepting does not run" (not (shows "r-dplyr · :help" term));
+       check "accepting does not run" (not (shows "r-tidypolars · :help" term));
        press c term K.Enter;
-       see c "r-dplyr · :help")
+       see c "r-tidypolars · :help")
 ;;
 
 let tests =
   [ ":target completes, chooses and runs like typed input", target_menu
   ; "paste keeps input as typed", paste_keeps_input
   ; "escape cancels a preview without killing the REPL worker", cancellation
+  ; "a finished result pages and completes while the worker is busy", paging_while_busy
   ; "completion menu filters while typing", completion
   ; "grid pipeline and saved source", grid_pipeline
   ; "multiline draft keeps the grid and defers writes", multiline_draft

@@ -1,0 +1,14 @@
+status = "active"
+title = "Pivot reduction over missing values"
+section = "tables.md#reshaping-and-combining"
+program = '''`values_fn = sum` over a value column that can be missing, with no policy'''
+expected = '''`missing-policy-required`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/cells.csv")
+t := s |> pivot_wider(names_from = k, values_from = v, levels = [a, b], values_fn = sum)
+'''
+
+[expect]
+diagnostic = "missing-policy-required"

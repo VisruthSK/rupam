@@ -1,0 +1,15 @@
+status = "active"
+title = "Columns of unrelated tables"
+section = "types.md#records-and-rows"
+program = '''columns of two unrelated tables combined in one `mutate`'''
+expected = '''type error'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+o := read_csv("conformance/data/orders.csv")
+t := s |> mutate(total := revenue + o.amount)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

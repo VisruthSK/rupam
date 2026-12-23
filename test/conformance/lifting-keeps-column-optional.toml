@@ -1,0 +1,19 @@
+status = "active"
+title = "Lifting keeps a column optional"
+section = "types.md#optional-values"
+program = '''`mutate(s := square(cost))`, `cost : Float?`'''
+expected = '''`s : Float?`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/sales.csv")
+square(x) := x * x
+t := s |> mutate(sq := square(cost)) |> select(id, sq)
+'''
+
+[expect]
+value = '''id,sq
+1,3600.0
+2,None
+3,62500.0
+4,25.0'''

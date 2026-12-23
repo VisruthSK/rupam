@@ -1,0 +1,17 @@
+status = "active"
+title = "Bindings named like host builtins"
+section = "dialects.md#dialect-modules"
+program = '''`float := 2.0; sum := 3.0; filter := 1.0; mean([1.0, 2.0]) + float + sum + filter`'''
+expected = '''`7.5` on every target: a binding never shadows a name the generated code relies on'''
+
+[run]
+source = '''
+float := 2.0
+sum := 3.0
+filter := 1.0
+statistics := 0.0
+mean([1.0, 2.0]) + float + sum + filter + statistics
+'''
+
+[expect]
+value = '''7.5'''

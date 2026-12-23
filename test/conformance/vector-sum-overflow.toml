@@ -1,0 +1,13 @@
+status = "active"
+title = "A vector prefix sum checks integer overflow"
+section = "stdlib.md#transforms"
+program = '''Accumulate past the largest Int'''
+expected = '''The checked sum fails'''
+
+[run]
+source = '''
+cumsum([9007199254740991, 1])
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

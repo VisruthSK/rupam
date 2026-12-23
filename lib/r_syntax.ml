@@ -5,6 +5,8 @@ type operator =
   | Divide
   | Power
   | Modulo
+  | Integer_divide
+  | Range
   | Less
   | Less_equal
   | Greater
@@ -35,6 +37,7 @@ type expr =
   | Not of expr
   | Negate of expr
   | Element of expr * expr
+  | Index of expr * expr
   | Dollar of expr * string
   | Function of string list * expr
   | If of expr * expr * expr
@@ -60,12 +63,21 @@ let strings = function
 ;;
 
 let number f =
-  List.find
-    (fun s -> float_of_string s = f)
-    [ Printf.sprintf "%.15g" f; Printf.sprintf "%.16g" f; Printf.sprintf "%.17g" f ]
+  (* R's decimal parser can overflow near the finite limit on Apple silicon. *)
+  if Float.abs f > Float.max_float /. 2.
+  then Printf.sprintf "%h" f
+  else
+    List.find
+      (fun s -> float_of_string s = f)
+      [ Printf.sprintf "%.15g" f; Printf.sprintf "%.16g" f; Printf.sprintf "%.17g" f ]
 ;;
 
 let pipe a b = Binary (Pipe, a, b)
+
+let rec unlocated = function
+  | Located (_, e) -> unlocated e
+  | e -> e
+;;
 
 let symbol = function
   | Add -> "+"
@@ -74,6 +86,8 @@ let symbol = function
   | Divide -> "/"
   | Power -> "^"
   | Modulo -> "%%"
+  | Integer_divide -> "%/%"
+  | Range -> ":"
   | Less -> "<"
   | Less_equal -> "<="
   | Greater -> ">"
@@ -91,8 +105,9 @@ let symbol = function
 
 let binding = function
   | Power -> 14
-  | In_set | Pipe -> 11
-  | Multiply | Divide | Modulo -> 10
+  | Range -> 12
+  | Modulo | Integer_divide | In_set | Pipe -> 11
+  | Multiply | Divide -> 10
   | Add | Subtract -> 9
   | Less | Less_equal | Greater | Greater_equal | Equal | Not_equal -> 8
   | Both | Both_scalar -> 6
@@ -215,11 +230,16 @@ let rec expr d indent level e =
        | _ -> p, p + 1
      in
      expr d indent left a;
-     Document.text d (" " ^ symbol op ^ " ");
+     Document.text d (if op = Range then ":" else " " ^ symbol op ^ " ");
      expr d indent right b
    | Not e ->
+     let operand =
+       match unlocated e with
+       | Not _ -> p + 1
+       | _ -> p
+     in
      Document.text d "!";
-     expr d indent p e
+     expr d indent operand e
    | Negate e ->
      Document.text d "-";
      expr d indent p e
@@ -234,6 +254,11 @@ let rec expr d indent level e =
      Document.text d "[[";
      expr d indent 0 i;
      Document.text d "]]"
+   | Index (e, i) ->
+     expr d indent 16 e;
+     Document.text d "[";
+     expr d indent 0 i;
+     Document.text d "]"
    | Function (params, body) ->
      Document.text d ("function(" ^ String.concat ", " params ^ ") ");
      expr d indent 0 body

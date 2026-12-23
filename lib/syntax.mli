@@ -13,7 +13,13 @@ type label =
   | Quoted of string
 [@@deriving sexp_of]
 
+type argument =
+  | Configures of label
+  | Defines of label
+[@@deriving sexp_of]
+
 val label_name : label -> string
+val argument_label : argument -> label
 
 type tap =
   | Print
@@ -32,6 +38,8 @@ type literal =
   | Text of string
   | Bool of bool
   | Date of string
+  | Time of string
+  | Regex of string
   | Absent
 [@@deriving sexp_of]
 
@@ -77,7 +85,12 @@ and range =
 
 and bound =
   { value : literal
-  ; closed : bool
+  ; edge : edge
+  }
+
+and edge =
+  { closed : bool
+  ; marked : bool
   }
 
 type annotation =
@@ -91,12 +104,20 @@ type annotation =
 
 and refinement =
   | Within of range
+  | Compared of comparison * literal
   | Excludes of literal
+
+and comparison =
+  | Above
+  | At_least
+  | Below
+  | At_most
 [@@deriving sexp_of]
 
 type variant = string * (string * annotation) list [@@deriving sexp_of]
 
 val american : string -> string
+val type_arguments : string list
 
 type expr =
   { form : form
@@ -106,15 +127,15 @@ type expr =
 
 and interval =
   { first : expr
-  ; first_closed : bool
+  ; first_edge : edge
   ; last : expr
-  ; last_closed : bool
+  ; last_edge : edge
   }
 
 and index =
   | Element of expr
-  | From of expr * bool
-  | Upto of expr * bool
+  | From of expr * edge
+  | Upto of expr * edge
 
 and arm =
   { pattern : pattern
@@ -124,7 +145,14 @@ and arm =
 
 and piece =
   | Text_piece of string
+  | Hole of hole
   | Slot of slot
+
+and hole =
+  { at : span
+  ; source : string
+  ; spec : string option
+  }
 
 and slot =
   { value : expr
@@ -134,17 +162,20 @@ and slot =
 
 and form =
   | Interpolate of piece list
+  | Path of piece list
   | Match of expr * arm list
   | Member of expr * expr
   | Annotated of expr * annotation
+  | Type_literal of annotation
   | Name of reference * string
   | Tuple of expr list
   | List of expr list
   | Record of (string * expr) list
   | Local of string * expr * expr
+  | Set of string * string * expr
   | Literal of literal
   | Field of expr * string
-  | Call of expr * (label option * expr) list
+  | Call of expr * (argument option * expr) list
   | Pipe of expr * expr
   | Formula of expr option * expr
   | Range of expr * expr
@@ -154,7 +185,7 @@ and form =
   | Sequence of interval
   | Index of expr * index
   | Last
-  | Tap of tap * (label option * expr) list
+  | Tap of tap * (argument option * expr) list
   | Match_present of expr * arm list
   | Unary of unary * expr
   | If of expr * expr * expr
@@ -186,3 +217,8 @@ val unary_symbol : unary -> string
 val binary_symbol : binary -> string
 val map : (expr -> expr) -> expr -> expr
 val iter : (expr -> unit) -> expr -> unit
+
+type comment =
+  { line : int
+  ; text : string
+  }

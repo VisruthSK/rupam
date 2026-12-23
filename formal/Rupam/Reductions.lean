@@ -83,7 +83,9 @@ private theorem sumInt_missing (cells : List (Option RInt)) :
 theorem sumInt_skip (cells : List (Option RInt)) :
     sumInt .skip cells =
       (if (cells.filterMap id).isEmpty then .ok none
-        else some <$> checkedInt ((cells.filterMap id).map Subtype.val).sum) := by
+        else if Portable ((cells.filterMap id).map fun x => (x.val.natAbs : Int)).sum then
+          some <$> checkedInt ((cells.filterMap id).map Subtype.val).sum
+        else .error .arithmeticOverflow) := by
   unfold sumInt
   cases (cells.filterMap id).length != cells.length <;> rfl
 
@@ -107,9 +109,28 @@ theorem sumInt_error (cells : List (Option RInt)) :
     simp only [check, ite_eq_right absent]
   · simp only [check, ite_eq_left (test.mp check)]
 
+private theorem total_fits_of_magnitude (xs : List RInt)
+    (fits : Portable (xs.map fun x => (x.val.natAbs : Int)).sum) :
+    Portable (xs.map Subtype.val).sum := by
+  have bounds : ∀ ys : List RInt,
+      let m := (ys.map fun x => (x.val.natAbs : Int)).sum;
+      -m ≤ (ys.map Subtype.val).sum ∧ (ys.map Subtype.val).sum ≤ m := by
+    intro ys
+    induction ys with
+    | nil => simp
+    | cons x xs ih =>
+      simp only [List.map_cons, List.sum_cons]
+      dsimp only at ih
+      omega
+  have := bounds xs
+  dsimp only at this
+  unfold Portable at *
+  omega
+
 theorem sumInt_skip_present_iff (cells : List (Option RInt)) :
     (∃ result, sumInt .skip cells = .ok (some result)) ↔
-      (∃ value, some value ∈ cells) ∧ Portable ((cells.filterMap id).map Subtype.val).sum := by
+      (∃ value, some value ∈ cells) ∧
+        Portable ((cells.filterMap id).map fun x => (x.val.natAbs : Int)).sum := by
   rw [sumInt_skip]
   have nonempty : (cells.filterMap id).isEmpty = false ↔ ∃ value, some value ∈ cells := by
     rw [List.isEmpty_eq_false_iff_exists_mem]
@@ -122,7 +143,8 @@ theorem sumInt_skip_present_iff (cells : List (Option RInt)) :
   · have notEmpty := Bool.eq_false_iff.mpr empty
     simp only [notEmpty, Bool.false_eq_true, ite_false, true_and, checkedInt]
     split <;> rename_i fits
-    · exact ⟨fun _ => fits, fun _ => ⟨⟨_, fits⟩, rfl⟩⟩
+    · rw [dite_eq_left (total_fits_of_magnitude _ fits)]
+      exact ⟨fun _ => fits, fun _ => ⟨_, rfl⟩⟩
     · constructor
       · rintro ⟨_, impossible⟩
         cases impossible
@@ -134,7 +156,8 @@ theorem sumInt_skip_exact (cells : List (Option RInt)) {result : RInt}
   rw [sumInt_skip] at reduced
   split at reduced
   · cases reduced
-  · unfold checkedInt at reduced
+  · split at reduced <;> try contradiction
+    unfold checkedInt at reduced
     split at reduced
     · cases reduced
       rfl

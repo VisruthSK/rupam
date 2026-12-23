@@ -2,19 +2,19 @@ Errors report a code and a span, and the session continues.
 
   $ cp ../../examples/penguins.csv .
   $ cat > session.txt <<'INPUT'
-  > let square(x) = x * x
+  > square(x) := x * x
   > square(7)
   > squar(2)
-  > let birds = read_csv("penguins.csv")
+  > birds := read_csv("penguins.csv")
   > birds |> select(speciez)
   > birds |> filter(body_mass > 4000)
   > birds |> make_key(species)
   > 1:3
   > square(3)
   > match 0, 1 { 0, _ => "A", _, 0 => "B", _, _ => "C" }
-  > birds |> mutate(`x` = 1, x = 2)
+  > birds |> mutate(`x` := 1, x := 2)
   > INPUT
-  $ rupam repl --target r-dplyr < session.txt
+  $ rupam repl --target r-tidypolars < session.txt
   square : (Number) -> Number
   49 : Int
   1:1  unknown-name
@@ -35,8 +35,8 @@ Errors report a code and a span, and the session continues.
   1:10  unknown-name
     Unknown name: make_key
   1:1  r-range
-    `a:b` selects columns. For integers write `a=..=b`
+    `a:b` selects columns. For integers write `a..b`
   9 : Int
   "A" : String
-  1:30  duplicate-name
+  1:32  duplicate-name
     mutate repeats the column x

@@ -1,0 +1,14 @@
+status = "active"
+title = "A constant passed through two helpers"
+section = "types.md#constants"
+program = '''`starts_a(x, p) := has(x, p)`'''
+expected = '''the inner requirement becomes the outer one: `(String, constant Regex) -> Bool`'''
+
+[run]
+source = '''
+has(x, p) := str_detect(x, p)
+starts_a(x, p) := has(x, p)
+'''
+
+[expect]
+type = "(String, constant Regex) -> Bool"

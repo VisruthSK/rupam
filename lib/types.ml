@@ -2,7 +2,10 @@ module S = Solve
 
 type kind =
   | Any
+  | Comparable
   | Number
+  | Date_or_duration
+  | Date_or_period
 
 type shape = S.shape =
   | Scalar
@@ -31,7 +34,10 @@ and base =
   | Float
   | Bool
   | String
+  | Path
   | Date
+  | Time
+  | Regex
   | Duration
   | Period
   | Tuple of t list
@@ -51,6 +57,8 @@ and var =
   | Unbound of
       { level : int
       ; kind : kind
+      ; width : index option
+      ; stamp : int
       }
   | Link of base
 
@@ -91,15 +99,60 @@ let join_presence = join fresh_presence
 
 let rec repr = function
   | Var { contents = Link b } -> repr b
+  | Var ({ contents = Unbound { width = Some width; _ } } as v) as b ->
+    (match S.width_now width with
+     | None -> b
+     | Some settled ->
+       let base =
+         match settled with
+         | Exact -> Int
+         | Binary64 -> Float
+       in
+       v := Link base;
+       base)
   | b -> b
 ;;
 
-let fresh_base ?(kind = Any) level = Var (ref (Unbound { level; kind }))
+let variable ?width kind level =
+  Var (ref (Unbound { level; kind; width; stamp = S.stamp () }))
+;;
+
+let fresh_base ?(kind = Any) level =
+  match kind with
+  | Number -> variable ~width:(S.fresh_width level) kind level
+  | Any | Comparable | Date_or_duration | Date_or_period -> variable kind level
+;;
+
+let width b =
+  match repr b with
+  | Int -> Some (S.known_width Exact)
+  | Float -> Some (S.known_width Binary64)
+  | Var { contents = Unbound { width; _ } } -> width
+  | _ -> None
+;;
+
+let has_width b = Option.is_some (width b)
+
+let widest level bases =
+  let into = S.fresh_width level in
+  S.join into (List.filter_map width bases);
+  repr (variable ~width:into Number level)
+;;
+
+let same_width a b =
+  match width a, width b with
+  | Some a, Some b ->
+    S.root a == S.root b
+    || (Option.is_some (S.width_now a) && S.width_now a = S.width_now b)
+  | _ -> false
+;;
+
 let single base = { base; shape = known_shape Scalar; presence = known_presence false }
 
 let fresh ?(kind = Any) level =
   match kind with
-  | Number -> single (fresh_base ~kind level)
+  | Comparable | Number | Date_or_duration | Date_or_period ->
+    single (fresh_base ~kind level)
   | Any ->
     { base = fresh_base level
     ; shape = fresh_shape level
@@ -153,22 +206,25 @@ let element t =
 
 let scalar t = repr t.base
 
-let rec iter_all ~types ~shapes ~presences t =
+let rec iter_all ?(widths = ignore) ~types ~shapes ~presences t =
   shapes (S.root t.shape);
   presences (S.root t.presence);
-  iter_base ~types ~shapes ~presences t.base
+  iter_base ~widths ~types ~shapes ~presences t.base
 
-and iter_base ~types ~shapes ~presences b =
-  let go = iter_all ~types ~shapes ~presences in
+and iter_base ?(widths = ignore) ~types ~shapes ~presences b =
+  let go = iter_all ~widths ~types ~shapes ~presences in
   match repr b with
-  | Var v -> types v
+  | Var ({ contents = Unbound { width; _ } } as v) ->
+    types v;
+    Option.iter widths width
+  | Var _ -> ()
   | Nested t -> go t
   | Tuple ts | Variant (_, ts) -> List.iter go ts
   | Record row | Table row ->
     List.iter (fun (_, t) -> go t) row.fields;
-    Option.iter (iter_base ~types ~shapes ~presences) row.rest
+    Option.iter (iter_base ~widths ~types ~shapes ~presences) row.rest
   | Arrow (args, result) -> List.iter go (result :: args)
-  | Int | Float | Bool | String | Date | Duration | Period -> ()
+  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period -> ()
 ;;
 
 let rec resolve t = { t with base = resolve_base t.base }
@@ -181,7 +237,8 @@ and resolve_base b =
   | Record row -> Record (resolve_row row)
   | Table row -> Table (resolve_row row)
   | Arrow (args, result) -> Arrow (List.map resolve args, resolve result)
-  | b -> b
+  | (Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _)
+    as b -> b
 
 and resolve_row row =
   let rec flatten fields = function
@@ -214,7 +271,8 @@ let default ?(numbers = true) t =
   then
     iter_all t ~shapes:ignore ~presences:ignore ~types:(fun v ->
       match !v with
-      | Unbound { kind = Number; _ } -> v := Link Int
+      | Unbound { width = Some width; _ } -> S.set_width width Exact
+      | Unbound { kind = Comparable; _ } -> v := Link Int
       | _ -> ());
   let shapes, presences = indices t in
   S.default ~shapes ~presences
@@ -226,7 +284,8 @@ let default_numbers t =
   | _ -> default t
 ;;
 
-let printer () =
+let printer ?(constant = []) () =
+  let marks = ref constant in
   let names = ref [] in
   let name v kind =
     match List.assq_opt v !names with
@@ -235,8 +294,13 @@ let printer () =
       let same = List.length (List.filter (fun (_, (k, _)) -> k = kind) !names) in
       let n =
         match kind, same with
-        | Number, 0 -> "Number"
-        | Number, n -> "Number" ^ string_of_int (n + 1)
+        | Comparable, 0 -> "Comparable"
+        | Comparable, n -> "Comparable" ^ string_of_int (n + 1)
+        | Number, _ -> "Number"
+        | Date_or_duration, 0 -> "DateOrDuration"
+        | Date_or_duration, n -> "DateOrDuration" ^ string_of_int (n + 1)
+        | Date_or_period, 0 -> "DateOrPeriod"
+        | Date_or_period, n -> "DateOrPeriod" ^ string_of_int (n + 1)
         | Any, n when n < 26 -> String.make 1 (Char.chr (Char.code 'a' + n))
         | Any, n -> "t" ^ string_of_int n
       in
@@ -261,7 +325,10 @@ let printer () =
     | Float -> "Float"
     | Bool -> "Bool"
     | String -> "String"
+    | Path -> "Path"
     | Date -> "Date"
+    | Time -> "Time"
+    | Regex -> "Regex"
     | Duration -> "Duration"
     | Period -> "Period"
     | Nested t -> show t
@@ -274,7 +341,15 @@ let printer () =
       let collections = fst (indices result) in
       let parameters = List.concat_map (fun a -> snd (indices a)) args in
       let inner = collections @ columns, parameters @ visible in
-      let args = List.map (render inner) args in
+      let marked = !marks in
+      marks := [];
+      let args =
+        List.mapi
+          (fun i arg ->
+             (if List.nth_opt marked i = Some true then "constant " else "")
+             ^ render inner arg)
+          args
+      in
       "(" ^ String.concat ", " args ^ ") -> " ^ render inner result
     | Var ({ contents = Unbound { kind; _ } } as v) -> name v kind
     | Var _ -> assert false
@@ -291,7 +366,7 @@ let printer () =
   render ([], []), render_base ([], [])
 ;;
 
-let display t = fst (printer ()) t
+let display ?constant t = fst (printer ?constant ()) t
 let display_base b = snd (printer ()) b
 
 let numeric t =
@@ -308,8 +383,38 @@ let occurs_and_adjust var level b =
       match !v with
       | Unbound u when u.level > level -> v := Unbound { u with level }
       | _ -> ())
+    ~widths:(S.lower_level level)
     ~shapes:(S.lower_level level)
     ~presences:(S.lower_level level)
+;;
+
+type meeting =
+  | Narrowed of kind
+  | Only_date
+
+let meet a b =
+  match a, b with
+  | Any, k | k, Any -> Narrowed k
+  | Comparable, Comparable -> Narrowed Comparable
+  | Comparable, Number | Number, Comparable | Number, Number -> Narrowed Number
+  | Date_or_duration, Date_or_duration -> Narrowed Date_or_duration
+  | Date_or_period, Date_or_period -> Narrowed Date_or_period
+  | Comparable, (Date_or_duration | Date_or_period)
+  | (Date_or_duration | Date_or_period), Comparable
+  | Date_or_duration, Date_or_period
+  | Date_or_period, Date_or_duration -> Only_date
+  | Number, (Date_or_duration | Date_or_period)
+  | (Date_or_duration | Date_or_period), Number -> raise Mismatch
+;;
+
+let admits kind t =
+  match kind, t with
+  | Any, _
+  | Comparable, (String | Date | Time)
+  | Date_or_duration, (Date | Duration)
+  | Date_or_period, (Date | Period) -> true
+  | (Comparable | Number), t -> numeric t
+  | (Date_or_duration | Date_or_period), _ -> false
 ;;
 
 let rec unify ?at a b =
@@ -348,21 +453,43 @@ and unify_base ?at a b =
   let unify = unify ?at in
   match repr a, repr b with
   | Var x, Var y when x == y -> ()
-  | Var ({ contents = Unbound { level; kind } } as v), t
-  | t, Var ({ contents = Unbound { level; kind } } as v) ->
-    (match kind, t with
-     | Number, Var ({ contents = Unbound u } as w) ->
-       w := Unbound { u with kind = Number };
-       v := Link t
-     | Number, t when not (numeric t) -> raise Mismatch
-     | _ ->
-       occurs_and_adjust v level t;
-       v := Link t)
+  | Var ({ contents = Unbound { level; kind; width; _ } } as v), t
+  | t, Var ({ contents = Unbound { level; kind; width; _ } } as v) ->
+    let link () =
+      occurs_and_adjust v level t;
+      v := Link t
+    in
+    (match t with
+     | Var ({ contents = Unbound u } as w) ->
+       (match meet kind u.kind with
+        | Narrowed kind ->
+          let shared =
+            match width, u.width with
+            | Some a, Some b ->
+              S.merge a b;
+              Some b
+            | (Some _ as only), None | None, only -> only
+          in
+          w := Unbound { u with kind; width = shared };
+          link ()
+        | Only_date ->
+          link ();
+          unify_base ?at t Date)
+     | t when admits kind t ->
+       (match width, t with
+        | Some width, Int -> S.set_width width Exact
+        | Some width, Float -> S.set_width width Binary64
+        | _ -> ());
+       link ()
+     | _ -> raise Mismatch)
   | Int, Int
   | Float, Float
   | Bool, Bool
   | String, String
+  | Path, Path
   | Date, Date
+  | Time, Time
+  | Regex, Regex
   | Duration, Duration
   | Period, Period -> ()
   | Nested x, Nested y -> unify x y
@@ -423,21 +550,25 @@ let generic level t =
       | Unbound u when u.level > level -> found := true
       | _ -> ())
     ~shapes:(fun i -> if S.above level i then found := true)
+    ~widths:(fun i -> if S.above level i then found := true)
     ~presences:(fun i -> if S.above level i then found := true);
   !found
 ;;
 
 let generalize_over level t others =
   let quantified = ref []
-  and indices = ref [] in
+  and indices = ref []
+  and seen = Hashtbl.create 64 in
   List.iter
     (iter_all
        ~types:(fun v ->
          match !v with
-         | Unbound u when u.level > level && not (List.memq v !quantified) ->
+         | Unbound u when u.level > level && not (Hashtbl.mem seen u.stamp) ->
+           Hashtbl.add seen u.stamp ();
            quantified := v :: !quantified
          | _ -> ())
        ~shapes:(fun i -> indices := i :: !indices)
+       ~widths:(fun i -> indices := i :: !indices)
        ~presences:(fun i -> indices := i :: !indices))
     (t :: others);
   { quantified = List.rev !quantified
@@ -449,30 +580,36 @@ let generalize_over level t others =
 let generalize level t = generalize_over level t []
 
 let instantiation level { quantified; indices; _ } =
-  let type_vars =
-    List.map
-      (fun v ->
-         match !v with
-         | Unbound { kind; _ } -> v, fresh_base ~kind level
-         | Link _ -> v, Var v)
-      quantified
-  in
   match S.copy level indices, quantified with
   | None, [] -> Fun.id
   | index, _ ->
     let index = Option.value index ~default:Fun.id in
+    let type_vars = Hashtbl.create (List.length quantified) in
+    List.iter
+      (fun v ->
+         match !v with
+         | Unbound { kind; width; stamp; _ } ->
+           Hashtbl.replace
+             type_vars
+             stamp
+             (variable ?width:(Option.map index width) kind level)
+         | Link _ -> ())
+      quantified;
     let rec copy t =
       { base = copy_base t.base; shape = index t.shape; presence = index t.presence }
     and copy_base b =
       match repr b with
-      | Var v -> Option.value (List.assq_opt v type_vars) ~default:b
+      | Var { contents = Unbound { stamp; _ } } ->
+        Option.value (Hashtbl.find_opt type_vars stamp) ~default:b
+      | Var { contents = Link _ } -> b
       | Nested t -> Nested (copy t)
       | Tuple ts -> Tuple (List.map copy ts)
       | Variant (n, ts) -> Variant (n, List.map copy ts)
       | Record row -> Record (copy_row row)
       | Table row -> Table (copy_row row)
       | Arrow (args, result) -> Arrow (List.map copy args, copy result)
-      | b -> b
+      | (Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period) as
+        b -> b
     and copy_row { fields; rest } =
       { fields = List.map (fun (n, t) -> n, copy t) fields
       ; rest = Option.map copy_base rest

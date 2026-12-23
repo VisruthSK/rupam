@@ -39,13 +39,20 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
   let covers t rows =
     let integral = T.scalar t = Int in
     let known = if t == subject then within else None in
+    let limit = Integer.to_float Integer.max in
+    let bound side value =
+      match Option.bind known side with
+      | Some b -> Some b
+      | None when integral -> Some { Interval.value; closed = true }
+      | None -> None
+    in
     let start =
-      match Option.bind known Interval.low with
+      match bound Interval.low (-.limit) with
       | Some { value; closed } -> value, not closed
       | None -> neg_infinity, false
     in
     let finished reach closed =
-      match Option.bind known Interval.high with
+      match bound Interval.high limit with
       | Some { value; closed = high_closed } ->
         let value, high_closed =
           if integral && high_closed then value +. 1., false else value, high_closed
@@ -62,14 +69,14 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
         let low, low_closed =
           match low with
           | None -> neg_infinity, true
-          | Some b when integral && not b.closed -> number b.value +. 1., true
-          | Some b -> number b.value, b.closed
+          | Some b when integral && not b.edge.closed -> number b.value +. 1., true
+          | Some b -> number b.value, b.edge.closed
         in
         let high, closed =
           match high with
           | None -> infinity, false
-          | Some b when integral && b.closed -> number b.value +. 1., false
-          | Some b -> number b.value, b.closed
+          | Some b when integral && b.edge.closed -> number b.value +. 1., false
+          | Some b -> number b.value, b.edge.closed
         in
         Some (low, low_closed, high, closed)
       | Pliteral ((Syntax.Int _ | Float _) as l) ->
@@ -101,6 +108,8 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
     | p :: ps ->
       (match head, p with
        | `Constructor n, Tag (m, vs) when n = m -> Some (vs @ ps)
+       | `Constructor "Some", Pliteral l when l <> Syntax.Absent -> Some (p :: ps)
+       | `Constructor "Some", (Prange _ | Ptuple _) -> Some (p :: ps)
        | `Constant l, Pliteral m when l = m -> Some ps
        | `Product, Ptuple vs -> Some (vs @ ps)
        | _ -> None)

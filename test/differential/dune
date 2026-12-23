@@ -1,9 +1,21 @@
 (executable
  (name differential)
+ (modules differential)
  (libraries rupam rupam_native reference rupam_fixture qcheck-core))
 
 (rule
  (alias integration)
- (deps small.csv labels.csv)
+ (deps .here small.csv labels.csv)
  (action
   (run %{exe:differential.exe})))
+
+(executable
+ (name long_session)
+ (modules long_session)
+ (libraries rupam rupam_native unix))
+
+(rule
+ (alias integration)
+ (deps .here small.csv)
+ (action
+  (run %{exe:long_session.exe})))

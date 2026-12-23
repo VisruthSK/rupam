@@ -1,6 +1,7 @@
 import difflib
 import re
 import sys
+from pathlib import Path
 
 check = sys.argv[1:] == ["--check"]
 if sys.argv[1:] not in ([], ["--check"]):
@@ -19,7 +20,7 @@ for block in re.split(r"(?m)^@@@ FILE ", text)[1:]:
 
 contents = {}
 for path, pairs in edits.items():
-    s = open(path, encoding="utf-8").read()
+    s = Path(path).read_text(encoding="utf-8")
     for old, new in pairs:
         if s.count(old) != 1:
             sys.exit(f"{path}: expected one match, found {s.count(old)}:\n{old[:200]}")
@@ -27,7 +28,7 @@ for path, pairs in edits.items():
     contents[path] = s
 if check:
     for path, s in contents.items():
-        before = open(path, encoding="utf-8").read()
+        before = Path(path).read_text(encoding="utf-8")
         sys.stdout.writelines(
             difflib.unified_diff(
                 before.splitlines(keepends=True),
@@ -38,5 +39,5 @@ if check:
         )
     sys.exit(0)
 for path, s in contents.items():
-    open(path, "w", encoding="utf-8", newline="\n").write(s)
+    Path(path).write_text(s, encoding="utf-8", newline="\n")
 print("edited " + ", ".join(contents))

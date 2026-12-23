@@ -1,0 +1,14 @@
+status = "active"
+title = "Quoting inside a vector of tuples"
+section = "types.md#value-types"
+program = '''a vector of tuples that hold quotes, backslashes, commas and a new line'''
+expected = '''text is quoted and escaped, so the parts stay clear'''
+
+[run]
+source = '''
+n := length([1, 2])
+v := [(n, "a\"b"), (3, "c\\d, e"), (4, "f\ng")]
+'''
+
+[expect]
+value = '''[(2, "a\"b"), (3, "c\\d, e"), (4, "f\ng")]'''

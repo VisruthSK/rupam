@@ -2,25 +2,33 @@ open Ppx_yojson_conv_lib.Yojson_conv.Primitives
 
 type request =
   { revision : int
-  ; script : string
+  ; script : string option [@yojson.option]
   }
 [@@deriving yojson_of]
+
+type validation =
+  { check : string
+  ; passed : float
+  ; failed : float
+  ; unknown : float
+  }
+[@@deriving of_yojson]
 
 type reply =
   { revision : int
   ; output : string option [@yojson.option]
   ; error : string option [@yojson.option]
   ; code : string option [@yojson.option]
+  ; validations : validation list [@default []]
   }
 [@@deriving of_yojson]
 
 type t =
-  { language : Target.language
-  ; pid : int
+  { pid : int
   ; requests : out_channel
   ; replies : in_channel
   ; mutable revision : int
-  ; mutable pending : int list
+  ; mutable pending : int option
   ; lifecycle : Mutex.t
   ; mutable stopped : bool
   ; program : string option
@@ -38,14 +46,24 @@ session = {}
 for line in sys.stdin:
     request = json.loads(line)
     output = io.StringIO()
+    reports = session.get("rp_reports", [])
+    reports.clear()
     try:
-        with contextlib.redirect_stdout(output):
-            exec(request["script"], session)
+        if "script" in request:
+            with contextlib.redirect_stdout(output):
+                exec(request["script"], session)
+        else:
+            session.clear()
         reply = {"output": output.getvalue()}
     except Exception as exc:
         reply = {"error": str(exc)}
         if getattr(exc, "code", None):
             reply["code"] = exc.code
+    told = {id(state): (state, found) for state, found in session.get("rp_reports", [])}
+    if told:
+        reply["validations"] = [each for _, found in told.values() for each in found]
+        for state, _ in told.values():
+            state["told"] = "output" in reply
     try:
         print(json.dumps(dict(reply, revision=request["revision"])), flush=True)
     except OSError:
@@ -60,19 +78,54 @@ for (locale in c("C.UTF-8", ".UTF-8", "UTF-8")) {
   suppressWarnings(Sys.setlocale("LC_CTYPE", locale))
 }
 session <- new.env(parent = globalenv())
+functions <- new.env(parent = emptyenv())
+scoped <- function(script) {
+  scope <- list2env(as.list(functions, all.names = TRUE), new.env(parent = session))
+  tryCatch(
+    capture.output(eval(parse(text = script), envir = scope)),
+    finally = for (name in ls(scope, all.names = TRUE)) {
+      value <- get(name, envir = scope)
+      assign(name, value, envir = session)
+      if (is.function(value)) {
+        assign(name, value, envir = functions)
+      } else if (exists(name, envir = functions, inherits = FALSE)) {
+        rm(list = name, envir = functions)
+      }
+    }
+  )
+}
 input <- file("stdin", "r")
 repeat {
   line <- readLines(input, n = 1L, warn = FALSE)
   if (!length(line)) break
   request <- jsonlite::fromJSON(line)
+  reports <- get0("rp_reports", envir = session, inherits = FALSE)
+  if (!is.null(reports)) reports$found <- list()
   reply <- tryCatch({
-    output <- capture.output(eval(parse(text = request$script), envir = session))
+    output <- if (is.null(request$script)) {
+      session <- new.env(parent = globalenv())
+      functions <- new.env(parent = emptyenv())
+      character()
+    } else {
+      scoped(request$script)
+    }
     list(output = paste(c(output, ""), collapse = "\n"))
   }, error = function(e) {
     cause <- e
     while (!is.null(cause) && !is.character(cause$code)) cause <- cause$parent
     c(list(error = conditionMessage(e)), if (!is.null(cause)) list(code = cause$code))
   })
+  reports <- get0("rp_reports", envir = session, inherits = FALSE)
+  told <- list()
+  for (each in if (!is.null(reports)) reports$found) {
+    if (!any(vapply(told, function(seen) identical(seen$state, each$state), NA))) {
+      told <- c(told, list(each))
+    }
+  }
+  if (length(told)) {
+    reply$validations <- unlist(lapply(told, `[[`, "found"), recursive = FALSE)
+    if (is.null(reply$error)) for (each in told) each$state$told <- TRUE
+  }
   reply$revision <- request$revision
   delivered <- tryCatch({
     cat(jsonlite::toJSON(reply, auto_unbox = TRUE), "\n", sep = "")
@@ -87,6 +140,7 @@ repeat {
 let host_stderr = Unix.dup ~cloexec:true Unix.stderr
 
 let start (runtime : Runtime.t) (language : Target.language) =
+  Work.record Workers_started;
   let argv, program =
     match language with
     | Python -> Array.append runtime.command [| "-u"; "-c"; python |], None
@@ -116,12 +170,11 @@ let start (runtime : Runtime.t) (language : Target.language) =
   in
   Unix.close input;
   Unix.close output;
-  { language
-  ; pid
+  { pid
   ; requests = Unix.out_channel_of_descr requests
   ; replies = Unix.in_channel_of_descr replies
   ; revision = 0
-  ; pending = []
+  ; pending = None
   ; lifecycle = Mutex.create ()
   ; program
   ; stopped = false
@@ -156,24 +209,18 @@ let cancel w =
          | Unix.Unix_error (Unix.ESRCH, _, _) -> ()))
 ;;
 
-let overflow message = Astring.String.is_infix ~affix:"to `i64` failed" message
-
 let host_error message =
   let lines = String.split_on_char '\n' message |> List.map String.trim in
-  if overflow message
-  then "arithmetic overflow: Int out of range"
-  else (
-    match List.rev (List.filter (String.starts_with ~prefix:"! ") lines) with
-    | last :: _ -> String.sub last 2 (String.length last - 2)
-    | [] ->
-      (match List.filter (fun l -> l <> "") lines with
-       | first :: _ -> first
-       | [] -> message))
+  match List.rev (List.filter (String.starts_with ~prefix:"! ") lines) with
+  | last :: _ -> String.sub last 2 (String.length last - 2)
+  | [] ->
+    (match List.filter (fun l -> l <> "") lines with
+     | first :: _ -> first
+     | [] -> message)
 ;;
 
-let language w = w.language
-
 let request w script =
+  Work.record Worker_requests;
   w.revision <- w.revision + 1;
   try
     Yojson.Safe.to_channel
@@ -196,28 +243,36 @@ let receive w revision =
       raise exn
   in
   if reply.revision <> revision then invalid_arg "Stale backend response";
-  reply
-;;
-
-let send w script = w.pending <- w.pending @ [ request w script ]
-
-let evaluate w script =
-  let pending = w.pending in
-  w.pending <- [];
-  List.iter
-    (fun revision ->
-       match (receive w revision).error with
-       | Some message -> Diagnostic.fail Host_failure (host_error message)
-       | None -> ())
-    pending;
-  let reply = receive w (request w script) in
+  let found =
+    List.map
+      (fun v : Validation.t ->
+         { check = Validation.of_json v.check
+         ; passed = int_of_float v.passed
+         ; failed = int_of_float v.failed
+         ; unknown = int_of_float v.unknown
+         })
+      reply.validations
+  in
+  List.iter Validation.enforce found;
   match reply.error, reply.output with
   | Some message, _ ->
     Diagnostic.fail
       (match Option.bind reply.code Diagnostic.of_name with
        | Some code -> code
-       | None when overflow message -> Arithmetic_overflow
        | None -> Host_failure)
       (host_error message)
-  | None, output -> Option.value output ~default:""
+  | None, output -> Option.value output ~default:"", found
 ;;
+
+let submit w script =
+  (match w.pending with
+   | None -> ()
+   | Some revision ->
+     w.pending <- None;
+     ignore (receive w revision));
+  request w script
+;;
+
+let send w script = w.pending <- Some (submit w (Some script))
+let clear w = w.pending <- Some (submit w None)
+let evaluate w script = receive w (submit w (Some script))

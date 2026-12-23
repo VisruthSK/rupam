@@ -49,6 +49,7 @@ jobs:
           - os: windows-latest
             platform: windows-x86_64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -64,30 +65,10 @@ jobs:
       - if: steps.vendor.outputs.cache-hit != 'true'
         run: scripts/fetch-deps
 
-      - uses: ocaml/setup-ocaml@v3.9.1
-        with:
-          ocaml-compiler: "5.5.2"
-      - id: opam
-        uses: actions/cache@v6.1.0
-        with:
-          path: _opam
-          key: opam-${{ runner.os }}-${{ runner.arch }}-5.5.2-${{ hashFiles('*.opam', '*.opam.locked') }}
-      - if: runner.os == 'Windows'
-        name: Install the MinGW C++ compiler from a pinned Cygwin mirror
-        shell: pwsh
-        run: |
-          $setup = Start-Process -Wait -PassThru -FilePath C:\.opam\.cygwin\setup-x86_64.exe -ArgumentList @(
-            '--root', 'C:\.opam\.cygwin\root', '--quiet-mode', 'noinput', '--no-shortcuts',
-            '--no-startmenu', '--no-desktop', '--no-admin', '--no-version-check', '--only-site',
-            '--site', 'https://mirrors.kernel.org/sourceware/cygwin/',
-            '--local-package-dir', "$env:RUNNER_TEMP\cygwin-packages", '--packages', 'mingw64-x86_64-gcc-g++')
-          exit $setup.ExitCode
-      - run: opam install --deps-only --depext-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
-      - if: steps.opam.outputs.cache-hit != 'true'
-        run: opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
+      - uses: $/.github/actions/ocaml
       - run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export RUPAM_VERSION=${GITHUB_REF_NAME#v}; fi
-          opam exec -- dune build --profile release bin/rupam_cli.exe
+          dune build --profile release bin/rupam_cli.exe
 
       - name: Package
         run: |
@@ -95,11 +76,14 @@ jobs:
           mkdir -p "dist/$name"
           if [ "$RUNNER_OS" = Windows ]; then
             install -m 755 _build/default/bin/rupam_cli.exe "dist/$name/rupam.exe"
-            opam exec -- x86_64-w64-mingw32-strip "dist/$name/rupam.exe"
+            x86_64-w64-mingw32-strip "dist/$name/rupam.exe"
           else
             install -m 755 _build/default/bin/rupam_cli.exe "dist/$name/rupam"
             strip "dist/$name/rupam"
           fi
+          reported=$("dist/$name/rupam" --version | tr -d '\r')
+          echo "$reported"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then grep -qwF -e "${GITHUB_REF_NAME#v}" <<<"$reported"; fi
           cp LICENSE LICENSE.exception README.md "dist/$name/"
           cd dist
           if [ "$RUNNER_OS" = Windows ]; then
@@ -127,7 +111,11 @@ jobs:
           merge-multiple: true
       - run: |
           prerelease=$([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease || true)
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+          draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$draft" = true ]; then
+            gh release delete "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --repo "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" --generate-notes $prerelease
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,3 +1,19 @@
+type parsed =
+  | Date_text
+  | Primitive_text of Primitive_text.kind
+
+type invalid =
+  | Fails
+  | Is_missing
+
+type conversion =
+  | To_int
+  | To_float
+  | To_string
+
+val conversion : string -> conversion option
+val expected : parsed -> string
+
 type row =
   | Abs
   | Sign
@@ -22,36 +38,44 @@ type row =
   | Starts
   | Ends
   | Detect
+  | Absolute
   | Size
   | Reverse
   | Sorted
   | Deduplicate
   | Map_each
   | Retain
-  | Fold
+  | Accumulate
   | Sequence
   | Year_of
   | Month_of
   | Day_of
   | Wday
   | Yday
+  | Hour_of
+  | Minute_of
+  | Second_of
   | Floor_year
   | Floor_month
   | Floor_week
   | Days
   | Months
-  | Years
-  | Parse_date
+  | Parse of parsed * invalid
 [@@deriving sexp_of]
 
+type combine =
+  | Add
+  | Multiply
+  | Least
+  | Greatest
+[@@deriving sexp_of, enumerate]
+
 type reduction =
-  | Sum
+  | Fold of combine
   | Mean
   | Median
   | Var
   | Sd
-  | Min
-  | Max
   | Distinct
   | First
   | Last
@@ -63,10 +87,13 @@ type builtin =
   | Reduction of reduction
   | Coalesce
 
-val reductions : (string * reduction) list
 val missing_is_value : reduction -> bool
 val positional : reduction -> bool
-val scalar : (string * builtin) list
 val all : (string * builtin) list
-val name : builtin -> string
+val row_name : row -> string
+
+(** Numeric functions that a host with vector arithmetic applies to whole vectors. *)
+val arithmetic : row -> bool
+
+val reduction_name : reduction -> string
 val find : string -> builtin option

@@ -27,7 +27,7 @@ Bool and Int values, scalar broadcasting, aligned vector and column
 arithmetic, and pointwise guards. A column's domain includes its identity
 independently of its length. Integer operations return a portable integer or an
 explicit failure. Integer summation is invariant under permutation and checks
-the exact final sum. A guarded reduction receives the entire group and
+the sum of absolute values. A guarded reduction receives the entire group and
 broadcasts one result to the selected rows, or skips the reduction when the
 selection is empty. [Grouped coalescing](../../formal/Rupam/Grouped.lean)
 evaluates the left operand on active rows. One missing value demands the
@@ -103,8 +103,8 @@ ranges.
 | `ScalarBody.lifting`, `ScalarBody.lower_nested_pointwise`, `ScalarBody.vector_lifting` | Pointwise helper bodies lift element-wise, including composition and nested pointwise guards. Vector collection preserves position order. [Types](../spec/types.md#shapes-and-lifting) |
 | `ScopedCalculation.call_at`, `ScopedCalculation.call_argument_failure` | At a demanded call, checked argument computations precede evaluation of the body. [Syntax](../spec/syntax.md#grammar) |
 | `ValuesAt.mem_select_iff`, `ScopedCalculation.branch_inactive`, `ScopedCalculation.reduce_broadcast`, `ScopedCalculation.transform_at` | Guards change the active positions. A demanded operation reads its full vector or group and aligns its output to the selected positions. [Types](../spec/types.md#shapes-and-lifting) |
-| `sumInt_perm` | Integer summation is exact and checks the final result, independent of order. [Standard library](../spec/stdlib.md#reductions) |
-| `countRows_exact`, `sumInt_skip_present_iff`, `reduceBoolean_keep` | Counts are exact, sums are present precisely when a present value contributes and the total fits, and a decisive Boolean value determines the result under `keep`. [Missing values](../spec/missing.md#results) |
+| `sumInt_perm` | Integer summation is exact and overflows when the sum of magnitudes leaves the Int range, independent of order. [Standard library](../spec/stdlib.md#reductions) |
+| `countRows_exact`, `sumInt_skip_present_iff`, `reduceBoolean_keep` | Counts are exact, sums are present precisely when a present value contributes and the sum of magnitudes fits, and a decisive Boolean value determines the result under `keep`. [Missing values](../spec/missing.md#results) |
 | `addInt_bounds`, `addInt_no_overflow_of_bounds`, `addInt_translation_injective` | Sound operand intervals bound a checked sum. A translated integer key stays unique on successful evaluation. [Types](../spec/types.md#sign-interval-and-presence-refinements) · [Tables](../spec/tables.md#keys-and-joins) |
 | `subtractInt_bounds`, `subtractInt_overflow_iff`, `multiplyInt_bounds`, `multiplyInt_no_overflow_of_bounds`, `absInt_positive_iff` | Checked subtraction and multiplication obey their interval bounds. Absolute value is portable and positive exactly for nonzero input. [Types](../spec/types.md#numbers) |
 | `divInt_truncates`, `divInt_sign`, `modInt_sign`, `modInt_exact` | Integer division truncates toward zero. Integer modulo follows the divisor's sign, with zero when divisible. Both results are portable for a nonzero divisor. [Types](../spec/types.md#numbers) |
@@ -127,15 +127,15 @@ ranges.
 | `PolicyDemand.resolve_sound`, `DischargesPolicy.resolve`, `PolicyDemand.resolve_failure_iff` | A policy stays fixed once captured. An unresolved policy takes the first applicable source, and fails when none is available. [Missing values](../spec/missing.md#scope) |
 | `Term.profile_inline`, `Term.extraction_preserves_decisions`, `Term.profile_pointwise_perm` | Nested helper calls and their inlined forms choose the same policies in the modeled fragment. Swapping pointwise operands permutes their requirements. [Types](../spec/types.md#contextual-requirements) |
 | `Group.completeCoalesce_when_present`, `Group.completeCoalesce_when_missing`, `Group.coalesce_preserves_rows` | A grouped coalesce demands its fallback only where needed, with the full group available to a demanded reduction. Grouped mutation preserves alignment. [Types](../spec/types.md#shapes-and-lifting) · [Tables](../spec/tables.md#verbs) |
+| `divide_by_nonzero`, `nonzero_ne_zero` | Dividing by `nonzero(d)` equals dividing under the guard `d != 0`, and never divides by zero. The library's `scale`, `standardize` and `rescale` rely on it. [Standard library](../spec/stdlib.md#transforms) |
+| `reduceSkip_isSome`, `reduceSkip_present`, `reduceSkip_append`, `countPresent_pos` | For an associative combine function under `skip`, a reduction is missing exactly when no value is present, and it can be computed in parts. [Missing values](../spec/missing.md#results) |
 
 Run `lake build` in `formal/` to check the proofs. From the repository root,
 `python formal/check.py` (Python 3.11+) runs the cases listed in
 `formal/check.py` against the same TOML expectations used by the OCaml
 reference runner.
-The Lean cases translate the fixture inputs by hand. C100 and C101 exercise
-missing policies and higher-order forwarding. C101 and C124 are active
-in the OCaml conformance suite. The check also compiles a Lean example
-for C111, which remains pending in the OCaml reference suite.
+The Lean cases translate the fixture inputs by hand. The check also compiles
+the overflow example for `int-sum-overflow-any-order`.
 
 The Lean workflow runs on changes under `formal/` or to the workflow file.
 The local and CI checks use the pinned toolchain, treat warnings as errors,

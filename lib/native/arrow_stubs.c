@@ -34,11 +34,23 @@ typedef struct {
   int64_t batches;
   struct ArrowIpcFileBlock *blocks;
   int64_t *starts;
+  uint8_t *validated;
+  int64_t *per_second;
   int64_t rows;
   int open;
 } result;
 
 #define Result_val(v) (*((result **)Data_custom_val(v)))
+
+static void unmap(result *r) {
+#ifdef _WIN32
+  if (r->data) UnmapViewOfFile(r->data);
+  if (r->mapping) CloseHandle(r->mapping);
+  if (r->file && r->file != INVALID_HANDLE_VALUE) CloseHandle(r->file);
+#else
+  if (r->data && r->data != MAP_FAILED) munmap(r->data, r->size);
+#endif
+}
 
 static void release(result *r) {
   if (!r->open) return;
@@ -47,13 +59,9 @@ static void release(result *r) {
   if (r->schema.release) r->schema.release(&r->schema);
   free(r->blocks);
   free(r->starts);
-#ifdef _WIN32
-  UnmapViewOfFile(r->data);
-  CloseHandle(r->mapping);
-  CloseHandle(r->file);
-#else
-  munmap(r->data, r->size);
-#endif
+  free(r->validated);
+  free(r->per_second);
+  unmap(r);
 }
 
 static void finalize(value v) {
@@ -109,7 +117,7 @@ static struct ArrowBufferView view(const uint8_t *data, int64_t size) {
   return v;
 }
 
-static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *error) {
+static struct ArrowArrayView *decode(result *r, int64_t i, struct ArrowError *error) {
   struct ArrowIpcFileBlock *b = &r->blocks[i];
   struct ArrowBufferView header = view(r->data + b->offset, b->metadata_length);
   struct ArrowBufferView body =
@@ -121,12 +129,50 @@ static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *err
   return out;
 }
 
+static struct ArrowArrayView *batch(result *r, int64_t i, struct ArrowError *error) {
+  struct ArrowArrayView *out = decode(r, i, error);
+  if (out && !r->validated[i]) {
+    if (ArrowArrayViewValidate(out, NANOARROW_VALIDATION_LEVEL_FULL, error) != NANOARROW_OK)
+      return NULL;
+    r->validated[i] = 1;
+  }
+  return out;
+}
+
+static int within(const result *r, const struct ArrowIpcFileBlock *b) {
+  return b->offset >= 0 && b->metadata_length >= 0 && b->body_length >= 0 &&
+         b->offset <= r->size && b->metadata_length <= r->size - b->offset &&
+         b->body_length <= r->size - b->offset - b->metadata_length;
+}
+
+static struct ArrowArrayView *verified_batch(result *r, int64_t i, struct ArrowError *error) {
+  struct ArrowIpcFileBlock *b = &r->blocks[i];
+  if (!within(r, b)) return NULL;
+  if (ArrowIpcDecoderVerifyHeader(&r->decoder, view(r->data + b->offset, b->metadata_length),
+                                  error) != NANOARROW_OK)
+    return NULL;
+  return decode(r, i, error);
+}
+
+static int64_t time_units_per_second(struct ArrowSchema *column) {
+  struct ArrowSchemaView v;
+  if (ArrowSchemaViewInit(&v, column, NULL) != NANOARROW_OK) return 1;
+  if (v.type != NANOARROW_TYPE_TIME32 && v.type != NANOARROW_TYPE_TIME64) return 1;
+  switch (v.time_unit) {
+    case NANOARROW_TIME_UNIT_MILLI: return 1000;
+    case NANOARROW_TIME_UNIT_MICRO: return 1000000;
+    case NANOARROW_TIME_UNIT_NANO: return 1000000000;
+    default: return 1;
+  }
+}
+
 CAMLprim value rupam_arrow_open(value path) {
   CAMLparam1(path);
   CAMLlocal1(handle);
   struct ArrowError error;
   result *r = calloc(1, sizeof(result));
   if (!r || !map(r, String_val(path))) {
+    if (r) unmap(r);
     free(r);
     caml_failwith("Cannot map the result file");
   }
@@ -146,12 +192,19 @@ CAMLprim value rupam_arrow_open(value path) {
   r->batches = footer->record_batch_blocks.size_bytes / sizeof(struct ArrowIpcFileBlock);
   r->blocks = malloc(sizeof(struct ArrowIpcFileBlock) * (r->batches + 1));
   r->starts = malloc(sizeof(int64_t) * (r->batches + 1));
+  r->validated = calloc(r->batches + 1, 1);
   memcpy(r->blocks, footer->record_batch_blocks.data, footer->record_batch_blocks.size_bytes);
+  r->per_second = malloc(sizeof(int64_t) * (r->schema.n_children + 1));
+  for (int64_t i = 0; i < r->schema.n_children; i++)
+    r->per_second[i] = time_units_per_second(r->schema.children[i]);
   r->rows = 0;
   for (int64_t i = 0; i < r->batches; i++) {
     r->starts[i] = r->rows;
-    struct ArrowArrayView *v = batch(r, i, &error);
-    if (!v) fail(r, "The result file has an unreadable batch");
+    struct ArrowArrayView *v = verified_batch(r, i, &error);
+    /* A corrupt length must not size an allocation: the buffers have to hold it. */
+    if (!v || v->length < 0 || v->length > Max_long - r->rows ||
+        ArrowArrayViewValidate(v, NANOARROW_VALIDATION_LEVEL_DEFAULT, &error) != NANOARROW_OK)
+      fail(r, "The result file has an unreadable batch");
     r->rows += v->length;
   }
   r->starts[r->batches] = r->rows;
@@ -180,7 +233,7 @@ CAMLprim value rupam_arrow_names(value handle) {
   CAMLreturn(names);
 }
 
-static value cell(struct ArrowArrayView *column, int64_t i) {
+static value cell(struct ArrowArrayView *column, int64_t i, int64_t per_second) {
   char text[64];
   if (ArrowArrayViewIsNull(column, i)) return Val_none;
   if (column->dictionary) {
@@ -199,7 +252,7 @@ static value cell(struct ArrowArrayView *column, int64_t i) {
     case NANOARROW_TYPE_UINT8:
     case NANOARROW_TYPE_UINT16:
     case NANOARROW_TYPE_UINT32:
-      snprintf(text, sizeof text, "%" PRId64, ArrowArrayViewGetIntUnsafe(column, i));
+      snprintf(text, sizeof text, "%" PRId64, ArrowArrayViewGetIntUnsafe(column, i) / per_second);
       return caml_alloc_some(caml_copy_string(text));
     case NANOARROW_TYPE_HALF_FLOAT:
     case NANOARROW_TYPE_FLOAT:
@@ -247,7 +300,8 @@ CAMLprim value rupam_arrow_cells(value handle, value v_offset, value v_limit, va
     int64_t end = r->starts[b + 1];
     for (; row < end && row < offset + limit; row++) {
       for (int64_t j = 0; j < width; j++) {
-        c = cell(v->children[Long_val(Field(v_columns, j))], row - r->starts[b]);
+        int64_t k = Long_val(Field(v_columns, j));
+        c = cell(v->children[k], row - r->starts[b], r->per_second[k]);
         column = Field(columns, j);
         Store_field(column, row - offset, c);
       }
@@ -290,7 +344,7 @@ CAMLprim value rupam_arrow_value(value handle, value v_row, value v_col) {
     case NANOARROW_TYPE_INT32: case NANOARROW_TYPE_INT64:
     case NANOARROW_TYPE_UINT8: case NANOARROW_TYPE_UINT16: case NANOARROW_TYPE_UINT32:
       tag = 1;
-      payload = caml_copy_int64(ArrowArrayViewGetIntUnsafe(column, row));
+      payload = caml_copy_int64(ArrowArrayViewGetIntUnsafe(column, row) / r->per_second[col]);
       break;
     case NANOARROW_TYPE_HALF_FLOAT: case NANOARROW_TYPE_FLOAT: case NANOARROW_TYPE_DOUBLE:
       tag = 2;

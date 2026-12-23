@@ -4,9 +4,10 @@ module C = TransformIR
 open Scope
 
 let readers =
-  [ "read_csv", ((Csv : Input.format), "(String) -> Table; reads a CSV file")
-  ; "read_tsv", (Tsv, "(String) -> Table; reads a TSV file")
-  ; "read_parquet", (Parquet, "(String) -> Table; reads a Parquet file")
+  [ ( "read_csv"
+    , ((Csv : Input.format), "(String, schema = {..}) -> Table; reads a CSV file") )
+  ; "read_tsv", (Tsv, "(String, schema = {..}) -> Table; reads a TSV file")
+  ; "read_parquet", (Parquet, "(String, schema = {..}) -> Table; reads a Parquet file")
   ]
 ;;
 
@@ -19,6 +20,25 @@ let mem n = List.mem_assoc n names
 
 let supported span name : Input.physical -> T.t = function
   | Supported t -> T.single t
+  | Empty -> T.single String
+  | Beyond_int_range ->
+    fail
+      span
+      Int_range
+      (Printf.sprintf
+         "Column %s holds whole numbers outside the Int range %s; read it as text with \
+          schema = {%s: String}"
+         name
+         Integer.range
+         name)
+  | Beyond_whole_seconds ->
+    fail
+      span
+      Unsupported_column_type
+      (Printf.sprintf
+         "Column %s holds times that are not whole seconds from 00:00:00 to 23:59:59, \
+          which a Time cannot hold"
+         name)
   | Unsupported other ->
     fail
       span
@@ -26,9 +46,92 @@ let supported span name : Input.physical -> T.t = function
       (Printf.sprintf "Column %s has unsupported type %s" name other)
 ;;
 
+let column_bases = T.[ Int; Float; Bool; String; Date; Time ]
+
+let declared env span format (c : Input.column) annotation =
+  let text =
+    match (format : Input.format) with
+    | Csv | Tsv -> true
+    | Parquet -> false
+  in
+  let resolve f = Diagnostic.locate span (fun () -> f env [] 0 annotation) in
+  if Option.is_some (resolve Terms.requirement)
+  then fail span Wrong_arguments ("Schema column " ^ c.name ^ " cannot be refined");
+  let t = resolve Terms.annotation in
+  let optional, inner =
+    match T.option_value t with
+    | Some inner -> true, inner
+    | None -> false, t
+  in
+  let base = T.repr inner.base in
+  if not (List.mem base column_bases && T.shape_now inner.shape = Some Scalar)
+  then
+    fail
+      span
+      Wrong_arguments
+      ("Schema column "
+       ^ c.name
+       ^ " must be Int, Float, Bool, String, Date or Time, optionally with ?");
+  let display b = T.display (T.single b) in
+  (match c.typ, base with
+   | Supported physical, _ when physical = base -> ()
+   | Empty, _ -> ()
+   | _, String when text -> ()
+   | (Supported Int | Beyond_int_range), Float when text -> ()
+   | (Supported Int | Beyond_int_range), String -> ()
+   | Supported physical, _ ->
+     fail
+       span
+       Type_mismatch
+       (Printf.sprintf
+          "Column %s is %s in the file, not %s"
+          c.name
+          (display physical)
+          (display base))
+   | physical, _ -> ignore (supported span c.name physical : T.t));
+  let missing =
+    match c.missing, base with
+    | Never, _ -> false
+    | Only_nan, String when text -> false
+    | (Only_nan | Blank), _ -> true
+  in
+  if missing && not optional
+  then
+    fail
+      span
+      Type_mismatch
+      (Printf.sprintf
+         "Column %s has missing values; declare it %s: %s?"
+         c.name
+         c.name
+         (display base));
+  if optional then T.optional (T.single base) else T.single base
+;;
+
+let schema_columns env span format file fields =
+  let names = List.map fst fields in
+  List.iter
+    (fun n ->
+       if List.length (List.filter (String.equal n) names) > 1
+       then fail span Duplicate_name ("The schema declares column " ^ n ^ " twice");
+       if not (List.exists (fun (c : Input.column) -> c.name = n) file)
+       then fail span Unknown_column ("The file has no column " ^ n))
+    names;
+  List.map
+    (fun (c : Input.column) ->
+       match List.assoc_opt c.name fields with
+       | Some annotation -> c.name, declared env span format c annotation
+       | None ->
+         fail
+           span
+           Wrong_arguments
+           ("The file has column " ^ c.name ^ ", which the schema does not declare"))
+    file
+;;
+
 let table_of ?(keys = []) ?(restricted = []) source schema : C.table =
   { source
-  ; stages = []
+  ; stages_rev = []
   ; schema
   ; rest = None
   ; keys
@@ -39,22 +142,63 @@ let table_of ?(keys = []) ?(restricted = []) source schema : C.table =
   }
 ;;
 
-let read env span reader path =
-  let path =
-    if Filename.is_relative path then Filename.concat env.directory path else path
+let unreadable env span written path names =
+  let closest =
+    match Terms.closest (Filename.basename path) names with
+    | Some name -> "; the closest existing name is " ^ name
+    | None -> ""
   in
+  fail
+    span
+    Unreadable_input
+    (Printf.sprintf
+       "No file %s: it resolves to %s under the project root %s%s"
+       written
+       (Location.slashed path)
+       (Location.slashed env.directory)
+       closest)
+;;
+
+let read env span reader written schema =
+  let path = Location.absolute ~root:env.directory written in
+  Option.iter (unreadable env span written path) (env.inputs.absent path);
   let expected, _ = List.assoc reader readers in
   let format = Input.format path in
   if format <> expected
   then fail span Unreadable_input (reader ^ " cannot read " ^ Filename.basename path);
+  let file = Diagnostic.locate span (fun () -> env.inputs.columns path) in
   let columns =
-    List.map
-      (fun (c : Input.column) ->
-         let t = supported span c.name c.typ in
-         c.name, if c.nullable then T.optional t else t)
-      (Diagnostic.locate span (fun () -> env.inputs.columns path))
+    match schema with
+    | Some fields -> schema_columns env span format file fields
+    | None ->
+      List.map
+        (fun (c : Input.column) ->
+           let t = supported span c.name c.typ in
+           c.name, if c.missing = Never then t else T.optional t)
+        file
   in
-  table_of (Read { path; digest = env.inputs.digest path; format; columns }) columns
+  let t =
+    table_of
+      (Read
+         { path
+         ; location =
+             (if Location.rooted written
+              then path
+              else Location.relative ~root:env.directory path)
+         ; digest = env.inputs.digest path
+         ; format
+         ; columns
+         })
+      columns
+  in
+  match schema with
+  | Some fields when List.map fst fields <> List.map fst columns ->
+    let names = List.map fst fields in
+    { t with
+      schema = List.map (fun n -> n, List.assoc n columns) names
+    ; stages_rev = [ { C.step = Select names; at = span } ]
+    }
+  | _ -> t
 ;;
 
 let load env span contract_name n =
@@ -106,15 +250,63 @@ let load env span contract_name n =
     (Load
        { contract
        ; table
-       ; file = { path; digest = env.inputs.digest path; format = Parquet; columns }
+       ; file =
+           { path
+           ; location = Location.relative ~root:env.directory path
+           ; digest = env.inputs.digest path
+           ; format = Parquet
+           ; columns
+           }
        })
     columns
 ;;
 
-let table env span name (args : (label option * Syntax.expr) list) =
+let rec substitute bindings : Syntax.annotation -> Syntax.annotation = function
+  | Named (n, []) when List.mem_assoc n bindings -> List.assoc n bindings
+  | Named (n, args) -> Named (n, List.map (substitute bindings) args)
+  | Arow (fields, rest) ->
+    Arow (List.map (fun (n, a) -> n, substitute bindings a) fields, rest)
+  | Atuple ts -> Atuple (List.map (substitute bindings) ts)
+  | Alist t -> Alist (substitute bindings t)
+  | Aarrow (a, b) -> Aarrow (substitute bindings a, substitute bindings b)
+  | Optional a -> Optional (substitute bindings a)
+  | Refined (a, r) -> Refined (substitute bindings a, r)
+;;
+
+let rec schema_fields env span : Syntax.annotation -> (string * Syntax.annotation) list
+  = function
+  | Arow (fields, None) -> fields
+  | Named (n, args) when List.mem_assoc n env.aliases ->
+    let params, body = List.assoc n env.aliases in
+    if List.length params <> List.length args
+    then fail span Unknown_type ("Wrong number of type arguments to " ^ n);
+    schema_fields env span (substitute (List.combine params args) body)
+  | _ ->
+    fail
+      span
+      Wrong_arguments
+      "schema = takes a record type such as {id: String, visits: Int?}, or the name of \
+       one"
+;;
+
+let table env span name ~location (args : (argument option * Syntax.expr) list) =
   match name, args with
-  | reader, [ (None, { form = Literal (Text path); _ }) ]
-    when List.mem_assoc reader readers -> read env span reader path
+  | reader, (None, target) :: options when List.mem_assoc reader readers ->
+    let path = location target in
+    let schema =
+      match options with
+      | [] -> None
+      | [ (Some (Configures (Plain "schema")), ({ form = Type_literal t; _ } as value)) ]
+        -> Some (schema_fields env value.span t)
+      | [ (Some (Configures (Plain "schema")), value) ] ->
+        fail
+          value.span
+          Wrong_arguments
+          "schema = takes a record type such as {id: String, visits: Int?}"
+      | _ ->
+        fail span Wrong_arguments "A reader takes a file path and an optional schema ="
+    in
+    read env span reader path schema
   | "load", [ (None, { form = Field ({ form = Name (Bare, d); _ }, n); _ }) ] ->
     load env span d n
   | _ -> fail span Wrong_arguments "A reader takes one file path"

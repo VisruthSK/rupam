@@ -46,7 +46,7 @@ let used adapters code =
   blocks
   |> List.filter (fun (name, body) ->
     match name with
-    | Some n -> Hashtbl.mem needed n
+    | Some n -> Hashtbl.mem needed n && Hashtbl.find named n == body
     | None -> String.trim body <> "")
   |> List.map snd
   |> String.concat "\n"

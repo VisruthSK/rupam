@@ -11,6 +11,10 @@ let explain (t : C.table) =
       source j.left
       @ source j.right
       @ [ Printf.sprintf "%s join on %s" (C.join_name j.kind) j.key ]
+    | Rows _ -> [ "build a table from records" ]
+    | Bind_rows tables ->
+      List.concat_map source tables
+      @ [ Printf.sprintf "bind the rows of %d tables" (List.length tables) ]
   in
   let step (s : C.stage) =
     match s.step with
@@ -30,8 +34,29 @@ let explain (t : C.table) =
     | Take n -> Printf.sprintf "take the first %d rows" n
     | Distinct _ -> "distinct rows"
     | Assert_key columns -> "check that " ^ String.concat ", " columns ^ " is a key"
+    | Assert_present columns ->
+      "check that " ^ String.concat ", " columns ^ " is never missing"
+    | Assert_cutoff { count; columns; _ } ->
+      Printf.sprintf
+        "check that rows %d and %d do not tie on %s"
+        count
+        (count + 1)
+        (String.concat ", " columns)
+    | Assert_total columns ->
+      "check that no two rows tie on " ^ String.concat ", " columns
     | Pivot_longer _ -> "pivot longer"
+    | Pivot_wider { names_from; levels; discovered = true; _ } ->
+      Printf.sprintf
+        "pivot wider into %s, the values of %s in the data"
+        (String.concat ", " levels)
+        names_from
     | Pivot_wider _ -> "pivot wider"
+    | Validate checks ->
+      "count the rows where these hold: "
+      ^ String.concat ", " (List.map (fun ((c : C.check), _) -> c.condition) checks)
+    | Expand grid -> "every combination of " ^ String.concat ", " (C.grid_columns grid)
+    | Complete { grid; _ } ->
+      "add the missing combinations of " ^ String.concat ", " (C.grid_columns grid)
   in
-  source t @ List.map step t.stages
+  source t @ List.map step (TransformIR.stages t)
 ;;

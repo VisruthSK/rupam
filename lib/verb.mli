@@ -7,15 +7,25 @@ type t =
   | Count
   | Arrange
   | Slice_head
+  | Slice_min
+  | Slice_max
   | Distinct
   | Assert_key
   | Pivot_longer
   | Pivot_wider
+  | Validate
+  | Expand
+  | Complete
   | Join of TransformIR.join_kind
+  | Bind_rows
 
 type output =
   | Print
   | Write_parquet
+
+type ties =
+  | Keep_ties
+  | Drop_ties
 
 type _ option_ =
   | Missing : TransformIR.policy option_
@@ -25,18 +35,28 @@ type _ option_ =
   | Relationship : TransformIR.relationship option_
   | Unmatched : bool option_
   | N : int option_
+  | Ties : ties option_
+  | Order_by : (string * TransformIR.direction) list option_
   | Cols : string list option_
   | Names_to : string option_
   | Values_to : string option_
   | Names_from : string option_
   | Values_from : string option_
   | Levels : string list option_
+  | Id_cols : string list option_
+  | Values_fn : Syntax.expr option_
+  | Values_fill : Syntax.expr option_
+  | Fill : (string * Syntax.expr) list option_
+  | Explicit : bool option_
+  | Warn_above : float option_
+  | Stop_above : float option_
 
 type any_option = Option : 'a option_ -> any_option
 
 type labels =
   | Options_only
   | Column_names
+  | Domains
 
 type declaration =
   { name : string
@@ -46,12 +66,22 @@ type declaration =
   ; cases : string list
   }
 
+type selector =
+  | Starts_with
+  | Ends_with
+  | Contains
+  | Matches
+  | Where
+
 val label : 'a option_ -> string
+val column_labels : string list
+val selector : string -> selector option
+val selector_name : selector -> string
 val labels : declaration -> string list
+val canonical : declaration -> Syntax.argument -> Syntax.argument
 val all : t list
 val outputs : output list
 val declaration : t -> declaration
 val output : output -> declaration
-val name : t -> string
 val names : string list
 val find : string -> t option

@@ -1,0 +1,19 @@
+status = "active"
+title = "Path interpolation computed statically"
+section = "syntax.md#literals"
+program = '''`name := "sales"; read_csv(p"conformance/data/{name}.csv")`'''
+expected = '''the sales table: the interpolated piece is known statically, so the input is resolved and locked'''
+
+[run]
+source = '''
+name := "sales"
+s := read_csv(p"conformance/data/{name}.csv")
+t := s |> select(region)
+'''
+
+[expect]
+value = '''region
+"North"
+"South"
+"North"
+"East"'''

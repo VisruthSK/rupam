@@ -1,11 +1,190 @@
-val dates : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+val scalars : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+
+val parsed_value
+  :  checked:bool
+  -> Prelude.parsed
+  -> R_syntax.expr
+  -> R_syntax.expr
+  -> R_syntax.expr
+
+val primitive_value
+  :  checked:bool
+  -> Primitive_text.kind
+  -> Prelude.invalid
+  -> R_syntax.expr
+  -> R_syntax.expr
+
+val parse_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
+val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
 val date_arithmetic
-  :  Syntax.binary
+  :  add_months:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
+  -> add_days:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
+  -> Syntax.binary
   -> Types.t
   -> Types.t
   -> R_syntax.expr
   -> R_syntax.expr
   -> R_syntax.expr option
 
-val table : Host.names -> TransformIR.table -> R_syntax.expr
+val double : R_syntax.expr -> R_syntax.expr
+val integer : Integer.t -> R_syntax.expr
+val integer_text : R_syntax.expr -> R_syntax.expr
+val missing : Types.t -> R_syntax.expr
+val clock : R_syntax.expr -> R_syntax.expr
+val constant : TransformIR.constant -> R_syntax.expr
+val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+val format_number : R_syntax.expr -> string -> R_syntax.expr
+val format_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
+
+val ranking
+  :  TransformIR.ties
+  -> TransformIR.expr
+  -> TransformIR.decision
+  -> R_syntax.expr
+  -> R_syntax.expr
+
+val running : ?vector:bool -> average:bool -> skips:bool -> R_syntax.expr -> R_syntax.expr
+
+val vector_reduction
+  :  checked:bool
+  -> Prelude.reduction
+  -> TransformIR.policy
+  -> TransformIR.expr
+  -> R_syntax.expr
+  -> R_syntax.expr
+
+val integer_columns : TransformIR.table -> string list
+val file_path : Host.names -> string -> R_syntax.expr
+
+type domain =
+  | Observed of string list
+  | Supplied of string * R_syntax.expr
+  | Computed of string * R_syntax.expr
+
+(** The combinations [expand] and [complete] span. [present] leaves out missing
+    values, and [masks] says a supplied value reads a binding that shares its
+    name with a column. *)
+type grid =
+  { within : string list
+  ; domains : domain list
+  ; present : bool
+  ; masks : bool
+  }
+
+(** A value for new cells, written to run among a table's columns or outside. *)
+type filling =
+  { filled : string
+  ; masked : R_syntax.expr
+  ; plain : R_syntax.expr
+  }
+
+module type TABLES = sig
+  val adapters : string
+  val inline_helpers : bool
+  val dialect : Regex.dialect
+  val integer_text : R_syntax.expr -> R_syntax.expr
+  val float_text : R_syntax.expr -> R_syntax.expr
+  val read : TransformIR.file -> path:R_syntax.expr -> R_syntax.expr
+  val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
+  val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
+  val product : R_syntax.expr -> R_syntax.expr
+  val time_extreme : R_syntax.expr -> R_syntax.expr
+  val captured_date : R_syntax.expr -> R_syntax.expr
+
+  val choose_dates
+    :  scalar:bool
+    -> R_syntax.expr
+    -> R_syntax.expr
+    -> R_syntax.expr
+    -> R_syntax.expr
+
+  val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+
+  val computed
+    :  R_syntax.expr
+    -> by:string list
+    -> string
+    -> Types.t
+    -> TransformIR.expr
+    -> (TransformIR.expr -> R_syntax.expr)
+    -> R_syntax.expr
+
+  val summarise
+    :  R_syntax.expr
+    -> by:string list
+    -> R_syntax.argument list
+    -> R_syntax.expr
+
+  val join
+    :  R_syntax.expr
+    -> R_syntax.expr
+    -> key:string
+    -> kind:TransformIR.join_kind
+    -> relationship:TransformIR.relationship option
+    -> columns:string list
+    -> R_syntax.expr
+
+  val rows : R_syntax.argument list -> R_syntax.expr
+  val bind_rows : R_syntax.expr list -> R_syntax.expr
+  val builtin : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+  val order_by : (string * TransformIR.direction) list -> R_syntax.expr
+  val order_name : (string * TransformIR.direction) list -> string option
+  val nests_ordered_windows : bool
+  val drop : R_syntax.expr -> string list -> R_syntax.expr
+
+  val with_orders
+    :  R_syntax.expr
+    -> (string * TransformIR.direction) list list
+    -> R_syntax.expr
+
+  val running
+    :  R_syntax.expr
+    -> name:string
+    -> column:string
+    -> order:string
+    -> by:string list
+    -> average:bool
+    -> keeps:bool
+    -> R_syntax.expr
+
+  val expand : R_syntax.expr -> grid -> R_syntax.expr
+
+  val complete
+    :  R_syntax.expr
+    -> grid
+    -> fill:filling list
+    -> everywhere:bool
+    -> columns:string list
+    -> R_syntax.expr
+
+  val pivot_wider
+    :  R_syntax.expr
+    -> ids:string list
+    -> key:string
+    -> value:string
+    -> levels:string list
+    -> fill:(R_syntax.expr * bool) option
+    -> R_syntax.expr
+end
+
+module Make (_ : TABLES) : sig
+  val table
+    :  scalar:(TransformIR.expr -> R_syntax.expr)
+    -> Host.names
+    -> TransformIR.table
+    -> R_syntax.expr
+
+  val write
+    :  scalar:(TransformIR.expr -> R_syntax.expr)
+    -> Host.names
+    -> TransformIR.table
+    -> path:string
+    -> R_syntax.expr
+end
+
+module Tibbles : TABLES
+module Tidypolars : TABLES

@@ -29,9 +29,7 @@ let rec int depth =
           sub
           sub
       ; G.map (fun xs -> call "length" [ xs ]) (ints (depth - 1))
-      ; G.map
-          (fun xs -> call "reduce" [ xs; "0"; "fn(a, v) => a + v" ])
-          (ints (depth - 1))
+      ; G.map (fun xs -> call "reduce" [ xs; "0"; "fn(a, v) a + v" ]) (ints (depth - 1))
       ; G.map (fun a -> call "coalesce" [ "None"; a ]) sub
       ; G.map2
           (fun f d -> call f [ d ])
@@ -129,8 +127,8 @@ and ints depth =
     G.oneof
       [ literal
       ; G.map2 (fun f xs -> call f [ xs ]) (pick [ "sort"; "rev"; "unique" ]) sub
-      ; G.map (fun xs -> call "map" [ xs; "fn(v) => v * 2" ]) sub
-      ; G.map (fun xs -> call "keep" [ xs; "fn(v) => v > 0" ]) sub
+      ; G.map (fun xs -> call "map" [ xs; "fn(v) v * 2" ]) sub
+      ; G.map (fun xs -> call "keep" [ xs; "fn(v) v > 0" ]) sub
       ; G.map3
           (fun a b s -> call "seq" [ a; b; s ])
           (int 0)
@@ -157,15 +155,16 @@ let pipeline =
       [ "filter(x > 0, missing = skip)"
       ; "filter(some(y))"
       ; "filter(g != \"b\")"
-      ; "mutate(z = x * 3 + 1)"
-      ; "mutate(w = coalesce(y, 0.0) * 2.0)"
-      ; "mutate(u = str_to_upper(coalesce(s, \"none\")))"
-      ; "mutate(e = d + months(1), f = floor_date(d, \"week\"), k = d - d\"2025-01-01\", \
-         q = wday(d))"
+      ; "mutate(z := x * 3 + 1)"
+      ; "mutate(w := coalesce(y, 0.0) * 2.0)"
+      ; "mutate(u := str_to_upper(coalesce(s, \"none\")))"
+      ; "mutate(e := d + months(1), f := floor_date(d, \"week\"), k := d - \
+         d\"2025-01-01\", q := wday(d))"
       ; "filter(d >= d\"2025-01-01\", missing = skip)"
-      ; "mutate(centered = y - mean(y, missing = skip), by = g)"
-      ; "mutate(c = if (x > 0) sum(x, missing = skip) else 0, by = g)"
-      ; "left_join(read_csv(\"labels.csv\"), by = g, relationship = many_to_one)"
+      ; "mutate(centered := y - mean(y, missing = skip), by = g)"
+      ; "mutate(c := if (x > 0) sum(x, missing = skip) else 0, by = g)"
+      ; "left_join(read_csv(\"labels.csv\"), by = g, missing = skip, relationship = \
+         many_to_one)"
       ]
   in
   let* stages = G.list_size (G.int_range 0 4) stage in
@@ -174,8 +173,8 @@ let pipeline =
     pick
       [ []
       ; [ "select(g, x)" ]
-      ; [ "summarize(n = n(), total = sum(x, missing = skip), by = g)" ]
-      ; [ "summarize(mean_y = mean(y, missing = skip))" ]
+      ; [ "summarize(n := n(), total := sum(x, missing = skip), by = g)" ]
+      ; [ "summarize(mean_y := mean(y, missing = skip))" ]
       ]
   in
   G.return (String.concat " |> " ({|read_csv("small.csv")|} :: (stages @ order @ last)))
@@ -214,22 +213,22 @@ let helpers =
   let chain =
     List.mapi
       (fun i use ->
-         Printf.sprintf "let h%d(x) = %s\n" (i + 1) (use (Printf.sprintf "h%d" i)))
+         Printf.sprintf "h%d(x) := %s\n" (i + 1) (use (Printf.sprintf "h%d" i)))
       uses
   in
   let last = Printf.sprintf "h%d" (List.length uses) in
   let* verb =
     pick
-      [ Printf.sprintf "mutate(z = %s(coalesce(y, 0.0)))" last
-      ; Printf.sprintf "mutate(z = %s(coalesce(y, 0.0)), by = g)" last
+      [ Printf.sprintf "mutate(z := %s(coalesce(y, 0.0)))" last
+      ; Printf.sprintf "mutate(z := %s(coalesce(y, 0.0)), by = g)" last
       ; Printf.sprintf
-          "summarize(z = sum(%s(coalesce(y, 0.0)), missing = skip), by = g)"
+          "summarize(z := sum(%s(coalesce(y, 0.0)), missing = skip), by = g)"
           last
-      ; Printf.sprintf "summarize(z = mean(%s(y), missing = skip), missing = skip)" last
+      ; Printf.sprintf "summarize(z := mean(%s(y), missing = skip), missing = skip)" last
       ]
   in
   G.return
-    ( "let apply(f, v) = f(v)\nlet h0(x) = " ^ first ^ "\n" ^ String.concat "" chain
+    ( "apply(f, v) := f(v)\nh0(x) := " ^ first ^ "\n" ^ String.concat "" chain
     , {|read_csv("small.csv") |> |} ^ verb ^ " |> select(z)" )
 ;;
 
@@ -279,11 +278,11 @@ let extraction =
   let* b = body 3 in
   let* table, argument, context =
     pick
-      [ (true, "y", fun e -> "mutate(z = " ^ e ^ ", missing = skip)")
-      ; (true, "coalesce(y, 0.0)", fun e -> "mutate(z = " ^ e ^ ", by = g)")
-      ; (true, "x", fun e -> "mutate(z = " ^ e ^ ", by = g, missing = skip)")
-      ; (true, "y", fun e -> "summarize(z = sum(" ^ e ^ "), by = g, missing = skip)")
-      ; (true, "2.5", fun e -> "mutate(z = " ^ e ^ ")")
+      [ (true, "y", fun e -> "mutate(z := " ^ e ^ ", missing = skip)")
+      ; (true, "coalesce(y, 0.0)", fun e -> "mutate(z := " ^ e ^ ", by = g)")
+      ; (true, "x", fun e -> "mutate(z := " ^ e ^ ", by = g, missing = skip)")
+      ; (true, "y", fun e -> "summarize(z := sum(" ^ e ^ "), by = g, missing = skip)")
+      ; (true, "2.5", fun e -> "mutate(z := " ^ e ^ ")")
       ; false, "[1.0, 2.0, 4.0]", Fun.id
       ; false, "2.5", Fun.id
       ; false, "Some(2.5)", Fun.id
@@ -299,7 +298,7 @@ let extraction =
 let signature source =
   match
     Elaborate.program
-      (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+      (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
       (Frontend.read source)
   with
   | env, _ -> String.concat "\n" (List.map (fun (_, _, d) -> d) (Scope.bindings env))
@@ -311,10 +310,10 @@ let reference source =
     let items =
       snd
         (Elaborate.program
-           (Scope.empty ~inputs:Native.inputs ~directory:"." ~strict:true ())
+           (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
            (Frontend.read source))
     in
-    let env, shown = Reference.run [] items in
+    let env, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
     match List.rev items with
     | TransformIR.Define (id, _) :: _ ->
       Option.get (Reference.rows (List.assoc id.stamp env))
@@ -334,7 +333,7 @@ let host session ~definitions source ~table =
     then (
       incr counter;
       let name = Printf.sprintf "t%d" !counter in
-      ignore (Session.submit session (Frontend.read ("let " ^ name ^ " = " ^ source)));
+      ignore (Session.submit session (Frontend.read (name ^ " := " ^ source)));
       let result = Session.result session (Session.table session name) in
       let names = List.map fst (Session.table session name).schema in
       Rows
@@ -372,7 +371,7 @@ let sessions =
        let session = Session.create ~project:Project.standalone ~directory:"." in
        Session.set_target session target ~origin:"differential";
        name, session)
-    [ "r-dplyr"; "python-polars" ]
+    (List.map Target.name Target.sessions)
 ;;
 
 let ran = Hashtbl.create 2
@@ -400,9 +399,7 @@ let equivalent expected actual =
 ;;
 
 let agree ?(definitions = "") ~table source =
-  let expected =
-    reference (definitions ^ if table then "let t = " ^ source else source)
-  in
+  let expected = reference (definitions ^ if table then "t := " ^ source else source) in
   let key =
     if definitions <> ""
     then "composed helpers"
@@ -414,6 +411,7 @@ let agree ?(definitions = "") ~table source =
   Hashtbl.replace ran key (total + 1, if expected = Failed then failed + 1 else failed);
   List.for_all
     (fun (name, session) ->
+       Session.Dev.reset session;
        let actual = host session ~definitions source ~table in
        equivalent expected actual
        || QCheck.Test.fail_reportf
@@ -448,11 +446,11 @@ let () =
         ~name:"extracted and inlined helpers"
         (QCheck.make
            ~print:(fun (b, _, extracted, inlined) ->
-             "let f(x) = " ^ render "x" b ^ "\n" ^ extracted ^ "\n" ^ inlined)
+             "f(x) := " ^ render "x" b ^ "\n" ^ extracted ^ "\n" ^ inlined)
            extraction)
         (fun (b, table, extracted, inlined) ->
-           let definitions = "let f(x) = " ^ render "x" b ^ "\n" in
-           let wrap source = if table then "let t = " ^ source else source in
+           let definitions = "f(x) := " ^ render "x" b ^ "\n" in
+           let wrap source = if table then "t := " ^ source else source in
            let outside = reference (definitions ^ wrap extracted)
            and inside = reference (wrap inlined) in
            (equivalent outside inside
@@ -467,7 +465,7 @@ let () =
         ~name:"helpers check in either operand order"
         (QCheck.make ~print:(render "x") (body 4))
         (fun b ->
-           let scheme b = signature ("let f(x) = " ^ render "x" b) in
+           let scheme b = signature ("f(x) := " ^ render "x" b) in
            scheme b = scheme (swapped b)
            || QCheck.Test.fail_reportf "%s\nversus\n%s" (scheme b) (scheme (swapped b)))
     ]

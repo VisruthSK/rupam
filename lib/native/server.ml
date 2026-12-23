@@ -32,7 +32,7 @@ let capabilities () =
     [ "protocol", `Int Version.protocol
     ; "version", `String Version.version
     ; "methods", `List (List.map (fun (name, _) -> `String name) P.methods)
-    ; "targets", `List (List.map (fun (name, _) -> `String name) Target.targets)
+    ; "targets", `List (List.map (fun t -> `String (Target.name t)) Target.sessions)
     ; ( "diagnostics"
       , `List (List.map (fun c -> `String (Diagnostic.name c)) Diagnostic.all) )
     ]
@@ -63,7 +63,12 @@ let handle session : P.request -> Yojson.Safe.t = function
     expect session revision;
     `List (List.map P.event (Session.submit session (Frontend.read source)))
   | Preview { source; offset; limit } ->
-    P.page (Session.preview session (Session.table session source) ~offset ~limit)
+    P.page
+      (Session.preview
+         session
+         (Session.table ~running:true session source)
+         ~offset
+         ~limit)
   | Code { source; target } ->
     `String (Session.code session ~mode:Expression target source)
   | Retarget { target } ->

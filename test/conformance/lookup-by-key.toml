@@ -1,0 +1,14 @@
+status = "active"
+title = "Lookup by key"
+section = "tables.md#keys-and-joins"
+program = '''`lookup(customers, customer_id = 7)` on a key, then on a non-key'''
+expected = '''a `{...}?` row; type error'''
+
+[run]
+source = '''
+customers := Table([{customer_id = 7, name = "Ada"}, {customer_id = 9, name = "Bo"}]) |> assert_key(customer_id)
+(lookup(customers, customer_id = 7), lookup(customers, customer_id = 8))
+'''
+
+[expect]
+value = '''({customer_id = 7, name = "Ada"}, None)'''

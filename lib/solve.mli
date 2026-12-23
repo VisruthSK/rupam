@@ -15,8 +15,18 @@ type index
 exception Mismatch
 exception Shapes of use * use
 
+val stamp : unit -> int
 val every : shape list
 val root : index -> index
+
+type width =
+  | Exact
+  | Binary64
+
+val fresh_width : int -> index
+val known_width : width -> index
+val width_now : index -> width option
+val set_width : index -> width -> unit
 val fresh_shape : ?allowed:shape list -> int -> index
 val known_shape : shape -> index
 val fresh_presence : int -> index

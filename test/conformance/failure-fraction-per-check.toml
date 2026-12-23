@@ -1,0 +1,15 @@
+status = "active"
+title = "Each check has its own failure fraction"
+section = "contracts.md#validation"
+program = '''`validate(id > 1, id > 2, stop_above = 0.4)` on ids 1 to 4'''
+expected = '''`validation-failed` for `id > 2` alone'''
+
+[run]
+source = '''
+t := Table([{id = 1, ok = TRUE}, {id = 2, ok = FALSE}, {id = 3, ok = None}, {id = 4, ok = None}]) |> assert_key(id)
+result := t |> validate(id > 1, id > 2, stop_above = 0.4)
+'''
+
+[expect]
+diagnostic = "validation-failed"
+message = "id > 2 failed 2 of 4 rows (0.50), above 0.4"

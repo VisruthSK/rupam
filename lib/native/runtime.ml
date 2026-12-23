@@ -38,17 +38,45 @@ let suffix : Target.language -> string = function
   | R -> ".R"
 ;;
 
-let run runtime language script =
+let date_range_exit = 78
+
+let with_script runtime language script f =
   let file, channel = Filename.open_temp_file "rupam-" (suffix language) in
   Fun.protect
     ~finally:(fun () -> Sys.remove file)
     (fun () ->
        Fun.protect
          ~finally:(fun () -> close_out_noerr channel)
-         (fun () -> output_string channel (runtime.prelude ^ script));
+         (fun () ->
+            output_string channel runtime.prelude;
+            (match language with
+             | Python ->
+               Printf.fprintf channel "rp_date_range_exit = %d\n" date_range_exit
+             | R -> ());
+            output_string channel script);
        let argv = Array.append runtime.command [| file |] in
-       let pid = Unix.create_process argv.(0) argv Unix.stdin Unix.stdout Unix.stderr in
-       match snd (Unix.waitpid [] pid) with
+       match f argv with
        | Unix.WEXITED 0 -> ()
+       | Unix.WEXITED code when language = Python && code = date_range_exit ->
+         Diagnostic.fail Dialect_capability ("Dates are limited to " ^ Calendar.range)
        | _ -> Diagnostic.fail Host_failure (argv.(0) ^ " exited with an error"))
+;;
+
+let run runtime language script =
+  with_script runtime language script (fun argv ->
+    let pid = Unix.create_process argv.(0) argv Unix.stdin Unix.stdout Unix.stderr in
+    snd (Unix.waitpid [] pid))
+;;
+
+let output runtime language script =
+  let printed = ref "" in
+  with_script runtime language script (fun argv ->
+    let read, write = Unix.pipe ~cloexec:true () in
+    let pid = Unix.create_process argv.(0) argv Unix.stdin write Unix.stderr in
+    Unix.close write;
+    let channel = Unix.in_channel_of_descr read in
+    printed := In_channel.input_all channel;
+    close_in channel;
+    snd (Unix.waitpid [] pid));
+  !printed
 ;;

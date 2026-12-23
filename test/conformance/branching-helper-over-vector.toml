@@ -1,0 +1,15 @@
+status = "active"
+title = "A helper that branches, over a vector"
+section = "types.md#shapes-and-lifting"
+program = '''`size(x) := if (x < 0) -x else x; size([1, -2])`'''
+expected = '''`[1, 2]`: the body uses only scalar operations, so the function lifts element by element'''
+
+[run]
+source = '''
+size(x) := if (x < 0) -x else x
+size([1, -2])
+'''
+
+[expect]
+type = "[Int]"
+value = '''[1, 2]'''

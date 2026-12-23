@@ -1,0 +1,15 @@
+status = "active"
+title = "Largest exact Int promotes to Float"
+section = "types.md#numbers"
+program = '''`i := 9_007_199_254_740_991; i * 1.0 - 9_007_199_254_740_990.0`'''
+expected = '''`1.0 : Float`; every Int promotes to Float exactly'''
+
+[run]
+source = '''
+i := 9_007_199_254_740_991
+i * 1.0 - 9_007_199_254_740_990.0
+'''
+
+[expect]
+type = "Float"
+value = "1.0"

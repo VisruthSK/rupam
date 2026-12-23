@@ -16,11 +16,11 @@ Read first: `docs/spec/performance.md`, `docs/spec/session.md`
 
 ## Method
 
-1. Measure before changing anything. Add a reproducible harness under
-   `test/oracle/` (beside `ipc_bench`, `csv_bench`) that records, separately,
-   checker time, worker start, host execution, Arrow transport, Arrow decode,
-   formatting and terminal paint for each scenario below. Report p50 and p95
-   over repeated runs and the machine.
+1. Measure before changing anything. Extend `rupam-dev measure`, `work` and
+   `scenario` (`dev/`) so they record, separately, checker time, worker
+   start, host execution, Arrow transport, Arrow decode, formatting and
+   terminal paint for each scenario below. Report p50 and p95 over repeated
+   runs and the machine.
 2. Fix the largest attributed cost, re-measure, keep the change only if it is
    faster in an interleaved comparison (alternate old and new binaries in
    one session; WSL timings drift between sessions by 1.5x).
@@ -75,8 +75,8 @@ Application latency is T5 − T1; report it and each stage separately.
   10M rows.
 - A warm edit of one binding with dependents.
 - Viewer: open, scroll to the end, jump, sort by one and two columns, `:hist`,
-  summary and frequencies on a 10M-row result. Add the sort to `foil.toml` as
-  `viewer-sort`, so CI compares it against each pull request's base.
+  summary and frequencies on a 10M-row result. `viewer-sort` in `foil.toml`
+  already compares the sort against each pull request's base.
 - Cancellation of a long grouped computation, then a new command.
 
 ## Known work

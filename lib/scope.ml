@@ -1,5 +1,6 @@
 module T = Types
 module C = TransformIR
+module Stamps = Map.Make (Int)
 
 type parameter =
   { name : string
@@ -13,9 +14,15 @@ type helper =
   ; body : C.expr
   ; requirements : Requirement.t list
   ; requires : (TransformIR.id * Interval.t) list
+  ; constants : (TransformIR.id * Prelude.row) list
   ; obligations : Fact.obligation list
   ; empty : T.presence_var
   ; shared : bool
+  }
+
+type defined =
+  { base : T.base
+  ; present : bool
   }
 
 type template =
@@ -46,10 +53,14 @@ and binding =
 
 and env =
   { names : (string * binding) list
+  ; library : (string * helper) list
+  ; defined : (string * defined) list
   ; inputs : inputs
   ; types : (string * T.scheme) list
   ; refined : (string * Interval.t) list
-  ; known : (TransformIR.id * Interval.t) list
+  ; aliases : (string * (string list * Syntax.annotation)) list
+  ; known : Interval.t Stamps.t
+  ; constants : TransformIR.constant Stamps.t
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -57,12 +68,16 @@ and env =
   ; strict : bool
   ; supply : int ref
   ; elaborated : int ref
+  ; binding : string option
+  ; pending_rev : C.item list
   }
 
 and inputs =
   { columns : string -> Input.column list
   ; digest : string -> string
   ; contract : string -> Contract.t
+  ; absent : string -> string list option
+  ; levels : env -> C.table -> string -> string list
   }
 
 let unresolved path =
@@ -71,14 +86,39 @@ let unresolved path =
     ("The compiler was given no way to read " ^ path ^ "; resolve inputs before checking")
 ;;
 
-let offline = { columns = unresolved; digest = unresolved; contract = unresolved }
+let undiscovered env _ column =
+  Diagnostic.fail
+    Pending_schema
+    (Printf.sprintf
+       "The columns of this pivot are the values of %s, which are not known until the \
+        analysis runs. Run it in a session, or run rupam lock to commit them. To fix \
+        them in the source, write levels ="
+       column
+     ^
+     match env.binding with
+     | Some _ -> ""
+     | None -> ". Naming the pivot with := lets the lock record it")
+;;
 
-let empty ?(inputs = offline) ~directory ~strict () =
+let offline =
+  { columns = unresolved
+  ; digest = unresolved
+  ; contract = unresolved
+  ; absent = (fun _ -> None)
+  ; levels = undiscovered
+  }
+;;
+
+let empty ?(inputs = offline) ~library ~defined ~directory ~strict () =
   { names = []
+  ; library
+  ; defined
   ; inputs
   ; types = []
   ; refined = []
-  ; known = []
+  ; aliases = []
+  ; known = Stamps.empty
+  ; constants = Stamps.empty
   ; variants = []
   ; missing = None
   ; group_missing = None
@@ -86,6 +126,8 @@ let empty ?(inputs = offline) ~directory ~strict () =
   ; strict
   ; supply = ref 0
   ; elaborated = ref 0
+  ; binding = None
+  ; pending_rev = []
   }
 ;;
 
@@ -96,7 +138,18 @@ let fresh_id env name =
 
 let fail span code message = Diagnostic.fail ~span code message
 let bind env name binding = { env with names = (name, binding) :: env.names }
-let signature (h : helper) = T.display h.scheme.body
+
+let constant_role (h : helper) (p : parameter) =
+  List.find_map
+    (fun ((id : C.id), row) -> if id.stamp = p.id.stamp then Some row else None)
+    h.constants
+;;
+
+let signature (h : helper) =
+  T.display
+    ~constant:(List.map (fun p -> Option.is_some (constant_role h p)) h.parameters)
+    h.scheme.body
+;;
 
 let parameter_types (h : helper) =
   match T.repr h.scheme.body.base with
@@ -123,7 +176,6 @@ let clauses (h : helper) uses =
 ;;
 
 let needs (h : helper) =
-  let name r = Prelude.name (Reduction r) in
   let listed = String.concat ", " in
   let of_kind kind =
     List.filter (fun (r : Requirement.t) -> r.kind = kind) h.requirements
@@ -144,7 +196,7 @@ let needs (h : helper) =
     List.concat_map
       (fun (r : Requirement.t) ->
          List.filter_map
-           (fun p -> if keep p then Some (p.name, name r.reduction) else None)
+           (fun p -> if keep p then Some (p.name, r.reader) else None)
            (reads r))
       (of_kind kind)
   in
@@ -153,8 +205,7 @@ let needs (h : helper) =
     List.sort_uniq
       compare
       (List.filter_map
-         (fun (r : Requirement.t) ->
-            if reads r = [] then None else Some (name r.reduction))
+         (fun (r : Requirement.t) -> if reads r = [] then None else Some r.reader)
          (of_kind Requirement.Order))
   in
   let missing = clauses h (uses Requirement.Policy (fun _ -> true)) in
@@ -257,4 +308,6 @@ let rec origin env (t : C.table) =
       (origin env j.left)
       (origin env j.right)
       j.key
+  | Rows _ -> "a table written in the source"
+  | Bind_rows tables -> "rows of " ^ String.concat " and " (List.map (origin env) tables)
 ;;

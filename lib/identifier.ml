@@ -1,23 +1,50 @@
-let keywords =
-  [ "and"
-  ; "or"
-  ; "not"
-  ; "TRUE"
-  ; "FALSE"
-  ; "None"
-  ; "in"
-  ; "let"
-  ; "use"
-  ; "contract"
-  ; "as"
-  ; "fn"
-  ; "if"
-  ; "else"
-  ; "type"
-  ; "match"
-  ; "import"
-  ]
+type keyword =
+  | And
+  | Or
+  | Not
+  | True_literal
+  | False_literal
+  | None_literal
+  | In
+  | Let
+  | Contract
+  | As
+  | Fn
+  | If
+  | Else
+  | Type
+  | Match
+  | Import
+  | Set
+  | End
+[@@deriving enumerate]
+
+let spelling = function
+  | And -> "and"
+  | Or -> "or"
+  | Not -> "not"
+  | True_literal -> "TRUE"
+  | False_literal -> "FALSE"
+  | None_literal -> "None"
+  | In -> "in"
+  | Let -> "let"
+  | Contract -> "contract"
+  | As -> "as"
+  | Fn -> "fn"
+  | If -> "if"
+  | Else -> "else"
+  | Type -> "type"
+  | Match -> "match"
+  | Import -> "import"
+  | Set -> "set"
+  | End -> "end"
 ;;
+
+let keywords =
+  Hashtbl.of_seq (Seq.map (fun k -> spelling k, k) (List.to_seq all_of_keyword))
+;;
+
+let keyword name = Hashtbl.find_opt keywords name
 
 let valid s =
   let rec scan i =
@@ -37,5 +64,5 @@ let valid s =
 let backtick name = "`" ^ String.concat "``" (String.split_on_char '`' name) ^ "`"
 
 let quote name =
-  if valid name && not (List.mem name keywords) then name else backtick name
+  if valid name && not (Hashtbl.mem keywords name) then name else backtick name
 ;;

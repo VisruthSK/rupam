@@ -1,6 +1,9 @@
 type kind =
   | Any
+  | Comparable
   | Number
+  | Date_or_duration
+  | Date_or_period
 
 type shape =
   | Scalar
@@ -29,7 +32,10 @@ and base =
   | Float
   | Bool
   | String
+  | Path
   | Date
+  | Time
+  | Regex
   | Duration
   | Period
   | Tuple of t list
@@ -49,6 +55,8 @@ and var =
   | Unbound of
       { level : int
       ; kind : kind
+      ; width : index option
+      ; stamp : int
       }
   | Link of base
 
@@ -64,6 +72,9 @@ exception Shapes of use * use
 val every : shape list
 val collection : shape list
 val fresh_base : ?kind:kind -> int -> base
+val widest : int -> base list -> base
+val same_width : base -> base -> bool
+val has_width : base -> bool
 val fresh : ?kind:kind -> int -> t
 val fresh_element : int -> t
 val single : base -> t
@@ -90,7 +101,7 @@ val resolve : t -> t
 val resolve_row : row -> row
 val default : ?numbers:bool -> t -> unit
 val default_numbers : t -> unit
-val display : t -> string
+val display : ?constant:bool list -> t -> string
 val display_base : base -> string
 val numeric : base -> bool
 val unify : ?at:span -> t -> t -> unit

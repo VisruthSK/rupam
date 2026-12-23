@@ -131,8 +131,12 @@ let point (p : Lexing.position) =
 let diagnostic (d : Diagnostic.t) =
   let category : category =
     match d.code with
-    | Host_failure | Missing_under_error | Arithmetic_overflow | Contract_failure ->
-      Execution
+    | Host_failure
+    | Missing_under_error
+    | Parse_failure
+    | Conversion_range
+    | Arithmetic_overflow
+    | Contract_failure -> Execution
     | _ -> Diagnostic
   in
   ( category
@@ -163,11 +167,24 @@ let diagnostic (d : Diagnostic.t) =
 
 let typ t = `String (Types.display t)
 
+let ordering : Page.ordering -> Yojson.Safe.t = function
+  | Unordered -> `Null
+  | Ordered keys ->
+    `List
+      (List.map
+         (fun (column, direction) ->
+            `Assoc
+              [ "column", `String column
+              ; "direction", `String (TransformIR.direction_name direction)
+              ])
+         keys)
+;;
+
 let page (p : Page.t) =
   `Assoc
     [ "total", `Int p.total
     ; "offset", `Int p.offset
-    ; "ordering", `String p.ordering
+    ; "ordering", ordering p.ordering
     ; ( "columns"
       , `List
           (List.map
@@ -211,6 +228,27 @@ let event : Session.event -> Yojson.Safe.t = function
         )
       ]
   | Typed t -> `Assoc [ "kind", `String "type"; "type", typ t ]
+  | Validated found ->
+    `Assoc
+      [ "kind", `String "validated"
+      ; ( "checks"
+        , `List
+            (List.map
+               (fun (v : Validation.t) ->
+                  `Assoc
+                    [ "condition", `String v.check.condition
+                    ; "passed", `Int v.passed
+                    ; "failed", `Int v.failed
+                    ; "unknown", `Int v.unknown
+                    ; ( "fraction"
+                      , Option.fold
+                          ~none:`Null
+                          ~some:(fun x -> `Float x)
+                          (Validation.fraction v) )
+                    ; "warning", `Bool (Validation.warns v)
+                    ])
+               found) )
+      ]
   | Inspection_failed d ->
     `Assoc [ "kind", `String "inspection-failed"; "diagnostic", snd (diagnostic d) ]
   | Bars (column, f) ->

@@ -16,6 +16,7 @@ type code =
   | Type_mismatch
   | Infinite_type
   | Wrong_arguments
+  | Needs_constant
   | Not_a_function
   | Not_a_value
   | Not_a_table
@@ -24,9 +25,10 @@ type code =
   | Refinement_required
   | Missing_policy_required
   | Missing_under_error
+  | Parse_failure
+  | Conversion_range
   | Empty_rows
   | Int_range
-  | Inexact_float
   | Arithmetic_overflow
   | Row_domain_mismatch
   | Length_mismatch
@@ -52,9 +54,11 @@ type code =
   | Unsaved_analysis
   | Unsupported_column_type
   | Contract_failure
+  | Validation_failed
   | Invalid_config
   | Missing_target
   | Stale_lock
+  | Pending_schema
   | Host_failure
   | R_range
   | Internal_error
@@ -73,6 +77,18 @@ exception Error of t
 
 let fail ?span ?(related = []) code message =
   raise (Error { code; span; message; related })
+;;
+
+let needs_constant span ~what ~written =
+  fail
+    ~span
+    Needs_constant
+    (Printf.sprintf
+       "%s must be known while Rupam checks the program. Write it as %s, directly or \
+        through a name bound to one; a value computed from data is known only when the \
+        program runs"
+       what
+       written)
 ;;
 
 let of_exn = function
@@ -105,6 +121,7 @@ let name = function
   | Type_mismatch -> "type-mismatch"
   | Infinite_type -> "infinite-type"
   | Wrong_arguments -> "wrong-arguments"
+  | Needs_constant -> "needs-constant"
   | Not_a_function -> "not-a-function"
   | Not_a_value -> "not-a-value"
   | Not_a_table -> "not-a-table"
@@ -113,9 +130,10 @@ let name = function
   | Refinement_required -> "refinement-required"
   | Missing_policy_required -> "missing-policy-required"
   | Missing_under_error -> "missing-under-error"
+  | Parse_failure -> "parse-failure"
+  | Conversion_range -> "conversion-range"
   | Empty_rows -> "empty-rows"
   | Int_range -> "int-range"
-  | Inexact_float -> "inexact-float"
   | Arithmetic_overflow -> "arithmetic-overflow"
   | Row_domain_mismatch -> "row-domain-mismatch"
   | Length_mismatch -> "length-mismatch"
@@ -141,9 +159,11 @@ let name = function
   | Unsaved_analysis -> "unsaved-analysis"
   | Unsupported_column_type -> "unsupported-column-type"
   | Contract_failure -> "contract-failure"
+  | Validation_failed -> "validation-failed"
   | Invalid_config -> "invalid-config"
   | Missing_target -> "missing-target"
   | Stale_lock -> "stale-lock"
+  | Pending_schema -> "pending-schema"
   | Host_failure -> "host-failure"
   | R_range -> "r-range"
   | Internal_error -> "internal-error"
@@ -159,7 +179,7 @@ let explanation = function
     "The input ended while an expression was still open, such as after `|>`, an operator \
      or an open bracket."
   | Bad_interpolation ->
-    "A string slot `{...}` holds exactly one expression. Write `{{` or `}}` for a \
+    "A string slot `{...}` holds exactly one expression. Write `\\{` or `\\}` for a \
      literal brace."
   | Unknown_name ->
     "No binding, function or column with this name is in scope. A suggestion is given \
@@ -174,7 +194,7 @@ let explanation = function
   | Unknown_constructor -> "No enum or variant declares this constructor."
   | Unknown_type -> "No type with this name and number of parameters is declared."
   | Unknown_module -> "Modules and foreign imports are not available for this name."
-  | Unknown_setting -> "`use` accepts `missing` and `group_missing`."
+  | Unknown_setting -> "`set` accepts `missing` and `group_missing`."
   | Unknown_option -> "The verb or function takes no option with this name."
   | Type_mismatch ->
     "The expression has a different type from the one its context requires. Convert \
@@ -182,6 +202,11 @@ let explanation = function
   | Infinite_type ->
     "A value would need to contain itself, for example a function applied to itself."
   | Wrong_arguments -> "The call has the wrong number, order or names of arguments."
+  | Needs_constant ->
+    "A regex pattern, a parse_date format, a floor_date unit, a file path and each piece \
+     of a path must be known while Rupam checks the program: a literal, a name bound to \
+     one, an interpolation of such values, or a number Rupam knows exactly. A function \
+     parameter or a value computed from data is known only when the program runs."
   | Not_a_function -> "Only functions can be called."
   | Not_a_value ->
     "A function was used where a value is required. Call it with arguments."
@@ -199,15 +224,21 @@ let explanation = function
      result missing, `error` stops the run."
   | Missing_under_error ->
     "A missing value reached an operation whose policy is `missing = error`."
+  | Parse_failure ->
+    "Text given to a parser such as `parse_date` is not a value of the type it parses. \
+     Fix the text, or write `invalid = none` (or call `parse_date_or_none`) to turn such \
+     text into `None` and handle it with `match` or `??`."
+  | Conversion_range ->
+    "`Int(x)` was given a whole Float outside the Int range, " ^ Integer.range ^ "."
   | Empty_rows ->
     "A reduction such as `mean` has no value when there are no rows. A `summarize` \
      without `by =` may see none, so its reductions can be missing even over a column \
      with no missing values, and they cannot be used where a present value is needed. \
      Group with `by =`, or give the reduction a fallback with `coalesce`."
-  | Int_range -> "The integer is outside the portable Int range."
-  | Inexact_float ->
-    "The integer cannot be represented exactly as Float64, so it is not promoted \
-     implicitly."
+  | Int_range ->
+    "An integer literal or an integer column value is outside the Int range, "
+    ^ Integer.range
+    ^ "."
   | Arithmetic_overflow ->
     "The result is outside the range of its type. Rupam fails instead of wrapping or \
      producing infinity."
@@ -234,8 +265,8 @@ let explanation = function
     "`assert_key` found a missing or repeated key. Every key component must be present \
      and each combination unique."
   | Unordered_slice ->
-    "A positional operation needs a total row order. `arrange` by columns that include a \
-     key, or establish one with `assert_key`."
+    "A positional operation needs a total row order: no two rows may tie. `arrange` by \
+     enough columns to tell every row apart."
   | Group_missing_without_by -> "`group_missing` applies to grouped verbs. Add `by =`."
   | Nonexhaustive_match ->
     "Every `match` covers every possible value. Add the missing case or `_`."
@@ -247,7 +278,8 @@ let explanation = function
      key types must agree."
   | Join_relationship ->
     "No key proves how many rows match on each side, so the join could multiply rows. \
-     State `relationship = one_to_one`, `many_to_one`, `one_to_many` or `many_to_many`."
+     State `relationship = one_to_one`, `many_to_one`, `one_to_many` or `many_to_many`. \
+     At run time, matching rows that break the stated relationship fail with this code."
   | Join_collision ->
     "Both tables have a non-key column with this name. Rename or drop one side before \
      joining."
@@ -271,6 +303,8 @@ let explanation = function
      reader."
   | Unsupported_column_type ->
     "The file has a column whose physical type Rupam cannot read yet."
+  | Validation_failed ->
+    "More rows failed a check of `validate` than `stop_above =` allows."
   | Contract_failure -> "The data-dict contract could not be loaded or validated."
   | Invalid_config ->
     "A `rupam.toml` key has an invalid value or the file is not valid TOML."
@@ -280,14 +314,17 @@ let explanation = function
   | Stale_lock ->
     "An input, setting or dependency changed since the analysis was locked. Run `rupam \
      lock` and recompile."
+  | Pending_schema ->
+    "The columns of a table depend on data that has not been read. Run the analysis in a \
+     session, or run `rupam lock` to commit them."
   | Host_failure ->
     "The R or Python worker reported an error while running generated code."
   | Internal_error ->
     "Rupam itself failed. This is a bug in Rupam, not in the analysis; the session is \
      unchanged. Please report the input that caused it."
   | R_range ->
-    "`a:b` selects columns from `a` to `b`. For a vector of integers write `a..=b`; to \
-     count down, `a..=b |> rev()`."
+    "`a:b` selects columns from `a` to `b`. For a vector of integers write `a..b`; to \
+     count down, `a..b |> rev()`."
 ;;
 
 let position (p : Lexing.position) =
