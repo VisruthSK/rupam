@@ -206,8 +206,8 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
     | Constant (Float _) -> rule "a Float literal has type Float" (Ground.holds Float typ)
     | Constant (Text _) ->
       rule "a String literal has type String" (Ground.holds String typ)
-    | Constant (Path _) | Absolute_path _ ->
-      rule "a path literal has type Path" (Ground.holds Path typ)
+    | Constant (Path _) -> rule "a path literal has type Path" (Ground.holds Path typ)
+    | Absolute_path _ -> rule "an absolute path is a String" (Ground.holds String typ)
     | Constant (Bool _) -> rule "a Bool literal has type Bool" (bool typ)
     | Constant (Date _) -> rule "a date literal has type Date" (Ground.holds Date typ)
     | Constant (Time _) -> rule "a time literal has type Time" (Ground.holds Time typ)
