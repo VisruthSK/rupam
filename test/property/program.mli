@@ -46,6 +46,7 @@ type binary =
   | Sub
   | Mul
   | Div
+  | Mod
   | Less
   | Less_equal
   | Equal

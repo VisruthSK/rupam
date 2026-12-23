@@ -1,0 +1,14 @@
+status = "active"
+title = "A summary of an empty table divides once"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`summarize(r := 1 / n())` on an empty table'''
+expected = '''`refinement-required`: the summary has one row, whose divisor is 0'''
+
+[run]
+source = '''
+empty := Table([{x = 1}]) |> filter(x > 5)
+result := empty |> summarize(r := 1 / n())
+'''
+
+[expect]
+diagnostic = "refinement-required"

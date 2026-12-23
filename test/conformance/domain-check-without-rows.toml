@@ -1,0 +1,17 @@
+status = "active"
+title = "No row reaches the operation"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`mutate(q := x / size, r := x / n_distinct(x), total := sum(x / size))` on an empty table, where `size` is 0'''
+expected = '''an empty table: nothing is divided, so no check fails'''
+
+[run]
+source = '''
+size := sum([1, -1]) ?? 0
+empty := Table([{x = 1}]) |> filter(x > 5)
+divided := empty |> mutate(q := x / size, r := x / n_distinct(x))
+result := divided |> summarize(rows := n(), total := sum(x / size))
+'''
+
+[expect]
+value = '''rows,total
+0,None'''
