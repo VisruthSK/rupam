@@ -3,7 +3,7 @@ module T = Types
 
 type printing =
   | Native
-  | Rupam
+  | Rupam of { digits : int }
 
 type names =
   { reserved : (string, unit) Hashtbl.t
@@ -13,7 +13,6 @@ type names =
   ; checked : bool
   ; root : Location.root
   ; rooted_files : bool ref
-  ; digits : int
   ; printing : printing
   }
 
@@ -25,12 +24,16 @@ let names ?(digits = Display.default_digits) root reserved =
   ; checked = false
   ; root
   ; rooted_files = ref false
-  ; digits
-  ; printing = Rupam
+  ; printing = Rupam { digits }
   }
 ;;
 
-let digits names = names.digits
+let digits names =
+  match names.printing with
+  | Rupam { digits } -> digits
+  | Native -> Display.default_digits
+;;
+
 let checking names = { names with checked = true }
 let unchecked names = { names with checked = false }
 let checked names = names.checked

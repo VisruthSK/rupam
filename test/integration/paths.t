@@ -118,7 +118,7 @@ agree.
   $ printf 'sales := read_csv("sales.csv")\nabsolute(p"a/../sales.csv") == absolute("sales.csv")\n' > loose/report.rp
   $ rupam lock --target python-polars loose/report.rp > /dev/null
   $ rupam run --target python-polars loose/report.rp
-  True
+  TRUE
   $ printf 'sales := read_csv("sales.csv")\nwrite_parquet(sales, "mirror.parquet")\n' > loose/analysis/mirror.rp
   $ rupam lock --target python-polars loose/analysis/mirror.rp > /dev/null
   $ rupam run --target python-polars loose/analysis/mirror.rp && rupam-dev show loose/mirror.parquet && rm loose/mirror.parquet
@@ -148,12 +148,12 @@ machine that does not name its own disks that way.
   > absolute(p"/../data.csv")
   > RP
   $ for target in python-polars r-tidypolars r-dplyr; do rupam run --target "$target" loose/roots.rp; done
-  C:/data.csv
-  //server/share/data.csv
-  /data.csv
-  [1] "C:/data.csv"
-  [1] "//server/share/data.csv"
-  [1] "/data.csv"
-  [1] "C:/data.csv"
-  [1] "//server/share/data.csv"
-  [1] "/data.csv"
+  "C:/data.csv"
+  "//server/share/data.csv"
+  "/data.csv"
+  "C:/data.csv"
+  "//server/share/data.csv"
+  "/data.csv"
+  "C:/data.csv"
+  "//server/share/data.csv"
+  "/data.csv"

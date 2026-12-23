@@ -35,3 +35,20 @@ A summary gets a temporary name only when a later one still reads the original c
       .by = all_of("g")
     ) |>
     rename(x = x_)
+
+`rupam run` prints in Rupam's format on every target.
+
+  $ printf '9007199254740991\n2.0 / 3.0\nTRUE\n"text"\n' > shown.rp
+  $ for target in python-polars r-dplyr r-tidypolars; do rupam run --target $target shown.rp; done
+  9007199254740991
+  0.6667
+  TRUE
+  "text"
+  9007199254740991
+  0.6667
+  TRUE
+  "text"
+  9007199254740991
+  0.6667
+  TRUE
+  "text"
