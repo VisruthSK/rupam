@@ -286,7 +286,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen, `None` | enum levels Torgersen, Biscoe, Dream in that order; `None` kept; the absent level Dream is allowed; a value outside the levels is an error in checked execution | pending |
-| enum-reorder | Reordering an enum | `enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid` | High < Mid < Low; the second call is a static error that names the missing level | pending |
+| enum-reorder | Reordering an enum | `enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid` | the levels are listed High, Mid, Low, and the type stays the same; the second call is a static error that names the missing level | pending |
 | field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 

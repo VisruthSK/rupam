@@ -1194,6 +1194,7 @@ module Make (Tables : TABLES) = struct
         in
         located
           (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels ~fill)
+      | Mutate { name; value; _ } when C.is_column name value -> input
       | Mutate
           { name
           ; value =

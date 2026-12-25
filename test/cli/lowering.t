@@ -61,3 +61,30 @@ A newtype leaves nothing behind in the generated code.
   ben = ann + 1
   padded = format(ann, "03d")
   same = ann == ben
+
+Wrapping a column in place changes its type and leaves no step behind, and so
+does assigning a column to itself.
+
+  $ cat > wrapped.rp <<'RP'
+  > type Name = new String
+  > t := Table([{n = "a", x = 1}])
+  > named := t |> mutate(n := Name(n))
+  > plain := t |> mutate(x := x)
+  > both := t |> mutate(n := Name(n)) |> mutate(y := x + 1)
+  > RP
+  $ rupam-dev code wrapped.rp | sed -n '/^named <-/,/^# source/p'
+  named <- t_
+  plain <- t_
+  both <- t_ |>
+    mutate(y = x + 1)
+  
+  # source map
+  $ rupam-dev code --target python-polars wrapped.rp | sed -n '/^named = /,/^# source/p'
+  named = t
+  plain = t
+  both = (
+      t
+      .with_columns((pl.col("x") + pl.lit(1, dtype=pl.Int64)).alias("y"))
+  )
+  
+  # source map
