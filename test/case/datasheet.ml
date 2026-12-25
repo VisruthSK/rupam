@@ -10,7 +10,7 @@ let introduction =
    An item is **supported** when all of its fixtures pass on the reference\n\
    evaluator, r-dplyr, r-tidypolars and python-polars, which CI checks. A\n\
    **pending** item is written as it should read, with the reason it does not run\n\
-   yet. Where the reason is a missing construct, its spelling is a proposal.\n\n\
+   yet. The spelling of a construct that is not specified may still change.\n\n\
    The rows of a Rupam table have no position, so operations that use one are\n\
    written with a key or an explicit order.\n"
 ;;

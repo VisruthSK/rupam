@@ -150,7 +150,14 @@ Windows.
    then it compares every sorted result exactly.
 2. **B2T2 in full**: every program in the
    [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs on
-   every target, and [the datasheet](b2t2.md) records each as supported.
+   every target, and [the datasheet](b2t2.md) records each as supported. A
+   result reached by key, name or explicit order instead of position counts as
+   supported. In order: `slice_sample(n =, by =)`, and `pull(t, column)`, which
+   needs a total order; vectors and records in table cells, designed for nested
+   JSON from web APIs, with `nest` and `unnest`, while a table in a cell stays
+   an error; selectors in `pivot_longer`, then reductions across the columns of
+   a row. `cross_join` comes when joins are next changed. No function for a
+   table's column names is planned, so `header` and `ncols` stay pending.
 3. **The data analysts actually have**: `DateTime` with zones
    (`datetimes-different-zones`, `joining-different-key-types`,
    `newtype-needs-unwrapping`), stored as a UTC instant with the zone name in

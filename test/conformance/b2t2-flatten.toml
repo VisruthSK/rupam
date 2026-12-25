@@ -1,5 +1,5 @@
 status = "pending"
-reason = '''a cell cannot hold several values yet; `unnest` is still to be designed'''
+reason = '''a cell cannot hold several values yet; `unnest` is decided but not specified'''
 title = "flatten"
 section = "b2t2.md#table-api"
 program = '''one row for each quiz score of `gradebookSeq`'''

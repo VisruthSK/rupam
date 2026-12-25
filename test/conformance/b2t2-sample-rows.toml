@@ -1,5 +1,5 @@
 status = "pending"
-reason = '''Rupam has no random sampling of rows; `slice_sample` is still to be designed'''
+reason = '''`slice_sample` is decided but not built'''
 title = "sampleRows"
 section = "b2t2.md#example-programs"
 program = '''two random rows of any table, by a helper; the rows are counted because the sample varies'''

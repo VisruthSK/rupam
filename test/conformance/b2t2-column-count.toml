@@ -1,5 +1,5 @@
 status = "pending"
-reason = '''a table's column names are not a value yet; `names` is still to be designed'''
+reason = '''a table's column names are not a value, and no function for them is planned'''
 title = "ncols"
 section = "b2t2.md#table-api"
 program = '''how many columns `students` has'''

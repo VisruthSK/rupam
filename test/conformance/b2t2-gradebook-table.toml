@@ -1,5 +1,5 @@
 status = "pending"
-reason = '''a cell cannot hold several values yet; vector columns are still to be designed'''
+reason = '''a cell cannot hold several values yet; vector columns are decided but not specified'''
 title = "gradebookTable"
 section = "b2t2.md#example-tables"
 program = '''`gradebookTable`, with a vector of records in each cell'''

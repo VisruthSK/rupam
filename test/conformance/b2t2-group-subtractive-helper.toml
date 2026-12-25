@@ -1,5 +1,5 @@
 status = "pending"
-reason = '''a cell cannot hold several values yet; `nest` and `everything` are still to be designed'''
+reason = '''a cell cannot hold several values yet; `nest` is decided but not specified, and neither is a way to name every other column'''
 title = "groupBySubtractive"
 section = "b2t2.md#example-programs"
 program = '''a helper that groups any table by any column and drops the column'''
