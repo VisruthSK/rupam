@@ -1,5 +1,15 @@
-status = "pending"
+status = "active"
 title = "Newtype needs unwrapping"
 section = "types.md#newtypes"
 program = '''nominal Usd used in `log` without explicit unwrapping'''
-expected = '''type error; explicit base conversion works with positive refinement'''
+expected = '''type error; `log(Float(price))` is accepted (newtype-keeps-refinement)'''
+
+[run]
+source = '''
+type Usd = new Float
+price := Usd(12.5)
+log(price)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

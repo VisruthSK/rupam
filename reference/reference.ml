@@ -19,6 +19,7 @@ type value =
   | List of value list
   | Record of (string * value) list
   | Variant of string * value list
+  | Wrapped of string * value
   | Closure of C.id list * C.expr * env
   | Primitive of string
   | Frame of frame
@@ -58,11 +59,36 @@ let rec written float = function
     ^ "}"
   | Variant (n, []) -> n
   | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
+  | Wrapped (n, v) -> n ^ "(" ^ written float v ^ ")"
   | Closure _ | Primitive _ -> "<function>"
   | Frame f -> Printf.sprintf "<table of %d rows>" f.rows
 ;;
 
-let display = written (Display.digits Display.default_digits)
+let rec wrapped (typ : T.t) v =
+  match T.vector_element typ, typ.base, v with
+  | _, _, Missing -> Missing
+  | Some element, _, List vs -> List (List.map (wrapped element) vs)
+  | Some _, _, v -> v
+  | None, Nested typ, v -> wrapped typ v
+  | None, Newtype { name; _ }, v -> Wrapped (name, v)
+  | None, Tuple types, Tuple vs -> Tuple (List.map2 wrapped types vs)
+  | None, Record row, Record fields ->
+    let field (n, v) =
+      n, Option.fold (List.assoc_opt n row.fields) ~none:v ~some:(fun t -> wrapped t v)
+    in
+    Record (List.map field fields)
+  | None, _, v -> v
+;;
+
+let rec bare = function
+  | Wrapped (_, v) -> v
+  | Tuple vs -> Tuple (List.map bare vs)
+  | List vs -> List (List.map bare vs)
+  | Record fields -> Record (List.map (fun (n, v) -> n, bare v) fields)
+  | v -> v
+;;
+
+let display typ v = written (Display.digits Display.default_digits) (wrapped typ v)
 
 let rows = function
   | Frame f ->
@@ -464,7 +490,8 @@ let rec matches env (p : C.pattern) v =
     let below = Option.fold ~none:true ~some:(within (-1)) high in
     if above && below then Some env else None
   | Between _, _ -> None
-  | Tag (n, ps), Variant (m, vs) when n = m -> all env ps vs
+  | Unwrapped p, v -> matches env p v
+  | Tag (n, ps), Variant (m, vs) when n = m -> all env ps (List.map bare vs)
   | Tag _, _ -> None
   | Elements ps, Tuple vs -> all env ps vs
   | Elements _, _ -> None
@@ -664,6 +691,7 @@ let rec eval env ?rows (e : C.expr) =
        then fail e Conversion_range "Int() was given a value outside the Int range"
        else Int (Integer.of_int (Float.to_int f))
      | v, _ -> v)
+  | Nominal x -> here x
   | Lift (bound, body) ->
     let values = List.map (fun (id, x) -> id.C.stamp, here x) bound in
     if List.exists (fun (_, v) -> v = Missing) values
@@ -714,7 +742,8 @@ let rec eval env ?rows (e : C.expr) =
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
   | Call { helper; args; _ } ->
     apply e (here (C.remake e (Variable helper))) (List.map here args)
-  | Construct (n, xs) -> Variant (n, List.map here xs)
+  | Construct (n, xs) ->
+    Variant (n, List.map (fun (x : C.expr) -> wrapped x.typ (here x)) xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body
   | Tuple xs -> Tuple (List.map here xs)
   | List xs -> List (List.map here xs)

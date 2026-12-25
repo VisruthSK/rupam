@@ -370,8 +370,8 @@ write_csv(summary, "summary.csv")
 - `schema =` on `read_csv`, `read_tsv` or `read_parquet` takes a closed record
   type naming every column of the file exactly once; extra, duplicate or
   absent columns are errors, and schema order determines output order. Each
-  column type is `Int`, `Float`, `Bool`, `String` or `Date`, or an alias or
-  nominal type over one, optionally `?`, with no refinement. CSV and TSV
+  column type is `Int`, `Float`, `Bool`, `String`, `Date` or `Time`, an alias
+  or newtype over one, or an enum, optionally `?`, with no refinement. CSV and TSV
   columns are parsed as declared: `String` reads the exact text, `Float`
   accepts integers, and any other type must parse every value. A Parquet
   column must have the declared type, except that an integer column may be

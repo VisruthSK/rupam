@@ -53,8 +53,18 @@ let rec mentions_arrow (t : T.t) =
   | Nested t -> mentions_arrow t
   | Tuple ts | Variant (_, ts) -> List.exists mentions_arrow ts
   | Record row | Table row -> List.exists (fun (_, t) -> mentions_arrow t) row.fields
-  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _
-    -> false
+  | Int
+  | Float
+  | Bool
+  | String
+  | Path
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Newtype _
+  | Var _ -> false
 ;;
 
 let rec scalar_compatible (t : T.t) =
@@ -68,8 +78,18 @@ let rec scalar_compatible (t : T.t) =
   | Tuple ts | Variant (_, ts) -> List.for_all scalar_compatible ts
   | Arrow (ts, t) -> List.for_all scalar_compatible (t :: ts)
   | Record row | Table row -> List.for_all (fun (_, t) -> scalar_compatible t) row.fields
-  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _
-    -> true
+  | Int
+  | Float
+  | Bool
+  | String
+  | Path
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Newtype _
+  | Var _ -> true
 ;;
 
 let helper env name (params : Syntax.parameter list) body =
@@ -229,6 +249,43 @@ let fresh_type env name =
 
 let declare_type env name t = { env with types = (name, T.generalize 0 t) :: env.types }
 
+let fresh_constructor env name =
+  let wraps = function
+    | n, Wrapper _ -> n = name
+    | _ -> false
+  in
+  if
+    List.exists (fun (_, cs) -> List.mem_assoc name cs) env.variants
+    || List.exists wraps env.names
+  then Diagnostic.fail Duplicate_name ("Duplicate constructor " ^ name)
+;;
+
+let newtype env name body constraints =
+  fresh_type env name;
+  fresh_constructor env name;
+  if Prelude.conversion name <> None
+  then Diagnostic.fail Duplicate_name (name ^ " is a built-in type");
+  let t = annotation env [] 1 body in
+  let holds = T.repr t.base in
+  let plain = T.shape_now t.shape = Some Scalar && not (T.is_optional t) in
+  if not (plain && List.mem holds Source.column_bases)
+  then
+    Diagnostic.fail
+      Wrong_arguments
+      "A newtype wraps one required Int, Float, Bool, String, Date or Time";
+  List.iter
+    (fun c ->
+       if c <> "comparable"
+       then Diagnostic.fail Wrong_arguments ("deriving takes only comparable, not " ^ c);
+       if holds = Bool
+       then Diagnostic.fail Unsupported_feature "Bool values cannot be ordered yet")
+    constraints;
+  let wrapped : T.newtype =
+    { name; holds; comparable = constraints <> []; within = requirement env [] 1 body }
+  in
+  bind (declare_type env name (T.single (Newtype wrapped))) name (Wrapper wrapped)
+;;
+
 let variant env name params constructors =
   fresh_type env name;
   let ps = type_parameters params in
@@ -239,9 +296,8 @@ let variant env name params constructors =
   let tags =
     List.fold_left
       (fun tags (tag, fields) ->
-         if
-           List.exists (fun (_, cs) -> List.mem_assoc tag cs) env.variants
-           || List.mem_assoc tag tags
+         fresh_constructor env tag;
+         if List.mem_assoc tag tags
          then Diagnostic.fail Duplicate_name ("Duplicate constructor " ^ tag);
          let args = List.map (fun (_, a) -> annotation env ps 1 a) fields in
          (tag, T.generalize 0 (if args = [] then t else T.single (Arrow (args, t))))
@@ -265,7 +321,22 @@ let variant env name params constructors =
 ;;
 
 let rec declaration env (d : Syntax.declaration) =
+  let unwraps name =
+    match lookup env name with
+    | Some (Wrapper _) -> true
+    | _ -> false
+  in
+  let taken_apart name names value =
+    let name, value = deconstruct name names value in
+    declaration env (Let (name, None, value))
+  in
   match d with
+  | Let (name, Some params, body) when unwraps name ->
+    if List.exists (fun (p : Syntax.parameter) -> p.annotation <> None) params
+    then fail body.span Wrong_arguments "A pattern names values without their types";
+    taken_apart name (List.map (fun (p : Syntax.parameter) -> p.name) params) body
+  | Let (name, None, { form = Lambda (names, body); _ }) when unwraps name ->
+    taken_apart name names body
   | Let (name, Some params, body) -> function_ env name params body
   | Let (name, None, { form = Lambda (params, body); _ }) ->
     function_
@@ -324,6 +395,7 @@ let rec declaration env (d : Syntax.declaration) =
        | None -> env)
     , [] )
   | Type (name, params, constructors) -> variant env name params constructors
+  | Newtype (name, body, constraints) -> newtype env name body constraints, []
   | Import ("polars", alias) ->
     if env.strict
     then

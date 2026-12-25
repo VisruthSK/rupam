@@ -1,0 +1,17 @@
+status = "active"
+title = "Printing and inserting a newtype"
+section = "types.md#conversions"
+program = '''a `PatientId` printed alone, in a vector and in a tuple, and inserted in text'''
+expected = '''printing keeps the wrapper; interpolation and `String` use the base value'''
+
+[run]
+source = '''
+type PatientId = new Int
+type Name = new String
+id := PatientId(5)
+ann := Name("Ann")
+(id, [id, PatientId(7)], ann, "{id} {ann}", String(id), String(ann))
+'''
+
+[expect]
+value = '''(PatientId(5), [PatientId(5), PatientId(7)], Name("Ann"), "5 Ann", "5", "Ann")'''
