@@ -57,6 +57,12 @@ let column_name (x : Syntax.expr) =
       (Printf.sprintf "Expected a column name, not %s" (Format.expression x))
 ;;
 
+let several (x : Syntax.expr) =
+  match x.form with
+  | Tuple xs | List xs -> xs
+  | _ -> [ x ]
+;;
+
 let column_names (x : Syntax.expr) =
   match x.form with
   | Tuple xs | List xs -> List.map column_name xs
@@ -295,7 +301,7 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
     (match x.form with
      | List keys -> List.map key keys
      | _ -> [ key x ])
-  | Cols -> column_names x
+  | Cols -> several x
   | Levels -> column_names x
   | Names_to -> column_name x
   | Values_to -> column_name x
@@ -480,11 +486,6 @@ let across context span (t : C.table) expansion ~hidden (arguments : arguments) 
             Unknown_option
             ("across takes no option named " ^ label_name (argument_label label)))
       arguments
-  in
-  let several (x : Syntax.expr) =
-    match x.form with
-    | Tuple xs | List xs -> xs
-    | _ -> [ x ]
   in
   let selectors, functions =
     match positional with
@@ -1282,13 +1283,12 @@ let pivot_wider context span (t : C.table) g =
   { (reshaped t ids schema ~hidden) with keys = [ ids ] }
 ;;
 
-let pivot_longer span (t : C.table) g =
+let pivot_longer context span (t : C.table) g =
   if g.rest <> [] then fail span Pivot_shape "pivot_longer takes named arguments only";
-  let columns = needed span g Cols
+  let columns = selected context span t (needed span g Cols)
   and names_to = needed span g Names_to
   and values_to = needed span g Values_to in
-  if columns = [] || not (distinct columns)
-  then fail span Pivot_shape "cols must be distinct and nonempty";
+  if columns = [] then fail span Pivot_shape "cols must select at least one column";
   let types = List.map (column span t) columns in
   let element =
     List.fold_left
@@ -1804,7 +1804,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
         t.schema
     in
     add span (Assert_key columns) { t with schema; keys = columns :: t.keys }
-  | Pivot_longer -> pivot_longer span t g
+  | Pivot_longer -> pivot_longer context span t g
   | Pivot_wider -> pivot_wider context span t g
   | Join kind -> join context span kind t g
   | Bind_rows -> bind_rows context span t g
