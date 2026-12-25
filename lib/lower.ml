@@ -8,14 +8,16 @@ open Terms
 type context =
   { env : Scope.env
   ; bound : (int * C.expr) list
+  ; rows : Rows.t
   ; parameters : (int, T.base) Hashtbl.t
   }
 
-let context env = { env; bound = []; parameters = Hashtbl.create 4 }
+let context env = { env; bound = []; rows = Rows.none; parameters = Hashtbl.create 4 }
 
 let ground ctx t =
   Ground.of_solved
     ~parameter:(fun stamp base -> Hashtbl.replace ctx.parameters stamp base)
+    ~rows:ctx.rows
     t
 ;;
 
@@ -29,7 +31,7 @@ let solver ctx =
       base)
 ;;
 
-let make span typ node = { C.node; typ; span }
+let make = C.solved
 let is_list = Ground.is_vector
 let list_element t = Option.value (Ground.vector_element t) ~default:t
 let scalar (x : C.expr) = C.shape x = Scalar && not (is_list x.typ)
@@ -104,11 +106,11 @@ type operand =
   ; strict : bool
   }
 
-let operands (e : C.expr) =
+let operands typ (node : C.node) =
   let one vectors strict value = { value; vectors; strict } in
-  match e.node with
+  match node with
   | Binary (op, a, b) ->
-    let vectors = vector_operator op || is_list e.typ
+    let vectors = vector_operator op || is_list typ
     and strict = op <> And && op <> Or in
     Some
       ( [ one vectors strict a; one vectors strict b ]
@@ -187,21 +189,22 @@ let without_missing arms =
     arms
 ;;
 
-let choice (e : C.expr) (c : C.expr) a b =
+let choice span typ (c : C.expr) a b =
   if Ground.is_optional c.typ
   then (
-    let typ = Ground.optional e.typ in
+    let typ = Ground.optional typ
+    and known = C.retype (Ground.present c.typ) c in
     let absent =
-      make c.span (Ground.column (Ground.single Bool)) (C.Builtin (Absent, [ c ]))
+      make c.span (Ground.beside c.typ (Ground.single Bool)) (C.Builtin (Absent, [ c ]))
     in
     make
-      e.span
+      span
       typ
-      (C.If (absent, make e.span typ C.Absent, make e.span typ (C.If (c, a, b)))))
-  else e
+      (C.If (absent, make span typ C.Absent, make span typ (C.If (known, a, b)))))
+  else make span typ (C.If (c, a, b))
 ;;
 
-let rec lift env (e : C.expr) operands (build : C.expr list -> C.node) =
+let rec lift env span typ operands (build : C.expr list -> C.node) =
   let over_vector o = o.vectors && is_list o.value.typ in
   let over_absence o = o.strict && scalar o.value && Ground.is_optional o.value.typ in
   let bind test name retype operands =
@@ -236,44 +239,44 @@ let rec lift env (e : C.expr) operands (build : C.expr list -> C.node) =
       else if o.strict && scalar o.value && C.reduces o.value && C.columns o.value = []
       then (
         let id = fresh_id env "reduced" in
-        [ id, o.value ], { o with value = { o.value with node = Variable id } })
+        [ id, o.value ], { o with value = C.remake o.value (Variable id) })
       else [], o
     in
     (* None is one value for every element, whatever shape its context gave it. *)
     let single o =
       match o.value.node with
       | Absent when is_list o.value.typ ->
-        { o with value = { o.value with typ = list_element o.value.typ } }
+        { o with value = C.retype (list_element o.value.typ) o.value }
       | _ -> o
     in
     let operands = List.map single operands in
     let lets, operands = List.split (List.map once operands) in
     let bound, elements = bind over_vector "element" list_element operands in
     let elements = List.map (fun o -> { o with vectors = false }) elements in
-    let body = lift env { e with typ = list_element e.typ } elements build in
+    let body = lift env span (list_element typ) elements build in
     List.fold_right
-      (fun (id, v) (body : C.expr) -> { body with node = C.Let (id, v, body) })
+      (fun (id, v) (body : C.expr) -> C.remake body (C.Let (id, v, body)))
       (List.concat lets)
-      (each e.span e.typ bound body))
+      (each span typ bound body))
   else if
-    C.shape e = Scalar && Ground.is_optional e.typ && List.exists over_absence operands
+    Ground.rows typ = None && Ground.is_optional typ && List.exists over_absence operands
   then (
     let bound, operands = bind over_absence "v" Ground.present operands in
     make
-      e.span
-      (Ground.optional e.typ)
-      (C.Lift (bound, make e.span (Ground.present e.typ) (build (values operands)))))
-  else { e with node = build (values operands) }
+      span
+      (Ground.optional typ)
+      (C.Lift (bound, make span (Ground.present typ) (build (values operands)))))
+  else make span typ (build (values operands))
 ;;
 
 let combine env span typ node =
-  let e = make span typ node in
   match node with
-  | C.If (c, a, b) when (not (is_list c.typ)) && C.shape c = Columnar -> choice e c a b
+  | C.If (c, a, b) when (not (is_list c.typ)) && C.shape c = Columnar ->
+    choice span typ c a b
   | _ ->
-    (match operands e with
-     | Some (operands, build) -> lift env e operands build
-     | None -> e)
+    (match operands typ node with
+     | Some (operands, build) -> lift env span typ operands build
+     | None -> make span typ node)
 ;;
 
 let rec pattern_values (subject : C.expr) (p : C.pattern) =
@@ -281,7 +284,7 @@ let rec pattern_values (subject : C.expr) (p : C.pattern) =
   | Wildcard | Equals _ | Missing | Between _ | Tag _ -> []
   | Bind id -> [ id, subject ]
   | Named (id, p) -> (id, subject) :: pattern_values subject p
-  | Present p -> pattern_values { subject with typ = Ground.present subject.typ } p
+  | Present p -> pattern_values (C.retype (Ground.present subject.typ) subject) p
   | Fields fields ->
     let typ name =
       match subject.typ.base with
@@ -307,12 +310,15 @@ let decide
       arms
       typ
   =
-  let vector =
-    List.find_opt
-      (fun (x : C.expr) -> is_list x.typ)
-      (match subject.C.node with
-       | Tuple xs -> xs
-       | _ -> [ subject ])
+  let subjects =
+    match subject.C.node with
+    | Tuple xs -> xs
+    | _ -> [ subject ]
+  in
+  let vector = List.find_opt (fun (x : C.expr) -> is_list x.typ) subjects
+  and rows =
+    List.find_map (fun (x : C.expr) -> Ground.rows x.typ) subjects
+    |> Option.value ~default:Rows.none
   in
   let one = Ground.single Bool in
   let truth value = make span one (C.Constant (Bool value)) in
@@ -324,7 +330,7 @@ let decide
       | Builtin (_, xs) -> List.exists (fun (x : C.expr) -> is_list x.typ) xs
       | _ -> false
     in
-    build at (if each then Ground.vector one else Ground.column one) node
+    build at (if each then Ground.vector one else Ground.column rows one) node
   in
   let known (e : C.expr) =
     let absent = make e.span one (C.Constant (Bool false)) in
@@ -521,7 +527,7 @@ let rec expr ctx (e : D.expr) : C.expr =
     here (Slice (x, low, Option.map go high))
   | Foreign (m, f, xs) -> here (Foreign (m, f, List.map go xs))
 
-and table ctx t = C.convert_table ~typ:(ground ctx) (expr ctx) t
+and table ctx t = C.convert_table ~typ:(ground ctx) (fun rows -> expr { ctx with rows }) t
 
 and variable ctx span typ id =
   match Scope.helper ctx.env id, typ.base with
@@ -583,14 +589,15 @@ and call ctx span typ (h : helper) args =
     let body = Helper.opened ctx.env h copy in
     D.iter (fun x -> T.default x.typ) body;
     let bound = List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args in
-    { (expr (within ctx bound) body) with typ }
+    C.retype typ (expr (within ctx bound) body)
   in
   if List.exists (fun x -> C.shape x = Columnar) args
   then instance args
   else
     lift
       ctx.env
-      (make span typ C.Absent)
+      span
+      typ
       (List.map2
          (fun (vectors, strict) value -> { value; vectors; strict })
          (Helper.lifts h)
@@ -604,7 +611,7 @@ and call ctx span typ (h : helper) args =
                    | Constant _ | Variable _ | Absent -> None, value
                    | _ ->
                      let id = fresh_id ctx.env "argument" in
-                     Some (id, value), { value with node = Variable id })
+                     Some (id, value), C.remake value (Variable id))
                 args)
          in
          let inline =
@@ -656,12 +663,12 @@ and vector_match ctx span typ subject subjects arms =
          | Variable _ | Constant _ -> None, x
          | _ ->
            let id = fresh_id ctx.env "subject" in
-           Some (id, x), { x with node = Variable id })
+           Some (id, x), C.remake x (Variable id))
       subjects
   in
   let subject =
     match subject.node with
-    | Tuple _ -> { subject with node = C.Tuple (List.map snd named) }
+    | Tuple _ -> C.remake subject (C.Tuple (List.map snd named))
     | _ -> snd (List.hd named)
   in
   let chosen =

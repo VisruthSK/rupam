@@ -240,6 +240,7 @@ let printed_constant ~digits (e : C.expr) =
 let patterns dialect (row : Prelude.row) (args : C.expr list) =
   match row, args with
   | Detect, [ x; ({ node = Constant (Regex r); _ } as pattern) ] ->
-    [ x; { pattern with node = Constant (Text (Regex.lower dialect r)) } ]
+    let text = Ground.single String in
+    [ x; C.remake ~typ:text pattern (Constant (Text (Regex.lower dialect r))) ]
   | _ -> args
 ;;

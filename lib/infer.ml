@@ -304,7 +304,7 @@ and node ctx (x : Syntax.expr) : C.expr =
     v
   | Call ({ form = Name (Bare, "Some"); _ }, [ (None, v) ]) ->
     let v = here v in
-    { v with typ = T.optional v.typ }
+    C.retype (T.optional v.typ) v
   | Call ({ form = Field ({ form = Name (Bare, m); _ }, f); _ }, args)
     when match lookup ctx.env m with
          | Some (Module _) -> true
@@ -382,7 +382,7 @@ and node ctx (x : Syntax.expr) : C.expr =
      | Some false, _ -> match_ ctx span subject arms
      | Some true, _ -> match_ ctx span subject (present_arms span arms)
      | None, typ ->
-       let view = { subject with typ = T.present typ } in
+       let view = C.retype (T.present typ) subject in
        let present = match_ ctx span view arms in
        let presence = typ.presence in
        let none = make { present.typ with presence } Absent in
@@ -494,7 +494,7 @@ and list ctx span (xs : C.expr list) =
     let value =
       List.fold_left
         (fun t (x : C.expr) ->
-           let _, _, t = common x.span { first with typ = T.single t } x in
+           let _, _, t = common x.span (C.retype (T.single t) first) x in
            t)
         (parts span first.typ).base
         rest
@@ -710,9 +710,7 @@ and refine_present ctx condition truth present =
          in
          { ctx with columns = Some { row with fields } }
        | Variable id, _ ->
-         let inside =
-           Inline { value = { x with typ = T.present x.typ }; rows = ctx.stage }
-         in
+         let inside = Inline { value = C.retype (T.present x.typ) x; rows = ctx.stage } in
          let whole =
            match ctx.whole, lookup ctx.env id.name with
            | Some whole, Some before ->
@@ -885,7 +883,7 @@ and convert ctx span n (target : Prelude.conversion) args =
     interpolate ctx span [ Slot { value; format = None; echo = None } ]
   | (To_int | To_float), [ (None, value) ] ->
     let x = expr ctx value in
-    let result (converted : C.expr) = { converted with span } in
+    let result (converted : C.expr) = C.respan span converted in
     (match target, T.repr (parts x.span x.typ).base with
      | To_float, (Float | Int | Var _) -> result (to_float x)
      | To_float, Bool -> result (converted x T.Float)
@@ -1165,11 +1163,11 @@ and constant_passed ctx h p (v : C.expr) =
   match Scope.constant_role h p with
   | None -> v
   | Some row ->
-    let constant c base = { v with node = Constant c; typ = T.single base } in
+    let constant c base = C.remake ~typ:(T.single base) v (Constant c) in
     (match constant_value ctx v, row with
      | Some (Text s), Detect -> constant (Regex (Regex.exactly s)) T.Regex
      | Some (Text s), Absolute -> constant (Path s) T.Path
-     | Some c, _ -> { v with node = Constant c }
+     | Some c, _ -> C.remake v (Constant c)
      | None, _ when promised ctx row v -> v
      | None, _ ->
        (match Builtins.constant_argument row with

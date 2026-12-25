@@ -42,10 +42,15 @@ type ties =
   | Max_ties
   | Dense_ties
 
-type ('t, 'g) expression =
+type _ phase =
+  | Unsolved : Types.t phase
+  | Solved : Ground.t phase
+
+type ('t, 'g) expression = private
   { node : ('t, 'g) form
   ; typ : 't
   ; span : Syntax.span
+  ; phase : 't phase
   }
 
 and ('t, 'g) form =
@@ -172,6 +177,8 @@ type ('t, 'g) demand =
   | Matched of int
   | Whole_group
 
+type access = Reads of string
+
 type ('t, 'g) computed_domain =
   | Domain_range of ('t, 'g) expression * ('t, 'g) expression
   | Domain_items of ('t, 'g) expression list
@@ -181,12 +188,27 @@ module type GRAMMAR = sig
 
   val exists : (('t, 't t) expression -> bool) -> 't t -> bool
   val map : (('t, 't t) expression -> ('t, 't t) expression) -> 't t -> 't t
+  val violation : Ground.t -> Ground.t t -> string option
+  val rows : 't t -> Rows.change list
+  val effects : 't t -> access list
 end
 
 module type TRAVERSAL = sig
   type 't grammar
   type 't tree = ('t, 't grammar) expression
 
+  val draft : Syntax.span -> Types.t -> (Types.t, Types.t grammar) form -> Types.t tree
+
+  val solved
+    :  Syntax.span
+    -> Ground.t
+    -> (Ground.t, Ground.t grammar) form
+    -> Ground.t tree
+
+  val remake : ?span:Syntax.span -> ?typ:'t -> 't tree -> ('t, 't grammar) form -> 't tree
+  val retype : 't -> 't tree -> 't tree
+  val respan : Syntax.span -> 't tree -> 't tree
+  val effects : 't tree -> access list
   val exists : ('t tree -> bool) -> 't tree -> bool
   val columns : 't tree -> string list
   val reads_rows : 't tree -> bool

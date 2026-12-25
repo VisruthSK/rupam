@@ -41,6 +41,24 @@ The tree has two forms, told apart by the type each expression carries:
 `Lower` is the only way from one to the other. Traversals work on both, and the
 constructors that belong to one form cannot be written in the other.
 
+An expression is built only by the functions of `Core.Traversal`: `draft`,
+`solved`, and `remake` and `retype`, which rebuild one from another. A solved
+node is checked when it is built or rebuilt. Its operands, branches and result
+must have types that fit, and its column operands must belong to the same rows.
+A node that breaks a rule is an internal error, not a diagnostic about the
+program. A draft is not checked, because its types can still be unknown.
+
+A grammar gives Core four things:
+
+- the expressions its terms contain (`exists` and `map`)
+- the rules its terms must meet at their type (`violation`)
+- what a term does to rows: keep, choose, reorder, collapse, combine or generate
+  them (`rows`)
+- what a term reads from outside the program (`effects`)
+
+A column's type names the rows it belongs to. Lowering gives the columns of a
+table new rows after each stage that does not keep them.
+
 Each expression carries its type, its shape (a scalar or a column of a row
 domain) and its source span.
 Every decision the checker makes is explicit in the tree: integer-to-float

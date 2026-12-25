@@ -579,3 +579,8 @@ let%expect_test "verb options are read against each verb's declaration" =
       left_join takes no option named how
     |}]
 ;;
+
+let%expect_test "an absolute path is text" =
+  explain {|absolute(p"data/../sales.csv") == "sales.csv"|};
+  [%expect {| accepted |}]
+;;

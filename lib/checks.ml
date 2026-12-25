@@ -29,7 +29,7 @@ type scope =
   }
 
 let bool (like : C.expr) node =
-  { like with C.typ = { like.typ with optional = Some false }; node }
+  C.remake ~typ:{ like.typ with optional = Some false } like node
 ;;
 
 let truth like b = bool like (C.Constant (Bool b))
@@ -41,14 +41,14 @@ let selected ((decider : C.expr), (selection : C.selection)) =
     else decider
   in
   let test row =
-    { decider with
-      C.typ = { decider.typ with base = T.Bool; optional = Some false }
-    ; node = Builtin (row, [ decider ])
-    }
+    C.remake
+      ~typ:{ decider.typ with base = T.Bool; optional = Some false }
+      decider
+      (Builtin (row, [ decider ]))
   in
   match selection with
   | Holds -> decider
-  | Fails -> { decider with node = Unary (Not, decider) }
+  | Fails -> C.remake decider (Unary (Not, decider))
   | Is_missing -> test Absent
   | Is_present -> test Present
   | Not_false -> present true
@@ -80,9 +80,9 @@ let rec differs_by_row (e : C.expr) =
 
 let has_rows (like : C.expr) =
   let typ = T.single T.Int in
-  let count = { like with C.typ = T.column typ; node = C.Count }
-  and zero = { like with C.typ; node = Constant (Int Integer.zero) } in
-  { like with typ = T.column (T.single T.Bool); node = Binary (Greater, count, zero) }
+  let count = C.remake ~typ:(T.beside like.typ typ) like C.Count
+  and zero = C.remake ~typ like (Constant (Int Integer.zero)) in
+  C.remake ~typ:(T.beside like.typ (T.single T.Bool)) like (Binary (Greater, count, zero))
 ;;
 
 let conditions ~each_row ~stops e =
@@ -199,7 +199,7 @@ let conditions ~each_row ~stops e =
              let typ = { input.typ with shape = Some Scalar } in
              note
                inside
-               (Finite { e with typ; node = Reduce (Fold Add, Decided Skip, input) })
+               (Finite (C.remake ~typ e (Reduce (Fold Add, Decided Skip, input))))
            | _ -> ());
           false
         | _ ->
@@ -220,8 +220,8 @@ let conditions ~each_row ~stops e =
     List.iter check (Fact.unproven e)
   and none_absent (x : C.expr) =
     let absent = selected (x, Is_missing) in
-    let some_absent = { absent with node = Reduce (Fold Either, Decided Skip, absent) } in
-    { absent with node = Unary (Not, some_absent) }
+    let some_absent = C.remake absent (Reduce (Fold Either, Decided Skip, absent)) in
+    C.remake absent (Unary (Not, some_absent))
   in
   ignore (visit { each_row; within_rows = []; within_groups = [] } e);
   List.rev !found
@@ -229,8 +229,8 @@ let conditions ~each_row ~stops e =
 
 let domain_conditions ~stops (grid : C.grid) =
   let present (like : C.expr) name =
-    let typ = T.optional (T.column (T.single T.Bool)) in
-    let column = { like with C.typ; node = Column name } in
+    let typ = T.optional (T.beside like.typ (T.single T.Bool)) in
+    let column = C.remake ~typ like (Column name) in
     bool column (Unary (Not, bool column (Builtin (Absent, [ column ]))))
   in
   C.grid_expressions grid

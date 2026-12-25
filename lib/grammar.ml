@@ -8,6 +8,16 @@ include Core.Traversal (struct
 
     let exists f (Transform q) = TransformIR.exists f q
     let map f (Transform q) = Transform (TransformIR.map f q)
+
+    let violation typ (Transform q) =
+      TransformIR.violation ~typed:(fun (e : _ Core.expression) -> e.typ) typ q
+    ;;
+
+    let rows (Transform q) = TransformIR.changes q
+
+    let effects (Transform q) =
+      List.map (fun path -> Core.Reads path) (TransformIR.reads q)
+    ;;
   end)
 
 let sexp_of_tree sexp_of_typ =

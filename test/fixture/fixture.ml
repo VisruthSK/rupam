@@ -65,7 +65,7 @@ let levels (env : Scope.env) table column =
   let found = Program.distinct_values table column in
   let typ = Ground.single (Table (Ground.closed found.schema)) in
   let show =
-    Program.Show { node = Program.table found; typ; span = Program.table_span table }
+    Program.Show (Program.solved (Program.table_span table) typ (Program.table found))
   in
   let _, shown =
     Reference.run ~root:env.directory [] (List.rev (show :: env.pending_rev))

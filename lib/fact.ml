@@ -743,7 +743,7 @@ let violation_text obligation =
 
 let violation obligation =
   let bool (like : Program.expr) node : Program.expr =
-    { like with typ = { like.typ with base = Bool }; node }
+    C.remake ~typ:{ like.typ with base = Bool } like node
   in
   let compare op (x : Program.expr) =
     let zero : C.constant =
@@ -752,7 +752,7 @@ let violation obligation =
       | _ -> Float 0.0
     in
     let typ = Ground.single x.typ.base in
-    bool x (Binary (op, x, { x with typ; node = Constant zero }))
+    bool x (Binary (op, x, C.remake ~typ x (Constant zero)))
   in
   match obligation with
   | Domain (x, Nonzero) -> compare Equal x
@@ -760,7 +760,7 @@ let violation obligation =
   | Domain (x, Positive) -> compare Less_equal x
   | Power (a, b) ->
     let fractional =
-      bool b (Binary (Not_equal, { b with node = Builtin (Floor, [ b ]) }, b))
+      bool b (Binary (Not_equal, C.remake b (Builtin (Floor, [ b ])), b))
     in
     let both x y = bool a (Binary (And, x, y)) in
     bool

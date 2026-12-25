@@ -10,7 +10,7 @@ let signature (h : helper) copy =
 
 let flag presence = { (T.single Bool) with presence }
 let scope copy (h : helper) = copy (flag h.empty)
-let retype copy = C.rewrite (fun (e : C.expr) -> { e with typ = copy e.typ })
+let retype copy = C.rewrite (fun (e : C.expr) -> C.retype (copy e.typ) e)
 
 let generic_number (t : T.t) =
   match T.repr (T.present t).base with
@@ -41,13 +41,13 @@ let host_promoted =
            | Less_equal
            | Greater_equal ) as op)
         , a
-        , b ) -> { e with node = Binary (op, operand a, operand b) }
+        , b ) -> C.remake e (Binary (op, operand a, operand b))
     | _ -> e)
 ;;
 
 let at span (h : helper) =
   { h with
-    body = C.rewrite (fun (e : C.expr) -> { e with span }) h.body
+    body = C.rewrite (fun (e : C.expr) -> C.respan span e) h.body
   ; requirements =
       List.map (fun (r : Requirement.t) -> { r with origin = span }) h.requirements
   }

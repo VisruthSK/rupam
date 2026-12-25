@@ -566,8 +566,8 @@ let rec eval env ?rows (e : C.expr) =
     in
     let frame = { columns = [ "x", xs ]; rows = Array.length xs } in
     let group = Array.init frame.rows Fun.id in
-    let column = { input with node = Column "x"; typ = T.column input.typ } in
-    let window = C.map (fun _ -> column) { e with typ = T.column e.typ } in
+    let column = C.remake ~typ:(T.beside e.typ input.typ) input (Column "x") in
+    let window = C.map (fun _ -> column) (C.retype (T.beside e.typ e.typ) e) in
     List (List.init frame.rows (fun row -> eval env ~rows:{ frame; group; row } window))
   | Window (window, order) ->
     (match rows with
@@ -632,7 +632,7 @@ let rec eval env ?rows (e : C.expr) =
     let id, body = definition (r, C.decided decision) in
     eval
       [ id.stamp, values ]
-      (C.rewrite (fun (inner : C.expr) -> { inner with span = e.span }) body)
+      (C.rewrite (fun (inner : C.expr) -> C.respan e.span inner) body)
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
     (match rows with
@@ -718,7 +718,7 @@ let rec eval env ?rows (e : C.expr) =
   | Lambda (ids, body) -> Closure (ids, body, env)
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
   | Call { helper; args; _ } ->
-    apply e (here { e with node = Variable helper }) (List.map here args)
+    apply e (here (C.remake e (Variable helper))) (List.map here args)
   | Construct (n, xs) -> Variant (n, List.map here xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body
   | Tuple xs -> Tuple (List.map here xs)
@@ -1368,7 +1368,7 @@ let run ?(report = ignore) ~root env items =
   let resolve =
     C.rewrite (fun e ->
       match e.node with
-      | Absolute_path p -> { e with node = Constant (Text (Location.absolute ~root p)) }
+      | Absolute_path p -> C.remake e (Constant (Text (Location.absolute ~root p)))
       | _ -> e)
   in
   let eval env e = eval env (resolve e) in

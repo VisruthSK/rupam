@@ -1,8 +1,13 @@
 module T = Types
 
+type shape =
+  | Scalar
+  | Vector
+  | Column of Rows.t
+
 type t =
   { base : base
-  ; shape : T.shape option
+  ; shape : shape option
   ; optional : bool option
   }
 
@@ -33,10 +38,21 @@ and row =
   ; rest : base option
   }
 
-let of_solved ?(parameter = fun _ _ -> ()) =
+let solver_shape : shape -> T.shape = function
+  | Scalar -> Scalar
+  | Vector -> Vector
+  | Column _ -> Column
+;;
+
+let of_solved ?(parameter = fun _ _ -> ()) ?(rows = Rows.none) =
+  let placed : T.shape -> shape = function
+    | Scalar -> Scalar
+    | Vector -> Vector
+    | Column -> Column rows
+  in
   let rec whole (t : T.t) =
     { base = base t.base
-    ; shape = T.shape_now t.shape
+    ; shape = Option.map placed (T.shape_now t.shape)
     ; optional = T.presence_now t.presence
     }
   and base b =
@@ -73,7 +89,9 @@ let of_solved ?(parameter = fun _ _ -> ()) =
 let to_solver ~parameter =
   let rec whole t : T.t =
     { base = base t.base
-    ; shape = Option.fold t.shape ~none:(T.fresh_shape max_int) ~some:T.known_shape
+    ; shape =
+        Option.fold t.shape ~none:(T.fresh_shape max_int) ~some:(fun shape ->
+          T.known_shape (solver_shape shape))
     ; presence =
         Option.fold t.optional ~none:(T.fresh_presence max_int) ~some:T.known_presence
     }
@@ -135,12 +153,20 @@ let optional t =
 
 let vector t =
   match t.shape with
-  | Some (Vector | Column) ->
+  | Some (Vector | Column _) ->
     { base = Nested t; shape = Some Vector; optional = Some false }
   | _ -> { t with shape = Some Vector }
 ;;
 
-let column t = { t with shape = Some Column }
+let column rows t = { t with shape = Some (Column rows) }
+
+let rows t =
+  match t.shape with
+  | Some (Column rows) -> Some rows
+  | Some (Scalar | Vector) | None -> None
+;;
+
+let beside like t = column (Option.value (rows like) ~default:Rows.none) t
 let vector_element t = if is_vector t then Some { t with shape = Some Scalar } else None
 
 let option_value t =
@@ -162,4 +188,34 @@ let scalar t = t.base
 
 let anything =
   { base = Parameter { stamp = 0; kind = Any }; shape = None; optional = None }
+;;
+
+let rec payload t =
+  match t.base with
+  | Nested inner when t.shape = Some Scalar -> payload inner
+  | base -> base
+
+and agree a b =
+  match payload a, payload b with
+  | Parameter _, _ | _, Parameter _ -> true
+  | Tuple xs, Tuple ys -> agree_all xs ys
+  | Variant (a, xs), Variant (b, ys) -> a = b && agree_all xs ys
+  | Arrow (xs, x), Arrow (ys, y) -> agree_all xs ys && agree x y
+  | Nested x, Nested y -> agree x y
+  | Record x, Record y | Table x, Table y ->
+    x.rest <> None
+    || y.rest <> None
+    ||
+    let by_name fields = List.sort (fun (a, _) (b, _) -> String.compare a b) fields in
+    let xs = by_name x.fields
+    and ys = by_name y.fields in
+    List.map fst xs = List.map fst ys && agree_all (List.map snd xs) (List.map snd ys)
+  | x, y -> x = y
+
+and agree_all xs ys = List.length xs = List.length ys && List.for_all2 agree xs ys
+
+let holds base t =
+  match payload t with
+  | Parameter _ -> true
+  | found -> found = base
 ;;

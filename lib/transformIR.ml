@@ -292,27 +292,41 @@ let project_order table columns =
   keep_order table (fun id -> List.find_index (( = ) id) columns)
 ;;
 
+let operands = function
+  | Filter x | Mutate { value = x; _ } -> [ x ]
+  | Summarize { measures; _ } -> List.map snd measures
+  | Arrange keys -> List.map fst keys
+  | Pivot_wider { fill = Some { cell; _ }; _ } -> [ cell ]
+  | Validate checks -> List.map snd checks
+  | Expand grid -> grid_expressions grid
+  | Complete { grid; fill; _ } -> List.map snd fill @ grid_expressions grid
+  | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _
+  | Pivot_wider { fill = None; _ }
+  | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ -> []
+;;
+
+let change : _ operation -> Rows.change = function
+  | Mutate _
+  | Select _
+  | Rename _
+  | Validate _
+  | Assert_key _
+  | Assert_present _
+  | Assert_total _
+  | Assert_cutoff _ -> Kept
+  | Filter _ | Take _ | Distinct _ -> Chosen
+  | Arrange _ -> Reordered
+  | Summarize _ | Pivot_wider _ -> Collapsed
+  | Pivot_longer _ | Expand _ | Complete _ -> Generated
+;;
+
 let rec exists_table f t =
   (match t.source with
    | Join j -> exists_table f j.left || exists_table f j.right
    | Bind_rows tables -> List.exists (exists_table f) tables
    | Rows columns -> List.exists (fun c -> List.exists f c.cells) columns
    | Read _ | Load _ | Bound _ -> false)
-  || List.exists
-       (fun s ->
-          match s.step with
-          | Filter x | Mutate { value = x; _ } -> f x
-          | Summarize { measures; _ } -> List.exists (fun (_, x) -> f x) measures
-          | Arrange keys -> List.exists (fun (x, _) -> f x) keys
-          | Pivot_wider { fill = Some { cell; _ }; _ } -> f cell
-          | Validate checks -> List.exists (fun (_, x) -> f x) checks
-          | Expand grid -> List.exists f (grid_expressions grid)
-          | Complete { grid; fill; _ } ->
-            List.exists f (List.map snd fill @ grid_expressions grid)
-          | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _
-          | Pivot_wider { fill = None; _ }
-          | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ -> false)
-       (stages t)
+  || List.exists (fun s -> List.exists f (operands s.step)) (stages t)
 ;;
 
 let rec sources table =
@@ -400,15 +414,19 @@ let rec convert_table ~typ f t =
       Rows
         (List.map
            (fun { column; holds; cells } ->
-              { column; holds = typ holds; cells = List.map f cells })
+              { column; holds = typ holds; cells = List.map (f Rows.none) cells })
            columns)
   in
+  let _, stages_rev =
+    List.fold_left
+      (fun (rows, rev) { step; at } ->
+         ( Rows.after (change step) rows
+         , { step = convert_step ~typ (f rows) step; at } :: rev ))
+      (Rows.fresh (), [])
+      (stages t)
+  in
   { source
-  ; stages_rev =
-      List.fold_left
-        (fun rev { step; at } -> { step = convert_step ~typ f step; at } :: rev)
-        []
-        (stages t)
+  ; stages_rev
   ; schema = convert_schema typ t.schema
   ; rest = Option.map typ t.rest
   ; keys = t.keys
@@ -419,7 +437,7 @@ let rec convert_table ~typ f t =
   }
 ;;
 
-let map_table f = convert_table ~typ:Fun.id f
+let map_table f = convert_table ~typ:Fun.id (fun _ -> f)
 
 let exists f = function
   | Table t | Lookup t -> exists_table f t
@@ -430,4 +448,45 @@ let convert ~typ f = function
   | Lookup t -> Lookup (convert_table ~typ f t)
 ;;
 
-let map f = convert ~typ:Fun.id f
+let map f = convert ~typ:Fun.id (fun _ -> f)
+
+let changes (Table t | Lookup t) =
+  let source : Rows.change list =
+    match t.source with
+    | Join _ | Bind_rows _ -> [ Combined ]
+    | Read _ | Load _ | Bound _ | Rows _ -> [ Generated ]
+  in
+  source @ List.map (fun s -> change s.step) (stages t)
+;;
+
+let reads (Table t | Lookup t) = sources t
+
+let violation ~typed (typ : Ground.t) query =
+  let named (row : Ground.row) t =
+    row.rest <> None
+    || t.rest <> None
+    || List.sort compare (List.map fst row.fields) = List.sort compare (names t)
+  in
+  let result, table =
+    match query, Ground.payload typ with
+    | Table t, Table row | Lookup t, Record row -> named row t, t
+    | (Table t | Lookup t), _ -> false, t
+  in
+  let conditions = function
+    | Filter x -> Ground.holds Bool (typed x)
+    | Validate checks -> List.for_all (fun (_, x) -> Ground.holds Bool (typed x)) checks
+    | _ -> true
+  and together step =
+    match List.filter_map (fun x -> Ground.rows (typed x)) (operands step) with
+    | [] -> true
+    | first :: rest -> List.for_all (Rows.same first) rest
+  in
+  let steps = List.map (fun s -> s.step) table.stages_rev in
+  if not result
+  then Some "a table term has the type of its schema"
+  else if not (List.for_all conditions steps)
+  then Some "a filter or a validation takes a Bool"
+  else if not (List.for_all together steps)
+  then Some "the columns of one stage have the same rows"
+  else None
+;;
