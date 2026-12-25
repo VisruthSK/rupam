@@ -331,11 +331,12 @@ column, a difference of two of them, or an integer count, so they were exact
 already.
 
 R and Python's `statistics` are exact as well. Polars is not. `std` returns
-about `1e-17` for a whole column of `0.1`, and for a group when the expression
-under `over` does more than call `std`. A plain `std` over the same group gives
-zero, which is why a session showed a spread of `0.0` beside a `standardize` of
-`-0.816`. The pending fixtures `constant-column-standardized` and
-`constant-table-standardized` record this.
+about `1e-17` for a group of equal values when the expression under `over` does
+more than call `std`. A plain `std` over the same group gives zero, which is why
+a session showed a spread of `0.0` beside a `standardize` of `-0.816`. A whole
+column can go wrong too: it did in a direct in-memory query, and not in the
+session (`constant-table-standardized`). `constant-column-standardized` holds on
+r-dplyr alone until this is repaired.
 
 The author decides which repair to take. Each gave `None` for every constant
 tried, and each makes the generated code longer. Polars was timed on 1,000,000
