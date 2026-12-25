@@ -32,6 +32,7 @@ let column span (t : C.table) name = Terms.column 1 span (C.row t) name
 let storable span (value : C.expr) =
   match T.scalar value.typ with
   | Regex -> fail span Unsupported_column_type "A Regex cannot be a column"
+  | Table _ -> Terms.table_in_cell span
   | _ when T.vector_element value.typ <> None ->
     fail
       span
@@ -1083,7 +1084,7 @@ let filter context span (t : C.table) g =
     if C.shape predicate <> Columnar
     then
       fail x.span Row_domain_mismatch "filter needs a condition on this table's columns";
-    T.unify_base T.Bool (T.scalar predicate.typ);
+    Terms.expect_base x.span T.Bool (T.scalar predicate.typ);
     let constant b = make span (T.single Bool) (Constant (Bool b)) in
     let predicate =
       match T.is_optional predicate.typ, policy with

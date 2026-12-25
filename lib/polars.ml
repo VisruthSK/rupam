@@ -215,6 +215,10 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
     | Count -> length
+    | Each ([ (id, ({ node = Sequence _; _ } as range)) ], { node = Convert x; _ })
+      when x.node = Variable id -> cast (go range) "Float64"
+    | Sequence (first, last) ->
+      P.Call (pl "int_range", positional [ go first; P.Binary (Add, go last, P.Int "1") ])
     | Unary (Not, x) -> P.Unary (Invert, go x)
     | Unary (Negate, x) -> P.Unary (Negate, go x)
     | Binary (Approx, a, b) ->
