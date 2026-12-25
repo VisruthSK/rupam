@@ -342,7 +342,9 @@ let host session ~definitions source ~table =
         ( names
         , List.init (Session.total result) (fun row ->
             List.map
-              (fun n -> Rupam_fixture.Fixture.cell (snd (Session.cell result ~row n)))
+              (fun n ->
+                 let typ, value = Session.cell result ~row n in
+                 Rupam_fixture.Fixture.cell typ value)
               names) ))
     else (
       match

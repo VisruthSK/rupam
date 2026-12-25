@@ -68,6 +68,13 @@ let declared env span format (c : Input.column) annotation =
     | Some inner -> true, inner
     | None -> false, t
   in
+  (match T.repr inner.base with
+   | Enum { name; _ } ->
+     fail
+       span
+       Unsupported_column_type
+       ("Schema column " ^ c.name ^ " cannot be read as " ^ name ^ " yet")
+   | _ -> ());
   let base = T.representation inner.base in
   if not (List.mem base column_bases && T.shape_now inner.shape = Some Scalar)
   then

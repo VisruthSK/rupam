@@ -497,6 +497,14 @@ let byte_order = {|invisible(Sys.setlocale("LC_COLLATE", "C"))|}
 module Make (Tables : Dplyr.TABLES) = struct
   module D = Dplyr.Make (Tables)
 
+  let texts_of_enums (t : C.table) table =
+    match List.filter (fun (_, typ) -> T.levels typ <> None) t.schema with
+    | [] -> table
+    | columns ->
+      let text (name, _) = R.Named (name, R.call "as.character" [ R.Name name ]) in
+      R.pipe table (R.Call (R.Name "mutate", List.map text columns))
+  ;;
+
   let rec value names (e : C.expr) = R.Located (e.span, node names e)
 
   and node names (e : C.expr) : R.expr =
@@ -700,7 +708,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Embedded (Transform (Lookup t)) ->
       named_once
         "row"
-        (R.call "as_tibble" [ D.table ~scalar:(value names) names t ])
+        (texts_of_enums t (R.call "as_tibble" [ D.table ~scalar:(value names) names t ]))
         (fun row ->
            R.If
              ( R.Binary (Equal, R.call "nrow" [ row ], R.Number "0")

@@ -1,0 +1,19 @@
+status = "active"
+title = "Enum column in groups"
+section = "types.md#variants-and-enums"
+program = '''`summarize` by an enum column, with the largest and smallest enum of each group'''
+expected = '''one row for each value that is present; `max` and `min` follow the declaration'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+s := Table([{id = 1, g = 1, size = Mid}, {id = 2, g = 1, size = High}, {id = 3, g = 2, size = High}, {id = 4, g = 2, size = Low}, {id = 5, g = 1, size = Mid}])
+counts := s |> summarize(n := n(), by = size)
+extremes := s |> arrange(size, id) |> summarize(top := max(size), bottom := min(size), lead := first(size), by = g)
+t := extremes |> left_join(counts |> rename(top := size), by = top, relationship = many_to_one) |> arrange(g)
+'''
+
+[expect]
+value = '''g,top,bottom,lead,n
+1,High,Mid,Mid,2
+2,High,Low,Low,2'''

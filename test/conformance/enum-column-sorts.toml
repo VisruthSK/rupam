@@ -1,0 +1,20 @@
+status = "active"
+title = "Enum column sorts by declaration"
+section = "types.md#variants-and-enums"
+program = '''`arrange(size)` and `arrange(desc(size))` on an enum column'''
+expected = '''declaration order, not the order of the names; missing values last'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+s := Table([{id = 1, size = Mid}, {id = 2, size = High}, {id = 3, size = None}, {id = 4, size = Mid}])
+up := s |> arrange(size, id) |> mutate(place := row_number())
+t := up |> arrange(desc(size), id) |> select(id, size, place)
+'''
+
+[expect]
+value = '''id,size,place
+2,High,3
+1,Mid,1
+4,Mid,2
+3,None,4'''

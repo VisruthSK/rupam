@@ -32,7 +32,7 @@ let column span (t : C.table) name = Terms.column 1 span (C.row t) name
 let storable span (value : C.expr) =
   match T.scalar value.typ with
   | Regex -> fail span Unsupported_column_type "A Regex cannot be a column"
-  | (Enum _ | Variant _) as base ->
+  | Variant _ as base ->
     fail
       span
       Unsupported_column_type

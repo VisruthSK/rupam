@@ -231,6 +231,16 @@ let evaluate env (x : Syntax.expr) =
   match piped (Verb.output Write_parquet).name x, piped (Verb.output Print).name x with
   | Some (t, [ (None, target) ]), _ ->
     let table = Infer.table ctx t in
+    List.iter
+      (fun (name, (typ : T.t)) ->
+         match T.repr (T.present typ).base with
+         | Enum _ ->
+           fail
+             x.span
+             Unsupported_column_type
+             ("Column " ^ name ^ " holds enums, which write_parquet cannot write yet")
+         | _ -> ())
+      table.schema;
     [ C.Write (finish (shown table), Infer.location ctx target) ]
   | _, Some (t, []) -> [ C.Show (finish (shown (Infer.table ctx t))) ]
   | _ ->
