@@ -357,6 +357,7 @@ type column =
 
 type domain =
   | Observed of string list
+  | Observed_levels of string
   | Supplied of column
   | Computed of string * R.expr
 
@@ -928,7 +929,7 @@ module Make (Tables : TABLES) = struct
     let shadowed =
       C.exists (fun e ->
         match e.node with
-        | Variable id -> List.mem (Host.name names id) g.among
+        | Variable id -> List.mem_assoc (Host.name names id) g.among
         | _ -> false)
     in
     { within = g.within
@@ -937,7 +938,9 @@ module Make (Tables : TABLES) = struct
     ; domains =
         List.map
           (function
-            | C.Observed names -> Observed names
+            | C.Observed [ name ] when T.levels (List.assoc name g.among) <> None ->
+              Observed_levels name
+            | Observed names -> Observed names
             | Supplied { name; values; holds } when C.reads_rows values ->
               let render x =
                 if C.reads_rows x
@@ -1373,7 +1376,7 @@ module Make (Tables : TABLES) = struct
              (domains names ~scalar grid)
              ~fill
              ~everywhere
-             ~columns:grid.among)
+             ~columns:(List.map fst grid.among))
       | Summarize { by; measures } ->
         let deferred = deferred_counts measures in
         let measure (n, x) =
@@ -1625,12 +1628,14 @@ let combinations ~rows (grid : grid) =
   in
   let join input = function
     | Observed names -> combine input (read names)
+    | Observed_levels name -> combine input (read [ name ])
     | Computed (_, other) -> combine input other
     | Supplied column -> R.pipe input (cross (supplied column))
   in
   match grid.domains with
   | Computed (_, other) :: rest when grid.within = [] -> List.fold_left join other rest
   | Observed names :: rest -> List.fold_left join (read names) rest
+  | Observed_levels name :: rest -> List.fold_left join (read [ name ]) rest
   | Supplied column :: rest when grid.within = [] ->
     List.fold_left join (supplied column) rest
   | domains -> List.fold_left join (read []) domains
@@ -1641,6 +1646,7 @@ let grid_names (grid : grid) =
   @ List.concat_map
       (function
         | Observed names -> names
+        | Observed_levels name -> [ name ]
         | Supplied { name; _ } | Computed (name, _) -> [ name ])
       grid.domains
 ;;
@@ -1898,7 +1904,7 @@ module Tibbles = struct
     List.exists
       (function
         | Observed [ name ] -> grid.present && argument name
-        | Observed _ -> false
+        | Observed _ | Observed_levels _ -> false
         | Computed _ -> true
         | Supplied { name; _ } -> argument name)
       grid.domains
@@ -1907,21 +1913,21 @@ module Tibbles = struct
   (* tidyr evaluates a domain among the table's columns. *)
   let native verb input (grid : grid) options =
     let holds name = R.Not (R.call "is.na" [ R.Name name ]) in
+    let nesting names =
+      let nested =
+        R.qualified "tidyr" "nesting" (List.map (fun n -> R.Positional (R.Name n)) names)
+      in
+      R.Positional
+        (if grid.present
+         then R.qualified "tidyr" "drop_na" [ R.Positional nested ]
+         else nested)
+    in
     let domain = function
       | Observed [ name ] when grid.present ->
         R.Named (name, R.Index (R.Name name, holds name))
       | Observed [ name ] -> R.Positional (R.Name name)
-      | Observed names ->
-        let nesting =
-          R.qualified
-            "tidyr"
-            "nesting"
-            (List.map (fun n -> R.Positional (R.Name n)) names)
-        in
-        R.Positional
-          (if grid.present
-           then R.qualified "tidyr" "drop_na" [ R.Positional nesting ]
-           else nesting)
+      | Observed names -> nesting names
+      | Observed_levels name -> nesting [ name ]
       | Supplied column -> R.Named (column.name, held column)
       | Computed _ -> assert false
     in

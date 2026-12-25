@@ -313,6 +313,10 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
   policy; `keep` includes missing as a distinct level and uses exact
   grouping equivalence for completion (not join matching). `skip` excludes
   missing values from generated domains, not from the retained source.
+  With `keep`, an enum column that can be missing supplies its declared values
+  and `None`, whether or not a row is missing, so the combinations do not
+  depend on the data. A required enum column supplies no `None`, and other
+  optional columns supply missing only where a row has it.
   Both verbs support local `by =` and return unordered tables. `complete`
   keeps the input's column order.
 - Inferred-schema provenance survives transformations, including joins and

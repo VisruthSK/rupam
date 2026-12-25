@@ -1281,16 +1281,21 @@ and stage env frame (step : C.step) =
     let groups = groups ids in
     let names = List.assoc names_from frame.columns
     and values = List.assoc values_from frame.columns in
+    let named i =
+      match names.(i) with
+      | Text name | Level (_, name) -> Some name
+      | _ -> None
+    in
     let cell group level =
-      match List.filter (fun i -> names.(i) = Text level) (Array.to_list group) with
+      match List.filter (fun i -> named i = Some level) (Array.to_list group) with
       | [] -> absent
       | [ i ] -> values.(i)
       | _ -> Diagnostic.fail Duplicate_pivot_cell "Two rows produce the same pivot cell"
     in
     Array.iter
       (fun i ->
-         match names.(i) with
-         | Text l when List.mem l levels -> ()
+         match named i with
+         | Some l when List.mem l levels -> ()
          | _ -> Diagnostic.fail Pivot_shape "A pivot key is not one of the levels")
       all;
     { rows = List.length groups

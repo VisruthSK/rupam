@@ -44,7 +44,7 @@ type _ option_ =
   | Values_to : string option_
   | Names_from : string option_
   | Values_from : string option_
-  | Levels : string list option_
+  | Levels : Syntax.expr option_
   | Id_cols : string list option_
   | Values_fn : Syntax.expr option_
   | Values_fill : Syntax.expr option_

@@ -1,0 +1,18 @@
+status = "active"
+title = "Complete with keep over an enum with a missing row"
+section = "tables.md#reshaping-and-combining"
+program = '''`complete(size, fill = {n = 0}, missing = keep)` where a row has no size'''
+expected = '''the missing row matches `None`, so only the absent level is added'''
+
+[run]
+source = '''
+type Size = | Low | High
+s := Table([{size = Some(High), n = 1}, {size = None, n = 2}])
+t := s |> complete(size, fill = {n = 0}, missing = keep) |> arrange(size, n)
+'''
+
+[expect]
+value = '''size,n
+Low,0
+High,1
+None,2'''
