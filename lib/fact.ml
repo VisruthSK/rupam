@@ -162,12 +162,22 @@ let numeric t typ =
   | Generic | Other -> false
 ;;
 
+let rec number : type t. t facts -> t C.tree -> bool =
+  fun t e ->
+  numeric t e.typ
+  ||
+  match (C.inlined e).node with
+  | Unary (Negate, a) | Builtin (Abs, [ a ]) -> number t a
+  | Binary ((Add | Sub | Mul | Mod), a, b) -> number t a && number t b
+  | _ -> false
+;;
+
 let rec subject_of : type t. t facts -> t C.tree -> subject option =
   fun t e ->
   match (C.inlined e).node with
   | Column n -> Some (Column n)
   | Variable id -> Some (Variable id)
-  | Convert x when numeric t x.typ -> subject_of t x
+  | Convert x when number t x -> subject_of t x
   | _ -> None
 ;;
 
@@ -183,7 +193,7 @@ let rec integral : type t. t facts -> t C.tree -> bool =
       | _ -> false
     in
     (match (C.inlined e).node with
-     | Unary (Negate, a) -> integral t a
+     | Unary (Negate, a) | Builtin (Abs, [ a ]) -> integral t a
      | Binary ((Add | Sub | Mul | Mod), a, b) ->
        (integral t a && (integral t b || literal b)) || (literal a && integral t b)
      | _ -> false)
@@ -277,7 +287,7 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
       Interval.whole_values
     | Convert { node = Constant (Bool b); _ } ->
       Interval.point ~integral (if b then 1.0 else 0.0)
-    | Convert a when not (numeric t a.typ) ->
+    | Convert a when not (number t a) ->
       Interval.meet
         (Interval.above ~integral:true ~closed:true 0.0)
         (Interval.below ~integral:true ~closed:true 1.0)
@@ -499,6 +509,7 @@ and linear : type t. t facts -> t C.tree -> (literal list * float) option =
            | Some (p, c), Some q -> Some (p @ fst (negated q), c +. snd (negated q))
            | _ -> None)
         | Unary (Negate, a) -> Option.map negated (linear t a)
+        | Convert a when number t a -> linear t a
         | _ -> None))
 
 and collect terms =
@@ -515,7 +526,7 @@ and constrain : type t. t facts -> t C.tree -> Syntax.binary -> Interval.t -> t 
   fun t x op other ->
   match Option.map (fun (terms, c) -> collect terms, c) (linear t x) with
   | Some ([ (sign, subject) ], offset)
-    when numeric t x.typ && permitted t x offset && Int.abs sign = 1 ->
+    when number t x && permitted t x offset && Int.abs sign = 1 ->
     let integral = integral t x in
     let shifted =
       if offset = 0.0 then other else Interval.sub other (Interval.point ~integral offset)
@@ -526,7 +537,7 @@ and constrain : type t. t facts -> t C.tree -> Syntax.binary -> Interval.t -> t 
 and relate : type t. t facts -> t C.tree -> Syntax.binary -> t C.tree -> t facts =
   fun t l op r ->
   match linear t l, linear t r with
-  | Some (p, c), Some (q, d) when numeric t l.typ ->
+  | Some (p, c), Some (q, d) when number t l ->
     (match collect (p @ List.map (fun (s, x) -> -s, x) q) with
      | [ ((s1, _) as a); ((s2, _) as b) ]
        when Int.abs s1 = 1 && Int.abs s2 = 1 && permitted t l (d -. c) ->

@@ -1,0 +1,16 @@
+status = "active"
+title = "A helper that negates its parameter refines the column"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`filter(falls(x))` with `falls(x) := -x <= 0.0`, then `match x { 0.0.. => 1 }`'''
+expected = '''accepted: the filter bounds `x` as `filter(-x <= 0.0)` does, so the range covers it'''
+
+[run]
+source = '''
+falls(x) := -x <= 0.0
+readings := Table([{x = 1.5}, {x = -2.0}])
+result := readings |> filter(falls(x)) |> mutate(band := match x { 0.0.. => 1 })
+'''
+
+[expect]
+value = '''x,band
+1.5,1'''

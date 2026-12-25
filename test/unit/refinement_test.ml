@@ -70,6 +70,25 @@ shifted := people |> mutate(z := -3 + age) |> select(z)|};
     |}]
 ;;
 
+let%expect_test "negation and magnitude in a helper refine like the inlined ones" =
+  show
+    {|falls(x) := -x <= 0.0
+size(x) := abs(x)
+direct := people |> filter(-score <= 0.0)
+helped := people |> filter(falls(score))
+written := people |> mutate(m := abs(income))
+measured := people |> mutate(m := size(income))|};
+  [%expect
+    {|
+    falls : (Number) -> Bool
+    size : (Number) -> Number
+    direct : Table<{age: Int, income: Int?, score: Float}> where score in 0..
+    helped : Table<{age: Int, income: Int?, score: Float}> where score in 0..
+    written : Table<{age: Int, income: Int?, score: Float, m: Int?}> where m in 0..
+    measured : Table<{age: Int, income: Int?, score: Float, m: Int?}> where m in 0..
+    |}]
+;;
+
 let%expect_test "a presence helper refines the column" =
   show
     {|has(x) := some(x)
