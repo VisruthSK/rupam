@@ -181,6 +181,12 @@ module Make (_ : TABLES) : sig
     -> Program.table
     -> R_syntax.expr
 
+  val tibble
+    :  scalar:(Program.expr -> R_syntax.expr)
+    -> Host.names
+    -> Program.table
+    -> R_syntax.expr
+
   val write
     :  scalar:(Program.expr -> R_syntax.expr)
     -> Host.names

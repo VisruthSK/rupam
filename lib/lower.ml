@@ -476,6 +476,7 @@ let rec expr ctx (e : D.expr) : C.expr =
   | Absolute_path path -> here (Absolute_path path)
   | Embedded (Transform (Table t)) -> here (C.table (elementwise (table ctx t)))
   | Embedded (Transform (Lookup t)) -> here (C.lookup (table ctx t))
+  | Embedded (Transform (Pull t)) -> here (C.pull (table ctx t))
   | Convert x when T.repr x.typ.base = T.repr e.typ.base -> go x
   | Convert x -> combined (Convert (go x))
   | Binary (op, a, b) ->

@@ -457,6 +457,7 @@ results are compared. A pending case is specified but not yet implemented.
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
 | lookup-by-key | Lookup by key | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error | active |
 | lookup-by-quoted-key | Lookup by a quoted key | ``lookup(t, `Department ID` = 33)`` on that key | the row, as for an unquoted key | active |
+| lookup-duplicate-key | Lookup by a key that the data repeats | `lookup(t \|> assert_key(id), id = 1)` where two rows share `id` | `not-a-key` when the program runs, not the first of the two rows | active |
 | lookup-on-non-key | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
 | lookup-row-bounds-range | A looked-up row bounds a range | a helper that looks up a row and sums `1..row.size`, over a size of 3 | 6: the row stays bound inside the helper | active |
 | many-to-one-relationship-violated | Many-to-one relationship violated | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | the run fails with `join-relationship` before output | active |
@@ -538,6 +539,12 @@ results are compared. A pending case is specified but not yet implemented.
 | lag-within-entry-groups | Lag within entry groups | `mutate(patient := id, previous := lag(value, order_by = month), by = patient)` with unique `id` and tied months | `unordered-slice`: ties are judged in the groups as of entry, so the new unique `patient` does not hide them | active |
 | order-survives-dropping-sort-column | Order survives removing its sort column | `assert_key(a) \|> arrange(a) \|> select(d) \|> slice_head(n = 2)` | accepted: the order was proved before `a` was removed | active |
 | order-survives-filter-and-select | Order survives filter and select | filter after a total order, remove the sort column, then `lag` | the order still holds; nothing is sorted again | active |
+| pull-column | Pull a column | `arrange(id) \|> pull(score)` and `pull(name)` | vectors in the table's order; the elements of an optional column are optional | active |
+| pull-order-with-ties | Pull from a sorted table with ties | `arrange(month) \|> pull(id)` where two rows share `month` | `unordered-slice` when the program runs | active |
+| pull-quoted-column | Pull a quoted column | ``pull(`Department ID`)`` | the column's values | active |
+| pull-result-in-expression | Use a pulled column | `sum(t \|> filter(id > 1) \|> arrange(id) \|> pull(size))` in a helper, and the same on no rows | the sum; `[]` when there are no rows | active |
+| pull-unknown-column | Pull a column that is not there | `pull(age)` on a table without `age` | `unknown-column` | active |
+| pull-unordered-table | Pull from an unordered table | `pull(name)` on a table that was never arranged | `unordered-slice` | active |
 | slice-by-group | Slice by group | `slice_max(month, n = 1, by = patient)` | the last visit of each patient, unordered | active |
 | slice-drops-ties-at-cutoff | Slice with ties dropped, tie at the cutoff | `slice_min(score, n = 2, ties = drop)` with scores `[1, 2, 2]` | `unordered-slice`: which tied row to keep is not decided | active |
 | slice-drops-ties-inside | Slice with ties dropped, tie inside | `slice_min(score, n = 2, ties = drop)` with scores `[1, 1, 2]` | accepted: the tie does not cross the cutoff | active |

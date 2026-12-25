@@ -212,6 +212,11 @@ Key transfer, for a key `k` of the input:
 record `{...}?`, and `None` when there is none. It requires `k` to be a known
 key of `t`.
 
+`pull(t, column)` returns the values of one column as a vector, in the table's
+order. The elements are optional when the column is. A vector has positions, so
+`pull` requires total order, as `slice_head` does. A restricted column is a
+`restricted-output` error.
+
 - Join keys compare identical underlying nominal types (or identical primitive
   types); optionality and refinements may differ. No numeric key promotion.
 
@@ -425,8 +430,8 @@ General partial-order data structures are not needed for these verbs.
   direction. Ties carry no implied physical order. A key contained in the
   sort key combination proves totality; other uniqueness may be established on locked
   data. Do not create hidden tie-breakers or automatically sort tables.
-- `lag`, `lead`, `row_number`, cumulative functions, `first`, `last`, `slice_head` and
-  `ntile` require total order for positional decisions (unless their input
+- `lag`, `lead`, `row_number`, cumulative functions, `first`, `last`, `slice_head`,
+  `pull` and `ntile` require total order for positional decisions (unless their input
   is an intrinsically ordered vector). `ntile` uses value order first; only
   ties need a total observation order. A sorted input with unresolved ties is insufficient;
   supply meaningful tie-breakers. `order_by =` on a positional operation or

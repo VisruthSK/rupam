@@ -1,0 +1,18 @@
+status = "active"
+title = "Use a pulled column"
+section = "tables.md#order"
+program = '''`sum(t |> filter(id > 1) |> arrange(id) |> pull(size))` in a helper, and the same on no rows'''
+expected = '''the sum; `[]` when there are no rows'''
+
+[run]
+source = '''
+sizes := Table([{id = 1, size = 3}, {id = 2, size = 5}, {id = 3, size = 7}]) |> assert_key(id)
+
+after(t, k) := t |> filter(id > k) |> arrange(id) |> pull(size)
+
+(sum(after(sizes, 1)), after(sizes, 3))
+'''
+
+[expect]
+type = '''(Int?, [Int])'''
+value = '''(12, [])'''

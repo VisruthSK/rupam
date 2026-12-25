@@ -33,9 +33,9 @@ let reserved =
       "Filter Reduce abs all all_of any anyNA as_tibble attr cast cat ceiling character \
        collect desc distinct double endsWith exp factor filter floor format formatC \
        grepl group_by identical integer item lapply length log log10 log2 logical max \
-       mean min mutate nchar nrow pmax pmin print prod rename replace rev round select \
-       seq seq_len sign slice_head sort sqrt startsWith stop structure sum summarise \
-       trunc ungroup unique vapply"
+       mean min mutate nchar nrow pmax pmin print prod pull rename replace rev round \
+       select seq seq_len sign slice_head sort sqrt startsWith stop structure sum \
+       summarise trunc ungroup unique vapply"
 ;;
 
 let names ?digits root = Host.names ?digits root reserved
@@ -618,12 +618,14 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Embedded (Transform (Lookup t)) ->
       named_once
         "row"
-        (R.call "as_tibble" [ D.table ~scalar:(value names) names t ])
+        (D.tibble ~scalar:(value names) names t)
         (fun row ->
            R.If
              ( R.Binary (Equal, R.call "nrow" [ row ], R.Number "0")
              , R.Null
              , R.call "as.list" [ row ] ))
+    | Embedded (Transform (Pull t)) ->
+      R.call "pull" [ D.tibble ~scalar:(value names) names t ]
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
@@ -747,7 +749,7 @@ module Make (Tables : Dplyr.TABLES) = struct
   let show names (e : C.expr) =
     match e.node with
     | Embedded (Transform (Table t)) ->
-      R.call "print" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
+      R.call "print" [ D.tibble ~scalar:(value names) names t ]
     | _ when Host.prints_natively names -> R.call "print" [ value names e ]
     | _ ->
       let v = checked names (value names e) in
