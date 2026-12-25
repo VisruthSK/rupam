@@ -340,7 +340,13 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
          let x = if order = [] then x else sorted x in
          let total = P.meth x "cum_sum" [] in
          let value =
-           if average then P.Binary (Divide, total, P.meth x "cum_count" []) else total
+           if average
+           then
+             P.meth
+               (P.Binary (Divide, total, P.meth x "cum_count" []))
+               "clip"
+               (positional [ P.meth x "cum_min" []; P.meth x "cum_max" [] ])
+           else total
          in
          let value =
            if C.decided decision = Keep && T.is_optional input.typ

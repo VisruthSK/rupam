@@ -231,7 +231,9 @@ let conditions ~each_row ~stops e =
                scope
                (Int_range
                   (C.remake ~typ:{ e.typ with base = T.Float } e (Window (total, order))))
-           | Running _ -> note scope (Finite e)
+           | Running _ ->
+             let total = C.Running { average = false; input; decision } in
+             note scope (Finite (C.remake e (Window (total, order))))
            | _ -> ());
           false
         | _ ->

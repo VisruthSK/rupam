@@ -1,0 +1,29 @@
+status = "active"
+title = "Prefix means of constant columns"
+section = "stdlib.md#transforms"
+program = '''`cummean(x, order_by = o)` by group over `0.1` six times and `0.7` six times, each stored out of order and starting with a missing value, under `skip` and `keep`, and `cummean(o)` in one group'''
+expected = '''the repeated value at every present row under `skip`, `None` at the missing row, and `None` throughout under `keep`'''
+
+[run]
+source = '''
+values := Table([{g = "a", o = 3, x = 0.1}, {g = "a", o = 1, x = None}, {g = "a", o = 2, x = 0.1}, {g = "a", o = 4, x = 0.1}, {g = "a", o = 5, x = 0.1}, {g = "a", o = 6, x = 0.1}, {g = "a", o = 7, x = 0.1}, {g = "b", o = 2, x = 0.7}, {g = "b", o = 1, x = None}, {g = "b", o = 3, x = 0.7}, {g = "b", o = 4, x = 0.7}, {g = "b", o = 5, x = 0.7}, {g = "b", o = 6, x = 0.7}, {g = "b", o = 7, x = 0.7}])
+result := values |> mutate(s := cummean(x, order_by = o, missing = skip), k := cummean(x, order_by = o, missing = keep), i := cummean(o, order_by = o), by = g) |> arrange(g, o) |> select(g, s, k, i)
+'''
+
+[expect]
+type = '''Table<{g: String, s: Float?, k: Float?, i: Float}>'''
+value = '''g,s,k,i
+"a",None,None,1.0
+"a",0.1,None,1.5
+"a",0.1,None,2.0
+"a",0.1,None,2.5
+"a",0.1,None,3.0
+"a",0.1,None,3.5
+"a",0.1,None,4.0
+"b",None,None,1.0
+"b",0.7,None,1.5
+"b",0.7,None,2.0
+"b",0.7,None,2.5
+"b",0.7,None,3.0
+"b",0.7,None,3.5
+"b",0.7,None,4.0'''

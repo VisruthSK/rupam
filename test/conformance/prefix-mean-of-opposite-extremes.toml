@@ -1,0 +1,16 @@
+status = "active"
+title = "Prefix mean of opposite extremes"
+section = "stdlib.md#transforms"
+program = '''`cummean(x, order_by = o)` over `1e308` and `-1e308`'''
+expected = '''`1e308` and `0.0`: no prefix overflows'''
+
+[run]
+source = '''
+values := Table([{o = 1, x = 1e308}, {o = 2, x = -1e308}])
+result := values |> mutate(m := cummean(x, order_by = o)) |> select(o, m)
+'''
+
+[expect]
+value = '''o,m
+1,1e+308
+2,0.0'''

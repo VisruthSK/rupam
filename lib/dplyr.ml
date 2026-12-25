@@ -596,22 +596,31 @@ let ranking ?(vector = false) (ties : C.ties) (input : C.expr) decision x =
 
 let running ?(vector = false) ~average ~skips x =
   let missing = R.call "is.na" [ x ] in
-  let zeroed =
-    R.qualified "dplyr" "coalesce" [ R.Positional x; R.Positional (R.Number "0") ]
+  let filled value =
+    if skips
+    then R.qualified "dplyr" "coalesce" [ R.Positional x; R.Positional value ]
+    else x
   in
-  let total = R.call "cumsum" [ (if skips then zeroed else x) ] in
+  let total = R.call "cumsum" [ filled (R.Number "0") ] in
   let value =
     if not average
     then total
-    else
-      R.Binary
-        ( Divide
-        , total
-        , if skips
-          then R.call "cumsum" [ R.call "as.numeric" [ R.Not missing ] ]
-          else if vector
-          then R.call "seq_along" [ x ]
-          else R.call "row_number" [] )
+    else (
+      let infinite = R.Number "Inf" in
+      let count =
+        if skips
+        then R.call "cumsum" [ R.call "as.numeric" [ R.Not missing ] ]
+        else if vector
+        then R.call "seq_along" [ x ]
+        else R.call "row_number" []
+      in
+      R.call
+        "pmin"
+        [ R.call
+            "pmax"
+            [ R.Binary (Divide, total, count); R.call "cummin" [ filled infinite ] ]
+        ; R.call "cummax" [ filled (R.Negate infinite) ]
+        ])
   in
   if skips then if_else missing R.Na_real value else value
 ;;
@@ -1915,7 +1924,13 @@ module Tidypolars = struct
     let x = R.Call (pl "col", [ R.Positional (R.String column) ]) in
     let total = meth x "cum_sum" [] in
     let value =
-      if average then R.Binary (Divide, total, meth x "cum_count" []) else total
+      if average
+      then
+        meth
+          (R.Binary (Divide, total, meth x "cum_count" []))
+          "clip"
+          [ R.Positional (meth x "cum_min" []); R.Positional (meth x "cum_max" []) ]
+      else total
     in
     let value =
       if keeps
