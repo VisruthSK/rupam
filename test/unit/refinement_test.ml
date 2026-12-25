@@ -32,6 +32,16 @@ let%expect_test "bounds from a filter flow through arithmetic" =
     {| adults : Table<{age: Int, income: Int?, score: Float, remaining: Int}> where age in 18..65, remaining in 35..82 |}]
 ;;
 
+let%expect_test "a helper that calls another keeps its numbers open" =
+  show
+    {|h0(x) := x + 1.0
+h1(x) := h0(x) + x
+h2(x) := h1(x) < h0(x)
+of_int := h1(2)
+of_float := h1(2.5)|};
+  [%expect {||}]
+;;
+
 let%expect_test "a helper predicate refines like its body" =
   show
     {|adult(age) := age >= 18
