@@ -33,7 +33,7 @@ jobs:
           number="$(tr -cd '0-9' < pr/NR)"
           test -n "$number"
           echo "number=$number" >> "$GITHUB_OUTPUT"
-      - uses: marocchino/sticky-pull-request-comment@v3.0.5
+      - uses: marocchino/sticky-pull-request-comment@v4.0.2
         with:
           number_force: ${{ steps.pr.outputs.number }}
           header: foil

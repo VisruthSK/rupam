@@ -124,6 +124,23 @@ presence variables of the body. It also quantifies over every variable
 connected to them by an unsolved join or selection, keeping those in the
 scheme. Instantiation copies them with fresh variables.
 
+A helper's scheme is simplified before it is generalised, so that a chain of
+helpers does not carry every callee's presence variables. Both steps identify
+two presence variables:
+
+- If `p = s ▷ (p_c, q)` and `q = s ▷ (p_c, r)`, then `p = q`. When `s = Column`
+  both are `p_c`; otherwise `p` is `q`. Every solution satisfies this equation.
+- If `p` is in neither the helper's type, its emptiness implicit nor its
+  requirements, and the only constraints on it are one lower bound `q ≤ p` and
+  upper bounds `p ≤ rᵢ`, then `p = q`. A choice of the other variables extends
+  to `p` exactly when `q ≤ rᵢ` for each `i`, and then `p = q` is the least such
+  choice, the one defaulting takes.
+
+The constraint on the variables a call can reach therefore has the same
+solutions before and after, so the same calls check, with the same types.
+An operand of a join `r = p ⊔ q` that is not a bound stays, because
+`r = opt` with `q = req` would require `p = opt`.
+
 An integer literal takes the number type of the operand beside it, so it adds
 no join. Numeric literals keep their `Number` constraint in schemes and default to
 `Int` only at a top-level binding. At a top-level binding, free presence
