@@ -615,6 +615,10 @@ let generalize_over level t others =
 
 let generalize level t = generalize_over level t []
 
+let simplify_presences level ~kept =
+  S.simplify_presences level ~kept:(List.concat_map (fun t -> snd (indices t)) kept)
+;;
+
 let instantiation level { quantified; indices; _ } =
   match S.copy level indices, quantified with
   | None, [] -> Fun.id

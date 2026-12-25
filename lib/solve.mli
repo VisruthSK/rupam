@@ -45,5 +45,6 @@ val lower_level : int -> index -> unit
 val above : int -> index -> bool
 val default : shapes:index list -> presences:index list -> unit
 val reachable : int -> index list -> index list
+val simplify_presences : int -> kept:index list -> unit
 val copy : int -> index list -> (index -> index) option
 val possibly_missing : visible:index list -> index -> bool

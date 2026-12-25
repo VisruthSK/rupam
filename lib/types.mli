@@ -133,6 +133,7 @@ val parts : ?at:span -> ?allowed:shape list -> t -> t
 val generic : int -> t -> bool
 val generalize : int -> t -> scheme
 val generalize_over : int -> t -> t list -> scheme
+val simplify_presences : int -> kept:t list -> unit
 val instantiation : int -> scheme -> t -> t
 val instantiate : int -> scheme -> t
 val field : int -> row -> string -> t option

@@ -124,15 +124,17 @@ let helper env name (params : Syntax.parameter list) body =
   let requirements = Infer.requirements ctx in
   let types = List.map (fun (_, _, t) -> t) declared in
   let arrow = T.single (Arrow (types, body.typ)) in
+  let scope = Helper.flag (Infer.scope ctx) in
+  let reduced = List.map (fun (r : Requirement.t) -> r.reduced) requirements in
+  let results =
+    List.filter_map
+      (fun (r : Requirement.t) -> Option.map Helper.flag r.result)
+      requirements
+  in
+  T.simplify_presences 0 ~kept:((arrow :: scope :: reduced) @ results);
   let inside = ref [] in
   D.iter (fun (x : D.expr) -> inside := x.typ :: !inside) body;
-  let scheme =
-    T.generalize_over
-      0
-      arrow
-      ((Helper.flag (Infer.scope ctx) :: !inside)
-       @ List.map (fun (r : Requirement.t) -> r.reduced) requirements)
-  in
+  let scheme = T.generalize_over 0 arrow ((scope :: !inside) @ reduced) in
   let id = fresh_id env name in
   let needs_specialization =
     D.exists
