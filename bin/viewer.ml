@@ -269,7 +269,7 @@ let submission t name =
 
 let cell_literal typ value =
   let lit value = node (Syntax.Literal value) in
-  match Types.scalar typ, value with
+  match Ground.scalar typ, value with
   | _, Arrow_result.Missing -> lit Absent
   | Bool, Bool b -> lit (Bool b)
   | Int, Int i -> lit (Int (Int64.to_string i))
@@ -351,7 +351,7 @@ let act t action =
          let condition =
            node (Syntax.Binary (Equal, column name, cell_literal typ value))
          in
-         if Types.is_optional typ
+         if Ground.is_optional typ
          then { t with policy = Some condition }
          else filter t condition None
        | None -> t)

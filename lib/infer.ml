@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = Program
+module C = Draft
 open Scope
 open Terms
 
@@ -8,7 +8,7 @@ open Terms
    guard did not select. *)
 type whole =
   { rows : T.row option
-  ; unassumed : Fact.t
+  ; unassumed : Types.t Fact.t
   ; refined : (string * binding * binding) list
   }
 
@@ -16,10 +16,10 @@ type ctx =
   { env : env
   ; level : int
   ; columns : T.row option
-  ; facts : Fact.t
+  ; facts : Types.t Fact.t
   ; whole : whole option
   ; parameters : C.id list
-  ; obligations : Fact.obligation list ref
+  ; obligations : Types.t Fact.obligation list ref
   ; locals : (C.id * C.expr) list
   ; missing : C.policy option
   ; ledger : Requirement.ledger
@@ -42,7 +42,7 @@ let known_facts env facts =
     (Fact.with_helpers (helpers_of env) facts)
 ;;
 
-let context ?parameters ?(facts = Fact.empty) env =
+let context ?parameters ?(facts = Fact.draft) env =
   let scope =
     match parameters with
     | None -> T.known_presence true
@@ -411,7 +411,7 @@ and local ctx span n v_syntax body =
     expr
       { ctx with
         env = bind ctx.env n (Inline v)
-      ; facts = known ctx.facts (Fact.subject_of v)
+      ; facts = known ctx.facts (Fact.subject_of Fact.draft v)
       }
       body
   in
@@ -632,12 +632,12 @@ and chain ctx span first links =
     conjunction
 
 and established ctx (e : C.expr) truth =
-  let facts = Fact.assume (known_facts ctx.env Fact.empty) e truth in
+  let facts = Fact.assume (known_facts ctx.env Fact.draft) e truth in
   let present = Fact.present_subjects facts in
   let found = ref [] in
   C.iter
     (fun (x : C.expr) ->
-       match Fact.subject_of x with
+       match Fact.subject_of Fact.draft x with
        | Some s when List.exists (Fact.same s) present && not (List.memq x !found) ->
          found := x :: !found
        | _ -> ())
@@ -794,7 +794,7 @@ and discharge ctx span obligation =
       Refinement_required
       (Printf.sprintf
          "This operation needs %s, but its operand is %s here, so it can never succeed"
-         (Fact.requirement_text obligation)
+         (Fact.requirement_text ctx.facts obligation)
          (Fact.known_text ctx.facts obligation))
   | Unknown ->
     let operands = Fact.operands obligation in
@@ -814,7 +814,7 @@ and discharge ctx span obligation =
         (Printf.sprintf
            "This operation needs %s, and its operand comes from a foreign call, so no \
             data can establish it. Filter or branch on the condition first"
-           (Fact.requirement_text obligation))
+           (Fact.requirement_text ctx.facts obligation))
 
 and arguments ctx span callee args =
   let missing =
@@ -1135,7 +1135,7 @@ and helper_call ctx span n (h : helper) values ~missing =
   if h.shared
   then (
     enter_helper ctx span copy h;
-    make span result (Call { helper = h.id; args = values; body = None; inline = None }))
+    make span result (Use { used = h.id; given = values; instance = None }))
   else instance ctx span n h copy values ~missing
 
 and constant_passed ctx h p (v : C.expr) =
@@ -1266,10 +1266,7 @@ and instance ctx span name (h : helper) copy values ~missing =
   if h.requirements <> [] then ctx.reduced := true;
   let body = discharge (Helper.body ctx.env h copy values) in
   let body = if h.constants = [] then body else Builtins.settle (builtins ctx) body in
-  make
-    span
-    body.typ
-    (Call { helper = h.id; args = values; body = Some body; inline = None })
+  make span body.typ (Use { used = h.id; given = values; instance = Some body })
 
 and bound ctx op (x : C.expr) closed =
   let x = position ctx x in
@@ -1431,7 +1428,7 @@ and bound_whole (p : C.pattern) =
   | _ -> None
 
 and restrict_subject facts (subject : C.expr) interval =
-  match Fact.subject_of subject with
+  match Fact.subject_of Fact.draft subject with
   | Some s -> Fact.restrict facts s interval
   | None -> facts
 
@@ -1547,7 +1544,7 @@ and table ctx (x : Syntax.expr) : C.table =
     { source = Bound id
     ; stages_rev = []
     ; schema = row.fields
-    ; rest = row.rest
+    ; rest = Option.map T.single row.rest
     ; keys = []
     ; order = None
     ; restricted = []
@@ -1588,7 +1585,7 @@ and stage_context ctx : Verbs.context =
         expr
           { ctx with
             env
-          ; columns = Some (C.row table)
+          ; columns = Some (Draft.row table)
           ; whole = None
           ; facts =
               Fact.with_rows
@@ -1606,8 +1603,8 @@ and stage_context ctx : Verbs.context =
   ; constant = (fun x -> constant_value ctx (expr { ctx with columns = None } x))
   ; levels =
       (fun t name ->
-        match (close ctx (table_value (C.table_span t) t)).node with
-        | Embedded (Transform (Table t)) -> ctx.env.inputs.levels ctx.env t name
-        | _ -> assert false)
+        match C.table_of (close ctx (table_value (C.table_span t) t)) with
+        | Some t -> ctx.env.inputs.levels ctx.env (Lower.table ctx.env t) name
+        | None -> assert false)
   }
 ;;

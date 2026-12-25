@@ -1,4 +1,4 @@
-val make : Syntax.span -> Types.t -> Program.node -> Program.expr
+val make : Syntax.span -> Types.t -> Draft.node -> Draft.expr
 val shape_failure : Diagnostic.span -> Types.use -> Types.use -> 'a
 val expect : Diagnostic.span -> Types.t -> Types.t -> unit
 val expect_base : Diagnostic.span -> Types.base -> Types.base -> unit
@@ -13,37 +13,37 @@ val pointwise
   -> Types.base
   -> Types.t
 
-val entries : (Program.id * Program.expr) list -> Program.expr -> int list
+val entries : (Draft.id * Draft.expr) list -> Draft.expr -> int list
 
 val beside
-  :  (Program.id * Program.expr) list
+  :  (Draft.id * Draft.expr) list
   -> int
-  -> (Program.expr * Types.t) list
+  -> (Draft.expr * Types.t) list
   -> Types.t list
 
 val closest : string -> string list -> string option
 val did_you_mean : string option -> string
 val column : int -> Diagnostic.span -> Types.row -> string -> Types.t
 val regex : Diagnostic.span -> string -> Regex.t
-val constant : Diagnostic.span -> Syntax.literal -> Program.constant
-val constant_base : int -> Program.constant -> Types.base
-val policy : Syntax.expr -> Program.policy
+val constant : Diagnostic.span -> Syntax.literal -> Draft.constant
+val constant_base : int -> Draft.constant -> Types.base
+val policy : Syntax.expr -> Draft.policy
 
 type setting =
-  | Missing of Program.policy
-  | Group_missing of Program.policy
+  | Missing of Draft.policy
+  | Group_missing of Draft.policy
 
 val setting : ?span:Diagnostic.span -> string -> string -> setting
 val with_setting : Scope.env -> setting -> Scope.env
-val to_float : Program.expr -> Program.expr
-val converted : Program.expr -> Types.base -> Program.expr
+val to_float : Draft.expr -> Draft.expr
+val converted : Draft.expr -> Types.base -> Draft.expr
 
 val common
   :  ?allowed:Types.shape list
   -> Diagnostic.span
-  -> Program.expr
-  -> Program.expr
-  -> Program.expr * Program.expr * Types.base
+  -> Draft.expr
+  -> Draft.expr
+  -> Draft.expr * Draft.expr * Types.base
 
 val single_valued : Types.t -> bool
 val vector_operator : Syntax.binary -> bool

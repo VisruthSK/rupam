@@ -17,13 +17,13 @@ type policy =
   | Fail
 [@@deriving sexp_of]
 
-type decision =
+type 't decision =
   | Decided of policy
-  | Pending of int
+  | Pending : int -> Types.t decision
 
-let sexp_of_decision = function
+let sexp_of_decision (type t) _ : t decision -> Sexplib0.Sexp.t = function
   | Decided p -> sexp_of_policy p
-  | Pending stamp -> Sexplib0.Sexp.List [ Atom "Pending"; sexp_of_int stamp ]
+  | Pending stamp -> List [ Atom "Pending"; sexp_of_int stamp ]
 ;;
 
 type constant =
@@ -56,78 +56,88 @@ type ties =
   | Dense_ties
 [@@deriving sexp_of]
 
-type 'g expression =
-  { node : 'g form
-  ; typ : Types.t
+type ('t, 'g) expression =
+  { node : ('t, 'g) form
+  ; typ : 't
   ; span : Syntax.span
   }
 
-and 'g form =
+and ('t, 'g) form =
   | Constant of constant
   | Absent
   | Variable of id
   | Column of string
-  | Builtin of Prelude.row * 'g expression list
+  | Builtin of Prelude.row * ('t, 'g) expression list
   | Absolute_path of string
-  | Reduce of Prelude.reduction * decision * 'g expression
-  | Window of 'g windowed * ('g expression * direction) list
+  | Reduce of Prelude.reduction * 't decision * ('t, 'g) expression
+  | Window of ('t, 'g) windowed * (('t, 'g) expression * direction) list
   | Count
-  | Unary of Syntax.unary * 'g expression
-  | Binary of Syntax.binary * 'g expression * 'g expression
-  | Convert of 'g expression
-  | Lift of (id * 'g expression) list * 'g expression
-  | Each of (id * 'g expression) list * 'g expression
-  | If of 'g expression * 'g expression * 'g expression
-  | Coalesce of 'g expression * 'g expression
-  | Require of 'g expression
-  | Match of 'g expression * 'g branch list
-  | Lambda of id list * 'g expression
-  | Apply of 'g expression * 'g expression list
-  | Call of 'g application
-  | Construct of string * 'g expression list
-  | Let of id * 'g expression * 'g expression
-  | Tuple of 'g expression list
-  | List of 'g expression list
-  | Record of (string * 'g expression) list
-  | Field of 'g expression * string
-  | Member of 'g expression * 'g expression
-  | Sequence of 'g expression * 'g expression
-  | Element of 'g expression * 'g expression option
-  | Slice of 'g expression * 'g expression option * 'g expression option
-  | Foreign of string * string * 'g expression list
-  | Text of 'g part list
+  | Unary of Syntax.unary * ('t, 'g) expression
+  | Binary of Syntax.binary * ('t, 'g) expression * ('t, 'g) expression
+  | Convert of ('t, 'g) expression
+  | Lift :
+      (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
+      -> (Ground.t, 'g) form
+  | Each :
+      (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
+      -> (Ground.t, 'g) form
+  | If of ('t, 'g) expression * ('t, 'g) expression * ('t, 'g) expression
+  | Coalesce of ('t, 'g) expression * ('t, 'g) expression
+  | Require of ('t, 'g) expression
+  | Match of ('t, 'g) expression * ('t, 'g) branch list
+  | Lambda of id list * ('t, 'g) expression
+  | Apply of ('t, 'g) expression * ('t, 'g) expression list
+  | Call : (Ground.t, 'g) call -> (Ground.t, 'g) form
+  | Use : (Types.t, 'g) use -> (Types.t, 'g) form
+  | Construct of string * ('t, 'g) expression list
+  | Let of id * ('t, 'g) expression * ('t, 'g) expression
+  | Tuple of ('t, 'g) expression list
+  | List of ('t, 'g) expression list
+  | Record of (string * ('t, 'g) expression) list
+  | Field of ('t, 'g) expression * string
+  | Member of ('t, 'g) expression * ('t, 'g) expression
+  | Sequence of ('t, 'g) expression * ('t, 'g) expression
+  | Element of ('t, 'g) expression * ('t, 'g) expression option
+  | Slice of ('t, 'g) expression * ('t, 'g) expression option * ('t, 'g) expression option
+  | Foreign of string * string * ('t, 'g) expression list
+  | Text of ('t, 'g) part list
   | Embedded of 'g
 
-and 'g windowed =
+and ('t, 'g) windowed =
   | Shift of
       { positions : int
-      ; input : 'g expression
-      ; default : 'g expression option
+      ; input : ('t, 'g) expression
+      ; default : ('t, 'g) expression option
       }
   | Position
   | Rank
   | Ranking of
       { ties : ties
-      ; input : 'g expression
-      ; decision : decision
+      ; input : ('t, 'g) expression
+      ; decision : 't decision
       }
   | Running of
       { average : bool
-      ; input : 'g expression
-      ; decision : decision
+      ; input : ('t, 'g) expression
+      ; decision : 't decision
       }
 
-and 'g application =
+and ('t, 'g) call =
   { helper : id
-  ; args : 'g expression list
-  ; body : 'g expression option
-  ; inline : 'g expression option
+  ; args : ('t, 'g) expression list
+  ; inline : ('t, 'g) expression
   }
 
-and 'g branch =
+and ('t, 'g) use =
+  { used : id
+  ; given : ('t, 'g) expression list
+  ; instance : ('t, 'g) expression option
+  }
+
+and ('t, 'g) branch =
   { pattern : pattern
-  ; guard : 'g expression option
-  ; body : 'g expression
+  ; guard : ('t, 'g) expression option
+  ; body : ('t, 'g) expression
   }
 
 and pattern =
@@ -143,9 +153,9 @@ and pattern =
   | Either of pattern list
   | Named of id * pattern
 
-and 'g part =
+and ('t, 'g) part =
   | Fixed of string
-  | Shown of 'g expression * format option
+  | Shown of ('t, 'g) expression * format option
 [@@deriving sexp_of]
 
 let direction_name = function
@@ -160,17 +170,7 @@ let policy_name = function
 ;;
 
 let policies = List.map (fun p -> policy_name p, p) [ Skip; Keep; Fail ]
-
-let decided = function
-  | Decided p -> p
-  | Pending _ -> invalid_arg "A reduction reached lowering with an undischarged policy"
-;;
-
-let shape e =
-  match Types.shape_now e.typ.shape with
-  | Some Column -> Columnar
-  | Some (Scalar | Vector) | None -> Scalar
-;;
+let decided (Decided policy : Ground.t decision) = policy
 
 let constant_text = function
   | Int i | Number i -> Integer.to_string i
@@ -204,97 +204,108 @@ let rec pattern_ids = function
   | Tag (_, ps) | Elements ps | Either ps -> List.concat_map pattern_ids ps
 ;;
 
-type 'g computed_domain =
-  | Domain_range of 'g expression * 'g expression
-  | Domain_items of 'g expression list
+type ('t, 'g) computed_domain =
+  | Domain_range of ('t, 'g) expression * ('t, 'g) expression
+  | Domain_items of ('t, 'g) expression list
 
 module type GRAMMAR = sig
-  type t
+  type 't t
 
-  val exists : (t expression -> bool) -> t -> bool
-  val map : (t expression -> t expression) -> t -> t
+  val exists : (('t, 't t) expression -> bool) -> 't t -> bool
+  val map : (('t, 't t) expression -> ('t, 't t) expression) -> 't t -> 't t
 end
 
 module type TRAVERSAL = sig
-  type grammar
-  type expr = grammar expression
-  type node = grammar form
-  type arm = grammar branch
+  type 't grammar
+  type 't tree = ('t, 't grammar) expression
 
-  val exists : (expr -> bool) -> expr -> bool
-  val columns : expr -> string list
-  val reads_rows : expr -> bool
-  val reduces : expr -> bool
-  val inlined : expr -> expr
-  val computed_domain : expr -> grammar computed_domain option
-  val map : (expr -> expr) -> expr -> expr
-  val map_arms : (expr -> expr) -> arm list -> arm list
-  val children : expr -> expr list
-  val rewrite : (expr -> expr) -> expr -> expr
-  val iter : (expr -> unit) -> expr -> unit
-  val binders : expr -> id list
-  val rename : (id -> id) -> expr -> expr
-  val substitute : id -> expr -> expr -> expr
-  val unnamed : expr -> expr
-  val integer_arithmetic : expr -> bool
-  val called : id list -> expr -> id option
-  val replace : (id * expr) list -> expr -> expr
-  val mentions : id list -> expr -> bool
-  val orders_text : expr -> bool
+  val exists : ('t tree -> bool) -> 't tree -> bool
+  val columns : 't tree -> string list
+  val reads_rows : 't tree -> bool
+  val reduces : 't tree -> bool
+  val inlined : 't tree -> 't tree
+  val map : ('t tree -> 't tree) -> 't tree -> 't tree
+
+  val map_arms
+    :  ('s tree -> 't tree)
+    -> ('s, 's grammar) branch list
+    -> ('t, 't grammar) branch list
+
+  val children : 't tree -> 't tree list
+  val rewrite : ('t tree -> 't tree) -> 't tree -> 't tree
+  val iter : ('t tree -> unit) -> 't tree -> unit
+  val binders : 't tree -> id list
+  val rename : (id -> id) -> 't tree -> 't tree
+  val substitute : id -> 't tree -> 't tree -> 't tree
+  val replace : (id * 't tree) list -> 't tree -> 't tree
+  val mentions : id list -> 't tree -> bool
+  val unnamed : Ground.t tree -> Ground.t tree
+
+  val computed_domain
+    :  vector:('t -> bool)
+    -> 't tree
+    -> ('t, 't grammar) computed_domain option
+
+  val integer_arithmetic : Ground.t tree -> bool
+  val called : id list -> Ground.t tree -> id option
+  val orders_text : Ground.t tree -> bool
 end
 
 module Traversal (Grammar : GRAMMAR) = struct
-  type expr = Grammar.t expression
-  type node = Grammar.t form
-  type arm = Grammar.t branch
+  type 't tree = ('t, 't Grammar.t) expression
 
-  let rec exists f e =
-    f e
-    ||
-    let any = List.exists (exists f) in
+  let children_of (type t) (e : t tree) : t tree list =
     match e.node with
-    | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count -> false
-    | Embedded g -> Grammar.exists (exists f) g
-    | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs ->
-      any xs
+    | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _
+      -> []
+    | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs -> xs
     | Reduce (_, _, x)
     | Unary (_, x)
     | Convert x
     | Require x
     | Lambda (_, x)
-    | Field (x, _) -> exists f x
+    | Field (x, _) -> [ x ]
     | Binary (_, a, b) | Coalesce (a, b) | Let (_, a, b) | Member (a, b) | Sequence (a, b)
-      -> any [ a; b ]
-    | Element (x, i) -> any (x :: Option.to_list i)
-    | Slice (x, a, b) -> any ((x :: Option.to_list a) @ Option.to_list b)
-    | If (a, b, c) -> any [ a; b; c ]
-    | Lift (bound, body) | Each (bound, body) -> any (body :: List.map snd bound)
+      -> [ a; b ]
+    | Element (x, i) -> x :: Option.to_list i
+    | Slice (x, a, b) -> (x :: Option.to_list a) @ Option.to_list b
+    | If (a, b, c) -> [ a; b; c ]
+    | Lift (bound, body) -> body :: List.map snd bound
+    | Each (bound, body) -> body :: List.map snd bound
     | Match (x, arms) ->
-      any (x :: List.concat_map (fun (a : arm) -> a.body :: Option.to_list a.guard) arms)
-    | Apply (g, xs) -> any (g :: xs)
-    | Call c -> any (c.args @ Option.to_list c.body)
+      x :: List.concat_map (fun (a : _ branch) -> a.body :: Option.to_list a.guard) arms
+    | Apply (g, xs) -> g :: xs
+    | Call { args; _ } -> args
+    | Use { given; instance; _ } -> given @ Option.to_list instance
     | Window (window, order) ->
-      any
-        ((match window with
-          | Shift { input; default; _ } -> input :: Option.to_list default
-          | Ranking { input; _ } | Running { input; _ } -> [ input ]
-          | Position | Rank -> [])
-         @ List.map fst order)
-    | Record fs -> any (List.map snd fs)
+      (match window with
+       | Shift { input; default; _ } -> input :: Option.to_list default
+       | Ranking { input; _ } | Running { input; _ } -> [ input ]
+       | Position | Rank -> [])
+      @ List.map fst order
+    | Record fs -> List.map snd fs
     | Text pieces ->
-      any
-        (List.filter_map
-           (function
-             | Shown (x, _) -> Some x
-             | Fixed _ -> None)
-           pieces)
+      List.filter_map
+        (function
+          | Shown (x, _) -> Some x
+          | Fixed _ -> None)
+        pieces
   ;;
 
-  let columns e =
+  let rec exists : 't. ('t tree -> bool) -> 't tree -> bool =
+    fun f e ->
+    f e
+    ||
+    match e.node with
+    | Embedded g -> Grammar.exists (exists f) g
+    | _ -> List.exists (exists f) (children_of e)
+  ;;
+
+  let columns (type t) (e : t tree) =
     let found = ref [] in
     ignore
       (exists
-         (fun e ->
+         (fun (e : t tree) ->
             (match e.node with
              | Column n when not (List.mem n !found) -> found := n :: !found
              | _ -> ());
@@ -303,34 +314,41 @@ module Traversal (Grammar : GRAMMAR) = struct
     List.rev !found
   ;;
 
-  let reads_rows =
-    exists (fun e ->
-      match e.node with
-      | Column _ | Count -> true
-      | _ -> false)
+  let reads_rows (type t) (e : t tree) =
+    exists
+      (fun (e : t tree) ->
+         match e.node with
+         | Column _ | Count -> true
+         | _ -> false)
+      e
   ;;
 
-  let reduces =
-    exists (fun e ->
-      match e.node with
-      | Reduce _ | Window _ | Count -> true
-      | _ -> false)
+  let reduces (type t) (e : t tree) =
+    exists
+      (fun (e : t tree) ->
+         match e.node with
+         | Reduce _ | Window _ | Count -> true
+         | _ -> false)
+      e
   ;;
 
-  let rec inlined e =
+  let rec inlined : type t. t tree -> t tree =
+    fun e ->
     match e.node with
-    | Call { body = Some body; _ } -> inlined body
+    | Use { instance = Some body; _ } -> inlined body
     | _ -> e
   ;;
 
   let map_arms f arms =
     List.map
-      (fun (a : arm) -> { a with guard = Option.map f a.guard; body = f a.body })
+      (fun { pattern; guard; body } ->
+         { pattern; guard = Option.map f guard; body = f body })
       arms
   ;;
 
-  let map f e =
-    let node : node =
+  let map (type t) (f : t tree -> t tree) (e : t tree) : t tree =
+    let bound = List.map (fun (id, x) -> id, f x) in
+    let node : (t, t Grammar.t) form =
       match e.node with
       | ( Constant _
         | Absent
@@ -353,21 +371,17 @@ module Traversal (Grammar : GRAMMAR) = struct
       | Unary (op, x) -> Unary (op, f x)
       | Binary (op, a, b) -> Binary (op, f a, f b)
       | Convert x -> Convert (f x)
-      | Lift (bound, body) -> Lift (List.map (fun (id, x) -> id, f x) bound, f body)
-      | Each (bound, body) -> Each (List.map (fun (id, x) -> id, f x) bound, f body)
+      | Lift (values, body) -> Lift (bound values, f body)
+      | Each (values, body) -> Each (bound values, f body)
       | If (a, b, c) -> If (f a, f b, f c)
       | Coalesce (a, b) -> Coalesce (f a, f b)
       | Require x -> Require (f x)
       | Match (x, arms) -> Match (f x, map_arms f arms)
       | Lambda (ids, body) -> Lambda (ids, f body)
       | Apply (g, xs) -> Apply (f g, List.map f xs)
-      | Call c ->
-        Call
-          { c with
-            args = List.map f c.args
-          ; body = Option.map f c.body
-          ; inline = Option.map f c.inline
-          }
+      | Call c -> Call { c with args = List.map f c.args; inline = f c.inline }
+      | Use u ->
+        Use { u with given = List.map f u.given; instance = Option.map f u.instance }
       | Construct (n, xs) -> Construct (n, List.map f xs)
       | Let (id, v, body) -> Let (id, f v, f body)
       | Tuple xs -> Tuple (List.map f xs)
@@ -384,7 +398,7 @@ module Traversal (Grammar : GRAMMAR) = struct
           (List.map
              (function
                | Shown (x, s) -> Shown (f x, s)
-               | p -> p)
+               | Fixed _ as p -> p)
              pieces)
     in
     { e with node }
@@ -401,7 +415,8 @@ module Traversal (Grammar : GRAMMAR) = struct
     List.rev !found
   ;;
 
-  let rec rewrite f e =
+  let rec rewrite : 't. ('t tree -> 't tree) -> 't tree -> 't tree =
+    fun f e ->
     let e = map (rewrite f) (f e) in
     match e.node with
     | Embedded g -> { e with node = Embedded (Grammar.map (rewrite f) g) }
@@ -417,16 +432,18 @@ module Traversal (Grammar : GRAMMAR) = struct
          e)
   ;;
 
-  let binders e =
+  let binders (type t) (e : t tree) =
     let found = ref [] in
     iter
-      (fun x ->
+      (fun (x : t tree) ->
          let bound =
            match x.node with
-           | Lift (bound, _) | Each (bound, _) -> List.map fst bound
+           | Lift (bound, _) -> List.map fst bound
+           | Each (bound, _) -> List.map fst bound
            | Let (id, _, _) -> [ id ]
            | Lambda (ids, _) -> ids
-           | Match (_, arms) -> List.concat_map (fun a -> pattern_ids a.pattern) arms
+           | Match (_, arms) ->
+             List.concat_map (fun (a : _ branch) -> pattern_ids a.pattern) arms
            | _ -> []
          in
          List.iter
@@ -438,7 +455,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     List.rev !found
   ;;
 
-  let rename f =
+  let rename (type t) f (e : t tree) =
     let rec pattern = function
       | (Wildcard | Equals _ | Missing | Between _) as p -> p
       | Bind i -> Bind (f i)
@@ -449,72 +466,37 @@ module Traversal (Grammar : GRAMMAR) = struct
       | Elements ps -> Elements (List.map pattern ps)
       | Either ps -> Either (List.map pattern ps)
     in
-    let bound = List.map (fun (i, x) -> f i, x) in
-    rewrite (fun e ->
-      let node =
-        match e.node with
-        | Variable v -> Variable (f v)
-        | Lift (b, body) -> Lift (bound b, body)
-        | Each (b, body) -> Each (bound b, body)
-        | Let (i, v, body) -> Let (f i, v, body)
-        | Lambda (ids, body) -> Lambda (List.map f ids, body)
-        | Match (s, arms) ->
-          Match (s, List.map (fun a -> { a with pattern = pattern a.pattern }) arms)
-        | node -> node
-      in
-      { e with node })
+    let bound values = List.map (fun (i, x) -> f i, x) values in
+    rewrite
+      (fun (e : t tree) ->
+         let node : (t, t Grammar.t) form =
+           match e.node with
+           | Variable v -> Variable (f v)
+           | Lift (b, body) -> Lift (bound b, body)
+           | Each (b, body) -> Each (bound b, body)
+           | Let (i, v, body) -> Let (f i, v, body)
+           | Lambda (ids, body) -> Lambda (List.map f ids, body)
+           | Match (s, arms) ->
+             Match
+               ( s
+               , List.map
+                   (fun (a : _ branch) -> { a with pattern = pattern a.pattern })
+                   arms )
+           | node -> node
+         in
+         { e with node })
+      e
   ;;
 
-  let rec substitute (id : id) (value : expr) (e : expr) : expr =
+  let rec substitute : 't. id -> 't tree -> 't tree -> 't tree =
+    fun id value e ->
     match e.node with
     | Variable v when v.stamp = id.stamp -> { e with node = value.node }
     | _ -> map (substitute id value) e
   ;;
 
-  let rec computed_domain e =
-    match e.node with
-    | Sequence (first, last) -> Some (Domain_range (first, last))
-    | List items -> Some (Domain_items items)
-    | Call { body = Some body; _ } -> computed_domain body
-    | Let (id, value, body) -> computed_domain (substitute id value body)
-    | Convert values when Types.vector_element values.typ <> None ->
-      computed_domain values
-    | Each ([ (id, values) ], { node = Convert { node = Variable item; _ }; _ })
-      when id = item -> computed_domain values
-    | _ -> None
-  ;;
-
-  let rec integer_arithmetic e =
-    exists
-      (fun e ->
-         match e.node with
-         | Binary ((Add | Sub | Mul), _, _) -> Types.scalar e.typ = Int
-         | Call { inline = Some body; _ } -> integer_arithmetic body
-         | _ -> false)
-      e
-  ;;
-
-  let called ids body =
-    match body.node with
-    | Call { helper; args; body = None; _ }
-      when List.length ids = List.length args
-           && List.for_all2
-                (fun (id : id) arg ->
-                   match arg.node with
-                   | Variable v -> v.stamp = id.stamp
-                   | _ -> false)
-                ids
-                args -> Some helper
-    | _ -> None
-  ;;
-
-  let rec unnamed (e : expr) =
-    match e.node with
-    | Let (id, value, body) -> substitute id value (unnamed body)
-    | _ -> e
-  ;;
-
-  let rec replace (bindings : (id * expr) list) (e : expr) : expr =
+  let rec replace : 't. (id * 't tree) list -> 't tree -> 't tree =
+    fun bindings e ->
     match e.node with
     | Variable v ->
       (match List.find_opt (fun ((id : id), _) -> id.stamp = v.stamp) bindings with
@@ -523,20 +505,67 @@ module Traversal (Grammar : GRAMMAR) = struct
     | _ -> map (replace bindings) e
   ;;
 
-  let mentions ids =
-    exists (fun e ->
-      match e.node with
-      | Variable v -> List.exists (fun (id : id) -> id.stamp = v.stamp) ids
-      | _ -> false)
+  let mentions (type t) ids (e : t tree) =
+    exists
+      (fun (e : t tree) ->
+         match e.node with
+         | Variable v -> List.exists (fun (id : id) -> id.stamp = v.stamp) ids
+         | _ -> false)
+      e
+  ;;
+
+  let rec unnamed (e : Ground.t tree) =
+    match e.node with
+    | Let (id, value, body) -> substitute id value (unnamed body)
+    | _ -> e
+  ;;
+
+  let rec computed_domain
+    : type t. vector:(t -> bool) -> t tree -> (t, t Grammar.t) computed_domain option
+    =
+    fun ~vector e ->
+    match (inlined e).node with
+    | Sequence (first, last) -> Some (Domain_range (first, last))
+    | List items -> Some (Domain_items items)
+    | Let (id, value, body) -> computed_domain ~vector (substitute id value body)
+    | Convert values when vector values.typ -> computed_domain ~vector values
+    | Each ([ (id, values) ], { node = Convert { node = Variable item; _ }; _ })
+      when id = item -> computed_domain ~vector values
+    | _ -> None
+  ;;
+
+  let rec integer_arithmetic (e : Ground.t tree) =
+    exists
+      (fun (e : Ground.t tree) ->
+         match e.node with
+         | Binary ((Add | Sub | Mul), _, _) -> e.typ.base = Int
+         | Call { inline; _ } -> integer_arithmetic inline
+         | _ -> false)
+      e
+  ;;
+
+  let called ids (body : Ground.t tree) =
+    match body.node with
+    | Call { helper; args; _ }
+      when List.length ids = List.length args
+           && List.for_all2
+                (fun (id : id) (arg : Ground.t tree) ->
+                   match arg.node with
+                   | Variable v -> v.stamp = id.stamp
+                   | _ -> false)
+                ids
+                args -> Some helper
+    | _ -> None
   ;;
 
   let orders_text =
-    exists (fun e ->
+    exists (fun (e : Ground.t tree) ->
       match e.node with
       | Binary ((Less | Less_equal | Greater | Greater_equal), a, _) ->
-        Types.repr (Types.scalar a.typ) = String
-      | Reduce (Fold (Least | Greatest), _, x) -> Types.repr (Types.scalar x.typ) = String
-      | Match (_, arms) -> List.exists (fun arm -> bounds_text arm.pattern) arms
+        a.typ.base = String
+      | Reduce (Fold (Least | Greatest), _, x) -> x.typ.base = String
+      | Match (_, arms) ->
+        List.exists (fun (arm : _ branch) -> bounds_text arm.pattern) arms
       | _ -> false)
   ;;
 end

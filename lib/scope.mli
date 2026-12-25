@@ -2,18 +2,18 @@ module Stamps : Map.S with type key = int
 
 type parameter =
   { name : string
-  ; id : Program.id
+  ; id : Draft.id
   }
 
 type helper =
-  { id : Program.id
+  { id : Draft.id
   ; parameters : parameter list
   ; scheme : Types.scheme
-  ; body : Program.expr
+  ; body : Draft.expr
   ; requirements : Requirement.t list
-  ; requires : (Program.id * Interval.t) list
-  ; constants : (Program.id * Prelude.row) list
-  ; obligations : Fact.obligation list
+  ; requires : (Draft.id * Interval.t) list
+  ; constants : (Draft.id * Prelude.row) list
+  ; obligations : Types.t Fact.obligation list
   ; empty : Types.presence_var
   ; shared : bool
   }
@@ -34,12 +34,12 @@ type template =
 
 and binding =
   | Value of
-      { id : Program.id
+      { id : Draft.id
       ; scheme : Types.scheme
       }
   | Table_value of
-      { id : Program.id
-      ; table : Program.table
+      { id : Draft.id
+      ; table : Draft.table
       }
   | Helper of helper
   | Table_function of template
@@ -47,7 +47,7 @@ and binding =
       { scheme : Types.scheme
       ; arity : int
       }
-  | Inline of Program.expr
+  | Inline of Draft.expr
   | Contract of Contract.t
   | Module of string
 
@@ -60,10 +60,10 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
-  ; constants : Program.constant Stamps.t
+  ; constants : Draft.constant Stamps.t
   ; variants : (string * (string * Types.scheme) list) list
-  ; missing : Program.policy option
-  ; group_missing : Program.policy option
+  ; missing : Draft.policy option
+  ; group_missing : Draft.policy option
   ; directory : string
   ; strict : bool
   ; supply : int ref
@@ -94,14 +94,14 @@ val empty
   -> unit
   -> env
 
-val fresh_id : env -> string -> Program.id
+val fresh_id : env -> string -> Draft.id
 val fail : Diagnostic.span -> Diagnostic.code -> string -> 'a
 val bind : env -> string -> binding -> env
 val lookup : env -> string -> binding option
-val helper : env -> Program.id -> helper option
+val helper : env -> Draft.id -> helper option
 val constant_role : helper -> parameter -> Prelude.row option
 val signature : helper -> string
 val parameter_types : helper -> Types.t list
 val bindings : env -> (string * binding * string) list
 val describe : binding -> string option
-val origin : env -> Program.table -> string
+val origin : env -> ('t, 'e) Draft.relation -> string

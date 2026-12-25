@@ -40,7 +40,7 @@ type display =
   | Tuple of display list
   | Record of (string * display) list
 
-val display : Types.t -> display
+val display : Ground.t -> display
 val descriptor : display -> Yojson.Basic.t
 val float : Program.expr -> bool
 val integer : Program.expr -> bool

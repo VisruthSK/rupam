@@ -1,5 +1,5 @@
 module T = Types
-module C = Program
+module C = Draft
 module Stamps = Map.Make (Int)
 
 type parameter =
@@ -13,9 +13,9 @@ type helper =
   ; scheme : T.scheme
   ; body : C.expr
   ; requirements : Requirement.t list
-  ; requires : (Program.id * Interval.t) list
-  ; constants : (Program.id * Prelude.row) list
-  ; obligations : Fact.obligation list
+  ; requires : (Draft.id * Interval.t) list
+  ; constants : (Draft.id * Prelude.row) list
+  ; obligations : Types.t Fact.obligation list
   ; empty : T.presence_var
   ; shared : bool
   }
@@ -60,7 +60,7 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
-  ; constants : Program.constant Stamps.t
+  ; constants : Draft.constant Stamps.t
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -69,7 +69,7 @@ and env =
   ; supply : int ref
   ; elaborated : int ref
   ; binding : string option
-  ; pending_rev : C.item list
+  ; pending_rev : Program.item list
   }
 
 and inputs =
@@ -77,7 +77,7 @@ and inputs =
   ; digest : string -> string
   ; contract : string -> Contract.t
   ; absent : string -> string list option
-  ; levels : env -> C.table -> string -> string list
+  ; levels : env -> Program.table -> string -> string list
   }
 
 let unresolved path =
@@ -241,7 +241,7 @@ let describe = function
           (fun (x, combination, y, i) ->
              let operator =
                match combination with
-               | Program.Difference -> " - "
+               | Draft.Difference -> " - "
                | Sum -> " + "
              in
              Interval.describe ~subject:(x ^ operator ^ y) i)
@@ -285,7 +285,8 @@ let helper env (id : C.id) =
     env.names
 ;;
 
-let rec origin env (t : C.table) =
+let rec origin : 't 'e. env -> ('t, 'e) C.relation -> string =
+  fun env t ->
   match t.source with
   | Read f -> Filename.basename f.path ^ ", schema read from the file"
   | Load { table; contract; _ } ->

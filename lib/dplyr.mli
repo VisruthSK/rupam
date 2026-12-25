@@ -22,8 +22,8 @@ val date_arithmetic
   :  add_months:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> add_days:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> Syntax.binary
-  -> Types.t
-  -> Types.t
+  -> Ground.t
+  -> Ground.t
   -> R_syntax.expr
   -> R_syntax.expr
   -> R_syntax.expr option
@@ -31,7 +31,7 @@ val date_arithmetic
 val double : R_syntax.expr -> R_syntax.expr
 val integer : Integer.t -> R_syntax.expr
 val integer_text : R_syntax.expr -> R_syntax.expr
-val missing : Types.t -> R_syntax.expr
+val missing : Ground.t -> R_syntax.expr
 val clock : R_syntax.expr -> R_syntax.expr
 val constant : Program.constant -> R_syntax.expr
 val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
@@ -43,7 +43,7 @@ val ranking
   :  ?vector:bool
   -> Program.ties
   -> Program.expr
-  -> Program.decision
+  -> Ground.t Program.decision
   -> R_syntax.expr
   -> R_syntax.expr
 
@@ -88,7 +88,7 @@ module type TABLES = sig
   val dialect : Regex.dialect
   val integer_text : R_syntax.expr -> R_syntax.expr
   val float_text : R_syntax.expr -> R_syntax.expr
-  val read : Program.file -> path:R_syntax.expr -> R_syntax.expr
+  val read : Ground.t Program.file -> path:R_syntax.expr -> R_syntax.expr
   val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
@@ -110,7 +110,7 @@ module type TABLES = sig
     :  R_syntax.expr
     -> by:string list
     -> string
-    -> Types.t
+    -> Ground.t
     -> Program.expr
     -> (Program.expr -> R_syntax.expr)
     -> R_syntax.expr

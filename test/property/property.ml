@@ -372,7 +372,7 @@ let targets_agree (p : Generated.program) =
 ;;
 
 let column_cells (page : Page.t) =
-  List.map (fun (c : Page.column) -> c.name, Types.display c.typ, c.cells) page.columns
+  List.map (fun (c : Page.column) -> c.name, Ground.display c.typ, c.cells) page.columns
 ;;
 
 let joined pages =

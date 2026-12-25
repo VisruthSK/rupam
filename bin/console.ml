@@ -280,7 +280,7 @@ let grid_table ~digits ~selected (v : Viewer.t) (page : Rupam_native.Page.t) =
                Table.column
                  ~width:(`Fixed cell_width)
                  ~alignment:
-                   (if Rupam.Types.numeric (Rupam.Types.scalar c.typ)
+                   (if Rupam.Ground.numeric (Rupam.Ground.scalar c.typ)
                     then `Right
                     else `Left)
                  c.name)
@@ -294,7 +294,7 @@ let grid_table ~digits ~selected (v : Viewer.t) (page : Rupam_native.Page.t) =
       (Table.cell "")
       (List.map
          (fun (c : Rupam_native.Page.column) ->
-            Table.cell ~style:(style subtle) ("<" ^ Rupam.Types.display c.typ ^ ">"))
+            Table.cell ~style:(style subtle) ("<" ^ Rupam.Ground.display c.typ ^ ">"))
          page.columns)
   in
   let count = min (Viewer.rows v) (page.total - page.offset) in

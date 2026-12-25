@@ -165,7 +165,7 @@ let diagnostic (d : Diagnostic.t) =
          ]) )
 ;;
 
-let typ t = `String (Types.display t)
+let typ t = `String (Ground.display t)
 
 let ordering : Page.ordering -> Yojson.Safe.t = function
   | Unordered -> `Null

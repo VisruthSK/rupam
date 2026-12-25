@@ -4,4 +4,4 @@ val check
   -> Syntax.span
   -> Types.t
   -> Syntax.pattern
-  -> Program.pattern * (string * Program.id * Types.t) list
+  -> Draft.pattern * (string * Draft.id * Types.t) list

@@ -10,7 +10,7 @@ type reduction =
 val reduction
   :  checked:bool
   -> Prelude.reduction
-  -> Program.decision
+  -> Ground.t Program.decision
   -> Program.expr
   -> reduction
 

@@ -31,7 +31,7 @@ let run source =
       (Scope.bindings env);
     List.iter
       (fun ((e : Program.expr), v) ->
-         Printf.printf "%s : %s\n" (Reference.display v) (Types.display e.typ))
+         Printf.printf "%s : %s\n" (Reference.display v) (Ground.display e.typ))
       shown
   with
   | () -> ()

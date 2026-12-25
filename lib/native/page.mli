@@ -1,6 +1,6 @@
 type column =
   { name : string
-  ; typ : Types.t
+  ; typ : Ground.t
   ; cells : string option array
   }
 
@@ -30,10 +30,10 @@ val of_arrow
   -> ordering:ordering
   -> offset:int
   -> limit:int
-  -> (string * Types.t) list
+  -> (string * Ground.t) list
   -> t
 
 val lines : ?limit:int -> digits:int -> t -> (part * string) list list
 val plain : digits:int -> t -> string list
-val format_cell : digits:int -> Types.t -> string option -> string option
+val format_cell : digits:int -> Ground.t -> string option -> string option
 val summary : t -> string

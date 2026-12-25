@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = Program
+module C = Draft
 open Terms
 
 type context =

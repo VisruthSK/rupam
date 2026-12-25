@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = Program
+module C = Draft
 open Scope
 
 let make span typ node = { C.node; typ; span }
@@ -89,7 +89,7 @@ let rec entries locals (e : C.expr) =
            ~none:[]
            ~some:(fun (_, v) -> entries locals v)
            (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
-    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> entries locals x
+    | Convert x | Unary (_, x) | Use { instance = Some x; _ } -> entries locals x
     | Binary (_, a, b) -> all [ a; b ]
     | If (c, a, b) -> all [ c; a; b ]
     | Builtin
@@ -121,7 +121,7 @@ let rec found_beside locals read level (e : C.expr) =
       Option.bind
         (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
         (fun (_, v) -> go v)
-    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> go x
+    | Convert x | Unary (_, x) | Use { instance = Some x; _ } -> go x
     | Let (id, v, body) -> found_beside ((id, v) :: locals) read level body
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
       (match go a, go b with

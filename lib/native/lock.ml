@@ -152,10 +152,10 @@ let analysis ~(project : Project.t) ~source items =
   let unique f = List.concat_map f tables |> List.sort_uniq compare in
   let schemas =
     unique Program.files
-    |> List.map (fun (file : Program.file) ->
+    |> List.map (fun (file : Ground.t Program.file) ->
       { path = Rupam.Location.relative ~root file.path
       ; columns =
-          List.map (fun (name, t) -> { name; type_ = Types.display t }) file.columns
+          List.map (fun (name, t) -> { name; type_ = Ground.display t }) file.columns
       })
   in
   let entry =
