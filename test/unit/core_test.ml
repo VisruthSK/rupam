@@ -30,8 +30,8 @@ let run source =
          | _ -> ())
       (Scope.bindings env);
     List.iter
-      (fun ((e : TransformIR.expr), v) ->
-         Printf.printf "%s : %s\n" (Reference.display v) (Types.display e.typ))
+      (fun ((e : Program.expr), v) ->
+         Printf.printf "%s : %s\n" (Reference.display v) (Ground.display e.typ))
       shown
   with
   | () -> ()
@@ -578,4 +578,9 @@ let%expect_test "verb options are read against each verb's declaration" =
       3:6  unknown-option
       left_join takes no option named how
     |}]
+;;
+
+let%expect_test "an absolute path is text" =
+  explain {|absolute(p"data/../sales.csv") == "sales.csv"|};
+  [%expect {| accepted |}]
 ;;

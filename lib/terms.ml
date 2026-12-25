@@ -1,9 +1,9 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module C = Draft
 open Scope
 
-let make span typ node = { C.node; typ; span }
+let make = C.draft
 
 let shape_failure span (earlier : T.use) (later : T.use) =
   let single (u : T.use) = u.allowed = [ T.Scalar ] in
@@ -89,7 +89,7 @@ let rec entries locals (e : C.expr) =
            ~none:[]
            ~some:(fun (_, v) -> entries locals v)
            (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
-    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> entries locals x
+    | Convert x | Unary (_, x) | Use { instance = Some x; _ } -> entries locals x
     | Binary (_, a, b) -> all [ a; b ]
     | If (c, a, b) -> all [ c; a; b ]
     | Builtin
@@ -121,7 +121,7 @@ let rec found_beside locals read level (e : C.expr) =
       Option.bind
         (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
         (fun (_, v) -> go v)
-    | Convert x | Unary (_, x) | Call { body = Some x; _ } -> go x
+    | Convert x | Unary (_, x) | Use { instance = Some x; _ } -> go x
     | Let (id, v, body) -> found_beside ((id, v) :: locals) read level body
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
       (match go a, go b with
@@ -258,7 +258,7 @@ let policy (x : Syntax.expr) =
 ;;
 
 let with_base (x : C.expr) base = { (T.parts x.typ) with base }
-let converted (x : C.expr) base = { x with node = Convert x; typ = with_base x base }
+let converted (x : C.expr) base = C.remake ~typ:(with_base x base) x (Convert x)
 
 let to_float (x : C.expr) =
   let p = T.parts x.typ in
@@ -268,7 +268,7 @@ let to_float (x : C.expr) =
     expect_base x.span T.Float p.base;
     x
   | Int, Constant (Int i) ->
-    { x with node = Constant (Float (Integer.to_float i)); typ = with_base x T.Float }
+    C.remake ~typ:(with_base x T.Float) x (Constant (Float (Integer.to_float i)))
   | (Int | Var _), _ ->
     expect_base x.span (T.fresh_base ~kind:Number max_int) p.base;
     converted x T.Float

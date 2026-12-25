@@ -1,11 +1,12 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module D = Draft
+module C = Program
 open Scope
 open Terms
 
-let finish env ctx e =
-  let e = Lower.expr env (Infer.close ctx e) in
+let settled env ctx e =
+  let e = Lower.expr env e in
   let contextual = Infer.contextual ctx in
   let kept (x : C.expr) =
     match x.node with
@@ -24,6 +25,8 @@ let finish env ctx e =
        function that calls it, but not kept or shown as a value";
   e
 ;;
+
+let finish env ctx e = settled env ctx (Infer.close ctx e)
 
 let parameter_type env (p : Syntax.parameter) =
   let shaped ?allowed (t : T.t) =
@@ -91,7 +94,7 @@ let helper env name (params : Syntax.parameter list) body =
   let facts =
     List.fold_left
       (fun facts (id, interval) -> Fact.restrict facts (Variable id) interval)
-      Fact.empty
+      Fact.draft
       requires
   in
   let ctx =
@@ -102,7 +105,7 @@ let helper env name (params : Syntax.parameter list) body =
   let types = List.map (fun (_, _, t) -> t) declared in
   let arrow = T.single (Arrow (types, body.typ)) in
   let inside = ref [] in
-  C.iter (fun x -> inside := x.typ :: !inside) body;
+  D.iter (fun (x : D.expr) -> inside := x.typ :: !inside) body;
   let scheme =
     T.generalize_over
       0
@@ -112,18 +115,18 @@ let helper env name (params : Syntax.parameter list) body =
   in
   let id = fresh_id env name in
   let needs_specialization =
-    C.exists
-      (fun x ->
+    D.exists
+      (fun (x : D.expr) ->
          match x.node with
          | Convert inner -> T.generic 0 x.typ || T.generic 0 inner.typ
          | Text pieces ->
            List.exists
              (function
-               | C.Shown (value, _) -> T.generic 0 value.typ
+               | D.Shown (value, _) -> T.generic 0 value.typ
                | Fixed _ -> false)
              pieces
          | Construct (_, fields) ->
-           List.exists (fun (field : C.expr) -> T.generic 0 field.typ) fields
+           List.exists (fun (field : D.expr) -> T.generic 0 field.typ) fields
          | Binary ((Equal | Not_equal), a, _) -> T.generic 0 a.typ
          | If (c, a, b) ->
            (* The branches may be whole vectors that one condition picks from. *)
@@ -181,21 +184,21 @@ let piped verb (x : Syntax.expr) =
   | _ -> None
 ;;
 
-let public span (t : C.table) =
+let public span (t : D.table) =
   if t.restricted = []
   then t
   else (
-    let visible = List.filter (fun n -> not (List.mem n t.restricted)) (C.names t) in
+    let visible = List.filter (fun n -> not (List.mem n t.restricted)) (D.names t) in
     if visible = []
     then
       fail
         span
         Restricted_output
         "Every column is restricted, so there is nothing to show";
-    { (C.add_stage span (Select visible) t) with
+    { (D.add_stage span (Select visible) t) with
       schema = List.filter (fun (n, _) -> List.mem n visible) t.schema
     ; order =
-        C.project_order t (List.map (fun name -> Option.get (C.column_id t name)) visible)
+        D.project_order t (List.map (fun name -> Option.get (D.column_id t name)) visible)
     })
 ;;
 
@@ -211,7 +214,7 @@ let evaluate env (x : Syntax.expr) =
   | _ ->
     let e = Infer.expr ctx x in
     (match e.node with
-     | Table t -> [ C.Show (finish (shown t)) ]
+     | Embedded (Transform (Table t)) -> [ C.Show (finish (shown t)) ]
      | _ -> [ C.Show (finish e) ])
 ;;
 
@@ -279,21 +282,29 @@ let rec declaration env (d : Syntax.declaration) =
     , items )
   | Let (name, None, x) ->
     let ctx = Infer.context { env with binding = Some name } in
-    let e = finish env ctx (Infer.expr ctx x) in
+    let draft = Infer.close ctx (Infer.expr ctx x) in
+    let e = settled env ctx draft in
     let id = fresh_id env name in
     let binding =
-      match e.node with
-      | Table table -> Table_value { id; table }
-      | _ -> Value { id; scheme = T.generalize 0 e.typ }
+      match D.table_of (D.inlined draft) with
+      | Some table ->
+        let schema =
+          List.map (fun (name, typ) -> name, T.resolve (T.element typ)) table.schema
+        in
+        Table_value { id; table = { table with schema } }
+      | None -> Value { id; scheme = T.generalize 0 (T.resolve draft.typ) }
     in
-    let interval = Fact.interval (Infer.facts ctx) e in
+    let interval = Fact.interval (Infer.facts ctx) draft in
     let env =
-      if Fact.numeric e.typ && C.shape e <> Columnar && not (Interval.is_top interval)
+      if
+        Fact.numeric Fact.draft draft.typ
+        && D.shape draft <> Columnar
+        && not (Interval.is_top interval)
       then { env with known = Scope.Stamps.add id.stamp interval env.known }
       else env
     in
     let env =
-      match Infer.constant_value ctx e with
+      match Infer.constant_value ctx draft with
       | Some c -> { env with constants = Scope.Stamps.add id.stamp c env.constants }
       | None -> env
     in
@@ -420,7 +431,7 @@ let builtins () =
            | Prelude.Coalesce ->
              "(a?, ..., a?, a) -> a; the first present argument, or a? when every \
               argument is optional"
-           | b -> T.display (Builtins.typ 1 b) ))
+           | b -> T.display (Signature.builtin 1 b) ))
       Prelude.all
   @ List.map (fun (n, h) -> n, Scope.signature h) (fst (Lazy.force library))
 ;;

@@ -1,0 +1,19 @@
+status = "active"
+title = "Column captured by another table's stage"
+section = "types.md#shapes-and-lifting"
+program = '''inside `mutate`, a block names a column and then uses that name in a `filter` of another table'''
+expected = '''rejected with `row-domain-mismatch`: the name reads the rows of the outer stage, which the inner stage does not have'''
+
+[run]
+source = '''
+u := Table([{k = 1}, {k = 2}])
+t := Table([{x = 2}, {x = 1}])
+t |> mutate(z := {
+  c := x
+  w := u |> filter(k == c)
+  1
+})
+'''
+
+[expect]
+diagnostic = "row-domain-mismatch"

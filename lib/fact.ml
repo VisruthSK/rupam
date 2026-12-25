@@ -1,4 +1,4 @@
-module C = TransformIR
+module C = Grammar
 module T = Types
 
 type subject =
@@ -29,32 +29,61 @@ type relation =
   ; within : Interval.t
   }
 
-type t =
+type number =
+  | Whole
+  | Real
+  | Undecided
+  | Generic
+  | Other
+
+type 't facts =
   { intervals : Interval.t Intervals.t
   ; relations : relation list
   ; present : Subjects.t
-  ; helpers : C.id -> (C.id list * C.expr) option
+  ; helpers : C.id -> (C.id list * 't C.tree) option
+  ; number : 't -> number
   ; known : C.id -> Interval.t option
   ; nonempty : bool
   }
 
 let same a b = Subject.compare a b = 0
 
-let empty =
+let empty number =
   { intervals = Intervals.empty
   ; relations = []
   ; present = Subjects.empty
   ; helpers = (fun _ -> None)
   ; known = (fun _ -> None)
+  ; number
   ; nonempty = false
   }
+;;
+
+let draft =
+  empty (fun (t : T.t) ->
+    match T.repr (T.present t).base with
+    | Int -> Whole
+    | Float -> Real
+    | Var { contents = Unbound { kind = Number; _ } } -> Undecided
+    | Var _ -> Generic
+    | _ -> Other)
+;;
+
+let solved =
+  empty (fun (t : Ground.t) ->
+    match (Ground.present t).base with
+    | Int -> Whole
+    | Float -> Real
+    | Parameter { kind = Number; _ } -> Undecided
+    | Parameter _ -> Generic
+    | _ -> Other)
 ;;
 
 let with_helpers helpers t = { t with helpers }
 let with_rows ~nonempty t = { t with nonempty }
 
-let of_table (table : C.table) =
-  { empty with
+let of_table (table : Draft.table) =
+  { draft with
     intervals = Intervals.of_list (List.map (fun (n, i) -> Column n, i) table.refinements)
   ; relations =
       List.map
@@ -127,47 +156,54 @@ let combination t a b =
 
 let relation t x y = combination t (1, x) (-1, y)
 
-let numeric typ =
-  match T.repr (T.present typ).base with
-  | T.Int | T.Float | T.Var { contents = T.Unbound { kind = T.Number; _ } } -> true
-  | _ -> false
+let numeric t typ =
+  match t.number typ with
+  | Whole | Real | Undecided -> true
+  | Generic | Other -> false
 ;;
 
-let rec subject_of (e : C.expr) =
+let rec subject_of : type t. t facts -> t C.tree -> subject option =
+  fun t e ->
   match (C.inlined e).node with
   | Column n -> Some (Column n)
   | Variable id -> Some (Variable id)
-  | Convert x when numeric x.typ -> subject_of x
+  | Convert x when numeric t x.typ -> subject_of t x
   | _ -> None
 ;;
 
-let rec integral (e : C.expr) =
-  match T.repr (T.present e.typ).base with
-  | T.Int -> true
-  | T.Var _ ->
-    let rec literal (x : C.expr) =
+let rec integral : type t. t facts -> t C.tree -> bool =
+  fun t e ->
+  match t.number e.typ with
+  | Whole -> true
+  | Undecided | Generic ->
+    let rec literal (x : t C.tree) =
       match x.node with
       | Constant (Int _ | Number _) -> true
       | Unary (Negate, x) -> literal x
       | _ -> false
     in
     (match (C.inlined e).node with
-     | Unary (Negate, a) -> integral a
+     | Unary (Negate, a) -> integral t a
      | Binary ((Add | Sub | Mul | Mod), a, b) ->
-       (integral a && (integral b || literal b)) || (literal a && integral b)
+       (integral t a && (integral t b || literal b)) || (literal a && integral t b)
      | _ -> false)
-  | _ -> false
+  | Real | Other -> false
 ;;
 
 (* A call to a known helper says what its body says about the arguments, so every
    question starts by putting the bodies in place. *)
-let rec expanded t (e : C.expr) =
+let rec expanded : type t. t facts -> t C.tree -> t C.tree =
+  fun t e ->
+  let known helper args =
+    match t.helpers helper with
+    | Some (parameters, body) when List.length parameters = List.length args ->
+      expanded t (C.replace (List.combine parameters args) body)
+    | _ -> C.map (expanded t) e
+  in
   match e.node with
-  | Apply ({ node = Variable helper; _ }, args) | Call { helper; args; body = None; _ } ->
-    (match t.helpers helper with
-     | Some (parameters, body) when List.length parameters = List.length args ->
-       expanded t (C.replace (List.combine parameters args) body)
-     | _ -> C.map (expanded t) e)
+  | Apply ({ node = Variable helper; _ }, args) -> known helper args
+  | Call { helper; args; _ } -> known helper args
+  | Use { used; given; instance = None } -> known used given
   | Column _ | Variable _ | Constant _ -> e
   | _ -> C.map (expanded t) e
 ;;
@@ -178,10 +214,11 @@ type derived =
 
 let relation_limit = 64
 
-let rec interval t (e : C.expr) =
-  let integral = integral e in
+let rec interval : type t. t facts -> t C.tree -> Interval.t =
+  fun t e ->
+  let integral = integral t e in
   let top = Interval.top ~integral in
-  let known = Option.bind (subject_of e) (interval_of t) |> Option.value ~default:top in
+  let known = Option.bind (subject_of t e) (interval_of t) |> Option.value ~default:top in
   (* Int arithmetic has Int operands, though a helper's literal may not say so. *)
   let operand x =
     let known = interval t x in
@@ -195,7 +232,8 @@ let rec interval t (e : C.expr) =
     | Binary (Sub, a, b) ->
       let by_operands = Interval.sub (operand a) (operand b) in
       (match
-         Option.bind (subject_of a) (fun x -> Option.map (fun y -> x, y) (subject_of b))
+         Option.bind (subject_of t a) (fun x ->
+           Option.map (fun y -> x, y) (subject_of t b))
        with
        | Some (x, y) ->
          (match relation t x y with
@@ -204,9 +242,9 @@ let rec interval t (e : C.expr) =
           | None -> by_operands)
        | None -> by_operands)
     | Binary (Add, a, b)
-      when Option.is_some (subject_of a) && Option.is_some (subject_of b) ->
+      when Option.is_some (subject_of t a) && Option.is_some (subject_of t b) ->
       let by_operands = Interval.add (operand a) (operand b) in
-      (match subject_of a, subject_of b with
+      (match subject_of t a, subject_of t b with
        | Some x, Some y ->
          (match combination t (1, x) (1, y) with
           | Some related ->
@@ -239,7 +277,7 @@ let rec interval t (e : C.expr) =
       Interval.whole_values
     | Convert { node = Constant (Bool b); _ } ->
       Interval.point ~integral (if b then 1.0 else 0.0)
-    | Convert a when not (numeric a.typ) ->
+    | Convert a when not (numeric t a.typ) ->
       Interval.meet
         (Interval.above ~integral:true ~closed:true 0.0)
         (Interval.below ~integral:true ~closed:true 1.0)
@@ -250,7 +288,7 @@ let rec interval t (e : C.expr) =
     | Window ((Position | Rank | Ranking _), _) ->
       Interval.above ~integral:true ~closed:true 1.0
     | If (c, a, b) ->
-      let branch truth (x : C.expr) =
+      let branch truth (x : t C.tree) =
         match (C.inlined x).node with
         | Absent -> None
         | _ -> Some (interval (assume t c truth) x)
@@ -263,9 +301,10 @@ let rec interval t (e : C.expr) =
   in
   Interval.for_values ~integral (Interval.meet known computed)
 
-and strict t (e : C.expr) =
+and strict : type t. t facts -> t C.tree -> subject list =
+  fun t e ->
   match (C.inlined e).node with
-  | Column _ | Variable _ -> Option.to_list (subject_of e)
+  | Column _ | Variable _ -> Option.to_list (subject_of t e)
   | Binary ((And | Or), _, _) -> []
   | Binary (_, a, b) -> strict t a @ strict t b
   | Unary (_, a) | Convert a -> strict t a
@@ -274,10 +313,11 @@ and strict t (e : C.expr) =
   | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict t v) bound @ strict t body
   | _ -> []
 
-and mark_present t subjects =
-  { t with present = Subjects.add_seq (List.to_seq subjects) t.present }
+and mark_present : 't. 't facts -> subject list -> 't facts =
+  fun t subjects -> { t with present = Subjects.add_seq (List.to_seq subjects) t.present }
 
-and learn t subject restriction =
+and learn : 't. 't facts -> subject -> Interval.t -> 't facts =
+  fun t subject restriction ->
   let integral = Interval.integral restriction in
   let current = Option.value (interval_of t subject) ~default:(Interval.top ~integral) in
   let refined =
@@ -289,7 +329,8 @@ and learn t subject restriction =
   then t
   else { t with intervals = Intervals.add subject refined t.intervals }
 
-and join a b =
+and join : 't. 't facts -> 't facts -> 't facts =
+  fun a b ->
   { a with
     intervals =
       Intervals.filter_map
@@ -361,7 +402,8 @@ and oriented ((s1, x) : literal) ((s2, y) : literal) within =
   ; within
   }
 
-and store t a b within =
+and store : 't. 't facts -> literal -> literal -> Interval.t -> 't facts =
+  fun t a b within ->
   let kept =
     List.filter
       (fun r -> Option.is_none (combination { t with relations = [ r ] } a b))
@@ -373,7 +415,8 @@ and store t a b within =
   then t
   else { t with relations = oriented a b within :: kept }
 
-and strengthen t a b addition =
+and strengthen : 't. 't facts -> literal -> literal -> Interval.t -> 't facts =
+  fun t a b addition ->
   let integral = Interval.integral addition in
   let current = Option.value (combination t a b) ~default:(Interval.top ~integral) in
   store
@@ -410,7 +453,10 @@ and derive (a, b, i) r =
          else Some (Pair (u, v, k))))
     [ (a, b), (c, d); (a, b), (d, c); (b, a), (c, d); (b, a), (d, c) ]
 
-and learn_relation ?(depth = 2) t a b addition =
+and learn_relation
+  : 't. ?depth:int -> 't facts -> literal -> literal -> Interval.t -> 't facts
+  =
+  fun ?(depth = 2) t a b addition ->
   if same (snd a) (snd b)
   then t
   else (
@@ -431,10 +477,12 @@ and learn_relation ?(depth = 2) t a b addition =
           t
           (List.concat_map (derive (a, b, combined)) before))
 
-and permitted (e : C.expr) offset = integral e || offset = 0.0
+and permitted : type t. t facts -> t C.tree -> float -> bool =
+  fun t e offset -> integral t e || offset = 0.0
 
-and linear t (e : C.expr) =
-  match subject_of e with
+and linear : type t. t facts -> t C.tree -> (literal list * float) option =
+  fun t e ->
+  match subject_of t e with
   | Some s -> Some ([ 1, s ], 0.0)
   | None ->
     (match Interval.as_point (interval t e) with
@@ -463,29 +511,32 @@ and collect terms =
     terms
   |> List.rev
 
-and constrain t (x : C.expr) op (other : Interval.t) =
+and constrain : type t. t facts -> t C.tree -> Syntax.binary -> Interval.t -> t facts =
+  fun t x op other ->
   match Option.map (fun (terms, c) -> collect terms, c) (linear t x) with
   | Some ([ (sign, subject) ], offset)
-    when numeric x.typ && permitted x offset && Int.abs sign = 1 ->
-    let integral = integral x in
+    when numeric t x.typ && permitted t x offset && Int.abs sign = 1 ->
+    let integral = integral t x in
     let shifted =
       if offset = 0.0 then other else Interval.sub other (Interval.point ~integral offset)
     in
     learn t subject (scaled sign (restriction ~integral op shifted))
   | _ -> t
 
-and relate t (l : C.expr) op (r : C.expr) =
+and relate : type t. t facts -> t C.tree -> Syntax.binary -> t C.tree -> t facts =
+  fun t l op r ->
   match linear t l, linear t r with
-  | Some (p, c), Some (q, d) when numeric l.typ ->
+  | Some (p, c), Some (q, d) when numeric t l.typ ->
     (match collect (p @ List.map (fun (s, x) -> -s, x) q) with
      | [ ((s1, _) as a); ((s2, _) as b) ]
-       when Int.abs s1 = 1 && Int.abs s2 = 1 && permitted l (d -. c) ->
-       let integral = integral l in
+       when Int.abs s1 = 1 && Int.abs s2 = 1 && permitted t l (d -. c) ->
+       let integral = integral t l in
        learn_relation t a b (restriction ~integral op (Interval.point ~integral (d -. c)))
      | _ -> t)
   | _ -> t
 
-and propagate t =
+and propagate : 't. 't facts -> 't facts =
+  fun t ->
   List.fold_left
     (fun t r ->
        let (s1, x), (s2, y) = literals r in
@@ -498,10 +549,11 @@ and propagate t =
     t
     t.relations
 
-and residue_class t (op : Syntax.binary) (l : C.expr) (r : C.expr) =
+and residue_class : type t. t facts -> Syntax.binary -> t C.tree -> t C.tree -> t facts =
+  fun t op l r ->
   match (C.inlined l).node, Interval.as_point (interval t r) with
-  | Binary (Mod, x, d), Some c when integral x && Float.is_integer c ->
-    (match subject_of x, Interval.as_point (interval t d) with
+  | Binary (Mod, x, d), Some c when integral t x && Float.is_integer c ->
+    (match subject_of t x, Interval.as_point (interval t d) with
      | Some subject, Some d when Float.is_integer d && d <> 0.0 ->
        let d = Float.to_int d
        and c = Float.to_int c in
@@ -514,7 +566,8 @@ and residue_class t (op : Syntax.binary) (l : C.expr) (r : C.expr) =
      | _ -> t)
   | _ -> t
 
-and compare_facts t op (l : C.expr) (r : C.expr) =
+and compare_facts : type t. t facts -> Syntax.binary -> t C.tree -> t C.tree -> t facts =
+  fun t op l r ->
   let t = mark_present t (strict t l @ strict t r) in
   let t = residue_class (residue_class t op l r) (mirrored op) r l in
   let t = relate t l op r in
@@ -523,16 +576,18 @@ and compare_facts t op (l : C.expr) (r : C.expr) =
   let t = constrain t l op ir in
   propagate (constrain t r (mirrored op) il)
 
-and transfer t ~from ~onto =
-  match subject_of onto with
+and transfer : type t. t facts -> from:subject -> onto:t C.tree -> t facts =
+  fun t ~from ~onto ->
+  match subject_of t onto with
   | None -> t
   | Some target ->
     let t = if Subjects.mem from t.present then mark_present t [ target ] else t in
     (match interval_of t from with
-     | Some i -> learn t target (Interval.for_values ~integral:(integral onto) i)
+     | Some i -> learn t target (Interval.for_values ~integral:(integral t onto) i)
      | None -> t)
 
-and assume t (e : C.expr) truth =
+and assume : type t. t facts -> t C.tree -> bool -> t facts =
+  fun t e truth ->
   match (C.inlined e).node, truth with
   | Unary (Not, a), _ -> assume t a (not truth)
   | Binary (And, a, b), true | Binary (Or, a, b), false ->
@@ -547,7 +602,7 @@ and assume t (e : C.expr) truth =
      | Some op -> compare_facts t op l r
      | None -> t)
   | Builtin (Present, [ x ]), true | Builtin (Absent, [ x ]), false ->
-    mark_present t (Option.to_list (subject_of x))
+    mark_present t (Option.to_list (subject_of t x))
   | Coalesce (a, { node = Constant (Bool fallback); _ }), _ ->
     if fallback <> truth then assume t a truth else t
   | Require a, _ -> assume t a truth
@@ -568,11 +623,12 @@ let assume t e truth = assume t (expanded t e) truth
 let restrict = learn
 
 let with_known known t =
+  let blank = empty t.number in
   { t with
     known =
       (fun id ->
         Option.bind (known id) (fun i ->
-          interval_of (learn empty (Variable id) i) (Variable id)))
+          interval_of (learn blank (Variable id) i) (Variable id)))
   }
 ;;
 
@@ -581,9 +637,9 @@ type domain =
   | Nonnegative
   | Positive
 
-type obligation =
-  | Domain of C.expr * domain
-  | Power of C.expr * C.expr
+type 't obligation =
+  | Domain of 't C.tree * domain
+  | Power of 't C.tree * 't C.tree
 
 type verdict =
   | Proven
@@ -593,13 +649,13 @@ type verdict =
 let positive = Interval.above ~integral:false ~closed:false 0.0
 let nonnegative = Interval.above ~integral:false ~closed:true 0.0
 
-let required x = function
-  | Nonzero -> Interval.nonzero ~integral:(integral x)
+let required t x = function
+  | Nonzero -> Interval.nonzero ~integral:(integral t x)
   | Nonnegative -> nonnegative
   | Positive -> positive
 ;;
 
-let obligation (e : C.expr) =
+let obligation (type t) (e : t C.tree) =
   match (C.inlined e).node with
   | Binary ((Div | Mod), _, b) -> [ Domain (b, Nonzero) ]
   | Binary (Power, a, b) -> [ Power (a, b) ]
@@ -622,7 +678,7 @@ let check t = function
   | Domain (x, domain) ->
     let known = interval t x in
     let required =
-      Interval.for_values ~integral:(Interval.integral known) (required x domain)
+      Interval.for_values ~integral:(Interval.integral known) (required t x domain)
     in
     if Interval.subset known ~of_:required
     then Proven
@@ -635,8 +691,8 @@ let check t = function
     let inside i r = Interval.subset (Interval.to_float i) ~of_:r
     and meets i r = not (Interval.is_empty (Interval.meet (Interval.to_float i) r)) in
     let whole_point = Option.map (fun v -> Float.is_integer v) (Interval.as_point ib) in
-    let surely_whole = integral b || whole_point = Some true
-    and possibly_whole = integral b || whole_point <> Some false in
+    let surely_whole = integral t b || whole_point = Some true
+    and possibly_whole = integral t b || whole_point <> Some false in
     if
       inside ia positive
       || (inside ia nonnegative && inside ib nonnegative)
@@ -652,8 +708,8 @@ let check t = function
     else Unknown
 ;;
 
-let requirement_text = function
-  | Domain (x, domain) -> Interval.notation (required x domain)
+let requirement_text t = function
+  | Domain (x, domain) -> Interval.notation (required t x domain)
   | Power _ ->
     "a base above 0, or a base and exponent both at least 0, or a whole exponent with a \
      nonzero base or an exponent at least 0"
@@ -668,7 +724,7 @@ let known_text t = function
       (Interval.notation (interval t b))
 ;;
 
-let unproven e = List.filter (fun o -> check empty o <> Proven) (obligation e)
+let unproven e = List.filter (fun o -> check solved o <> Proven) (obligation e)
 
 let violation_text obligation =
   let instead =
@@ -681,22 +737,22 @@ let violation_text obligation =
   Printf.sprintf
     "This operation needs %s, and a value here is outside that. Filter or branch on the \
      condition first%s"
-    (requirement_text obligation)
+    (requirement_text solved obligation)
     instead
 ;;
 
 let violation obligation =
-  let bool (like : C.expr) node =
-    { like with C.typ = { like.typ with base = Bool }; node }
+  let bool (like : Program.expr) node : Program.expr =
+    C.remake ~typ:{ like.typ with base = Bool } like node
   in
-  let compare op (x : C.expr) =
+  let compare op (x : Program.expr) =
     let zero : C.constant =
-      match T.repr (T.scalar x.typ) with
+      match x.typ.base with
       | Int -> Int Integer.zero
       | _ -> Float 0.0
     in
-    let typ = T.single (T.scalar x.typ) in
-    bool x (Binary (op, x, { x with typ; node = Constant zero }))
+    let typ = Ground.single x.typ.base in
+    bool x (Binary (op, x, C.remake ~typ x (Constant zero)))
   in
   match obligation with
   | Domain (x, Nonzero) -> compare Equal x
@@ -704,7 +760,7 @@ let violation obligation =
   | Domain (x, Positive) -> compare Less_equal x
   | Power (a, b) ->
     let fractional =
-      bool b (Binary (Not_equal, { b with node = Builtin (Floor, [ b ]) }, b))
+      bool b (Binary (Not_equal, C.remake b (Builtin (Floor, [ b ])), b))
     in
     let both x y = bool a (Binary (And, x, y)) in
     bool
@@ -712,3 +768,5 @@ let violation obligation =
       (Binary
          (Or, both (compare Less a) fractional, both (compare Equal a) (compare Less b)))
 ;;
+
+type 't t = 't facts

@@ -88,7 +88,7 @@ let print_schemas entry =
 
 let pivots items =
   let found = ref [] in
-  let note binding (step : TransformIR.step) =
+  let note binding (step : Program.step) =
     match step with
     | Pivot_wider { names_from; levels; discovered = true; _ } ->
       (match
@@ -108,20 +108,20 @@ let pivots items =
   in
   let search binding e =
     ignore
-      (TransformIR.exists
+      (Program.exists
          (fun e ->
             (match e.node with
-             | Table t ->
+             | Embedded (Transform (Table t)) ->
                List.iter
-                 (fun (s : TransformIR.stage) -> note binding s.step)
-                 (TransformIR.stages t)
+                 (fun (s : Program.stage) -> note binding s.step)
+                 (Program.stages t)
              | _ -> ());
             false)
          e)
   in
   List.iter
     (function
-      | TransformIR.Define (id, e) -> search (Some id.name) e
+      | Program.Define (id, e) -> search (Some id.name) e
       | Show e | Write (e, _) -> search None e
       | Variant _ -> ())
     items;
@@ -132,12 +132,12 @@ let tables items =
   let found = ref [] in
   List.iter
     (function
-      | TransformIR.Define (_, e) | Show e | Write (e, _) ->
+      | Program.Define (_, e) | Show e | Write (e, _) ->
         ignore
-          (TransformIR.exists
+          (Program.exists
              (fun e ->
                 (match e.node with
-                 | Table t -> found := t :: !found
+                 | Embedded (Transform (Table t)) -> found := t :: !found
                  | _ -> ());
                 false)
              e)
@@ -151,11 +151,11 @@ let analysis ~(project : Project.t) ~source items =
   let tables = tables items in
   let unique f = List.concat_map f tables |> List.sort_uniq compare in
   let schemas =
-    unique TransformIR.files
-    |> List.map (fun (file : TransformIR.file) ->
+    unique Program.files
+    |> List.map (fun (file : Ground.t Program.file) ->
       { path = Rupam.Location.relative ~root file.path
       ; columns =
-          List.map (fun (name, t) -> { name; type_ = Types.display t }) file.columns
+          List.map (fun (name, t) -> { name; type_ = Ground.display t }) file.columns
       })
   in
   let entry =
@@ -167,12 +167,12 @@ let analysis ~(project : Project.t) ~source items =
         List.map
           (fun path : input ->
              { path = Rupam.Location.relative ~root path; sha256 = Data_file.digest path })
-          (unique TransformIR.sources)
+          (Program.inputs items)
     ; schemas
     ; pivots = pivots items
     }
   in
-  root, entry, unique TransformIR.contracts
+  root, entry, unique Program.contracts
 ;;
 
 let write root entry =

@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module C = Program
 open Scope
 
 let uncovered ?within env level subject (arms : Syntax.arm list) =

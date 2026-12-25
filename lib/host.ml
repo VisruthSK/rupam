@@ -1,5 +1,5 @@
-module C = TransformIR
-module T = Types
+module C = Program
+module T = Ground
 
 type printing =
   | Native
@@ -117,13 +117,11 @@ type display =
   | Record of (string * display) list
 
 let rec display (t : T.t) =
-  let value =
-    if T.presence_now t.presence = Some true then Option (base t.base) else base t.base
-  in
-  if T.shape_now t.shape = Some Vector then List value else value
+  let value = if t.optional = Some true then Option (base t.base) else base t.base in
+  if t.shape = Some Vector then List value else value
 
 and base b =
-  match T.repr b with
+  match b with
   | Int -> Integer
   | Float -> Floating
   | Bool -> Boolean
@@ -135,9 +133,8 @@ and base b =
   | Period -> Period
   | Nested t -> display t
   | Tuple ts -> Tuple (List.map display ts)
-  | Record row ->
-    Record (List.map (fun (n, t) -> n, display t) (T.resolve_row row).fields)
-  | Variant _ | Var _ | Table _ -> Dynamic
+  | Record row -> Record (List.map (fun (n, t) -> n, display t) row.fields)
+  | Variant _ | Parameter _ | Table _ -> Dynamic
   | Arrow _ -> Function
 ;;
 
@@ -243,6 +240,7 @@ let printed_constant ~digits (e : C.expr) =
 let patterns dialect (row : Prelude.row) (args : C.expr list) =
   match row, args with
   | Detect, [ x; ({ node = Constant (Regex r); _ } as pattern) ] ->
-    [ x; { pattern with node = Constant (Text (Regex.lower dialect r)) } ]
+    let text = Ground.single String in
+    [ x; C.remake ~typ:text pattern (Constant (Text (Regex.lower dialect r))) ]
   | _ -> args
 ;;

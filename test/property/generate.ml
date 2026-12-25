@@ -1,4 +1,4 @@
-open Program
+open Generated
 module G = QCheck.Gen
 
 let ( let* ) = G.( >>= )
@@ -13,19 +13,19 @@ let value (scalar : scalar) =
       ; 2, G.int_range (-1000) 1000
       ; 1, pick [ 9007199254740991; -9007199254740991; 0 ]
       ]
-    |> G.map (fun i -> Program.Integer i)
+    |> G.map (fun i -> Generated.Integer i)
   | Float ->
     G.oneof_weighted
       [ 6, G.map (fun n -> float_of_int n /. 4.) (G.int_range (-12) 12)
       ; 1, pick [ 0.; -0.; 1e300; -1e300; 1e-300; 0.1; 3.141592653589793; 123456789.125 ]
       ]
-    |> G.map (fun f -> Program.Real f)
-  | Bool -> G.map (fun b -> Program.Logical b) G.bool
+    |> G.map (fun f -> Generated.Real f)
+  | Bool -> G.map (fun b -> Generated.Logical b) G.bool
   | Text ->
     G.map
-      (fun s -> Program.Chars s)
+      (fun s -> Generated.Chars s)
       (pick [ "a"; "b"; "B"; "é"; "日本"; "x,y"; "q\"t"; " sp "; "Zebra" ])
-  | Date -> G.map (fun d -> Program.Day d) (G.int_range 10592 21914)
+  | Date -> G.map (fun d -> Generated.Day d) (G.int_range 10592 21914)
 ;;
 
 let cell column =
@@ -65,11 +65,11 @@ let table ~file =
 let literal (scalar : scalar) =
   let* v =
     match scalar with
-    | Int -> G.map (fun i -> Program.Integer i) (G.int_range (-5) 10)
-    | Float -> G.map (fun n -> Program.Real (float_of_int n /. 2.)) (G.int_range (-6) 6)
+    | Int -> G.map (fun i -> Generated.Integer i) (G.int_range (-5) 10)
+    | Float -> G.map (fun n -> Generated.Real (float_of_int n /. 2.)) (G.int_range (-6) 6)
     | Text ->
       G.map
-        (fun s -> Program.Chars s)
+        (fun s -> Generated.Chars s)
         (G.oneof_weighted
            [ 6, pick [ "a"; "B"; ""; "é" ]
            ; 1, pick [ "q\"t"; "back\\slash"; "{brace}"; "tab\there"; "line\nbreak" ]
@@ -765,7 +765,7 @@ let step state =
       | Date -> G.oneof_weighted [ 2, G.return None; 1, G.return (Some "max") ]
       | Bool | Text -> G.return None
     in
-    let scalar = if reduction = Some "mean" then Program.Float else v.scalar in
+    let scalar = if reduction = Some "mean" then Generated.Float else v.scalar in
     let* fill =
       G.oneof_weighted [ 2, G.return None; 1, G.map Option.some (literal scalar) ]
     in
@@ -774,7 +774,7 @@ let step state =
     let kept = Option.value ids ~default:others in
     let cell name = { name; scalar; optional = v.optional || fill = None } in
     G.return
-      ( [ Program.Pivot_wider
+      ( [ Generated.Pivot_wider
             { names_from = key
             ; values_from = value
             ; levels = (if listed then Some levels else None)
@@ -811,7 +811,7 @@ let step state =
     let ordered = List.filteri (fun i _ -> i < 4) (keys columns) in
     let numbers = List.filter (fun c -> numeric c.scalar) columns in
     let ranked = List.filter (fun c -> c.scalar <> Bool) columns in
-    let transform input (transform : Program.transform) result order =
+    let transform input (transform : Generated.transform) result order =
       let others = List.filter (fun c -> c.name <> input.name) (keys columns) in
       let* per =
         if others = []
@@ -825,7 +825,7 @@ let step state =
       let output, state = fresh state "w" in
       let optional = input.optional || (missing = Some Skip && grouped) in
       G.return
-        ( [ Program.Transform
+        ( [ Generated.Transform
               { output
               ; transform
               ; input = input.name
@@ -846,7 +846,7 @@ let step state =
            let* ties =
              pick [ None; Some "average"; Some "min"; Some "max"; Some "dense" ]
            in
-           let result : Program.scalar =
+           let result : Generated.scalar =
              match ties with
              | None | Some "average" -> Float
              | Some _ -> Int
@@ -922,13 +922,13 @@ let step state =
           in
           let* everywhere = G.bool in
           let present c = if policy = Some Skip then { c with optional = false } else c in
-          let step : Program.combining =
+          let step : Generated.combining =
             { domains =
                 List.map
-                  (fun cs -> Program.Observed (List.map (fun c -> c.name) cs))
+                  (fun cs -> Generated.Observed (List.map (fun c -> c.name) cs))
                   domains
                 @ List.map
-                    (fun (c, vs) -> Program.Supplied (c.name, vs))
+                    (fun (c, vs) -> Generated.Supplied (c.name, vs))
                     (Option.to_list supplied)
             ; within = Option.map (fun c -> c.name) within
             ; completes = (if completes then Some (fill, everywhere) else None)
@@ -953,7 +953,8 @@ let step state =
                   (Option.to_list supplied)
           in
           G.return
-            ([ Program.Combine step ], { state with columns = after; combined = true }) )
+            ([ Generated.Combine step ], { state with columns = after; combined = true })
+        )
       ]
   in
   let reshape =

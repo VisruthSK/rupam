@@ -1,1 +1,1 @@
-val explain : TransformIR.table -> string list
+val explain : Program.table -> string list

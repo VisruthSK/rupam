@@ -1,2 +1,3 @@
-val expr : Scope.env -> TransformIR.expr -> TransformIR.expr
-val helper : Scope.env -> Scope.helper -> TransformIR.expr
+val expr : Scope.env -> Draft.expr -> Program.expr
+val table : Scope.env -> Draft.table -> Program.table
+val helper : Scope.env -> Scope.helper -> Program.expr

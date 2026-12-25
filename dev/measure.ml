@@ -88,7 +88,8 @@ let schema path =
   in
   List.find_map
     (function
-      | TransformIR.Define (_, { node = Table table; _ }) -> Some table.schema
+      | Program.Define (_, { node = Embedded (Transform (Table table)); _ }) ->
+        Some table.schema
       | _ -> None)
     items
   |> Option.get

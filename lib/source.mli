@@ -7,4 +7,4 @@ val table
   -> string
   -> location:(Syntax.expr -> string)
   -> (Syntax.argument option * Syntax.expr) list
-  -> TransformIR.table
+  -> Draft.table

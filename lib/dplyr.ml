@@ -1,5 +1,5 @@
-module C = TransformIR
-module T = Types
+module C = Program
+module T = Ground
 module R = R_syntax
 
 let double e = R.call "as.numeric" [ e ]
@@ -34,7 +34,7 @@ let constant : C.constant -> R.expr = function
 ;;
 
 let missing typ =
-  match T.repr (T.scalar typ) with
+  match T.scalar typ with
   | Int | Float -> R.Na_real
   | String | Path | Regex -> missing_text
   | Date -> R.call "as.Date" [ missing_text ]
@@ -279,7 +279,7 @@ let add_months a n =
 let add_days a n = R.Binary (Add, a, n)
 
 let date_arithmetic ~add_months ~add_days (op : Syntax.binary) ta tb a b =
-  match op, T.repr (T.scalar ta), T.repr (T.scalar tb) with
+  match op, T.scalar ta, T.scalar tb with
   | Add, Date, Period -> Some (add_months a b)
   | Sub, Date, Period -> Some (add_months a (R.Negate b))
   | Add, Date, Duration -> Some (add_days a b)
@@ -373,7 +373,7 @@ module type TABLES = sig
   val dialect : Regex.dialect
   val integer_text : R.expr -> R.expr
   val float_text : R.expr -> R.expr
-  val read : C.file -> path:R.expr -> R.expr
+  val read : Ground.t C.file -> path:R.expr -> R.expr
   val write : R.expr -> path:R.expr -> ints:string list -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
@@ -527,7 +527,7 @@ let reduction
     | Fold ((Least | Greatest) as extreme) ->
       let value = present (R.Name (if extreme = Least then "min" else "max")) in
       unless_empty
-        (match T.repr (T.scalar input.typ) with
+        (match T.scalar input.typ with
          | Time -> time_extreme value
          | _ -> value)
     | Fold ((Either | Both) as f) ->
@@ -562,9 +562,7 @@ let ranking ?(vector = false) (ties : C.ties) (input : C.expr) decision x =
     | Dense_ties -> ranked "dense_rank"
     | Average_ties | Max_ties ->
       (* Base R would order text by the locale. *)
-      let ordered =
-        if T.repr (T.scalar input.typ) = String then ranked "min_rank" else x
-      in
+      let ordered = if T.scalar input.typ = String then ranked "min_rank" else x in
       R.Call
         ( R.Name "rank"
         , [ R.Positional ordered
@@ -652,14 +650,12 @@ module Make (Tables : TABLES) = struct
     | Variable { stamp = 0; name } -> R.Name name
     | Variable id ->
       let value = R.Dollar (R.Name ".env", Host.name names id) in
-      if
-        T.shape_now e.typ.shape = Some Scalar
-        && List.mem (T.repr e.typ.base) [ T.Date; T.Time ]
+      if e.typ.shape = Some Scalar && List.mem e.typ.base [ T.Date; T.Time ]
       then Tables.captured_date value
       else value
     | Constant c -> constant c
     | Absent -> missing e.typ
-    | If (c, a, b) when List.mem (T.repr (T.scalar e.typ)) [ T.Date; T.Time ] ->
+    | If (c, a, b) when List.mem (T.scalar e.typ) [ T.Date; T.Time ] ->
       Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (go a) (go b)
     | If (c, a, b) when C.shape c = Scalar -> Tables.choose (go c) (go a) (go b)
     | If (c, a, b) -> if_else (go c) (go a) (go b)
@@ -686,7 +682,7 @@ module Make (Tables : TABLES) = struct
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
     | Convert x ->
-      (match T.repr (T.scalar x.typ), T.repr (T.scalar e.typ) with
+      (match T.scalar x.typ, T.scalar e.typ with
        | Bool, _ -> double (go x)
        | Float, Int -> whole_range checking (go x)
        | _ -> go x)
@@ -706,7 +702,7 @@ module Make (Tables : TABLES) = struct
            (go a)
            (go b)
        with
-       | Some v when T.repr (T.scalar e.typ) = Date -> date_range checking v
+       | Some v when T.scalar e.typ = Date -> date_range checking v
        | Some v -> v
        | None -> R.Binary (operator op, go a, go b))
     | Require x -> present checking (go x)
@@ -764,7 +760,7 @@ module Make (Tables : TABLES) = struct
       let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
       reduction
         ~choose:
-          (match T.repr (T.scalar plan.input.typ) with
+          (match T.scalar plan.input.typ with
            | Date | Time -> Tables.choose_dates ~scalar:true
            | _ -> Tables.choose)
         ~distinct:Tables.distinct
@@ -789,13 +785,12 @@ module Make (Tables : TABLES) = struct
         | _ -> go f
       in
       R.Call (callee, List.map (fun a -> R.Positional (go a)) args)
-    | Call { inline = Some body; _ } when Tables.inline_helpers -> go (C.unnamed body)
-    | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body
-      -> go body
-    | Call { helper; args; body = None; _ } ->
+    | Call { inline = body; _ } when Tables.inline_helpers -> go (C.unnamed body)
+    | Call { inline = body; _ } when Host.checked names && C.integer_arithmetic body ->
+      go body
+    | Call { helper; args; _ } ->
       R.Call
         (R.Name (Host.name names helper), List.map (fun a -> R.Positional (go a)) args)
-    | Call _ -> invalid_arg "A helper call reached dplyr before lowering"
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
@@ -813,8 +808,7 @@ module Make (Tables : TABLES) = struct
     | List _
     | Record _
     | Field _
-    | Table _
-    | Lookup _ ->
+    | Embedded _ ->
       Diagnostic.fail
         ~span:e.span
         Unsupported_feature
@@ -833,7 +827,7 @@ module Make (Tables : TABLES) = struct
       | C.Fixed s -> R.String s
       | Shown (x, format) ->
         let v = go x in
-        (match format, T.repr (T.scalar x.typ) with
+        (match format, T.scalar x.typ with
          | Some (Date_picture p), _ -> R.call "paste0" (format_date v p)
          | Some (Number_format spec), _ -> format_number v (Host.number_format x spec)
          | None, (String | Path | Regex) -> v
@@ -1136,14 +1130,19 @@ module Make (Tables : TABLES) = struct
     let store e =
       let name = Printf.sprintf ".window%d" (List.length !windows + 1) in
       windows := (name, e) :: !windows;
-      { e with C.node = Column name }
+      C.remake e (Column name)
     in
     (* An ordered running total reads a column in Polars, not an expression. *)
     let stored (e : C.expr) =
       match e.node with
       | Window (Running { input = { node = Column _; _ }; _ }, _ :: _) -> e
       | Window (Running r, (_ :: _ as order)) ->
-        { e with node = Window (Running { r with input = store r.input }, order) }
+        C.remake
+          e
+          (Window
+             ( Running
+                 { average = r.average; input = store r.input; decision = r.decision }
+             , order ))
       | _ -> e
     in
     let rec separate (e : C.expr) =
@@ -1560,7 +1559,7 @@ module Tibbles = struct
   let integer_text = integer_text
   let float_text v = R.call "rp_float" [ v ]
 
-  let read (f : C.file) ~path =
+  let read (f : Ground.t C.file) ~path =
     let path = R.Positional path in
     let scan =
       match f.format with
@@ -1931,7 +1930,7 @@ module Tidypolars = struct
       ]
   ;;
 
-  let read (f : C.file) ~path =
+  let read (f : Ground.t C.file) ~path =
     let schema = List.map (fun (n, t) -> R.Named (n, polars_type t)) f.columns in
     let scan =
       match f.format with

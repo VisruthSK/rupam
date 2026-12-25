@@ -245,7 +245,8 @@ from observation order. Vectors have an intrinsic position order.
   they compare the whole vectors and return one `Bool`. `if` with a vector
   condition chooses at each element; `if` with a scalar condition returns
   either branch whole. `match` and `match?` choose at each element of a vector
-  or column subject, and several subjects lift together. A name bound to the
+  or column subject, and once per group for a group's value such as `sum(x)`.
+  Several subjects lift together. A name bound to the
   subject stands for all of it, so a reduction in an arm reads every element.
   Lifted vectors must have equal lengths: a mismatch is a type error when
   both lengths are known statically and a dynamic `length-mismatch` error
@@ -259,8 +260,11 @@ from observation order. Vectors have an intrinsic position order.
 - Single values broadcast. Vectors of different lengths do not combine; no
   recycling. A materialised vector is not implicitly aligned with table rows.
 - Columns from different table stages cannot be combined as materialised
-  values. Table-expression parameters instead use the substitution semantics
-  in [Tables](tables.md#column-names).
+  values. A name bound to a column, or to a reduction over one, keeps the rows
+  of the stage that bound it, so a stage of another table cannot read it
+  (`row-domain-mismatch`). A single value has no rows and can be read anywhere.
+  Table-expression parameters instead use the substitution semantics in
+  [Tables](tables.md#column-names).
 - The TransformIR records evaluation scope, shape, domain, order, required
   constraints and unresolved missing policies. Function generalisation and
   instantiation preserve these properties; no user-visible lifting annotations
@@ -508,9 +512,12 @@ Sources:
 - `n()` is `> 0` within a nonempty group and `>= 0` over an arbitrary table;
 - comparisons and presence tests in filters, `if` branches and match guards;
 - match patterns: a range or numeric literal arm knows its bounds, an arm
-  after an unguarded half-line arm (`..<18`, `65..`) knows the complement,
-  and a variable bound to the whole subject carries the subject's facts and
-  requirements. Known bounds count toward exhaustiveness, so after
+  after an unguarded half-line arm (`..<18`, `65..`) knows the complement, an
+  arm after an unguarded `0` arm knows the subject is not zero, as the `else`
+  of `if (x == 0)` does, and a variable bound to the whole subject carries the
+  subject's facts and requirements. An arm after a pattern with alternatives
+  (`0 | ..<0`) knows this for each of them. None of these say that the subject
+  is present. Known bounds count toward exhaustiveness, so after
   `filter(age >= 0)` the arms `0..<18` and `18..` cover `age`;
 - calls of helpers that return a Boolean. A helper's scheme records two
   propositions about its parameters: what holds when it returns `TRUE` and what

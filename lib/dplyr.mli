@@ -22,8 +22,8 @@ val date_arithmetic
   :  add_months:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> add_days:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> Syntax.binary
-  -> Types.t
-  -> Types.t
+  -> Ground.t
+  -> Ground.t
   -> R_syntax.expr
   -> R_syntax.expr
   -> R_syntax.expr option
@@ -31,9 +31,9 @@ val date_arithmetic
 val double : R_syntax.expr -> R_syntax.expr
 val integer : Integer.t -> R_syntax.expr
 val integer_text : R_syntax.expr -> R_syntax.expr
-val missing : Types.t -> R_syntax.expr
+val missing : Ground.t -> R_syntax.expr
 val clock : R_syntax.expr -> R_syntax.expr
-val constant : TransformIR.constant -> R_syntax.expr
+val constant : Program.constant -> R_syntax.expr
 val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val format_number : R_syntax.expr -> string -> R_syntax.expr
 val date_text : R_syntax.expr -> R_syntax.expr
@@ -41,9 +41,9 @@ val format_date : R_syntax.expr -> Date_format.t -> R_syntax.expr list
 
 val ranking
   :  ?vector:bool
-  -> TransformIR.ties
-  -> TransformIR.expr
-  -> TransformIR.decision
+  -> Program.ties
+  -> Program.expr
+  -> Ground.t Program.decision
   -> R_syntax.expr
   -> R_syntax.expr
 
@@ -52,12 +52,12 @@ val running : ?vector:bool -> average:bool -> skips:bool -> R_syntax.expr -> R_s
 val vector_reduction
   :  checked:bool
   -> Prelude.reduction
-  -> TransformIR.policy
-  -> TransformIR.expr
+  -> Program.policy
+  -> Program.expr
   -> R_syntax.expr
   -> R_syntax.expr
 
-val integer_columns : TransformIR.table -> string list
+val integer_columns : Program.table -> string list
 val file_path : Host.names -> string -> R_syntax.expr
 
 type domain =
@@ -88,7 +88,7 @@ module type TABLES = sig
   val dialect : Regex.dialect
   val integer_text : R_syntax.expr -> R_syntax.expr
   val float_text : R_syntax.expr -> R_syntax.expr
-  val read : TransformIR.file -> path:R_syntax.expr -> R_syntax.expr
+  val read : Ground.t Program.file -> path:R_syntax.expr -> R_syntax.expr
   val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
@@ -110,9 +110,9 @@ module type TABLES = sig
     :  R_syntax.expr
     -> by:string list
     -> string
-    -> Types.t
-    -> TransformIR.expr
-    -> (TransformIR.expr -> R_syntax.expr)
+    -> Ground.t
+    -> Program.expr
+    -> (Program.expr -> R_syntax.expr)
     -> R_syntax.expr
 
   val summarise
@@ -125,22 +125,22 @@ module type TABLES = sig
     :  R_syntax.expr
     -> R_syntax.expr
     -> key:string
-    -> kind:TransformIR.join_kind
-    -> relationship:TransformIR.relationship option
+    -> kind:Program.join_kind
+    -> relationship:Program.relationship option
     -> columns:string list
     -> R_syntax.expr
 
   val rows : R_syntax.argument list -> R_syntax.expr
   val bind_rows : R_syntax.expr list -> R_syntax.expr
   val builtin : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
-  val order_by : (string * TransformIR.direction) list -> R_syntax.expr
-  val order_name : (string * TransformIR.direction) list -> string option
+  val order_by : (string * Program.direction) list -> R_syntax.expr
+  val order_name : (string * Program.direction) list -> string option
   val nests_ordered_windows : bool
   val drop : R_syntax.expr -> string list -> R_syntax.expr
 
   val with_orders
     :  R_syntax.expr
-    -> (string * TransformIR.direction) list list
+    -> (string * Program.direction) list list
     -> R_syntax.expr
 
   val running
@@ -175,15 +175,15 @@ end
 
 module Make (_ : TABLES) : sig
   val table
-    :  scalar:(TransformIR.expr -> R_syntax.expr)
+    :  scalar:(Program.expr -> R_syntax.expr)
     -> Host.names
-    -> TransformIR.table
+    -> Program.table
     -> R_syntax.expr
 
   val write
-    :  scalar:(TransformIR.expr -> R_syntax.expr)
+    :  scalar:(Program.expr -> R_syntax.expr)
     -> Host.names
-    -> TransformIR.table
+    -> Program.table
     -> path:string
     -> R_syntax.expr
 end

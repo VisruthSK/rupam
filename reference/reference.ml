@@ -1,7 +1,7 @@
 open Rupam
 open Rupam_native
-module C = TransformIR
-module T = Types
+module C = Program
+module T = Ground
 
 type value =
   | Int of Integer.t
@@ -513,11 +513,35 @@ let definition =
       d
 ;;
 
+let selects (selection : C.selection) v =
+  match selection with
+  | Holds -> truth v
+  | Fails -> not (truth v)
+  | Is_missing -> v = Missing
+  | Is_present -> v <> Missing
+  | Not_false -> v <> Bool false
+  | Not_true -> v <> Bool true
+;;
+
+let decided eval e =
+  match C.operands e with
+  | (Same_rows, decider) :: sides ->
+    let v = eval decider in
+    let active (demand, side) =
+      match (demand : _ C.demand) with
+      | Selected decisions when List.for_all (fun (_, s) -> selects s v) decisions ->
+        Some side
+      | _ -> None
+    in
+    v, List.find_map active sides
+  | _ -> invalid_arg "Nothing decides this expression"
+;;
+
 let rec eval env ?rows (e : C.expr) =
   let here = eval env ?rows in
   match e.node with
   | Constant c ->
-    (match c, T.repr (T.scalar e.typ) with
+    (match c, T.scalar e.typ with
      | Number i, Float -> Float (Integer.to_float i)
      | c, _ -> constant c)
   | Absent -> Missing
@@ -542,8 +566,8 @@ let rec eval env ?rows (e : C.expr) =
     in
     let frame = { columns = [ "x", xs ]; rows = Array.length xs } in
     let group = Array.init frame.rows Fun.id in
-    let column = { input with node = Column "x"; typ = T.column input.typ } in
-    let window = C.map (fun _ -> column) { e with typ = T.column e.typ } in
+    let column = C.remake ~typ:(T.beside e.typ input.typ) input (Column "x") in
+    let window = C.map (fun _ -> column) (C.retype (T.beside e.typ e.typ) e) in
     List (List.init frame.rows (fun row -> eval env ~rows:{ frame; group; row } window))
   | Window (window, order) ->
     (match rows with
@@ -608,7 +632,7 @@ let rec eval env ?rows (e : C.expr) =
     let id, body = definition (r, C.decided decision) in
     eval
       [ id.stamp, values ]
-      (C.rewrite (fun (inner : C.expr) -> { inner with span = e.span }) body)
+      (C.rewrite (fun (inner : C.expr) -> C.respan e.span inner) body)
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
     (match rows with
@@ -630,14 +654,13 @@ let rec eval env ?rows (e : C.expr) =
      | Negate, Int i -> Int (Integer.neg i)
      | Negate, Float f -> Float (-.f)
      | _ -> invalid_arg "Wrong operand")
-  | Binary (((And | Or) as op), a, b) ->
-    (match op, here a with
-     | And, Bool false -> Bool false
-     | Or, Bool true -> Bool true
-     | _, va -> binary e op va (here b))
+  | Binary (((And | Or) as op), _, _) ->
+    (match decided here e with
+     | v, Some side -> binary e op v (here side)
+     | v, None -> v)
   | Binary (op, a, b) -> binary e op (here a) (here b)
   | Convert x ->
-    (match here x, T.repr (T.scalar e.typ) with
+    (match here x, T.scalar e.typ with
      | Int i, Float -> Float (Integer.to_float i)
      | Bool b, Float -> Float (if b then 1. else 0.)
      | Bool b, Int -> Int (if b then Integer.one else Integer.zero)
@@ -671,11 +694,10 @@ let rec eval env ?rows (e : C.expr) =
            (List.map (fun (stamp, xs) -> stamp, List.nth xs i) vectors @ env)
            ?rows
            body))
-  | If (c, a, b) -> if truth (here c) then here a else here b
-  | Coalesce (a, b) ->
-    (match here a with
-     | Missing -> here b
-     | v -> v)
+  | If _ | Coalesce _ ->
+    (match decided here e with
+     | _, Some side -> here side
+     | v, None -> v)
   | Require x ->
     (match here x with
      | Missing -> fail e Missing_under_error "A condition is missing and missing = error"
@@ -695,9 +717,8 @@ let rec eval env ?rows (e : C.expr) =
      | None -> fail e Nonexhaustive_match "No match arm applies")
   | Lambda (ids, body) -> Closure (ids, body, env)
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
-  | Call { helper; args; body = None; _ } ->
-    apply e (here { e with node = Variable helper }) (List.map here args)
-  | Call _ -> invalid_arg "A helper call reached the reference evaluator before lowering"
+  | Call { helper; args; _ } ->
+    apply e (here (C.remake e (Variable helper))) (List.map here args)
   | Construct (n, xs) -> Variant (n, List.map here xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body
   | Tuple xs -> Tuple (List.map here xs)
@@ -768,8 +789,8 @@ let rec eval env ?rows (e : C.expr) =
     if List.mem None parts
     then Missing
     else Text (String.concat "" (List.filter_map Fun.id parts))
-  | Table t -> Frame (table env t)
-  | Lookup t ->
+  | Embedded (Transform (Table t)) -> Frame (table env t)
+  | Embedded (Transform (Lookup t)) ->
     let frame = table env t in
     if frame.rows = 0
     then Missing
@@ -844,7 +865,7 @@ and bind env tables =
   ; columns = List.map column names
   }
 
-and read (file : C.file) =
+and read (file : Ground.t C.file) =
   let reader =
     match file.format with
     | Parquet -> "read_parquet"
@@ -853,7 +874,7 @@ and read (file : C.file) =
   let texts =
     List.filter_map
       (fun (n, typ) ->
-         match T.repr (T.scalar typ), file.format with
+         match T.scalar typ, file.format with
          | String, (Csv | Tsv) -> Some (Data_file.literal n ^ ": 'VARCHAR'")
          | _ -> None)
       file.columns
@@ -868,7 +889,7 @@ and read (file : C.file) =
   let parse typ = function
     | None -> Missing
     | Some s ->
-      (match T.repr (T.scalar typ) with
+      (match T.scalar typ with
        | Int ->
          (match Integer.of_string s with
           | Some i -> Int i
@@ -1347,7 +1368,7 @@ let run ?(report = ignore) ~root env items =
   let resolve =
     C.rewrite (fun e ->
       match e.node with
-      | Absolute_path p -> { e with node = Constant (Text (Location.absolute ~root p)) }
+      | Absolute_path p -> C.remake e (Constant (Text (Location.absolute ~root p)))
       | _ -> e)
   in
   let eval env e = eval env (resolve e) in

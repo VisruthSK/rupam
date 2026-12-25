@@ -1,4 +1,4 @@
-module C = TransformIR
+module C = Program
 
 let explain (t : C.table) =
   let rec source (t : C.table) =
@@ -58,5 +58,5 @@ let explain (t : C.table) =
     | Complete { grid; _ } ->
       "add the missing combinations of " ^ String.concat ", " (C.grid_columns grid)
   in
-  source t @ List.map step (TransformIR.stages t)
+  source t @ List.map step (Program.stages t)
 ;;

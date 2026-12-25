@@ -102,8 +102,8 @@ let piped session line pipe =
   | exception _ -> None
 ;;
 
-let columns (t : TransformIR.table) =
-  List.map (fun (n, typ) -> suggestion n (Types.display typ)) t.schema
+let columns (t : Program.table) =
+  List.map (fun (n, typ) -> suggestion n (Ground.display typ)) t.schema
 ;;
 
 let bindings session =

@@ -1,4 +1,4 @@
-module C = TransformIR
+module C = Program
 
 type t =
   | Filter
