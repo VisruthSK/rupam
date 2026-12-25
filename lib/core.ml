@@ -154,6 +154,7 @@ and pattern =
   | Present of pattern
   | Between of (constant * bool) option * (constant * bool) option
   | Tag of string * pattern list
+  | Level of string
   | Unwrapped of pattern
   | Elements of pattern list
   | Fields of (string * id) list
@@ -227,6 +228,11 @@ let rec pattern_fits (typ : Ground.t) = function
     (match Ground.payload typ with
      | Variant _ | Parameter _ -> true
      | _ -> false)
+  | Level tag ->
+    (match Ground.levels typ, Ground.payload typ with
+     | Some levels, _ -> List.mem tag levels
+     | None, Parameter _ -> true
+     | None, _ -> false)
   | Unwrapped p ->
     (match Ground.payload typ with
      | Newtype { holds; _ } -> pattern_fits (Ground.single holds) p
@@ -352,11 +358,12 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
       rule
         "a newtype is wrapped around or taken off a value of its base type"
         (nominal_fits x.typ typ)
-    | Construct _ ->
+    | Construct (tag, arguments) ->
       rule
-        "a constructor gives a variant"
+        "a constructor gives its variant or enum"
         (match Ground.payload typ with
          | Variant _ | Parameter _ -> true
+         | Enum { levels; _ } -> arguments = [] && List.mem_assoc tag levels
          | _ -> false)
     | Foreign (_, _, [ x ]) ->
       rule "a host function keeps its type" (Ground.agree x.typ typ)
@@ -502,11 +509,11 @@ let rec bounds_text = function
       [ low; high ]
   | Present p | Named (_, p) | Unwrapped p -> bounds_text p
   | Tag (_, ps) | Elements ps | Either ps -> List.exists bounds_text ps
-  | Wildcard | Bind _ | Equals _ | Missing | Fields _ -> false
+  | Wildcard | Bind _ | Equals _ | Missing | Level _ | Fields _ -> false
 ;;
 
 let rec pattern_ids = function
-  | Wildcard | Equals _ | Missing | Between _ -> []
+  | Wildcard | Equals _ | Missing | Level _ | Between _ -> []
   | Bind id -> [ id ]
   | Named (id, p) -> id :: pattern_ids p
   | Present p | Unwrapped p -> pattern_ids p
@@ -589,6 +596,7 @@ module type TRAVERSAL = sig
     -> ('t, 't grammar) computed_domain option
 
   val integer_arithmetic : Ground.t tree -> bool
+  val orders_enums : Ground.t tree -> bool
   val called : id list -> Ground.t tree -> id option
   val orders_text : Ground.t tree -> bool
 end
@@ -816,7 +824,7 @@ module Traversal (Grammar : GRAMMAR) = struct
 
   let rename (type t) f (e : t tree) =
     let rec pattern = function
-      | (Wildcard | Equals _ | Missing | Between _) as p -> p
+      | (Wildcard | Equals _ | Missing | Level _ | Between _) as p -> p
       | Bind i -> Bind (f i)
       | Named (i, p) -> Named (f i, pattern p)
       | Present p -> Present (pattern p)
@@ -922,6 +930,20 @@ module Traversal (Grammar : GRAMMAR) = struct
       e
   ;;
 
+  let rec orders_enums (e : Ground.t tree) =
+    let ranked (x : Ground.t tree) = Option.is_some (Ground.levels x.typ) in
+    exists
+      (fun (e : Ground.t tree) ->
+         match e.node with
+         | Binary ((Less | Less_equal | Greater | Greater_equal), x, _)
+         | Reduce (Fold (Least | Greatest), _, x)
+         | Builtin (Sorted, [ x ])
+         | Window (Ranking { input = x; _ }, _) -> ranked x
+         | Call { inline; _ } -> orders_enums inline
+         | _ -> false)
+      e
+  ;;
+
   let called ids (body : Ground.t tree) =
     match body.node with
     | Call { helper; args; _ }
@@ -939,9 +961,9 @@ module Traversal (Grammar : GRAMMAR) = struct
   let orders_text =
     exists (fun (e : Ground.t tree) ->
       match e.node with
-      | Binary ((Less | Less_equal | Greater | Greater_equal), a, _) ->
-        Ground.scalar a.typ = String
-      | Reduce (Fold (Least | Greatest), _, x) -> Ground.scalar x.typ = String
+      | Binary ((Less | Less_equal | Greater | Greater_equal), x, _)
+      | Reduce (Fold (Least | Greatest), _, x) ->
+        Ground.scalar x.typ = String && Ground.levels x.typ = None
       | Match (_, arms) ->
         List.exists (fun (arm : _ branch) -> bounds_text arm.pattern) arms
       | _ -> false)

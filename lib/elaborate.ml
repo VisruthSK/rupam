@@ -63,6 +63,7 @@ let rec mentions_arrow (t : T.t) =
   | Regex
   | Duration
   | Period
+  | Enum _
   | Newtype _
   | Var _ -> false
 ;;
@@ -88,6 +89,7 @@ let rec scalar_compatible (t : T.t) =
   | Regex
   | Duration
   | Period
+  | Enum _
   | Newtype _
   | Var _ -> true
 ;;
@@ -247,20 +249,28 @@ let fresh_type env name =
 
 let declare_type env name t = { env with types = (name, T.generalize 0 t) :: env.types }
 
+let constructor_owners env tag =
+  List.rev env.variants
+  |> List.filter_map (fun (owner, tags) ->
+    if List.mem_assoc tag tags then Some owner else None)
+;;
+
+let duplicate_constructor name =
+  Diagnostic.fail Duplicate_name ("Duplicate constructor " ^ name)
+;;
+
 let fresh_constructor env name =
   let wraps = function
     | n, Wrapper _ -> n = name
     | _ -> false
   in
-  if
-    List.exists (fun (_, cs) -> List.mem_assoc name cs) env.variants
-    || List.exists wraps env.names
-  then Diagnostic.fail Duplicate_name ("Duplicate constructor " ^ name)
+  if List.exists wraps env.names then duplicate_constructor name
 ;;
 
 let newtype env name body constraints =
   fresh_type env name;
   fresh_constructor env name;
+  if constructor_owners env name <> [] then duplicate_constructor name;
   if Prelude.conversion name <> None
   then Diagnostic.fail Duplicate_name (name ^ " is a built-in type");
   let t = annotation env [] 1 body in
@@ -274,9 +284,7 @@ let newtype env name body constraints =
   List.iter
     (fun c ->
        if c <> "comparable"
-       then Diagnostic.fail Wrong_arguments ("deriving takes only comparable, not " ^ c);
-       if holds = Bool
-       then Diagnostic.fail Unsupported_feature "Bool values cannot be ordered yet")
+       then Diagnostic.fail Wrong_arguments ("deriving takes only comparable, not " ^ c))
     constraints;
   let wrapped : T.newtype =
     { name; holds; comparable = constraints <> []; within = requirement env [] 1 body }
@@ -284,19 +292,71 @@ let newtype env name body constraints =
   bind (declare_type env name (T.single (Newtype wrapped))) name (Wrapper wrapped)
 ;;
 
-let variant env name params constructors =
+let stored_constant : Syntax.literal -> D.constant = function
+  | Int s ->
+    (match Integer.of_string s with
+     | Some i -> Number i
+     | None ->
+       Diagnostic.fail
+         Int_range
+         ("Integer literal is outside the Int range " ^ Integer.range))
+  | literal -> constant (Lexing.dummy_pos, Lexing.dummy_pos) literal
+;;
+
+let levels name (constructors : Syntax.variant list) =
+  let value (c : Syntax.variant) =
+    Option.value c.stored ~default:(Syntax.Text c.constructor)
+  in
+  let values = List.map (fun c -> stored_constant (value c)) constructors in
+  let same_type a b =
+    match (a : D.constant), (b : D.constant) with
+    | Number _, Number _ | Float _, Float _ | Text _, Text _ | Bool _, Bool _ -> true
+    | _ -> false
+  in
+  let rec distinct = function
+    | [] -> true
+    | v :: rest -> (not (List.mem v rest)) && distinct rest
+  in
+  if not (List.for_all (same_type (List.hd values)) values)
+  then
+    Diagnostic.fail
+      Type_mismatch
+      (Printf.sprintf
+         "The stored values of %s have different types. A constructor without one stores \
+          its name"
+         name);
+  if not (distinct values)
+  then Diagnostic.fail Duplicate_name ("Two constructors of " ^ name ^ " store one value");
+  List.map (fun (c : Syntax.variant) -> c.constructor, value c) constructors
+;;
+
+let variant env name params (constructors : Syntax.variant list) =
   fresh_type env name;
   let ps = type_parameters params in
-  let t = T.single (Variant (name, List.map snd ps)) in
+  let enumerated =
+    ps = [] && List.for_all (fun (c : Syntax.variant) -> c.fields = []) constructors
+  in
+  if
+    (not enumerated)
+    && List.exists (fun (c : Syntax.variant) -> c.stored <> None) constructors
+  then
+    Diagnostic.fail
+      Wrong_arguments
+      "Stored values belong to an enum, whose constructors have no fields";
+  let t =
+    T.single
+      (if enumerated
+       then Enum { name; levels = levels name constructors }
+       else Variant (name, List.map snd ps))
+  in
   let env =
     declare_type env name (if ps = [] then t else T.single (Arrow (List.map snd ps, t)))
   in
   let tags =
     List.fold_left
-      (fun tags (tag, fields) ->
+      (fun tags { Syntax.constructor = tag; fields; _ } ->
          fresh_constructor env tag;
-         if List.mem_assoc tag tags
-         then Diagnostic.fail Duplicate_name ("Duplicate constructor " ^ tag);
+         if List.mem_assoc tag tags then duplicate_constructor tag;
          let args = List.map (fun (_, a) -> annotation env ps 1 a) fields in
          (tag, T.generalize 0 (if args = [] then t else T.single (Arrow (args, t))))
          :: tags)
@@ -304,17 +364,25 @@ let variant env name params constructors =
       constructors
     |> List.rev
   in
-  let env =
+  let constructor env tag scheme arity =
+    match constructor_owners env tag with
+    | [] -> Constructor { scheme; arity }
+    | owners -> Shared_constructor (owners @ [ name ])
+  in
+  let bound =
     List.fold_left2
-      (fun env (tag, scheme) (_, fields) ->
-         bind env tag (Constructor { scheme; arity = List.length fields }))
-      { env with variants = (name, tags) :: env.variants }
+      (fun inner (tag, scheme) (c : Syntax.variant) ->
+         bind inner tag (constructor env tag scheme (List.length c.fields)))
+      env
       tags
       constructors
   in
-  ( env
+  ( { bound with variants = (name, tags) :: env.variants }
   , [ C.Variant
-        (name, List.map (fun (tag, fields) -> tag, List.length fields) constructors)
+        ( name
+        , List.map
+            (fun (c : Syntax.variant) -> c.constructor, List.length c.fields)
+            constructors )
     ] )
 ;;
 

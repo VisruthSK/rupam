@@ -61,3 +61,42 @@ A newtype leaves nothing behind in the generated code.
   ben = ann + 1
   padded = format(ann, "03d")
   same = ann == ben
+
+An enum value is its constructor name, and its order comes from the declaration.
+A helper that orders enums is written out where it is called.
+
+  $ cat > enum.rp <<'RP'
+  > type Size = | Low | Mid | High
+  > sizes := [High, Low, Mid]
+  > below(a, b) := a < b
+  > small := below(sizes[1], Mid)
+  > sorted := sort(sizes)
+  > top := max(sizes)
+  > RP
+  $ rupam-dev code enum.rp | sed -n '/^sizes <-/,$p' | sed '/^# source map/,$d'
+  sizes <- c("High", "Low", "Mid")
+  below <- function(a, b) a < b
+  small <- local({ argument_2 <- sizes[[1]]; local({ argument <- "Mid"; match(
+    argument_2,
+    c("Low", "Mid", "High")
+  ) < match(argument, c("Low", "Mid", "High")) }) })
+  sorted <- c("Low", "Mid", "High")[sort(
+    match(sizes, c("Low", "Mid", "High")),
+    na.last = TRUE
+  )]
+  top <- c("Low", "Mid", "High")[if (all(
+    is.na(match(sizes, c("Low", "Mid", "High")))
+  )) as.character(NA) else max(
+    match(sizes, c("Low", "Mid", "High")),
+    na.rm = TRUE
+  )]
+  
+  $ rupam-dev code --target python-polars enum.rp | sed -n '/^sizes = /,$p' | sed '/^# source map/,$d'
+  sizes = ["High", "Low", "Mid"]
+  below = lambda a, b: a < b
+  small = (lambda argument_2: (lambda argument: ["Low", "Mid", "High"].index(
+      argument_2
+  ) < ["Low", "Mid", "High"].index(argument))("Mid"))(sizes[0])
+  sorted_ = sorted(sizes, key=["Low", "Mid", "High", None].index)
+  top = max(sizes, key=["Low", "Mid", "High"].index, default=None)
+  

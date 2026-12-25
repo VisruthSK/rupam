@@ -42,10 +42,16 @@ and base =
   | Record of row
   | Table of row
   | Variant of string * t list
+  | Enum of enumeration
   | Newtype of newtype
   | Arrow of t list * t
   | Nested of t
   | Var of var ref
+
+and enumeration =
+  { name : string
+  ; levels : (string * Syntax.literal) list
+  }
 
 and newtype =
   { name : string

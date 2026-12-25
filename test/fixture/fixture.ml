@@ -376,6 +376,7 @@ let parquet_cell typ = function
      | Tuple _
      | Record _
      | Table _
+     | Enum _
      | Newtype _
      | Arrow _
      | Nested _

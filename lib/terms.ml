@@ -272,6 +272,47 @@ let unwrapped (x : C.expr) =
   | _ -> x
 ;;
 
+let arity (scheme : T.scheme) =
+  match scheme.body.base with
+  | Arrow (fields, _) -> List.length fields
+  | _ -> 0
+;;
+
+let constructor (env : Scope.env) span ({ owner; tag } : Syntax.constructor) =
+  match owner with
+  | None ->
+    (match lookup env tag with
+     | Some (Shared_constructor owners) ->
+       fail
+         span
+         Ambiguous_name
+         (Printf.sprintf
+            "%s declare %s. Write %s"
+            (String.concat " and " owners)
+            tag
+            (String.concat
+               " or "
+               (List.map
+                  (fun owner -> Identifier.quote owner ^ "." ^ Identifier.quote tag)
+                  owners)))
+     | found -> found)
+  | Some owner ->
+    (match List.assoc_opt owner env.variants with
+     | None -> fail span Unknown_constructor (owner ^ " is not a type with constructors")
+     | Some tags ->
+       (match List.assoc_opt tag tags with
+        | Some scheme -> Some (Constructor { scheme; arity = arity scheme })
+        | None ->
+          fail
+            span
+            Unknown_constructor
+            (Printf.sprintf
+               "%s has no constructor %s. It declares %s"
+               owner
+               tag
+               (String.concat ", " (List.map fst tags)))))
+;;
+
 let ordered (x : C.expr) =
   match T.repr (T.parts x.typ).base with
   | Newtype { name; holds; comparable = false; _ } ->
@@ -293,7 +334,7 @@ let deconstruct newtype names (value : Syntax.expr) =
     , here
         (Syntax.Match
            ( value
-           , [ { pattern = Tag (newtype, [ Bind name ])
+           , [ { pattern = Tag ({ owner = None; tag = newtype }, [ Bind name ])
                ; guard = None
                ; body = here (Name (Bare, name))
                }
@@ -376,6 +417,7 @@ let single_valued (t : T.t) =
   | Regex
   | Duration
   | Period
+  | Enum _
   | Newtype _ -> true
   | Var { contents = Unbound { kind; _ } } -> kind <> Any && kind <> Comparable
   | _ -> false

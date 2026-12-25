@@ -1,0 +1,15 @@
+status = "active"
+title = "Constructors with quoted names"
+section = "syntax.md#grammar"
+program = '''`` type Smoker = | `Never smoked` | `Smokes daily` `` in expressions and patterns'''
+expected = '''the names order, print and match like any other constructor'''
+
+[run]
+source = '''
+type Smoker = | `Never smoked` | `Smokes daily`
+smoker := `Smokes daily`
+(smoker, `Never smoked` < smoker, "{smoker}", match smoker { `Never smoked` => 0, `Smokes daily` => 1 })
+'''
+
+[expect]
+value = '''(Smokes daily, TRUE, "Smokes daily", 1)'''

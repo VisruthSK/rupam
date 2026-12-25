@@ -151,11 +151,16 @@ Each is its own pull request, green on every target.
 | Step | Content | Cases |
 |---|---|---|
 | 1 | Newtypes | `newtype-needs-unwrapping`, `joining-different-key-types` |
-| 2 | Stored values, ordering, qualified and backtick constructors | new cases |
+| 2 | Stored values, ordering, qualified and backtick constructors | `enum-order`, `enum-stored-values`, `constructor-shared-by-types`, `constructor-shared-needs-type`, `constructor-quoted`, `sort-needs-an-order` |
 | 3 | Enum columns on every target and in sessions | corrects `range-match-produces-enum` |
 | 4 | Enums in schemas and writers, `parse_enum` | new cases |
 | 5 | Unused levels | `expand-over-enum-levels`, `pivot-levels-from-enum` |
 | 6 | `as_enum` and `enum_reorder`; renaming arms once settled | `enum-from-data`, `enum-reorder` |
+
+Outside a table, step 2 keeps an enum value as its constructor name, in R and in
+Python. Equality and text need nothing more, and `<`, `sort`, `max` and `min`
+look up positions in the list of levels. Step 3 gives columns the ordered type
+and removes `enum-in-column`.
 
 Contract `values` enums, `types =` and shared key domains wait for contracts,
 with `enums-two-contracts` and `contract-entity-keys`.

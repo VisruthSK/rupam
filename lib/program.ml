@@ -60,7 +60,7 @@ exception Violation of string
 type binders =
   { values : (int * Ground.t) list
   ; columns : string list option
-  ; constructors : (string * int) list
+  ; constructors : (string * (string * int) list) list
   }
 
 let violation items =
@@ -116,7 +116,13 @@ let violation items =
            within names arm.body)
         arms
     | Construct (tag, arguments) ->
-      (match List.assoc_opt tag scope.constructors with
+      let declared =
+        match Ground.payload e.typ with
+        | Variant (name, _) | Enum { name; _ } ->
+          Option.bind (List.assoc_opt name scope.constructors) (List.assoc_opt tag)
+        | _ -> None
+      in
+      (match declared with
        | Some arity when arity <> List.length arguments ->
          broken "constructor %s takes %d values" tag arity
        | _ -> List.iter (walk scope) arguments)
@@ -150,8 +156,8 @@ let violation items =
          (stages t))
   in
   let item scope = function
-    | Variant (_, constructors) ->
-      { scope with constructors = constructors @ scope.constructors }
+    | Variant (name, constructors) ->
+      { scope with constructors = (name, constructors) :: scope.constructors }
     | Define (id, value) ->
       walk scope value;
       bind scope [ id, value.typ ]

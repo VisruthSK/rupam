@@ -47,6 +47,7 @@ and binding =
       { scheme : T.scheme
       ; arity : int
       }
+  | Shared_constructor of string list
   | Wrapper of T.newtype
   | Inline of
       { value : C.expr
@@ -265,6 +266,7 @@ let describe = function
     Some
       (T.display
          (T.single (Arrow ([ T.single wrapped.holds ], T.single (Newtype wrapped)))))
+  | Shared_constructor owners -> Some ("constructor of " ^ String.concat " and " owners)
   | Contract _ -> Some "contract"
   | Module m -> Some ("module " ^ m)
   | Inline _ -> None

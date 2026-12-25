@@ -529,6 +529,7 @@ let reduction
       unless_empty
         (match T.scalar input.typ with
          | Time -> time_extreme value
+         | Bool -> R.call "as.logical" [ value ]
          | _ -> value)
     | Fold ((Either | Both) as f) ->
       let name = Prelude.reduction_name (Fold f) in
@@ -645,6 +646,7 @@ module Make (Tables : TABLES) = struct
 
   let rec expression checking names (e : C.expr) : R.expr =
     let go = expression checking names in
+    Host.refuse_enum_column e;
     match e.node with
     | Column n -> R.Name n
     | Variable { stamp = 0; name } -> R.Name name
@@ -787,8 +789,7 @@ module Make (Tables : TABLES) = struct
       in
       R.Call (callee, List.map (fun a -> R.Positional (go a)) args)
     | Call { inline = body; _ } when Tables.inline_helpers -> go (C.unnamed body)
-    | Call { inline = body; _ } when Host.checked names && C.integer_arithmetic body ->
-      go body
+    | Call { inline = body; _ } when Host.needs_inline names body -> go body
     | Call { helper; args; _ } ->
       R.Call
         (R.Name (Host.name names helper), List.map (fun a -> R.Positional (go a)) args)

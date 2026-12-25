@@ -78,11 +78,17 @@ type binary =
   | Or
 [@@deriving sexp_of]
 
+type constructor =
+  { owner : string option
+  ; tag : string
+  }
+[@@deriving sexp_of]
+
 type pattern =
   | Precord of string list
   | Wildcard
   | Bind of string
-  | Tag of string * pattern list
+  | Tag of constructor * pattern list
   | Ptuple of pattern list
   | Pliteral of literal
   | Prange of range
@@ -126,7 +132,12 @@ and comparison =
   | At_most
 [@@deriving sexp_of]
 
-type variant = string * (string * annotation) list [@@deriving sexp_of]
+type variant =
+  { constructor : string
+  ; fields : (string * annotation) list
+  ; stored : literal option
+  }
+[@@deriving sexp_of]
 
 let type_arguments = [ "schema" ]
 

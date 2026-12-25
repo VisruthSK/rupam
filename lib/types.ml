@@ -44,10 +44,16 @@ and base =
   | Record of row
   | Table of row
   | Variant of string * t list
+  | Enum of enumeration
   | Newtype of newtype
   | Arrow of t list * t
   | Nested of t
   | Var of var ref
+
+and enumeration =
+  { name : string
+  ; levels : (string * Syntax.literal) list
+  }
 
 and newtype =
   { name : string
@@ -124,6 +130,7 @@ let rec repr = function
 let representation b =
   match repr b with
   | Newtype { holds; _ } -> holds
+  | Enum _ -> String
   | b -> b
 ;;
 
@@ -248,6 +255,7 @@ and iter_base ?(widths = ignore) ~types ~shapes ~presences b =
   | Regex
   | Duration
   | Period
+  | Enum _
   | Newtype _ -> ()
 ;;
 
@@ -271,6 +279,7 @@ and resolve_base b =
     | Regex
     | Duration
     | Period
+    | Enum _
     | Newtype _
     | Var _ ) as b -> b
 
@@ -369,7 +378,7 @@ let printer ?(constant = []) () =
     | Tuple ts -> "(" ^ String.concat ", " (List.map show ts) ^ ")"
     | Record row -> render_row (columns, visible) row
     | Table row -> "Table<" ^ render_row (columns, visible) row ^ ">"
-    | Variant (n, []) | Newtype { name = n; _ } -> n
+    | Variant (n, []) | Newtype { name = n; _ } | Enum { name = n; _ } -> n
     | Variant (n, ts) -> n ^ "<" ^ String.concat ", " (List.map show ts) ^ ">"
     | Arrow (args, result) ->
       let collections = fst (indices result) in
@@ -444,7 +453,7 @@ let meet a b =
 let admits kind t =
   match kind, t with
   | Any, _
-  | Comparable, (String | Date | Time)
+  | Comparable, (Bool | String | Date | Time | Enum _)
   | Date_or_duration, (Date | Duration)
   | Date_or_period, (Date | Period) -> true
   | Comparable, Newtype { comparable; _ } -> comparable
@@ -528,6 +537,7 @@ and unify_base ?at a b =
   | Duration, Duration
   | Period, Period -> ()
   | Newtype m, Newtype n when m.name = n.name -> ()
+  | Enum m, Enum n when m.name = n.name -> ()
   | Nested x, Nested y -> unify x y
   | Tuple xs, Tuple ys when List.length xs = List.length ys -> List.iter2 unify xs ys
   | Variant (m, xs), Variant (n, ys) when m = n && List.length xs = List.length ys ->
@@ -654,6 +664,7 @@ let instantiation level { quantified; indices; _ } =
         | Regex
         | Duration
         | Period
+        | Enum _
         | Newtype _ ) as b -> b
     and copy_row { fields; rest } =
       { fields = List.map (fun (n, t) -> n, copy t) fields

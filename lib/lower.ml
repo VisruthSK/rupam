@@ -285,7 +285,7 @@ let unwrapped (x : C.expr) =
 
 let rec pattern_values (subject : C.expr) (p : C.pattern) =
   match p with
-  | Wildcard | Equals _ | Missing | Between _ | Tag _ -> []
+  | Wildcard | Equals _ | Missing | Between _ | Tag _ | Level _ -> []
   | Bind id -> [ id, subject ]
   | Named (id, p) -> (id, subject) :: pattern_values subject p
   | Unwrapped p -> pattern_values (unwrapped subject) p
@@ -406,6 +406,9 @@ let decide
         match List.filter_map Fun.id tests with
         | t :: rest -> Some (List.fold_left (fun a b -> test (Binary (Or, a, b))) t rest)
         | [] -> None)
+    | Level tag ->
+      let level = make span (Ground.required s.typ) (C.Construct (tag, [])) in
+      Some (test (Binary (Equal, s, level)))
     | Tag _ ->
       fail
         span
@@ -439,7 +442,7 @@ let rec takes_apart (x : C.expr) = function
      | _ -> true)
   | Named (_, p) | Present p | Unwrapped p -> takes_apart x p
   | Either ps -> List.exists (takes_apart x) ps
-  | Wildcard | Bind _ | Equals _ | Missing | Between _ -> false
+  | Wildcard | Bind _ | Equals _ | Missing | Level _ | Between _ -> false
 ;;
 
 let within ctx (values : (C.id * C.expr) list) =
@@ -546,7 +549,7 @@ and variable ctx span typ id =
     let ids = List.map (fun (p : parameter) -> fresh_id ctx.env p.name) h.parameters in
     let args = List.map2 (fun id typ -> make span typ (C.Variable id)) ids params in
     let body = call ctx span result h args in
-    if C.integer_arithmetic body
+    if C.integer_arithmetic body || C.orders_enums body
     then make span typ (C.Lambda (ids, body))
     else make span typ (C.Variable id)
   | _ -> make span typ (C.Variable id)
