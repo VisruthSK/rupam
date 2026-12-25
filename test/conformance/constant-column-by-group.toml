@@ -7,7 +7,7 @@ expected = '''the repeated value, `0.0` and `0.0` for each constant group'''
 [run]
 source = '''
 values := Table([{g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "c", x = 1.0}, {g = "c", x = 2.0}, {g = "c", x = 3.0}])
-result := values |> summarize(m := round(mean(x), 12), v := var(x), s := sd(x), by = g) |> arrange(g)
+result := values |> summarize(m := mean(x), v := var(x), s := sd(x), by = g) |> arrange(g)
 '''
 
 [expect]

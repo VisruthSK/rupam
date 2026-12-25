@@ -7,8 +7,8 @@ expected = '''`0.1`, `0.0` and `0.0`; `0.7`, `0.0` and `0.0`'''
 [run]
 source = '''
 values := Table([{g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "c", x = 1.0}, {g = "c", x = 2.0}, {g = "c", x = 3.0}])
-tenths := values |> filter(g == "a") |> summarize(m := round(mean(x), 12), v := var(x), s := sd(x))
-sevenths := values |> filter(g == "b") |> summarize(m := round(mean(x), 12), v := var(x), s := sd(x))
+tenths := values |> filter(g == "a") |> summarize(m := mean(x), v := var(x), s := sd(x))
+sevenths := values |> filter(g == "b") |> summarize(m := mean(x), v := var(x), s := sd(x))
 result := bind_rows(tenths, sevenths)
 '''
 

@@ -1,0 +1,14 @@
+status = "active"
+title = "Overflow of a mean inside a larger expression"
+section = "stdlib.md#reductions"
+program = '''`1.0 + mean(x) / 1e300` in a window over `1e308` three times'''
+expected = '''arithmetic-overflow: the sum is not finite, though the result would be'''
+
+[run]
+source = '''
+values := Table([{g = "a", x = 1e308}, {g = "a", x = 1e308}, {g = "a", x = 1e308}])
+result := values |> mutate(m := 1.0 + mean(x) / 1e300, by = g)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

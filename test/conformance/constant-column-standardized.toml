@@ -1,8 +1,6 @@
-status = "dialect"
+status = "active"
 title = "Standardize a constant column by group"
 section = "stdlib.md#transforms"
-dialects = ["r-dplyr"]
-reason = "Polars can compute a spread near 1e-17 for a constant column, and dividing by it gives a number."
 program = '''`scale(x)` and `standardize(x)` by group, with three copies of `0.1` in one group and six of `0.7` in another'''
 expected = '''`None` for every row of the constant groups'''
 

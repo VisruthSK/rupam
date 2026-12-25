@@ -384,6 +384,13 @@ and reduce
   =
   let source = expression ~checked ~scalar x in
   let drop a = if drop_missing then P.meth source "drop_nulls" [] else a in
+  let least = P.meth source "min" []
+  and greatest = P.meth source "max" [] in
+  let exactly (exact : Definition.exact) aggregate =
+    match exact with
+    | Within_range -> P.meth (aggregate source) "clip" (positional [ least; greatest ])
+    | From_least -> aggregate (P.Binary (Subtract, source, least))
+  in
   let value =
     match (r : Prelude.reduction) with
     | Fold Add ->
@@ -391,20 +398,22 @@ and reduce
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))
         (P.meth source "sum" [])
         P.Null
-    | Defined { polars = { aggregate; options }; _ } ->
-      P.meth
-        source
-        aggregate
-        (List.map (fun (name, n) -> P.Keyword (name, P.Int (string_of_int n))) options)
+    | Defined { exact; polars = { aggregate; options }; _ } ->
+      exactly exact (fun x ->
+        P.meth
+          x
+          aggregate
+          (List.map (fun (name, n) -> P.Keyword (name, P.Int (string_of_int n))) options))
     | Median -> P.meth source "median" []
-    | Var -> P.meth source "var" [ P.Keyword ("ddof", P.Int "1") ]
+    | Var ->
+      exactly From_least (fun x -> P.meth x "var" [ P.Keyword ("ddof", P.Int "1") ])
     | Fold Multiply ->
       choose
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))
         (P.meth source "product" [])
         P.Null
-    | Fold Least -> P.meth source "min" []
-    | Fold Greatest -> P.meth source "max" []
+    | Fold Least -> least
+    | Fold Greatest -> greatest
     | Fold ((Either | Both) as f) ->
       P.meth
         source

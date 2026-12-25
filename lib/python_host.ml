@@ -274,8 +274,16 @@ let vector_reduction (plan : Dialect.reduction) input =
     in
     match plan.reduction with
     | Fold Add -> nonempty (P.call "sum" [ values ])
-    | Defined { python = { statistic; fewest_values }; _ } ->
-      with_values fewest_values (statistics statistic)
+    | Defined { exact; python = { statistic; fewest_values }; _ } ->
+      let value = statistics statistic in
+      with_values
+        fewest_values
+        (match exact with
+         | Within_range ->
+           P.call
+             "min"
+             [ P.call "max" [ value; P.call "min" [ values ] ]; P.call "max" [ values ] ]
+         | From_least -> value)
     | Median -> nonempty (statistics "median")
     | Var -> with_values 2 (statistics "variance")
     | Fold Multiply ->

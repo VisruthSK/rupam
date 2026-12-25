@@ -7,7 +7,7 @@ expected = '''the repeated value and `0.0` under `skip`, `None` under `keep`'''
 [run]
 source = '''
 values := Table([{g = "a", x = 0.1}, {g = "a", x = None}, {g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = None}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}])
-result := values |> summarize(m := round(mean(x, missing = skip), 12), s := sd(x, missing = skip), mk := mean(x, missing = keep), sk := sd(x, missing = keep), by = g) |> arrange(g)
+result := values |> summarize(m := mean(x, missing = skip), s := sd(x, missing = skip), mk := mean(x, missing = keep), sk := sd(x, missing = keep), by = g) |> arrange(g)
 '''
 
 [expect]

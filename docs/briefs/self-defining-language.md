@@ -277,7 +277,8 @@ It now does.
 
 ## Plan
 
-Classification of the standard library, from the trials of 2026-12-24:
+Classification of the standard library, from the trials of 2026-12-24. The author
+settled it on 2026-12-25, with `cumsum` a primitive for now:
 
 | Class | Operations |
 |---|---|
@@ -291,30 +292,29 @@ Classification of the standard library, from the trials of 2026-12-24:
 
 Stages, each its own pull request:
 
-1. The mechanism, with `mean` and `sd`. No change to types, diagnostics or
-   generated code. Built.
-2. The row functions that can be definitions.
+1. The mechanism, with `mean` and `sd`. No change to types or diagnostics. The only
+   change to generated code is the [constant-column](#constant-columns) repair on
+   Polars. Built.
+2. The row functions that can be definitions. Generated code must stay the same or
+   get shorter, and checking must not get slower.
 3. The remaining built-in functions as typed externals.
 4. Derived verbs, after typed table functions forward a missing policy given at
    the call.
 
-### Open decisions
+### Settled decisions
 
-The author has not settled these. The stages after the first wait for them.
+The author settled these on 2026-12-25:
 
-1. **The primitive set.** The table above is a proposal. It includes whether
-   `cumsum` becomes a running form of the fold.
-2. **How an external is declared.** Either OCaml data, as `Definition.t` is
-   now, or a declaration in `library.rp` that only the library may use.
-3. **Verbs as definitions.** They need keys of any number and a policy that
-   passes through the call.
+1. **The primitive set** is the table above. `cumsum` stays a primitive for now.
+2. **An external is declared as typed OCaml data**, as `Definition.t` is.
+3. **Verbs as definitions** wait for the last stage. They need keys of any number
+   and a policy that passes through the call.
 4. **The divisor of `mean`.** The definition divides by a count that cannot be
-   zero where the result is present. A user's copy of the definition gets a
-   check for it that `mean` does not. Either the checker learns that fact
-   about counts, or the definition says `nonzero`.
-5. **`var`, `sd`, `scale` and `standardize` of a constant column on Polars.**
-   The author settled the results: `0.0` and `None`. How the generated code
-   reaches them is open. See below.
+   zero where the result is present. The checker learns that fact, so a user's own
+   copy of `mean` needs no check that `mean` does not. Not built yet; it gets its
+   own pull request.
+5. **A constant column.** `var` and `sd` read `x - x.min()` on Polars, and `mean`
+   stays inside the range of its values on Polars and in Python. See below.
 
 ### Constant columns
 
@@ -330,8 +330,9 @@ corrected mean. The other reductions and definitions start from a value in the
 column, a difference of two of them, or an integer count, so they were exact
 already.
 
-R and Python's `statistics` are exact as well. Polars 2.2.0 is not, in two
-places:
+R's `mean`, `var` and `sd` are exact as well, and so are `variance` and `stdev` in
+Python's `statistics`. `statistics.fmean` missed 54 of 590 constant vectors. Polars
+2.2.0 rounds `mean`, and its `var` and `std` miss zero in two places:
 
 - **A whole column.** Plain `var` and `std` can miss zero: `0.1` three times gives
   `2.9e-34` and `1.7e-17`. The result depends on the number of threads Polars
@@ -342,32 +343,65 @@ places:
   tried. Plain grouped `var` and `std` gave zero for every constant tried, which
   is why a session showed a spread of `0.0` beside a `standardize` of `-0.816`.
 
-So `constant-column-whole-table` and `constant-table-standardized` fail on both
-Polars targets in CI, whose runners have few threads. They pass on a machine with
-20 threads only because their constants happen to come out exact there. Setting
-`POLARS_MAX_THREADS=4` reproduces the failures on that machine. Both fixtures stay
-active and failing until this is repaired. `constant-column-standardized` holds on
-r-dplyr alone until then.
+Test a change here with `POLARS_MAX_THREADS` at 1 and 4 as well as the default. With
+20 threads the constants in the fixtures happen to come out exact.
 
-The author decides which repair to take. Each gave `None` for every constant
-tried, and each makes the generated code longer. Only the first repairs `var` and
-`sd` themselves. With it, all 177 columns gave zero at 1, 2, 4, 8 and 20 threads.
-Polars was timed on 1,000,000 rows in 20,000 groups and dplyr on 60,000 rows in
-4,000 groups:
+The author chose the first of two repairs on 2026-12-25. Each gave `None` for every
+constant tried, and each makes the generated code longer. Only the first repairs
+`var` and `sd` themselves. With it, all 177 columns gave zero at 1, 2, 4, 8 and 20
+threads. Polars was timed on 1,000,000 rows in 20,000 groups and dplyr on 60,000
+rows in 4,000 groups. "Before" is without a repair:
 
-| Repair | Generated code that changes | Polars, 119 ms now | dplyr, 5.26 s now |
+| Repair | Generated code that changes | Polars, 119 ms before | dplyr, 5.26 s before |
 |---|---|---|---|
 | Polars computes `var` and `sd` of `x - x.min()` | every `var` and `sd` on the two Polars targets | 92 ms | unchanged |
 | `scale` and `standardize` return `None` unless `max(x) != min(x)` | every `scale` and `standardize`, on every target | 67 ms | 6.75 s |
 
 The first also corrects `sd(x) == 0` and a standardization that a user writes.
 
+By group, the shift stops Polars from using its fast path: 5,000,000 rows in 100,000
+groups took 218 ms against 58 ms for plain `std`. No cheaper form tried stays within
+the `1e-8` limit for large, close values. A test for equal values still misses it by
+as much as plain `std`, and so does a mean of squares. Shifting in a separate step
+before the grouping is about a quarter faster, but it needs a column of its own.
+
+The author asked on 2026-12-25 for `mean` to be exact and fast on every target. A
+mean never lies outside the range of its values, so a rounded one is moved back into
+it. `Definition.exact` states which rule a definition follows, and each host spells
+it:
+
+| Host | `mean(x)` |
+|---|---|
+| python-polars, a column | `x.mean().clip(x.min(), x.max())` |
+| r-tidypolars, a column | `if_else(max(x) == min(x), min(x), mean(x))`, since tidypolars translates neither `pmin` nor `pmax` |
+| Python, a vector | `min(max(fmean(x), min(x)), max(x))` |
+| R | `mean(x)`, which is exact |
+
+For columns that are not constant, the last digits are those of the host's own
+`mean`. Adding the mean of what is left over, as the definition does, is as exact but
+slower. Milliseconds in Polars, for the same 5,000,000 rows:
+
+| Threads | Form | Whole | By group | Window |
+|---|---|---|---|---|
+| 20 | `mean()` | 2 | 55 | 70 |
+| 20 | clipped | 2 | 44 | 44 |
+| 20 | corrected | 6 | 214 | 183 |
+| 4 | `mean()` | 4 | 309 | 548 |
+| 4 | clipped | 8 | 369 | 543 |
+| 4 | corrected | 19 | 1272 | 1130 |
+
+Through tidypolars by group, the equality test took 220 ms, `mean` 230 ms and the
+corrected form 1410 ms.
+
+A sum that overflows would be clipped to the greatest value, so a checked session on
+Polars tests the sum itself.
+
 Subtracting the minimum changes the last digits for other columns, usually for
 the better. The table gives the largest relative error of `sd` over 60 random
 columns of 50 values, against exact rational arithmetic, measured with 20 threads.
 "Grouped" is `std` inside a larger expression under `over`:
 
-| Column | Polars now, whole | Polars now, grouped | Less the minimum, either | Reference |
+| Column | Plain Polars, whole | Plain Polars, grouped | Less the minimum, either | Reference |
 |---|---|---|---|---|
 | Normal, mean 0 | 2e-16 | 2e-16 | 2e-16 | 2e-16 |
 | Tenths from 0 to 100 | 2e-16 | 2e-16 | 3e-16 | 2e-16 |
@@ -379,7 +413,7 @@ columns of 50 values, against exact rational arithmetic, measured with 20 thread
 | Whole numbers near 2^53 | 1e-3 | 2e-5 | 2e-16 | 2e-16 |
 | 1e15 plus a digit | 1e-2 | 3e-3 | 2e-16 | 2e-16 |
 
-- **Beyond the limit today:** the last three rows of plain `std` on a whole
+- **Beyond the limit before:** the last three rows of plain `std` on a whole
   column miss the `1e-8` limit, and so do the last two by group.
 - **Very large and very small values:** values near `1e308` overflow in both forms,
   which a session reports. A spread near `1e-170` underflows to zero in both

@@ -185,7 +185,13 @@ let conditions ~each_row ~stops e =
                (if missing_wins then at [ none_absent x ] inside else inside)
                (Int_sum x);
              false
-           | Fold (Add | Multiply) | Defined _ | Median | Var -> true
+           | Defined { exact = Within_range; _ } when Host.integer x -> false
+           | Defined { exact = Within_range; _ } ->
+             let typ = { x.typ with shape = Some Scalar } in
+             note inside (Finite (C.remake ~typ e (Reduce (Fold Add, Decided Skip, x))));
+             false
+           | Fold (Add | Multiply) | Defined { exact = From_least; _ } | Median | Var ->
+             true
            | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
              false)
         | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->

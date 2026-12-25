@@ -2,6 +2,10 @@ type without_values =
   | Missing
   | Not_a_number
 
+type exact =
+  | Within_range
+  | From_least
+
 type r =
   { package : string option
   ; name : string
@@ -20,6 +24,7 @@ type python =
 
 type t = private
   { name : string
+  ; exact : exact
   ; r : r
   ; polars : polars
   ; python : python
