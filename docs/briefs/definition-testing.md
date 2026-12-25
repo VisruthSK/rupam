@@ -1,8 +1,8 @@
 # Fast property testing of definitions
 
-**Status:** Proposal for `0.0.0-alpha.3`, beside the
-[self-defining language](self-defining-language.md). The
-[open decisions](#open-decisions) are the author's.
+**Status:** Accepted for `0.0.0-alpha.3`, beside the
+[self-defining language](self-defining-language.md). Not built yet. The author
+settled the [decisions](#decisions) on 2026-12-25.
 
 ## Objective
 
@@ -89,9 +89,12 @@ that was also building other branches. Profile this first.
 7. **Test the comparisons with zero.** A definition that branches on a rounded
    result can turn a rounding difference into a different answer. Constant
    columns are always included, and compare exactly.
-8. **Keep random data for what enumeration cannot reach:** long columns, mixed
+8. **Vary the number of Polars threads.** Polars rounds differently with
+   `POLARS_MAX_THREADS` at 1, 4 and 20, and the constant-column fixtures passed at
+   20 and failed at 4. Run the Polars targets at one thread and at several.
+9. **Keep random data for what enumeration cannot reach:** long columns, mixed
    magnitudes, many groups, and whole pipelines, as now.
-9. **Plant errors.** A few wrong mappings stay in the suite, and it fails if it
+10. **Plant errors.** A few wrong mappings stay in the suite, and it fails if it
    does not catch each one.
 
 A definition with no native form has nothing to compare with. It gets fixtures
@@ -124,28 +127,19 @@ Laws with float arithmetic hold up to the error bound.
   sum by the height of its summation tree, the unit roundoff and the sum of
   absolute values.
 
-## Open decisions
+## Decisions
 
-1. **Lowering a definition structurally.** The check inside one host needs
-   generated code that ignores the native name.
-   - A. A switch in the test library only, never in `rupam`.
-   - B. No switch: compare only the reference with the native form.
-
-   **Recommended: A.** It also tests structural lowering, which user helpers
-   depend on. B is smaller, but its speed is limited by the reference evaluator.
-2. **What runs when.**
-   - A. Every column of up to four values on each pull request, and five each
-     night with the random data.
-   - B. Everything each night only.
-
-   **Recommended: A,** if profiling shows that it fits beside the present suite.
-3. **The numerical limit.**
-   - A. The error bound above, with a stated multiple for each mapping.
-   - B. The present tolerances (`rtol = 1e-8`, `atol = 1e-12`) for every mapping.
-
-   **Recommended: A.** B is simpler, but it hides an error in small numbers and
-   rejects a correct result when large values cancel. It changes
-   [Conformance](../spec/conformance.md) for these tests.
+1. **Lowering a definition structurally.** A switch in the test library, never in
+   `rupam`, generates code that ignores the native name. It also tests structural
+   lowering, which user helpers depend on.
+2. **What runs when.** Every column of up to four values on each pull request, and
+   five each night with the random data, if profiling shows that it fits beside
+   the present suite.
+3. **The numerical limit.** The error bound above, with a stated multiple for each
+   mapping. The present tolerances (`rtol = 1e-8`, `atol = 1e-12`) hide an error in
+   small numbers and reject a correct result when large values cancel.
+   [Conformance](../spec/conformance.md) changes for these tests when they are
+   built.
 
 ## Order of work
 
@@ -154,7 +148,7 @@ Laws with float arithmetic hold up to the error bound.
 2. The enumerated table, the comparison and the planted errors, for `mean` and
    `sd`.
 3. Every reduction, then windows and row functions, read from the library.
-4. The laws, and the structural check if decision 1 is A.
+4. The laws and the structural check.
 
 ## Done
 
