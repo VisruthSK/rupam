@@ -197,6 +197,82 @@ let parts (type t g) (node : (t, g) form) : (t, g) expression list =
       pieces
 ;;
 
+let declared (parameters, result) =
+  let ground = Ground.of_solved in
+  List.map (fun t -> ground t) parameters, ground result
+;;
+
+let rec pattern_fits (typ : Ground.t) = function
+  | Wildcard | Bind _ | Missing -> true
+  | Named (_, p) | Present p -> pattern_fits typ p
+  | Equals c -> constant_fits typ c
+  | Between (low, high) ->
+    List.for_all
+      (Option.fold ~none:true ~some:(fun (c, _) -> constant_fits typ c))
+      [ low; high ]
+  | Either ps -> List.for_all (pattern_fits typ) ps
+  | Elements ps ->
+    (match Ground.payload typ with
+     | Tuple ts -> List.length ts = List.length ps && List.for_all2 pattern_fits ts ps
+     | Parameter _ -> true
+     | _ -> false)
+  | Tag _ ->
+    (match Ground.payload typ with
+     | Variant _ | Parameter _ -> true
+     | _ -> false)
+  | Fields fields ->
+    (match Ground.payload typ with
+     | Record { fields = known; rest } ->
+       rest <> None || List.for_all (fun (name, _) -> List.mem_assoc name known) fields
+     | Parameter _ -> true
+     | _ -> false)
+
+and constant_fits typ = function
+  | Int _ | Float _ | Number _ -> Ground.holds Int typ || Ground.holds Float typ
+  | Text _ -> Ground.holds String typ
+  | Path _ -> Ground.holds Path typ
+  | Bool _ -> Ground.holds Bool typ
+  | Date _ -> Ground.holds Date typ
+  | Time _ -> Ground.holds Time typ
+  | Regex _ | Picture _ -> Ground.holds String typ
+;;
+
+let arithmetic_fits (op : Syntax.binary) (a : Ground.t) (b : Ground.t) typ =
+  match op, Ground.payload a, Ground.payload b with
+  | _, Parameter _, _ | _, _, Parameter _ -> true
+  | (Div | Power), Float, Float -> Ground.holds Float typ
+  | (Add | Sub), Date, (Duration | Period) -> Ground.holds Date typ
+  | Sub, Date, Date -> Ground.holds Int typ
+  | (Add | Sub), ((Duration | Period) as step), other ->
+    step = other && Ground.holds step typ
+  | (Add | Sub | Mul | Mod), left, right ->
+    Ground.numeric left && left = right && Ground.holds left typ
+  | _ -> false
+;;
+
+let window_fits typ order window =
+  let agrees x = Ground.agree x.typ typ in
+  List.for_all (fun (x, _) -> Ground.rows x.typ <> None) order
+  &&
+  match window with
+  | Shift { input; default; _ } ->
+    agrees input && Option.fold default ~none:true ~some:agrees
+  | Position | Rank -> Ground.holds Int typ
+  | Ranking { ties = Average_ties; _ } -> Ground.holds Float typ
+  | Ranking { ties = Min_ties | Max_ties | Dense_ties; _ } -> Ground.holds Int typ
+  | Running { average; input; _ } ->
+    agrees input
+    && Ground.(holds Int typ || holds Float typ)
+    && ((not average) || Ground.holds Float typ)
+;;
+
+let conversion_fits (from : Ground.t) (onto : Ground.t) =
+  match Ground.payload from, Ground.payload onto with
+  | Parameter _, _ | _, Parameter _ -> true
+  | (Int | Float | Bool), (Int | Float) -> true
+  | a, b -> a = b
+;;
+
 let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
   let bool = Ground.holds Ground.Bool in
   let rule name kept = if kept then None else Some name in
@@ -234,17 +310,33 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
         "a comparison takes two values of one type and gives Bool"
         (Ground.agree a.typ b.typ && bool typ)
     | Binary (((Add | Sub | Mul | Div | Mod | Power) as op), a, b) ->
-      let number (t : Ground.t) = Ground.numeric (Ground.payload t) in
       rule
-        "arithmetic on numbers takes two values of one number type"
-        ((not (number a.typ && number b.typ))
-         || (Ground.agree a.typ b.typ
-             &&
-             match op with
-             | Add | Sub | Mul -> Ground.agree a.typ typ
-             | _ -> true))
-    | Reduce (Fold (Either | Both), _, x) ->
-      rule "any and all take and give Bool" (bool x.typ && bool typ)
+        "arithmetic takes two values its operator accepts and gives its type"
+        (arithmetic_fits op a.typ b.typ typ)
+    | Builtin (row, args) ->
+      rule
+        "a built-in function takes and gives its declared types"
+        (Ground.fits
+           (declared (Signature.row 0 row))
+           (List.map (fun x -> x.typ) args)
+           typ)
+    | Reduce (Count, _, _) -> rule "a count is an Int" (Ground.holds Int typ)
+    | Reduce (reduction, _, x) ->
+      rule
+        "a reduction takes and gives its declared types"
+        (Ground.fits (declared (Signature.reduction 0 reduction)) [ x.typ ] typ)
+    | Window (window, order) ->
+      rule "a window takes and gives its declared types" (window_fits typ order window)
+    | Convert x ->
+      rule "a conversion is between numbers or from Bool" (conversion_fits x.typ typ)
+    | Construct _ ->
+      rule
+        "a constructor gives a variant"
+        (match Ground.payload typ with
+         | Variant _ | Parameter _ -> true
+         | _ -> false)
+    | Foreign (_, _, [ x ]) ->
+      rule "a host function keeps its type" (Ground.agree x.typ typ)
     | Apply (f, args) ->
       rule
         "a function is applied to its parameter types and gives its result type"
@@ -266,12 +358,14 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
         "coalesce takes values of its own type"
         (Ground.agree a.typ typ && Ground.agree b.typ typ)
     | Require x -> rule "a required condition is Bool" (bool x.typ)
-    | Match (_, arms) ->
+    | Match (subject, arms) ->
       rule
-        "every arm has the result's type and every guard is Bool"
+        "every arm has a pattern of the subject's type, a Bool guard and the result's \
+         type"
         (List.for_all
            (fun (arm : _ branch) ->
-              Ground.agree arm.body.typ typ
+              pattern_fits subject.typ arm.pattern
+              && Ground.agree arm.body.typ typ
               && Option.fold arm.guard ~none:true ~some:(fun g -> bool g.typ))
            arms)
     | Let (_, _, body) | Sequence (_, body) | Lift (_, body) | Each (_, body) ->
@@ -310,10 +404,13 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
       rule
         "a slice keeps its type and has Int bounds"
         (Ground.agree x.typ typ && position low && position high)
-    | Element (_, index) ->
+    | Element (x, index) ->
       rule
-        "an item is taken at an Int position"
-        (Option.fold index ~none:true ~some:(fun x -> Ground.holds Int x.typ))
+        "an item has its vector's item type and an Int position"
+        (Option.fold index ~none:true ~some:(fun x -> Ground.holds Int x.typ)
+         && Ground.agree
+              (Option.value (Ground.vector_element x.typ) ~default:Ground.anything)
+              typ)
     | Lambda (ids, body) ->
       rule
         "a function has one type for each parameter and its body has the result's type"
@@ -323,25 +420,29 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
          | Parameter _ -> true
          | _ -> false)
     | Text _ -> rule "text has type String" (Ground.holds String typ)
-    | Member _ -> rule "membership gives Bool" (bool typ)
-    | Variable _
-    | Builtin _
-    | Reduce _
-    | Window _
-    | Convert _
-    | Construct _
-    | Foreign _
-    | Embedded _ -> None
+    | Member (x, set) ->
+      rule
+        "membership compares values of one type and gives Bool"
+        (bool typ
+         && Ground.agree
+              x.typ
+              (Option.value (Ground.vector_element set.typ) ~default:Ground.anything))
+    | Variable _ | Foreign _ | Embedded _ -> None
   in
   match typed with
   | Some _ -> typed
   | None ->
-    let rows = List.filter_map (fun x -> Ground.rows x.typ) (parts node) in
+    let rec together shared = function
+      | [] -> true
+      | x :: rest ->
+        (match shared, Ground.rows x.typ with
+         | _, None -> together shared rest
+         | None, found -> together found rest
+         | Some rows, Some found -> Rows.same rows found && together shared rest)
+    in
     rule
       "every column operand has the same rows"
-      (match rows @ Option.to_list (Ground.rows typ) with
-       | [] -> true
-       | first :: rest -> List.for_all (Rows.same first) rest)
+      (together (Ground.rows typ) (parts node))
 ;;
 
 let direction_name = function

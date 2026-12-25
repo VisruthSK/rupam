@@ -124,7 +124,7 @@ let operands typ (node : C.node) =
         | [ x ] -> C.Unary (op, x)
         | _ -> assert false )
   | Builtin (row, xs) ->
-    let params, _ = Builtins.signature 1 row in
+    let params, _ = Signature.row 1 row in
     let flags =
       if List.length params = List.length xs
       then List.map Builtins.elementwise params

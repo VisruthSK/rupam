@@ -431,7 +431,7 @@ let builtins () =
            | Prelude.Coalesce ->
              "(a?, ..., a?, a) -> a; the first present argument, or a? when every \
               argument is optional"
-           | b -> T.display (Builtins.typ 1 b) ))
+           | b -> T.display (Signature.builtin 1 b) ))
       Prelude.all
   @ List.map (fun (n, h) -> n, Scope.signature h) (fst (Lazy.force library))
 ;;

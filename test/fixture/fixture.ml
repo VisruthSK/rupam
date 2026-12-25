@@ -89,6 +89,12 @@ let shown_validations found =
   else Some (String.concat "\n" (List.map Validation.summary found))
 ;;
 
+let consistent items =
+  Option.iter
+    (fun rule -> failwith ("The checked program breaks a rule: " ^ rule))
+    (Program.violation items)
+;;
+
 let evaluate ?(root = Sys.getcwd ()) source =
   let found = ref [] in
   let report v = found := v :: !found in
@@ -99,6 +105,7 @@ let evaluate ?(root = Sys.getcwd ()) source =
         (Elaborate.environment ~inputs ~directory:root ~strict:true ())
         declarations
     in
+    consistent items;
     let env, shown = Reference.run ~report ~root [] items in
     match List.rev declarations, List.rev items with
     | { declaration = Let (name, Some _, _); _ } :: _, _ ->

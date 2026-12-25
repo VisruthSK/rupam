@@ -149,6 +149,7 @@ and ('t, 'g) part =
   | Shown of ('t, 'g) expression * format option
 
 val direction_name : direction -> string
+val pattern_ids : pattern -> id list
 val policy_name : policy -> string
 val policies : (string * policy) list
 val decided : Ground.t decision -> policy

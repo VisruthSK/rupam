@@ -55,6 +55,117 @@ let inputs items =
   |> List.sort_uniq String.compare
 ;;
 
+exception Violation of string
+
+type binders =
+  { values : (int * Ground.t) list
+  ; columns : string list option
+  ; constructors : (string * int) list
+  }
+
+let violation items =
+  let broken fmt = Printf.ksprintf (fun rule -> raise (Violation rule)) fmt in
+  let bind scope named =
+    { scope with
+      values = List.map (fun ((id : id), typ) -> id.stamp, typ) named @ scope.values
+    }
+  in
+  let bound scope (id : id) =
+    match List.assoc_opt id.stamp scope.values with
+    | Some typ -> typ
+    | None -> broken "%s is read where nothing binds it" id.name
+  in
+  let rec walk scope (e : expr) =
+    let within named = walk (bind scope named) in
+    match e.node with
+    | Variable id when id.stamp <> 0 ->
+      if not (Ground.agree (bound scope id) e.typ)
+      then broken "%s does not have the type its binder gives it" id.name
+    | Column name ->
+      if
+        Option.fold scope.columns ~none:false ~some:(fun known ->
+          not (List.mem name known))
+      then broken "column %s does not exist in its stage" name
+    | Let (id, value, body) ->
+      walk scope value;
+      within [ id, value.typ ] body
+    | Lift (named, body) ->
+      List.iter (fun (_, value) -> walk scope value) named;
+      within (List.map (fun (id, value) -> id, value.typ) named) body
+    | Each (named, body) ->
+      List.iter (fun (_, value) -> walk scope value) named;
+      let item (value : expr) =
+        Option.value (Ground.vector_element value.typ) ~default:value.typ
+      in
+      within (List.map (fun (id, value) -> id, item value) named) body
+    | Lambda (ids, body) ->
+      let parameters =
+        match Ground.payload e.typ with
+        | Arrow (parameters, _) -> parameters
+        | _ -> List.map (fun _ -> Ground.anything) ids
+      in
+      within (List.combine ids parameters) body
+    | Match (subject, arms) ->
+      walk scope subject;
+      List.iter
+        (fun (arm : arm) ->
+           let names =
+             List.map (fun id -> id, Ground.anything) (pattern_ids arm.pattern)
+           in
+           Option.iter (within names) arm.guard;
+           within names arm.body)
+        arms
+    | Construct (tag, arguments) ->
+      (match List.assoc_opt tag scope.constructors with
+       | Some arity when arity <> List.length arguments ->
+         broken "constructor %s takes %d values" tag arity
+       | _ -> List.iter (walk scope) arguments)
+    | Embedded (Transform (Table t | Lookup t)) -> table scope t
+    | _ -> List.iter (walk scope) (children e)
+  and table scope t =
+    let start =
+      match t.source with
+      | Read file | Load { file; _ } -> Some (List.map fst file.columns)
+      | Bound id ->
+        (match Ground.payload (bound scope id) with
+         | Table { fields; rest = None } -> Some (List.map fst fields)
+         | _ -> None)
+      | Join { left; right; _ } ->
+        table scope left;
+        table scope right;
+        None
+      | Bind_rows tables ->
+        List.iter (table scope) tables;
+        None
+      | Rows columns ->
+        List.iter (fun c -> List.iter (walk scope) c.cells) columns;
+        Some (List.map (fun c -> c.column) columns)
+    in
+    ignore
+      (List.fold_left
+         (fun columns (stage : stage) ->
+            List.iter (walk { scope with columns }) (TransformIR.operands stage.step);
+            Option.bind columns (TransformIR.columns_after stage.step))
+         start
+         (stages t))
+  in
+  let item scope = function
+    | Variant (_, constructors) ->
+      { scope with constructors = constructors @ scope.constructors }
+    | Define (id, value) ->
+      walk scope value;
+      bind scope [ id, value.typ ]
+    | Show value | Write (value, _) ->
+      walk scope value;
+      scope
+  in
+  match
+    List.fold_left item { values = []; columns = Some []; constructors = [] } items
+  with
+  | (_ : binders) -> None
+  | exception Violation rule -> Some rule
+;;
+
 let loaded items =
   let found = ref [] in
   let visit e =

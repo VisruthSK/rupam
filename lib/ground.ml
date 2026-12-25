@@ -214,6 +214,34 @@ and agree a b =
 
 and agree_all xs ys = List.length xs = List.length ys && List.for_all2 agree xs ys
 
+let fits (parameters, result) arguments found =
+  let bound = Hashtbl.create 4 in
+  let rec fit (expected : t) (actual : t) =
+    match vector_element expected, vector_element actual with
+    | Some expected, Some actual -> fit expected actual
+    | _ ->
+      (match payload expected, payload actual with
+       | Parameter { stamp; kind }, base ->
+         let kept =
+           match kind, base with
+           | _, Parameter _ -> true
+           | Number, base -> numeric base
+           | _ -> true
+         in
+         (match Hashtbl.find_opt bound stamp with
+          | Some earlier -> kept && agree earlier actual
+          | None ->
+            Hashtbl.add bound stamp actual;
+            kept)
+       | Arrow (xs, x), Arrow (ys, y) ->
+         List.length xs = List.length ys && List.for_all2 fit xs ys && fit x y
+       | _ -> agree expected actual)
+  in
+  List.length parameters = List.length arguments
+  && List.for_all2 fit parameters arguments
+  && fit result found
+;;
+
 let holds base t =
   match payload t with
   | Parameter _ -> true

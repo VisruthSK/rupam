@@ -28,7 +28,8 @@ let scope () = Elaborate.environment ~inputs:F.inputs ~directory:"." ~strict:tru
 
 let signatures source =
   match Elaborate.program (scope ()) (Frontend.read source) with
-  | env, _ ->
+  | env, items ->
+    F.consistent items;
     Ok (List.map (fun (name, _, description) -> name, description) (Scope.bindings env))
   | exception Diagnostic.Error d -> Error (Diagnostic.name d.code, d.message)
 ;;

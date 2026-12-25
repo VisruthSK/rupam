@@ -25,6 +25,7 @@ type result =
   | Unspecified
 
 val all : string -> t list
+val consistent : Rupam.Program.item list -> unit
 val evaluate : ?root:string -> string -> outcome
 val on_session : Rupam_native.Session.t -> string -> outcome
 val on_script : ?root:string -> Rupam.Target.t -> string -> outcome
