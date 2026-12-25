@@ -104,6 +104,27 @@ helped := counts |> filter(above(rows))|};
     |}]
 ;;
 
+let%expect_test "a helper that computes an Int adds no fact about whole numbers" =
+  show
+    {|less(x) := x - Int(FALSE)
+least(x) := if (x < 5) x + 1 else x * 2
+zero(x) := if (TRUE and TRUE) abs(0) else x
+lower(x) := pmin(x, x)
+filled(x) := coalesce(x, 0)
+direct := people |> mutate(a := age - Int(FALSE), b := if (age < 5) age + 1 else age * 2, c := if (TRUE and TRUE) abs(0) else income, d := Float(pmin(age, age)), e := Float(coalesce(income, 0)))
+helped := people |> mutate(a := less(age), b := least(age), c := zero(income), d := Float(lower(age)), e := Float(filled(income)))|};
+  [%expect
+    {|
+    less : (Number) -> Number
+    least : (Number) -> Number
+    zero : (Number) -> Number
+    lower : (Number) -> Number
+    filled : (Number) -> Number
+    direct : Table<{age: Int, income: Int?, score: Float, a: Int, b: Int, c: Int?, d: Float, e: Float}> where d whole, e whole
+    helped : Table<{age: Int, income: Int?, score: Float, a: Int, b: Int, c: Int?, d: Float, e: Float}> where d whole, e whole
+    |}]
+;;
+
 let%expect_test "a presence helper refines the column" =
   show
     {|has(x) := some(x)

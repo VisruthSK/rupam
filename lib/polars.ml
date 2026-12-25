@@ -71,6 +71,7 @@ let parse_date text format =
 ;;
 
 let int_max = P.Int (Integer.to_string Integer.max)
+let int_min = P.Unary (Negate, int_max)
 let within_int x = P.Binary (Less_equal, P.meth x "abs" [], int_max)
 
 let read_primitive (kind : Primitive_text.kind) text =
@@ -446,12 +447,15 @@ let flag ~scalar (c : Checks.t) =
   let go = expression ~checked:true ~scalar in
   let on x name = P.meth x name [] in
   let beyond x = P.Binary (Greater, x, int_max) in
+  let outside_int x =
+    P.Unary (Invert, P.meth x "is_between" (positional [ int_min; int_max ]))
+  in
   let failing name = P.Name name in
   let broken, failure =
     match c.condition with
     | Int_range { node = Binary (op, a, b); _ } ->
-      beyond (on (P.Binary (operator op, wide (go a), go b)) "abs"), failing "rp_overflow"
-    | Int_range x -> beyond (on (go x) "abs"), failing "rp_overflow"
+      outside_int (P.Binary (operator op, wide (go a), go b)), failing "rp_overflow"
+    | Int_range x -> outside_int (go x), failing "rp_overflow"
     | Int_sum x -> beyond (on (on (wide (go x)) "abs") "sum"), failing "rp_overflow"
     | Finite x ->
       let x = go x in
@@ -464,7 +468,7 @@ let flag ~scalar (c : Checks.t) =
               "is_between"
               (positional [ P.Int "1"; P.Int "9999" ]) )
       , failing "rp_date_range_error" )
-    | Whole_range x -> beyond (on (go x) "abs"), failing "rp_beyond_int"
+    | Whole_range x -> outside_int (go x), failing "rp_beyond_int"
     | Parsed { text; value; expected } ->
       ( P.Binary (Both, on (go text) "is_not_null", on (go value) "is_null")
       , P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ]) )

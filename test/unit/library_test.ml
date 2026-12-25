@@ -116,7 +116,7 @@ facts := d |> mutate(a := abs(i), b := abs_of(i), c := pmin(i, 2), e := pmin_of(
     groups : Table<{g: String, a: Float, b: Float}>
     all : Table<{a: Float?, b: Float?}>
     skipped : Table<{g: String, a: Float?, b: Float?}>
-    facts : Table<{a: Int, b: Int, c: Int, e: Int}> where a in 0.., b in 0.., b whole, e in ..2, e whole
+    facts : Table<{a: Int, b: Int, c: Int, e: Int}> where a in 0.., b in 0.., e in ..2
     |}]
 ;;
 

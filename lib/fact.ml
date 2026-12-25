@@ -162,14 +162,23 @@ let numeric t typ =
   | Generic | Other -> false
 ;;
 
+let same_type_operands (e : _ C.tree) =
+  match (C.inlined e).node with
+  | Unary (Negate, a) | Builtin (Abs, [ a ]) | Let (_, _, a) -> [ a ]
+  | Binary ((Add | Sub | Mul | Mod), a, b)
+  | Builtin ((Pmin | Pmax), [ a; b ])
+  | If (_, a, b)
+  | Coalesce (a, b) -> [ a; b ]
+  | Match (_, arms) -> List.map (fun (arm : _ C.branch) -> arm.body) arms
+  | _ -> []
+;;
+
 let rec number : type t. t facts -> t C.tree -> bool =
   fun t e ->
   numeric t e.typ
   ||
-  match (C.inlined e).node with
-  | Unary (Negate, a) | Builtin (Abs, [ a ]) -> number t a
-  | Binary ((Add | Sub | Mul | Mod), a, b) -> number t a && number t b
-  | _ -> false
+  let operands = same_type_operands e in
+  operands <> [] && List.for_all (number t) operands
 ;;
 
 let rec subject_of : type t. t facts -> t C.tree -> subject option =
@@ -181,24 +190,29 @@ let rec subject_of : type t. t facts -> t C.tree -> subject option =
   | _ -> None
 ;;
 
-let rec integral : type t. t facts -> t C.tree -> bool =
+type operands =
+  | Literals
+  | Whole_operands
+  | Unknown_operands
+
+let rec operands : type t. t facts -> t C.tree -> operands =
   fun t e ->
   match t.number e.typ with
-  | Whole -> true
+  | Whole -> Whole_operands
+  | Real | Other -> Unknown_operands
   | Undecided | Generic ->
-    let rec literal (x : t C.tree) =
-      match x.node with
-      | Constant (Int _ | Number _) -> true
-      | Unary (Negate, x) -> literal x
-      | _ -> false
-    in
     (match (C.inlined e).node with
-     | Unary (Negate, a) | Builtin (Abs, [ a ]) -> integral t a
-     | Binary ((Add | Sub | Mul | Mod), a, b) ->
-       (integral t a && (integral t b || literal b)) || (literal a && integral t b)
-     | _ -> false)
-  | Real | Other -> false
+     | Constant (Int _ | Number _) | Absent -> Literals
+     | Convert a -> operands t a
+     | _ ->
+       (match List.map (operands t) (same_type_operands e) with
+        | [] -> Unknown_operands
+        | kinds when List.mem Unknown_operands kinds -> Unknown_operands
+        | kinds when List.mem Whole_operands kinds -> Whole_operands
+        | _ -> Literals))
 ;;
+
+let integral t e = operands t e = Whole_operands
 
 (* A call to a known helper says what its body says about the arguments, so every
    question starts by putting the bodies in place. *)
@@ -287,7 +301,7 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
       Interval.whole_values
     | Convert { node = Constant (Bool b); _ } ->
       Interval.point ~integral (if b then 1.0 else 0.0)
-    | Convert a when not (number t a) ->
+    | Convert a when t.number a.typ = Other ->
       Interval.meet
         (Interval.above ~integral:true ~closed:true 0.0)
         (Interval.below ~integral:true ~closed:true 1.0)
