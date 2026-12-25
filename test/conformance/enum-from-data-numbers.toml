@@ -1,0 +1,15 @@
+status = "active"
+title = "Enum from integers and Bool"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(code, levels = [2, 1])` and `as_factor(b, levels = [TRUE, FALSE])`'''
+expected = '''the levels are the text of the values, in the listed order; `Int` gives the value back'''
+
+[run]
+source = '''
+t := Table([{code = 1, b = TRUE}, {code = 2, b = FALSE}]) |> mutate(e := as_enum(code, levels = [2, 1]), f := as_factor(b, levels = [TRUE, FALSE])) |> mutate(back := Int(e), first := e == "2") |> arrange(e)
+'''
+
+[expect]
+value = '''code,b,e,f,back,first
+2,FALSE,2,FALSE,2,TRUE
+1,TRUE,1,TRUE,1,FALSE'''

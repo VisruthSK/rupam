@@ -372,14 +372,15 @@ let decide
   in
   (* Inside a vector match, a subject that is never missing needs no test. *)
   let surely (s : C.expr) = vector <> None && Ground.never_optional s.typ in
-  let rec matches (s : C.expr) = function
+  let rec matches ?(present = false) (s : C.expr) = function
     | C.Wildcard | Bind _ | Fields _ -> None
-    | Named (_, p) -> matches s p
+    | Named (_, p) -> matches ~present s p
     | Unwrapped p -> matches (unwrapped s) p
     | Missing when surely s -> Some (truth false)
-    | Present p when surely s -> matches s p
+    | Present p when surely s -> matches ~present:true s p
     | Missing -> Some (test (Builtin (Absent, [ s ])))
-    | Present p -> both (Some (test (Builtin (Present, [ s ])))) (matches s p)
+    | Present p ->
+      both (Some (test (Builtin (Present, [ s ])))) (matches ~present:true s p)
     | Equals c -> Some (compare s Equal c)
     | Between (low, high) ->
       both
@@ -399,7 +400,7 @@ let decide
            Unsupported_feature
            "Inside a table verb, match several values with match a, b { ... }")
     | Either ps ->
-      let tests = List.map (matches s) ps in
+      let tests = List.map (matches ~present s) ps in
       if List.mem None tests
       then None
       else (
@@ -408,7 +409,9 @@ let decide
         | [] -> None)
     | Level tag ->
       let level = make span (Ground.required s.typ) (C.Construct (tag, [])) in
-      Some (test (Binary (Equal, s, level)))
+      let missing = is_list s.typ && not (Ground.never_optional s.typ) in
+      let decided = test ~missing (Binary (Equal, s, level)) in
+      Some (if present || Ground.never_optional s.typ then decided else known decided)
     | Tag _ ->
       fail
         span

@@ -59,16 +59,13 @@ let file names path =
 
 let uses_root names = !(names.rooted_files)
 
-let stored (e : C.expr) =
-  match T.payload e.typ with
-  | Enum { levels; _ } ->
-    let constant literal : C.constant =
-      match Terms.constant e.span literal with
-      | Number i -> Int i
-      | value -> value
-    in
-    List.map (fun (tag, literal) -> tag, constant literal) levels
-  | _ -> invalid_arg "Only an enum has stored values"
+let stored span mapping =
+  let constant literal : C.constant =
+    match Terms.constant span literal with
+    | Number i -> Int i
+    | value -> value
+  in
+  List.map (fun (tag, literal) -> tag, constant literal) mapping
 ;;
 
 let stored_as_named = List.for_all (fun (tag, (value : C.constant)) -> value = Text tag)

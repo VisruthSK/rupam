@@ -51,7 +51,7 @@ and base =
   | Var of var ref
 
 and enumeration =
-  { name : string
+  { name : string option
   ; levels : (string * Syntax.literal) list
   }
 
@@ -125,6 +125,20 @@ let rec repr = function
        v := Link base;
        base)
   | b -> b
+;;
+
+let same_enum (a : enumeration) (b : enumeration) =
+  match a.name, b.name with
+  | Some a, Some b -> a = b
+  | None, None -> a.levels = b.levels
+  | _ -> false
+;;
+
+let quoted_level level = "\"" ^ level ^ "\""
+
+let ordered_levels ({ name; levels } : enumeration) =
+  let shown = if name = None then quoted_level else Identifier.quote in
+  String.concat " < " (List.map (fun (level, _) -> shown level) levels)
 ;;
 
 let stored_base ({ levels; _ } : enumeration) =
@@ -388,7 +402,10 @@ let printer ?(constant = []) () =
     | Tuple ts -> "(" ^ String.concat ", " (List.map show ts) ^ ")"
     | Record row -> render_row (columns, visible) row
     | Table row -> "Table<" ^ render_row (columns, visible) row ^ ">"
-    | Variant (n, []) | Newtype { name = n; _ } | Enum { name = n; _ } -> n
+    | Variant (n, []) | Newtype { name = n; _ } | Enum { name = Some n; _ } -> n
+    | Enum { name = None; levels } ->
+      let shown = List.map (fun (level, _) -> quoted_level level) levels in
+      "Enum<" ^ String.concat ", " shown ^ ">"
     | Variant (n, ts) -> n ^ "<" ^ String.concat ", " (List.map show ts) ^ ">"
     | Arrow (args, result) ->
       let collections = fst (indices result) in
@@ -547,7 +564,7 @@ and unify_base ?at a b =
   | Duration, Duration
   | Period, Period -> ()
   | Newtype m, Newtype n when m.name = n.name -> ()
-  | Enum m, Enum n when m.name = n.name -> ()
+  | Enum m, Enum n when same_enum m n -> ()
   | Nested x, Nested y -> unify x y
   | Tuple xs, Tuple ys when List.length xs = List.length ys -> List.iter2 unify xs ys
   | Variant (m, xs), Variant (n, ys) when m = n && List.length xs = List.length ys ->

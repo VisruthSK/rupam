@@ -75,8 +75,8 @@ The examples use `type Size = | Low | Mid | High`.
      `match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3 }` is
      exhaustive without `_`, and a misspelled level is an error. To share an
      enum across tables, declare it and use `parse_enum`.
-   - `as_enum` also accepts `match` arms, to rename levels as it converts. How
-     they are written is [proposed below](#open-renaming-arms-in-as_enum).
+   - `as_enum` also accepts `match` arms, to rename levels as it converts, as
+     [settled below](#renaming-arms-and-undeclared-enums).
 5. **Text is the constructor name or the bare base value.** `"{smoker}"` gives
    `Current` and `"{id}"` gives `5`. `Int(smoker)` gives the stored value. The
    REPL shows `PatientId(5)`.
@@ -85,43 +85,36 @@ The examples use `type Size = | Low | Mid | High`.
 7. **A newtype wraps one required `Int`, `Float`, `Bool`, `String`, `Date` or
    `Time`**, optionally refined. These are the types a file column can hold.
 
-## Open: renaming arms in `as_enum`
+## Renaming arms and undeclared enums
 
-The author wants `as_enum` to accept `match` arms that rename levels. How they
-are written, and whether their order sets the level order, is not settled. This
-part is not built until it is.
+The author settled both on 25 December 2026.
 
-Proposal: the argument is an ordinary `match`, and `levels` is left out.
+- `as_enum` takes an ordinary `match` in place of `levels`. The order of the
+  arms is the order of the levels, arms with the same result share a level,
+  writing `levels` as well is an error, and a value that no arm covers is an
+  error in checked execution.
+- `as_enum` returns an undeclared enum whose type is its ordered list of levels.
+  Two are the same type when the lists are equal.
+- A text literal names a level of an undeclared enum beside a comparison or
+  `in`, and in `match`. A declared enum keeps its constructors, and a String
+  variable beside an enum stays a type error.
 
 ```rupam
-sizes |> mutate(size = as_enum(match code {
+sizes |> mutate(size := as_enum(match code {
   "s" | "small" => "Small",
   "m" => "Medium",
-  "l" => "Large",
+  "l" => "Large"
 }))
 ```
 
-- The levels are the arms' results in the order written, here Small < Medium <
-  Large. Two arms with the same result share a level, placed at the first.
-- Every result is a text literal. The match needs no `_`: as with `levels`, a
-  value that no arm covers is an error in checked execution.
-- Writing `levels` as well is an error, because the arms already give the order.
-- It adds no grammar. The cost is that a `match` directly inside `as_enum` may
-  omit `_` over text, which it may not do elsewhere.
+`parse_enum` and `as_enum` with `levels` or literal arms share one typed Core
+node, a list of values and the level each becomes, which prints as `factor`,
+`replace_strict` or a cast. Arms with ranges, guards or `_` are an
+ordinary `match` whose uncovered case is a parse failure.
 
-Planned output, not yet run:
-
-```r
-sizes |> mutate(size = factor(code,
-  levels = c("s", "small", "m", "l"),
-  labels = c("Small", "Small", "Medium", "Large"), ordered = TRUE))
-```
-
-```python
-sizes.with_columns(size=pl.col("code").replace_strict(
-    {"s": "Small", "small": "Small", "m": "Medium", "l": "Large"},
-    return_dtype=pl.Enum(["Small", "Medium", "Large"])))
-```
+Open: the type that `enum_reorder` returns, and what a join, `==` or
+`bind_rows` between two orders of the same levels does. It is not built until
+the author decides.
 
 ## Library behavior that lowering must handle
 
@@ -158,7 +151,8 @@ Each is its own pull request, green on every target.
 | 3 | Enum columns on every target and in sessions | `enum-column-sorts`, `enum-column-compares`, `enum-column-groups`, `enum-column-joins`, `enum-column-missing`, `enum-column-computed`, `enum-column-text`, `enum-column-reshapes`; corrects `range-match-produces-enum` |
 | 4 | Enums in schemas and writers, `parse_enum` | `enum-schema`, `enum-schema-unknown-value`, `parse-enum`, `parse-enum-column`, `parse-enum-stored-types`, `parse-enum-unknown-constant`, `parse-enum-unknown-value`, `parse-enum-needs-enum` |
 | 5 | Unused levels | `expand-over-enum-levels`, `expand-nesting-enum-observed`, `expand-keep-enum-with-missing`, `expand-keep-enum-without-missing`, `complete-keep-enum-with-missing`, `complete-keep-enum-without-missing`, `complete-over-enum-levels`, `complete-enum-levels-in-groups`, `pivot-levels-from-enum`, `pivot-stated-enum-levels`, `pivot-level-of-another-type` |
-| 6 | `as_enum` and `enum_reorder`; renaming arms once settled | `enum-from-data`, `enum-reorder` |
+| 6 | `as_enum` with levels or renaming arms, level text | `enum-from-data*`, `enum-renames-*`, `enum-level-text-*` |
+| 7 | `enum_reorder` | `enum-reorder` |
 
 Outside a table, step 2 keeps an enum value as its constructor name, in R and in
 Python. Equality and text need nothing more, and `<`, `sort`, `max` and `min`

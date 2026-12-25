@@ -402,6 +402,37 @@ let common ?allowed span (a : C.expr) (b : C.expr) =
     a, b, ea
 ;;
 
+let level_of_text span (enumeration : T.enumeration) text =
+  if List.mem_assoc text enumeration.levels
+  then text
+  else
+    fail
+      span
+      Type_mismatch
+      (Printf.sprintf
+         "\"%s\" is not a level here. The levels are %s"
+         text
+         (T.ordered_levels enumeration))
+;;
+
+let rec beside_enum base (x : C.expr) =
+  match T.repr base, x.node with
+  | Enum ({ name = None; _ } as enumeration), Constant (Text text) ->
+    let level = level_of_text x.span enumeration text in
+    make x.span { x.typ with base } (Construct (level, []))
+  | Enum { name = None; _ }, List (_ :: _ as values) ->
+    let values = List.map (beside_enum base) values in
+    let leveled (v : C.expr) =
+      match T.repr v.typ.base with
+      | Enum _ -> true
+      | _ -> false
+    in
+    if List.for_all leveled values
+    then make x.span { x.typ with base } (List values)
+    else x
+  | _ -> x
+;;
+
 (* One value on its own type's terms: it cannot be a whole vector. *)
 let single_valued (t : T.t) =
   T.shape_now t.shape = Some Scalar

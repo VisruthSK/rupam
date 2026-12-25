@@ -1,0 +1,16 @@
+status = "active"
+title = "Level text beside comparisons"
+section = "types.md#variants-and-enums"
+program = '''`size < "Low"`, `size == "High"` and `size in ["High", "Low"]` on levels High, Mid, Low'''
+expected = '''the listed order; text names a level'''
+
+[run]
+source = '''
+s := Table([{id = 1, size = "Low"}, {id = 2, size = "High"}, {id = 3, size = "Mid"}]) |> mutate(size := as_enum(size, levels = ["High", "Mid", "Low"]))
+r := s |> filter(size < "Low") |> mutate(top := size == "High", ends := size in ["High", "Low"]) |> arrange(size)
+'''
+
+[expect]
+value = '''id,size,top,ends
+2,High,TRUE,TRUE
+3,Mid,FALSE,FALSE'''

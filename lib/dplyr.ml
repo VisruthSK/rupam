@@ -659,7 +659,7 @@ module Make (Tables : TABLES) = struct
   let rec leveled_already names (e : C.expr) =
     match e.node with
     | Column _ -> true
-    | Builtin (Parse (Stored_value, _), _) -> not Tables.orders_text
+    | Builtin (Parse (Stored_value (_ :: _), _), _) -> not Tables.orders_text
     | If (_, a, b) | Coalesce (a, b) -> leveled_already names a && leveled_already names b
     | Require x | Window (Shift { input = x; _ }, _) -> leveled_already names x
     | Reduce (((First | Last) as r), decision, x) when C.shape x = Columnar ->
@@ -718,10 +718,11 @@ module Make (Tables : TABLES) = struct
         (match invalid with
          | Fails -> parsed checking Date_text text day
          | Is_missing -> day)
-    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+    | Builtin (Parse (Stored_value [], _), _) -> missing_text
+    | Builtin (Parse (Stored_value mapping, invalid), [ x ]) ->
       Tables.named
         ~total:(invalid = Fails && not (Host.checked names))
-        (List.map (fun (tag, value) -> tag, constant value) (Host.stored e))
+        (List.map (fun (tag, value) -> tag, constant value) (Host.stored e.span mapping))
         (go x)
     | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
       primitive

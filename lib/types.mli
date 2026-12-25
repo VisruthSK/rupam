@@ -49,7 +49,7 @@ and base =
   | Var of var ref
 
 and enumeration =
-  { name : string
+  { name : string option
   ; levels : (string * Syntax.literal) list
   }
 
@@ -104,6 +104,8 @@ val allows : shape_var -> shape -> bool
 val mono : t -> scheme
 val closed : (string * t) list -> row
 val repr : base -> base
+val same_enum : enumeration -> enumeration -> bool
+val ordered_levels : enumeration -> string
 val stored_base : enumeration -> base
 val representation : base -> base
 val optional : t -> t

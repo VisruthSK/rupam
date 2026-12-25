@@ -162,13 +162,13 @@ let nominal span columns (t : C.table) =
   List.fold_left
     (fun (t : C.table) (name, (typ : T.t)) ->
        match T.repr typ.base with
-       | Enum _ ->
+       | Enum { levels; _ } ->
          let text = Terms.make span (T.column (physical typ)) (Column name) in
          let value =
            Terms.make
              span
              (T.column typ)
-             (Builtin (Parse (Stored_value, Fails), [ text ]))
+             (Builtin (Parse (Stored_value levels, Fails), [ text ]))
          in
          { (C.add_stage span (Mutate { name; value; by = [] }) t) with
            schema = List.map (fun (n, held) -> n, if n = name then typ else held) t.schema

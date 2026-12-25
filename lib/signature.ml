@@ -36,7 +36,7 @@ let row level (row : Prelude.row) =
       | Primitive_text Int -> [ string ], int
       | Primitive_text Float -> [ string ], float
       | Primitive_text Bool -> [ string ], bool
-      | Stored_value -> [ T.fresh_element level ], T.single (T.fresh_base level)
+      | Stored_value _ -> [ T.fresh_element level ], T.single (T.fresh_base level)
     in
     ( arguments
     , (match invalid with

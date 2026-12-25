@@ -1,0 +1,18 @@
+status = "active"
+title = "Renaming levels with match arms"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(match code { "s" | "small" => "Small", "m" => "Medium", "l" => "Large" })`'''
+expected = '''Small < Medium < Large; arms with one result share a level'''
+
+[run]
+source = '''
+c := Table([{id = 1, code = "s"}, {id = 2, code = "l"}, {id = 3, code = "small"}, {id = 4, code = "m"}])
+r := c |> mutate(size := as_enum(match code { "s" | "small" => "Small", "m" => "Medium", "l" => "Large" })) |> arrange(size, id)
+'''
+
+[expect]
+value = '''id,code,size
+1,"s",Small
+3,"small",Small
+4,"m",Medium
+2,"l",Large'''

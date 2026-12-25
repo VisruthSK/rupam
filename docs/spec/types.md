@@ -646,12 +646,24 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
   `None`. It is a `match` with one arm per level. The levels must cover every
   present value, and checked execution reports one that they do not. A listed
   level may be absent from the data.
+- `as_enum` also takes a `match` in place of `levels`, to rename levels as it
+  converts: `as_enum(match code { "s" | "small" => "Small", "l" => "Large" })`.
+  Each arm gives a level as a text literal. The levels are in the order of the
+  arms, and arms with the same result share a level. A value that no arm covers
+  is an error in checked execution, so the `match` needs no `_`, and `None`
+  stays `None` unless an arm covers it. Writing `levels` as well is an error.
 - `enum_reorder(x, levels = [...])` gives an enum the order of `levels`. It is a
   total `match`: a missing, repeated or unknown level is a static error.
-- The levels of `as_enum` add no names to the program. `match` takes them as
-  literals, needs no `_` when every level has an arm, and rejects a literal
-  that is not a level. Tables share an enum by declaring it and using
-  `parse_enum`.
+- `as_enum` returns an undeclared enum, whose type is its ordered list of
+  levels. Two are the same type when the lists are equal.
+- The levels of an undeclared enum add no names to the program. A text literal
+  names one beside `==`, `!=`, `<`, `<=`, `>`, `>=` and `in`, as in
+  `island == "Biscoe"`, and as a pattern in `match`, which needs no `_` when
+  every level has an arm. Text that is not a level is a static error. Only a
+  literal is read this way: a String variable beside an enum is a type error,
+  and so is text beside a declared enum. Levels made from Int and Bool values
+  are named by their text, as in `code == "1"`. Tables share an enum by
+  declaring it and using `parse_enum`.
 - Variants with fields are not yet stored in columns, which is an
   `unsupported-column-type` error.
 - Exhaustiveness is decided by Maranget's usefulness algorithm. `Bool`,
