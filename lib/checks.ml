@@ -34,13 +34,25 @@ let bool (like : C.expr) node =
 
 let truth like b = bool like (C.Constant (Bool b))
 
-(* The rows where a condition is not FALSE, or not TRUE: those that go on to the
-   second side of [and], or of [or]. *)
-let undecided ~by (a : C.expr) =
+let selected ((decider : C.expr), (selection : C.selection)) =
   let present value =
-    if T.is_optional a.typ then bool a (Coalesce (a, truth a value)) else a
+    if T.is_optional decider.typ
+    then bool decider (Coalesce (decider, truth decider value))
+    else decider
   in
-  if by then bool a (Unary (Not, present false)) else present true
+  let test row =
+    { decider with
+      C.typ = { decider.typ with base = T.Bool; optional = Some false }
+    ; node = Builtin (row, [ decider ])
+    }
+  in
+  match selection with
+  | Holds -> decider
+  | Fails -> { decider with node = Unary (Not, decider) }
+  | Is_missing -> test Absent
+  | Is_present -> test Present
+  | Not_false -> present true
+  | Not_true -> bool decider (Unary (Not, present false))
 ;;
 
 let at rows scope = { scope with within_rows = scope.within_rows @ rows }
@@ -51,6 +63,12 @@ let whole scope =
   | [] -> { scope with each_row = true }
   | rows ->
     { each_row = true; within_rows = []; within_groups = scope.within_groups @ [ rows ] }
+;;
+
+let into scope : _ C.demand -> scope = function
+  | Same_rows | Matched _ -> scope
+  | Selected decisions -> at (List.map selected decisions) scope
+  | Whole_group -> whole scope
 ;;
 
 let rec differs_by_row (e : C.expr) =
@@ -78,20 +96,22 @@ let conditions ~each_row ~stops e =
   let rec visit ?(hidden = true) scope (e : C.expr) =
     let absorbed scope x = ignore (visit scope x) in
     let through scope x = visit ~hidden:false scope x in
+    let operands () = List.map (fun (demand, x) -> into scope demand, x) (C.operands e) in
+    let absorb_operands () =
+      List.iter (fun (scope, x) -> absorbed scope x) (operands ())
+    in
     let overflows =
       if stops e
       then false
       else (
         match e.node with
         | Column _ | Variable _ | Constant _ | Absent | Count | Absolute_path _ -> false
-        | If (c, a, b) ->
-          absorbed scope c;
-          let a = through (at [ c ] scope) a in
-          let b = through (at [ { c with node = Unary (Not, c) } ] scope) b in
-          a || b
-        | Coalesce (a, b) ->
-          absorbed scope a;
-          through (at [ bool_absent a ] scope) b
+        | If _ | Coalesce _ ->
+          (match operands () with
+           | [] -> false
+           | (scope, decider) :: sides ->
+             absorbed scope decider;
+             List.fold_left (fun found (scope, x) -> through scope x || found) false sides)
         | Let (id, v, body) -> through scope (C.substitute id v body)
         | Lift (bound, body) -> through scope (Dialect.lifted bound body)
         | Call { inline; _ } -> through scope inline
@@ -121,9 +141,8 @@ let conditions ~each_row ~stops e =
           absorbed scope s;
           note scope (Parsed { text = s; value = e; expected });
           false
-        | Binary (((And | Or) as op), a, b) ->
-          absorbed scope a;
-          absorbed (at [ undecided ~by:(op = Or) a ] scope) b;
+        | Binary ((And | Or), _, _) ->
+          absorb_operands ();
           false
         | Binary (((Add | Sub | Mul) as op), a, b) ->
           (match T.scalar e.typ with
@@ -183,11 +202,8 @@ let conditions ~each_row ~stops e =
                (Finite { e with typ; node = Reduce (Fold Add, Decided Skip, input) })
            | _ -> ());
           false
-        | Window _ ->
-          C.children e |> List.iter (absorbed (whole scope));
-          false
         | _ ->
-          C.children e |> List.iter (absorbed scope);
+          absorb_operands ();
           false)
     in
     if hidden && overflows && T.scalar e.typ = Float
@@ -203,14 +219,9 @@ let conditions ~each_row ~stops e =
     in
     List.iter check (Fact.unproven e)
   and none_absent (x : C.expr) =
-    let absent = bool_absent x in
+    let absent = selected (x, Is_missing) in
     let some_absent = { absent with node = Reduce (Fold Either, Decided Skip, absent) } in
     { absent with node = Unary (Not, some_absent) }
-  and bool_absent (a : C.expr) =
-    { a with
-      C.typ = { a.typ with base = T.Bool; optional = Some false }
-    ; node = Builtin (Absent, [ a ])
-    }
   in
   ignore (visit { each_row; within_rows = []; within_groups = [] } e);
   List.rev !found

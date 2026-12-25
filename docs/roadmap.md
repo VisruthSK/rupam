@@ -183,7 +183,8 @@ Windows.
    `standardize-reads-whole-column` on dplyr). The dynamic checks are
    done: they cover only the rows that reach an operation, and they name the
    violated requirement of `/`, `%`, `sqrt`, `log` and `^` and suggest a filter
-   or safe helper. The Core representation remains.
+   or safe helper. Core states which rows demand each operand, and the dynamic
+   checks and the reference evaluator both read that rule.
 7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
    combines columns from different stages or filters is rejected at the call.

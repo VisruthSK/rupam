@@ -49,6 +49,13 @@ policies sit on reductions and filters, user functions applied to columns are
 inlined, and names are resolved to binding identities. Back ends never consult
 the checker.
 
+`Core.operands` is the one rule for active rows. It pairs each operand with the
+rows that demand it: the same rows as the expression, the rows an earlier operand
+selects (`if`, `coalesce`, `and`, `or` and lifting), the rows that reach a match
+arm, or the whole group (reductions and windows). `Checks` reads it to test an
+operation only where it runs, and `Reference` to evaluate only the selected
+operand.
+
 A table is a source followed by stages. A source is a file, a contracted table,
 a join, or an earlier table binding. Column expressions inside stages refer to
 columns by name. Each table carries its ordered schema, keys and order.
