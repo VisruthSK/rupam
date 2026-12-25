@@ -817,9 +817,11 @@ let checking_order definitions =
   t.programs <- t.programs + 1;
   let forward = signatures (String.concat "\n" definitions)
   and backward = signatures (String.concat "\n" (List.rev definitions)) in
-  let sorted = Result.map (List.sort compare) in
   if Result.is_error forward then t.rejected <- t.rejected + 1;
-  sorted forward = sorted backward
+  (match forward, backward with
+   | Ok forward, Ok backward -> List.sort compare forward = List.sort compare backward
+   | Error _, Error _ -> true
+   | Ok _, Error _ | Error _, Ok _ -> false)
   ||
   let source = String.concat "\n" definitions in
   refute

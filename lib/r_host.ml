@@ -694,9 +694,22 @@ module Make (Tables : Dplyr.TABLES) = struct
         | Ranking { ties; _ } -> checks, Dplyr.ranking ~vector:true ties input decision x
         | Running { average; _ } ->
           let skips = T.is_optional input.typ && C.decided decision <> Keep in
+          let total =
+            if C.decided decision = Keep
+            then
+              R.call
+                "rp_int"
+                [ Dplyr.running
+                    ~vector:true
+                    ~average:false
+                    ~skips:false
+                    (R.call "abs" [ x ])
+                ]
+            else R.call "rp_int_sum" [ x ]
+          in
           let checks =
             if checked && Host.integer input
-            then checks @ [ "rp_total", R.call "rp_int_sum" [ x ] ]
+            then checks @ [ "rp_total", total ]
             else checks
           in
           let result = Dplyr.running ~vector:true ~average ~skips x in

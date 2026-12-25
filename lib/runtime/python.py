@@ -257,14 +257,15 @@ def rp_present_vector(xs):
     return xs
 
 
-def rp_prefix_input(xs, required, integer):
-    if required:
+def rp_prefix_input(xs, policy, integer):
+    if policy == "error":
         rp_present_vector(xs)
+    read = xs[: xs.index(None)] if policy == "keep" and None in xs else xs
     if integer:
-        rp_int(sum(abs(x) for x in xs if x is not None))
+        rp_int(sum(abs(x) for x in read if x is not None))
     else:
         total = 0.0
-        for x in xs:
+        for x in read:
             if x is not None:
                 total = rp_real(total + x)
     return xs

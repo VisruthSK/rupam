@@ -280,6 +280,12 @@ from observation order. Vectors have an intrinsic position order.
     reads the whole group's input. It is demanded if any row of that group
     selects the operand, and only a demanded reduction may fail. A target
     program may compute one that is not demanded, because nothing reads it.
+  - A running total inside an operand, `cumsum` or `cummean`, also reads its
+    whole group's input, including rows that select another operand. Each row
+    demands only its own prefix, so it fails only where a row that selects the
+    operand has a prefix that leaves the range. In
+    `if (used) cumsum(x) else 0`, an overflow at a row where `used` is false
+    is not an error.
   - A guard refines the values it tests at the selected rows. It never refines
     the input of a reduction, which spans rows the guard did not select.
   - Nested guarded choices compose.

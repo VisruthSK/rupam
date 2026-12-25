@@ -55,6 +55,28 @@ let selected ((decider : C.expr), (selection : C.selection)) =
   | Not_true -> bool decider (Unary (Not, present false))
 ;;
 
+let map f c =
+  let condition =
+    match c.condition with
+    | Int_range x -> Int_range (f x)
+    | Int_sum x -> Int_sum (f x)
+    | Finite x -> Finite (f x)
+    | Date_range x -> Date_range (f x)
+    | Whole_range x -> Whole_range (f x)
+    | Parsed { text; value; expected } ->
+      Parsed { text = f text; value = f value; expected }
+    | Condition_present x -> Condition_present (f x)
+    | Values_present x -> Values_present (f x)
+    | In_domain obligation -> In_domain (Fact.map_obligation f obligation)
+  in
+  { condition; rows = List.map f c.rows; groups = List.map (List.map f) c.groups }
+;;
+
+let magnitudes (x : C.expr) =
+  let absolute = C.remake x (Builtin (Abs, [ x ])) in
+  C.remake ~typ:{ x.typ with base = T.Float } absolute (Convert absolute)
+;;
+
 let at rows scope = { scope with within_rows = scope.within_rows @ rows }
 
 (* A reduction reads whole groups, wherever the rows that asked for it are. *)
@@ -194,18 +216,22 @@ let conditions ~each_row ~stops e =
              true
            | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
              false)
-        | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->
+        | Window
+            ( ((Ranking { input; decision; _ } | Running { input; decision; _ }) as window)
+            , order ) ->
           let inside = whole scope in
           ignore (through inside input);
           if C.decided decision = Fail && T.is_optional input.typ
           then note inside (Values_present input);
-          (match e.node with
-           | Window (Running _, _) when Host.integer input -> note inside (Int_sum input)
-           | Window (Running _, _) ->
-             let typ = { input.typ with shape = Some Scalar } in
+          (match window with
+           | Running _ when Host.integer input ->
+             let input = magnitudes input in
+             let total = C.Running { average = false; input; decision } in
              note
-               inside
-               (Finite (C.remake ~typ e (Reduce (Fold Add, Decided Skip, input))))
+               scope
+               (Int_range
+                  (C.remake ~typ:{ e.typ with base = T.Float } e (Window (total, order))))
+           | Running _ -> note scope (Finite e)
            | _ -> ());
           false
         | _ ->
