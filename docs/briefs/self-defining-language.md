@@ -44,16 +44,22 @@ each function.
 - The standard library becomes a demanding test of the language's own
   expressiveness.
 
-## Compilation derived from semantics
+## Native operations
 
-A restricted form of the Futamura projections: native code arises by
-specialising the semantics rather than through a separate translation per
-function. A definition such as correlation lowers to a native host operation
-(`stats::cor`, `pl.corr`) only when a verified rewrite establishes their
-equivalence under Rupam's numerical semantics, including missing values and
-empty groups. Otherwise it lowers structurally. This replaces keeping a
-reference implementation and one implementation per backend for each
-function.
+The author settled this on 2026-12-24. A named library definition carries its
+native names for each host as data. The definition gives the types, facts,
+requirements and meaning, and a backend only prints the name it is given. A
+definition without native names lowers structurally.
+
+The compiler does not recognise arbitrary expressions as native calls. A
+program that writes `sum(x) / sum(some(x))` gets that code, not `mean`.
+
+Differential tests check each mapping: the reference evaluator runs the
+definition and the target runs the native operation. They always include
+missing values, empty groups, a single row, columns and vectors beside the
+random data, and each mapping states its numerical limit. A definition with no
+native operation gets fixtures whose expected values are worked out
+independently.
 
 ## A total Core
 
@@ -94,10 +100,10 @@ To cut this down, in order of payoff:
    `Dialect.reduction` and the presence rules in `Builtins.reduction` all
    disappear. Missing policy is already an implicit requirement
    (`Requirement`), so a definition in Rupam gets it without new machinery.
-2. **Native lowering as data.** Where a definition matches a host
-   operation (`mean`, `sd`, `stats::cor`, `pl.corr`), recognise its
-   normalised form once and look up the host name in a table. Do not keep one
-   match arm per operation per backend. The backends then only print.
+2. **Native lowering as data.** Where a definition has a host operation
+   (`mean`, `sd`, `stats::cor`, `pl.corr`), attach the host names to the
+   definition's name ([Native operations](#native-operations)). Do not keep
+   one match arm per operation per backend. The backends then only print.
 3. **Row builtins as definitions or typed externs.** Most of
    `Builtins.signature` is arithmetic, string and date functions with fixed
    types. Write each one once in Rupam: as a definition where Core suffices,
@@ -201,10 +207,14 @@ rounding. `reduce(xs, init, f)` remains the general fold over a vector.
 
 ### Definitions with a native operation
 
-`mean` and `sd` stay single nodes in Core. The checker reads their result
-types from `lib/library.rp` once per process, the reference evaluator runs the
-definitions, and the backends print `mean`, `stats::sd`, `pl.std` and so on. The
-conformance and differential tests compare the two. Two alternatives cost more:
+`mean` and `sd` stay single nodes in Core, both built with one constructor,
+`Prelude.Defined`, which holds a `Definition.t`. That record names the native
+operation of each host and what the host needs around it: what R gives for no
+values, the options Polars takes, and the fewest values Python accepts. The
+checker reads three facts from each definition in `lib/library.rp` once per
+process: the result type, whether one value is enough for a result, and
+whether it counts `Bool` values. The reference evaluator runs the definitions.
+Two alternatives cost more:
 
 - Expanding `mean` to a sum over a count at each call would leave every
   backend to recognise the quotient again.
@@ -265,6 +275,79 @@ Testing definitions over vectors turned up wrong results that the property
 tests had missed, because the generator never applied an operation to a vector.
 It now does.
 
+## Plan
+
+Classification of the standard library, from the trials of 2026-12-24:
+
+| Class | Operations |
+|---|---|
+| Primitive | `sum`, `prod`, `min`, `max`, `any`, `all`, `n`, `first`, `last`, `cumsum`, `lag`, `lead`, `row_number`, `rank`, `floor`, `round`, `some`, `coalesce`, conversions, `days`, `months`, `map`, `keep`, `reduce`, and the verbs not listed below |
+| Typed external | `median`, `quantile`, `n_distinct`, `var`, `sqrt`, `exp`, the logarithms, `round` with digits, date fields, text functions, parsers, `length`, `rev`, `sort`, `unique`, `seq` |
+| Definition with native names | `mean`, `sd`; candidates `abs`, `sign`, `pmin`, `pmax`, `ceiling`, `trunc`, `floor_date` |
+| Definition | `mad`, `percent_rank`, `center`, `scale`, `standardize`, `rescale`, `years`, `positive`, `nonnegative`, `nonzero`, `ratio`; candidates `cummean`, `count`, `slice_min`, `slice_max` and grouped `slice_head` |
+
+`median`, `quantile`, `n_distinct` and `var` stay built in. This was settled on
+2026-12-22 and confirmed on 2026-12-24.
+
+Stages, each its own pull request:
+
+1. The mechanism, with `mean` and `sd`. No change to types, diagnostics or
+   generated code. Built.
+2. The row functions that can be definitions.
+3. The remaining built-in functions as typed externals.
+4. Derived verbs, after typed table functions forward a missing policy given at
+   the call.
+
+### Open decisions
+
+The author has not settled these. The stages after the first wait for them.
+
+1. **The primitive set.** The table above is a proposal. It includes whether
+   `cumsum` becomes a running form of the fold.
+2. **How an external is declared.** Either OCaml data, as `Definition.t` is
+   now, or a declaration in `library.rp` that only the library may use.
+3. **Verbs as definitions.** They need keys of any number and a policy that
+   passes through the call.
+4. **The divisor of `mean`.** The definition divides by a count that cannot be
+   zero where the result is present. A user's copy of the definition gets a
+   check for it that `mean` does not. Either the checker learns that fact
+   about counts, or the definition says `nonzero`.
+5. **`scale` and `standardize` of a constant column on Polars.** The author
+   settled the result: `None`. How the generated code reaches it is open. See
+   below.
+
+### Constant columns
+
+The author settled on 2026-12-24 that the reference evaluator is exact here:
+`mean` of equal values is that value, and `var` and `sd` are zero, with no
+tolerance and no rounding of the result.
+
+A sum divided by a count cannot do that. Three copies of `0.1` give
+`0.10000000000000002`, and a correctly rounded sum still misses for about 6% of
+the constants tried. The definition of `mean` therefore adds the mean of what
+is left over, as R does. The reference computes `var` and `cummean` from the same
+corrected mean. The other reductions and definitions start from a value in the
+column, a difference of two of them, or an integer count, so they were exact
+already.
+
+R and Python's `statistics` are exact as well. Polars is not. `std` returns
+about `1e-17` for a whole column of `0.1`, and for a group when the expression
+under `over` does more than call `std`. A plain `std` over the same group gives
+zero, which is why a session showed a spread of `0.0` beside a `standardize` of
+`-0.816`. The pending fixtures `constant-column-standardized` and
+`constant-table-standardized` record this.
+
+The author decides which repair to take. Each gave `None` for every constant
+tried, and each makes the generated code longer. Polars was timed on 1,000,000
+rows in 20,000 groups and dplyr on 60,000 rows in 4,000 groups:
+
+| Repair | Generated code that changes | Polars, 119 ms now | dplyr, 5.26 s now |
+|---|---|---|---|
+| Polars computes `var` and `sd` of `x - x.min()` | every `var` and `sd` on the two Polars targets | 92 ms | unchanged |
+| `scale` and `standardize` return `None` unless `max(x) != min(x)` | every `scale` and `standardize`, on every target | 67 ms | 6.75 s |
+
+The first also corrects `sd(x) == 0` and a standardization that a user writes.
+
 ## Questions to answer first
 
 1. Which primitives suffice? Likely candidates: pointwise maps, folds over a
@@ -275,9 +358,7 @@ It now does.
    dedicated rule? For example, `mean` of a present column is present when
    rows exist (pull request 9). If not, the refinement domain needs
    strengthening, not an escape hatch.
-3. Does recognising a definition as a native operation stay tractable?
-   Match on canonical forms produced by normalisation, never on source text.
-4. What does it cost? Checking time per definition, and the generated code's
+3. What does it cost? Checking time per definition, and the generated code's
    readability and speed against the hand-written lowerings, measured with
    `foil`.
 
@@ -296,9 +377,9 @@ interactive latency. Test that first, before committing to the architecture.
 - **Performance:** inferred summaries of definitions are cached against their
   exact dependencies, so interactive checking never re-analyses a whole
   definition, measured against today's checking latency.
-- **Native lowering:** each operation lowers to the native call on both
-  targets through a rewrite with an equivalence argument within the declared
-  numerical limits, and passes the conformance and differential suites.
+- **Native lowering:** each operation with native names lowers to the native
+  call on every target, and the differential tests show it agrees with its
+  definition within the declared numerical limits.
 - **Compiler code removed:** report how many lines of compiler code
   disappear, not only how many library functions move into Rupam. Success
   means the compiler becomes a small, verified engine for interpreting
