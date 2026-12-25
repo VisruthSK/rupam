@@ -349,6 +349,38 @@ rows in 20,000 groups and dplyr on 60,000 rows in 4,000 groups:
 
 The first also corrects `sd(x) == 0` and a standardization that a user writes.
 
+Subtracting the minimum changes the last digits for other columns, usually for
+the better. The table gives the largest relative error of `sd` over 60 random
+columns of 50 values, against exact rational arithmetic. "Grouped" is `std` inside
+a larger expression under `over`:
+
+| Column | Polars now, whole | Polars now, grouped | Less the minimum, either | Reference |
+|---|---|---|---|---|
+| Normal, mean 0 | 2e-16 | 2e-16 | 2e-16 | 2e-16 |
+| Tenths from 0 to 100 | 2e-16 | 2e-16 | 3e-16 | 2e-16 |
+| Sizes from 1e-10 to 1e10 | 2e-16 | 2e-16 | 5e-16 | 2e-16 |
+| Around 1e150 | 2e-16 | 2e-16 | 3e-16 | 2e-16 |
+| Whole numbers below 100 | 1e-16 | 1e-16 | 1e-16 | 1e-16 |
+| Whole numbers over the full Int range | 2e-16 | 2e-16 | 2e-16 | 2e-16 |
+| 1e9 plus normal | 3e-8 | 2e-14 | 2e-16 | 2e-16 |
+| Whole numbers near 2^53 | 1e-3 | 2e-5 | 2e-16 | 2e-16 |
+| 1e15 plus a digit | 1e-2 | 3e-3 | 2e-16 | 2e-16 |
+
+- **Beyond the limit today:** the last three rows of plain `std` on a whole
+  column miss the `1e-8` limit, and so do the last two by group.
+- **Very large and very small values:** values near `1e308` overflow in both forms,
+  which a session reports. A spread near `1e-170` underflows to zero in both
+  forms and in the reference.
+- **NaN and infinities:** a Rupam column holds neither. Reading turns NaN into
+  `None` and rejects infinity. Both forms give NaN for a column with either.
+- **Integers:** the generated code converts them to Float before `std`, and that
+  stays.
+- **Missing values:** both forms ignore them, and give missing under two present
+  values.
+
+The reference had the same error for `1e15` plus a digit (`3e-4`), because the mean
+itself has to round. It now subtracts the mean of the deviations as well.
+
 ## Questions to answer first
 
 1. Which primitives suffice? Likely candidates: pointwise maps, folds over a

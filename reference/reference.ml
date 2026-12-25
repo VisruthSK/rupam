@@ -445,8 +445,11 @@ let aggregate e (reduction : Prelude.reduction) policy values =
          then sorted.(n / 2)
          else (sorted.((n / 2) - 1) +. sorted.(n / 2)) /. 2.)
     | Var, _ ->
-      let m = mean (floats xs) in
-      let squares = List.map (fun x -> (x -. m) *. (x -. m)) (floats xs) in
+      let from_mean values =
+        let m = mean values in
+        List.map (fun x -> x -. m) values
+      in
+      let squares = List.map (fun d -> d *. d) (from_mean (from_mean (floats xs))) in
       Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
     | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
 ;;

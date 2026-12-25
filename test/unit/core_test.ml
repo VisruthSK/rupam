@@ -600,7 +600,8 @@ vector := mean([0.1, 0.1, 0.1]) == 0.1
 spread := sd([0.7, 0.7, 0.7, 0.7, 0.7, 0.7]) == 0.0
 skipped := sd([0.1, None, 0.1, 0.1], missing = skip) == 0.0
 none := standardize([0.1, 0.1, 0.1])
-small := sd([0.1, 0.10000000000000002]) == 0.0|}
+small := sd([0.1, 0.10000000000000002]) == 0.0
+large := sd([1000000000000001.0, 1000000000000002.0, 1000000000000004.0]) == sd([1.0, 2.0, 4.0])|}
        (String.concat ", " (values "0.1" 3 @ values "0.7" 6)));
   [%expect
     {|
@@ -635,5 +636,6 @@ small := sd([0.1, 0.10000000000000002]) == 0.0|}
     skipped : Bool? = TRUE
     none : [Float?] = [None, None, None]
     small : Bool? = FALSE
+    large : Bool? = TRUE
     |}]
 ;;
