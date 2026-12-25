@@ -757,7 +757,10 @@ and node names (e : C.expr) : P.expr =
         | Running _ ->
           P.call
             "rp_prefix_input"
-            [ values; P.Bool (C.decided decision = Fail); P.Bool (Host.integer input) ]
+            [ values
+            ; P.Str (Host.policy_name names (C.decided decision))
+            ; P.Bool (Host.integer input)
+            ]
         | Ranking _ when C.decided decision = Fail ->
           P.call "rp_present_vector" [ values ]
         | _ -> values)
