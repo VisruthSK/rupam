@@ -1,5 +1,5 @@
 module T = Types
-module C = TransformIR
+module C = Draft
 
 type kind =
   | Policy
@@ -117,17 +117,26 @@ let discharge decisions =
   C.rewrite (fun (e : C.expr) ->
     match e.node with
     | Reduce (r, Pending stamp, x) when List.mem_assoc stamp decisions ->
-      { e with node = Reduce (r, List.assoc stamp decisions, x) }
+      C.remake e (Reduce (r, List.assoc stamp decisions, x))
     | Window (Ranking ({ decision = Pending stamp; _ } as r), order)
       when List.mem_assoc stamp decisions ->
-      { e with
-        node = Window (Ranking { r with decision = List.assoc stamp decisions }, order)
-      }
+      C.remake
+        e
+        (Window
+           ( Ranking
+               { ties = r.ties; input = r.input; decision = List.assoc stamp decisions }
+           , order ))
     | Window (Running ({ decision = Pending stamp; _ } as r), order)
       when List.mem_assoc stamp decisions ->
-      { e with
-        node = Window (Running { r with decision = List.assoc stamp decisions }, order)
-      }
+      C.remake
+        e
+        (Window
+           ( Running
+               { average = r.average
+               ; input = r.input
+               ; decision = List.assoc stamp decisions
+               }
+           , order ))
     | _ -> e)
 ;;
 

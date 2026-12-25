@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module C = Draft
 
 type rows =
   | Nonempty
@@ -14,7 +14,7 @@ type context =
       -> C.table
       -> Syntax.expr
       -> C.expr
-  ; facts : C.table -> Fact.t
+  ; facts : C.table -> Types.t Fact.t
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -801,7 +801,7 @@ let summarize context span t g =
 ;;
 
 let computed_refinement name facts (value : C.expr) =
-  if Fact.numeric value.typ && not (C.reduces value)
+  if Fact.numeric Fact.draft value.typ && not (C.reduces value)
   then (
     let interval = Fact.interval facts value in
     if Interval.is_top interval then [] else [ name, interval ])
@@ -851,7 +851,7 @@ let preserve span m name =
 let redirected name copy =
   C.rewrite (fun e ->
     match e.node with
-    | Column n when n = name -> { e with node = Column copy }
+    | Column n when n = name -> C.remake e (Column copy)
     | _ -> e)
 ;;
 
@@ -1398,7 +1398,7 @@ let domain context (t : C.table) (label, (x : Syntax.expr)) =
     in
     if T.is_optional element
     then fail x.span Wrong_arguments "The values you give a domain cannot be missing";
-    ignore (storable x.span { values with typ = element });
+    ignore (storable x.span (C.retype element values));
     if C.reads_rows values && C.computed_domain values = None
     then
       fail
@@ -1479,7 +1479,7 @@ let complete context span (t : C.table) g =
   List.iter
     (function
       | C.Observed _ -> ()
-      | Supplied { name; holds; values } ->
+      | Supplied { name; holds; values : C.expr } ->
         let stored = column values.span t name in
         (match T.unify_base (T.scalar stored) (T.scalar holds) with
          | () -> ()

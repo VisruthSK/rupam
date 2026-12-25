@@ -8,7 +8,7 @@ type t =
   ; kind : kind
   ; reduced : Types.t
   ; result : Types.presence_var option
-  ; depends : TransformIR.id list
+  ; depends : Draft.id list
   ; origin : Syntax.span
   ; reader : string
   ; via : (string * Syntax.span) option
@@ -16,19 +16,19 @@ type t =
 
 type ledger
 
-val ledger : ?parameters:TransformIR.id list -> stamp:(unit -> int) -> unit -> ledger
+val ledger : ?parameters:Draft.id list -> stamp:(unit -> int) -> unit -> ledger
 val outside : ledger -> ledger
 val raised : ledger -> t list
-val remember : ledger -> TransformIR.id -> TransformIR.expr -> unit
+val remember : ledger -> Draft.id -> Draft.expr -> unit
 
 val reduction
   :  ?result:Types.presence_var
   -> ledger
   -> Syntax.span
   -> Prelude.reduction
-  -> TransformIR.policy option
-  -> TransformIR.expr
-  -> TransformIR.decision
+  -> Draft.policy option
+  -> Draft.expr
+  -> Types.t Draft.decision
 
 (** The missing-value decision of a transform that reads a whole column, such as
     [rank], and with [positional] the order it needs. *)
@@ -37,19 +37,19 @@ val transform
   -> Syntax.span
   -> name:string
   -> positional:bool
-  -> TransformIR.policy option
-  -> TransformIR.expr
-  -> TransformIR.decision
+  -> Draft.policy option
+  -> Draft.expr
+  -> Types.t Draft.decision
 
 val instantiate
   :  ledger
   -> via:string * Syntax.span
-  -> parameters:TransformIR.id list
-  -> arguments:TransformIR.expr list
+  -> parameters:Draft.id list
+  -> arguments:Draft.expr list
   -> copy:(Types.t -> Types.t)
-  -> missing:TransformIR.policy option
+  -> missing:Draft.policy option
   -> t list
-  -> TransformIR.expr
-  -> TransformIR.expr
+  -> Draft.expr
+  -> Draft.expr
 
-val close : ledger -> TransformIR.expr -> TransformIR.expr
+val close : ledger -> Draft.expr -> Draft.expr

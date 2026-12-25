@@ -62,10 +62,10 @@ let csv (names, rows) = String.concat "\n" (List.map (String.concat ",") (names 
 
 (* The reference finds a pivot's columns as a session does, by running what precedes it. *)
 let levels (env : Scope.env) table column =
-  let found = TransformIR.distinct_values table column in
+  let found = Program.distinct_values table column in
+  let typ = Ground.single (Table (Ground.closed found.schema)) in
   let show =
-    TransformIR.Show
-      (Lower.expr env (Infer.table_value (TransformIR.table_span table) found))
+    Program.Show (Program.solved (Program.table_span table) typ (Program.table found))
   in
   let _, shown =
     Reference.run ~root:env.directory [] (List.rev (show :: env.pending_rev))
@@ -89,6 +89,12 @@ let shown_validations found =
   else Some (String.concat "\n" (List.map Validation.summary found))
 ;;
 
+let consistent items =
+  Option.iter
+    (fun rule -> failwith ("The checked program breaks a rule: " ^ rule))
+    (Program.violation items)
+;;
+
 let evaluate ?(root = Sys.getcwd ()) source =
   let found = ref [] in
   let report v = found := v :: !found in
@@ -99,6 +105,7 @@ let evaluate ?(root = Sys.getcwd ()) source =
         (Elaborate.environment ~inputs ~directory:root ~strict:true ())
         declarations
     in
+    consistent items;
     let env, shown = Reference.run ~report ~root [] items in
     match List.rev declarations, List.rev items with
     | { declaration = Let (name, Some _, _); _ } :: _, _ ->
@@ -108,16 +115,16 @@ let evaluate ?(root = Sys.getcwd ()) source =
       , None )
     | _, items ->
       (match items with
-       | TransformIR.Define (id, e) :: _ ->
+       | Program.Define (id, e) :: _ ->
          let render v =
            match Reference.rows v with
            | Some (names, rows) ->
              String.concat "\n" (List.map (String.concat ",") (names :: rows))
            | None -> Reference.display v
          in
-         Some (Types.display e.typ), Option.map render (List.assoc_opt id.stamp env)
+         Some (Ground.display e.typ), Option.map render (List.assoc_opt id.stamp env)
        | (Show e | Write (e, _)) :: _ ->
-         ( Some (Types.display e.typ)
+         ( Some (Ground.display e.typ)
          , Option.map
              (fun (_, v) -> Reference.display v)
              (List.nth_opt (List.rev shown) 0) )
@@ -162,8 +169,8 @@ let rows session name =
 ;;
 
 let fits typ (value : Arrow_result.value) =
-  match value, Types.repr (Types.scalar typ) with
-  | Missing, _ -> Types.is_optional typ
+  match value, Ground.scalar typ with
+  | Missing, _ -> Ground.is_optional typ
   | Bool _, Bool
   | Int _, Int
   | Float _, Float
@@ -191,7 +198,7 @@ let misfit session name =
                    (row + 1)
                    name
                    (cell value)
-                   (Types.display typ)))
+                   (Ground.display typ)))
          (Seq.init (Session.total result) Fun.id))
     table.schema
 ;;
@@ -199,7 +206,7 @@ let misfit session name =
 let advertised session name =
   List.find_map
     (function
-      | TransformIR.Define (id, e) when id.name = name -> Some (Types.display e.typ)
+      | Program.Define (id, e) when id.name = name -> Some (Ground.display e.typ)
       | Define _ | Variant _ | Show _ | Write _ -> None)
     (List.rev (Session.items session))
 ;;
@@ -208,7 +215,7 @@ let on_session session source =
   let last_value events =
     List.fold_left
       (fun last -> function
-         | Session.Value (text, typ) -> Some (Types.display typ), Some text
+         | Session.Value (text, typ) -> Some (Ground.display typ), Some text
          | _ -> last)
       (None, None)
       events
@@ -266,11 +273,11 @@ let ordering source =
   with
   | _, items ->
     (match List.rev items with
-     | ( Define (_, { node = Table t; _ })
-       | Show { node = Table t; _ }
-       | Write ({ node = Table t; _ }, _) )
+     | ( Define (_, { node = Embedded (Transform (Table t)); _ })
+       | Show { node = Embedded (Transform (Table t)); _ }
+       | Write ({ node = Embedded (Transform (Table t)); _ }, _) )
        :: _ ->
-       (match TransformIR.totality t, TransformIR.sorted_by t with
+       (match Program.totality t, Program.sorted_by t with
         | Total, _ -> Total
         | (Unordered | Unproved _ | Unprovable), sorted ->
           Sorted_by (Option.value sorted ~default:[]))
@@ -356,15 +363,22 @@ let same ordering expected actual =
 let parquet_cell typ = function
   | None -> "None"
   | Some text ->
-    (match Types.repr (Types.scalar typ) with
+    (match Ground.scalar typ with
      | Bool -> Display.bool (text = "true")
      | Float -> Display.float (float_of_string text)
      | String | Path | Variant _ -> Display.quote text
      | Date -> Display.date_literal text
      | Time -> Display.time_literal text
      | Regex -> Display.regex_literal text
-     | Int | Duration | Period | Tuple _ | Record _ | Table _ | Arrow _ | Nested _ | Var _
-       -> text)
+     | Int
+     | Duration
+     | Period
+     | Tuple _
+     | Record _
+     | Table _
+     | Arrow _
+     | Nested _
+     | Parameter _ -> text)
 ;;
 
 let script_rows schema path =
@@ -402,13 +416,13 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
       typ, List.find_opt (fun line -> line <> "") (List.rev_map String.trim lines)
     in
     match List.rev items with
-    | TransformIR.Define (id, e) :: _ ->
+    | Program.Define (id, e) :: _ ->
       let span = e.span in
       let subject : Syntax.expr = { form = Name (Bare, id.name); span } in
       let _, show = Elaborate.item env { declaration = Evaluate subject; span } in
-      let typ = Some (Types.display e.typ) in
+      let typ = Some (Ground.display e.typ) in
       (match show with
-       | [ Show ({ node = Table t; _ } as visible) ] ->
+       | [ Show ({ node = Embedded (Transform (Table t)); _ } as visible) ] ->
          let path = Filename.temp_file "rupam-script-result-" ".parquet" in
          Fun.protect
            ~finally:(fun () -> Sys.remove path)
@@ -416,7 +430,7 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
               ignore (run (items @ [ Write (visible, Location.from_cwd path) ]));
               typ, Some (script_rows t.schema path))
        | _ -> printed (items @ show) typ)
-    | (Show e | Write (e, _)) :: _ -> printed items (Some (Types.display e.typ))
+    | (Show e | Write (e, _)) :: _ -> printed items (Some (Ground.display e.typ))
     | Variant _ :: _ | [] -> printed items None
   with
   | typ, value ->

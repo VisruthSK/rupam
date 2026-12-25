@@ -1,50 +1,56 @@
 type subject =
   | Column of string
-  | Variable of TransformIR.id
+  | Variable of Grammar.id
 
-type t
+type 't t
 
-val empty : t
-val with_rows : nonempty:bool -> t -> t
+val draft : Types.t t
+val solved : Ground.t t
+val with_rows : nonempty:bool -> 't t -> 't t
 
 val with_helpers
-  :  (TransformIR.id -> (TransformIR.id list * TransformIR.expr) option)
-  -> t
-  -> t
+  :  (Grammar.id -> (Grammar.id list * 't Grammar.tree) option)
+  -> 't t
+  -> 't t
 
-val with_known : (TransformIR.id -> Interval.t option) -> t -> t
-val numeric : Types.t -> bool
+val with_known : (Grammar.id -> Interval.t option) -> 't t -> 't t
+val numeric : 't t -> 't -> bool
 val same : subject -> subject -> bool
-val subject_of : TransformIR.expr -> subject option
-val of_table : TransformIR.table -> t
-val columns : t -> (string * Interval.t) list
-val relations : t -> (string * TransformIR.combination * string * Interval.t) list
-val present_columns : t -> string list
-val present_subjects : t -> subject list
-val interval : t -> TransformIR.expr -> Interval.t
-val assume : t -> TransformIR.expr -> bool -> t
-val restrict : t -> subject -> Interval.t -> t
+val subject_of : 't t -> 't Grammar.tree -> subject option
+val of_table : Draft.table -> Types.t t
+val columns : 't t -> (string * Interval.t) list
+val relations : 't t -> (string * Grammar.combination * string * Interval.t) list
+val present_columns : 't t -> string list
+val present_subjects : 't t -> subject list
+val interval : 't t -> 't Grammar.tree -> Interval.t
+val assume : 't t -> 't Grammar.tree -> bool -> 't t
+val restrict : 't t -> subject -> Interval.t -> 't t
 
 type domain =
   | Nonzero
   | Nonnegative
   | Positive
 
-type obligation =
-  | Domain of TransformIR.expr * domain
-  | Power of TransformIR.expr * TransformIR.expr
+type 't obligation =
+  | Domain of 't Grammar.tree * domain
+  | Power of 't Grammar.tree * 't Grammar.tree
 
 type verdict =
   | Proven
   | Invalid
   | Unknown
 
-val obligation : TransformIR.expr -> obligation list
-val operands : obligation -> TransformIR.expr list
-val map_obligation : (TransformIR.expr -> TransformIR.expr) -> obligation -> obligation
-val check : t -> obligation -> verdict
-val requirement_text : obligation -> string
-val known_text : t -> obligation -> string
-val unproven : TransformIR.expr -> obligation list
-val violation : obligation -> TransformIR.expr
-val violation_text : obligation -> string
+val obligation : 't Grammar.tree -> 't obligation list
+val operands : 't obligation -> 't Grammar.tree list
+
+val map_obligation
+  :  ('t Grammar.tree -> 't Grammar.tree)
+  -> 't obligation
+  -> 't obligation
+
+val check : 't t -> 't obligation -> verdict
+val requirement_text : 't t -> 't obligation -> string
+val known_text : 't t -> 't obligation -> string
+val unproven : Program.expr -> Ground.t obligation list
+val violation : Ground.t obligation -> Program.expr
+val violation_text : Ground.t obligation -> string

@@ -1,0 +1,16 @@
+status = "active"
+title = "An untaken group arm overflows"
+section = "guarantees.md#control-flow"
+program = '''`match n() { 2 => 0, _ => sum(i) }` where the group of two rows would overflow'''
+expected = '''`[0, 7]`: only the group that takes the arm is checked'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/large_ints.csv")
+t := s |> summarize(total := match n() { 2 => 0, _ => sum(i) }, by = g)
+'''
+
+[expect]
+value = '''g,total
+"A",0
+"B",7'''

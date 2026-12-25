@@ -1,0 +1,17 @@
+status = "active"
+title = "Match on a group's value"
+section = "types.md#shapes-and-lifting"
+program = '''`match sum(x) { 0.0 => 0.0, total => max(x) / total }` for each `g` in `summarize`'''
+expected = '''one arm for each group, as `if` chooses: `[0.6666666666666666, 0.0, 1.0]`'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/shares.csv")
+t := s |> summarize(top := match sum(x) { 0.0 => 0.0, total => max(x) / total }, by = g)
+'''
+
+[expect]
+value = '''g,top
+"A",0.6666666666666666
+"B",0.0
+"C",1.0'''

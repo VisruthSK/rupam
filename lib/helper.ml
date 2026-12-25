@@ -1,5 +1,5 @@
 module T = Types
-module C = TransformIR
+module C = Draft
 open Scope
 
 let signature (h : helper) copy =
@@ -10,7 +10,7 @@ let signature (h : helper) copy =
 
 let flag presence = { (T.single Bool) with presence }
 let scope copy (h : helper) = copy (flag h.empty)
-let retype copy = C.rewrite (fun (e : C.expr) -> { e with typ = copy e.typ })
+let retype copy = C.rewrite (fun (e : C.expr) -> C.retype (copy e.typ) e)
 
 let generic_number (t : T.t) =
   match T.repr (T.present t).base with
@@ -41,13 +41,13 @@ let host_promoted =
            | Less_equal
            | Greater_equal ) as op)
         , a
-        , b ) -> { e with node = Binary (op, operand a, operand b) }
+        , b ) -> C.remake e (Binary (op, operand a, operand b))
     | _ -> e)
 ;;
 
 let at span (h : helper) =
   { h with
-    body = C.rewrite (fun (e : C.expr) -> { e with span }) h.body
+    body = C.rewrite (fun (e : C.expr) -> C.respan span e) h.body
   ; requirements =
       List.map (fun (r : Requirement.t) -> { r with origin = span }) h.requirements
   }
@@ -63,9 +63,10 @@ let freshen env e =
       e
 ;;
 
+let opened env (h : helper) copy = freshen env (retype copy h.body)
+
 let body env (h : helper) copy args =
-  retype copy h.body
-  |> freshen env
+  opened env h copy
   |> C.replace (List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args)
 ;;
 
@@ -81,10 +82,9 @@ let propagates (id : C.id) body =
           | Unary _
           | Convert _
           | Field _
-          | Lift _
           | Let _
           | Apply _
-          | Call _ -> false
+          | Use _ -> false
           | Binary (op, _, _) -> op = And || op = Or
           | Builtin (row, _) -> row = Present || row = Absent
           | Absent
@@ -92,7 +92,6 @@ let propagates (id : C.id) body =
           | Reduce _
           | Window _
           | Count
-          | Each _
           | If _
           | Coalesce _
           | Require _
@@ -109,8 +108,7 @@ let propagates (id : C.id) body =
           | Foreign _
           | Text _
           | Absolute_path _
-          | Table _
-          | Lookup _ -> true)
+          | Embedded _ -> true)
        body)
 ;;
 

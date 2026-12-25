@@ -135,7 +135,7 @@ let lock target strict path =
               (resolved project path)
               (List.filter
                  (function
-                   | TransformIR.Define _ -> true
+                   | Program.Define _ -> true
                    | Show _ | Write _ | Variant _ -> false)
                  items)));
     let entry = Lock.establish ~project ~source:path items in
@@ -157,7 +157,7 @@ let transform_ir strict path =
     with_program path (fun ds ->
       List.iter
         (fun item ->
-           print_endline (Sexplib0.Sexp.to_string_hum (TransformIR.sexp_of_item item)))
+           print_endline (Sexplib0.Sexp.to_string_hum (Program.sexp_of_item item)))
         (elaborate project path ds)))
 ;;
 

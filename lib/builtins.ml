@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module C = Draft
 open Terms
 
 type context =
@@ -19,97 +19,6 @@ type context =
 
 let fail = Scope.fail
 let elementwise (param : T.t) = T.shape_now param.shape = Some Scalar
-
-let signature level (row : Prelude.row) =
-  let number () = T.fresh ~kind:Number level in
-  let int = T.single Int
-  and float = T.single Float
-  and bool = T.single Bool
-  and string = T.single String
-  and date = T.single Date in
-  let arrow args result = T.single (Arrow (args, result)) in
-  match row with
-  | Abs ->
-    let a = number () in
-    [ a ], a
-  | Sign -> [ number () ], int
-  | Sqrt | Exp | Log | Log2 | Log10 | Floor | Ceiling | Trunc | Round -> [ float ], float
-  | Round_digits -> [ float; int ], float
-  | Pmin | Pmax ->
-    let a = number () in
-    [ a; a ], a
-  | Present | Absent -> [ T.optional (T.fresh_element level) ], bool
-  | Length -> [ string ], int
-  | Lower | Upper | Trim -> [ string ], string
-  | Starts | Ends -> [ string; string ], bool
-  | Detect -> [ string; T.single Regex ], bool
-  | Absolute -> [ T.single Path ], string
-  | Year_of | Month_of | Day_of | Wday | Yday -> [ date ], int
-  | Hour_of | Minute_of | Second_of -> [ T.single Time ], int
-  | Floor_year | Floor_month | Floor_week -> [ date ], date
-  | Days -> [ int ], T.single Duration
-  | Months -> [ int ], T.single Period
-  | Parse (parsed, invalid) ->
-    let arguments, value =
-      match parsed with
-      | Date_text -> [ string; string ], date
-      | Primitive_text Int -> [ string ], int
-      | Primitive_text Float -> [ string ], float
-      | Primitive_text Bool -> [ string ], bool
-    in
-    ( arguments
-    , (match invalid with
-       | Fails -> value
-       | Is_missing -> T.optional value) )
-  | Size -> [ T.vector (T.fresh_element level) ], int
-  | Reverse | Sorted | Deduplicate ->
-    let a = T.vector (T.fresh_element level) in
-    [ a ], a
-  | Map_each ->
-    let a = T.fresh_element level
-    and b = T.fresh_element level in
-    [ T.vector a; arrow [ a ] b ], T.vector b
-  | Retain ->
-    let a = T.fresh_element level in
-    [ T.vector a; arrow [ a ] bool ], T.vector a
-  | Accumulate ->
-    let a = T.fresh_element level
-    and b = T.fresh level in
-    [ T.vector a; b; arrow [ b; a ] b ], b
-  | Sequence ->
-    let n = number () in
-    [ n; n; n ], T.vector n
-;;
-
-let folded : Prelude.combine -> T.kind = function
-  | Add | Multiply -> Number
-  | Least | Greatest -> Comparable
-  | Either | Both -> Any
-;;
-
-let typ level : Prelude.builtin -> T.t =
-  let arrow args result = T.single (Arrow (args, result)) in
-  function
-  | Row row ->
-    let args, result = signature level row in
-    arrow args result
-  | Reduction (Fold ((Add | Least | Greatest) as fold)) ->
-    let a = T.fresh ~kind:(folded fold) level in
-    arrow [ T.optional a ] (T.optional a)
-  | Reduction (Fold Multiply | Mean | Median | Var | Sd) ->
-    arrow [ T.optional (T.fresh ~kind:Number level) ] (T.optional (T.single Float))
-  | Reduction (Fold (Either | Both)) ->
-    let a = T.optional (T.single Bool) in
-    arrow [ a ] a
-  | Reduction Distinct -> arrow [ T.optional (T.fresh_element level) ] (T.single Int)
-  | Reduction (First | Last) ->
-    let a = T.fresh_element level in
-    arrow [ T.optional a ] (T.optional a)
-  | Reduction Count -> arrow [] (T.single Int)
-  | Coalesce ->
-    let a = T.fresh_element level in
-    arrow [ T.optional a; a ] a
-;;
 
 let reduction_presence ctx (input : T.t) =
   let empty = T.fresh_presence ctx.level in
@@ -327,11 +236,11 @@ let specialized ctx (row : Prelude.row) (values : C.expr list) =
   | Absolute, [ path ] ->
     (match known path with
      | Some (Path s | Text s) ->
-       row, [ { path with node = Constant (Path s); typ = T.single Path } ]
+       row, [ C.remake ~typ:(T.single Path) path (Constant (Path s)) ]
      | Some _ | None -> row, values)
   | Detect, [ x; pattern ] ->
     let parsed r =
-      row, [ x; { pattern with node = Constant (Regex r); typ = T.single Regex } ]
+      row, [ x; C.remake ~typ:(T.single Regex) pattern (Constant (Regex r)) ]
     in
     (match known pattern with
      | None -> row, values
@@ -352,10 +261,7 @@ let specialized ctx (row : Prelude.row) (values : C.expr list) =
                  | Text text -> parsed_constant x.span picture text
                  | _ -> ())
               (ctx.constant x);
-          ( row
-          , [ x
-            ; { format with node = Constant (Picture picture); typ = T.single String }
-            ] )
+          row, [ x; C.remake ~typ:(T.single String) format (Constant (Picture picture)) ]
         | Error problem -> fail format.span Wrong_arguments problem)
      | Some _ | None -> row, values)
   | _ -> row, values
@@ -373,9 +279,8 @@ let settle ctx =
     match e.node with
     | Builtin (row, values) when unsettled row values ->
       (match specialized ctx row values with
-       | Absolute, [ { node = Constant (Path s); _ } ] ->
-         { e with node = Absolute_path s }
-       | row, values -> { e with node = Builtin (row, values) })
+       | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
+       | row, values -> C.remake e (Builtin (row, values)))
     | _ -> e)
 ;;
 
@@ -414,7 +319,7 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
       | _ -> specialized ctx row values
     in
     let params, result =
-      match signature ctx.level row, row, values with
+      match Signature.row ctx.level row, row, values with
       | (params, result), Floor_month, [ _; _ ] -> params @ [ T.single String ], result
       | signature, _, _ -> signature
     in
@@ -422,7 +327,7 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
     let e = scalar_row ctx span row params result values in
     (match row, values with
-     | Absolute, [ { node = Constant (Path s); _ } ] -> { e with node = Absolute_path s }
+     | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
      | _ -> e)
   | Reduction Count, [] ->
     if not ctx.in_table then fail span Column_required "n() counts the rows of a table";
@@ -462,7 +367,7 @@ and reduction ctx span n r missing (v : C.expr) =
   let v, result =
     match r with
     | Fold ((Add | Least | Greatest) as fold) ->
-      expect_base span (T.fresh_base ~kind:(folded fold) ctx.level) value;
+      expect_base span (T.fresh_base ~kind:(Signature.folded fold) ctx.level) value;
       v, one_present value
     | Mean | Sd ->
       let { Scope.base; present } = List.assoc (Prelude.reduction_name r) ctx.defined in

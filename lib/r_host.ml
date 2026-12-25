@@ -1,5 +1,5 @@
-module C = TransformIR
-module T = Types
+module C = Program
+module T = Ground
 module R = R_syntax
 
 let reserved =
@@ -61,7 +61,7 @@ let representation (t : T.t) =
   | String | Path | Regex -> Atomic Character
   | Date -> Atomic Day
   | Time -> Atomic Clock
-  | Var _ -> Generic
+  | Parameter _ -> Generic
   | Tuple _ | Record _ | Table _ | Variant _ | Arrow _ | Nested _ -> Listed
 ;;
 
@@ -346,7 +346,7 @@ let in_domain names (e : C.expr) go =
 ;;
 
 let structural (t : T.t) =
-  T.shape_now t.shape = Some Vector
+  t.shape = Some Vector
   ||
   match representation t with
   | Atomic _ -> false
@@ -452,16 +452,16 @@ let rec equal (t : T.t) a b =
     | first :: rest ->
       List.fold_left (fun both part -> R.Binary (Both_scalar, both, part)) first rest
   in
-  let plain = T.shape_now t.shape <> Some Vector && not (T.is_optional t) in
-  match T.repr t.base with
+  let plain = t.shape <> Some Vector && not (T.is_optional t) in
+  match t.base with
   | Nested t when plain -> equal t a b
   | Tuple parts when plain ->
     fields (List.mapi (fun i t -> t, R.Number (string_of_int (i + 1))) parts)
-  | Record row when plain && (T.resolve_row row).rest = None ->
-    fields (List.map (fun (n, t) -> t, R.String n) (T.resolve_row row).fields)
+  | Record row when plain && row.rest = None ->
+    fields (List.map (fun (n, t) -> t, R.String n) row.fields)
   | _ when plain && not (structural t) -> R.Binary (Equal, a, b)
   | _ ->
-    (match representation t, T.shape_now t.shape with
+    (match representation t, t.shape with
      | Atomic atom, Some shape when not (shape = Vector && T.is_optional t) ->
        let bare v = R.call (converter atom) [ v ] in
        R.call "identical" [ bare a; bare b ]
@@ -469,7 +469,7 @@ let rec equal (t : T.t) a b =
 ;;
 
 let equal t a b =
-  match T.repr t.T.base with
+  match t.T.base with
   | Tuple _ | Record _ ->
     named_once "left" a (fun a -> named_once "right" b (fun b -> equal t a b))
   | _ -> equal t a b
@@ -489,7 +489,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Constant c -> Dplyr.constant c
     | Absent -> none e.typ
     | Variable { stamp = 0; name } ->
-      (match Prelude.find name, T.repr e.typ.base with
+      (match Prelude.find name, e.typ.base with
        | Some (Row row), Arrow (params, result) ->
          let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
          R.Function
@@ -540,11 +540,11 @@ module Make (Tables : Dplyr.TABLES) = struct
            (go a)
            (go b)
        with
-       | Some v when T.repr (T.scalar e.typ) = Date -> dated names v
+       | Some v when T.scalar e.typ = Date -> dated names v
        | Some v -> v
        | None -> R.Binary (operator op, go a, go b))
     | Convert x ->
-      (match T.repr (T.scalar x.typ), T.repr (T.scalar e.typ) with
+      (match T.scalar x.typ, T.scalar e.typ with
        | Bool, _ -> Dplyr.double (go x)
        | Float, Int when Host.checked names -> R.call "rp_whole" [ go x ]
        | _ -> go x)
@@ -592,16 +592,14 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Lambda (ids, body) ->
       (match C.called ids body with
        | Some helper when not (Host.checked names && C.integer_arithmetic body) ->
-         go { e with node = Variable helper }
+         go (C.remake e (Variable helper))
        | _ -> R.Function (List.map (Host.name names) ids, go body))
     | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
-    | Call { inline = Some body; _ } when Host.checked names && C.integer_arithmetic body
-      -> go body
-    | Call { helper; args; body = None; _ } ->
+    | Call { inline = body; _ } when Host.checked names && C.integer_arithmetic body ->
+      go body
+    | Call { helper; args; _ } ->
       R.Call
-        ( go { e with node = Variable helper }
-        , List.map (fun a -> R.Positional (go a)) args )
-    | Call _ -> invalid_arg "A helper call reached the R host before lowering"
+        (go (C.remake e (Variable helper)), List.map (fun a -> R.Positional (go a)) args)
     | Construct (tag, args) ->
       let shapes =
         `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
@@ -657,7 +655,7 @@ module Make (Tables : Dplyr.TABLES) = struct
              | Shown (x, Some (Number_format spec)) ->
                [ Dplyr.format_number (go x) (Host.number_format x spec) ]
              | Shown (x, None) ->
-               [ (match T.repr (T.scalar x.typ) with
+               [ (match T.scalar x.typ with
                   | String | Path | Regex -> go x
                   | Int -> Dplyr.integer_text (go x)
                   | Float -> R.call "rp_float" [ go x ]
@@ -667,8 +665,8 @@ module Make (Tables : Dplyr.TABLES) = struct
                   | _ -> R.call "rp_dynamic" [ go x ])
                ])
            (Host.inserted_text pieces))
-    | Table t -> D.table ~scalar:(value names) names t
-    | Lookup t ->
+    | Embedded (Transform (Table t)) -> D.table ~scalar:(value names) names t
+    | Embedded (Transform (Lookup t)) ->
       named_once
         "row"
         (R.call "as_tibble" [ D.table ~scalar:(value names) names t ])
@@ -717,7 +715,7 @@ module Make (Tables : Dplyr.TABLES) = struct
 
   and match_ names subject arms =
     let go = value names in
-    let rec pattern ?(typ = T.fresh 0) path
+    let rec pattern ?(typ = T.anything) path
       : C.pattern -> R.expr list * (C.id * R.expr) list
       = function
       | Wildcard -> [], []
@@ -799,7 +797,7 @@ module Make (Tables : Dplyr.TABLES) = struct
 
   let show names (e : C.expr) =
     match e.node with
-    | Table t ->
+    | Embedded (Transform (Table t)) ->
       R.call "print" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
     | _ when Host.prints_natively names -> R.call "print" [ value names e ]
     | _ ->
@@ -822,7 +820,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Define (id, e) ->
       let v =
         match e.node with
-        | Lambda _ | Table _ -> value names e
+        | Lambda _ | Embedded _ -> value names e
         | _ -> checked names (value names e)
       in
       Some (R.Assign (Host.name names id, v))
@@ -830,7 +828,8 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Show e -> Some (R.Expression (show names e))
     | Write (e, path) ->
       (match e.node with
-       | Table t -> Some (R.Expression (D.write ~scalar:(value names) names t ~path))
+       | Embedded (Transform (Table t)) ->
+         Some (R.Expression (D.write ~scalar:(value names) names t ~path))
        | _ -> None)
   ;;
 
@@ -872,7 +871,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     let code = fst (R.program body) in
     let setup = [ R.Verbatim (Preamble.used adapters code) ] in
     let setup =
-      if C.orders_text items then setup @ [ R.Verbatim byte_order ] else setup
+      if C.texts_ordered items then setup @ [ R.Verbatim byte_order ] else setup
     in
     R.program (setup @ body)
   ;;

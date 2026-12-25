@@ -140,13 +140,18 @@ results are compared. A pending case is specified but not yet implemented.
 | condition-over-vector | A condition over a vector | `x := [1.0, 5.0]; if (x > 2.0) x else 0.0` | `[0.0, 5.0]`: the condition chooses at each element and evaluates only the chosen branch there | active |
 | converting-helper-as-value | A scalar helper that converts its argument, as a value | `half(x) := x / 2; map([1, 2], half)` | `[0.5, 1.0]`: only a helper that reduces its argument cannot be passed as a value | active |
 | fallback-over-vector | A fallback over a vector | `coalesce([1, None], 0)` | `[1, 0]`, with no missing item left: `coalesce` and `??` lift over a vector | active |
+| group-match-with-column-arms | Group match with column arms | `match sum(x) { 0.0 => 0.0, total => x / total }` for each `g` in `mutate` | one arm for each group, whose column keeps a value for each row | active |
 | guard-leaves-reduction-unrefined | A guard does not refine a reduction's input | `d \|> mutate(a := if (some(value)) mean(value) else 0.0)` over a column that can be missing | `missing-policy-required`: `mean` also reads the rows where the guard is false | active |
 | keep-where-other-present | One vector kept where another is present | `match? y { _ => x }` centred and squared, with and without missing items | only complete pairs are read; no policy is needed when nothing is missing | active |
 | library-function-as-value | A scalar library function as a value | `map([1, 0, -1], positive)` | `[1, None, None]` | active |
 | lifting-over-vectors | Lifting over vectors | `square([1, 2, 3])` and `[1, 2] + [3, 4]` | `([1, 4, 9], [4, 6])`: functions and operators lift over vectors | active |
+| match-on-group-value | Match on a group's value | `match sum(x) { 0.0 => 0.0, total => max(x) / total }` for each `g` in `summarize` | one arm for each group, as `if` chooses: `[0.6666666666666666, 0.0, 1.0]` | active |
 | match-optional-vector | Match over a vector with missing items | `match` with a `None` arm and `match?`, over `[1, None]` | the `None` arm answers for the missing item; `match?` leaves it missing | active |
 | match-over-vector | Match over a vector | a `match` on ranges, applied to a number and to a vector | chooses at each element | active |
 | match-several-vectors | Match over several vectors | `match x, y` where one subject is a vector and the other a vector or a number | the subjects lift together | active |
+| other-table-reads-column | Column captured by another table's stage | inside `mutate`, a block names a column and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the name reads the rows of the outer stage, which the inner stage does not have | active |
+| other-table-reads-reduction | Reduction captured by another table's stage | inside `mutate`, a block names `mean(x)` and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the reduction would read the inner table's rows instead of the outer ones | active |
+| other-table-reads-value | Single value captured by another table's stage | inside `mutate`, a block names a single value and uses it both in a `filter` of another table and beside a column | accepted: a single value has no rows of its own | active |
 | reduction-in-vector-arm | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
 | scalar-helper-over-column | Scalar helper lifted over a column | `mutate(s := square(revenue))` | element-wise; `s : Float` | active |
 | vector-attached-by-position | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
@@ -243,6 +248,7 @@ results are compared. A pending case is specified but not yet implemented.
 | underflow-not-positive | Underflow is not positive | `exp(-1000.0)` | `0.0`, no positive refinement | active |
 | vector-divide-by-zero | A zero divisor in a vector | `map([1, 0], fn(x) 1 / x)` | `refinement-required` in a session, for one element as for a column | active |
 | vector-domain-missing | A missing operand breaks no requirement | `8 / xs`, `7 % xs`, `sqrt(xs)`, `log2(xs)`, `xs ^ 0.5` and `2 ^ xs` over `xs := [4, None]` | the missing item stays missing, with no error | active |
+| zero-arm-protects-later-arm | A zero arm protects later arms | `match x { 0 => 0.0, n => 10 / n }` called with `0` and `4` | the second arm knows `n != 0`, as the `else` of `if (x == 0)` does: `[0.0, 2.5]` | active |
 | zero-times-column | Zero times a column is zero | `1.0 / (0 * id)` over an Int column `id` | refinement-required: the divisor is exactly 0 | active |
 
 ### [Conversions](types.md#conversions)
@@ -824,6 +830,7 @@ results are compared. A pending case is specified but not yet implemented.
 | nested-inactive-overflow | Overflow in a nested inactive branch | `if (a) (if (b) sum(x) else 0) else 1` where some row has `a` and another has `b`, but none has both, and `sum(x)` overflows | no overflow; a row demands the sum only when both conditions hold | active |
 | reduction-inside-coalesce | Reduction inside coalesce | `mutate(r := coalesce(x, mean(y)), by = g)` | `mean(y)` is demanded only in groups with a missing `x`, over all of that group's `y` | active |
 | reduction-inside-conditional | Reduction inside a conditional | `if (flag) mean(x) else 0.0` for group x `[2.0,4.0]`, flag `[TRUE,FALSE]` | `[3.0,0.0]`; full-group reduction, not selected subset | active |
+| untaken-group-arm-overflow | An untaken group arm overflows | `match n() { 2 => 0, _ => sum(i) }` where the group of two rows would overflow | `[0, 7]`: only the group that takes the arm is checked | active |
 
 ### [Execution](guarantees.md#execution)
 

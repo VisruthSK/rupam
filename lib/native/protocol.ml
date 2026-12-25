@@ -165,7 +165,7 @@ let diagnostic (d : Diagnostic.t) =
          ]) )
 ;;
 
-let typ t = `String (Types.display t)
+let typ t = `String (Ground.display t)
 
 let ordering : Page.ordering -> Yojson.Safe.t = function
   | Unordered -> `Null
@@ -175,7 +175,7 @@ let ordering : Page.ordering -> Yojson.Safe.t = function
          (fun (column, direction) ->
             `Assoc
               [ "column", `String column
-              ; "direction", `String (TransformIR.direction_name direction)
+              ; "direction", `String (Program.direction_name direction)
               ])
          keys)
 ;;
@@ -270,7 +270,7 @@ let event : Session.event -> Yojson.Safe.t = function
       ]
 ;;
 
-let item : TransformIR.item -> Yojson.Safe.t option = function
+let item : Program.item -> Yojson.Safe.t option = function
   | Define (id, e) -> Some (`Assoc [ "name", `String id.name; "type", typ e.typ ])
   | Show e | Write (e, _) -> Some (`Assoc [ "type", typ e.typ ])
   | Variant _ -> None

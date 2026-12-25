@@ -1,3 +1,9 @@
-val literal : Program.scalar -> Program.expr QCheck.Gen.t
-val expression : Program.column list -> Program.scalar -> int -> Program.expr QCheck.Gen.t
-val program : Program.program QCheck.Gen.t
+val literal : Generated.scalar -> Generated.expr QCheck.Gen.t
+
+val expression
+  :  Generated.column list
+  -> Generated.scalar
+  -> int
+  -> Generated.expr QCheck.Gen.t
+
+val program : Generated.program QCheck.Gen.t

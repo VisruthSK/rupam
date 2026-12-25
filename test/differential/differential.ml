@@ -315,7 +315,7 @@ let reference source =
     in
     let env, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
     match List.rev items with
-    | TransformIR.Define (id, _) :: _ ->
+    | Program.Define (id, _) :: _ ->
       Option.get (Reference.rows (List.assoc id.stamp env))
       |> fun (names, rows) -> Rows (names, rows)
     | _ -> Value (Reference.display (snd (List.hd (List.rev shown))))

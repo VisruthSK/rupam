@@ -1,0 +1,19 @@
+status = "active"
+title = "Reduction captured by another table's stage"
+section = "types.md#shapes-and-lifting"
+program = '''inside `mutate`, a block names `mean(x)` and then uses that name in a `filter` of another table'''
+expected = '''rejected with `row-domain-mismatch`: the reduction would read the inner table's rows instead of the outer ones'''
+
+[run]
+source = '''
+u := Table([{k = 1, x = 9.0}, {k = 2, x = 8.0}])
+t := Table([{x = 2.0}, {x = 1.0}])
+t |> mutate(z := {
+  m := mean(x)
+  w := u |> filter(k > m)
+  1
+})
+'''
+
+[expect]
+diagnostic = "row-domain-mismatch"

@@ -183,16 +183,23 @@ Windows.
    `standardize-reads-whole-column` on dplyr). The dynamic checks are
    done: they cover only the rows that reach an operation, and they name the
    violated requirement of `/`, `%`, `sqrt`, `log` and `^` and suggest a filter
-   or safe helper. The Core representation remains.
+   or safe helper. Core states which rows demand each operand, and the dynamic
+   checks and the reference evaluator both read that rule.
 7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
    combines columns from different stages or filters is rejected at the call.
+   A name bound to a column keeps the rows of its stage, and another table's
+   stage cannot read it (`other-table-reads-column`).
 8. **An intrinsically typed Core**: Core values exist only through checked
    constructors behind abstract types (GADTs where they pay), so an addition
    needs compatible operands and an aligned column operation needs domain
    evidence, and invalid Core cannot be built. The same holds at the
    interfaces to TransformIR, GraphIR and ModelIR. The Lean model already
-   works this way for its fragments.
+   works this way for its fragments. Core and TransformIR are done. GraphIR and
+   ModelIR meet the same interface (`Core.GRAMMAR`) when they are built.
+   Still unchecked: whether a column exists after a join, `bind_rows` or a
+   pivot whose columns come from the data, and the types of names bound by a
+   pattern.
 9. **A verified semantic kernel, designed**: a small checker that validates
     checked programs and each transformation's result. The large inference
     and optimisation code then needs no trust for soundness: only the kernel

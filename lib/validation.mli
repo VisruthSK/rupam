@@ -1,7 +1,7 @@
 (** What [validate] found for one check, and what its thresholds make of it. *)
 
 type t =
-  { check : TransformIR.check
+  { check : Program.check
   ; passed : int
   ; failed : int
   ; unknown : int
@@ -16,5 +16,5 @@ val summary : t -> string
 (** Fails when the check stops the run. *)
 val enforce : t -> unit
 
-val to_json : TransformIR.check -> string
-val of_json : string -> TransformIR.check
+val to_json : Program.check -> string
+val of_json : string -> Program.check
