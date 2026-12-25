@@ -39,7 +39,14 @@ h1(x) := h0(x) + x
 h2(x) := h1(x) < h0(x)
 of_int := h1(2)
 of_float := h1(2.5)|};
-  [%expect {||}]
+  [%expect
+    {|
+    h0 : (Number) -> Float
+    h1 : (Number) -> Float
+    h2 : (Number) -> Bool
+    of_int : Float
+    of_float : Float
+    |}]
 ;;
 
 let%expect_test "a helper predicate refines like its body" =
