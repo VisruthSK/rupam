@@ -1,0 +1,14 @@
+status = "active"
+title = "A conversion out of range before a missing condition"
+section = "types.md#conversions"
+program = '''`filter(0 < Int(floor(c)), missing = error)` where one `c` is `1e300` and another is missing'''
+expected = '''`conversion-range`: the conversion fails before the condition is read'''
+
+[run]
+source = '''
+readings := Table([{c = 1e300}, {c = None}, {c = 2.5}])
+result := readings |> filter(0 < Int(floor(c)), missing = error)
+'''
+
+[expect]
+diagnostic = "conversion-range"
