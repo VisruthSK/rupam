@@ -1,0 +1,12 @@
+(rule
+ (deps
+  (glob_files ../test/conformance/*.toml))
+ (action
+  (with-stdout-to
+   b2t2.md.generated
+   (run %{exe:../test/case/datasheet.exe} ../test/conformance))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff b2t2.md b2t2.md.generated)))

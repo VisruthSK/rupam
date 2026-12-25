@@ -1,0 +1,16 @@
+status = "active"
+title = "selectRows (by Boolean)"
+section = "b2t2.md#table-api"
+program = '''the rows of `students` where a condition holds'''
+expected = '''the benchmark's table; the condition reads the row instead of matching by position'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+result := students |> filter(name != "Alice")
+'''
+
+[expect]
+value = '''name,age,favorite color
+"Bob",12,"blue"
+"Eve",13,"red"'''

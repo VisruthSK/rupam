@@ -1,0 +1,17 @@
+status = "active"
+title = "dropColumns"
+section = "b2t2.md#table-api"
+program = '''drop both exams from `gradebook`'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+result := gradebook |> select(-final, -midterm)
+'''
+
+[expect]
+value = '''name,age,quiz1,quiz2,quiz3,quiz4
+"Bob",12,8,9,7,9
+"Alice",17,6,8,8,7
+"Eve",13,7,9,8,8'''

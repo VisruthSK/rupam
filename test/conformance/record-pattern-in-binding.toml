@@ -1,0 +1,14 @@
+status = "pending"
+title = "Record pattern in a binding"
+section = "syntax.md#patterns"
+program = '''`{name, ..} := {name = "Ada", age = 36}`'''
+expected = '''`"Ada"`: a binding takes any irrefutable pattern'''
+
+[run]
+source = '''
+{name, ..} := {name = "Ada", age = 36}
+name
+'''
+
+[expect]
+value = '''"Ada"'''

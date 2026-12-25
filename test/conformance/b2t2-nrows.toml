@@ -1,0 +1,15 @@
+status = "active"
+title = "nrows"
+section = "b2t2.md#table-api"
+program = '''count the rows of `studentsMissing`'''
+expected = '''3, as a table of one row'''
+
+[run]
+source = '''
+students_missing := read_csv("conformance/data/students_missing.csv")
+result := students_missing |> count()
+'''
+
+[expect]
+value = '''n
+3'''

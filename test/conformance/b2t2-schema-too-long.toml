@@ -1,0 +1,20 @@
+status = "active"
+title = "schemaTooLong"
+section = "b2t2.md#errors"
+program = '''a schema of four columns for rows of three'''
+expected = '''`type-mismatch` showing both schemas'''
+
+[run]
+source = '''
+students: Table<{name: String, age: Int, `favorite number`: Int, `favorite color`: String}> := Table(
+  [
+    {name = "Bob", age = 12, `favorite color` = "blue"},
+    {name = "Alice", age = 17, `favorite color` = "green"},
+    {name = "Eve", age = 13, `favorite color` = "red"}
+  ]
+)
+'''
+
+[expect]
+diagnostic = "type-mismatch"
+message = '''`favorite number`: Int'''
