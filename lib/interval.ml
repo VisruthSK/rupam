@@ -482,6 +482,7 @@ let complement t =
   match t.low, t.high with
   | Some _, None -> Some (make ~integral:t.integral ~nonzero:false None (flipped t.low))
   | None, Some _ -> Some (make ~integral:t.integral ~nonzero:false (flipped t.high) None)
+  | _ when as_point t = Some 0.0 -> Some (nonzero ~integral:t.integral)
   | _ -> None
 ;;
 

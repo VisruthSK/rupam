@@ -1,0 +1,14 @@
+status = "active"
+title = "A zero arm protects later arms"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`match x { 0 => 0.0, n => 10 / n }` called with `0` and `4`'''
+expected = '''the second arm knows `n != 0`, as the `else` of `if (x == 0)` does: `[0.0, 2.5]`'''
+
+[run]
+source = '''
+share(x) := match x { 0 => 0.0, n => 10 / n }
+[share(0), share(4)]
+'''
+
+[expect]
+value = '''[0.0, 2.5]'''

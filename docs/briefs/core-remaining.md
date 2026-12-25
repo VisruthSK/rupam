@@ -48,26 +48,6 @@ now, because a `match` over a column is already `if`s when it is checked.
 Confirm it still is after this change, with an arm that would overflow if it
 ran.
 
-## Author decision: what an arm after a literal knows
-
-These two helpers mean the same thing, and only the first accepts `f(0)`:
-
-```
-f(x) := if (x == 0) 0.0 else 10 / x
-f(x) := match x { 0 => 0.0, n => 10 / n }
-```
-
-The second is `refinement-required`. The
-[specification](../spec/types.md#sign-interval-and-presence-refinements) lets
-an arm know the complement of an earlier half-line arm, and says nothing about
-an earlier literal arm.
-
-- Let an arm after an unguarded literal arm know that the subject is not that
-  literal, as the `else` of `if (x == 0)` does.
-- Keep the rule. Authors write `if`, or a guard on the arm.
-
-I recommend the first. It accepts more programs and rejects none.
-
 ## Cost of checking
 
 The benchmark jobs measured `check-long` 6.9% slower for the checker's own
