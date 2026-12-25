@@ -525,6 +525,40 @@ let%expect_test "a chain of nested helpers costs linear elaboration" =
     |}]
 ;;
 
+let%expect_test "schemes stay the same size along a chain of helpers" =
+  let indices name source =
+    let env =
+      Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ()
+    in
+    let env, _ = Elaborate.program env (Frontend.parse (Lexing.from_string source)) in
+    match Scope.lookup env name with
+    | Some (Helper h) -> List.length h.scheme.indices
+    | _ -> failwith (name ^ " is not a helper")
+  in
+  let chain (parameters, first, rest) n =
+    let define i body = Printf.sprintf "h%d(%s) := %s\n" i parameters body in
+    define 0 first
+    ^ String.concat
+        ""
+        (List.init n (fun i ->
+           define (i + 1) (Printf.sprintf "h%d(%s) %s" i parameters rest)))
+  in
+  List.iter
+    (fun ((parameters, first, rest) as shape) ->
+       Printf.printf "h(%s) := %s, then h(%s) %s:" parameters first parameters rest;
+       List.iter
+         (fun n -> Printf.printf " %d" (indices (Printf.sprintf "h%d" n) (chain shape n)))
+         [ 5; 10; 20; 40 ];
+       print_newline ())
+    [ "x", "x + 1.0", "+ 1.0"; "x, y", "x + y", "+ 1.0"; "x", "x - mean(x)", "* 2.0" ];
+  [%expect
+    {|
+    h(x) := x + 1.0, then h(x) + 1.0: 6 6 6 6
+    h(x, y) := x + y, then h(x, y) + 1.0: 13 13 13 13
+    h(x) := x - mean(x), then h(x) * 2.0: 8 8 8 8
+    |}]
+;;
+
 let%expect_test "verb options are read against each verb's declaration" =
   let sales = "s := read_csv(\"../conformance/data/sales.csv\")\n" in
   let groups = "g := read_csv(\"../conformance/data/groups.csv\")\n" in

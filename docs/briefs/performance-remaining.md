@@ -30,27 +30,26 @@ Fixed in #43:
 
 ## Deep helper chains
 
-Checking `h_i(x) := h_{i-1}(x) + 1.0` for i up to n takes 0.4 s at 50,
-1.5 s at 150 and 4.3 s at 200; allocation grows as n³. Each call
-instantiates the callee's scheme, including the at-most and join rules
-between its internal shape and presence indices. Those copies stay reachable
-from the caller's parameter and result, so `generalize_over` quantifies them:
-h_i's scheme carries 3i + 4 indices.
+Each call instantiates the callee's scheme, and generalisation kept the
+callee's internal presence variables, so along `h_i(x) := h_{i-1}(x) + 1.0`
+the schemes grew by three indices a helper and allocation grew as n³.
+Generalisation now identifies the presence variables it does not need
+([Solving](../theory/inference.md#solving)), so the scheme has six indices at
+any depth. Minor words allocated while checking the chain:
 
-The fix is constraint simplification at generalization: eliminate indices
-that appear in neither the helper's type, its scope flag nor its
-requirements, keeping what they imply about the rest. For joins this is
-substitution, and the rule language already expresses the result:
+| helpers | before | after |
+| --- | --- | --- |
+| 50 | 12.8M | 2.9M |
+| 100 | 87.1M | 10.7M |
+| 200 | 635.9M | 41.4M |
 
-- An index defined by exactly one rule `v = ⊔F` is replaced by `F` wherever
-  it is an operand; `c ≥ v` becomes `Join { into = c; from = c :: F }`.
-- An index with only lower bounds takes their join, its least solution.
-- An index in a pending `Select` stays in the scheme.
+Still open:
 
-The simplified scheme must accept exactly the calls the full one accepts.
-Decided: this lands in alpha.3 with its proof, next to
-`docs/theory/inference.md` and the Lean model. The other sections here are
-not tied to a milestone.
+- A chain that reads its parameter again, `h_i(x) := h_{i-1}(x) + x`, still
+  gains two indices a helper: there the callee's parameter is an operand of an
+  exact join, not only a bound.
+- Showing such a helper's type takes exponential time (2.3 s at 20 helpers),
+  because `Solve.possibly_missing` follows every path through the joins.
 
 ## Wide inputs
 
@@ -95,5 +94,4 @@ that and its static archives.
 
 `rupam-dev measure` checks and compiles each shape in `dev/shapes.ml` at 50
 and 200 items, and the benchmark comment reports its growth; nothing fails
-on it. Add the wide cases once the Talon readers land, and the helper chain
-once schemes are simplified.
+on it. Add the wide cases once the Talon readers land.
