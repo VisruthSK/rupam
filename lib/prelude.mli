@@ -10,6 +10,9 @@ type conversion =
   | To_int
   | To_float
   | To_string
+  | To_bool
+  | To_date
+  | To_time
 
 val conversion : string -> conversion option
 val expected : parsed -> string

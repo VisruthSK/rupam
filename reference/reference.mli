@@ -2,7 +2,7 @@ open Rupam
 
 type value
 
-val display : value -> string
+val display : Ground.t -> value -> string
 val rows : value -> (string list * string list list) option
 
 val run

@@ -1,0 +1,5 @@
+status = "pending"
+title = "Reordering an enum"
+section = "types.md#variants-and-enums"
+program = '''`enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid`'''
+expected = '''High < Mid < Low; the second call is a static error that names the missing level'''

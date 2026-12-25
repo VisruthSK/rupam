@@ -214,6 +214,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
+    | Nominal x -> go x
     | Count -> length
     | Unary (Not, x) -> P.Unary (Invert, go x)
     | Unary (Negate, x) -> P.Unary (Negate, go x)

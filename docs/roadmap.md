@@ -160,7 +160,8 @@ Windows.
    dialect, which alpha.2 rejects with `unsupported-column-type`; explicit
    conversions with wholeness from `floor`, `ceiling`, `trunc` and `round`
    (`float-to-int`, `conversion-out-of-range`, `guarded-conversion`); strings
-   and regex; categorical columns as data-discovered enums.
+   and regex; categorical columns as enums, declared or with listed levels, and
+   newtypes ([brief](briefs/enums-and-newtypes.md)).
 4. **data-dict, exemplary**: contracts imported, validated and locked from a
    YAML data dictionary with no manual schema, and the contract validation
    cases active (required, ranges, NaN and infinity, keys and foreign keys,
@@ -235,9 +236,9 @@ Windows.
     without `rp_show` and `rp_equal`. A helper whose code depends on the type
     it is called with, such as `render(x) := "<{x}>"`, stays inlined: a target
     program never gets one function for each type.
-15. **The remaining parsers**: `parse_int`, `parse_float`, `parse_bool`,
-    `parse_datetime` and `parse_enum`, each an error on invalid text with an
-    `_or_none` alias, as `parse_date` is now.
+15. **The remaining parsers**: `parse_datetime` and `parse_enum`, each an
+    error on invalid text with an `_or_none` alias, as the other parsers are
+    now.
 16. **A console that stays responsive**
     ([brief](briefs/result-architecture.md)): a submitted entry runs without
     blocking the interface, so finished results still scroll, summarize and

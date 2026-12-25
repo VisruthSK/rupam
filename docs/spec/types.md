@@ -570,8 +570,14 @@ rounding. Optional lifting preserves missing positions.
 | `Float` known to be whole | `Int` | same value, checked Int range |
 | `Bool` | `Int`, `Float` | `FALSE` is 0, `TRUE` is 1 |
 | any `showable` type | `String` | rupam display format |
+| enum | the type of its stored values, unless `String` | stored value |
 | newtype | its base type | unwrapped value |
 | base type | newtype | wrapped value |
+
+`String(x)` and interpolation write an enum as its constructor name and a
+newtype as its base value: `Current` and `5`, not `1` and `PatientId(5)`. A
+format specification applies to the base value. Printing keeps the wrapper, so
+the REPL shows `PatientId(5)`. Table cells show the base value.
 
 The rupam display format writes `Int` in decimal, `Float` as the shortest
 decimal that reads back to the same value, with `.0` on whole values and an
@@ -626,7 +632,28 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
   by declaration. Their identity is nominal and stored values are distinct
   values of a single primitive type, normally constructor-name strings;
   explicit stored-value mappings follow Syntax.
-- Variants may be stored in columns.
+- A constructor that one type declares is written bare. A constructor that
+  several types declare is written with its type, `A.Yes`, in expressions and
+  patterns; writing it bare is an error that lists the choices. Context never
+  chooses between them.
+- A column of enums holds constructor names, in the target's ordered
+  categorical type: an ordered factor in R and `pl.Enum` in Polars, both with
+  every level in declaration order. Files hold stored values, mapped when a
+  file is read or written. An enum without a mapping is written to Parquet as a
+  dictionary.
+- `as_enum(x, levels = [...])` (alias `as_factor`) converts a String, Int or
+  Bool column to an enum with the listed levels, in that order; `None` stays
+  `None`. It is a `match` with one arm per level. The levels must cover every
+  present value, and checked execution reports one that they do not. A listed
+  level may be absent from the data.
+- `enum_reorder(x, levels = [...])` gives an enum the order of `levels`. It is a
+  total `match`: a missing, repeated or unknown level is a static error.
+- The levels of `as_enum` add no names to the program. `match` takes them as
+  literals, needs no `_` when every level has an arm, and rejects a literal
+  that is not a level. Tables share an enum by declaring it and using
+  `parse_enum`.
+- Variants with fields are not yet stored in columns, which is an
+  `unsupported-column-type` error.
 - Exhaustiveness is decided by Maranget's usefulness algorithm. `Bool`,
   `T?`, vectors by length and declared variants have finite heads.
   Numeric patterns are exhaustive when their ranges cover every value. Other
@@ -640,8 +667,11 @@ type PatientId = new Int
 type Usd = new Float deriving (comparable)
 ```
 
+- A newtype wraps one required `Int`, `Float`, `Bool`, `String`, `Date` or
+  `Time`, optionally refined, as in `type Price = new Float > 0`. Wrapping a
+  value has to establish the refinement, and unwrapping one gives it back.
 - A newtype is distinct from its base type and from other newtypes, with the
-  same representation.
+  same representation. Generated code contains only the base value.
 - `PatientId(5)` constructs; `PatientId(n) := id` deconstructs.
 - A newtype is `equatable` if its base is. Ordering requires `deriving (comparable)` and a comparable base.
   Nominal values do not derive `number`; arithmetic and mathematical

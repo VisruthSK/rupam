@@ -12,12 +12,14 @@ let run source =
     List.iter
       (fun (name, binding, description) ->
          match (binding : Scope.binding) with
-         | Value { id; _ } ->
+         | Value { id; scheme } ->
            Printf.printf
              "%s : %s = %s\n"
              name
              description
-             (Reference.display (List.assoc id.stamp values))
+             (Reference.display
+                (Ground.of_solved scheme.body)
+                (List.assoc id.stamp values))
          | Helper _ | Table_function _ -> Printf.printf "%s : %s\n" name description
          | Table_value { id; _ } ->
            (match Reference.rows (List.assoc id.stamp values) with
@@ -31,7 +33,7 @@ let run source =
       (Scope.bindings env);
     List.iter
       (fun ((e : Program.expr), v) ->
-         Printf.printf "%s : %s\n" (Reference.display v) (Ground.display e.typ))
+         Printf.printf "%s : %s\n" (Reference.display e.typ v) (Ground.display e.typ))
       shown
   with
   | () -> ()

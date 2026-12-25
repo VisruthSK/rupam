@@ -41,3 +41,23 @@ indexing, slices, sorting, deduplication and reductions are base R.
   fallback <- if (is.na(xs[[3]])) 0 else xs[[3]]
   either <- xs[[3]] > 0 || TRUE
   steps <- seq(10, 1, by = -3)
+
+A newtype leaves nothing behind in the generated code.
+
+  $ cat > newtype.rp <<'RP'
+  > type PatientId = new Int
+  > ann := PatientId(5)
+  > ben := PatientId(Int(ann) + 1)
+  > padded := "{ann::03d}"
+  > same := ann == ben
+  > RP
+  $ rupam-dev code newtype.rp | sed -n '/^ann <-/,/^same <-/p'
+  ann <- 5
+  ben <- ann + 1
+  padded <- paste0(formatC(ann, format = "d", width = 3, flag = "0"))
+  same <- ann == ben
+  $ rupam-dev code --target python-polars newtype.rp | sed -n '/^ann = /,/^same = /p'
+  ann = 5
+  ben = ann + 1
+  padded = format(ann, "03d")
+  same = ann == ben

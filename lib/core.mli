@@ -66,6 +66,7 @@ and ('t, 'g) form =
   | Unary of Syntax.unary * ('t, 'g) expression
   | Binary of Syntax.binary * ('t, 'g) expression * ('t, 'g) expression
   | Convert of ('t, 'g) expression
+  | Nominal of ('t, 'g) expression
   | Lift :
       (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
       -> (Ground.t, 'g) form
@@ -139,6 +140,7 @@ and pattern =
   | Present of pattern
   | Between of (constant * bool) option * (constant * bool) option
   | Tag of string * pattern list
+  | Unwrapped of pattern
   | Elements of pattern list
   | Fields of (string * id) list
   | Either of pattern list

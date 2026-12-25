@@ -1011,6 +1011,11 @@ let extreme context span (t : C.table) g direction =
            g.verb
            x)
   in
+  let sorts name =
+    ignore (Terms.ordered (make span (T.column (column span t name)) (Column name)))
+  in
+  sorts x;
+  List.iter (fun (name, _) -> sorts name) (Option.value (get g Order_by) ~default:[]);
   let secret = List.mem x t.restricted in
   let t = apply_group_policy span groups t keys in
   let t = apply_group_policy span policy t [ x ] in
@@ -1130,8 +1135,8 @@ let arrange context span (t : C.table) g =
     List.map
       (function
         | { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
-          context.expression ~rows:Nonempty t x, C.Descending
-        | x -> context.expression ~rows:Nonempty t x, C.Ascending)
+          Terms.ordered (context.expression ~rows:Nonempty t x), C.Descending
+        | x -> Terms.ordered (context.expression ~rows:Nonempty t x), C.Ascending)
       (positional g)
   in
   let sorted =

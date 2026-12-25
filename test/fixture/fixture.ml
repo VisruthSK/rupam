@@ -120,13 +120,13 @@ let evaluate ?(root = Sys.getcwd ()) source =
            match Reference.rows v with
            | Some (names, rows) ->
              String.concat "\n" (List.map (String.concat ",") (names :: rows))
-           | None -> Reference.display v
+           | None -> Reference.display e.typ v
          in
          Some (Ground.display e.typ), Option.map render (List.assoc_opt id.stamp env)
        | (Show e | Write (e, _)) :: _ ->
          ( Some (Ground.display e.typ)
          , Option.map
-             (fun (_, v) -> Reference.display v)
+             (fun ((e : Program.expr), v) -> Reference.display e.typ v)
              (List.nth_opt (List.rev shown) 0) )
        | Variant _ :: _ | [] -> None, None)
   with
@@ -376,6 +376,7 @@ let parquet_cell typ = function
      | Tuple _
      | Record _
      | Table _
+     | Newtype _
      | Arrow _
      | Nested _
      | Parameter _ -> text)

@@ -80,6 +80,7 @@ and ('t, 'g) form =
   | Unary of Syntax.unary * ('t, 'g) expression
   | Binary of Syntax.binary * ('t, 'g) expression * ('t, 'g) expression
   | Convert of ('t, 'g) expression
+  | Nominal of ('t, 'g) expression
   | Lift :
       (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
       -> (Ground.t, 'g) form
@@ -153,6 +154,7 @@ and pattern =
   | Present of pattern
   | Between of (constant * bool) option * (constant * bool) option
   | Tag of string * pattern list
+  | Unwrapped of pattern
   | Elements of pattern list
   | Fields of (string * id) list
   | Either of pattern list
@@ -168,8 +170,13 @@ let parts (type t g) (node : (t, g) form) : (t, g) expression list =
   | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _ ->
     []
   | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs -> xs
-  | Reduce (_, _, x) | Unary (_, x) | Convert x | Require x | Lambda (_, x) | Field (x, _)
-    -> [ x ]
+  | Reduce (_, _, x)
+  | Unary (_, x)
+  | Convert x
+  | Nominal x
+  | Require x
+  | Lambda (_, x)
+  | Field (x, _) -> [ x ]
   | Binary (_, a, b) | Coalesce (a, b) | Let (_, a, b) | Member (a, b) | Sequence (a, b)
     -> [ a; b ]
   | Element (x, i) -> x :: Option.to_list i
@@ -219,6 +226,11 @@ let rec pattern_fits (typ : Ground.t) = function
   | Tag _ ->
     (match Ground.payload typ with
      | Variant _ | Parameter _ -> true
+     | _ -> false)
+  | Unwrapped p ->
+    (match Ground.payload typ with
+     | Newtype { holds; _ } -> pattern_fits (Ground.single holds) p
+     | Parameter _ -> true
      | _ -> false)
   | Fields fields ->
     (match Ground.payload typ with
@@ -271,6 +283,13 @@ let conversion_fits (from : Ground.t) (onto : Ground.t) =
   | Parameter _, _ | _, Parameter _ -> true
   | (Int | Float | Bool), (Int | Float) -> true
   | a, b -> a = b
+;;
+
+let nominal_fits (from : Ground.t) (onto : Ground.t) =
+  match Ground.payload from, Ground.payload onto with
+  | Parameter _, _ | _, Parameter _ -> true
+  | Newtype { holds; _ }, base | base, Newtype { holds; _ } -> holds = base
+  | _ -> false
 ;;
 
 let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
@@ -329,6 +348,10 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
       rule "a window takes and gives its declared types" (window_fits typ order window)
     | Convert x ->
       rule "a conversion is between numbers or from Bool" (conversion_fits x.typ typ)
+    | Nominal x ->
+      rule
+        "a newtype is wrapped around or taken off a value of its base type"
+        (nominal_fits x.typ typ)
     | Construct _ ->
       rule
         "a constructor gives a variant"
@@ -477,7 +500,7 @@ let rec bounds_text = function
         | Some ((Text _ : constant), _) -> true
         | _ -> false)
       [ low; high ]
-  | Present p | Named (_, p) -> bounds_text p
+  | Present p | Named (_, p) | Unwrapped p -> bounds_text p
   | Tag (_, ps) | Elements ps | Either ps -> List.exists bounds_text ps
   | Wildcard | Bind _ | Equals _ | Missing | Fields _ -> false
 ;;
@@ -486,7 +509,7 @@ let rec pattern_ids = function
   | Wildcard | Equals _ | Missing | Between _ -> []
   | Bind id -> [ id ]
   | Named (id, p) -> id :: pattern_ids p
-  | Present p -> pattern_ids p
+  | Present p | Unwrapped p -> pattern_ids p
   | Fields fields -> List.map snd fields
   | Tag (_, ps) | Elements ps | Either ps -> List.concat_map pattern_ids ps
 ;;
@@ -697,6 +720,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     | Unary (op, x) -> Unary (op, f x)
     | Binary (op, a, b) -> Binary (op, f a, f b)
     | Convert x -> Convert (f x)
+    | Nominal x -> Nominal (f x)
     | Lift (values, body) -> Lift (bound values, f body)
     | Each (values, body) -> Each (bound values, f body)
     | If (a, b, c) -> If (f a, f b, f c)
@@ -796,6 +820,7 @@ module Traversal (Grammar : GRAMMAR) = struct
       | Bind i -> Bind (f i)
       | Named (i, p) -> Named (f i, pattern p)
       | Present p -> Present (pattern p)
+      | Unwrapped p -> Unwrapped (pattern p)
       | Fields fields -> Fields (List.map (fun (n, i) -> n, f i) fields)
       | Tag (t, ps) -> Tag (t, List.map pattern ps)
       | Elements ps -> Elements (List.map pattern ps)
@@ -880,7 +905,8 @@ module Traversal (Grammar : GRAMMAR) = struct
     | Sequence (first, last) -> Some (Domain_range (first, last))
     | List items -> Some (Domain_items items)
     | Let (id, value, body) -> computed_domain ~vector (substitute id value body)
-    | Convert values when vector values.typ -> computed_domain ~vector values
+    | (Convert values | Nominal values) when vector values.typ ->
+      computed_domain ~vector values
     | Each ([ (id, values) ], { node = Convert { node = Variable item; _ }; _ })
       when id = item -> computed_domain ~vector values
     | _ -> None
@@ -890,7 +916,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     exists
       (fun (e : Ground.t tree) ->
          match e.node with
-         | Binary ((Add | Sub | Mul), _, _) -> e.typ.base = Int
+         | Binary ((Add | Sub | Mul), _, _) -> Ground.scalar e.typ = Int
          | Call { inline; _ } -> integer_arithmetic inline
          | _ -> false)
       e
@@ -914,8 +940,8 @@ module Traversal (Grammar : GRAMMAR) = struct
     exists (fun (e : Ground.t tree) ->
       match e.node with
       | Binary ((Less | Less_equal | Greater | Greater_equal), a, _) ->
-        a.typ.base = String
-      | Reduce (Fold (Least | Greatest), _, x) -> x.typ.base = String
+        Ground.scalar a.typ = String
+      | Reduce (Fold (Least | Greatest), _, x) -> Ground.scalar x.typ = String
       | Match (_, arms) ->
         List.exists (fun (arm : _ branch) -> bounds_text arm.pattern) arms
       | _ -> false)
