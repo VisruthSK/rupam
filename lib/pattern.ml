@@ -68,21 +68,26 @@ let check env level span view pattern =
       let p, vars = go (T.present t) p in
       C.Present p, vars
     | Tag (tag, ps) ->
-      let scheme =
-        match lookup env tag with
-        | Some (Constructor { scheme; _ }) -> scheme
-        | _ -> fail span Unknown_constructor ("Unknown constructor " ^ tag)
+      let inside fields typ =
+        if List.length fields <> List.length ps
+        then fail span Wrong_arguments (tag ^ " has a different number of fields");
+        expect span typ t;
+        let ps, vars = List.split (List.map2 go fields ps) in
+        ps, List.concat vars
       in
-      let fields, variant =
-        match T.instantiate level scheme with
-        | { base = Arrow (fields, variant); _ } -> fields, variant
-        | variant -> [], variant
-      in
-      if List.length fields <> List.length ps
-      then fail span Wrong_arguments (tag ^ " has a different number of fields");
-      expect span variant t;
-      let ps, vars = List.split (List.map2 go fields ps) in
-      C.Tag (tag, ps), List.concat vars
+      (match lookup env tag with
+       | Some (Constructor { scheme; _ }) ->
+         let fields, variant =
+           match T.instantiate level scheme with
+           | { base = Arrow (fields, variant); _ } -> fields, variant
+           | variant -> [], variant
+         in
+         let ps, vars = inside fields variant in
+         C.Tag (tag, ps), vars
+       | Some (Wrapper wrapped) ->
+         let ps, vars = inside [ T.single wrapped.holds ] (T.single (Newtype wrapped)) in
+         C.Unwrapped (List.hd ps), vars
+       | _ -> fail span Unknown_constructor ("Unknown constructor " ^ tag))
   in
   let p, vars = go view pattern in
   let names = List.map (fun (n, _, _) -> n) vars in

@@ -37,6 +37,10 @@ val setting : ?span:Diagnostic.span -> string -> string -> setting
 val with_setting : Scope.env -> setting -> Scope.env
 val to_float : Draft.expr -> Draft.expr
 val converted : Draft.expr -> Types.base -> Draft.expr
+val wrapped : Draft.expr -> Types.newtype -> Draft.expr
+val unwrapped : Draft.expr -> Draft.expr
+val ordered : Draft.expr -> Draft.expr
+val deconstruct : string -> string list -> Syntax.expr -> string * Syntax.expr
 
 val common
   :  ?allowed:Types.shape list

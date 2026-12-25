@@ -264,6 +264,7 @@ results are compared. A pending case is specified but not yet implemented.
 | explicit-conversions | Explicit conversions | `Int` of each rounding, of a Bool and of an Int; `Float` of an Int and a Bool; `String` of a number and a Bool | whole values become Int, a Bool becomes 0 or 1, and String gives the display format | active |
 | float-to-int | Float to Int conversion | `Int(x)` with `x : Float` | type error: a Float is not known to be whole; `Int(round(x))` is accepted (statistic-from-other-statistics) | active |
 | generated-names-never-capture | Generated code never captures a user's name | bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string | every expression sees the user's binding, and an interpolated path inserts its text unquoted | active |
+| newtype-display | Printing and inserting a newtype | a `PatientId` printed alone, in a vector and in a tuple, and inserted in text | printing keeps the wrapper; interpolation and `String` use the base value | active |
 | printing-rounds-floats | Printing rounds floats to 4 significant digits; interpolation keeps every digit | Print ordinary floats, the largest finite Float, and a variant containing a Float | `(0.3, "0.30000000000000004", 0.3333, 1.798e+308, Boxed(1.235))` | active |
 | text-of-number-columns | Text of number columns | a Float column, its product with `1e-5`, and an Int column, each written as text in a `mutate` | the display format on every target | active |
 | whole-columns-convert | Whole columns convert | a rounded column, its sum with a whole number, and a Bool, converted in a later `mutate` | the checker remembers that the column is whole; missing stays missing | active |
@@ -284,16 +285,25 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| enum-from-data | Enum from data | `as_enum(island)` over values Torgersen, Biscoe, Dream, `None` | enum levels Biscoe, Dream, Torgersen; `None` kept; provisional until `:lock` | pending |
-| enum-many-levels | Enum with many levels | `as_enum(x)` over 51 distinct values | enum of 51 levels with the `many-levels` warning | pending |
+| enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen, `None` | enum levels Torgersen, Biscoe, Dream in that order; `None` kept; the absent level Dream is allowed; a value outside the levels is an error in checked execution | pending |
+| enum-reorder | Reordering an enum | `enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid` | the levels are listed High, Mid, Low, and the type stays the same; the second call is a static error that names the missing level | pending |
+| field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 
 ### [Newtypes](types.md#newtypes)
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| joining-different-key-types | Joining different key types | `PatientId` joined against `HospitalId` | type error | pending |
-| newtype-needs-unwrapping | Newtype needs unwrapping | nominal Usd used in `log` without explicit unwrapping | type error; explicit base conversion works with positive refinement | pending |
+| joining-different-key-types | Joining different key types | `PatientId` joined against `HospitalId` | type error | active |
+| joining-one-newtype | Joining one newtype | two tables joined on a `PatientId` declared in both schemas | rows match by the wrapped value | active |
+| newtype-column | Newtype columns | a `PatientId` column read with a schema, compared, wrapped and unwrapped in `mutate` | the generated columns hold the base values | active |
+| newtype-comparable | A comparable newtype | `<`, `max` and `arrange(desc(...))` with `deriving (comparable)` | the order of the wrapped values | active |
+| newtype-has-no-order | A newtype has no order by default | `arrange(customer_id)` on a `PatientId` column | type error: the declaration has no `deriving (comparable)` | active |
+| newtype-keeps-refinement | A newtype keeps its refinement | `log(Float(price))` with `type Price = new Float > 0` | accepted: unwrapping gives the refinement back | active |
+| newtype-needs-unwrapping | Newtype needs unwrapping | nominal Usd used in `log` without explicit unwrapping | type error; `log(Float(price))` is accepted (newtype-keeps-refinement) | active |
+| newtype-over-one-primitive | A newtype wraps one primitive | `type Maybe = new Int?` | type error | active |
+| newtype-patterns | Taking a newtype apart | `PatientId(n) := id`, and `match` over a `PatientId` and a refined newtype | the wrapped value is bound; the refinement decides which arms are needed | active |
+| newtype-refinement-required | Wrapping needs the refinement | `Price(x)` with `x : Float` and `type Price = new Float > 0` | type error: nothing shows that `x` is positive | active |
 
 ### [Dates and times](types.md#dates-and-times)
 

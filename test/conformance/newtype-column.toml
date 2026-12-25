@@ -1,0 +1,18 @@
+status = "active"
+title = "Newtype columns"
+section = "types.md#newtypes"
+program = '''a `PatientId` column read with a schema, compared, wrapped and unwrapped in `mutate`'''
+expected = '''the generated columns hold the base values'''
+
+[run]
+source = '''
+type PatientId = new Int
+type Name = new String
+c := read_csv("conformance/data/customers.csv", schema = {customer_id: PatientId, name: Name})
+t := c |> filter(customer_id != PatientId(2)) |> mutate(next := PatientId(Int(customer_id) + 1), loud := str_to_upper(String(name)), label := "{customer_id}: {name}", place := match customer_id { PatientId(..=1) => "early", PatientId(_) => "late" })
+'''
+
+[expect]
+type = "Table<{customer_id: PatientId, name: Name, next: PatientId, loud: String, label: String, place: String}>"
+value = '''customer_id,name,next,loud,label,place
+1,"Ann",2,"ANN","1: Ann","early"'''
