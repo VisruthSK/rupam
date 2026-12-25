@@ -37,13 +37,6 @@ let chapters spec =
     (lines (Filename.concat spec "README.md"))
 ;;
 
-let cell text =
-  String.split_on_char '\n' text
-  |> String.concat " "
-  |> String.split_on_char '|'
-  |> String.concat "\\|"
-;;
-
 let status : Case.status -> string = function
   | Active -> "active"
   | Pending -> "pending"
@@ -59,9 +52,9 @@ let table rows =
             Printf.sprintf
               "| %s | %s | %s | %s | %s |\n"
               c.id
-              (cell d.title)
-              (cell d.program)
-              (cell d.expected)
+              (Case.cell d.title)
+              (Case.cell d.program)
+              (Case.cell d.expected)
               (status c.status))
          rows)
 ;;
@@ -116,7 +109,12 @@ let undescribed = function
 ;;
 
 let page ~fixtures ~spec =
-  let cases = Case.all fixtures in
+  let benchmarked (c : Case.t) =
+    match c.description with
+    | Some d -> d.section.chapter = B2t2.chapter
+    | None -> false
+  in
+  let cases = List.filter (fun c -> not (benchmarked c)) (Case.all fixtures) in
   let rows =
     List.filter_map (fun (c : Case.t) -> Option.map (fun d -> c, d) c.description) cases
   in

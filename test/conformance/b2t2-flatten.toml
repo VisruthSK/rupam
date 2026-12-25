@@ -1,0 +1,35 @@
+status = "pending"
+reason = '''a cell cannot hold several values yet; `unnest` is decided but not specified'''
+title = "flatten"
+section = "b2t2.md#table-api"
+program = '''one row for each quiz score of `gradebookSeq`'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook_seq := Table(
+  [
+    {name = "Bob", age = 12, quizzes = [8, 9, 7, 9], midterm = 77, final = 87},
+    {name = "Alice", age = 17, quizzes = [6, 8, 8, 7], midterm = 88, final = 85},
+    {name = "Eve", age = 13, quizzes = [7, 9, 8, 8], midterm = 84, final = 77}
+  ]
+)
+
+result := gradebook_seq |> unnest(quizzes)
+'''
+
+[expect]
+type = '''Table<{name: String, age: Int, quizzes: Int, midterm: Int, final: Int}>'''
+value = '''name,age,quizzes,midterm,final
+"Bob",12,8,77,87
+"Bob",12,9,77,87
+"Bob",12,7,77,87
+"Bob",12,9,77,87
+"Alice",17,6,88,85
+"Alice",17,8,88,85
+"Alice",17,8,88,85
+"Alice",17,7,88,85
+"Eve",13,7,84,77
+"Eve",13,9,84,77
+"Eve",13,8,84,77
+"Eve",13,8,84,77'''
