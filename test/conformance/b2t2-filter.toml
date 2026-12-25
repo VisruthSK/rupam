@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 tfilter"
-section = "conformance.md#benchmarks"
+title = "tfilter"
+section = "b2t2.md#table-api"
 program = '''students whose name has more than three letters'''
 expected = '''the benchmark's table'''
 

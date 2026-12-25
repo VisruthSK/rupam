@@ -1,0 +1,21 @@
+status = "pending"
+reason = '''Rupam has no random sampling of rows; `slice_sample` is still to be designed'''
+title = "sampleRows"
+section = "b2t2.md#example-programs"
+program = '''two random rows of any table, by a helper; the rows are counted because the sample varies'''
+expected = '''2: both rows come from the table'''
+
+[run]
+source = '''
+gradebook_missing := read_csv("conformance/data/gradebook_missing.csv")
+sample_rows(t, size) := t |> slice_sample(n = size)
+
+result := gradebook_missing |>
+  sample_rows(2) |>
+  semi_join(gradebook_missing, by = name) |>
+  count()
+'''
+
+[expect]
+value = '''n
+2'''

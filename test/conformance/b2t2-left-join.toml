@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 leftJoin"
-section = "conformance.md#benchmarks"
+title = "leftJoin"
+section = "b2t2.md#table-api"
 program = '''each employee with their department'''
 expected = '''every employee, Williams without a department; Jones is in department 33, as in the benchmark's `employees`, not the 32 its result prints'''
 

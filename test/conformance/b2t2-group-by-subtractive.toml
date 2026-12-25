@@ -1,0 +1,22 @@
+status = "pending"
+reason = '''a cell cannot hold several values yet; `nest` is still to be designed'''
+title = "groupBySubtractive"
+section = "b2t2.md#table-api"
+program = '''the students of each favorite color, without the color in each group'''
+expected = '''one row for each color, with its students as records'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+result := students |>
+  rename(key := `favorite color`) |>
+  nest(groups := [name, age], by = key)
+'''
+
+[expect]
+type = '''Table<{key: String, groups: [{name: String, age: Int}]}>'''
+value = '''key,groups
+"blue",[{name = "Bob", age = 12}]
+"green",[{name = "Alice", age = 17}]
+"red",[{name = "Eve", age = 13}]'''

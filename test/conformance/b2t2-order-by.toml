@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 orderBy"
-section = "conformance.md#benchmarks"
+title = "orderBy"
+section = "b2t2.md#table-api"
 program = '''sort `gradebook` by name length, then by exam total'''
 expected = '''the benchmark's table'''
 

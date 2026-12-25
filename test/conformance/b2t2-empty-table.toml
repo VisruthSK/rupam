@@ -1,6 +1,7 @@
 status = "pending"
-title = "B2T2 emptyTable"
-section = "conformance.md#benchmarks"
+reason = '''`Table([])` with a row type is specified but not built'''
+title = "emptyTable"
+section = "b2t2.md#table-api"
 program = '''a table with no rows, from `[]` and a row type'''
 expected = '''a table with both columns and no rows'''
 

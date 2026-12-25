@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 buildColumn"
-section = "conformance.md#benchmarks"
+title = "buildColumn"
+section = "b2t2.md#table-api"
 program = '''a column computed from `age`'''
 expected = '''the benchmark's table'''
 

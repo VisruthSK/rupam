@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 schemaTooShort"
-section = "conformance.md#benchmarks"
+title = "schemaTooShort"
+section = "b2t2.md#errors"
 program = '''a schema of two columns for rows of three'''
 expected = '''`type-mismatch` showing both schemas'''
 

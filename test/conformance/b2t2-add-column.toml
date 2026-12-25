@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 addColumn"
-section = "conformance.md#benchmarks"
+title = "addColumn"
+section = "b2t2.md#table-api"
 program = '''add hair colors to `students`'''
 expected = '''the benchmark's table; the values are matched by name, not by position'''
 

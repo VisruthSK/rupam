@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 pivotTable"
-section = "conformance.md#benchmarks"
+title = "pivotTable"
+section = "b2t2.md#table-api"
 program = '''the proportion of red and pink eaters by acne and brown'''
 expected = '''the benchmark's table'''
 

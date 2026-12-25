@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 renameColumns"
-section = "conformance.md#benchmarks"
+title = "renameColumns"
+section = "b2t2.md#table-api"
 program = '''swap the names of both exams'''
 expected = '''the benchmark's table'''
 

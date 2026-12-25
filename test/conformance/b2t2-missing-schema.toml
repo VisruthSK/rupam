@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 missingSchema"
-section = "conformance.md#benchmarks"
+title = "missingSchema"
+section = "b2t2.md#errors"
 program = '''rows without column names'''
 expected = '''`unsupported-feature`: each row names its columns'''
 

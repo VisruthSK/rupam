@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 nrows"
-section = "conformance.md#benchmarks"
+title = "nrows"
+section = "b2t2.md#table-api"
 program = '''count the rows of `studentsMissing`'''
 expected = '''3, as a table of one row'''
 

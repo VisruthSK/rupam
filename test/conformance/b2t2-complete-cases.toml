@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 completeCases"
-section = "conformance.md#benchmarks"
+title = "completeCases"
+section = "b2t2.md#table-api"
 program = '''whether each student has an `age`'''
 expected = '''`FALSE`, `TRUE`, `TRUE`, as a column'''
 

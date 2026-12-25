@@ -1,0 +1,19 @@
+status = "active"
+title = "departments"
+section = "b2t2.md#example-tables"
+program = '''`departments`, read from a file'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+departments := read_csv("conformance/data/departments.csv")
+result := read_csv("conformance/data/departments.csv")
+'''
+
+[expect]
+type = '''Table<{`Department ID`: Int, `Department Name`: String}>'''
+value = '''Department ID,Department Name
+31,"Sales"
+33,"Engineering"
+34,"Clerical"
+35,"Marketing"'''

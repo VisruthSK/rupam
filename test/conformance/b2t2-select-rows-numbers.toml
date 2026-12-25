@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 selectRows by number"
-section = "conformance.md#benchmarks"
+title = "selectRows (by number)"
+section = "b2t2.md#table-api"
 program = '''four rows of `students`, one of them twice'''
 expected = '''the benchmark's rows, chosen by key instead of by position'''
 

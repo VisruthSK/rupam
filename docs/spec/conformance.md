@@ -45,5 +45,7 @@ Open a table and edit a Rupam filter without submitting it. Compare the full res
 
 ## Benchmarks
 
-The [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2), with
-coverage reported in [the B2T2 datasheet](../b2t2.md).
+Every item of the
+[Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) is a
+fixture. [The B2T2 datasheet](../b2t2.md) is generated from them and counts
+the supported and pending items; `scripts/dev b2t2` runs them.

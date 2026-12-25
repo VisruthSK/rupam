@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 select"
-section = "conformance.md#benchmarks"
+title = "select"
+section = "b2t2.md#table-api"
 program = '''a full name and an exam average for each student'''
 expected = '''the benchmark's table'''
 

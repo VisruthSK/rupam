@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 values"
-section = "conformance.md#benchmarks"
+title = "values"
+section = "b2t2.md#table-api"
 program = '''a table from two rows'''
 expected = '''the benchmark's table'''
 

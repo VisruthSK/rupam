@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 blackAndWhite"
-section = "conformance.md#benchmarks"
+title = "blackAndWhite"
+section = "b2t2.md#errors"
 program = '''a column named `black and white` that does not exist'''
 expected = '''`unknown-name` at the quoted name'''
 

@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 pieCount"
-section = "conformance.md#benchmarks"
+title = "pieCount"
+section = "b2t2.md#errors"
 program = '''chart columns that `count` does not produce'''
 expected = '''`unknown-column` naming `true`'''
 

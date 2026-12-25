@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 pieCount, corrected"
-section = "conformance.md#benchmarks"
+title = "pieCount"
+section = "b2t2.md#errors"
 program = '''the share of participants with acne'''
 expected = '''half and half'''
 

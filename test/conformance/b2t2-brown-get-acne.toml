@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 brownGetAcne"
-section = "conformance.md#benchmarks"
+title = "brownGetAcne"
+section = "b2t2.md#errors"
 program = '''a column built as `part2` and counted under another name'''
 expected = '''`unknown-column` at the name that was never built'''
 

@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 dropColumn"
-section = "conformance.md#benchmarks"
+title = "dropColumn"
+section = "b2t2.md#table-api"
 program = '''drop `age` from `students`'''
 expected = '''the benchmark's table'''
 

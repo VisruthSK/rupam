@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 dropna"
-section = "conformance.md#benchmarks"
+title = "dropna"
+section = "b2t2.md#table-api"
 program = '''students with no missing cell'''
 expected = '''Alice's row; no column of the result is optional'''
 

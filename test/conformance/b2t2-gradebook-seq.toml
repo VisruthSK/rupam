@@ -1,0 +1,24 @@
+status = "pending"
+reason = '''a cell cannot hold several values yet; vector columns are still to be designed'''
+title = "gradebookSeq"
+section = "b2t2.md#example-tables"
+program = '''`gradebookSeq`, with a vector of scores in each cell'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook_seq := Table(
+  [
+    {name = "Bob", age = 12, quizzes = [8, 9, 7, 9], midterm = 77, final = 87},
+    {name = "Alice", age = 17, quizzes = [6, 8, 8, 7], midterm = 88, final = 85},
+    {name = "Eve", age = 13, quizzes = [7, 9, 8, 8], midterm = 84, final = 77}
+  ]
+)
+'''
+
+[expect]
+type = '''Table<{name: String, age: Int, quizzes: [Int], midterm: Int, final: Int}>'''
+value = '''name,age,quizzes,midterm,final
+"Bob",12,[8, 9, 7, 9],77,87
+"Alice",17,[6, 8, 8, 7],88,85
+"Eve",13,[7, 9, 8, 8],84,77'''

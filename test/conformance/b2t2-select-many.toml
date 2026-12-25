@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 selectMany"
-section = "conformance.md#benchmarks"
+title = "selectMany"
+section = "b2t2.md#table-api"
 program = '''the first midterm once, the second twice, the third three times'''
 expected = '''the benchmark's table; `final` gives the rows the order the benchmark takes from their position'''
 

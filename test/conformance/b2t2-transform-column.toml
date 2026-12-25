@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 transformColumn"
-section = "conformance.md#benchmarks"
+title = "transformColumn"
+section = "b2t2.md#table-api"
 program = '''replace `quiz1` with pass or fail'''
 expected = '''the benchmark's table'''
 

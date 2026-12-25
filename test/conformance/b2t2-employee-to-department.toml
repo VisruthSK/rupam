@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 employeeToDepartment"
-section = "conformance.md#benchmarks"
+title = "employeeToDepartment"
+section = "b2t2.md#errors"
 program = '''a helper for employees given the departments'''
 expected = '''`unknown-name` for a column the departments lack'''
 

@@ -1,0 +1,17 @@
+status = "pending"
+reason = '''a table's column names are not a value yet; `names` is still to be designed'''
+title = "ncols"
+section = "b2t2.md#table-api"
+program = '''how many columns `students` has'''
+expected = '''3'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+length(names(students))
+'''
+
+[expect]
+type = '''Int'''
+value = '''3'''

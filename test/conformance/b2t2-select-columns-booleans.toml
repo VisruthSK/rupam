@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 selectColumns by Boolean"
-section = "conformance.md#benchmarks"
+title = "selectColumns (by Boolean)"
+section = "b2t2.md#table-api"
 program = '''keep three columns of `gradebook`'''
 expected = '''the benchmark's table; columns are chosen by name'''
 

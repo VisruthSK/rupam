@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 groupBy"
-section = "conformance.md#benchmarks"
+title = "groupBy"
+section = "b2t2.md#table-api"
 program = '''the average final grade by age group'''
 expected = '''the benchmark's table'''
 

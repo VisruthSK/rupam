@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 hcat"
-section = "conformance.md#benchmarks"
+title = "hcat"
+section = "b2t2.md#table-api"
 program = '''`students` beside the scores of `gradebook`'''
 expected = '''the benchmark's table; the rows are matched by name, not by position'''
 

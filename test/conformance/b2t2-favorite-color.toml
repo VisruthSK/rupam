@@ -1,6 +1,7 @@
 status = "pending"
-title = "B2T2 favoriteColor"
-section = "conformance.md#benchmarks"
+reason = '''a bug: the checker reports `internal-error` instead'''
+title = "favoriteColor"
+section = "b2t2.md#errors"
 program = '''``filter(`favorite color`)``, a text column as a condition'''
 expected = '''`type-mismatch`: the condition is a `String`, not a `Bool`'''
 

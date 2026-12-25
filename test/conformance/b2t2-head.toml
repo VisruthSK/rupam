@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 head"
-section = "conformance.md#benchmarks"
+title = "head"
+section = "b2t2.md#table-api"
 program = '''the youngest student'''
 expected = '''the benchmark's table; the rows are ordered before the first is taken'''
 

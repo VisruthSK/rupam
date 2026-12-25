@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 brownJellybeans"
-section = "conformance.md#benchmarks"
+title = "brownJellybeans"
+section = "b2t2.md#errors"
 program = '''a helper that reads a column named `color` instead of its parameter'''
 expected = '''`unknown-column` inside the helper'''
 

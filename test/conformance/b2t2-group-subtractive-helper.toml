@@ -1,0 +1,24 @@
+status = "pending"
+reason = '''a cell cannot hold several values yet; `nest` and `everything` are still to be designed'''
+title = "groupBySubtractive"
+section = "b2t2.md#example-programs"
+program = '''a helper that groups any table by any column and drops the column'''
+expected = '''one row for each color, with its students as records'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+group_subtractive(t, c) := t |>
+  rename(key := c) |>
+  nest(groups := everything(), by = key)
+
+result := students |> group_subtractive(`favorite color`)
+'''
+
+[expect]
+type = '''Table<{key: String, groups: [{name: String, age: Int}]}>'''
+value = '''key,groups
+"blue",[{name = "Bob", age = 12}]
+"green",[{name = "Alice", age = 17}]
+"red",[{name = "Eve", age = 13}]'''

@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 midFinal, corrected"
-section = "conformance.md#benchmarks"
+title = "midFinal"
+section = "b2t2.md#errors"
 program = '''`select(midterm, final)` from `gradebook`'''
 expected = '''both exams'''
 

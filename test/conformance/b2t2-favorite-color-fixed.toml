@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 favoriteColor, corrected"
-section = "conformance.md#benchmarks"
+title = "favoriteColor"
+section = "b2t2.md#errors"
 program = '''who likes green'''
 expected = '''Alice'''
 

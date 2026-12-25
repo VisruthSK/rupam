@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 sortByColumns"
-section = "conformance.md#benchmarks"
+title = "sortByColumns"
+section = "b2t2.md#table-api"
 program = '''sort `gradebook` by two quizzes'''
 expected = '''the benchmark's table'''
 

@@ -18,9 +18,11 @@ type description =
 type t =
   { id : string
   ; status : status
+  ; reason : string option
   ; description : description option
   }
 
 val of_document : file:string -> Toml.Types.table -> t
 val load : string -> t
 val all : string -> t list
+val cell : string -> string

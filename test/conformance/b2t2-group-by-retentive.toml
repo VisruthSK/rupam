@@ -1,0 +1,22 @@
+status = "pending"
+reason = '''a cell cannot hold several values yet; `nest` is still to be designed'''
+title = "groupByRetentive"
+section = "b2t2.md#table-api"
+program = '''the students of each favorite color, with the color kept in each group'''
+expected = '''one row for each color, with its students as records'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+result := students |>
+  mutate(key := `favorite color`) |>
+  nest(groups := [name, age, `favorite color`], by = key)
+'''
+
+[expect]
+type = '''Table<{key: String, groups: [{name: String, age: Int, `favorite color`: String}]}>'''
+value = '''key,groups
+"blue",[{name = "Bob", age = 12, `favorite color` = "blue"}]
+"green",[{name = "Alice", age = 17, `favorite color` = "green"}]
+"red",[{name = "Eve", age = 13, `favorite color` = "red"}]'''

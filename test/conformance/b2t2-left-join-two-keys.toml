@@ -1,6 +1,7 @@
 status = "pending"
-title = "B2T2 leftJoin on two columns"
-section = "conformance.md#benchmarks"
+reason = '''a join on several columns is specified but not built'''
+title = "leftJoin"
+section = "b2t2.md#table-api"
 program = '''`students` with their scores, by name and age'''
 expected = '''the benchmark's table'''
 

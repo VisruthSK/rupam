@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 find"
-section = "conformance.md#benchmarks"
+title = "find"
+section = "b2t2.md#table-api"
 program = '''a student of age 14'''
 expected = '''`None`; a match would be the row itself, not its position'''
 

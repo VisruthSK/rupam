@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 brownGetAcne, corrected"
-section = "conformance.md#benchmarks"
+title = "brownGetAcne"
+section = "b2t2.md#errors"
 program = '''how many ate brown and got acne'''
 expected = '''one participant did and nine did not'''
 

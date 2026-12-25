@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 dropColumns"
-section = "conformance.md#benchmarks"
+title = "dropColumns"
+section = "b2t2.md#table-api"
 program = '''drop both exams from `gradebook`'''
 expected = '''the benchmark's table'''
 

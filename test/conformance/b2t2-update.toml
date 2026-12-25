@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 update"
-section = "conformance.md#benchmarks"
+title = "update"
+section = "b2t2.md#table-api"
 program = '''replace both exam scores with whether they reached 85'''
 expected = '''the benchmark's table'''
 

@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 pHackingHeterogeneous"
-section = "conformance.md#benchmarks"
+title = "pHackingHeterogeneous"
+section = "b2t2.md#example-programs"
 program = '''the same tests on `jellyNamed` without its names'''
 expected = '''one link, for orange'''
 

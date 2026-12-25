@@ -1,6 +1,6 @@
 status = "active"
-title = "B2T2 swappedColumns"
-section = "conformance.md#benchmarks"
+title = "swappedColumns"
+section = "b2t2.md#errors"
 program = '''names under `age` and ages under `name`'''
 expected = '''`type-mismatch` showing both schemas'''
 
