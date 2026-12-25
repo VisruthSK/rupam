@@ -76,6 +76,11 @@ let all =
             ^ String.make n ')'
             ^ ")"
           ] )
+  ; ( "chained helpers"
+    , fun n ->
+        lines
+          ("h0(v) := v + 1.0"
+           :: numbered n (fun i -> Printf.sprintf "h%d(v) := h%d(v) + 1.0" i (i - 1))) )
   ; ( "independent helpers"
     , fun n ->
         lines
