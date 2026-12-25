@@ -1,0 +1,19 @@
+status = "active"
+title = "Parsing an enum column"
+section = "stdlib.md#parsing"
+program = '''`parse_enum` and `parse_enum_or_none` on String and Int columns'''
+expected = '''enum columns; unknown values are `None` on request'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+type Smoker = | Never = 0 | Current = 9
+s := Table([{name = "Mid", code = 9}, {name = "Low", code = 0}, {name = "tiny", code = 9}])
+t := s |> mutate(size := parse_enum_or_none(name, enum = Size), smoker := parse_enum(code, enum = Smoker), maybe := parse_enum_or_none(code + 9, enum = Smoker)) |> mutate(large := size >= Mid)
+'''
+
+[expect]
+value = '''name,code,size,smoker,maybe,large
+"Mid",9,Mid,Current,None,TRUE
+"Low",0,Low,Never,Current,FALSE
+"tiny",9,None,Current,None,None'''

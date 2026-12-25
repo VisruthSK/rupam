@@ -196,6 +196,27 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
        | Is_missing -> parse_primitive kind text
        | Fails when checked -> parse_primitive kind text
        | Fails -> read_primitive kind text)
+    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+      let total = invalid = Fails && not checked in
+      let levels = Host.stored e in
+      if Host.stored_as_named levels
+      then
+        P.meth
+          (go x)
+          "cast"
+          (P.Positional (dtype e.typ)
+           :: (if total then [] else [ P.Keyword ("strict", P.Bool false) ]))
+      else (
+        let level (tag, value) =
+          let typ = T.single (T.scalar x.typ) in
+          scalar (C.solved e.span typ (Constant value)), P.Str tag
+        in
+        P.meth
+          (go x)
+          "replace_strict"
+          ([ P.Positional (P.Dict (List.map level levels)) ]
+           @ (if total then [] else [ P.Keyword ("default", P.Null) ])
+           @ [ P.Keyword ("return_dtype", dtype e.typ) ]))
     | Builtin (Parse (Date_text, Fails), [ s; { node = Constant (Picture p); _ } ]) ->
       let text = go s
       and format = P.Str (Date_format.strftime p) in

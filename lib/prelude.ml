@@ -1,6 +1,7 @@
 type parsed =
   | Date_text
   | Primitive_text of Primitive_text.kind
+  | Stored_value
 [@@deriving sexp_of]
 
 type invalid =
@@ -99,6 +100,7 @@ let parsers =
     ; "parse_int", Primitive_text Int
     ; "parse_float", Primitive_text Float
     ; "parse_bool", Primitive_text Bool
+    ; "parse_enum", Stored_value
     ]
 ;;
 
@@ -115,6 +117,7 @@ let conversion = function
 let expected = function
   | Date_text -> "a date in the given format"
   | Primitive_text kind -> Primitive_text.expected kind
+  | Stored_value -> "a stored value of the enum"
 ;;
 
 let rows =

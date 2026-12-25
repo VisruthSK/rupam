@@ -11,6 +11,8 @@ val unchecked : names -> names
 val checked : names -> bool
 val printing : printing -> names -> names
 val prints_natively : names -> bool
+val stored : Program.expr -> (string * Program.constant) list
+val stored_as_named : (string * Program.constant) list -> bool
 val needs_inline : names -> Program.expr -> bool
 val rooted : Location.root -> names -> names
 val root : names -> Location.root

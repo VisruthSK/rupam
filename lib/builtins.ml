@@ -181,6 +181,7 @@ let constant_argument : Prelude.row -> (string * string) option = function
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
   | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
   | Parse (Date_text, _) -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | Parse (Stored_value, _) -> Some ("parse_enum's enum", "a type, such as enum = Size")
   | _ -> None
 ;;
 
@@ -440,4 +441,37 @@ and scalar_row ctx span row params result values =
         result.base
   in
   make span typ (Builtin (row, List.map fst operands))
+;;
+
+let parsed_enum ctx span row (enumeration : T.enumeration) (value : C.expr) =
+  let same (_, literal) (given : C.constant) =
+    match given, constant span literal with
+    | (Int a | Number a), (Int b | Number b) -> a = b
+    | (Int a | Number a), Float b -> Integer.to_float a = b
+    | a, b -> a = b
+  in
+  let invalid =
+    match (row : Prelude.row) with
+    | Parse (_, invalid) -> invalid
+    | _ -> invalid_arg "Only a parser gives an enum"
+  in
+  let result = T.single (Enum enumeration) in
+  let parsed =
+    scalar_row
+      ctx
+      span
+      row
+      [ T.single (T.stored_base enumeration) ]
+      (if invalid = Is_missing then T.optional result else result)
+      [ value ]
+  in
+  (match ctx.constant value, invalid with
+   | Some given, Fails
+     when not (List.exists (fun level -> same level given) enumeration.levels) ->
+     fail
+       value.span
+       Parse_failure
+       (Printf.sprintf "This is not a stored value of %s" enumeration.name)
+   | _ -> ());
+  parsed
 ;;

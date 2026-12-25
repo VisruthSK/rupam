@@ -20,6 +20,15 @@ type context =
 
 type arguments = (Syntax.argument option * Syntax.expr) list
 
+val assign
+  :  context
+  -> Diagnostic.span
+  -> Draft.table
+  -> by:string list
+  -> string
+  -> Draft.expr
+  -> Draft.table
+
 val apply
   :  context
   -> Diagnostic.span

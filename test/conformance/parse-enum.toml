@@ -1,0 +1,17 @@
+status = "active"
+title = "Parsing enums"
+section = "stdlib.md#parsing"
+program = '''`parse_enum(x, enum = E)` on stored values, and `parse_enum_or_none`'''
+expected = '''the stored value gives its constructor; an unknown value is an error, or `None` on request'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+type Smoker = | Never = 0 | Current = 9
+codes := [0, 9, 5]
+names := ["Mid", "mid"]
+(parse_enum("High", enum = Size), parse_enum([9, 0], enum = Smoker), parse_enum_or_none(codes, enum = Smoker), parse_enum(names, enum = Size, invalid = none), parse_enum("High", enum = Size) > Mid)
+'''
+
+[expect]
+value = '''(High, [Current, Never], [Never, Current, None], [Mid, None], TRUE)'''

@@ -111,6 +111,13 @@ module type TABLES = sig
     -> R_syntax.expr
 
   val orders_text : bool
+
+  val named
+    :  total:bool
+    -> (string * R_syntax.expr) list
+    -> R_syntax.expr
+    -> R_syntax.expr
+
   val leveled : string list -> R_syntax.expr -> R_syntax.expr
   val settle : (string * string list) list -> R_syntax.expr -> R_syntax.expr
   val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr

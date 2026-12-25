@@ -536,6 +536,20 @@ module Make (Tables : Dplyr.TABLES) = struct
         (match invalid with
          | Fails -> Dplyr.parsed_value ~checked:(Host.checked names) Date_text text day
          | Is_missing -> day)
+    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+      let levels = Host.stored e in
+      let checked = Host.checked names in
+      let value = go x in
+      if invalid = Fails && (not checked) && Host.stored_as_named levels
+      then value
+      else (
+        let stored = R.call "c" (List.map (fun (_, s) -> Dplyr.constant s) levels) in
+        let named =
+          R.Index (level_names (List.map fst levels), R.call "match" [ value; stored ])
+        in
+        match invalid with
+        | Fails -> Dplyr.parsed_value ~checked Stored_value value named
+        | Is_missing -> named)
     | Builtin (Sorted, [ x ]) when T.levels x.typ <> None ->
       let levels = Option.get (T.levels x.typ) in
       R.Index

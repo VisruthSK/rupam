@@ -389,6 +389,7 @@ module type TABLES = sig
   val captured_date : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val orders_text : bool
+  val named : total:bool -> (string * R.expr) list -> R.expr -> R.expr
   val leveled : string list -> R.expr -> R.expr
   val settle : (string * string list) list -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
@@ -657,6 +658,7 @@ module Make (Tables : TABLES) = struct
   let rec leveled_already names (e : C.expr) =
     match e.node with
     | Column _ -> true
+    | Builtin (Parse (Stored_value, _), _) -> not Tables.orders_text
     | If (_, a, b) | Coalesce (a, b) -> leveled_already names a && leveled_already names b
     | Require x | Window (Shift { input = x; _ }, _) -> leveled_already names x
     | Reduce (((First | Last) as r), decision, x) when C.shape x = Columnar ->
@@ -715,6 +717,11 @@ module Make (Tables : TABLES) = struct
         (match invalid with
          | Fails -> parsed checking Date_text text day
          | Is_missing -> day)
+    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+      Tables.named
+        ~total:(invalid = Fails && not (Host.checked names))
+        (List.map (fun (tag, value) -> tag, constant value) (Host.stored e))
+        (go x)
     | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
       primitive
         ~inline:Tables.inline_helpers
@@ -1792,6 +1799,16 @@ module Tibbles = struct
   let choose_dates ~scalar c a b = if scalar then choose c a b else if_else c a b
   let orders_text = false
 
+  let named ~total:_ levels x =
+    let names = R.strings (List.map fst levels)
+    and stored = R.call "c" (List.map snd levels) in
+    R.Call
+      ( R.Name "factor"
+      , [ R.Positional x; R.Named ("levels", stored) ]
+        @ (if stored = names then [] else [ R.Named ("labels", names) ])
+        @ [ R.Named ("ordered", R.Logical true) ] )
+  ;;
+
   let leveled levels value =
     R.Call
       ( R.Name "factor"
@@ -2169,6 +2186,24 @@ module Tidypolars = struct
   ;;
 
   let orders_text = true
+
+  let named ~total levels x =
+    let case (tag, stored) =
+      R.Positional (R.Binary (Tilde, R.Binary (Equal, x, stored), R.String tag))
+    in
+    let cases =
+      if List.for_all (fun (tag, stored) -> stored = R.String tag) levels
+      then
+        [ R.Positional
+            (R.Binary (Tilde, R.Binary (In_set, x, R.call "c" (List.map snd levels)), x))
+        ]
+      else List.map case levels
+    in
+    if total && List.for_all (fun (tag, stored) -> stored = R.String tag) levels
+    then x
+    else R.qualified "dplyr" "case_when" (cases @ [ R.Named (".default", missing_text) ])
+  ;;
+
   let leveled _ value = value
 
   let settle columns table =

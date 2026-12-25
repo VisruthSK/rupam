@@ -1,0 +1,18 @@
+status = "active"
+title = "Enum columns in a schema"
+section = "tables.md#reading-and-writing"
+program = '''`read_csv(..., schema = {id: Int, size: Size?, smoker: Smoker})` with stored values `0` and `9`'''
+expected = '''files hold stored values; the columns hold the enums and their order'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+type Smoker = | Never = 0 | Current = 9
+t := read_csv("conformance/data/enum_people.csv", schema = {id: Int, size: Size?, smoker: Smoker}) |> mutate(small := size < Mid, smokes := smoker == Current)
+'''
+
+[expect]
+value = '''id,size,smoker,small,smokes
+1,Mid,Current,FALSE,TRUE
+2,Low,Never,TRUE,FALSE
+3,None,Current,None,TRUE'''
