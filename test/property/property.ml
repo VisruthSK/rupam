@@ -184,7 +184,7 @@ let table_equal ordering expected actual =
     let header = cells header in
     let grouped rows =
       match ordering with
-      | Program.Unordered -> [ rows ]
+      | Generated.Unordered -> [ rows ]
       | Sorted keys -> blocks keys header rows
     in
     let a = grouped rows
@@ -227,29 +227,29 @@ let sessions =
 
 let cases = ref 0
 
-let relocate (p : Program.program) =
+let relocate (p : Generated.program) =
   incr cases;
   let directory = Printf.sprintf "case%d" !cases in
   if not (Sys.file_exists directory) then Sys.mkdir directory 0o755;
-  let move (t : Program.table) =
+  let move (t : Generated.table) =
     { t with file = directory ^ "/" ^ Filename.basename t.file }
   in
   let verbs =
     List.map
       (function
-        | Program.Join j -> Program.Join { j with right = move j.right }
-        | Program.Bind_rows other -> Program.Bind_rows (move other)
+        | Generated.Join j -> Generated.Join { j with right = move j.right }
+        | Generated.Bind_rows other -> Generated.Bind_rows (move other)
         | v -> v)
       p.verbs
   in
-  let p = { Program.input = move p.input; verbs } in
-  Program.write ~directory:"." p;
+  let p = { Generated.input = move p.input; verbs } in
+  Generated.write ~directory:"." p;
   p
 ;;
 
 type counterexample =
-  | Pipeline of Program.program
-  | Helper of string * Program.program
+  | Pipeline of Generated.program
+  | Helper of string * Generated.program
   | Source of string
 
 let latest = ref None
@@ -279,23 +279,23 @@ let record test (counterexample, report) =
       Sys.mkdir d 0o755)
   in
   mkdirs (directory ^ "/conformance/data");
-  let written (p : Program.program) =
-    let move (t : Program.table) =
+  let written (p : Generated.program) =
+    let move (t : Generated.table) =
       { t with file = "conformance/data/property-" ^ Filename.basename t.file }
     in
     let p =
-      { Program.input = move p.input
+      { Generated.input = move p.input
       ; verbs =
           List.map
             (function
-              | Program.Join j -> Program.Join { j with right = move j.right }
-              | Program.Bind_rows other -> Program.Bind_rows (move other)
+              | Generated.Join j -> Generated.Join { j with right = move j.right }
+              | Generated.Bind_rows other -> Generated.Bind_rows (move other)
               | v -> v)
             p.verbs
       }
     in
-    Program.write ~directory p;
-    Program.source p
+    Generated.write ~directory p;
+    Generated.source p
   in
   let source =
     match counterexample with
@@ -311,10 +311,10 @@ let record test (counterexample, report) =
 
 let coverage = Hashtbl.create 16
 
-let cover (p : Program.program) =
+let cover (p : Generated.program) =
   List.iter
     (fun v ->
-       let name = Program.verb_name v in
+       let name = Generated.verb_name v in
        Hashtbl.replace
          coverage
          name
@@ -353,9 +353,9 @@ let disagreement ~ordering source (expected : F.outcome) =
   | None -> None
 ;;
 
-let targets_agree (p : Program.program) =
+let targets_agree (p : Generated.program) =
   let p = relocate p in
-  let source = Program.source p in
+  let source = Generated.source p in
   let t = tally "generated pipelines" in
   t.programs <- t.programs + 1;
   if not (checks source)
@@ -366,7 +366,7 @@ let targets_agree (p : Program.program) =
     cover p;
     let expected = F.evaluate source in
     if expected.diagnostic <> None then t.failed <- t.failed + 1;
-    match disagreement ~ordering:(Program.ordering p) source expected with
+    match disagreement ~ordering:(Generated.ordering p) source expected with
     | None -> true
     | Some report -> refute (Pipeline p) report)
 ;;
@@ -392,9 +392,9 @@ let joined pages =
       (column_cells first)
 ;;
 
-let pages_agree (p : Program.program) =
+let pages_agree (p : Generated.program) =
   let p = relocate p in
-  let source = Program.source p in
+  let source = Generated.source p in
   let t = tally "paged results" in
   t.programs <- t.programs + 1;
   if not (checks source)
@@ -489,13 +489,13 @@ let write_file path text =
   Out_channel.with_open_bin path (fun oc -> output_string oc text)
 ;;
 
-let declared (table : Program.table) : Lock.schema =
+let declared (table : Generated.table) : Lock.schema =
   { Lock.path = Filename.basename table.file
   ; columns =
       List.map
-        (fun (c : Program.column) ->
+        (fun (c : Generated.column) ->
            { Lock.name = c.name
-           ; type_ = (Program.scalar_name c.scalar ^ if c.optional then "?" else "")
+           ; type_ = (Generated.scalar_name c.scalar ^ if c.optional then "?" else "")
            })
         table.columns
   }
@@ -507,15 +507,15 @@ let stale project path items =
   | exception Diagnostic.Error { code = Stale_lock; _ } -> true
 ;;
 
-let saves_reloads_and_locks (p : Program.program) =
+let saves_reloads_and_locks (p : Generated.program) =
   let p = relocate p in
   let definition, program =
-    match Program.extractions p with
+    match Generated.extractions p with
     | (definition, extracted) :: _ -> Some definition, extracted
     | [] -> None, p
   in
   let source =
-    Option.fold ~none:"" ~some:(fun d -> d ^ "\n") definition ^ Program.source program
+    Option.fold ~none:"" ~some:(fun d -> d ^ "\n") definition ^ Generated.source program
   in
   let counterexample =
     match definition with
@@ -561,9 +561,9 @@ let saves_reloads_and_locks (p : Program.program) =
         && (Lock.require ~project ~source:path items = entry
             || fail "the lock it just wrote is stale")
         && (List.for_all
-              (fun (table : Program.table) ->
+              (fun (table : Generated.table) ->
                  table.inline || List.mem (declared table) entry.schemas)
-              (Program.tables program)
+              (Generated.tables program)
             || fail "the lock records schemas other than the declared ones")
         && (program.input.inline
             ||
@@ -576,8 +576,8 @@ let saves_reloads_and_locks (p : Program.program) =
 
 (* Operations and reductions over a vector that may hold missing items. *)
 let vector_values =
-  let* scalar = G.oneof_list Program.[ Int; Float; Bool ] in
-  let item = G.map Program.expression (Generate.literal scalar) in
+  let* scalar = G.oneof_list Generated.[ Int; Float; Bool ] in
+  let item = G.map Generated.expression (Generate.literal scalar) in
   let* first = item in
   let* rest =
     G.list_size (G.int_range 0 4) (G.oneof_weighted [ 3, item; 1, G.return "None" ])
@@ -633,30 +633,31 @@ let vector_values =
     [ "some(v)"; "rev(v)"; reduce "first"; reduce "last"; reduce "n_distinct" ]
   in
   let* operation =
-    G.oneof_list ((if scalar = Program.Bool then logical else numeric) @ either)
+    G.oneof_list ((if scalar = Generated.Bool then logical else numeric) @ either)
   in
   G.return (Printf.sprintf "{\n  v := [%s]\n  %s\n}" (String.concat ", " items) operation)
 ;;
 
 let values =
   let closed =
-    let* scalar = G.oneof_list Program.[ Int; Float; Bool; Text; Date ] in
+    let* scalar = G.oneof_list Generated.[ Int; Float; Bool; Text; Date ] in
     let* depth = G.int_range 0 4 in
     G.return (Generate.expression [] scalar depth)
   in
   let* shape = G.int_range 0 4 in
   let* expr = closed in
   match shape with
-  | 0 -> G.map Program.expression expr
+  | 0 -> G.map Generated.expression expr
   | 1 ->
     G.map
-      (fun es -> "[" ^ String.concat ", " (List.map Program.expression es) ^ "]")
+      (fun es -> "[" ^ String.concat ", " (List.map Generated.expression es) ^ "]")
       (G.list_size (G.int_range 1 4) expr)
   | 3 | 4 -> vector_values
   | _ ->
     let* other = closed in
     G.map2
-      (fun a b -> Printf.sprintf "(%s, %s)" (Program.expression a) (Program.expression b))
+      (fun a b ->
+         Printf.sprintf "(%s, %s)" (Generated.expression a) (Generated.expression b))
       expr
       other
 ;;
@@ -674,7 +675,7 @@ let values_agree body =
   else (
     let expected = F.evaluate source in
     if expected.diagnostic <> None then t.failed <- t.failed + 1;
-    match disagreement ~ordering:Program.Unordered source expected with
+    match disagreement ~ordering:Generated.Unordered source expected with
     | None -> true
     | Some report -> refute (Source source) report)
 ;;
@@ -697,9 +698,9 @@ let values_run body =
     | _ -> true)
 ;;
 
-let reference_runs (p : Program.program) =
+let reference_runs (p : Generated.program) =
   let p = relocate p in
-  let source = Program.source p in
+  let source = Generated.source p in
   let t = tally "checked pipelines on the reference" in
   t.programs <- t.programs + 1;
   if not (checks source)
@@ -714,8 +715,8 @@ let reference_runs (p : Program.program) =
     || refute (Pipeline p) (Printf.sprintf "%s\nreference:\n%s" source (show outcome)))
 ;;
 
-let round_trips (p : Program.program) =
-  let source = Program.source p in
+let round_trips (p : Generated.program) =
+  let source = Generated.source p in
   let t = tally "format round trips" in
   t.programs <- t.programs + 1;
   match Frontend.read source with
@@ -744,12 +745,12 @@ let spread n xs =
 ;;
 
 let without_helper =
-  Result.map (List.filter (fun (name, _) -> name <> Program.helper_name))
+  Result.map (List.filter (fun (name, _) -> name <> Generated.helper_name))
 ;;
 
-let extraction_preserves (p : Program.program) =
+let extraction_preserves (p : Generated.program) =
   let p = relocate p in
-  let source = Program.source p in
+  let source = Generated.source p in
   let t = tally "extracted helpers" in
   match signatures source with
   | Error _ -> true
@@ -757,7 +758,7 @@ let extraction_preserves (p : Program.program) =
     let expected = lazy (F.evaluate source) in
     List.for_all
       (fun (definition, extracted) ->
-         let extracted_source = definition ^ "\n" ^ Program.source extracted in
+         let extracted_source = definition ^ "\n" ^ Generated.source extracted in
          t.programs <- t.programs + 1;
          let fail message =
            refute
@@ -787,13 +788,13 @@ let extraction_preserves (p : Program.program) =
                     (described original)))
            &&
            let actual = F.evaluate extracted_source in
-           agree (Program.ordering p) (Lazy.force expected) actual
+           agree (Generated.ordering p) (Lazy.force expected) actual
            || fail
                 (Printf.sprintf
                    "evaluates to\n%s\nbut inlined to\n%s"
                    (show actual)
                    (show (Lazy.force expected))))
-      (spread 4 (Program.extractions p))
+      (spread 4 (Generated.extractions p))
 ;;
 
 let helpers =
@@ -801,11 +802,13 @@ let helpers =
   let* bodies =
     G.list_size
       (G.return count)
-      (let* s = G.oneof_list Program.[ Int; Float; Bool; Text ] in
+      (let* s = G.oneof_list Generated.[ Int; Float; Bool; Text ] in
        Generate.expression [ { name = "x"; scalar = s; optional = false } ] s 3)
   in
   G.return
-    (List.mapi (fun i e -> Printf.sprintf "h%d(x) := %s" i (Program.expression e)) bodies)
+    (List.mapi
+       (fun i e -> Printf.sprintf "h%d(x) := %s" i (Generated.expression e))
+       bodies)
 ;;
 
 let checking_order definitions =
@@ -1014,7 +1017,7 @@ let () =
     seed
     directory;
   let program =
-    QCheck.make ~print:Program.source ~shrink:Program.shrink Generate.program
+    QCheck.make ~print:Generated.source ~shrink:Generated.shrink Generate.program
   in
   let reference =
     [ QCheck.Test.make
@@ -1042,9 +1045,9 @@ let () =
         ~name:"mutated sources"
         (QCheck.pair program (mutated source_alphabet))
         (guarded
-           (fun (p, ms) -> Source (List.fold_left mutate (Program.source p) ms))
+           (fun (p, ms) -> Source (List.fold_left mutate (Generated.source p) ms))
            (fun (p, ms) ->
-              parses_or_reports (List.fold_left mutate (Program.source p) ms)))
+              parses_or_reports (List.fold_left mutate (Generated.source p) ms)))
     ; QCheck.Test.make
         ~count:(300 * scale)
         ~name:"mutated result files"
@@ -1135,7 +1138,7 @@ let () =
   match
     List.filter
       (fun name -> Option.value (Hashtbl.find_opt coverage name) ~default:0 < floor)
-      Program.verb_names
+      Generated.verb_names
   with
   | [] -> ()
   | thin ->

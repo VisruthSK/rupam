@@ -19,8 +19,18 @@ Int when unconstrained.
 
 ## Core
 
-`Core` is the typed program every back end consumes. Each expression carries
-its type, its shape (a scalar or a column of a row domain) and its source span.
+`Core` is the language of expressions: functions, values, conditionals, missing
+values and reductions. It knows nothing about tables. An expression can hold a
+term of a grammar, and `Core.Traversal` walks through that term once the grammar
+says how to visit the expressions inside it.
+
+`TransformIR` is the grammar of tables and verbs. It holds expressions without
+knowing what they are. `Program` ties the two together: its `grammar` type lists
+every grammar a program can use, so adding one is a compile error wherever it is
+not yet handled. Every other module works on `Program`.
+
+Each expression carries its type, its shape (a scalar or a column of a row
+domain) and its source span.
 Every decision the checker makes is explicit in the tree: integer-to-float
 conversion is a `Convert` node, optional lifting is a `Lift` node, missing
 policies sit on reductions and filters, user functions applied to columns are

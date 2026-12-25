@@ -6,7 +6,7 @@ type column =
 
 type ordering =
   | Unordered
-  | Ordered of (string * TransformIR.direction) list
+  | Ordered of (string * Program.direction) list
 
 type t =
   { columns : column list

@@ -20,8 +20,8 @@ type file =
 
 val file : names -> string -> file
 val uses_root : names -> bool
-val policy_name : names -> TransformIR.policy -> string
-val name : names -> TransformIR.id -> string
+val policy_name : names -> Program.policy -> string
+val name : names -> Program.id -> string
 
 type display =
   | Integer
@@ -42,17 +42,12 @@ type display =
 
 val display : Types.t -> display
 val descriptor : display -> Yojson.Basic.t
-val float : TransformIR.expr -> bool
-val integer : TransformIR.expr -> bool
-val number_format : TransformIR.expr -> string -> string
-val reduction_kind : names -> Prelude.reduction -> TransformIR.expr -> string
-val risky : TransformIR.expr -> bool
-val inserted_text : TransformIR.piece list -> TransformIR.piece list
-val printed_constant : digits:int -> TransformIR.expr -> string option
-val nonportable : TransformIR.item list -> string list
-
-val patterns
-  :  Regex.dialect
-  -> Prelude.row
-  -> TransformIR.expr list
-  -> TransformIR.expr list
+val float : Program.expr -> bool
+val integer : Program.expr -> bool
+val number_format : Program.expr -> string -> string
+val reduction_kind : names -> Prelude.reduction -> Program.expr -> string
+val risky : Program.expr -> bool
+val inserted_text : Program.piece list -> Program.piece list
+val printed_constant : digits:int -> Program.expr -> string option
+val nonportable : Program.item list -> string list
+val patterns : Regex.dialect -> Prelude.row -> Program.expr list -> Program.expr list

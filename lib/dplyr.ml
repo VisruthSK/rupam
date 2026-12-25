@@ -1,4 +1,4 @@
-module C = TransformIR
+module C = Program
 module T = Types
 module R = R_syntax
 
@@ -813,8 +813,7 @@ module Make (Tables : TABLES) = struct
     | List _
     | Record _
     | Field _
-    | Table _
-    | Lookup _ ->
+    | Embedded _ ->
       Diagnostic.fail
         ~span:e.span
         Unsupported_feature

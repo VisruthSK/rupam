@@ -62,10 +62,9 @@ let csv (names, rows) = String.concat "\n" (List.map (String.concat ",") (names 
 
 (* The reference finds a pivot's columns as a session does, by running what precedes it. *)
 let levels (env : Scope.env) table column =
-  let found = TransformIR.distinct_values table column in
+  let found = Program.distinct_values table column in
   let show =
-    TransformIR.Show
-      (Lower.expr env (Infer.table_value (TransformIR.table_span table) found))
+    Program.Show (Lower.expr env (Infer.table_value (Program.table_span table) found))
   in
   let _, shown =
     Reference.run ~root:env.directory [] (List.rev (show :: env.pending_rev))
@@ -108,7 +107,7 @@ let evaluate ?(root = Sys.getcwd ()) source =
       , None )
     | _, items ->
       (match items with
-       | TransformIR.Define (id, e) :: _ ->
+       | Program.Define (id, e) :: _ ->
          let render v =
            match Reference.rows v with
            | Some (names, rows) ->
@@ -199,7 +198,7 @@ let misfit session name =
 let advertised session name =
   List.find_map
     (function
-      | TransformIR.Define (id, e) when id.name = name -> Some (Types.display e.typ)
+      | Program.Define (id, e) when id.name = name -> Some (Types.display e.typ)
       | Define _ | Variant _ | Show _ | Write _ -> None)
     (List.rev (Session.items session))
 ;;
@@ -266,11 +265,11 @@ let ordering source =
   with
   | _, items ->
     (match List.rev items with
-     | ( Define (_, { node = Table t; _ })
-       | Show { node = Table t; _ }
-       | Write ({ node = Table t; _ }, _) )
+     | ( Define (_, { node = Embedded (Transform (Table t)); _ })
+       | Show { node = Embedded (Transform (Table t)); _ }
+       | Write ({ node = Embedded (Transform (Table t)); _ }, _) )
        :: _ ->
-       (match TransformIR.totality t, TransformIR.sorted_by t with
+       (match Program.totality t, Program.sorted_by t with
         | Total, _ -> Total
         | (Unordered | Unproved _ | Unprovable), sorted ->
           Sorted_by (Option.value sorted ~default:[]))
@@ -402,13 +401,13 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
       typ, List.find_opt (fun line -> line <> "") (List.rev_map String.trim lines)
     in
     match List.rev items with
-    | TransformIR.Define (id, e) :: _ ->
+    | Program.Define (id, e) :: _ ->
       let span = e.span in
       let subject : Syntax.expr = { form = Name (Bare, id.name); span } in
       let _, show = Elaborate.item env { declaration = Evaluate subject; span } in
       let typ = Some (Types.display e.typ) in
       (match show with
-       | [ Show ({ node = Table t; _ } as visible) ] ->
+       | [ Show ({ node = Embedded (Transform (Table t)); _ } as visible) ] ->
          let path = Filename.temp_file "rupam-script-result-" ".parquet" in
          Fun.protect
            ~finally:(fun () -> Sys.remove path)

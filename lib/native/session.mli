@@ -28,15 +28,15 @@ val warm : t -> unit
 val set_target : t -> Target.t -> origin:string -> unit
 val path : t -> string option
 val revision : t -> int
-val items : t -> TransformIR.item list
+val items : t -> Program.item list
 val submit : t -> Syntax.item list -> event list
-val verify : t -> TransformIR.item list -> unit
+val verify : t -> Program.item list -> unit
 
 (** [running] lets the check run the analysis up to a pivot that takes its columns
     from the data. Without it such a pivot is pending. *)
-val check : ?running:bool -> t -> Syntax.item -> TransformIR.item list
+val check : ?running:bool -> t -> Syntax.item -> Program.item list
 
-val table : ?running:bool -> t -> string -> TransformIR.table
+val table : ?running:bool -> t -> string -> Program.table
 
 (** An environment whose pivots find their columns by running the analysis here. *)
 val discovering : ?started:(Worker.t -> unit) -> t -> Scope.env -> Scope.env
@@ -47,13 +47,13 @@ val cancel_draft : draft -> unit
 val reset_cancelled_draft : draft -> unit
 val close_draft : draft -> unit
 val release_draft : result -> unit
-val result : t -> TransformIR.table -> result
+val result : t -> Program.table -> result
 val page : ?columns:string list -> result -> offset:int -> limit:int -> Page.t
 val column_summary : result -> string -> Arrow_result.profile
 val cell : result -> row:int -> string -> Types.t * Arrow_result.value
 val total : result -> int
-val table_of_result : result -> TransformIR.table
-val preview : t -> TransformIR.table -> offset:int -> limit:int -> Page.t
+val table_of_result : result -> Program.table
+val preview : t -> Program.table -> offset:int -> limit:int -> Page.t
 
 type code =
   | Definition

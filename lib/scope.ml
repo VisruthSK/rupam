@@ -1,5 +1,5 @@
 module T = Types
-module C = TransformIR
+module C = Program
 module Stamps = Map.Make (Int)
 
 type parameter =
@@ -13,8 +13,8 @@ type helper =
   ; scheme : T.scheme
   ; body : C.expr
   ; requirements : Requirement.t list
-  ; requires : (TransformIR.id * Interval.t) list
-  ; constants : (TransformIR.id * Prelude.row) list
+  ; requires : (Program.id * Interval.t) list
+  ; constants : (Program.id * Prelude.row) list
   ; obligations : Fact.obligation list
   ; empty : T.presence_var
   ; shared : bool
@@ -60,7 +60,7 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
-  ; constants : TransformIR.constant Stamps.t
+  ; constants : Program.constant Stamps.t
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -241,7 +241,7 @@ let describe = function
           (fun (x, combination, y, i) ->
              let operator =
                match combination with
-               | TransformIR.Difference -> " - "
+               | Program.Difference -> " - "
                | Sum -> " + "
              in
              Interval.describe ~subject:(x ^ operator ^ y) i)

@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module C = Program
 open Scope
 
 let make span typ node = { C.node; typ; span }

@@ -1,5 +1,5 @@
 module T = Types
-module C = TransformIR
+module C = Program
 open Scope
 
 let signature (h : helper) copy =
@@ -109,8 +109,7 @@ let propagates (id : C.id) body =
           | Foreign _
           | Text _
           | Absolute_path _
-          | Table _
-          | Lookup _ -> true)
+          | Embedded _ -> true)
        body)
 ;;
 

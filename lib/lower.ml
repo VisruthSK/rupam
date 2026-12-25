@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module C = Program
 open Scope
 open Terms
 
@@ -26,8 +26,8 @@ let seal (e : C.expr) : C.expr =
       (match T.repr (T.scalar x.typ), T.repr (T.scalar typ) with
        | Int, Int | Float, Float -> x.node
        | _ -> e.node)
-    | Table t ->
-      Table
+    | Embedded (Transform (Table t)) ->
+      C.table
         { t with
           schema = List.map (fun (n, typ) -> n, T.resolve (T.element typ)) t.schema
         }
@@ -177,8 +177,7 @@ let rec expr env (e : C.expr) : C.expr =
        else seal e
      | _ -> seal e)
   | Constant _ | Absent | Column _ | Count -> seal e
-  | Table t -> seal { e with node = Table (C.map_table go t) }
-  | Lookup t -> seal { e with node = Lookup (C.map_table go t) }
+  | Embedded g -> seal { e with node = Embedded (C.map_grammar go g) }
   | Convert x when T.repr (element_base x.typ) = T.repr (element_base e.typ) -> go x
   | Binary _ | Unary _ | Builtin _ | Member _ | Text _ | Convert _ | If _ | Coalesce _ ->
     let e = C.map go e in

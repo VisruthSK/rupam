@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module C = Program
 
 type rows =
   | Nonempty
@@ -1479,7 +1479,7 @@ let complete context span (t : C.table) g =
   List.iter
     (function
       | C.Observed _ -> ()
-      | Supplied { name; holds; values } ->
+      | Supplied { name; holds; values : C.expr } ->
         let stored = column values.span t name in
         (match T.unify_base (T.scalar stored) (T.scalar holds) with
          | () -> ()

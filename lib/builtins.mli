@@ -3,16 +3,16 @@ type context =
   ; in_table : bool
   ; ledger : Requirement.ledger
   ; empty : Types.presence_var
-  ; expr : Syntax.expr -> TransformIR.expr
-  ; lambda : Syntax.span -> string list -> Syntax.expr -> Types.t list -> TransformIR.expr
-  ; locals : (TransformIR.id * TransformIR.expr) list
+  ; expr : Syntax.expr -> Program.expr
+  ; lambda : Syntax.span -> string list -> Syntax.expr -> Types.t list -> Program.expr
+  ; locals : (Program.id * Program.expr) list
   ; reduced : bool ref
   ; defined : (string * Scope.defined) list
-  ; constant : TransformIR.expr -> TransformIR.constant option
-  ; promised : Prelude.row -> TransformIR.expr -> bool
+  ; constant : Program.expr -> Program.constant option
+  ; promised : Prelude.row -> Program.expr -> bool
   }
 
-val settle : context -> TransformIR.expr -> TransformIR.expr
+val settle : context -> Program.expr -> Program.expr
 val signature : int -> Prelude.row -> Types.t list * Types.t
 val constant_argument : Prelude.row -> (string * string) option
 val elementwise : Types.t -> bool
@@ -23,16 +23,11 @@ val apply
   -> Syntax.span
   -> string
   -> Prelude.builtin
-  -> missing:TransformIR.policy option
+  -> missing:Program.policy option
   -> Syntax.expr list
-  -> TransformIR.expr
+  -> Program.expr
 
-val fallback
-  :  int
-  -> Syntax.span
-  -> TransformIR.expr
-  -> TransformIR.expr
-  -> TransformIR.expr
+val fallback : int -> Syntax.span -> Program.expr -> Program.expr -> Program.expr
 
 type window =
   | Lag
@@ -49,6 +44,6 @@ val windowed
   -> Syntax.span
   -> string
   -> window
-  -> missing:TransformIR.policy option
+  -> missing:Program.policy option
   -> (Syntax.argument option * Syntax.expr) list
-  -> TransformIR.expr
+  -> Program.expr

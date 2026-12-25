@@ -1,5 +1,5 @@
 module T = Types
-module C = TransformIR
+module C = Program
 
 type kind =
   | Policy

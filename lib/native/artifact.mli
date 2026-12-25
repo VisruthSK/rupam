@@ -4,5 +4,5 @@ val write
   -> locations:Document.location list
   -> output:string
   -> code:string
-  -> TransformIR.item list
+  -> Program.item list
   -> unit

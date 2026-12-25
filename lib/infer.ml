@@ -1,6 +1,6 @@
 open Syntax
 module T = Types
-module C = TransformIR
+module C = Program
 open Scope
 open Terms
 
@@ -96,7 +96,7 @@ let close ctx e = Requirement.close ctx.ledger e
 let surely_present t = T.presence_now t.T.presence = Some false
 
 let table_value span (t : C.table) =
-  make span (T.single (Table (T.closed t.schema))) (Table t)
+  make span (T.single (Table (T.closed t.schema))) (C.table t)
 ;;
 
 let column_required name (p : parameter) (h : helper) span =
@@ -421,7 +421,7 @@ and local ctx span n v_syntax body =
     let v = expr { ctx with level = ctx.level + 1 } v_syntax in
     let is_table =
       match v.node with
-      | Table _ -> true
+      | Embedded _ -> true
       | _ -> false
     in
     if C.shape v = Columnar || is_table
@@ -1042,7 +1042,7 @@ and lookup_row ctx span t rest =
     make
       span
       (T.optional (T.single (Record (T.closed t.schema))))
-      (Lookup (C.add_stage span (Filter matches) t))
+      (C.lookup (C.add_stage span (Filter matches) t))
   | _ ->
     fail span Wrong_arguments "lookup takes a table and one key, lookup(t, k = value)"
 
@@ -1534,7 +1534,7 @@ and match_ ctx span (subject : C.expr) syntax_arms =
 and table ctx (x : Syntax.expr) : C.table =
   let e = expr { ctx with columns = None } x in
   match e.node with
-  | Table t -> t
+  | Embedded (Transform (Table t)) -> t
   | Variable id ->
     let rest = T.fresh_base ctx.level in
     (try T.unify e.typ (T.single (Table { fields = []; rest = Some rest })) with
@@ -1607,7 +1607,7 @@ and stage_context ctx : Verbs.context =
   ; levels =
       (fun t name ->
         match (close ctx (table_value (C.table_span t) t)).node with
-        | Table t -> ctx.env.inputs.levels ctx.env t name
+        | Embedded (Transform (Table t)) -> ctx.env.inputs.levels ctx.env t name
         | _ -> assert false)
   }
 ;;

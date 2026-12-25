@@ -30,7 +30,7 @@ let run source =
          | _ -> ())
       (Scope.bindings env);
     List.iter
-      (fun ((e : TransformIR.expr), v) ->
+      (fun ((e : Program.expr), v) ->
          Printf.printf "%s : %s\n" (Reference.display v) (Types.display e.typ))
       shown
   with

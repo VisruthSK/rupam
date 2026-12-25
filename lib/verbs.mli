@@ -4,18 +4,18 @@ type rows =
 
 type context =
   { expression :
-      ?missing:TransformIR.policy
-      -> ?earlier:(string * TransformIR.expr) list
+      ?missing:Program.policy
+      -> ?earlier:(string * Program.expr) list
       -> rows:rows
-      -> TransformIR.table
+      -> Program.table
       -> Syntax.expr
-      -> TransformIR.expr
-  ; facts : TransformIR.table -> Fact.t
-  ; table : Syntax.expr -> TransformIR.table
-  ; missing : TransformIR.policy option
-  ; group_missing : TransformIR.policy option
-  ; constant : Syntax.expr -> TransformIR.constant option
-  ; levels : TransformIR.table -> string -> string list
+      -> Program.expr
+  ; facts : Program.table -> Fact.t
+  ; table : Syntax.expr -> Program.table
+  ; missing : Program.policy option
+  ; group_missing : Program.policy option
+  ; constant : Syntax.expr -> Program.constant option
+  ; levels : Program.table -> string -> string list
   }
 
 type arguments = (Syntax.argument option * Syntax.expr) list
@@ -24,6 +24,6 @@ val apply
   :  context
   -> Diagnostic.span
   -> Verb.t
-  -> TransformIR.table
+  -> Program.table
   -> arguments
-  -> TransformIR.table
+  -> Program.table

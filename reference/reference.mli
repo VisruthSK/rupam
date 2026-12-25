@@ -9,5 +9,5 @@ val run
   :  ?report:(Validation.t -> unit)
   -> root:string
   -> (int * value) list
-  -> TransformIR.item list
-  -> (int * value) list * (TransformIR.expr * value) list
+  -> Program.item list
+  -> (int * value) list * (Program.expr * value) list

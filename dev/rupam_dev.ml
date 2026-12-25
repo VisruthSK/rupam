@@ -39,7 +39,7 @@ let elaborate_buffer directory buf =
 ;;
 
 let elaborate path = elaborate_buffer (Filename.dirname path) (source path)
-let ir_lines items = List.map (fun item -> sexp (TransformIR.sexp_of_item item)) items
+let ir_lines items = List.map (fun item -> sexp (Program.sexp_of_item item)) items
 
 let transform_ir binding path =
   let items = elaborate path in
@@ -50,7 +50,7 @@ let transform_ir binding path =
       (match
          List.find_opt
            (function
-             | TransformIR.Define (id, _) -> id.name = name
+             | Program.Define (id, _) -> id.name = name
              | _ -> false)
            (List.rev items)
        with
@@ -63,8 +63,7 @@ let transform_ir binding path =
 let typed_lines items =
   List.map
     (function
-      | TransformIR.Define (id, e) ->
-        Printf.sprintf "%s : %s" id.name (Types.display e.typ)
+      | Program.Define (id, e) -> Printf.sprintf "%s : %s" id.name (Types.display e.typ)
       | Show e -> Printf.sprintf "show : %s" (Types.display e.typ)
       | Write (e, file) -> Printf.sprintf "write %s : %s" file (Types.display e.typ)
       | Variant (name, tags) ->
@@ -150,7 +149,7 @@ let mcp () =
         (fun args ->
            let checked = items args in
            let env, shown = Reference.run ~root:(Sys.getcwd ()) [] checked in
-           let value (e : TransformIR.expr) v =
+           let value (e : Program.expr) v =
              `Assoc
                [ "type", `String (Types.display e.typ)
                ; "value", `String (Reference.display v)
@@ -159,7 +158,7 @@ let mcp () =
            let bindings =
              List.filter_map
                (function
-                 | TransformIR.Define (id, e) ->
+                 | Program.Define (id, e) ->
                    Option.map (fun v -> id.name, value e v) (List.assoc_opt id.stamp env)
                  | _ -> None)
                checked

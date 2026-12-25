@@ -1,6 +1,6 @@
 open Rupam
 open Rupam_native
-module C = TransformIR
+module C = Program
 module T = Types
 
 type value =
@@ -768,8 +768,8 @@ let rec eval env ?rows (e : C.expr) =
     if List.mem None parts
     then Missing
     else Text (String.concat "" (List.filter_map Fun.id parts))
-  | Table t -> Frame (table env t)
-  | Lookup t ->
+  | Embedded (Transform (Table t)) -> Frame (table env t)
+  | Embedded (Transform (Lookup t)) ->
     let frame = table env t in
     if frame.rows = 0
     then Missing
