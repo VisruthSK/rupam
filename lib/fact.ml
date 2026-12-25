@@ -195,6 +195,14 @@ type operands =
   | Whole_operands
   | Unknown_operands
 
+let combined kinds =
+  if List.mem Unknown_operands kinds
+  then Unknown_operands
+  else if List.mem Whole_operands kinds
+  then Whole_operands
+  else Literals
+;;
+
 let rec operands : type t. t facts -> t C.tree -> operands =
   fun t e ->
   match t.number e.typ with
@@ -207,12 +215,11 @@ let rec operands : type t. t facts -> t C.tree -> operands =
      | _ ->
        (match List.map (operands t) (same_type_operands e) with
         | [] -> Unknown_operands
-        | kinds when List.mem Unknown_operands kinds -> Unknown_operands
-        | kinds when List.mem Whole_operands kinds -> Whole_operands
-        | _ -> Literals))
+        | kinds -> combined kinds))
 ;;
 
 let integral t e = operands t e = Whole_operands
+let compares_integers t l r = combined [ operands t l; operands t r ] = Whole_operands
 
 (* A call to a known helper says what its body says about the arguments, so every
    question starts by putting the bodies in place. *)
@@ -550,12 +557,12 @@ and constrain : type t. t facts -> t C.tree -> Syntax.binary -> Interval.t -> t 
 
 and relate : type t. t facts -> t C.tree -> Syntax.binary -> t C.tree -> t facts =
   fun t l op r ->
+  let integral = compares_integers t l r in
   match linear t l, linear t r with
   | Some (p, c), Some (q, d) when number t l ->
     (match collect (p @ List.map (fun (s, x) -> -s, x) q) with
      | [ ((s1, _) as a); ((s2, _) as b) ]
-       when Int.abs s1 = 1 && Int.abs s2 = 1 && permitted t l (d -. c) ->
-       let integral = integral t l in
+       when Int.abs s1 = 1 && Int.abs s2 = 1 && (integral || d = c) ->
        learn_relation t a b (restriction ~integral op (Interval.point ~integral (d -. c)))
      | _ -> t)
   | _ -> t

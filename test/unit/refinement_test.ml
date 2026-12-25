@@ -125,6 +125,29 @@ helped := people |> mutate(a := less(age), b := least(age), c := zero(income), d
     |}]
 ;;
 
+let%expect_test "a helper that compares a literal with a sum relates the columns" =
+  show
+    {|above(x, y) := -1 <= x + y
+apart(x, y) := 2 < x - y
+direct := people |> filter(-1 <= age + income, missing = skip)
+helped := people |> filter(above(age, income), missing = skip)
+direct_apart := people |> filter(2 < age - income, missing = skip)
+helped_apart := people |> filter(apart(age, income), missing = skip)
+direct_real := people |> filter(-1 <= age + score)
+helped_real := people |> filter(above(age, score))|};
+  [%expect
+    {|
+    above : (Number, Number) -> Bool
+    apart : (Number, Number) -> Bool
+    direct : Table<{age: Int, income: Int, score: Float}> where age + income in -1..
+    helped : Table<{age: Int, income: Int, score: Float}> where age + income in -1..
+    direct_apart : Table<{age: Int, income: Int, score: Float}> where age - income in 3..
+    helped_apart : Table<{age: Int, income: Int, score: Float}> where age - income in 3..
+    direct_real : Table<{age: Int, income: Int?, score: Float}>
+    helped_real : Table<{age: Int, income: Int?, score: Float}>
+    |}]
+;;
+
 let%expect_test "a presence helper refines the column" =
   show
     {|has(x) := some(x)
