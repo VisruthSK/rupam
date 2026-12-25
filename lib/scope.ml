@@ -22,7 +22,8 @@ type helper =
 
 type defined =
   { base : T.base
-  ; present : bool
+  ; of_one_value : bool
+  ; counts_truth : bool
   }
 
 type template =

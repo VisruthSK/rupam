@@ -141,7 +141,7 @@ let single (x : C.expr) =
 (* A table's columns share their rows, which [ctx.empty] already accounts for. *)
 let beside_reductions ctx operands =
   if ctx.columns = None && !(ctx.reduced)
-  then beside ctx.locals ctx.level operands
+  then beside ctx.env.defined ctx.locals ctx.level operands
   else List.map snd operands
 ;;
 

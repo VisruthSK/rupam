@@ -442,7 +442,7 @@ let aggregate e (reduction : Prelude.reduction) policy values =
       let m = List.fold_left ( +. ) 0. (floats xs) /. float_of_int n in
       let squares = List.map (fun x -> (x -. m) *. (x -. m)) (floats xs) in
       Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
-    | (Mean | Sd), _ -> invalid_arg "Reference.aggregate: defined in Rupam")
+    | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
 ;;
 
 let rec matches env (p : C.pattern) v =
@@ -621,7 +621,7 @@ let rec eval env ?rows (e : C.expr) =
           if source >= 0 && source < Array.length sorted
           then value input sorted.(source)
           else Option.fold ~none:Missing ~some:here default))
-  | Reduce (((Mean | Sd) as r), decision, x) ->
+  | Reduce ((Defined _ as r), decision, x) ->
     let values =
       match rows with
       | Some ({ group; _ } as at) ->

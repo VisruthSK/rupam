@@ -384,7 +384,6 @@ and reduce
   =
   let source = expression ~checked ~scalar x in
   let drop a = if drop_missing then P.meth source "drop_nulls" [] else a in
-  let ddof = [ P.Keyword ("ddof", P.Int "1") ] in
   let value =
     match (r : Prelude.reduction) with
     | Fold Add ->
@@ -392,10 +391,13 @@ and reduce
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))
         (P.meth source "sum" [])
         P.Null
-    | Mean -> P.meth source "mean" []
+    | Defined { polars = { aggregate; options }; _ } ->
+      P.meth
+        source
+        aggregate
+        (List.map (fun (name, n) -> P.Keyword (name, P.Int (string_of_int n))) options)
     | Median -> P.meth source "median" []
-    | Var -> P.meth source "var" ddof
-    | Sd -> P.meth source "std" ddof
+    | Var -> P.meth source "var" [ P.Keyword ("ddof", P.Int "1") ]
     | Fold Multiply ->
       choose
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))

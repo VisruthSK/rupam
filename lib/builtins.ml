@@ -352,9 +352,15 @@ and reduction ctx span n r missing (v : C.expr) =
     else None
   in
   let policy = Requirement.reduction ?result ctx.ledger span r missing v in
+  let counts_truth =
+    match r with
+    | Fold Add -> true
+    | Defined d -> (List.assoc d.name ctx.defined).counts_truth
+    | _ -> false
+  in
   let v =
-    match r, T.repr pv.base with
-    | (Fold Add | Mean), Bool ->
+    match T.repr pv.base with
+    | Bool when counts_truth ->
       let constant i = make span (T.single Int) (Constant (Int i)) in
       make
         span
@@ -369,9 +375,9 @@ and reduction ctx span n r missing (v : C.expr) =
     | Fold ((Add | Least | Greatest) as fold) ->
       expect_base span (T.fresh_base ~kind:(Signature.folded fold) ctx.level) value;
       v, one_present value
-    | Mean | Sd ->
-      let { Scope.base; present } = List.assoc (Prelude.reduction_name r) ctx.defined in
-      to_float v, if present then one_present base else T.optional (T.single base)
+    | Defined d ->
+      let { Scope.base; of_one_value; _ } = List.assoc d.name ctx.defined in
+      to_float v, if of_one_value then one_present base else T.optional (T.single base)
     | Fold (Either | Both) ->
       expect_base span T.Bool value;
       v, { (T.single T.Bool) with presence = Option.value result ~default:pv.presence }
@@ -414,7 +420,7 @@ and scalar_row ctx span row params result values =
     List.filter_map (fun (v, pv) -> Option.map (fun pv -> v, pv) pv) operands
     |> fun operands ->
     if (not ctx.in_table) && !(ctx.reduced)
-    then beside ctx.locals ctx.level operands
+    then beside ctx.defined ctx.locals ctx.level operands
     else List.map snd operands
   in
   let typ : T.t =

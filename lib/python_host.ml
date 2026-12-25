@@ -257,10 +257,15 @@ let vector_reduction (plan : Dialect.reduction) input =
       else xs
     in
     let bound = P.Walrus ("rp_values", kept) in
-    let nonempty result = P.If (bound, result, P.Null) in
-    let several result =
-      P.If (P.Binary (Greater, P.call "len" [ bound ], P.Int "1"), result, P.Null)
+    let with_values fewest result =
+      let enough =
+        if fewest = 1
+        then bound
+        else P.Binary (Greater, P.call "len" [ bound ], P.Int (string_of_int (fewest - 1)))
+      in
+      P.If (enough, result, P.Null)
     in
+    let nonempty = with_values 1 in
     let statistics f =
       as_float (P.Call (P.Attribute (P.Name "statistics", f), [ P.Positional values ]))
     in
@@ -269,10 +274,10 @@ let vector_reduction (plan : Dialect.reduction) input =
     in
     match plan.reduction with
     | Fold Add -> nonempty (P.call "sum" [ values ])
-    | Mean -> nonempty (statistics "fmean")
+    | Defined { python = { statistic; fewest_values }; _ } ->
+      with_values fewest_values (statistics statistic)
     | Median -> nonempty (statistics "median")
-    | Var -> several (statistics "variance")
-    | Sd -> several (statistics "stdev")
+    | Var -> with_values 2 (statistics "variance")
     | Fold Multiply ->
       nonempty
         (as_float (P.Call (P.Attribute (P.Name "math", "prod"), [ P.Positional values ])))

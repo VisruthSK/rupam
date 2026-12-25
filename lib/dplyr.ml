@@ -507,16 +507,24 @@ let reduction
   let present f = R.Call (f, [ R.Positional x; R.Named ("na.rm", R.Logical true) ]) in
   let missing =
     match (r : Prelude.reduction) with
-    | Mean | Median | Var | Sd | Distinct | Count -> R.Na_real
+    | Defined _ | Median | Var | Distinct | Count -> R.Na_real
     | Fold _ | First | Last -> missing input.typ
   in
   let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) missing value in
   let value =
     match r with
-    | Mean -> unless_empty (present (R.Name "mean"))
+    | Defined { r = { package; name; without_values }; _ } ->
+      let value =
+        present
+          (match package with
+           | None -> R.Name name
+           | Some package -> R.Namespaced (package, name))
+      in
+      (match without_values with
+       | Not_a_number -> unless_empty value
+       | Missing -> value)
     | Median -> present (R.Namespaced ("stats", "median"))
     | Var -> present (R.Namespaced ("stats", "var"))
-    | Sd -> present (R.Namespaced ("stats", "sd"))
     | Fold Add when Host.integer input ->
       unless_empty
         (match checking with

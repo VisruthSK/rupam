@@ -108,21 +108,27 @@ let rec entries locals (e : C.expr) =
 
 (* The presence of [e] when it differs from its type's, because a reduction in it
    reads one of the variables in [read]. *)
-let rec found_beside locals read level (e : C.expr) =
-  let go = found_beside locals read level in
+let rec found_beside defined locals read level (e : C.expr) =
+  let go = found_beside defined locals read level in
+  let by_one_value : Prelude.reduction -> bool = function
+    | Fold _ | Median | First | Last -> true
+    | Defined d -> (List.assoc d.name defined).of_one_value
+    | Var | Distinct | Count -> false
+  in
   if T.presence_now e.typ.presence = Some false
   then None
   else (
     match e.node with
-    | Reduce ((Fold _ | Mean | Median | First | Last), _, x)
-      when List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
+    | Reduce (r, _, x)
+      when by_one_value r
+           && List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
       Some x.typ.presence
     | Variable id ->
       Option.bind
         (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
         (fun (_, v) -> go v)
     | Convert x | Unary (_, x) | Use { instance = Some x; _ } -> go x
-    | Let (id, v, body) -> found_beside ((id, v) :: locals) read level body
+    | Let (id, v, body) -> found_beside defined ((id, v) :: locals) read level body
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
       (match go a, go b with
        | None, None -> None
@@ -134,14 +140,15 @@ let rec found_beside locals read level (e : C.expr) =
 
 (* An entry of [x] shows that [x] is not empty, so [median(x)] has a value
    beside it. *)
-let beside locals level operands =
+let beside defined locals level operands =
   match List.concat_map (fun (e, _) -> entries locals e) operands with
   | [] -> List.map snd operands
   | read ->
     List.map
       (fun (e, (t : T.t)) ->
          { t with
-           presence = Option.value (found_beside locals read level e) ~default:t.presence
+           presence =
+             Option.value (found_beside defined locals read level e) ~default:t.presence
          })
       operands
 ;;

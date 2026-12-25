@@ -180,7 +180,7 @@ let risky =
     | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e
     | Builtin ((Exp | Log | Log2 | Log10 | Sqrt), _) -> true
     | Reduce (Fold (Add | Multiply), _, _) -> float e
-    | Reduce ((Mean | Var | Sd), _, _) -> true
+    | Reduce ((Defined _ | Var), _, _) -> true
     | Window (Running _, _) -> float e
     | _ -> false)
 ;;

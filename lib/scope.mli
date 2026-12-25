@@ -18,11 +18,10 @@ type helper =
   ; shared : bool
   }
 
-(* The result of a reduction that library.rp defines: [present] when one present
-   value is enough for it to have one. *)
 type defined =
   { base : Types.base
-  ; present : bool
+  ; of_one_value : bool
+  ; counts_truth : bool
   }
 
 type template =
