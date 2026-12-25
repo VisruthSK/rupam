@@ -1,0 +1,18 @@
+status = "active"
+title = "B2T2 head with a negative count"
+section = "conformance.md#benchmarks"
+program = '''all but the last two students by age'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+result := students |>
+  arrange(age) |>
+  filter(row_number() <= n() - 2)
+'''
+
+[expect]
+value = '''name,age,favorite color
+"Bob",12,"blue"'''

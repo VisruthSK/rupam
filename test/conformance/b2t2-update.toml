@@ -1,0 +1,17 @@
+status = "active"
+title = "B2T2 update"
+section = "conformance.md#benchmarks"
+program = '''replace both exam scores with whether they reached 85'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+result := gradebook |> mutate(across([midterm, final], fn(score) score >= 85))
+'''
+
+[expect]
+value = '''name,age,quiz1,quiz2,midterm,quiz3,quiz4,final
+"Bob",12,8,9,FALSE,7,9,TRUE
+"Alice",17,6,8,TRUE,8,7,TRUE
+"Eve",13,7,9,FALSE,8,8,FALSE'''

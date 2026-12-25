@@ -1,0 +1,16 @@
+status = "active"
+title = "B2T2 dropna"
+section = "conformance.md#benchmarks"
+program = '''students with no missing cell'''
+expected = '''Alice's row; no column of the result is optional'''
+
+[run]
+source = '''
+students_missing := read_csv("conformance/data/students_missing.csv")
+result := students_missing |> filter(some(age), some(`favorite color`))
+'''
+
+[expect]
+type = '''Table<{name: String, age: Int, `favorite color`: String}>'''
+value = '''name,age,favorite color
+"Alice",17,"green"'''

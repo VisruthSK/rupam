@@ -1,0 +1,17 @@
+status = "active"
+title = "B2T2 midFinal, corrected"
+section = "conformance.md#benchmarks"
+program = '''`select(midterm, final)` from `gradebook`'''
+expected = '''both exams'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+result := gradebook |> select(midterm, final)
+'''
+
+[expect]
+value = '''midterm,final
+77,87
+88,85
+84,77'''

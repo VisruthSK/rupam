@@ -1,0 +1,22 @@
+status = "active"
+title = "B2T2 pivotLonger"
+section = "conformance.md#benchmarks"
+program = '''both exams as rows'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+result := gradebook |>
+  pivot_longer(cols = [midterm, final], names_to := exam, values_to := score)
+'''
+
+[expect]
+value = '''name,age,quiz1,quiz2,quiz3,quiz4,exam,score
+"Bob",12,8,9,7,9,"midterm",77
+"Bob",12,8,9,7,9,"final",87
+"Alice",17,6,8,8,7,"midterm",88
+"Alice",17,6,8,8,7,"final",85
+"Eve",13,7,9,8,8,"midterm",84
+"Eve",13,7,9,8,8,"final",77'''

@@ -61,6 +61,7 @@ results are compared. A pending case is specified but not yet implemented.
 | match-several-subjects | Match on several subjects | `match x, y { 0, _ => A, _, 0 => B, _, _ => C }` | exhaustive; selects per row | active |
 | optional-match | Optional match | `match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]` | `["A", None, "B"]`, type `String?` | active |
 | range-match-produces-enum | Range match produces an enum | `match bmi { ..<18.5 => Under, 18.5..<25.0 => Healthy, 25.0.. => Over }` on a column | enum column; exhaustive without `_` | active |
+| record-pattern-in-binding | Record pattern in a binding | `{name, ..} := {name = "Ada", age = 36}` | `"Ada"`: a binding takes any irrefutable pattern | pending |
 
 ### [Settings](syntax.md#settings)
 
@@ -152,6 +153,7 @@ results are compared. A pending case is specified but not yet implemented.
 | other-table-reads-column | Column captured by another table's stage | inside `mutate`, a block names a column and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the name reads the rows of the outer stage, which the inner stage does not have | active |
 | other-table-reads-reduction | Reduction captured by another table's stage | inside `mutate`, a block names `mean(x)` and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the reduction would read the inner table's rows instead of the outer ones | active |
 | other-table-reads-value | Single value captured by another table's stage | inside `mutate`, a block names a single value and uses it both in a `filter` of another table and beside a column | accepted: a single value has no rows of its own | active |
+| product-over-group-range | Product over a group's range | `summarize(orders := prod(1..n()))` over 3 rows | 6: a range whose bound is the group's own count | pending |
 | reduction-in-vector-arm | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
 | scalar-helper-over-column | Scalar helper lifted over a column | `mutate(s := square(revenue))` | element-wise; `s : Float` | active |
 | vector-attached-by-position | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
@@ -182,6 +184,7 @@ results are compared. A pending case is specified but not yet implemented.
 | guarded-rows-overflow | Overflow at rows a guard excludes | `filter(c < 2 and c * 9007199254740991 > 5)` and `if (b < 10) b + 5 else 0`, where the arithmetic overflows only in rows the guards exclude | the rows and values, with no error | active |
 | int-overflow-and-literals | Int overflow and out-of-range literals | maximum Int plus one; literal `9_007_199_254_740_992` | overflow; out-of-range literal error | active |
 | int-sum-overflow-any-order | Integer sum overflow in any order | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range | active |
+| integer-division-truncates | Integer division truncates | `[div(7, 2), div(-7, 2)]` | `[3, -3]` | pending |
 | largest-int-as-float | Largest exact Int promotes to Float | `i := 9_007_199_254_740_991; i * 1.0 - 9_007_199_254_740_990.0` | `1.0 : Float`; every Int promotes to Float exactly | active |
 | mixed-int-and-float-promote | Mixed Int and Float promote | `100 * 0.75`; `[1, 2.5]`; `if (TRUE) 1 else 2.5` | `75.0`; `[1.0, 2.5]`; `1.0`, all float elements/results | active |
 | negative-zero-from-int | Negative zero from Int arithmetic | `Float(v * -1)` where `v` is the Int `0` | `[0.0]` on every target: an Int has no negative zero | only python-polars |
@@ -449,7 +452,9 @@ results are compared. A pending case is specified but not yet implemented.
 | left-join-missing-keys | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
 | lookup-by-key | Lookup by key | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error | active |
+| lookup-by-quoted-key | Lookup by a quoted key | ``lookup(t, `Department ID` = 33)`` on that key | the row, as for an unquoted key | pending |
 | lookup-on-non-key | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
+| lookup-row-bounds-range | A looked-up row bounds a range | a helper that looks up a row and sums `1..row.size`, over a size of 3 | 6: the row stays bound inside the helper | pending |
 | many-to-one-relationship-violated | Many-to-one relationship violated | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | the run fails with `join-relationship` before output | active |
 | one-to-one-relationship-duplicates | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | optional-and-required-keys | Optional and required keys of one type | required `customer_id` joined to optional `customer_id` with `missing = skip` | compatible keys; a missing key never matches | active |
@@ -513,6 +518,7 @@ results are compared. A pending case is specified but not yet implemented.
 | input-not-found | Input that cannot be found | `read_csv(p"conformance/data/sale.csv")` | `unreadable-input` naming the path as written, the resolved path, the root, and the closest existing name `sales.csv` | active |
 | nan-float-column | NaN in a float column | source file with NaN in a float column | read as `None` | pending |
 | project-root | Root is the project, not the working directory | a program in `analysis/` of a project reading `p"data/sales.csv"` | reads `data/sales.csv` under the directory holding `rupam.toml`: in the REPL and `rupam run` from any directory, and in the generated script run from inside the project | pending |
+| row-id-captures-position | Row id captures source position | `read_csv(..., row_id = position)` | a one-based `position` for each row, in file order | pending |
 
 ### [Order](tables.md#order)
 
@@ -844,3 +850,83 @@ results are compared. A pending case is specified but not yet implemented.
 | overflow-check-bound-table | Overflow check in a bound table | `a := s \|> mutate(y := x + x)` over `[MAX, 1, 1]`, then `a \|> select(g)` | arithmetic-overflow: a check in a bound table still runs when a later table reads it | active |
 | pivot-check-before-join-check | Pivot check before join check | `pivot_wider` that produces a duplicate cell, followed by a join with `unmatched = error` | duplicate-pivot-cell: the pivot's check fails first, even though the join's coverage check reads the failed pivot | active |
 | text-order-ignores-locale | Text order does not depend on the locale | `name < "a"` and `"B" <= "{b}"` over mixed case and punctuation | byte order in every dialect: upper case, then `_`, then lower case, then `{` | active |
+
+## Conformance
+
+### [Benchmarks](conformance.md#benchmarks)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| b2t2-add-column | B2T2 addColumn | add hair colors to `students` | the benchmark's table; the values are matched by name, not by position | active |
+| b2t2-add-rows | B2T2 addRows | add Colton to `students` | the benchmark's table | active |
+| b2t2-bin | B2T2 bin | a histogram of `final` in bins of 5 | three bins, the empty one with a count of 0; the labels name `final`, where the benchmark prints `age` | active |
+| b2t2-black-and-white-fixed | B2T2 blackAndWhite, corrected | who ate black and white | `FALSE` for everyone, since nobody ate white | active |
+| b2t2-black-and-white | B2T2 blackAndWhite | a column named `black and white` that does not exist | `unknown-name` at the quoted name | active |
+| b2t2-brown-get-acne-fixed | B2T2 brownGetAcne, corrected | how many ate brown and got acne | one participant did and nine did not | active |
+| b2t2-brown-get-acne | B2T2 brownGetAcne | a column built as `part2` and counted under another name | `unknown-column` at the name that was never built | active |
+| b2t2-brown-jellybeans-fixed | B2T2 brownJellybeans, corrected | a helper that counts the participants who ate a color | 2 | active |
+| b2t2-brown-jellybeans | B2T2 brownJellybeans | a helper that reads a column named `color` instead of its parameter | `unknown-column` inside the helper | active |
+| b2t2-build-column | B2T2 buildColumn | a column computed from `age` | the benchmark's table | active |
+| b2t2-complete-cases | B2T2 completeCases | whether each student has an `age` | `FALSE`, `TRUE`, `TRUE`, as a column | active |
+| b2t2-count | B2T2 count | count each favorite color | the benchmark's table | active |
+| b2t2-cross-join | B2T2 crossJoin | every student with every row of a small table | the benchmark's table | active |
+| b2t2-distinct | B2T2 distinct | the distinct values of `quiz3` | the benchmark's table | active |
+| b2t2-dot-product | B2T2 dotProduct | the dot product of two quizzes, by a helper of any two columns | 183 | active |
+| b2t2-drop-column | B2T2 dropColumn | drop `age` from `students` | the benchmark's table | active |
+| b2t2-drop-columns | B2T2 dropColumns | drop both exams from `gradebook` | the benchmark's table | active |
+| b2t2-drop-missing | B2T2 dropna | students with no missing cell | Alice's row; no column of the result is optional | active |
+| b2t2-employee-to-department-fixed | B2T2 employeeToDepartment, corrected | Jones's department | Engineering | active |
+| b2t2-employee-to-department | B2T2 employeeToDepartment | a helper for employees given the departments | `unknown-name` for a column the departments lack | active |
+| b2t2-empty-table | B2T2 emptyTable | a table with no rows, from `[]` and a row type | a table with both columns and no rows | pending |
+| b2t2-favorite-color-fixed | B2T2 favoriteColor, corrected | who likes green | Alice | active |
+| b2t2-favorite-color | B2T2 favoriteColor | ``filter(`favorite color`)``, a text column as a condition | `type-mismatch`: the condition is a `String`, not a `Bool` | pending |
+| b2t2-fill-missing | B2T2 fillna | fill the missing favorite color | the benchmark's table; the filled column is no longer optional | active |
+| b2t2-filter | B2T2 tfilter | students whose name has more than three letters | the benchmark's table | active |
+| b2t2-find | B2T2 find | a student of age 14 | `None`; a match would be the row itself, not its position | active |
+| b2t2-get-only-row-fixed | B2T2 getOnlyRow, corrected | Alice's favorite color | `"green"`, optional because nobody might be named Alice | active |
+| b2t2-get-only-row | B2T2 getOnlyRow | the second row of a table filtered to one | `type-mismatch`: a table has no positional indexing | active |
+| b2t2-get-row | B2T2 getRow | Alice's row of `gradebook` | Alice's row as an optional record, found by key instead of by position | active |
+| b2t2-get-value | B2T2 getValue | the `name` of a row | `"Bob"` | active |
+| b2t2-group-by | B2T2 groupBy | the average final grade by age group | the benchmark's table | active |
+| b2t2-group-join | B2T2 groupJoin | how many graded students have a name as long as each student's | the benchmark's table | active |
+| b2t2-hcat | B2T2 hcat | `students` beside the scores of `gradebook` | the benchmark's table; the rows are matched by name, not by position | active |
+| b2t2-head-negative | B2T2 head with a negative count | all but the last two students by age | the benchmark's table | active |
+| b2t2-head | B2T2 head | the youngest student | the benchmark's table; the rows are ordered before the first is taken | active |
+| b2t2-join | B2T2 join | each student with the grades of students whose names are as long | the benchmark's table | active |
+| b2t2-left-join-two-keys | B2T2 leftJoin on two columns | `students` with their scores, by name and age | the benchmark's table | pending |
+| b2t2-left-join | B2T2 leftJoin | each employee with their department | every employee, Williams without a department; Jones is in department 33, as in the benchmark's `employees`, not the 32 its result prints | active |
+| b2t2-mid-final-fixed | B2T2 midFinal, corrected | `select(midterm, final)` from `gradebook` | both exams | active |
+| b2t2-mid-final | B2T2 midFinal | `select(mid, final)` from `gradebook` | `unknown-column` at `mid` | active |
+| b2t2-missing-cell | B2T2 missingCell | a first row without an age | `type-mismatch` at the first row that differs | active |
+| b2t2-missing-row | B2T2 missingRow | an empty last row | `type-mismatch` at the empty row | active |
+| b2t2-missing-schema | B2T2 missingSchema | rows without column names | `unsupported-feature`: each row names its columns | active |
+| b2t2-nrows | B2T2 nrows | count the rows of `studentsMissing` | 3, as a table of one row | active |
+| b2t2-order-by | B2T2 orderBy | sort `gradebook` by name length, then by exam total | the benchmark's table | active |
+| b2t2-p-hacking-heterogeneous | B2T2 pHackingHeterogeneous | the same tests on `jellyNamed` without its names | one link, for orange | active |
+| b2t2-p-hacking-homogeneous | B2T2 pHackingHomogeneous | Fisher's exact test of acne against each color of `jellyAnon`, with the test written in Rupam | one link, for orange | active |
+| b2t2-pie-count-fixed | B2T2 pieCount, corrected | the share of participants with acne | half and half | active |
+| b2t2-pie-count | B2T2 pieCount | chart columns that `count` does not produce | `unknown-column` naming `true` | active |
+| b2t2-pivot-longer | B2T2 pivotLonger | both exams as rows | the benchmark's table | active |
+| b2t2-pivot-table | B2T2 pivotTable | the proportion of red and pink eaters by acne and brown | the benchmark's table | active |
+| b2t2-pivot-wider | B2T2 pivotWider | one column of ages for each name | the benchmark's table; the new columns are optional | active |
+| b2t2-quiz-score-filter | B2T2 quizScoreFilter | the average of the columns whose names start with `quiz` | the benchmark's table | pending |
+| b2t2-quiz-score-select | B2T2 quizScoreSelect | the average of the columns named `quiz` and a number from 1 to 4 | the benchmark's table | pending |
+| b2t2-rename-columns | B2T2 renameColumns | swap the names of both exams | the benchmark's table | active |
+| b2t2-schema-too-long | B2T2 schemaTooLong | a schema of four columns for rows of three | `type-mismatch` showing both schemas | active |
+| b2t2-schema-too-short | B2T2 schemaTooShort | a schema of two columns for rows of three | `type-mismatch` showing both schemas | active |
+| b2t2-select-columns-booleans | B2T2 selectColumns by Boolean | keep three columns of `gradebook` | the benchmark's table; columns are chosen by name | active |
+| b2t2-select-columns-names | B2T2 selectColumns by name | keep three columns of `gradebook`, reordered | the benchmark's table | active |
+| b2t2-select-columns-numbers | B2T2 selectColumns by number | keep two columns of `students`, reordered | the benchmark's table; columns are chosen by name | active |
+| b2t2-select-many | B2T2 selectMany | the first midterm once, the second twice, the third three times | the benchmark's table; `final` gives the rows the order the benchmark takes from their position | active |
+| b2t2-select-rows-booleans | B2T2 selectRows by Boolean | the rows of `students` where a condition holds | the benchmark's table; the condition reads the row instead of matching by position | active |
+| b2t2-select-rows-numbers | B2T2 selectRows by number | four rows of `students`, one of them twice | the benchmark's rows, chosen by key instead of by position | active |
+| b2t2-select | B2T2 select | a full name and an exam average for each student | the benchmark's table | active |
+| b2t2-sort-by-columns | B2T2 sortByColumns | sort `gradebook` by two quizzes | the benchmark's table | active |
+| b2t2-sort | B2T2 tsort | sort `gradebook` by `final`, descending | the benchmark's table | active |
+| b2t2-students-missing | B2T2 studentsMissing | `studentsMissing`, read from a file | the benchmark's table; exactly the two columns with empty cells are optional | active |
+| b2t2-students | B2T2 students | `students`, written as records | the benchmark's table | active |
+| b2t2-swapped-columns | B2T2 swappedColumns | names under `age` and ages under `name` | `type-mismatch` showing both schemas | active |
+| b2t2-transform-column | B2T2 transformColumn | replace `quiz1` with pass or fail | the benchmark's table | active |
+| b2t2-update | B2T2 update | replace both exam scores with whether they reached 85 | the benchmark's table | active |
+| b2t2-values | B2T2 values | a table from two rows | the benchmark's table | active |
+| b2t2-vcat | B2T2 vcat | `gradebook` above itself with both exams curved | the benchmark's table | active |

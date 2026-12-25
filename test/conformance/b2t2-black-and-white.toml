@@ -1,0 +1,17 @@
+status = "active"
+title = "B2T2 blackAndWhite"
+section = "conformance.md#benchmarks"
+program = '''a column named `black and white` that does not exist'''
+expected = '''`unknown-name` at the quoted name'''
+
+[run]
+source = '''
+jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+
+result := jelly_anon |>
+  mutate(`eat black and white` := `black and white` == TRUE)
+'''
+
+[expect]
+diagnostic = "unknown-name"
+message = '''Unknown name: black and white'''

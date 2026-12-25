@@ -1,0 +1,16 @@
+status = "active"
+title = "B2T2 missingSchema"
+section = "conformance.md#benchmarks"
+program = '''rows without column names'''
+expected = '''`unsupported-feature`: each row names its columns'''
+
+[run]
+source = '''
+students := Table(
+  [("Bob", 12, "blue"), ("Alice", 17, "green"), ("Eve", 13, "red")]
+)
+'''
+
+[expect]
+diagnostic = "unsupported-feature"
+message = '''Write each row as a record, {name = value}'''

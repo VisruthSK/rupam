@@ -1,0 +1,17 @@
+status = "active"
+title = "B2T2 sortByColumns"
+section = "conformance.md#benchmarks"
+program = '''sort `gradebook` by two quizzes'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+result := gradebook |> arrange(quiz2, quiz1)
+'''
+
+[expect]
+value = '''name,age,quiz1,quiz2,midterm,quiz3,quiz4,final
+"Alice",17,6,8,88,8,7,85
+"Eve",13,7,9,84,8,8,77
+"Bob",12,8,9,77,7,9,87'''

@@ -1,0 +1,14 @@
+status = "pending"
+title = "B2T2 emptyTable"
+section = "conformance.md#benchmarks"
+program = '''a table with no rows, from `[]` and a row type'''
+expected = '''a table with both columns and no rows'''
+
+[run]
+source = '''
+students: Table<{name: String, age: Int}> := Table([])
+'''
+
+[expect]
+type = '''Table<{name: String, age: Int}>'''
+value = '''name,age'''

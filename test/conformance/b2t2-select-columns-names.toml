@@ -1,0 +1,17 @@
+status = "active"
+title = "B2T2 selectColumns by name"
+section = "conformance.md#benchmarks"
+program = '''keep three columns of `gradebook`, reordered'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+result := gradebook |> select(final, name, midterm)
+'''
+
+[expect]
+value = '''final,name,midterm
+87,"Bob",77
+85,"Alice",88
+77,"Eve",84'''

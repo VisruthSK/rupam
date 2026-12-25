@@ -1,0 +1,61 @@
+status = "active"
+title = "B2T2 pHackingHomogeneous"
+section = "conformance.md#benchmarks"
+program = '''Fisher's exact test of acne against each color of `jellyAnon`, with the test written in Rupam'''
+expected = '''one link, for orange'''
+
+[run]
+source = '''
+jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+choose(n, k) := (prod(n - k + 1..n) ?? 1.0) / (prod(1..k) ?? 1.0)
+
+fisher(both, ate, acne, n) := {
+  chance := fn(k) choose(ate, k) * choose(n - ate, acne - k) / choose(n, acne)
+  chances := map(0..acne, fn(k) chance(k))
+  observed := chance(both)
+  sum(keep(chances, fn(p) p <= observed)) ?? 0.0
+}
+
+colors := [
+  "red",
+  "black",
+  "white",
+  "green",
+  "yellow",
+  "brown",
+  "orange",
+  "pink",
+  "purple"
+]
+
+counts := jelly_anon |>
+  pivot_longer(
+    cols = [red, black, white, green, yellow, brown, orange, pink, purple],
+    names_to := color,
+    values_to := ate
+  ) |>
+  summarize(
+    both := sum(ate and `get acne`),
+    ate := sum(ate),
+    acne := sum(`get acne`),
+    n := n(),
+    by = color
+  )
+
+linked := keep(
+  colors,
+  fn(c) match lookup(counts, color = c) {
+    Some(row) => fisher(row.both, row.ate, row.acne, row.n) < 0.05,
+    None => FALSE,
+  }
+)
+
+map(
+  linked,
+  fn(c) "We found a link between {c} jelly beans and acne (p < 0.05)."
+)
+'''
+
+[expect]
+type = '''[String]'''
+value = '''["We found a link between orange jelly beans and acne (p < 0.05)."]'''

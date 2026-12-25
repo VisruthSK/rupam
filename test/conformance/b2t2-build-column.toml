@@ -1,0 +1,17 @@
+status = "active"
+title = "B2T2 buildColumn"
+section = "conformance.md#benchmarks"
+program = '''a column computed from `age`'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+result := students |> mutate(`is-teenager` := 12 < age < 20)
+'''
+
+[expect]
+value = '''name,age,favorite color,is-teenager
+"Bob",12,"blue",FALSE
+"Alice",17,"green",TRUE
+"Eve",13,"red",TRUE'''

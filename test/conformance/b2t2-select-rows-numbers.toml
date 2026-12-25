@@ -1,0 +1,23 @@
+status = "active"
+title = "B2T2 selectRows by number"
+section = "conformance.md#benchmarks"
+program = '''four rows of `students`, one of them twice'''
+expected = '''the benchmark's rows, chosen by key instead of by position'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+wanted := Table(
+  [{name = "Eve"}, {name = "Bob"}, {name = "Eve"}, {name = "Alice"}]
+)
+
+result := wanted |> inner_join(students, by = name, relationship = many_to_one)
+'''
+
+[expect]
+value = '''name,age,favorite color
+"Eve",13,"red"
+"Bob",12,"blue"
+"Eve",13,"red"
+"Alice",17,"green"'''

@@ -1,0 +1,25 @@
+status = "active"
+title = "B2T2 selectMany"
+section = "conformance.md#benchmarks"
+program = '''the first midterm once, the second twice, the third three times'''
+expected = '''the benchmark's table; `final` gives the rows the order the benchmark takes from their position'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+result := gradebook |>
+  mutate(copies := row_number(order_by = desc(final))) |>
+  expand(nesting(midterm, copies), copy = 1..3) |>
+  filter(copy <= copies) |>
+  select(midterm)
+'''
+
+[expect]
+value = '''midterm
+77
+88
+88
+84
+84
+84'''

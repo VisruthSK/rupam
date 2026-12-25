@@ -1,0 +1,23 @@
+status = "active"
+title = "B2T2 pieCount, corrected"
+section = "conformance.md#benchmarks"
+program = '''the share of participants with acne'''
+expected = '''half and half'''
+
+[run]
+source = '''
+jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+
+pie(t, slice, size) := t |>
+  mutate(share := size / sum(size)) |>
+  select(slice, share)
+
+result := jelly_anon |>
+  count(`get acne`) |>
+  pie(`get acne`, n)
+'''
+
+[expect]
+value = '''get acne,share
+TRUE,0.5
+FALSE,0.5'''

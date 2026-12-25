@@ -1,0 +1,20 @@
+status = "active"
+title = "B2T2 count"
+section = "conformance.md#benchmarks"
+program = '''count each favorite color'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+result := students |>
+  count(`favorite color`) |>
+  rename(value := `favorite color`, count := n)
+'''
+
+[expect]
+value = '''value,count
+"blue",1
+"green",1
+"red",1'''

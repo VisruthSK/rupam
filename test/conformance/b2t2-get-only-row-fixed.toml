@@ -1,0 +1,18 @@
+status = "active"
+title = "B2T2 getOnlyRow, corrected"
+section = "conformance.md#benchmarks"
+program = '''Alice's favorite color'''
+expected = '''`"green"`, optional because nobody might be named Alice'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+match? lookup(students |> assert_key(name), name = "Alice") {
+  alice => alice.`favorite color`,
+}
+'''
+
+[expect]
+type = '''String?'''
+value = '''"green"'''

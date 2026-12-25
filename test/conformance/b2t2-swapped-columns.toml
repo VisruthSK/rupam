@@ -1,0 +1,20 @@
+status = "active"
+title = "B2T2 swappedColumns"
+section = "conformance.md#benchmarks"
+program = '''names under `age` and ages under `name`'''
+expected = '''`type-mismatch` showing both schemas'''
+
+[run]
+source = '''
+students: Table<{name: String, age: Int, `favorite color`: String}> := Table(
+  [
+    {name = 12, age = "Bob", `favorite color` = "blue"},
+    {name = 17, age = "Alice", `favorite color` = "green"},
+    {name = 13, age = "Eve", `favorite color` = "red"}
+  ]
+)
+'''
+
+[expect]
+diagnostic = "type-mismatch"
+message = '''found Table<{name: Number, age: String, `favorite color`: String}>'''

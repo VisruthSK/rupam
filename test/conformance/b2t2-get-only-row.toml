@@ -1,0 +1,16 @@
+status = "active"
+title = "B2T2 getOnlyRow"
+section = "conformance.md#benchmarks"
+program = '''the second row of a table filtered to one'''
+expected = '''`type-mismatch`: a table has no positional indexing'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+alice := students |> filter(name == "Alice")
+
+alice[2]
+'''
+
+[expect]
+diagnostic = "type-mismatch"

@@ -1,0 +1,28 @@
+status = "active"
+title = "B2T2 join"
+section = "conformance.md#benchmarks"
+program = '''each student with the grades of students whose names are as long'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+grades := gradebook |>
+  mutate(letters := str_length(name)) |>
+  select(letters, grade := final)
+
+result := students |>
+  mutate(letters := str_length(name)) |>
+  inner_join(grades, by = letters, relationship = many_to_many) |>
+  select(-letters)
+'''
+
+[expect]
+value = '''name,age,favorite color,grade
+"Bob",12,"blue",87
+"Bob",12,"blue",77
+"Alice",17,"green",85
+"Eve",13,"red",87
+"Eve",13,"red",77'''

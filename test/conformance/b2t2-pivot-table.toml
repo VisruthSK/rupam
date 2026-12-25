@@ -1,0 +1,23 @@
+status = "active"
+title = "B2T2 pivotTable"
+section = "conformance.md#benchmarks"
+program = '''the proportion of red and pink eaters by acne and brown'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+jelly_named := read_csv("conformance/data/jelly_named.csv")
+
+result := jelly_named |>
+  summarize(
+    across([red, pink], mean, names = "{col} proportion"),
+    by = [`get acne`, brown]
+  )
+'''
+
+[expect]
+value = '''get acne,brown,red proportion,pink proportion
+FALSE,FALSE,0.0,0.75
+FALSE,TRUE,1.0,1.0
+TRUE,FALSE,0.0,0.25
+TRUE,TRUE,0.0,0.0'''

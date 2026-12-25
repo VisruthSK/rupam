@@ -1,0 +1,24 @@
+status = "active"
+title = "B2T2 pivotWider"
+section = "conformance.md#benchmarks"
+program = '''one column of ages for each name'''
+expected = '''the benchmark's table; the new columns are optional'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+result := students |>
+  pivot_wider(
+    names_from = name,
+    values_from = age,
+    levels = ["Bob", "Alice", "Eve"]
+  )
+'''
+
+[expect]
+type = '''Table<{`favorite color`: String, Bob: Int?, Alice: Int?, Eve: Int?}>'''
+value = '''favorite color,Bob,Alice,Eve
+"blue",12,None,None
+"green",None,17,None
+"red",None,None,13'''

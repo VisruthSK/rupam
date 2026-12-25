@@ -1,0 +1,20 @@
+status = "active"
+title = "B2T2 hcat"
+section = "conformance.md#benchmarks"
+program = '''`students` beside the scores of `gradebook`'''
+expected = '''the benchmark's table; the rows are matched by name, not by position'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+result := students |>
+  inner_join(gradebook |> select(-age), by = name, relationship = one_to_one)
+'''
+
+[expect]
+value = '''name,age,favorite color,quiz1,quiz2,midterm,quiz3,quiz4,final
+"Bob",12,"blue",8,9,77,7,9,87
+"Alice",17,"green",6,8,88,8,7,85
+"Eve",13,"red",7,9,84,8,8,77'''

@@ -1,0 +1,16 @@
+status = "active"
+title = "B2T2 getRow"
+section = "conformance.md#benchmarks"
+program = '''Alice's row of `gradebook`'''
+expected = '''Alice's row as an optional record, found by key instead of by position'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+lookup(gradebook |> assert_key(name), name = "Alice")
+'''
+
+[expect]
+type = '''{name: String, age: Int, quiz1: Int, quiz2: Int, midterm: Int, quiz3: Int, quiz4: Int, final: Int}?'''
+value = '''{name = "Alice", age = 17, quiz1 = 6, quiz2 = 8, midterm = 88, quiz3 = 8, quiz4 = 7, final = 85}'''

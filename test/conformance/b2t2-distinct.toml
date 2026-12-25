@@ -1,0 +1,16 @@
+status = "active"
+title = "B2T2 distinct"
+section = "conformance.md#benchmarks"
+program = '''the distinct values of `quiz3`'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+result := gradebook |> distinct(quiz3)
+'''
+
+[expect]
+value = '''quiz3
+7
+8'''

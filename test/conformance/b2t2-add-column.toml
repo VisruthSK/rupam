@@ -1,0 +1,27 @@
+status = "active"
+title = "B2T2 addColumn"
+section = "conformance.md#benchmarks"
+program = '''add hair colors to `students`'''
+expected = '''the benchmark's table; the values are matched by name, not by position'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+hair := Table(
+  [
+    {name = "Bob", `hair-color` = "brown"},
+    {name = "Alice", `hair-color` = "red"},
+    {name = "Eve", `hair-color` = "blonde"}
+  ]
+)
+
+result := students |>
+  left_join(hair, by = name, relationship = one_to_one, unmatched = error)
+'''
+
+[expect]
+value = '''name,age,favorite color,hair-color
+"Bob",12,"blue","brown"
+"Alice",17,"green","red"
+"Eve",13,"red","blonde"'''

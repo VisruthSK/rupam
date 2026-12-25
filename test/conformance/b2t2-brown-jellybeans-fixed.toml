@@ -1,0 +1,20 @@
+status = "active"
+title = "B2T2 brownJellybeans, corrected"
+section = "conformance.md#benchmarks"
+program = '''a helper that counts the participants who ate a color'''
+expected = '''2'''
+
+[run]
+source = '''
+jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+
+eaters(t, color) := t |>
+  filter(color) |>
+  count()
+
+result := jelly_anon |> eaters(brown)
+'''
+
+[expect]
+value = '''n
+2'''

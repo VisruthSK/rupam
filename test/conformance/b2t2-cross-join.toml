@@ -1,0 +1,35 @@
+status = "active"
+title = "B2T2 crossJoin"
+section = "conformance.md#benchmarks"
+program = '''every student with every row of a small table'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+petite := Table(
+  [
+    {`get acne` = TRUE, red = FALSE, black = FALSE},
+    {`get acne` = TRUE, red = FALSE, black = TRUE}
+  ]
+)
+
+result := students |>
+  mutate(all := 1) |>
+  inner_join(
+    petite |> mutate(all := 1),
+    by = all,
+    relationship = many_to_many
+  ) |>
+  select(-all)
+'''
+
+[expect]
+value = '''name,age,favorite color,get acne,red,black
+"Bob",12,"blue",TRUE,FALSE,FALSE
+"Bob",12,"blue",TRUE,FALSE,TRUE
+"Alice",17,"green",TRUE,FALSE,FALSE
+"Alice",17,"green",TRUE,FALSE,TRUE
+"Eve",13,"red",TRUE,FALSE,FALSE
+"Eve",13,"red",TRUE,FALSE,TRUE'''

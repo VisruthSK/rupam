@@ -1,0 +1,17 @@
+status = "active"
+title = "B2T2 selectColumns by number"
+section = "conformance.md#benchmarks"
+program = '''keep two columns of `students`, reordered'''
+expected = '''the benchmark's table; columns are chosen by name'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+result := students |> select(`favorite color`, age)
+'''
+
+[expect]
+value = '''favorite color,age
+"blue",12
+"green",17
+"red",13'''

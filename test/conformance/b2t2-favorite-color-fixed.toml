@@ -1,0 +1,15 @@
+status = "active"
+title = "B2T2 favoriteColor, corrected"
+section = "conformance.md#benchmarks"
+program = '''who likes green'''
+expected = '''Alice'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+result := students |> filter(`favorite color` == "green")
+'''
+
+[expect]
+value = '''name,age,favorite color
+"Alice",17,"green"'''

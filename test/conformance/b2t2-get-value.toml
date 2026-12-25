@@ -1,0 +1,13 @@
+status = "active"
+title = "B2T2 getValue"
+section = "conformance.md#benchmarks"
+program = '''the `name` of a row'''
+expected = '''`"Bob"`'''
+
+[run]
+source = '''
+{name = "Bob", age = 12}.name
+'''
+
+[expect]
+value = '''"Bob"'''

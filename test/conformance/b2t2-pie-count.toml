@@ -1,0 +1,22 @@
+status = "active"
+title = "B2T2 pieCount"
+section = "conformance.md#benchmarks"
+program = '''chart columns that `count` does not produce'''
+expected = '''`unknown-column` naming `true`'''
+
+[run]
+source = '''
+jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+
+pie(t, slice, size) := t |>
+  mutate(share := size / sum(size)) |>
+  select(slice, share)
+
+result := jelly_anon |>
+  count(`get acne`) |>
+  pie(true, n)
+'''
+
+[expect]
+diagnostic = "unknown-column"
+message = '''No column named true'''
