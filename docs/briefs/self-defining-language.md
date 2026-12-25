@@ -312,9 +312,9 @@ The author has not settled these. The stages after the first wait for them.
    zero where the result is present. A user's copy of the definition gets a
    check for it that `mean` does not. Either the checker learns that fact
    about counts, or the definition says `nonzero`.
-5. **`scale` and `standardize` of a constant column on Polars.** The author
-   settled the result: `None`. How the generated code reaches it is open. See
-   below.
+5. **`var`, `sd`, `scale` and `standardize` of a constant column on Polars.**
+   The author settled the results: `0.0` and `None`. How the generated code
+   reaches them is open. See below.
 
 ### Constant columns
 
@@ -330,17 +330,30 @@ corrected mean. The other reductions and definitions start from a value in the
 column, a difference of two of them, or an integer count, so they were exact
 already.
 
-R and Python's `statistics` are exact as well. Polars is not. `std` returns
-about `1e-17` for a group of equal values when the expression under `over` does
-more than call `std`. A plain `std` over the same group gives zero, which is why
-a session showed a spread of `0.0` beside a `standardize` of `-0.816`. A whole
-column can go wrong too: it did in a direct in-memory query, and not in the
-session (`constant-table-standardized`). `constant-column-standardized` holds on
-r-dplyr alone until this is repaired.
+R and Python's `statistics` are exact as well. Polars 2.2.0 is not, in two
+places:
+
+- **A whole column.** Plain `var` and `std` can miss zero: `0.1` three times gives
+  `2.9e-34` and `1.7e-17`. The result depends on the number of threads Polars
+  uses. Of 177 constant columns (59 constants, 3, 6 and 50 rows each), `std` was
+  not zero for 42 with one or two threads, 48 with 4, 35 with 8 and 17 with 20.
+- **A group, inside a larger expression.** `std` is about `1e-17` when the
+  expression under `over` does more than call `std`, at every number of threads
+  tried. Plain grouped `var` and `std` gave zero for every constant tried, which
+  is why a session showed a spread of `0.0` beside a `standardize` of `-0.816`.
+
+So `constant-column-whole-table` and `constant-table-standardized` fail on both
+Polars targets in CI, whose runners have few threads. They pass on a machine with
+20 threads only because their constants happen to come out exact there. Setting
+`POLARS_MAX_THREADS=4` reproduces the failures on that machine. Both fixtures stay
+active and failing until this is repaired. `constant-column-standardized` holds on
+r-dplyr alone until then.
 
 The author decides which repair to take. Each gave `None` for every constant
-tried, and each makes the generated code longer. Polars was timed on 1,000,000
-rows in 20,000 groups and dplyr on 60,000 rows in 4,000 groups:
+tried, and each makes the generated code longer. Only the first repairs `var` and
+`sd` themselves. With it, all 177 columns gave zero at 1, 2, 4, 8 and 20 threads.
+Polars was timed on 1,000,000 rows in 20,000 groups and dplyr on 60,000 rows in
+4,000 groups:
 
 | Repair | Generated code that changes | Polars, 119 ms now | dplyr, 5.26 s now |
 |---|---|---|---|
@@ -351,8 +364,8 @@ The first also corrects `sd(x) == 0` and a standardization that a user writes.
 
 Subtracting the minimum changes the last digits for other columns, usually for
 the better. The table gives the largest relative error of `sd` over 60 random
-columns of 50 values, against exact rational arithmetic. "Grouped" is `std` inside
-a larger expression under `over`:
+columns of 50 values, against exact rational arithmetic, measured with 20 threads.
+"Grouped" is `std` inside a larger expression under `over`:
 
 | Column | Polars now, whole | Polars now, grouped | Less the minimum, either | Reference |
 |---|---|---|---|---|
