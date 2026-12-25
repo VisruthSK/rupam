@@ -1,0 +1,17 @@
+status = "active"
+title = "transformColumn"
+section = "b2t2.md#table-api"
+program = '''replace `quiz1` with pass or fail'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+result := gradebook |> mutate(quiz1 := if (quiz1 <= 6) "fail" else "pass")
+'''
+
+[expect]
+value = '''name,age,quiz1,quiz2,midterm,quiz3,quiz4,final
+"Bob",12,"pass",9,77,7,9,87
+"Alice",17,"fail",8,88,8,7,85
+"Eve",13,"pass",9,84,8,8,77'''

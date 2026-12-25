@@ -1,0 +1,13 @@
+status = "active"
+title = "getValue"
+section = "b2t2.md#table-api"
+program = '''the `name` of a row'''
+expected = '''`"Bob"`'''
+
+[run]
+source = '''
+{name = "Bob", age = 12}.name
+'''
+
+[expect]
+value = '''"Bob"'''

@@ -1,0 +1,15 @@
+status = "active"
+title = "tfilter"
+section = "b2t2.md#table-api"
+program = '''students whose name has more than three letters'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+result := gradebook |> filter(str_length(name) > 3)
+'''
+
+[expect]
+value = '''name,age,quiz1,quiz2,midterm,quiz3,quiz4,final
+"Alice",17,6,8,88,8,7,85'''

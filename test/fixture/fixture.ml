@@ -320,16 +320,21 @@ let contains text part =
 ;;
 
 let split_row row =
-  let rec cells cell quoted = function
+  let rec cells cell ~quoted ~depth = function
     | [] -> [ List.rev cell ]
-    | '\\' :: c :: rest when quoted -> cells (c :: '\\' :: cell) quoted rest
-    | '"' :: rest -> cells ('"' :: cell) (not quoted) rest
-    | ',' :: rest when not quoted -> List.rev cell :: cells [] quoted rest
-    | c :: rest -> cells (c :: cell) quoted rest
+    | '\\' :: c :: rest when quoted -> cells (c :: '\\' :: cell) ~quoted ~depth rest
+    | '"' :: rest -> cells ('"' :: cell) ~quoted:(not quoted) ~depth rest
+    | (('[' | '{') as c) :: rest when not quoted ->
+      cells (c :: cell) ~quoted ~depth:(depth + 1) rest
+    | ((']' | '}') as c) :: rest when not quoted ->
+      cells (c :: cell) ~quoted ~depth:(depth - 1) rest
+    | ',' :: rest when (not quoted) && depth = 0 ->
+      List.rev cell :: cells [] ~quoted ~depth rest
+    | c :: rest -> cells (c :: cell) ~quoted ~depth rest
   in
   List.map
     (fun cs -> String.of_seq (List.to_seq cs))
-    (cells [] false (List.of_seq (String.to_seq row)))
+    (cells [] ~quoted:false ~depth:0 (List.of_seq (String.to_seq row)))
 ;;
 
 let tie_blocks sorted text =

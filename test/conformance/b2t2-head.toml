@@ -1,0 +1,18 @@
+status = "active"
+title = "head"
+section = "b2t2.md#table-api"
+program = '''the youngest student'''
+expected = '''the benchmark's table; the rows are ordered before the first is taken'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+result := students |>
+  arrange(age) |>
+  slice_head(n = 1)
+'''
+
+[expect]
+value = '''name,age,favorite color
+"Bob",12,"blue"'''

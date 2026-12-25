@@ -218,7 +218,7 @@ There is no null, NA, NaN or infinity.
 | Constraint | Types |
 | --- | --- |
 | `Number` | `Int`, `Float` |
-| `Comparable` | numbers, `String`, `Bool`, dates and times of compatible types, enums (declaration order), vectors of comparables (lexicographic), newtypes deriving `comparable` |
+| `Comparable` | numbers, `String`, `Bool`, dates and times of compatible types, enums deriving `comparable` (listed order), vectors of comparables (lexicographic), newtypes deriving `comparable` |
 | `equatable` | `Int`, `Float`, `Bool`, `String`, dates and times, enums, and vectors, records and variants with equatable components; eligible newtypes |
 | `showable` | primitive values, tables and composites of showable values; not functions |
 
@@ -628,26 +628,41 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
 - A type parameter stands for any element type, optional ones included:
   `type Box<a> = | Boxed(value: a)` makes `Boxed(Some(1.5))` a `Box<Float?>`,
   and `Boxed(Some(v))` and `Boxed(None)` are patterns over it.
-- A variant whose constructors have no fields is an enum. Enums are ordered
-  by declaration. Their identity is nominal and stored values are distinct
-  values of a single primitive type, normally constructor-name strings;
-  explicit stored-value mappings follow Syntax.
+- A variant whose constructors have no fields is an enum. Its identity is
+  nominal and stored values are distinct values of a single primitive type,
+  normally constructor-name strings; explicit stored-value mappings follow
+  Syntax.
+- An enum is unordered unless it is declared with `deriving (comparable)`, as in
+  `type Size = | Low | Mid | High deriving (comparable)`. Unordered means that
+  no level is bigger than another, so `<`, `max`, `min` and `rank` are static
+  errors that say how to declare an order. It does not mean that the levels have
+  no sequence: `arrange`, `sort` and `order_by =` follow the listed order of the
+  levels for both kinds. `arrange(String(size))` sorts by name.
 - A constructor that one type declares is written bare. A constructor that
   several types declare is written with its type, `A.Yes`, in expressions and
   patterns; writing it bare is an error that lists the choices. Context never
   chooses between them.
-- A column of enums holds constructor names, in the target's ordered
-  categorical type: an ordered factor in R and `pl.Enum` in Polars, both with
-  every level in declaration order. Files hold stored values, mapped when a
-  file is read or written. An enum without a mapping is written to Parquet as a
-  dictionary.
+- A column of enums holds constructor names, in the target's categorical type
+  with every level in listed order. In R that is a `factor`, with
+  `ordered = TRUE` only for an ordered enum. Polars has one kind, `pl.Enum`, for
+  both. Files hold stored values, mapped when a file is read or written. An enum
+  without a mapping is written to Parquet as a dictionary.
 - `as_enum(x, levels = [...])` (alias `as_factor`) converts a String, Int or
   Bool column to an enum with the listed levels, in that order; `None` stays
   `None`. It is a `match` with one arm per level. The levels must cover every
   present value, and checked execution reports one that they do not. A listed
-  level may be absent from the data.
-- `enum_reorder(x, levels = [...])` gives an enum the order of `levels`. It is a
-  total `match`: a missing, repeated or unknown level is a static error.
+  level may be absent from the data. The result is unordered unless
+  `ordered = TRUE` is given.
+- `enum_reorder(x, levels = [...])` lists the levels of an enum in the order of
+  `levels` and keeps its type. It is a total `match`: a missing, repeated or
+  unknown level is a static error.
+- Two listings of one unordered enum mix freely: `==`, `match`, joins and
+  `bind_rows` accept them, and a join or `bind_rows` keeps the listing of its
+  left or first table.
+- Reordering an ordered enum changes what `<` means for that column, so the
+  checker tracks the order. `==`, `match` and joins accept two different orders,
+  and a join keeps the left table's. `<`, `max`, `min` and `bind_rows` across two
+  different orders are static errors that show both.
 - The levels of `as_enum` add no names to the program. `match` takes them as
   literals, needs no `_` when every level has an arm, and rejects a literal
   that is not a level. Tables share an enum by declaring it and using
