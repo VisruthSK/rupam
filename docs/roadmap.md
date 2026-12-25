@@ -188,6 +188,8 @@ Windows.
 7. **Row domains for helpers**, on guarded evaluation's active rows: a
    row-domain index on `Column` in the helper solver, so a helper that
    combines columns from different stages or filters is rejected at the call.
+   A name bound to a column keeps the rows of its stage, and another table's
+   stage cannot read it (`other-table-reads-column`).
 8. **An intrinsically typed Core**: Core values exist only through checked
    constructors behind abstract types (GADTs where they pay), so an addition
    needs compatible operands and an aligned column operation needs domain

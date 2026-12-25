@@ -47,7 +47,10 @@ and binding =
       { scheme : T.scheme
       ; arity : int
       }
-  | Inline of C.expr
+  | Inline of
+      { value : C.expr
+      ; rows : Rows.t
+      }
   | Contract of Contract.t
   | Module of string
 

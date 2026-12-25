@@ -1,0 +1,21 @@
+status = "active"
+title = "Single value captured by another table's stage"
+section = "types.md#shapes-and-lifting"
+program = '''inside `mutate`, a block names a single value and uses it both in a `filter` of another table and beside a column'''
+expected = '''accepted: a single value has no rows of its own'''
+
+[run]
+source = '''
+u := Table([{k = 1}, {k = 2}])
+t := Table([{x = 2}, {x = 1}])
+r := t |> mutate(z := {
+  c := 1
+  w := u |> filter(k == c)
+  x + c
+})
+'''
+
+[expect]
+value = '''x,z
+2,3
+1,2'''

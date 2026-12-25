@@ -17,6 +17,7 @@ type ctx =
   ; level : int
   ; columns : T.row option
   ; facts : Types.t Fact.t
+  ; stage : Rows.t
   ; whole : whole option
   ; parameters : C.id list
   ; obligations : Types.t Fact.obligation list ref
@@ -51,6 +52,7 @@ let context ?parameters ?(facts = Fact.draft) env =
   { env
   ; level = 1
   ; columns = None
+  ; stage = Rows.none
   ; whole = None
   ; facts = known_facts env facts
   ; parameters = Option.value parameters ~default:[]
@@ -109,6 +111,25 @@ let column_required name (p : parameter) (h : helper) span =
        p.name
        name
        (Scope.signature h))
+;;
+
+let rec reads_stage (e : C.expr) =
+  match e.node with
+  | Column _ | Count -> true
+  | _ -> List.exists reads_stage (C.children e)
+;;
+
+let captured ctx span name (value : C.expr) rows =
+  if (not (Rows.same rows ctx.stage)) && reads_stage value
+  then
+    fail
+      span
+      Row_domain_mismatch
+      (Printf.sprintf
+         "%s reads the rows of another table stage, so it has no value at the rows of \
+          this one. Bring it in with a join, or use a single value"
+         name)
+  else value
 ;;
 
 let single (x : C.expr) =
@@ -410,7 +431,7 @@ and local ctx span n v_syntax body =
   let inline v =
     expr
       { ctx with
-        env = bind ctx.env n (Inline v)
+        env = bind ctx.env n (Inline { value = v; rows = ctx.stage })
       ; facts = known ctx.facts (Fact.subject_of Fact.draft v)
       }
       body
@@ -505,7 +526,7 @@ and name ctx span reference n =
     match lookup ctx.env n with
     | Some (Value { id; scheme }) ->
       Some (make (T.instantiate ctx.level scheme) (Variable id))
-    | Some (Inline v) -> Some v
+    | Some (Inline { value; rows }) -> Some (captured ctx span n value rows)
     | Some (Table_value { id; table }) ->
       Some (table_value span { table with source = Bound id; stages_rev = [] })
     | Some (Helper h) when h.shared ->
@@ -689,7 +710,9 @@ and refine_present ctx condition truth present =
          in
          { ctx with columns = Some { row with fields } }
        | Variable id, _ ->
-         let inside = Inline { x with typ = T.present x.typ } in
+         let inside =
+           Inline { value = { x with typ = T.present x.typ }; rows = ctx.stage }
+         in
          let whole =
            match ctx.whole, lookup ctx.env id.name with
            | Some whole, Some before ->
@@ -1159,7 +1182,7 @@ and expand ctx span n (template : template) args =
   let expansion = Template.expand ctx.env template syntax in
   let env =
     List.fold_left
-      (fun env (p, x) -> bind env p (Inline (expr ctx x)))
+      (fun env (p, x) -> bind env p (Inline { value = expr ctx x; rows = ctx.stage }))
       { expansion.closure with
         inputs = ctx.env.inputs
       ; binding = ctx.env.binding
@@ -1529,7 +1552,7 @@ and match_ ctx span (subject : C.expr) syntax_arms =
     (Match (subject, List.map fst arms))
 
 and table ctx (x : Syntax.expr) : C.table =
-  let e = expr { ctx with columns = None } x in
+  let e = expr { ctx with columns = None; stage = Rows.none } x in
   match e.node with
   | Embedded (Transform (Table t)) -> t
   | Variable id ->
@@ -1576,9 +1599,10 @@ and stage_context ctx : Verbs.context =
              | Nonempty -> false
              | Possibly_empty -> true)
         in
+        let stage = Rows.fresh () in
         let env =
           List.fold_left
-            (fun env (name, value) -> bind env name (Inline value))
+            (fun env (name, value) -> bind env name (Inline { value; rows = stage }))
             ctx.env
             (List.rev earlier)
         in
@@ -1586,6 +1610,7 @@ and stage_context ctx : Verbs.context =
           { ctx with
             env
           ; columns = Some (Draft.row table)
+          ; stage
           ; whole = None
           ; facts =
               Fact.with_rows

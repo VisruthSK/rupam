@@ -259,8 +259,11 @@ from observation order. Vectors have an intrinsic position order.
 - Single values broadcast. Vectors of different lengths do not combine; no
   recycling. A materialised vector is not implicitly aligned with table rows.
 - Columns from different table stages cannot be combined as materialised
-  values. Table-expression parameters instead use the substitution semantics
-  in [Tables](tables.md#column-names).
+  values. A name bound to a column, or to a reduction over one, keeps the rows
+  of the stage that bound it, so a stage of another table cannot read it
+  (`row-domain-mismatch`). A single value has no rows and can be read anywhere.
+  Table-expression parameters instead use the substitution semantics in
+  [Tables](tables.md#column-names).
 - The TransformIR records evaluation scope, shape, domain, order, required
   constraints and unresolved missing policies. Function generalisation and
   instantiation preserve these properties; no user-visible lifting annotations
