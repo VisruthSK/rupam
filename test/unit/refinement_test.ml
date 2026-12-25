@@ -89,6 +89,21 @@ measured := people |> mutate(m := size(income))|};
     |}]
 ;;
 
+let%expect_test "a negated comparison in a helper refines a count like the inlined one" =
+  show
+    {|above(x) := not (x <= -5)
+counts := people |> summarize(ages := n_distinct(age)) |> summarize(rows := n(), by = ages)
+direct := counts |> filter(not (rows <= -5))
+helped := counts |> filter(above(rows))|};
+  [%expect
+    {|
+    above : (Number) -> Bool
+    counts : Table<{ages: Int, rows: Int}>
+    direct : Table<{ages: Int, rows: Int}> where rows in -4..
+    helped : Table<{ages: Int, rows: Int}> where rows in -4..
+    |}]
+;;
+
 let%expect_test "a presence helper refines the column" =
   show
     {|has(x) := some(x)
