@@ -391,6 +391,12 @@ let builtin e call (row : Prelude.row) args =
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
+let mean xs =
+  let per_value total = total /. float_of_int (List.length xs) in
+  let middle = per_value (List.fold_left ( +. ) 0. xs) in
+  middle +. per_value (List.fold_left (fun total x -> total +. (x -. middle)) 0. xs)
+;;
+
 let aggregate e (reduction : Prelude.reduction) policy values =
   if policy = C.Fail && Array.mem Missing values
   then fail e Missing_under_error "A reduction met a missing value and missing = error"
@@ -439,7 +445,7 @@ let aggregate e (reduction : Prelude.reduction) policy values =
          then sorted.(n / 2)
          else (sorted.((n / 2) - 1) +. sorted.(n / 2)) /. 2.)
     | Var, _ ->
-      let m = List.fold_left ( +. ) 0. (floats xs) /. float_of_int n in
+      let m = mean (floats xs) in
       let squares = List.map (fun x -> (x -. m) *. (x -. m)) (floats xs) in
       Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
     | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
@@ -614,8 +620,8 @@ let rec eval env ?rows (e : C.expr) =
           let read = List.filteri (fun i _ -> i <= place) xs in
           absent_under e decision ~mine ~read (fun () ->
             let total = aggregate e (Fold Add) Skip (Array.of_list read) in
-            let present = List.length (List.filter (( <> ) Missing) read) in
-            if average then Float (number total /. float_of_int present) else total)
+            let present = List.filter (( <> ) Missing) read in
+            if average then Float (mean (List.map number present)) else total)
         | Shift { positions; input; default } ->
           let source = place - positions in
           if source >= 0 && source < Array.length sorted

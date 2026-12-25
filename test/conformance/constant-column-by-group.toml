@@ -1,0 +1,18 @@
+status = "active"
+title = "Constant columns by group"
+section = "stdlib.md#reductions"
+program = '''`mean(x)`, `var(x)` and `sd(x)` by group, with three copies of `0.1` in one group and six of `0.7` in another'''
+expected = '''the repeated value, `0.0` and `0.0` for each constant group'''
+
+[run]
+source = '''
+values := Table([{g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "c", x = 1.0}, {g = "c", x = 2.0}, {g = "c", x = 3.0}])
+result := values |> summarize(m := round(mean(x), 12), v := var(x), s := sd(x), by = g) |> arrange(g)
+'''
+
+[expect]
+type = '''Table<{g: String, m: Float, v: Float?, s: Float?}>'''
+value = '''g,m,v,s
+"a",0.1,0.0,0.0
+"b",0.7,0.0,0.0
+"c",2.0,1.0,1.0'''

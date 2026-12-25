@@ -1,0 +1,18 @@
+status = "pending"
+title = "Standardize a constant table"
+section = "stdlib.md#transforms"
+program = '''`scale(x)` and `standardize(x)` over a table that holds only `0.1` three times'''
+expected = '''`None` for every row'''
+
+[run]
+source = '''
+values := Table([{g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "c", x = 1.0}, {g = "c", x = 2.0}, {g = "c", x = 3.0}])
+result := values |> filter(g == "a") |> mutate(s := scale(x), z := standardize(x)) |> select(s, z)
+'''
+
+[expect]
+type = '''Table<{s: Float?, z: Float?}>'''
+value = '''s,z
+None,None
+None,None
+None,None'''

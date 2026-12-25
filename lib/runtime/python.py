@@ -304,7 +304,8 @@ def rp_vreduce(kind, policy, xs):
     if kind in ("min", "max"):
         return min(present) if kind == "min" else max(present)
     floats = [float(v) for v in present]
-    mean = sum(floats) / len(floats)
+    middle = sum(floats) / len(floats)
+    mean = middle + sum(v - middle for v in floats) / len(floats)
     if kind == "mean":
         return rp_real(mean)
     if kind == "median":

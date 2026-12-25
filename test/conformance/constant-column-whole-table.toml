@@ -1,0 +1,16 @@
+status = "active"
+title = "Constant column of a whole table"
+section = "stdlib.md#reductions"
+program = '''`mean(x)`, `var(x)` and `sd(x)` over a table that holds only `0.1` three times'''
+expected = '''`0.1`, `0.0` and `0.0`'''
+
+[run]
+source = '''
+values := Table([{g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "c", x = 1.0}, {g = "c", x = 2.0}, {g = "c", x = 3.0}])
+result := values |> filter(g == "a") |> summarize(m := round(mean(x), 12), v := var(x), s := sd(x))
+'''
+
+[expect]
+type = '''Table<{m: Float?, v: Float?, s: Float?}>'''
+value = '''m,v,s
+0.1,0.0,0.0'''

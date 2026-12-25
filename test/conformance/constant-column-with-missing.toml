@@ -1,0 +1,16 @@
+status = "active"
+title = "Constant column with missing values"
+section = "stdlib.md#reductions"
+program = '''`mean(x)` and `sd(x)` of `[0.1, None, 0.1, 0.1]` in a column under `skip` and `keep`'''
+expected = '''`0.1` and `0.0` under `skip`, `None` under `keep`'''
+
+[run]
+source = '''
+values := Table([{x = 0.1}, {x = None}, {x = 0.1}, {x = 0.1}])
+result := values |> summarize(m := round(mean(x, missing = skip), 12), s := sd(x, missing = skip), mk := mean(x, missing = keep), sk := sd(x, missing = keep))
+'''
+
+[expect]
+type = '''Table<{m: Float?, s: Float?, mk: Float?, sk: Float?}>'''
+value = '''m,s,mk,sk
+0.1,0.0,None,None'''
