@@ -244,6 +244,8 @@ results are compared. A pending case is specified but not yet implemented.
 | log-of-nonpositive | Log of a nonpositive | `log(0.0)` | `refinement-required`: the operand is known not to be positive | active |
 | log-of-zero-row | A log of zero in the data | `mutate(r := log(x))` where a row holds `x = 0` | `refinement-required` | active |
 | nonzero-from-comparison | Nonzero from exact comparison | `x != 0` and `zero := 0.0; x != zero`, x is `1e-300` | both TRUE, nonzero refinement from exact comparison to known zero | active |
+| own-mean-of-missing-group | A hand-written mean of a group with no present value | `sum(x) / sum(some(x))` by group, where every `x` of one group is missing | `None` for that group: the count is zero only where the sum is `None`, so nothing is divided | active |
+| own-mean-of-missing-items | A hand-written mean of a vector with no present item | `sum(xs) / sum(some(xs))` over `[1.0, 2.0]` and over a vector whose items are all missing | `1.5` and `None`: the count is zero only where the sum is `None`, so nothing is divided | active |
 | pending-obligation-over-data | Pending obligation over data | `mutate(q := 8.0 / x)` over data whose `x` is not proved nonzero | a pending obligation over the snapshot, not a type error; the values are computed | active |
 | power-outside-domain-row | A fractional power of a negative in the data | `mutate(r := y ^ 0.5)` where a row holds `y = -4.0` | `refinement-required` | active |
 | refined-alias | Refined alias | `type Probability = Float in 0..1`; `p(x: Probability) := x`; `p(1.5)` | `refinement-required` naming the alias's interval | active |

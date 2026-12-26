@@ -44,6 +44,7 @@ type 't facts =
   ; number : 't -> number
   ; within : 't -> Interval.t option
   ; known : C.id -> Interval.t option
+  ; values : C.id -> 't C.tree option
   ; nonempty : bool
   }
 
@@ -55,6 +56,7 @@ let empty ~number ~within =
   ; present = Subjects.empty
   ; helpers = (fun _ -> None)
   ; known = (fun _ -> None)
+  ; values = (fun _ -> None)
   ; number
   ; within
   ; nonempty = false
@@ -92,6 +94,7 @@ let solved =
 ;;
 
 let with_helpers helpers t = { t with helpers }
+let with_values values t = { t with values }
 let with_rows ~nonempty t = { t with nonempty }
 
 let of_table (table : Draft.table) =
@@ -654,6 +657,10 @@ type domain =
 
 type 't obligation =
   | Domain of 't C.tree * domain
+  | Divisor of
+      { dividend : 't C.tree
+      ; divisor : 't C.tree
+      }
   | Power of 't C.tree * 't C.tree
 
 type verdict =
@@ -672,7 +679,7 @@ let required t x = function
 
 let obligation (type t) (e : t C.tree) =
   match (C.inlined e).node with
-  | Binary ((Div | Mod), _, b) -> [ Domain (b, Nonzero) ]
+  | Binary ((Div | Mod), dividend, divisor) -> [ Divisor { dividend; divisor } ]
   | Binary (Power, a, b) -> [ Power (a, b) ]
   | Builtin (Sqrt, [ x ]) -> [ Domain (x, Nonnegative) ]
   | Builtin ((Log | Log2 | Log10), [ x ]) -> [ Domain (x, Positive) ]
@@ -680,16 +687,110 @@ let obligation (type t) (e : t C.tree) =
 ;;
 
 let operands = function
-  | Domain (x, _) -> [ x ]
+  | Domain (x, _) | Divisor { divisor = x; _ } -> [ x ]
   | Power (a, b) -> [ a; b ]
+;;
+
+let domain = function
+  | Domain (x, domain) -> Some (x, domain)
+  | Divisor { divisor; _ } -> Some (divisor, Nonzero)
+  | Power _ -> None
 ;;
 
 let map_obligation f = function
   | Domain (x, domain) -> Domain (f x, domain)
+  | Divisor { dividend; divisor } ->
+    Divisor { dividend = f dividend; divisor = f divisor }
   | Power (a, b) -> Power (f a, f b)
 ;;
 
-let check t = function
+let rec resolved : type t. t facts -> t C.tree -> t C.tree =
+  fun t e ->
+  let e = C.inlined e in
+  match e.node with
+  | Variable id -> Option.fold (t.values id) ~none:e ~some:(resolved t)
+  | Convert x | Nominal x -> resolved t x
+  | _ -> e
+;;
+
+let beneath t bound =
+  let values (id : C.id) =
+    match List.find_opt (fun ((b : C.id), _) -> b.stamp = id.stamp) bound with
+    | Some (_, x) -> Some x
+    | None -> t.values id
+  in
+  { t with values }
+;;
+
+let rec source : type t. t facts -> t C.tree -> subject option =
+  fun t e ->
+  match subject_of t e with
+  | Some (Variable id) as itself ->
+    (match Option.bind (t.values id) (source t) with
+     | None -> itself
+     | found -> found)
+  | other -> other
+;;
+
+let rec carries : type t. t facts -> subject -> t C.tree -> bool =
+  fun t subject e ->
+  match (C.inlined e).node with
+  | Column _ -> Option.fold (source t e) ~none:false ~some:(same subject)
+  | Variable id ->
+    Option.fold (source t e) ~none:false ~some:(same subject)
+    || Option.fold (t.values id) ~none:false ~some:(carries t subject)
+  | Convert x | Nominal x | Unary (_, x) -> carries t subject x
+  | Binary ((And | Or), _, _) -> false
+  | Binary (_, a, b) -> carries t subject a || carries t subject b
+  | Lift (bound, body) -> carries (beneath t bound) subject body
+  | Each (bound, body) -> carries (beneath t bound) subject body
+  | _ -> false
+;;
+
+let rec flagged : type t. t facts -> t C.tree -> subject option =
+  fun t e ->
+  match (resolved t e).node with
+  | Builtin (Present, [ x ]) -> source t x
+  | Lift (bound, body) -> flagged (beneath t bound) body
+  | Each (bound, body) -> flagged (beneath t bound) body
+  | _ -> None
+;;
+
+let rec ones : type t. t facts -> t C.tree -> subject option =
+  fun t e ->
+  let is n x = Interval.as_point (interval t x) = Some n in
+  match (resolved t e).node with
+  | If (flag, one, zero) when is 1.0 one && is 0.0 zero -> flagged t flag
+  | Lift (bound, body) -> ones (beneath t bound) body
+  | Each (bound, body) -> ones (beneath t bound) body
+  | _ -> None
+;;
+
+let rec counted : type t. t facts -> t C.tree -> subject option =
+  fun t e ->
+  match (resolved t e).node with
+  | Lift (bound, body) -> counted (beneath t bound) body
+  | Reduce (Fold Add, _, flags) -> ones t flags
+  | _ -> None
+;;
+
+let rec missing_without : type t. t facts -> subject -> t C.tree -> bool =
+  fun t subject e ->
+  match (resolved t e).node with
+  | Lift (bound, body) -> missing_without (beneath t bound) subject body
+  | Unary (_, x) -> missing_without t subject x
+  | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
+    missing_without t subject a || missing_without t subject b
+  | Reduce ((Fold (Add | Multiply | Least | Greatest) | Defined _ | Median | Var), _, x)
+    -> carries t subject x
+  | _ -> false
+;;
+
+let rec check t = function
+  | Divisor { dividend; divisor } ->
+    (match counted t (expanded t divisor) with
+     | Some subject when missing_without t subject (expanded t dividend) -> Proven
+     | _ -> check t (Domain (divisor, Nonzero)))
   | Domain (x, domain) ->
     let known = interval t x in
     let required =
@@ -725,13 +826,14 @@ let check t = function
 
 let requirement_text t = function
   | Domain (x, domain) -> Interval.notation (required t x domain)
+  | Divisor { divisor; _ } -> Interval.notation (required t divisor Nonzero)
   | Power _ ->
     "a base above 0, or a base and exponent both at least 0, or a whole exponent with a \
      nonzero base or an exponent at least 0"
 ;;
 
 let known_text t = function
-  | Domain (x, _) -> Interval.notation (interval t x)
+  | Domain (x, _) | Divisor { divisor = x; _ } -> Interval.notation (interval t x)
   | Power (a, b) ->
     Printf.sprintf
       "base %s, exponent %s"
@@ -739,12 +841,15 @@ let known_text t = function
       (Interval.notation (interval t b))
 ;;
 
-let unproven e = List.filter (fun o -> check solved o <> Proven) (obligation e)
+let unproven ?(values = fun _ -> None) e =
+  let facts = with_values values solved in
+  List.filter (fun o -> check facts o <> Proven) (obligation e)
+;;
 
 let violation_text obligation =
   let instead =
     match obligation with
-    | Domain (_, Nonzero) -> ", or use ratio(a, b) or nonzero(x)"
+    | Domain (_, Nonzero) | Divisor _ -> ", or use ratio(a, b) or nonzero(x)"
     | Domain (_, Nonnegative) -> ", or use nonnegative(x)"
     | Domain (_, Positive) -> ", or use positive(x)"
     | Power _ -> ""
@@ -770,7 +875,7 @@ let violation obligation =
     bool x (Binary (op, x, C.remake ~typ x (Constant zero)))
   in
   match obligation with
-  | Domain (x, Nonzero) -> compare Equal x
+  | Domain (x, Nonzero) | Divisor { divisor = x; _ } -> compare Equal x
   | Domain (x, Nonnegative) -> compare Less x
   | Domain (x, Positive) -> compare Less_equal x
   | Power (a, b) ->
