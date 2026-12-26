@@ -1,0 +1,17 @@
+status = "active"
+title = "A cumulative overflow after a kept missing value"
+section = "stdlib.md#transforms"
+program = '''`cumsum(x, order_by = id, missing = keep)` where the first `x` is missing and the later ones add up past the range, for `Int` and `Float`'''
+expected = '''`None` in every row: no result adds the values after the missing one'''
+
+[run]
+source = '''
+readings := Table([{id = 2, count = -9007199254740991, weight = 1e308}, {id = 3, count = -938, weight = 1e308}, {id = 1, count = None, weight = None}]) |> assert_key(id)
+result := readings |> mutate(counts := cumsum(count, order_by = id, missing = keep), weights := cumsum(weight, order_by = id, missing = keep)) |> select(id, counts, weights)
+'''
+
+[expect]
+value = '''id,counts,weights
+2,None,None
+3,None,None
+1,None,None'''

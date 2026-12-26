@@ -70,6 +70,61 @@ shifted := people |> mutate(z := -3 + age) |> select(z)|};
     |}]
 ;;
 
+let%expect_test "negation and magnitude in a helper refine like the inlined ones" =
+  show
+    {|falls(x) := -x <= 0.0
+size(x) := abs(x)
+direct := people |> filter(-score <= 0.0)
+helped := people |> filter(falls(score))
+written := people |> mutate(m := abs(income))
+measured := people |> mutate(m := size(income))|};
+  [%expect
+    {|
+    falls : (Number) -> Bool
+    size : (Number) -> Number
+    direct : Table<{age: Int, income: Int?, score: Float}> where score in 0..
+    helped : Table<{age: Int, income: Int?, score: Float}> where score in 0..
+    written : Table<{age: Int, income: Int?, score: Float, m: Int?}> where m in 0..
+    measured : Table<{age: Int, income: Int?, score: Float, m: Int?}> where m in 0..
+    |}]
+;;
+
+let%expect_test "a negated comparison in a helper refines a count like the inlined one" =
+  show
+    {|above(x) := not (x <= -5)
+counts := people |> summarize(ages := n_distinct(age)) |> summarize(rows := n(), by = ages)
+direct := counts |> filter(not (rows <= -5))
+helped := counts |> filter(above(rows))|};
+  [%expect
+    {|
+    above : (Number) -> Bool
+    counts : Table<{ages: Int, rows: Int}>
+    direct : Table<{ages: Int, rows: Int}> where rows in -4..
+    helped : Table<{ages: Int, rows: Int}> where rows in -4..
+    |}]
+;;
+
+let%expect_test "a helper that computes an Int adds no fact about whole numbers" =
+  show
+    {|less(x) := x - Int(FALSE)
+least(x) := if (x < 5) x + 1 else x * 2
+zero(x) := if (TRUE and TRUE) abs(0) else x
+lower(x) := pmin(x, x)
+filled(x) := coalesce(x, 0)
+direct := people |> mutate(a := age - Int(FALSE), b := if (age < 5) age + 1 else age * 2, c := if (TRUE and TRUE) abs(0) else income, d := Float(pmin(age, age)), e := Float(coalesce(income, 0)))
+helped := people |> mutate(a := less(age), b := least(age), c := zero(income), d := Float(lower(age)), e := Float(filled(income)))|};
+  [%expect
+    {|
+    less : (Number) -> Number
+    least : (Number) -> Number
+    zero : (Number) -> Number
+    lower : (Number) -> Number
+    filled : (Number) -> Number
+    direct : Table<{age: Int, income: Int?, score: Float, a: Int, b: Int, c: Int?, d: Float, e: Float}> where d whole, e whole
+    helped : Table<{age: Int, income: Int?, score: Float, a: Int, b: Int, c: Int?, d: Float, e: Float}> where d whole, e whole
+    |}]
+;;
+
 let%expect_test "a presence helper refines the column" =
   show
     {|has(x) := some(x)

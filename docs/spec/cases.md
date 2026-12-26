@@ -229,6 +229,7 @@ results are compared. A pending case is specified but not yet implemented.
 | guard-protects-arm | Guard protects its arm | `match x { _ if x > 0.0 => log(x), _ => 0.0 }` called with `-1.0` and with an unguarded arm | the guard protects its arm: `0.0`; without it, `refinement-required` | active |
 | guarded-domain-rows | A guard excludes the invalid rows | `if`, `and` and `filter` that keep `/`, `%`, `sqrt`, `log` and `^` away from the rows outside their domain | the values, with no error | active |
 | guarded-log | Guarded log | `if (x > 0.0) log(x) else None` | type-checks; `log` receives only positive values | active |
+| helper-negation-refines-column | A helper that negates its parameter refines the column | `filter(falls(x))` with `falls(x) := -x <= 0.0`, then `match x { 0.0.. => 1 }` | accepted: the filter bounds `x` as `filter(-x <= 0.0)` does, so the range covers it | active |
 | helper-predicate-refines | Helper predicate refines | `big(v) := v >= 2`; `filter(big(x))` | the helper's proposition refines `x` exactly as `filter(x >= 2)` does | active |
 | interval-parameter | Interval parameter | `p(x: Float in 0..1) := x`; `p(0.5)`, `p(1.5)`, `p(mean(probs))` where `probs` has contract bounds [0, 1] | 0.5; `refinement-required` naming (1, 1.5]; checks | pending |
 | interval-shown-as-written | Interval shown as written | `Float in 0<..<1` written as a parameter and displayed by `:type` | displayed as written | pending |
@@ -260,6 +261,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | column-out-of-int-range | A column out of the Int range | `Int(round(reading * 1e20))` over a column | conversion-range error when the session evaluates it | active |
 | conversion-out-of-range | Conversion out of the Int range | `Int(round(1e100))` | conversion-range error, not wrap or None | active |
+| conversion-range-before-missing-condition | A conversion out of range before a missing condition | `filter(0 < Int(floor(c)), missing = error)` where one `c` is `1e300` and another is missing | `conversion-range`: the conversion fails before the condition is read | active |
 | convert-missing-value | Converting a missing single value | `Int(round(parse_float_or_none("B")))`, and `Float` and `String` of `parse_int_or_none("B")` | `None` for each: a conversion keeps a missing value missing | active |
 | explicit-conversions | Explicit conversions | `Int` of each rounding, of a Bool and of an Int; `Float` of an Int and a Bool; `String` of a number and a Bool | whole values become Int, a Bool becomes 0 or 1, and String gives the display format | active |
 | float-to-int | Float to Int conversion | `Int(x)` with `x : Float` | type error: a Float is not known to be whole; `Int(round(x))` is accepted (statistic-from-other-statistics) | active |
@@ -585,13 +587,16 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | constant-column-in-expressions | Constant column inside larger expressions | the spread of a constant column inside a sum, `center(x)`, `scale(x)` and two helpers that use `mean(x)` and `sd(x)`, by group and over a whole table | `0.0` from `var` and `center`, `1.0` from the sum, and `None` from every division by the spread | active |
+| constant-column-prefix-means | Prefix means of constant columns | `cummean(x, order_by = o)` by group over `0.1` six times and `0.7` six times, each stored out of order and starting with a missing value, under `skip` and `keep`, and `cummean(o)` in one group | the repeated value at every present row under `skip`, `None` at the missing row, and `None` throughout under `keep` | active |
 | constant-column-standardized | Standardize a constant column by group | `scale(x)` and `standardize(x)` by group, with three copies of `0.1` in one group and six of `0.7` in another | `None` for every row of the constant groups | active |
 | constant-table-standardized | Standardize a constant table | `scale(x)` and `standardize(x)` over a table that holds only `0.1` three times, and one that holds only `0.7` six times | `None` for every row | active |
 | constant-vector-standardized | Standardize a constant vector | `standardize` and `scale` of `0.1` three times and of `0.7` six times, as vectors | no element has a value | active |
 | cumulative-int-sum-overflow | A cumulative sum of Int is checked | `cumsum(x, order_by = id)` past the largest Int | `arithmetic-overflow` | active |
 | cumulative-mean-within-groups | Cumulative mean within groups | `cummean(y, order_by = desc(o))` with `by = g` | each group averages from its own last row back, in the original rows | active |
+| cumulative-overflow-after-missing | A cumulative overflow after a kept missing value | `cumsum(x, order_by = id, missing = keep)` where the first `x` is missing and the later ones add up past the range, for `Int` and `Float` | `None` in every row: no result adds the values after the missing one | active |
 | cumulative-sum-missing-policy | Cumulative sums under a missing policy | `cumsum(x, order_by = id)` under `skip` and `keep` where one `x` is missing | skip continues past the gap, keep stays missing from it on | active |
 | cumulative-sum-needs-order | A cumulative sum needs an order | `cumsum(x)` on rows with no order | `unordered-slice` | active |
+| cumulative-total-of-no-rows | A grouped running total of no rows | `mutate(total := cumsum(count, order_by = [count, desc(group), id]), by = group)` after a filter that keeps no row | a table with no rows | active |
 | lag-by-optional-column | Lag ordered by a column that can be missing | `lag(id, order_by = value)` where one `value` is missing | the row with a missing `value` comes last | active |
 | lag-in-expression | Lag inside an expression | `value - lag(value, order_by = month)` per patient, and `lag` in a `filter` | the change since the previous row; `None` for the first | active |
 | lag-in-helper | Lag in a helper | `change(x, when) := x - lag(x, order_by = when)` used per patient | the helper reads its columns in the given order | active |
@@ -600,12 +605,16 @@ results are compared. A pending case is specified but not yet implemented.
 | percent-rank-missing-policy | Percent rank under a missing policy | `percent_rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks and counts the present rows, keep leaves the whole column missing | active |
 | percent-rank-ties | Percent rank with ties and a singleton group | `percent_rank(x)` by group, where one group has tied values and another has one row | ties share the lowest rank, from 0 to 1; `None` in the group of one | active |
 | percent-rank-vector | Percent rank of a vector | `percent_rank([30, 10, 20])` and `percent_rank([5])` | positions in input order; `None` for a single value | active |
+| prefix-mean-of-opposite-extremes | Prefix mean of opposite extremes | `cummean(x, order_by = o)` over `1e308` and `-1e308` | `1e308` and `0.0`: no prefix overflows | active |
+| prefix-mean-overflow | Overflow of a prefix mean | `cummean(x, order_by = o)` over `1e308` twice and `-1e308` | arithmetic-overflow: the second prefix adds up to more than a Float holds, though its mean would not | active |
 | rank-text-by-bytes | Rank text by its bytes | `rank(s)` on `["b", "B", "é", "a"]` | uppercase first, accented letters last | active |
 | rank-tie-methods | Rank with each way to break ties | `rank(x)` with `ties = average`, `min`, `max` and `dense` on `[3, 1, 3, 7]` | average is Float, the rest are Int | active |
 | rank-under-missing-policy | Rank under a missing policy | `rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks the present rows, keep leaves the whole column missing | active |
 | row-numbers | Row numbers | `row_number(order_by = [month, desc(id)])` over the table and `row_number(order_by = month)` per patient | positions from 1 in the given order | active |
 | standardize-missing-values | Standardize with missing values | `standardize([2.0,None,4.0], missing = skip)` | `[-0.70710678,None,0.70710678]` | active |
 | standardize-reads-whole-column | Standardize reads the whole column | `standardize(revenue)` | whole-column; `Float?` | active |
+| vector-mean-overflow-after-missing | A vector prefix mean overflows after a kept missing item | `cummean([None, 1e308, 1e308], missing = keep)` | `None` for every item: no result adds the items after the missing one | active |
+| vector-overflow-after-missing | A vector prefix sum overflows after a kept missing item | `cumsum([None, 9007199254740991, 1], missing = keep)` | `None` for every item: no result adds the items after the missing one | active |
 | vector-prefix-means | Running means use vector order | Average successive prefixes of an integer vector | Each result is a Float | active |
 | vector-prefix-sums | Running sums preserve missing positions in vectors | Sum a vector with a gap | The accumulator resumes after the gap | active |
 | vector-rank-missing-error | Rank rejects a missing vector element under error | Rank a vector containing None with missing = error | The missing element stops the run | active |
@@ -680,6 +689,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| constant-vector-prefix-means | Prefix means of constant vectors | `cummean` of `0.1` three times, and of `0.7` six times with a missing item under `skip` | the repeated value for every present item | active |
 | map-and-reduce | Map and reduce | `map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)` | `[2,4,6]`; 6; ordinary host higher-order lowering permitted | active |
 
 ## Contracts
@@ -852,6 +862,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| cumulative-overflow-behind-condition | A cumulative overflow at rows a condition excludes | `if (used) cumsum(x, order_by = id) else 0` where the sum leaves the `Int` range only at a row with `used` FALSE | the running total of the selected row: only a selected row may fail | active |
 | guarded-conversion | Guarded conversion | guarded whole conversion of `[None,2.0]`; inactive elements of a well-typed guarded branch | `[0,2]` for `if (some(x)) Int(round(x)) else 0`; no failure from inactive elements | active |
 | inactive-branch-overflow | Overflow in an inactive branch | fully inactive conditional branch containing integer sum of `[MAX,1]` | no overflow; if any row selects branch, full-group sum runs and fails | active |
 | nested-inactive-overflow | Overflow in a nested inactive branch | `if (a) (if (b) sum(x) else 0) else 1` where some row has `a` and another has `b`, but none has both, and `sum(x)` overflows | no overflow; a row demands the sum only when both conditions hold | active |

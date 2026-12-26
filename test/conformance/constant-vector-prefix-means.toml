@@ -1,0 +1,13 @@
+status = "active"
+title = "Prefix means of constant vectors"
+section = "stdlib.md#vectors"
+program = '''`cummean` of `0.1` three times, and of `0.7` six times with a missing item under `skip`'''
+expected = '''the repeated value for every present item'''
+
+[run]
+source = '''
+(cummean([0.1, 0.1, 0.1]), cummean([0.7, 0.7, None, 0.7, 0.7, 0.7, 0.7], missing = skip))
+'''
+
+[expect]
+value = '''([0.1, 0.1, 0.1], [0.7, 0.7, None, 0.7, 0.7, 0.7, 0.7])'''
