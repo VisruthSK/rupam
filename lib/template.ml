@@ -6,26 +6,60 @@ type expansion =
   ; body : Syntax.expr
   }
 
-let defines body =
+let expands (env : Scope.env) name =
+  match Scope.lookup env name with
+  | Some (Table_function _) -> true
+  | Some _ -> false
+  | None ->
+    Verb.find name <> None
+    || Source.column_names name
+    ||
+      (match List.assoc_opt name env.library with
+      | Some (Table_function _) -> true
+      | _ -> false)
+;;
+
+let defines env (params : Syntax.parameter list) body =
+  let parameter name = List.exists (fun (p : Syntax.parameter) -> p.name = name) params in
   let found = ref false in
   Syntax.iter
     (fun x ->
        match x.form with
-       | Call ({ form = Name (Bare, n); _ }, _) when Verb.find n <> None -> found := true
+       | (Call ({ form = Name (Bare, n); _ }, _) | Pipe (_, { form = Name (Bare, n); _ }))
+         when (not (parameter n)) && expands env n -> found := true
        | _ -> ())
     body;
   !found
 ;;
 
-let piped params body =
-  let piped = ref [] in
+let rec gives_table (env : Scope.env) (body : Syntax.expr) =
+  match body.form with
+  | Local (_, _, body) -> gives_table env body
+  | Call ({ form = Name (Bare, n); _ }, _)
+  | Pipe (_, { form = Name (Bare, n) | Call ({ form = Name (Bare, n); _ }, _); _ }) ->
+    (match Scope.lookup env n with
+     | Some (Table_function t) -> t.gives_table
+     | Some _ -> false
+     | None -> Verb.find n <> None || Source.mem n || n = "Table")
+  | _ -> true
+;;
+
+let at span (template : Scope.template) =
+  let rec placed (x : Syntax.expr) = { (Syntax.map placed x) with span } in
+  { template with body = placed template.body }
+;;
+
+let tables params body =
+  let tables = ref [] in
   Syntax.iter
     (fun x ->
        match x.form with
-       | Pipe ({ form = Name (Bare, p); _ }, _) -> piped := p :: !piped
+       | Pipe ({ form = Name (Bare, p); _ }, _) -> tables := p :: !tables
+       | Call ({ form = Name (Bare, n); _ }, (None, { form = Name (Bare, p); _ }) :: _)
+         when Source.column_names n -> tables := p :: !tables
        | _ -> ())
     body;
-  List.filter (fun p -> List.mem p !piped) params
+  List.filter (fun p -> List.mem p !tables) params
 ;;
 
 let define env (params : Syntax.parameter list) (body : Syntax.expr) : Scope.template =
@@ -38,7 +72,12 @@ let define env (params : Syntax.parameter list) (body : Syntax.expr) : Scope.tem
   in
   let names = List.map (fun (p : Syntax.parameter) -> p.name) params in
   let body = List.fold_right annotate params body in
-  { params = names; tables = piped names body; body; closure = env }
+  { params = names
+  ; tables = tables names body
+  ; gives_table = gives_table env body
+  ; body
+  ; closure = env
+  }
 ;;
 
 let rec substitute names (x : Syntax.expr) =

@@ -491,6 +491,13 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | anti-join | Anti join | `anti_join` with a missing key | left rows without a match, including the row whose key is missing | active |
+| col-names-after-verbs | Column names after verbs | `col_names(t \|> mutate(z := x + y) \|> select(-x))` | the names in column order | active |
+| col-names-as-selector | Column names as a selector | `select(t, col_names(t))` | `invalid-selector`: a computed name does not select | active |
+| col-names-as-value | Column names function as a value | `f := col_names` | `not-a-value` | active |
+| col-names-in-helper | Column names in a helper that takes any table | `last_name(t) := col_names(t)[n_col(t)]`, called on two tables | the names of the table at each call | active |
+| col-names-no-columns | Column names of a table without columns | `col_names(t \|> select(-k, -x, -y))` | an empty vector | active |
+| col-names-own-binding | Own function named col_names | `col_names(x) := x + 1` | the program's own function is called | active |
+| column-names-other-spelling | Other spelling of col_names | `column_names(t)` | the same as `col_names(t)` | active |
 | full-join-differently-named-keys | Full join with differently named keys | full join with left key `customer_id` and right key `id`, right-only required keys 0, 3 and 2 | right-only keys are coalesced into `customer_id`; unmatched non-key columns are `None` | active |
 | full-join | Full join | `full_join` with a missing key and unmatched rows on both sides | every row of both tables; the key coalesced; a missing key never matches | active |
 | inner-join-coverage-both-sides | Inner join coverage of both sides | `inner_join` with `unmatched = error` where every left row matches but a right row does not | join-keys: an inner join needs coverage of both sides | active |
@@ -512,6 +519,10 @@ results are compared. A pending case is specified but not yet implemented.
 | lookup-on-non-key | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
 | lookup-row-bounds-range | A looked-up row bounds a range | a helper that looks up a row and sums `1..row.size`, over a size of 3 | 6: the row stays bound inside the helper | active |
 | many-to-one-relationship-violated | Many-to-one relationship violated | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | the run fails with `join-relationship` before output | active |
+| n-col-as-value | Column count function as a value | `f := n_col` | `not-a-value` | active |
+| n-col-in-verb | Column count inside a verb | `add_width(t) := t \|> mutate(width := n_col(t))` | the count before the verb | active |
+| n-col-of-number | Column count of a number | `n_col(5)` | an error: it takes a table | active |
+| n-col-through-helpers | Column count through two helpers | `width(t) := n_col(t)` and `twice(t) := width(t) * 2` | a helper may call another that takes any table | active |
 | one-to-one-relationship-duplicates | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | optional-and-required-keys | Optional and required keys of one type | required `customer_id` joined to optional `customer_id` with `missing = skip` | compatible keys; a missing key never matches | active |
 | relationship-constrains-matches-only | Relationship constrains matches only | `full_join(r, by = d, relationship = one_to_many)` where an unmatched left key repeats | accepted: the relationship constrains matching rows only | active |

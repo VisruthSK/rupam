@@ -27,6 +27,7 @@ type defined =
 type template =
   { params : string list
   ; tables : string list
+  ; gives_table : bool
   ; body : Syntax.expr
   ; closure : env
   }
@@ -57,7 +58,7 @@ and binding =
 
 and env =
   { names : (string * binding) list
-  ; library : (string * helper) list
+  ; library : (string * binding) list
   ; defined : (string * defined) list
   ; inputs : inputs
   ; types : (string * Types.scheme) list
@@ -91,7 +92,7 @@ val offline : inputs
 
 val empty
   :  ?inputs:inputs
-  -> library:(string * helper) list
+  -> library:(string * binding) list
   -> defined:(string * defined) list
   -> directory:string
   -> strict:bool

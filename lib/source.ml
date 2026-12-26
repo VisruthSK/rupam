@@ -11,12 +11,14 @@ let readers =
   ]
 ;;
 
-let names =
+let tables =
   List.map (fun (n, (_, doc)) -> n, doc) readers
   @ [ "load", "(contract table) -> Table; reads a table declared in a contract" ]
 ;;
 
-let mem n = List.mem_assoc n names
+let mem n = List.mem_assoc n tables
+let column_names n = n = "col_names"
+let names = tables @ [ "col_names", "(Table) -> [String]; the column names, in order" ]
 
 let supported span name : Input.physical -> T.t = function
   | Supported t -> T.single t

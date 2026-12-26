@@ -1,0 +1,14 @@
+status = "active"
+title = "Column names function as a value"
+section = "tables.md#keys-and-joins"
+program = '''`f := col_names`'''
+expected = '''`not-a-value`'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2}])
+f := col_names
+'''
+
+[expect]
+diagnostic = "not-a-value"

@@ -1,0 +1,14 @@
+status = "active"
+title = "Other spelling of col_names"
+section = "tables.md#keys-and-joins"
+program = '''`column_names(t)`'''
+expected = '''the same as `col_names(t)`'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2}])
+result := column_names(t)
+'''
+
+[expect]
+value = '''["k", "x", "y"]'''

@@ -4,6 +4,7 @@ type expansion =
   ; body : Syntax.expr
   }
 
-val defines : Syntax.expr -> bool
+val defines : Scope.env -> Syntax.parameter list -> Syntax.expr -> bool
+val at : Diagnostic.span -> Scope.template -> Scope.template
 val define : Scope.env -> Syntax.parameter list -> Syntax.expr -> Scope.template
 val expand : Scope.env -> Scope.template -> Syntax.expr list -> expansion

@@ -1,0 +1,14 @@
+status = "active"
+title = "Column count function as a value"
+section = "tables.md#keys-and-joins"
+program = '''`f := n_col`'''
+expected = '''`not-a-value`'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2}])
+f := n_col
+'''
+
+[expect]
+diagnostic = "not-a-value"

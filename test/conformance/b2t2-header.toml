@@ -1,5 +1,4 @@
-status = "pending"
-reason = '''a table's column names are not a value, and no function for them is planned'''
+status = "active"
 title = "header"
 section = "b2t2.md#table-api"
 program = '''the column names of `students`'''
@@ -9,7 +8,7 @@ expected = '''the three names in order'''
 source = '''
 students := read_csv("conformance/data/students.csv")
 
-names(students)
+col_names(students)
 '''
 
 [expect]
