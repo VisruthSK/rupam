@@ -757,6 +757,8 @@ and node names (e : C.expr) : P.expr =
   | Embedded (Transform (Table t)) -> table names t
   | Embedded (Transform (Lookup t)) ->
     P.call "next" [ P.call "iter" [ P.meth (collected names t) "to_dicts" [] ]; P.Null ]
+  | Embedded (Transform (Pull t)) ->
+    P.meth (P.meth (collected names t) "to_series" []) "to_list" []
   | Foreign (m, f, _) ->
     Diagnostic.fail
       ~span:e.span

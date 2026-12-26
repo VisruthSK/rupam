@@ -1,5 +1,4 @@
-status = "pending"
-reason = '''a bug: the checker reports `internal-error` instead'''
+status = "active"
 title = "favoriteColor"
 section = "b2t2.md#errors"
 program = '''``filter(`favorite color`)``, a text column as a condition'''
