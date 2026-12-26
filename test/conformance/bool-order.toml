@@ -1,0 +1,14 @@
+status = "active"
+title = "Bool has an order"
+section = "types.md#constraints"
+program = '''`<`, `max`, `min` and `sort` on Bool'''
+expected = '''`FALSE` comes before `TRUE`, and the result stays a Bool'''
+
+[run]
+source = '''
+flags := [TRUE, FALSE, TRUE]
+(FALSE < TRUE, max(flags), min(flags), sort(flags))
+'''
+
+[expect]
+value = '''(TRUE, TRUE, FALSE, [FALSE, TRUE, TRUE])'''

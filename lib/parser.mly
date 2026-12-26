@@ -72,7 +72,7 @@ items: /* empty */ { [] } | items separator { $1 } | items decl separator { { de
 separator: END {} | SEMI {};
 decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | TYPE ident type_params EQ annotation { Alias ($2,$3,$5) }
- | TYPE ident type_params EQ variants { Type ($2,$3,List.rev $5) }
+ | TYPE ident type_params EQ variants deriving { Type ($2,$3,List.rev $5,$6) }
  | TYPE ident type_params EQ NAME annotation deriving {
      keyword $startpos($5) $endpos($5) "new" $5;
      if $3 <> [] then Diagnostic.fail ~span:($startpos($3), $endpos($3)) Syntax_error "A newtype takes no type parameters";
@@ -102,15 +102,20 @@ annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named (
  | LC typed_fields COMMA DOTDOT ident RC { Arow (List.rev $2,Some $5) };
 annotations: annotation %prec GENERIC { [$1] } | annotations COMMA annotation %prec GENERIC { $3 :: $1 };
 variants: BAR variant { [$2] } | variants BAR variant { $3 :: $1 };
-variant: ident { $1,[] } | ident LP typed_fields trailing RP { $1,List.rev $3 };
+variant: ident { { constructor = $1; fields = []; stored = None } }
+ | ident LP typed_fields trailing RP { { constructor = $1; fields = List.rev $3; stored = None } }
+ | ident EQ stored { { constructor = $1; fields = []; stored = Some $3 } };
+stored: signed { $1 } | STRING { Text $1 } | TRUE { Bool true } | FALSE { Bool false };
 typed_fields: ident COLON annotation { [$1,$3] } | typed_fields COMMA ident COLON annotation { ($3,$5) :: $1 };
 arms: arm { [$1] } | arms COMMA arm { $3 :: $1 };
 arm: patterns ARROW expr { { pattern = product (List.rev $1); guard = None; body = $3 } }
  | patterns IF expr ARROW expr { { pattern = product (List.rev $1); guard = Some $3; body = $5 } };
 pattern: alternative { $1 } | pattern BAR alternative { alternatives $1 $3 };
-alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]=$1.[0] then Tag ($1,[]) else Bind $1 }
+alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]=$1.[0] then Tag ({ owner = None; tag = $1 },[]) else Bind $1 }
+ | ident DOT ident { Tag ({ owner = Some $1; tag = $3 },[]) }
+ | ident DOT ident LP patterns trailing RP { Tag ({ owner = Some $1; tag = $3 },List.rev $5) }
  | ident AT alternative { Pas ($1,$3) }
- | ident LP patterns trailing RP { Tag ($1,List.rev $3) }
+ | ident LP patterns trailing RP { Tag ({ owner = None; tag = $1 },List.rev $3) }
  | LC names trailing RC { Precord (List.rev $2) }
  | LC names COMMA DOTDOT RC { Precord (List.rev $2) }
  | literal { Pliteral $1 }

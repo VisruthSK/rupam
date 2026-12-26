@@ -1,0 +1,17 @@
+status = "active"
+title = "A constructor that two types declare"
+section = "types.md#variants-and-enums"
+program = '''`A.Yes` and `B.Yes` in expressions and patterns, with `No` declared once'''
+expected = '''each names its own type; `No` needs no type'''
+
+[run]
+source = '''
+type A = | Yes | No
+type B = | Yes(size: Int) | Unsure
+a := A.Yes
+b := B.Yes(3)
+(a, a == No, match a { A.Yes => 1, No => 2 }, match b { B.Yes(n) => n, Unsure => 0 })
+'''
+
+[expect]
+value = '''(Yes, FALSE, 1, 3)'''

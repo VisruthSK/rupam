@@ -1,0 +1,21 @@
+status = "active"
+title = "An ordered enum with missing values and helpers"
+section = "types.md#variants-and-enums"
+program = '''`sort`, `max`, `rank` and `<` on an ordered enum with `None`, with no values, in a helper that calls another, and in a helper passed to `reduce` or `map`'''
+expected = '''`None` sorts last and stays `None` in a comparison; the largest of no values is `None`'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+gaps := [High, None, Low]
+sizes := [High, Low, Mid]
+empty: [Size] := []
+sorted := sort(gaps)
+larger(a, b) := if (a < b) b else a
+largest(a, b, c) := larger(larger(a, b), c)
+small(x) := x < Mid
+(some(sorted[3]), some(sort([High, None, Low])[3]), sort([High, None, Low])[3] ?? Mid, max(gaps, missing = keep), max(empty), rank(sizes), sorted[1] < Mid, sorted[3] < Mid, largest(Low, High, Mid), reduce(sizes, Low, larger), map(sizes, small))
+'''
+
+[expect]
+value = '''(FALSE, FALSE, Mid, None, None, [3.0, 1.0, 2.0], TRUE, None, High, High, [FALSE, TRUE, FALSE])'''

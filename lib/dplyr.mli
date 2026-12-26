@@ -93,6 +93,8 @@ module type TABLES = sig
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
   val product : R_syntax.expr -> R_syntax.expr
+  val range : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val places : R_syntax.expr
   val time_extreme : R_syntax.expr -> R_syntax.expr
 
   val exactly
@@ -143,6 +145,14 @@ module type TABLES = sig
   val order_by : (string * Program.direction) list -> R_syntax.expr
   val order_name : (string * Program.direction) list -> string option
   val nests_ordered_windows : bool
+
+  val sample
+    :  R_syntax.expr
+    -> by:string list
+    -> n:R_syntax.expr
+    -> seed:R_syntax.expr
+    -> R_syntax.expr
+
   val drop : R_syntax.expr -> string list -> R_syntax.expr
 
   val with_orders
@@ -182,6 +192,12 @@ end
 
 module Make (_ : TABLES) : sig
   val table
+    :  scalar:(Program.expr -> R_syntax.expr)
+    -> Host.names
+    -> Program.table
+    -> R_syntax.expr
+
+  val tibble
     :  scalar:(Program.expr -> R_syntax.expr)
     -> Host.names
     -> Program.table

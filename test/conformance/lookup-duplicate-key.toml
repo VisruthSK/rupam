@@ -1,0 +1,15 @@
+status = "active"
+title = "Lookup by a key that the data repeats"
+section = "tables.md#keys-and-joins"
+program = '''`lookup(t |> assert_key(id), id = 1)` where two rows share `id`'''
+expected = '''`not-a-key` when the program runs, not the first of the two rows'''
+
+[run]
+source = '''
+sizes := Table([{id = 1, size = 3}, {id = 1, size = 5}])
+
+lookup(sizes |> assert_key(id), id = 1)
+'''
+
+[expect]
+diagnostic = "not-a-key"
