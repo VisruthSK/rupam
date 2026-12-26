@@ -18,8 +18,7 @@ Read first: [Types](../spec/types.md#variants-and-enums),
 
 ## Settled by the specification
 
-- Enums are nominal, ordered by declaration, and stored as distinct values of
-  one primitive type.
+- Enums are nominal and stored as distinct values of one primitive type.
 - `schema = {status: Status}` parses exactly, so an unknown value is an error
   in Rupam. Target programs do not check.
 - `parse_enum` takes the stored value and has an `_or_none` alias.
@@ -42,18 +41,24 @@ Read first: [Types](../spec/types.md#variants-and-enums),
 
 The examples use `type Size = | Low | Mid | High`.
 
-1. **An enum column has the target's ordered type.** In R it is
-   `factor(size, levels = c("Low", "Mid", "High"), ordered = TRUE)`, and in
-   Python `pl.col("size").cast(pl.Enum(["Low", "Mid", "High"]))`. Sorting, `<`
-   and `max` follow declaration order. An unordered factor gives `NA` for `<`
-   and fails for `max`; text needs a lookup at every comparison.
+1. **An enum is unordered by default, and its column has the target's
+   categorical type.** The author changed this on 25 December 2026; enums were
+   to be ordered by declaration.
+   - In R the column is `factor(size, levels = c("Low", "Mid", "High"))`, and in
+     Python `pl.col("size").cast(pl.Enum(["Low", "Mid", "High"]))`.
+   - `type Size = | Low | Mid | High deriving (comparable)` declares an order,
+     and its R column also has `ordered = TRUE`. Polars has one kind of enum.
+   - `<`, `max`, `min`, `rank`, `slice_max` and `slice_min` need an ordered enum.
+     On an unordered one they are static errors that say how to declare an order.
+   - `arrange`, `sort` and `order_by =` follow the listed order of the levels for
+     both kinds.
 2. **A shared constructor is qualified.** With `type A = | Yes | No` and
    `type B = | Yes | Unsure`, `No` stays bare and `Yes` is `A.Yes` or `B.Yes`.
    Resolving it from context could make a result depend on inference order,
    which [Types](../spec/types.md#contextual-requirements) forbids.
 3. **Columns hold constructor names and files hold stored values.** For
    `type Smoker = | Never = 0 | Current = 1`, reading gives
-   `factor(x, levels = c(0, 1), labels = c("Never", "Current"), ordered = TRUE)`
+   `factor(x, levels = c(0, 1), labels = c("Never", "Current"))`
    and
    `pl.col("x").replace_strict({0: "Never", 1: "Current"}, return_dtype=pl.Enum(["Never", "Current"]))`.
    Written files hold `0` and `1`. An enum without a mapping is written as a
@@ -62,7 +67,12 @@ The examples use `type Size = | Low | Mid | High`.
    an enum.** The author changed this on 24 December 2026.
    - `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` and
      `enum_reorder(size, levels = [High, Mid, Low])`. The order of `levels` is
-     the order of the enum.
+     the listed order of the enum. `as_enum` gives an unordered enum unless
+     `ordered = TRUE` is given.
+   - `enum_reorder` keeps the type. For an unordered enum it changes only the
+     listing. For an ordered enum it changes what `<` means, so `<`, `max`,
+     `min` and `bind_rows` across two different orders are static errors that
+     show both, while `==`, `match` and joins accept them.
    - The levels are written in the program, so the type does not come from the
      data and the lock has no levels to commit.
    - Both are `match` in typed Core, with one exhaustiveness rule and one set of
@@ -70,7 +80,7 @@ The examples use `type Size = | Low | Mid | High`.
      session, a value outside the levels is an error. `enum_reorder` is a total
      match, so a missing, repeated or unknown level is a static error.
    - A listed level that the data lacks is allowed.
-   - Lowering prints the native ordered factor and `pl.Enum`.
+   - Lowering prints the native `factor` and `pl.Enum`.
    - Levels are still matched as literals:
      `match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3 }` is
      exhaustive without `_`, and a misspelled level is an error. To share an
@@ -101,7 +111,7 @@ sizes |> mutate(size = as_enum(match code {
 }))
 ```
 
-- The levels are the arms' results in the order written, here Small < Medium <
+- The levels are the arms' results in the order written, here Small, Medium,
   Large. Two arms with the same result share a level, placed at the first.
 - Every result is a text literal. The match needs no `_`: as with `levels`, a
   value that no arm covers is an error in checked execution.
@@ -114,7 +124,7 @@ Planned output, not yet run:
 ```r
 sizes |> mutate(size = factor(code,
   levels = c("s", "small", "m", "l"),
-  labels = c("Small", "Small", "Medium", "Large"), ordered = TRUE))
+  labels = c("Small", "Small", "Medium", "Large")))
 ```
 
 ```python

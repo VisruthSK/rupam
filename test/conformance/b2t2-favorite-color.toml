@@ -1,0 +1,14 @@
+status = "active"
+title = "favoriteColor"
+section = "b2t2.md#errors"
+program = '''``filter(`favorite color`)``, a text column as a condition'''
+expected = '''`type-mismatch`: the condition is a `String`, not a `Bool`'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+result := students |> filter(`favorite color`)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

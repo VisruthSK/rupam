@@ -6,7 +6,7 @@ expected = '''files hold stored values; the columns hold the enums and their ord
 
 [run]
 source = '''
-type Size = | Low | Mid | High
+type Size = | Low | Mid | High deriving (comparable)
 type Smoker = | Never = 0 | Current = 9
 t := read_csv("conformance/data/enum_people.csv", schema = {id: Int, size: Size?, smoker: Smoker}) |> mutate(small := size < Mid, smokes := smoker == Current)
 '''

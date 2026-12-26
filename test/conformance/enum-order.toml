@@ -1,12 +1,12 @@
 status = "active"
-title = "Enums order by declaration"
+title = "An ordered enum"
 section = "types.md#variants-and-enums"
-program = '''`<`, `max`, `min` and `sort` on `type Size = | Low | Mid | High`, directly and through helpers'''
-expected = '''declaration order, not the order of the names; missing values sort last'''
+program = '''`<`, `max`, `min` and `sort` on `type Size = | Low | Mid | High deriving (comparable)`, directly and through helpers'''
+expected = '''the listed order, not the order of the names; missing values sort last'''
 
 [run]
 source = '''
-type Size = | Low | Mid | High
+type Size = | Low | Mid | High deriving (comparable)
 sizes := [High, Low, Mid]
 gaps := [Mid, None, Low]
 below(a, b) := a < b

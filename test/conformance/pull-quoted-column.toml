@@ -1,0 +1,14 @@
+status = "active"
+title = "Pull a quoted column"
+section = "tables.md#order"
+program = '''``pull(`Department ID`)``'''
+expected = '''the column's values'''
+
+[run]
+source = '''
+departments := read_csv("conformance/data/departments.csv")
+departments |> arrange(`Department ID`) |> pull(`Department ID`)
+'''
+
+[expect]
+type = '''[Int]'''

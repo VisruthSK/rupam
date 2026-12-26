@@ -37,7 +37,7 @@ type _ option_ =
   | N : int option_
   | Ties : ties option_
   | Order_by : (string * Program.direction) list option_
-  | Cols : string list option_
+  | Cols : Syntax.expr list option_
   | Names_to : string option_
   | Values_to : string option_
   | Names_from : string option_

@@ -6,7 +6,7 @@ expected = '''one row for each value that is present; `max` and `min` follow the
 
 [run]
 source = '''
-type Size = | Low | Mid | High
+type Size = | Low | Mid | High deriving (comparable)
 s := Table([{id = 1, g = 1, size = Mid}, {id = 2, g = 1, size = High}, {id = 3, g = 2, size = High}, {id = 4, g = 2, size = Low}, {id = 5, g = 1, size = Mid}])
 counts := s |> summarize(n := n(), by = size)
 extremes := s |> arrange(size, id) |> summarize(top := max(size), bottom := min(size), lead := first(size), by = g)

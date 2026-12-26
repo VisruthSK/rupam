@@ -1,0 +1,14 @@
+status = "active"
+title = "An unordered enum in a comparison"
+section = "types.md#variants-and-enums"
+program = '''`Low < High` on `type Size = | Low | Mid | High`'''
+expected = '''`type-mismatch`, saying to declare it with `deriving (comparable)`'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+Low < High
+'''
+
+[expect]
+diagnostic = "type-mismatch"

@@ -6,7 +6,7 @@ expected = '''the filled column holds the enum; `max` with `skip` ignores missin
 
 [run]
 source = '''
-type Size = | Low | Mid | High
+type Size = | Low | Mid | High deriving (comparable)
 s := Table([{id = 1, size = Mid}, {id = 2, size = High}, {id = 3, size = None}, {id = 4, size = Mid}])
 t := s |> mutate(filled := size ?? Low, top := max(size, missing = skip), rank := match size { None => 0, Some(Low) => 1, Some(Mid) => 2, Some(High) => 3 })
 '''

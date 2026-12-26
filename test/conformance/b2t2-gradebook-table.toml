@@ -1,0 +1,57 @@
+status = "pending"
+reason = '''a cell cannot hold several values yet; vector columns are decided but not specified'''
+title = "gradebookTable"
+section = "b2t2.md#example-tables"
+program = '''`gradebookTable`, with a vector of records in each cell'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook_table := Table(
+  [
+    {
+      name = "Bob",
+      age = 12,
+      quizzes = [
+        {`quiz#` = 1, grade = 8},
+        {`quiz#` = 2, grade = 9},
+        {`quiz#` = 3, grade = 7},
+        {`quiz#` = 4, grade = 9}
+      ],
+      midterm = 77,
+      final = 87
+    },
+    {
+      name = "Alice",
+      age = 17,
+      quizzes = [
+        {`quiz#` = 1, grade = 6},
+        {`quiz#` = 2, grade = 8},
+        {`quiz#` = 3, grade = 8},
+        {`quiz#` = 4, grade = 7}
+      ],
+      midterm = 88,
+      final = 85
+    },
+    {
+      name = "Eve",
+      age = 13,
+      quizzes = [
+        {`quiz#` = 1, grade = 7},
+        {`quiz#` = 2, grade = 9},
+        {`quiz#` = 3, grade = 8},
+        {`quiz#` = 4, grade = 8}
+      ],
+      midterm = 84,
+      final = 77
+    }
+  ]
+)
+'''
+
+[expect]
+type = '''Table<{name: String, age: Int, quizzes: [{`quiz#`: Int, grade: Int}], midterm: Int, final: Int}>'''
+value = '''name,age,quizzes,midterm,final
+"Bob",12,[{`quiz#` = 1, grade = 8}, {`quiz#` = 2, grade = 9}, {`quiz#` = 3, grade = 7}, {`quiz#` = 4, grade = 9}],77,87
+"Alice",17,[{`quiz#` = 1, grade = 6}, {`quiz#` = 2, grade = 8}, {`quiz#` = 3, grade = 8}, {`quiz#` = 4, grade = 7}],88,85
+"Eve",13,[{`quiz#` = 1, grade = 7}, {`quiz#` = 2, grade = 9}, {`quiz#` = 3, grade = 8}, {`quiz#` = 4, grade = 8}],84,77'''

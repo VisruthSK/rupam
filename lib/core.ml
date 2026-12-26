@@ -570,6 +570,7 @@ module type TRAVERSAL = sig
   val exists : ('t tree -> bool) -> 't tree -> bool
   val columns : 't tree -> string list
   val reads_rows : 't tree -> bool
+  val is_column : string -> 't tree -> bool
   val reduces : 't tree -> bool
   val inlined : 't tree -> 't tree
   val map : ('t tree -> 't tree) -> 't tree -> 't tree
@@ -675,6 +676,14 @@ module Traversal (Grammar : GRAMMAR) = struct
             false)
          e);
     List.rev !found
+  ;;
+
+  let rec is_column : type t. string -> t tree -> bool =
+    fun name e ->
+    match e.node with
+    | Column column -> column = name
+    | Nominal x -> is_column name x
+    | _ -> false
   ;;
 
   let reads_rows (type t) (e : t tree) =
@@ -860,6 +869,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     fun id value e ->
     match e.node with
     | Variable v when v.stamp = id.stamp -> remake e value.node
+    | Embedded g -> remake e (Embedded (Grammar.map (substitute id value) g))
     | _ -> map (substitute id value) e
   ;;
 
@@ -870,6 +880,7 @@ module Traversal (Grammar : GRAMMAR) = struct
       (match List.find_opt (fun ((id : id), _) -> id.stamp = v.stamp) bindings with
        | Some (_, value) -> value
        | None -> e)
+    | Embedded g -> remake e (Embedded (Grammar.map (replace bindings) g))
     | _ -> map (replace bindings) e
   ;;
 

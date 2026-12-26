@@ -1,0 +1,14 @@
+status = "active"
+title = "Pull from an unordered table"
+section = "tables.md#order"
+program = '''`pull(name)` on a table that was never arranged'''
+expected = '''`unordered-slice`'''
+
+[run]
+source = '''
+visits := Table([{id = 2, name = "Bo", score = None}, {id = 1, name = "Ada", score = 2.5}, {id = 3, name = "Cy", score = 4.0}]) |> assert_key(id)
+visits |> pull(name)
+'''
+
+[expect]
+diagnostic = "unordered-slice"

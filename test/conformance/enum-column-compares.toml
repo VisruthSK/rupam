@@ -6,7 +6,7 @@ expected = '''declaration order; missing where the value is missing'''
 
 [run]
 source = '''
-type Size = | Low | Mid | High
+type Size = | Low | Mid | High deriving (comparable)
 s := Table([{id = 1, size = Mid}, {id = 2, size = High}, {id = 3, size = None}, {id = 4, size = Mid}])
 limit := Mid
 t := s |> mutate(below := size < High, over := size > limit, same := size == Mid, ends := size in [Low, High])

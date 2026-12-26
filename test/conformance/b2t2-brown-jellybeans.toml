@@ -1,0 +1,20 @@
+status = "active"
+title = "brownJellybeans"
+section = "b2t2.md#errors"
+program = '''a helper that reads a column named `color` instead of its parameter'''
+expected = '''`unknown-column` inside the helper'''
+
+[run]
+source = '''
+jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+
+eaters(t, color) := t |>
+  filter($color) |>
+  count()
+
+result := jelly_anon |> eaters(brown)
+'''
+
+[expect]
+diagnostic = "unknown-column"
+message = '''No column named color'''

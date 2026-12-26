@@ -1,0 +1,15 @@
+status = "active"
+title = "A helper chain checks Int arithmetic"
+section = "types.md#inference-core"
+program = '''`map([1, 9007199254740991], k1)` where `k1(x) := k0(x) - x` and `k0(x) := x + 1`'''
+expected = '''arithmetic-overflow on every target, because `k0` leaves the range'''
+
+[run]
+source = '''
+k0(x) := x + 1
+k1(x) := k0(x) - x
+r := map([1, 9007199254740991], k1)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

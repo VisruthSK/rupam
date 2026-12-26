@@ -1,0 +1,14 @@
+status = "active"
+title = "Pull from a sorted table with ties"
+section = "tables.md#order"
+program = '''`arrange(month) |> pull(id)` where two rows share `month`'''
+expected = '''`unordered-slice` when the program runs'''
+
+[run]
+source = '''
+visits := Table([{id = 1, month = 2}, {id = 2, month = 2}])
+visits |> arrange(month) |> pull(id)
+'''
+
+[expect]
+diagnostic = "unordered-slice"

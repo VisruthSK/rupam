@@ -1,9 +1,11 @@
 (library
  (name rupam_case)
- (modules case)
+ (modules case b2t2)
+ (preprocess
+  (pps ppx_enumerate))
  (libraries rupam toml))
 
-(executable
- (name cases)
- (modules cases)
+(executables
+ (names cases datasheet)
+ (modules cases datasheet)
  (libraries rupam rupam_case astring))

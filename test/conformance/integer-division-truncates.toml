@@ -1,0 +1,14 @@
+status = "pending"
+title = "Integer division truncates"
+section = "types.md#numbers"
+program = '''`[div(7, 2), div(-7, 2)]`'''
+expected = '''`[3, -3]`'''
+
+[run]
+source = '''
+[div(7, 2), div(-7, 2)]
+'''
+
+[expect]
+type = '''[Int]'''
+value = '''[3, -3]'''

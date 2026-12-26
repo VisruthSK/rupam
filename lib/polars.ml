@@ -238,6 +238,10 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     | Convert x -> cast (go x) "Float64"
     | Nominal x -> go x
     | Count -> length
+    | Each ([ (id, ({ node = Sequence _; _ } as range)) ], { node = Convert x; _ })
+      when x.node = Variable id -> cast (go range) "Float64"
+    | Sequence (first, last) ->
+      P.Call (pl "int_range", positional [ go first; P.Binary (Add, go last, P.Int "1") ])
     | Unary (Not, x) -> P.Unary (Invert, go x)
     | Unary (Negate, x) -> P.Unary (Negate, go x)
     | Binary (Approx, a, b) ->
@@ -407,7 +411,13 @@ and reduce
   =
   let source = expression ~checked ~scalar x in
   let drop a = if drop_missing then P.meth source "drop_nulls" [] else a in
-  let ddof = [ P.Keyword ("ddof", P.Int "1") ] in
+  let least = P.meth source "min" []
+  and greatest = P.meth source "max" [] in
+  let exactly (exact : Definition.exact) aggregate =
+    match exact with
+    | Within_range -> P.meth (aggregate source) "clip" (positional [ least; greatest ])
+    | From_least -> aggregate (P.Binary (Subtract, source, least))
+  in
   let value =
     match (r : Prelude.reduction) with
     | Fold Add ->
@@ -415,17 +425,22 @@ and reduce
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))
         (P.meth source "sum" [])
         P.Null
-    | Mean -> P.meth source "mean" []
+    | Defined { exact; polars = { aggregate; options }; _ } ->
+      exactly exact (fun x ->
+        P.meth
+          x
+          aggregate
+          (List.map (fun (name, n) -> P.Keyword (name, P.Int (string_of_int n))) options))
     | Median -> P.meth source "median" []
-    | Var -> P.meth source "var" ddof
-    | Sd -> P.meth source "std" ddof
+    | Var ->
+      exactly From_least (fun x -> P.meth x "var" [ P.Keyword ("ddof", P.Int "1") ])
     | Fold Multiply ->
       choose
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))
         (P.meth source "product" [])
         P.Null
-    | Fold Least -> P.meth source "min" []
-    | Fold Greatest -> P.meth source "max" []
+    | Fold Least -> least
+    | Fold Greatest -> greatest
     | Fold ((Either | Both) as f) ->
       P.meth
         source
@@ -611,6 +626,7 @@ let step ~checked ~scalar span : C.step -> P.link list =
   let at name args = P.link ~span name args in
   function
   | Filter x -> [ at "filter" [ P.Positional (go x) ] ]
+  | Mutate { name; value; _ } when C.is_column name value -> []
   | Mutate { name; value; by } ->
     let v = go value in
     let v = if by = [] then v else P.meth v "over" [ P.Positional (P.names by) ] in
