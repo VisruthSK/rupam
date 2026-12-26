@@ -31,8 +31,8 @@ let show source =
 
 let%expect_test "the types derived from the library's definitions" =
   List.iter
-    (fun (name, (h : Scope.helper)) ->
-       Option.iter (Printf.printf "%s : %s\n" name) (Scope.describe (Helper h)))
+    (fun (name, binding) ->
+       Option.iter (Printf.printf "%s : %s\n" name) (Scope.describe binding))
     (scope ()).library;
   [%expect
     {|
