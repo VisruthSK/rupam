@@ -242,13 +242,13 @@ let%expect_test "a table term has its schema's types and a join its key" =
     ; relations = []
     }
   in
-  let join ?(key = "k") base : Program.table =
+  let join ?(on = [ "k" ]) base : Program.table =
     { (side Int) with
       source =
         Join
           { left = side Int
           ; right = side base
-          ; key
+          ; on
           ; kind = Inner
           ; relationship = None
           ; covered = false
@@ -268,7 +268,7 @@ let%expect_test "a table term has its schema's types and a join its key" =
   attempt String (side Int);
   attempt Int (join Int);
   attempt Int (join String);
-  attempt Int (join ~key:"missing" Int);
+  attempt Int (join ~on:[ "k"; "missing" ] Int);
   [%expect
     {|
     built

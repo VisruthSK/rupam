@@ -1,0 +1,15 @@
+status = "active"
+title = "Optional component of a join key without a policy"
+section = "tables.md#keys-and-joins"
+program = '''`left_join(l, r, by = [a, b], relationship = one_to_one)`'''
+expected = '''`missing-policy-required`'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = None, v = 20}, {a = None, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 1, b = None, w = 200}])
+result := left_join(l, r, by = [a, b], relationship = one_to_one)
+'''
+
+[expect]
+diagnostic = "missing-policy-required"

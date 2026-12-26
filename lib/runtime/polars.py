@@ -76,12 +76,12 @@ def rp_staged(frame, stages):
     return frame
 
 
-def rp_joined(left, right, key, covered, relationship, join):
+def rp_joined(left, right, keys, covered, relationship, join):
     checks = rp_inherited(left) + rp_inherited(right)
     if covered or relationship:
         left, right = left.cache(), right.cache()
-        checks += rp_covered(left, right, key, covered) if covered else []
-        checks += rp_relationship(left, right, key, relationship)
+        checks += rp_covered(left, right, keys, covered) if covered else []
+        checks += rp_relationship(left, right, keys, relationship)
     frame = join(left, right)
     frame._rp_checks = checks
     return frame
@@ -152,17 +152,17 @@ def rp_error(code, message):
     return failure
 
 
-def rp_covered(left, right, key, kind):
+def rp_covered(left, right, keys, kind):
     sides = {"left": [(left, right)], "right": [(right, left)]}.get(
         kind, [(left, right), (right, left)]
     )
     failure = rp_error(
         "join-keys",
-        f"{kind}_join with unmatched = error found rows with no match on {key}",
+        f"{kind}_join with unmatched = error found rows with no match on {', '.join(keys)}",
     )
     return [
         (
-            rows.join(other, on=key, how="anti", nulls_equal=False).select(
+            rows.join(other, on=keys, how="anti", nulls_equal=False).select(
                 pl.len() > 0
             ),
             [failure],
@@ -171,17 +171,18 @@ def rp_covered(left, right, key, kind):
     ]
 
 
-def rp_relationship(left, right, key, relationship):
+def rp_relationship(left, right, keys, relationship):
     failure = rp_error(
         "join-relationship",
-        f"Rows match more than once on {key}, which relationship = {relationship} does not allow",
+        f"Rows match more than once on {', '.join(keys)}, which relationship = {relationship} does not allow",
     )
 
     def once(rows, other):
         matched = rows.join(
-            other.select(key).unique(), on=key, how="semi", nulls_equal=False
+            other.select(keys).unique(), on=keys, how="semi", nulls_equal=False
         )
-        return matched.select(pl.col(key).is_duplicated().any()), [failure]
+        repeated = pl.col(keys[0]) if len(keys) == 1 else pl.struct(keys)
+        return matched.select(repeated.is_duplicated().any()), [failure]
 
     checks = []
     if relationship in ("one_to_one", "many_to_one"):

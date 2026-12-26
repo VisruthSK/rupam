@@ -497,12 +497,14 @@ results are compared. A pending case is specified but not yet implemented.
 | inner-join-coverage-inputs | Inner join coverage on the inputs | `inner_join` with `unmatched = error` where each side has a key the other lacks | join-keys: coverage is checked on the inputs, not on the matched rows | active |
 | inner-join | Inner join | `inner_join` with a missing key and unmatched rows | only matched rows; a missing key never matches | active |
 | join-duplicated-non-key | Join with a duplicated non-key column | join with a duplicated non-key column | type error | active |
+| join-key-named-twice | Join key named twice | `left_join(l, r, by = [a, a])` | `join-keys` | active |
 | join-non-key-needs-relationship | Join on a non-key needs a relationship | `left_join` on a non-key without `relationship` | type error | active |
 | join-numeric-key-types | Join keys of different numeric types | `Int` key joined to a `Float` key | `join-keys`: keys are never promoted | active |
 | join-optional-key-without-policy | Join on an optional key without a policy | `left_join` on an optional key with no `missing =` | `missing-policy-required` | active |
 | join-rejects-missing-keys | Join that rejects missing keys | `left_join` with `missing = error` over a missing key | `missing-under-error` | active |
 | join-takes-no-keep-policy | Join takes no keep policy | `left_join` with `missing = keep` | `wrong-arguments`: a missing key never matches | active |
 | join-under-file-default | Join under a file default | `set missing = skip`, then `inner_join` on an optional key | the join takes the lexical default | active |
+| join-without-keys | Join on no columns | `left_join(l, r, by = [])` | `join-keys` | active |
 | left-join-coverage | Coverage of a left join | left join with unmatched left order, `unmatched = error` | coverage error; unrelated unused right rows alone do not fail | active |
 | left-join-missing-keys | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
@@ -520,6 +522,20 @@ results are compared. A pending case is specified but not yet implemented.
 | right-join-key-type | Right join key type | `right_join` of an optional left key with a required right key, then `filter` on the key | the key takes the right key's type, so it is required and the filter needs no missing policy | active |
 | right-join | Right join | `right_join` with an unmatched right row | every right row kept; left columns optional | active |
 | semi-join | Semi join | `semi_join` with a missing key | left rows with a match, left columns only | active |
+| two-keys-anti | Anti join on two columns | `anti_join(l, r, by = [a, b])` | the rows without a match on both | active |
+| two-keys-full | Full join on two columns | `full_join(l, r, by = [a, b], relationship = one_to_one)` | rows match when both columns are equal, and one column may repeat | active |
+| two-keys-missing-error | Missing component of a join key is an error | `left_join(l, r, by = [a, b], missing = error, relationship = one_to_one)` | `missing-values` when the program runs | active |
+| two-keys-missing-needs-policy | Optional component of a join key without a policy | `left_join(l, r, by = [a, b], relationship = one_to_one)` | `missing-policy-required` | active |
+| two-keys-missing | Missing component of a join key | `left_join(l, r, by = [a, b], missing = skip, relationship = one_to_one)` | a key with a missing component matches nothing | active |
+| two-keys-not-proved | Uniqueness of more columns than the join uses | `left_join(l, totals, by = a)` after `summarize(..., by = [a, b])` | `join-relationship`: `a` alone may repeat | active |
+| two-keys-one-proved | Uniqueness of one of two join keys | `left_join(l, totals, by = [a, b])` where `a` alone is unique | no `relationship` is needed | active |
+| two-keys-proved | Two columns proved unique | `left_join(l, totals, by = [a, b])` after `summarize(..., by = [a, b])` | no `relationship` is needed | active |
+| two-keys-renamed | Join on two columns, one with another name | `inner_join(l, r, by = [a, (b == code)], relationship = one_to_one)` | the left names are kept | active |
+| two-keys-repeated | Repeated combination of join keys | `left_join(l, twice, by = [a, b], relationship = many_to_one)` | `join-relationship`: the right table has the matching combination twice | active |
+| two-keys-signed-zero | Signed zeros in a repeated combination of join keys | `left_join(l, r, by = [a, x], relationship = many_to_one)` | `join-relationship`: `0.0` and `-0.0` are one key | active |
+| two-keys-swapped | Join on two columns whose names are swapped | `left_join(l, r, by = [(a == b), (b == a)], relationship = one_to_one)` | each left column is compared with the right column of the other name | active |
+| two-keys-types | Second join key with another type | `left_join(l, r, by = [a, (b == w)])` | `join-keys` | active |
+| two-keys-unmatched | Rows with no match on two columns | `left_join(l, r, by = [a, b], relationship = one_to_one, unmatched = error)` | `join-keys`: `a` alone matches, but not both | active |
 
 ### [Reshaping and combining](tables.md#reshaping-and-combining)
 

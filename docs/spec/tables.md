@@ -224,10 +224,14 @@ order. The elements are optional when the column is. A vector has positions, so
 ```text
 orders |> left_join(customers, by = customer_id)
 orders |> left_join(customers, by = (customer_id == id), unmatched = error)
+students |> left_join(gradebook, by = [name, (years == age)], relationship = one_to_one)
 ```
 
 - `by` is required: a name, a left/right equality, or a vector of these.
-  Equalities here specify names, not ordinary numeric comparisons.
+  Equalities here specify names, not ordinary numeric comparisons. Rows match
+  when every key component is equal. A side whose known key uses only some of
+  the components is known to be unique on all of them. An empty vector, or a
+  column named twice on one side, is a `join-keys` error.
 - A join must have evidence for its cardinality or state `relationship =`.
   Known right-key uniqueness suffices for left, inner and filtering joins;
   known left-key uniqueness suffices for right joins; full joins need both

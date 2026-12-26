@@ -1,0 +1,16 @@
+status = "active"
+title = "Uniqueness of more columns than the join uses"
+section = "tables.md#keys-and-joins"
+program = '''`left_join(l, totals, by = a)` after `summarize(..., by = [a, b])`'''
+expected = '''`join-relationship`: `a` alone may repeat'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = "y", v = 20}, {a = 2, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 2, b = "y", w = 200}])
+totals := r |> summarize(total := sum(w), by = [a, b]) |> rename(code := b)
+result := left_join(l, totals, by = a)
+'''
+
+[expect]
+diagnostic = "join-relationship"

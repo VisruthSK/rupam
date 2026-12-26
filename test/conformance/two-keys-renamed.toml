@@ -1,0 +1,17 @@
+status = "active"
+title = "Join on two columns, one with another name"
+section = "tables.md#keys-and-joins"
+program = '''`inner_join(l, r, by = [a, (b == code)], relationship = one_to_one)`'''
+expected = '''the left names are kept'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = "y", v = 20}, {a = 2, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 2, b = "y", w = 200}])
+coded := r |> rename(code := b)
+result := inner_join(l, coded, by = [a, (b == code)], relationship = one_to_one)
+'''
+
+[expect]
+value = '''a,b,v,w
+1,"x",10,100'''

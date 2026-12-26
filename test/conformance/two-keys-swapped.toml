@@ -1,0 +1,19 @@
+status = "active"
+title = "Join on two columns whose names are swapped"
+section = "tables.md#keys-and-joins"
+program = '''`left_join(l, r, by = [(a == b), (b == a)], relationship = one_to_one)`'''
+expected = '''each left column is compared with the right column of the other name'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = "y", v = 20}, {a = 2, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 2, b = "y", w = 200}])
+swapped := r |> rename(a := b, b := a)
+result := left_join(l, swapped, by = [(a == b), (b == a)], relationship = one_to_one) |> arrange(a, b)
+'''
+
+[expect]
+value = '''a,b,v,w
+1,"x",10,100
+1,"y",20,None
+2,"x",30,None'''

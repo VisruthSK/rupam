@@ -1,0 +1,15 @@
+status = "active"
+title = "Signed zeros in a repeated combination of join keys"
+section = "tables.md#keys-and-joins"
+program = '''`left_join(l, r, by = [a, x], relationship = many_to_one)`'''
+expected = '''`join-relationship`: `0.0` and `-0.0` are one key'''
+
+[run]
+source = '''
+l := Table([{a = 1, x = 0.0, v = 10}])
+r := Table([{a = 1, x = 0.0, w = 100}, {a = 1, x = -0.0, w = 200}])
+result := left_join(l, r, by = [a, x], relationship = many_to_one)
+'''
+
+[expect]
+diagnostic = "join-relationship"

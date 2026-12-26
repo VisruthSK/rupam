@@ -95,7 +95,7 @@ type coverage =
 type joining =
   { kind : join
   ; right : table
-  ; key : string
+  ; keys : string list
   ; missing : policy option
   ; relationship : relationship
   ; coverage : coverage

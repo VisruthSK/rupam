@@ -94,7 +94,7 @@ and 't file =
 and ('t, 'e) pairing =
   { left : ('t, 'e) relation
   ; right : ('t, 'e) relation
-  ; key : string
+  ; on : string list
   ; kind : join_kind
   ; relationship : relationship option
   ; covered : bool
@@ -440,11 +440,11 @@ let rec convert_table ~typ f t =
     | Load { contract; table; file } ->
       Load { contract; table; file = convert_file ~typ file }
     | Bound id -> Bound id
-    | Join { left; right; key; kind; relationship; covered } ->
+    | Join { left; right; on; kind; relationship; covered } ->
       Join
         { left = convert_table ~typ f left
         ; right = convert_table ~typ f right
-        ; key
+        ; on
         ; kind
         ; relationship
         ; covered
@@ -510,14 +510,14 @@ let violation ~typed (typ : Ground.t) query =
   in
   let rec keyed t =
     match t.source with
-    | Join { left; right; key; _ } ->
-      let agrees =
+    | Join { left; right; on; _ } ->
+      let agrees key =
         match List.assoc_opt key left.schema, List.assoc_opt key right.schema with
         | Some a, Some b -> Ground.agree a b
         | None, _ -> left.rest <> None
         | _, None -> right.rest <> None
       in
-      agrees && keyed left && keyed right
+      List.for_all agrees on && keyed left && keyed right
     | Bind_rows tables -> List.for_all keyed tables
     | Read _ | Load _ | Bound _ | Rows _ -> true
   in

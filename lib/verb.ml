@@ -34,7 +34,7 @@ type _ option_ =
   | Missing : C.policy option_
   | Group_missing : C.policy option_
   | By : string list option_
-  | Join_by : (string * string) option_
+  | Join_by : (string * string) list option_
   | Relationship : C.relationship option_
   | Unmatched : bool option_
   | N : int option_

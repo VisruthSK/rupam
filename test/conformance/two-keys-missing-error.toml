@@ -1,0 +1,15 @@
+status = "active"
+title = "Missing component of a join key is an error"
+section = "tables.md#keys-and-joins"
+program = '''`left_join(l, r, by = [a, b], missing = error, relationship = one_to_one)`'''
+expected = '''`missing-values` when the program runs'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = None, v = 20}, {a = None, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 1, b = None, w = 200}])
+result := left_join(l, r, by = [a, b], missing = error, relationship = one_to_one)
+'''
+
+[expect]
+diagnostic = "missing-under-error"

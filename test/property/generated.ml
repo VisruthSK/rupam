@@ -95,7 +95,7 @@ type coverage =
 type joining =
   { kind : join
   ; right : table
-  ; key : string
+  ; keys : string list
   ; missing : policy option
   ; relationship : relationship
   ; coverage : coverage
@@ -402,10 +402,10 @@ let verb = function
   | Summarize (bindings, by, policy) ->
     "summarize" ^ arguments (List.map binding bindings @ options ~by policy)
   | Bind_rows other -> "bind_rows" ^ arguments [ read other ]
-  | Join { kind; right; key; missing; relationship; coverage } ->
+  | Join { kind; right; keys; missing; relationship; coverage } ->
     join_name kind
     ^ arguments
-        ((read right :: options ~by:[ key ] missing)
+        ((read right :: options ~by:keys missing)
          @ (match kind with
             | Semi | Anti -> []
             | Inner | Left | Right | Full ->

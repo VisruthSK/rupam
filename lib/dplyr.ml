@@ -413,7 +413,7 @@ module type TABLES = sig
   val join
     :  R.expr
     -> R.expr
-    -> key:string
+    -> on:string list
     -> kind:C.join_kind
     -> relationship:C.relationship option
     -> columns:string list
@@ -1529,7 +1529,7 @@ module Make (Tables : TABLES) = struct
       | Bound id ->
         let name = R.Name (Host.name names id) in
         name, [], if gathering then [ name ] else []
-      | Join { left; right; key; kind; relationship; covered } ->
+      | Join { left; right; on; kind; relationship; covered } ->
         let left_table, left_checks, left_sources = render ~scalar names left
         and right_table, right_checks, right_sources = render ~scalar names right in
         let unmatched rows other =
@@ -1540,14 +1540,16 @@ module Make (Tables : TABLES) = struct
                   "anti_join"
                   [ R.Positional rows
                   ; R.Positional other
-                  ; R.Named ("by", R.String key)
+                  ; R.Named ("by", R.strings on)
                   ; R.Named ("na_matches", R.String "never")
                   ])
                (summarise
                   [ R.Named
                       ("c", R.Binary (Greater, R.qualified "dplyr" "n" [], R.Number "0"))
                   ]))
-            (R.call "rp_unmatched" [ R.String key; R.String (C.join_name kind) ])
+            (R.call
+               "rp_unmatched"
+               [ R.String (String.concat ", " on); R.String (C.join_name kind) ])
         in
         let coverage =
           if covered && gathering
@@ -1568,13 +1570,13 @@ module Make (Tables : TABLES) = struct
                    "semi_join"
                    [ R.Positional rows
                    ; R.Positional other
-                   ; R.Named ("by", R.String key)
+                   ; R.Named ("by", R.strings on)
                    ; R.Named ("na_matches", R.String "never")
                    ])
-                [ key ]
+                on
                 (R.call
                    "rp_repeated_matches"
-                   [ R.String key; R.String (C.relationship_name r) ])
+                   [ R.String (String.concat ", " on); R.String (C.relationship_name r) ])
             in
             (match r with
              | One_to_one ->
@@ -1591,9 +1593,9 @@ module Make (Tables : TABLES) = struct
           @
           match kind with
           | Semi | Anti -> []
-          | _ -> List.filter (( <> ) key) (C.names right)
+          | _ -> List.filter (fun n -> not (List.mem n on)) (C.names right)
         in
-        ( Tables.join left_table right_table ~key ~kind ~relationship ~columns
+        ( Tables.join left_table right_table ~on ~kind ~relationship ~columns
         , left_checks @ right_checks @ coverage @ cardinality
         , left_sources @ right_sources )
       | Rows columns ->
@@ -1956,12 +1958,12 @@ module Tibbles = struct
     R.pipe input (R.qualified "dplyr" "reframe" (R.Named (name, result) :: by_columns by))
   ;;
 
-  let join left right ~key ~kind ~relationship ~columns:_ =
+  let join left right ~on ~kind ~relationship ~columns:_ =
     R.Call
       ( R.Name (C.join_name kind ^ "_join")
       , [ R.Positional left
         ; R.Positional right
-        ; R.Named ("by", R.String key)
+        ; R.Named ("by", R.strings on)
         ; R.Named ("na_matches", R.String "never")
         ]
         @
@@ -2375,7 +2377,7 @@ module Tidypolars = struct
     | _ -> None
   ;;
 
-  let join left right ~key ~kind ~relationship:_ ~columns =
+  let join left right ~on ~kind ~relationship:_ ~columns =
     let probe, build, (kind : C.join_kind) =
       match (kind : C.join_kind) with
       | Right -> right, left, Left
@@ -2387,7 +2389,7 @@ module Tidypolars = struct
         (frame probe)
         "join"
         ([ R.Positional (frame build)
-         ; R.Named ("on", R.String key)
+         ; R.Named ("on", R.strings on)
          ; R.Named ("how", R.String (C.join_name kind))
          ; R.Named
              ( "maintain_order"

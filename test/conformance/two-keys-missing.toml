@@ -1,0 +1,18 @@
+status = "active"
+title = "Missing component of a join key"
+section = "tables.md#keys-and-joins"
+program = '''`left_join(l, r, by = [a, b], missing = skip, relationship = one_to_one)`'''
+expected = '''a key with a missing component matches nothing'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = None, v = 20}, {a = None, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 1, b = None, w = 200}])
+result := left_join(l, r, by = [a, b], missing = skip, relationship = one_to_one) |> arrange(v)
+'''
+
+[expect]
+value = '''a,b,v,w
+1,"x",10,100
+1,None,20,None
+None,"x",30,None'''
