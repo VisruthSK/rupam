@@ -528,10 +528,14 @@ results are compared. A pending case is specified but not yet implemented.
 | bind-different-columns | Row bind with different columns | row bind `{id:Int, x:Int}` with `{id:Int, y:Float}` | schema id:Int, x:Int?, y:Float?; missing cells added | active |
 | bind-incompatible-columns | Row bind of incompatible columns | bind a table whose `v` is `Int` with one whose `v` is `String` | `type-mismatch` that names the column | active |
 | bind-promotes-int-to-float | Row bind promotes Int to Float | bind a table whose `v` is `Int` with two whose `v` is `Float` | `v` is `Float`; every row of every table, with no key and no order | active |
+| complete-enum-levels-in-groups | Enum levels inside groups | `complete(size, by = g)` | every group has every level | active |
 | complete-fills-absent-rows | Complete fills absent rows | complete January and March cases to months `1..3` | February row created with None; fill changes only new cells by default | active |
 | complete-fills-existing-gaps | Complete fills existing gaps on request | `complete(k, fill = {v = 0}, explicit = all)` where a retained cell is None | the retained None becomes 0 and the column is present | active |
 | complete-inside-groups | Complete inside groups with fill | `complete(month = 1..3, by = site, fill = {cases = 0})` | each site has three months, and new cells hold 0 | active |
+| complete-keep-enum-with-missing | Complete with keep over an enum with a missing row | `complete(size, fill = {n = 0}, missing = keep)` where a row has no size | the missing row matches `None`, so only the absent level is added | active |
+| complete-keep-enum-without-missing | Complete with keep over an enum without a missing row | `complete(size, fill = {n = 0}, missing = keep)` on an optional enum column where every row has a size | a row for the absent level and one for `None` | active |
 | complete-observed-range | Complete a range within each group | Fill gaps between the first and last year at each site | Only the first site has a gap | active |
+| complete-over-enum-levels | Complete over enum levels | `complete(size, fill = {n = 0}, missing = skip)` on an optional enum column | a row for every level; the row without a size stays | active |
 | complete-retains-skipped-rows | Complete retains rows its domains skip | `complete(m = 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
 | complete-widens-bound-integers | Complete widens a bound integer vector | Complete Float doses from integer lengths | The domain matches the existing dose and adds the second dose | active |
 | complete-widens-observed-range | Complete widens a range read from Int columns | Complete a Float column from the range of an Int column in each group | The range matches stored doses and adds the absent one | active |
@@ -540,7 +544,10 @@ results are compared. A pending case is specified but not yet implemented.
 | duplicate-pivot-without-reduction | Duplicate pivot cell without a reduction | the same pivot without `values_fn` | `duplicate-pivot-cell` | active |
 | expand-crosses-columns | Expand crosses the values of columns | `expand(site, month)` on two sites and two months | all four combinations, unique on both columns | active |
 | expand-empty-observed-range | An empty table has no observed range | Expand a range on an empty input | No combinations are generated | active |
-| expand-over-enum-levels | Expand over enum levels | `expand` over known enum with an unobserved level and year `2025..2026` | complete Cartesian product, including unobserved level | pending |
+| expand-keep-enum-with-missing | Keep over an enum with a missing row | `expand(size, missing = keep)` where a row has no size | every level and `None` | active |
+| expand-keep-enum-without-missing | Keep over an enum without a missing row | `expand(size, missing = keep)` on an optional enum column where every row has a size | every level and `None`, so the rows do not depend on the data | active |
+| expand-nesting-enum-observed | Nesting an enum keeps observed levels | `expand(nesting(size))` and `expand(nesting(size), missing = skip)` | only the observed levels | active |
+| expand-over-enum-levels | Expand over enum levels | `expand(size, year = 2025..2026)` where no row holds `Mid` | complete Cartesian product, including the unobserved level | active |
 | expand-over-missing | Expand over missing values | `expand(g, m, missing = skip)` where both columns can be missing | missing values leave each domain, and the output is present | active |
 | nesting-keeps-observed-combinations | Nesting keeps observed combinations together | `expand(nesting(site, month), year = [2020, 2021])` | each observed pair with each year | active |
 | observed-domain-overflow | A domain read from a column can overflow | Complete with one more than the largest Int in a group | `arithmetic-overflow`: the sum is outside the range of Int | active |
@@ -549,12 +556,14 @@ results are compared. A pending case is specified but not yet implemented.
 | pivot-fill-reads-binding | A pivot fill reads a binding | `pivot_wider(..., values_fill = n)` | absent cells hold the binding's value | active |
 | pivot-fills-absent-cells | Filling absent pivot cells | `values_fill = 0` where one cell is absent and another holds `None` | only the absent cell is filled | active |
 | pivot-id-columns | Pivot id columns | `id_cols =` naming some of the remaining columns, and naming none | one row per id combination; one row without ids | active |
-| pivot-levels-from-enum | Pivot levels from an enum | enum-derived levels Height, Weight, only Height observed | both output columns in declared order; missing Weight cell optional | pending |
+| pivot-level-of-another-type | Pivot level of another type | `levels = ["Height"]` for an enum | `pivot-shape` statically | active |
+| pivot-levels-from-enum | Pivot levels from an enum | `pivot_wider(names_from = k, values_from = v)` where `k` is an enum and only `Height` is observed | both output columns in declared order; the missing Weight cell is `None` | active |
 | pivot-longer-promotes-values | Pivot longer promotes values | `pivot_longer` over integer and float measurements | common Float with exact checked promotion | active |
 | pivot-longer-selects-nothing | Pivot longer with a selector that matches nothing | `cols = starts_with("lab")` with no such column | `pivot-shape` | active |
 | pivot-longer-with-selector | Pivot longer with selectors | `cols = -name`, then `cols = [quiz1:exam, starts_with("quiz")]` | every other column; `quiz1`, `exam` and `quiz2`, each once | active |
 | pivot-longer | Pivot longer | `pivot_longer(cols = [x, y], names_to := k, values_to := v)` | one row per cell: the column name in `k`, its value in `v` | active |
 | pivot-reduction-over-missing | Pivot reduction over missing values | `values_fn = sum` over a value column that can be missing, with no policy | `missing-policy-required` | active |
+| pivot-stated-enum-levels | Stated enum pivot levels | `pivot_wider(..., levels = [Weight, Measure.Height])` | columns in the stated order | active |
 | pivot-wider | Pivot wider | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell | one row per id; the absent cell is `None` | active |
 | records-with-different-fields | Records with different fields | `Table([{a = 1}, {b = 2}])` | `type-mismatch` that lists the first record's fields | active |
 | skipped-group-domain-overflow | A skipped group does not compute its domain | Expand with a domain that would overflow only where the group is missing | The skipped group reports no overflow | active |
