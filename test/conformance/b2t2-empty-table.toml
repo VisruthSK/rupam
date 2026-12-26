@@ -1,5 +1,4 @@
-status = "pending"
-reason = '''`Table([])` with a row type is specified but not built'''
+status = "active"
 title = "emptyTable"
 section = "b2t2.md#table-api"
 program = '''a table with no rows, from `[]` and a row type'''

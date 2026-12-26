@@ -42,6 +42,15 @@ let missing typ =
   | _ -> R.Na
 ;;
 
+let empty typ =
+  match T.scalar typ with
+  | Int | Float -> R.call "numeric" []
+  | String | Path | Regex -> R.call "character" []
+  | Date -> R.call "as.Date" [ R.call "character" [] ]
+  | Time -> clock (R.call "numeric" [])
+  | _ -> R.call "logical" []
+;;
+
 let operator : Syntax.binary -> R.operator = function
   | Add -> Add
   | Sub -> Subtract
@@ -1600,7 +1609,10 @@ module Make (Tables : TABLES) = struct
         let column (c : C.literal_column) =
           { name = c.column
           ; levels = T.scale c.holds
-          ; values = R.call "c" (List.map scalar c.cells)
+          ; values =
+              (match c.cells with
+               | [] -> empty c.holds
+               | cells -> R.call "c" (List.map scalar cells))
           }
         in
         Tables.rows (List.map column columns), [], []

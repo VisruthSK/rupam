@@ -297,6 +297,16 @@ and node ctx (x : Syntax.expr) : C.expr =
   | Name (reference, n) -> name ctx span reference n
   | Type_literal _ ->
     fail span Wrong_arguments "A record type is written only as a reader's schema ="
+  | Annotated
+      ( { form =
+            Call
+              ( { form = Name (Bare, "Table"); _ }
+              , [ (None, ({ form = List []; _ } as rows)) ] )
+        ; _
+        }
+      , a )
+    when lookup ctx.env "Table" = None ->
+    empty_table span rows (annotation ctx.env [] ctx.level a)
   | Annotated (inner, a) ->
     let v = here inner in
     let t = annotation ctx.env [] ctx.level a in
@@ -1099,7 +1109,8 @@ and rows_table ctx span (rows : Syntax.expr) rest =
     fail
       rows.span
       Wrong_arguments
-      "A table with no records has no columns to infer. Read or filter one instead"
+      "A table with no records has no columns to infer. Give its row type, as in t: \
+       Table<{id: Int}> := Table([])"
   | List items ->
     let items = List.map fields items in
     let names = List.map fst (snd (List.hd items)) in
@@ -1159,6 +1170,38 @@ and rows_table ctx span (rows : Syntax.expr) rest =
       rows.span
       Unsupported_feature
       "Table takes the records themselves, [{a = 1}, {a = 2}], not a vector by name"
+
+and empty_table span (rows : Syntax.expr) (t : T.t) =
+  let fields =
+    match T.repr t.base with
+    | Table row -> T.known row
+    | _ -> fail span Type_mismatch ("Table([]) is a table, not " ^ T.display t)
+  in
+  if fields = []
+  then fail rows.span Wrong_arguments "A table needs a column. Name one in its row type";
+  let column (name, (typ : T.t)) : C.literal_column =
+    let holds = Verbs.storable rows.span (make rows.span typ Absent) in
+    if not (single_valued holds)
+    then
+      fail
+        rows.span
+        Unsupported_column_type
+        (T.display holds ^ " values cannot be stored in a column yet");
+    { column = name; holds; cells = [] }
+  in
+  let columns = List.map column fields in
+  table_value
+    span
+    { source = Rows columns
+    ; stages_rev = []
+    ; schema = List.map (fun (c : C.literal_column) -> c.column, c.holds) columns
+    ; rest = None
+    ; keys = []
+    ; order = None
+    ; restricted = []
+    ; refinements = []
+    ; relations = []
+    }
 
 and lookup_row ctx span t rest =
   let t = table ctx t in
