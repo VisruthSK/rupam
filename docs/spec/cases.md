@@ -544,6 +544,14 @@ results are compared. A pending case is specified but not yet implemented.
 | lag-within-entry-groups | Lag within entry groups | `mutate(patient := id, previous := lag(value, order_by = month), by = patient)` with unique `id` and tied months | `unordered-slice`: ties are judged in the groups as of entry, so the new unique `patient` does not hide them | active |
 | order-survives-dropping-sort-column | Order survives removing its sort column | `assert_key(a) \|> arrange(a) \|> select(d) \|> slice_head(n = 2)` | accepted: the order was proved before `a` was removed | active |
 | order-survives-filter-and-select | Order survives filter and select | filter after a total order, remove the sort column, then `lag` | the order still holds; nothing is sorted again | active |
+| sample-by-group | Sample within groups | `slice_sample(n = 2, by = ward, seed = 1)` for wards of 3 and 1 rows | 2 different rows and 1 row: a group with fewer rows gives all of them | active |
+| sample-ignores-row-order | A sample does not depend on row order | the same rows in another order, sampled with the same seed | the same 3 rows | active |
+| sample-in-helper | Sample in a helper | `draw(t, size, seed) := t \|> slice_sample(n = size, seed = seed)`, called with constants | 2 | active |
+| sample-keeps-duplicates | Sample rows that repeat | `slice_sample(n = 3, seed = 1)` on 4 equal rows | 3 rows | active |
+| sample-more-than-rows | Sample more rows than there are | `slice_sample(n = 9, seed = 1)` on 4 rows, and `n = 0` | every row once, and no rows | active |
+| sample-needs-seed | Sample without a seed | `slice_sample(n = 2)` | `wrong-arguments`, which asks for `seed =` | active |
+| sample-size-from-data | Sample size computed from data | `slice_sample(n = size, seed = 1)`, where `size` is computed from a table | `needs-constant` | active |
+| sample-unordered | A sample has no order | `arrange(id) \|> slice_sample(n = 2, seed = 1) \|> slice_head(n = 1)` | `unordered-slice` | active |
 | slice-by-group | Slice by group | `slice_max(month, n = 1, by = patient)` | the last visit of each patient, unordered | active |
 | slice-drops-ties-at-cutoff | Slice with ties dropped, tie at the cutoff | `slice_min(score, n = 2, ties = drop)` with scores `[1, 2, 2]` | `unordered-slice`: which tied row to keep is not decided | active |
 | slice-drops-ties-inside | Slice with ties dropped, tie inside | `slice_min(score, n = 2, ties = drop)` with scores `[1, 1, 2]` | accepted: the tie does not cross the cutoff | active |

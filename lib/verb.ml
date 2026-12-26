@@ -11,6 +11,7 @@ type t =
   | Slice_head
   | Slice_min
   | Slice_max
+  | Slice_sample
   | Distinct
   | Assert_key
   | Pivot_longer
@@ -37,6 +38,8 @@ type _ option_ =
   | Relationship : C.relationship option_
   | Unmatched : bool option_
   | N : int option_
+  | Size : Syntax.expr option_
+  | Seed : Syntax.expr option_
   | Ties : ties option_
   | Order_by : (string * C.direction) list option_
   | Cols : string list option_
@@ -74,7 +77,8 @@ let label : type a. a option_ -> string = function
   | By | Join_by -> "by"
   | Relationship -> "relationship"
   | Unmatched -> "unmatched"
-  | N -> "n"
+  | N | Size -> "n"
+  | Seed -> "seed"
   | Ties -> "ties"
   | Order_by -> "order_by"
   | Cols -> "cols"
@@ -251,6 +255,12 @@ let declaration = function
         ]
       "slice_max"
       "largest"
+  | Slice_sample ->
+    declare
+      ~cases:[ "sample-by-group"; "sample-in-helper"; "sample-needs-seed" ]
+      "slice_sample"
+      "n = rows to draw, seed = whole number, by = key"
+      (Option Size :: Option Seed :: grouped)
   | Count -> declare ~cases:[ "count-rows" ] "count" "columns to count rows by" policies
   | Distinct ->
     declare
@@ -349,6 +359,7 @@ let all =
   ; Slice_head
   ; Slice_min
   ; Slice_max
+  ; Slice_sample
   ; Count
   ; Distinct
   ; Assert_key

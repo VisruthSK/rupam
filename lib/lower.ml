@@ -8,11 +8,14 @@ open Terms
 type context =
   { env : Scope.env
   ; bound : (int * C.expr) list
+  ; known : (int * C.constant) list
   ; rows : Rows.t
   ; parameters : (int, T.base) Hashtbl.t
   }
 
-let context env = { env; bound = []; rows = Rows.none; parameters = Hashtbl.create 4 }
+let context env =
+  { env; bound = []; known = []; rows = Rows.none; parameters = Hashtbl.create 4 }
+;;
 
 let ground ctx t =
   Ground.of_solved
@@ -452,6 +455,57 @@ let elementwise (t : C.table) =
   { t with schema = List.map (fun (name, typ) -> name, Ground.element typ) t.schema }
 ;;
 
+let constant_of ctx (e : C.expr) =
+  match e.node with
+  | Constant c -> Some c
+  | Variable id ->
+    (match List.assoc_opt id.stamp ctx.known with
+     | Some c -> Some c
+     | None -> Scope.Stamps.find_opt id.stamp ctx.env.constants)
+  | _ -> None
+;;
+
+let rec sampled ctx (t : C.table) =
+  let whole ~what ~written ~upto (e : C.expr) =
+    match constant_of ctx e with
+    | Some (Int i | Number i)
+      when Integer.compare i Integer.zero >= 0 && Integer.compare i upto <= 0 ->
+      C.remake e (C.Constant (Int i))
+    | Some _ -> fail e.span Wrong_arguments (what ^ " is " ^ written)
+    | None -> Diagnostic.needs_constant e.span ~what ~written
+  in
+  let step : C.step -> C.step = function
+    | Sample { n; seed; by } ->
+      Sample
+        { n =
+            whole
+              n
+              ~what:"The n of slice_sample"
+              ~written:"a whole number from 0"
+              ~upto:Integer.max
+        ; seed =
+            whole
+              seed
+              ~what:"The seed of slice_sample"
+              ~written:"a whole number from 0 to 2147483647"
+              ~upto:(Integer.of_int 0x7fffffff)
+        ; by
+        }
+    | step -> step
+  in
+  let source : C.source =
+    match t.source with
+    | Join j -> Join { j with left = sampled ctx j.left; right = sampled ctx j.right }
+    | Bind_rows tables -> Bind_rows (List.map (sampled ctx) tables)
+    | (Read _ | Load _ | Bound _ | Rows _) as source -> source
+  in
+  { t with
+    source
+  ; stages_rev =
+      List.map (fun (s : C.stage) -> { s with step = step s.step }) t.stages_rev
+  }
+;;
+
 let rec expr ctx (e : D.expr) : C.expr =
   let go = expr ctx in
   let typ = ground ctx e.typ in
@@ -538,7 +592,8 @@ let rec expr ctx (e : D.expr) : C.expr =
     here (Slice (x, low, Option.map go high))
   | Foreign (m, f, xs) -> here (Foreign (m, f, List.map go xs))
 
-and table ctx t = C.convert_table ~typ:(ground ctx) (fun rows -> expr { ctx with rows }) t
+and table ctx t =
+  sampled ctx (C.convert_table ~typ:(ground ctx) (fun rows -> expr { ctx with rows }) t)
 
 and variable ctx span typ id =
   match Scope.helper ctx.env id, typ.base with
@@ -560,6 +615,11 @@ and let_all ctx span bindings body =
     if C.shape value = Columnar || C.columns value <> []
     then let_all (within ctx [ id, value ]) span rest body
     else (
+      let ctx =
+        match constant_of ctx value with
+        | Some c -> { ctx with known = (id.stamp, c) :: ctx.known }
+        | None -> ctx
+      in
       let body = let_all ctx span rest body in
       make span body.typ (C.Let (id, value, body)))
 

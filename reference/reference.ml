@@ -1150,6 +1150,29 @@ and stage env frame (step : C.step) =
     let order = Array.copy all in
     Array.stable_sort (compare_rows keys) order;
     subset order
+  | Sample { n; seed; by } ->
+    let whole x =
+      match eval env x with
+      | Int i -> Integer.to_int i
+      | _ -> invalid_arg "Reference.stage: a sample takes whole numbers"
+    in
+    let keys = List.map (fun (_, cells) -> Array.get cells, C.Ascending) frame.columns in
+    let shuffled = Array.copy all in
+    Array.stable_sort (compare_rows keys) shuffled;
+    let state = Random.State.make [| whole seed |] in
+    for last = frame.rows - 1 downto 1 do
+      let chosen = Random.State.int state (last + 1) in
+      let row = shuffled.(last) in
+      shuffled.(last) <- shuffled.(chosen);
+      shuffled.(chosen) <- row
+    done;
+    let n = whole n in
+    let first group =
+      let drawn = Array.to_seq shuffled |> Seq.filter (fun row -> Array.mem row group) in
+      List.of_seq (Seq.take n drawn)
+    in
+    let groups = if by = [] then [ all ] else List.map snd (groups by) in
+    subset (Array.of_list (List.concat_map first groups))
   | Take n -> subset (Array.sub all 0 (min n frame.rows))
   | Distinct names ->
     let selected =
