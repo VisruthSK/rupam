@@ -130,3 +130,26 @@ Newtype declarations keep their refinement and deriving clause. `new` and
   deriving := new + 1
   PatientId(n) := PatientId(deriving)
   $ rupam fmt newtypes.fmt.rp | diff newtypes.fmt.rp -
+
+Stored values and constructors written with their type survive formatting.
+
+  $ cat > enums.rp <<'RP'
+  > type Smoker=|`Never smoked`=0|Current=1
+  > type A = | Yes="Y" | No = "N"
+  > type B = | Yes(size: Int) | Unsure
+  > f(b) := match b { B.Yes(n)=>n, B.Unsure=>0 }
+  > a := A.Yes
+  > RP
+  $ rupam fmt enums.rp > enums.fmt.rp
+  $ cat enums.fmt.rp
+  type Smoker = | `Never smoked` = 0 | Current = 1
+  type A = | Yes = "Y" | No = "N"
+  type B = | Yes(size: Int) | Unsure
+  
+  f(b) := match b {
+    B.Yes(n) => n,
+    B.Unsure => 0,
+  }
+  
+  a := A.Yes
+  $ rupam fmt enums.fmt.rp | diff enums.fmt.rp -

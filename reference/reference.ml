@@ -19,6 +19,7 @@ type value =
   | List of value list
   | Record of (string * value) list
   | Variant of string * value list
+  | Level of int * string
   | Wrapped of string * value
   | Closure of C.id list * C.expr * env
   | Primitive of string
@@ -57,7 +58,7 @@ let rec written float = function
     "{"
     ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ written float v) fs)
     ^ "}"
-  | Variant (n, []) -> n
+  | Variant (n, []) | Level (_, n) -> n
   | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
   | Wrapped (n, v) -> n ^ "(" ^ written float v ^ ")"
   | Closure _ | Primitive _ -> "<function>"
@@ -502,6 +503,8 @@ let rec matches env (p : C.pattern) v =
   | Unwrapped p, v -> matches env p v
   | Tag (n, ps), Variant (m, vs) when n = m -> all env ps (List.map bare vs)
   | Tag _, _ -> None
+  | Level tag, Level (_, name) when tag = name -> Some env
+  | Level _, _ -> None
   | Elements ps, Tuple vs -> all env ps vs
   | Elements _, _ -> None
   | Fields fs, Record values ->
@@ -751,6 +754,9 @@ let rec eval env ?rows (e : C.expr) =
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
   | Call { helper; args; _ } ->
     apply e (here (C.remake e (Variable helper))) (List.map here args)
+  | Construct (n, []) when Ground.levels e.typ <> None ->
+    let levels = Option.get (Ground.levels e.typ) in
+    Level (Option.get (List.find_index (String.equal n) levels), n)
   | Construct (n, xs) ->
     Variant (n, List.map (fun (x : C.expr) -> wrapped x.typ (here x)) xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body

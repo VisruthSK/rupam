@@ -42,6 +42,7 @@ val converted : Draft.expr -> Types.base -> Draft.expr
 val wrapped : Draft.expr -> Types.newtype -> Draft.expr
 val unwrapped : Draft.expr -> Draft.expr
 val ordered : Draft.expr -> Draft.expr
+val constructor : Scope.env -> Syntax.span -> Syntax.constructor -> Scope.binding option
 val deconstruct : string -> string list -> Syntax.expr -> string * Syntax.expr
 
 val common

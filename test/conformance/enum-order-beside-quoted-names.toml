@@ -1,0 +1,18 @@
+status = "active"
+title = "An ordered enum beside quoted names"
+section = "types.md#variants-and-enums"
+program = '''helpers named `` `match` ``, `sorted` and `index` beside `sort` and `max` on an ordered enum'''
+expected = '''the helpers do not replace the host functions that order the levels'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+`match`(x) := x + 1
+sorted(x) := x + 2
+index(x) := x + 3
+sizes := [High, Low, Mid]
+(`match`(1), sorted(1), index(1), sort(sizes), max(sizes), Low < High)
+'''
+
+[expect]
+value = '''(2, 3, 4, [Low, Mid, High], High, TRUE)'''

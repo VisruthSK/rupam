@@ -61,6 +61,19 @@ let file names path =
 
 let uses_root names = !(names.rooted_files)
 
+let refuse_enum_column (e : C.expr) =
+  if T.levels e.typ <> None
+  then
+    Diagnostic.fail
+      ~span:e.span
+      Unsupported_column_type
+      "Table verbs do not take enum values yet"
+;;
+
+let needs_inline names body =
+  (names.checked && C.integer_arithmetic body) || C.orders_enums body
+;;
+
 let policy_name names : C.policy -> string = function
   | Skip -> "skip"
   | Keep -> "keep"
@@ -141,6 +154,7 @@ type display =
   | Option of display
   | Tuple of display list
   | Record of (string * display) list
+  | Enumerated
   | Wrapped of string * display
 
 let rec display (t : T.t) =
@@ -161,6 +175,7 @@ and base b =
   | Nested t -> display t
   | Tuple ts -> Tuple (List.map display ts)
   | Record row -> Record (List.map (fun (n, t) -> n, display t) row.fields)
+  | Enum _ -> Enumerated
   | Newtype { name; holds; _ } -> Wrapped (name, base holds)
   | Variant _ | Parameter _ | Table _ -> Dynamic
   | Arrow _ -> Function
@@ -177,6 +192,7 @@ let rec descriptor : display -> Yojson.Basic.t = function
   | Duration -> `String "duration"
   | Period -> `String "period"
   | Function -> `String "function"
+  | Enumerated -> `String "enum"
   | Dynamic -> `String "any"
   | List element -> `List [ `String "list"; descriptor element ]
   | Option element -> `List [ `String "option"; descriptor element ]

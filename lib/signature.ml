@@ -42,8 +42,12 @@ let row level (row : Prelude.row) =
        | Fails -> value
        | Is_missing -> T.optional value) )
   | Size -> [ T.vector (T.fresh_element level) ], int
-  | Reverse | Sorted | Deduplicate ->
+  | Reverse | Deduplicate ->
     let a = T.vector (T.fresh_element level) in
+    [ a ], a
+  | Sorted ->
+    let a = T.fresh_element level in
+    let a = T.vector { a with base = T.fresh_base ~kind:Sortable level } in
     [ a ], a
   | Map_each ->
     let a = T.fresh_element level

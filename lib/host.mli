@@ -11,6 +11,8 @@ val unchecked : names -> names
 val checked : names -> bool
 val printing : printing -> names -> names
 val prints_natively : names -> bool
+val needs_inline : names -> Program.expr -> bool
+val refuse_enum_column : Program.expr -> unit
 val rooted : Location.root -> names -> names
 val root : names -> Location.root
 
@@ -47,6 +49,7 @@ type display =
   | Option of display
   | Tuple of display list
   | Record of (string * display) list
+  | Enumerated
   | Wrapped of string * display
 
 val display : Ground.t -> display

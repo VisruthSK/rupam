@@ -185,6 +185,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
   then
     P.Call (pl "lit", [ P.Positional (scalar e); P.Keyword ("dtype", pl (dtype e.typ)) ])
   else (
+    Host.refuse_enum_column e;
     match e.node with
     | Column n -> col n
     | If (c, a, b) -> choose (go c) (go a) (go b)
