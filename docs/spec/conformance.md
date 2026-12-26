@@ -37,6 +37,16 @@ number of present values and u the unit roundoff, 2^-53:
 
 Every other reduction compares exactly.
 
+Generated pipelines have no fixed tolerance either. Other arithmetic on single
+rows rounds alike everywhere, so only a reduction, a running total or a division
+can bring in a difference. Polars multiplies by the reciprocal of a constant
+divisor, which rounds twice. The test bounds each difference from the values that
+the step read and carries the bound through the later steps. A column without one
+compares exactly. When rows or groups of one step fail for different reasons, a session
+may report any of the errors that some of the rows give in the reference. The
+sign of a zero compares exactly in Python and is ignored in R, which stores an
+`Int` as a double and so can give its zero a sign.
+
 ## Cases
 
 The required cases are listed in [Conformance cases](cases.md), grouped by the

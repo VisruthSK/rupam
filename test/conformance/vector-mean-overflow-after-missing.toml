@@ -1,0 +1,13 @@
+status = "active"
+title = "A vector prefix mean overflows after a kept missing item"
+section = "stdlib.md#transforms"
+program = '''`cummean([None, 1e308, 1e308], missing = keep)`'''
+expected = '''`None` for every item: no result adds the items after the missing one'''
+
+[run]
+source = '''
+cummean([None, 1e308, 1e308], missing = keep)
+'''
+
+[expect]
+value = "[None, None, None]"

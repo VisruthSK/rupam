@@ -1,0 +1,15 @@
+status = "active"
+title = "A negative zero is read with its sign"
+section = "tables.md#reading-and-writing"
+program = '''a CSV column declared `Float` that holds `-0` and `1`'''
+expected = '''`-0.0` and `1.0`'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/negative_zero.csv", schema = {x: Float})
+'''
+
+[expect]
+value = '''x
+-0.0
+1.0'''
