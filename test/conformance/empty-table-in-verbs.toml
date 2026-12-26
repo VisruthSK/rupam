@@ -1,0 +1,14 @@
+status = "active"
+title = "Verbs on an empty table"
+section = "types.md#records-and-rows"
+program = '''`t |> summarize(total := sum(x), n := n(), by = g)`'''
+expected = '''no groups, so no rows'''
+
+[run]
+source = '''
+t: Table<{g: String, x: Int}> := Table([])
+result := t |> filter(x > 1) |> summarize(total := sum(x), n := n(), by = g)
+'''
+
+[expect]
+value = '''g,total,n'''

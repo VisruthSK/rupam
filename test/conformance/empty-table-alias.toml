@@ -1,0 +1,15 @@
+status = "active"
+title = "Empty table of a named row type"
+section = "types.md#records-and-rows"
+program = '''`type Visit = {id: Int, age: Int?}` and `visits: Table<Visit> := Table([])`'''
+expected = '''a table with the columns of `Visit`'''
+
+[run]
+source = '''
+type Visit = {id: Int, age: Int?}
+visits: Table<Visit> := Table([])
+'''
+
+[expect]
+type = '''Table<{id: Int, age: Int?}>'''
+value = '''id,age'''

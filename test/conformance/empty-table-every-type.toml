@@ -1,0 +1,16 @@
+status = "active"
+title = "Empty table of every type"
+section = "types.md#records-and-rows"
+program = '''`t: Table<{i: Int, f: Float, s: String, b: Bool, d: Date, c: Time, o: Int?}> := Table([])`'''
+expected = '''no rows, and each column keeps its type through later verbs'''
+
+[run]
+source = '''
+t: Table<{i: Int, f: Float, s: String, b: Bool, d: Date, c: Time, o: Int?}> := Table([])
+one := Table([{i = 1, f = 2.5, s = "a", b = TRUE, d = d"2020-01-02", c = t"10:30", o = 3}])
+result := bind_rows(t, one) |> mutate(j := i + 1, next := d + days(1))
+'''
+
+[expect]
+value = '''i,f,s,b,d,c,o,j,next
+1,2.5,"a",TRUE,d"2020-01-02",t"10:30:00",3,2,d"2020-01-03"'''
