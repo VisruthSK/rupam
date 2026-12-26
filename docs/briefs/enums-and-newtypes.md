@@ -166,15 +166,13 @@ Each is its own pull request, green on every target.
 | 1 | Newtypes | `newtype-needs-unwrapping`, `joining-different-key-types` |
 | 2 | Stored values, ordering, qualified and backtick constructors | `enum-order`, `enum-stored-values`, `constructor-shared-by-types`, `constructor-shared-needs-type`, `constructor-quoted`, `sort-needs-an-order` |
 | 3 | Enum columns on every target and in sessions | `enum-column-sorts`, `enum-column-compares`, `enum-column-groups`, `enum-column-joins`, `enum-column-missing`, `enum-column-computed`, `enum-column-text`, `enum-column-reshapes`; corrects `range-match-produces-enum` |
-| 4 | Enums in schemas and writers, `parse_enum` | new cases |
+| 4 | Enums in schemas and writers, `parse_enum` | `enum-schema`, `enum-schema-unknown-value`, `parse-enum`, `parse-enum-column`, `parse-enum-stored-types`, `parse-enum-unknown-constant`, `parse-enum-unknown-value`, `parse-enum-needs-enum` |
 | 5 | Unused levels | `expand-over-enum-levels`, `pivot-levels-from-enum` |
 | 6 | `as_enum` and `enum_reorder`; renaming arms once settled | `enum-from-data`, `enum-reorder` |
 
 Outside a table, step 2 keeps an enum value as its constructor name, in R and in
 Python. Equality and text need nothing more, and `<`, `sort`, `max` and `min`
 look up positions in the list of levels. Step 3 gives columns the ordered type.
-Until step 4, a schema or `write_parquet` with an enum column is an
-`unsupported-column-type` error.
 
 Contract `values` enums, `types =` and shared key domains wait for contracts,
 with `enums-two-contracts` and `contract-entity-keys`.

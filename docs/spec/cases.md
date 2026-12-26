@@ -572,6 +572,8 @@ results are compared. A pending case is specified but not yet implemented.
 | csv-fields-empty-or-malformed | CSV fields that are empty or malformed | malformed numeric CSV field; quoted empty text; unquoted empty field; large exact integer | schema error; present empty string; None; exact integer | pending |
 | declared-column-all-empty | Declared column with only empty cells | `read_csv(..., schema = {id: Int, score: Int?})` where every `score` cell is empty | accepted: an empty cell parses as any declared type, so `score : Int?` holds only missing values | active |
 | declared-schema-without-rows | Declared schema with no rows | `read_csv(..., schema = {id: Int, when: Date})` on a file with a header and no rows | accepted: with no values every column parses as declared; an empty `{id: Int, when: Date}` table | active |
+| enum-schema-unknown-value | Unknown value in an enum column | a file with `Huge` in a column declared `Size` | `parse-failure` when the column is read | active |
+| enum-schema | Enum columns in a schema | `read_csv(..., schema = {id: Int, size: Size?, smoker: Smoker})` with stored values `0` and `9` | files hold stored values; the columns hold the enums and their order | active |
 | infinity-float-column | Infinity in a float column | source file with infinity in a float column | read fails | pending |
 | input-not-found | Input that cannot be found | `read_csv(p"conformance/data/sale.csv")` | `unreadable-input` naming the path as written, the resolved path, the root, and the closest existing name `sales.csv` | active |
 | nan-float-column | NaN in a float column | source file with NaN in a float column | read as `None` | pending |
@@ -695,6 +697,12 @@ results are compared. A pending case is specified but not yet implemented.
 | invalid-constant-number | Invalid constant number text | `parse_int("12.5")` | parse-failure statically | active |
 | invalid-number-in-column | Invalid number text in a column | `parse_int(whole_text)` where a row holds `x` | parse-failure when the session evaluates it | active |
 | number-and-bool-parsers | Number and Bool parsers | `parse_int`, `parse_float` and `parse_bool` on constants, and their `_or_none` aliases on text that does not parse | the values; `None` for a fraction, a space, a value outside the Int range, an infinite value and lowercase `true` | active |
+| parse-enum-column | Parsing an enum column | `parse_enum` and `parse_enum_or_none` on String and Int columns | enum columns; unknown values are `None` on request | active |
+| parse-enum-needs-enum | parse_enum needs an enum | `parse_enum("1", enum = Int)` | `type-mismatch` | active |
+| parse-enum-stored-types | Enums stored as Float and Bool | `parse_enum` on Float and Bool columns, and in a definition | the declared stored value gives its constructor | active |
+| parse-enum-unknown-constant | A constant that no level stores | `parse_enum("Huge", enum = Size)` | `parse-failure` statically, on every target | active |
+| parse-enum-unknown-value | Unknown value given to parse_enum | `parse_enum(name, enum = Size)` where a row holds `tiny` | `parse-failure` in the session | active |
+| parse-enum | Parsing enums | `parse_enum(x, enum = E)` on stored values, and `parse_enum_or_none` | the stored value gives its constructor; an unknown value is an error, or `None` on request | active |
 | parse-number-columns | Parsing number and Bool columns | the `_or_none` parsers over text columns with invalid text and a missing value | invalid text and missing text are both missing in the result | active |
 | parse-or-none | Invalid text becomes None only on request | `parse_date(x, "YYYY-MM-DD", invalid = none)` and `parse_date_or_none(x, "YYYY-MM-DD")` over valid and invalid text, one handled with `match` | the date where the text is valid, and `None` or the fallback where it is not | active |
 | valid-numbers-in-column | Valid number text in a column | `parse_int`, `parse_float` and `parse_bool` over rows that all parse | the values, and missing text stays missing | active |

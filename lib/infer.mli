@@ -3,6 +3,7 @@ type ctx
 val context : ?parameters:Draft.id list -> ?facts:Types.t Fact.t -> Scope.env -> ctx
 val expr : ctx -> Syntax.expr -> Draft.expr
 val table : ctx -> Syntax.expr -> Draft.table
+val stored_columns : ctx -> Syntax.span -> Draft.table -> Draft.table
 val table_value : Syntax.span -> Draft.table -> Draft.expr
 val location : ctx -> Syntax.expr -> string
 val constant_value : ctx -> Draft.expr -> Draft.constant option

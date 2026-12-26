@@ -397,6 +397,23 @@ let builtin e call (row : Prelude.row) args =
   | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
+  | Parse (Stored_value, invalid), [ value ] ->
+    let same (_, (stored : C.constant)) =
+      match value, stored with
+      | Int a, (Int b | Number b) -> a = b
+      | Float a, Float b -> a = b
+      | Float a, (Int b | Number b) -> a = Integer.to_float b
+      | Text a, Text b -> a = b
+      | Bool a, Bool b -> a = b
+      | Date a, Date b -> a = b
+      | Time a, Time b -> a = b
+      | _ -> false
+    in
+    let levels = Host.stored e in
+    (match List.find_index same levels, invalid with
+     | Some i, _ -> Level (i, fst (List.nth levels i))
+     | None, Is_missing -> Missing
+     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected Stored_value))
   | Parse (parsed, invalid), s :: format ->
     let text = text s in
     let value =
