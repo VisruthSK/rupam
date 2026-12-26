@@ -578,7 +578,9 @@ let step state =
     | [] -> []
     | candidates ->
       [ ( 6
-        , let* key = G.oneof_list candidates in
+        , let* chosen = subset candidates in
+          let* several = G.oneof_weighted [ 2, G.return false; 1, G.return true ] in
+          let on = List.filteri (fun i _ -> i = 0 || (several && i = 1)) chosen in
           let* kind = pick [ Inner; Left; Right; Full; Semi; Anti ] in
           let* extra = G.int_range 0 2 in
           let names, state =
@@ -598,19 +600,28 @@ let step state =
                     G.return { name; scalar; optional })
                  names)
           in
-          let* right_optional =
-            G.oneof_weighted [ 3, G.return false; 1, G.return true ]
+          let* right_keys =
+            G.flatten_list
+              (List.map
+                 (fun key ->
+                    let* optional =
+                      G.oneof_weighted [ 3, G.return false; 1, G.return true ]
+                    in
+                    G.return { key with optional })
+                 on)
           in
-          let right_key = { key with optional = right_optional } in
-          let right_columns = right_key :: others in
+          let right_key c = List.find_opt (fun key -> key.name = c.name) right_keys in
+          let right_columns = right_keys @ others in
           let* repeats = G.oneof_weighted [ 3, G.return false; 2, G.return true ] in
-          let* drawn = G.list_size (G.int_range 0 7) (cell right_key) in
+          let* drawn =
+            G.list_size (G.int_range 0 7) (G.flatten_list (List.map cell right_keys))
+          in
           let keys = if repeats then drawn else List.sort_uniq compare drawn in
           let* rest =
             G.flatten_list
               (List.map (fun _ -> G.flatten_list (List.map cell others)) keys)
           in
-          let rows = List.map2 (fun k r -> k :: r) keys rest in
+          let rows = List.map2 (fun k r -> k @ r) keys rest in
           let* relationship =
             if repeats
             then
@@ -634,7 +645,7 @@ let step state =
               G.oneof_weighted [ 3, G.return Unchecked; 1, G.return Covered ]
           in
           let* missing =
-            if key.optional || right_optional
+            if List.exists (fun key -> key.optional) (on @ right_keys)
             then
               G.map Option.some (G.oneof_weighted [ 4, G.return Skip; 1, G.return Error ])
             else G.return None
@@ -649,21 +660,26 @@ let step state =
             | Inner -> columns @ others
             | Left -> columns @ List.map optional others
             | Right ->
-              List.map
-                (fun c -> if c.name = key.name then right_key else optional c)
-                columns
+              List.map (fun c -> Option.value (right_key c) ~default:(optional c)) columns
               @ others
             | Full ->
               List.map
                 (fun c ->
-                   if c.name = key.name
-                   then { c with optional = c.optional || right_optional }
-                   else optional c)
+                   match right_key c with
+                   | Some key -> { c with optional = c.optional || key.optional }
+                   | None -> optional c)
                 columns
               @ List.map optional others
           in
           G.return
-            ( Join { kind; right; key = key.name; missing; relationship; coverage }
+            ( Join
+                { kind
+                ; right
+                ; keys = List.map (fun key -> key.name) on
+                ; missing
+                ; relationship
+                ; coverage
+                }
             , { state with columns = joined } ) )
       ]
   in

@@ -544,7 +544,7 @@ let violation ~typed (typ : Ground.t) query =
   if not result
   then Some "a table term has the type of its schema"
   else if not (keyed table)
-  then Some "both sides of a join have its keys, each with one type"
+  then Some "both sides of a join have its key, with one type"
   else if not (List.for_all conditions steps)
   then Some "a filter or a validation takes a Bool"
   else if not (List.for_all together steps)
