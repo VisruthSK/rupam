@@ -111,6 +111,8 @@ scripts/dev b2t2 [ARGS]         every item of the B2T2 table benchmark, with a c
 scripts/dev property [MODE]     generated programs and values against the reference: reference (default),
                                 or targets, which runs exactly what the pull request check runs;
                                 RUPAM_PROPERTY_SEED (default 0, or random) and RUPAM_PROPERTY_SCALE tune a run
+scripts/dev definitions profile LENGTH...
+                                seconds each engine takes to summarize every column of up to LENGTH values
 scripts/dev watch               rebuild and rerun tests on every change
 scripts/dev wsl COMMAND...      on Windows, run scripts/dev COMMAND in WSL as the unprivileged tester
 
@@ -610,6 +612,11 @@ case "${1:-}" in
   test) shift; test_target "$@" ;;
   conformance) shift; conformance --pending "$@" ;;
   b2t2) shift; conformance --b2t2 "$@" ;;
+  definitions)
+    shift
+    dune build test/definition/definitions.exe
+    with_venv "$build/default/test/definition/definitions.exe" "$@"
+    ;;
   property)
     shift
     dune build test/property/property.exe test/property/data/result.arrow
