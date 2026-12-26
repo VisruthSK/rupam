@@ -141,7 +141,7 @@ let single (x : C.expr) =
 (* A table's columns share their rows, which [ctx.empty] already accounts for. *)
 let beside_reductions ctx operands =
   if ctx.columns = None && !(ctx.reduced)
-  then beside ctx.locals ctx.level operands
+  then beside ctx.env.defined ctx.locals ctx.level operands
   else List.map snd operands
 ;;
 
@@ -1013,6 +1013,7 @@ and call ctx span (f : Syntax.expr) args =
        table_value span (Source.table ctx.env span n ~location:(location ctx) args)
      | None, (None, rows) :: rest when n = "Table" -> rows_table ctx span rows rest
      | None, (None, t) :: rest when n = "lookup" -> lookup_row ctx span t rest
+     | None, (None, t) :: rest when n = "pull" -> pulled_column ctx span t rest
      | None, _ -> named_call ctx span f n args)
   | _ -> apply_syntax ctx span f args
 
@@ -1054,7 +1055,11 @@ and rows_table ctx span (rows : Syntax.expr) rest =
           rows.span
           Wrong_arguments
           (Printf.sprintf "Every record holds None for %s, so its type is unknown" name);
-      List.iter (fun (c : C.expr) -> ignore (single c)) cells;
+      List.iter
+        (fun (c : C.expr) ->
+           ignore (single c);
+           ignore (Verbs.storable c.span c))
+        cells;
       match (list ctx rows.span cells).node with
       | List cells ->
         let base = T.scalar (List.hd cells).typ in
@@ -1088,7 +1093,9 @@ and rows_table ctx span (rows : Syntax.expr) rest =
 and lookup_row ctx span t rest =
   let t = table ctx t in
   match rest with
-  | [ (Some (Configures (Plain key) | Defines (Plain key)), value) ] ->
+  | [ ( Some (Configures (Plain key | Quoted key) | Defines (Plain key | Quoted key))
+      , value )
+    ] ->
     let typ =
       match List.assoc_opt key t.schema with
       | Some typ -> typ
@@ -1128,6 +1135,14 @@ and lookup_row ctx span t rest =
       (C.lookup (C.add_stage span (Filter matches) t))
   | _ ->
     fail span Wrong_arguments "lookup takes a table and one key, lookup(t, k = value)"
+
+and pulled_column ctx span t rest =
+  match rest with
+  | [ (None, column) ] ->
+    let t = Verbs.pull (stage_context ctx) span (table ctx t) column in
+    let typ = T.element (snd (List.hd t.schema)) in
+    make span (T.vector typ) (C.pull t)
+  | _ -> fail span Wrong_arguments "pull takes a table and one column, pull(t, column)"
 
 and named_call ctx span f n args =
   let helper (h : helper) =

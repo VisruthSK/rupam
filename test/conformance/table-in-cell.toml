@@ -1,0 +1,14 @@
+status = "active"
+title = "Table in a cell"
+section = "tables.md#verbs"
+program = '''`mutate(y := t)` with a table `t`'''
+expected = '''`unsupported-column-type`: a cell never holds a table'''
+
+[run]
+source = '''
+sites := Table([{site = "A", size = 3}])
+result := sites |> mutate(copy := sites)
+'''
+
+[expect]
+diagnostic = "unsupported-column-type"

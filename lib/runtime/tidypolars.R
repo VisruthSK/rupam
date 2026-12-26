@@ -4,6 +4,10 @@ rp_product <- function(x) {
   x$product()
 }
 
+rp_range <- function(first, last) {
+  polars::pl$int_range(first, last + 1)
+}
+
 rp_checks <- function(data, checks, sources) {
   inherited <- unlist(
     lapply(sources, function(source) attr(source, "rp_checks")),

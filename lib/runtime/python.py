@@ -272,6 +272,11 @@ def rp_prefix_input(xs, required, integer):
     return xs
 
 
+def rp_mean(xs):
+    middle = sum(xs) / len(xs)
+    return middle + sum(x - middle for x in xs) / len(xs)
+
+
 def rp_vreduce(kind, policy, xs):
     present = [v for v in xs if v is not None]
     if policy == "error" and len(present) < len(xs):
@@ -306,13 +311,15 @@ def rp_vreduce(kind, policy, xs):
     if kind in ("min", "max"):
         return min(present) if kind == "min" else max(present)
     floats = [float(v) for v in present]
-    mean = sum(floats) / len(floats)
     if kind == "mean":
-        return rp_real(mean)
+        return rp_real(rp_mean(floats))
     if kind == "median":
         s = sorted(floats)
         n = len(s)
         return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
-    variance = sum((v - mean) * (v - mean) for v in floats) / (len(floats) - 1)
+    for _ in range(2):
+        mean = rp_mean(floats)
+        floats = [v - mean for v in floats]
+    variance = sum(v * v for v in floats) / (len(floats) - 1)
     rp_real(variance)
     return variance if kind == "var" else math.sqrt(variance)

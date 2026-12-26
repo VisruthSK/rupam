@@ -1,5 +1,4 @@
-status = "pending"
-reason = '''`pull` is decided but not built'''
+status = "active"
 title = "getColumn (by number)"
 section = "b2t2.md#table-api"
 program = '''the names in `gradebook`, by final grade'''
@@ -7,6 +6,8 @@ expected = '''the benchmark's values; the column is chosen by name and the order
 
 [run]
 source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+
 gradebook |>
   arrange(desc(final)) |>
   pull(name)
