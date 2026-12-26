@@ -147,7 +147,8 @@ join. The compiler uses alignment facts internally for expression evaluation.
 
 ## Selectors and across
 
-Names, ranges (`region:cost`), exclusions (`-cost`), `starts_with(s)`,
+Names, ranges (`region:cost`), exclusions (`-cost`, or `-[cost, price]` for
+several columns), `starts_with(s)`,
 `ends_with(s)`, `contains(s)`, `matches(r"...")` and `where(is_number)` resolve
 against the schema statically. Positive selections preserve the stated
 order; predicate selections preserve schema order. An initial exclusion

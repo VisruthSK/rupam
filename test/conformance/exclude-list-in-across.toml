@@ -1,0 +1,15 @@
+status = "active"
+title = "Excluded vector in across"
+section = "tables.md#selectors-and-across"
+program = '''`mutate(across(-[k, z], fn(v) v * 10))`'''
+expected = '''every other column changes'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2, z = 3}])
+result := t |> mutate(across(-[k, z], fn(v) v * 10))
+'''
+
+[expect]
+value = '''k,x,y,z
+"a",10,20,3'''

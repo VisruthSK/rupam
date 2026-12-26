@@ -478,6 +478,13 @@ results are compared. A pending case is specified but not yet implemented.
 | across-several-functions | Across with several functions | `summarize(across(starts_with("score_"), (mean, max)), by = year)` | columns named `{col}_{fn}`, in column then function order | active |
 | across-with-selector | Across with a selector | `mutate(across(starts_with("score_"), rescale))` | one checked expression per selected column, each keeping its name | active |
 | across-within-groups | Across within groups | `mutate(across(where(is_number), fn(x) x - mean(x)), total := score_a + score_b, by = year)` | the implicit selection excludes `year`; later arguments see the outputs | active |
+| exclude-column-list | Excluded vector of columns | `select(-[x, z])` | the same as `select(-x, -z)` | active |
+| exclude-key-in-helper | Excluded key parameter of a helper | `without(data, key) := data \|> select(-key)` and `select(-[key, x])` | the key is the column named at the call | active |
+| exclude-list-from-range | Excluded vector after a range | `select(k:z, -[x, y])` | the range without the two columns | active |
+| exclude-list-in-across | Excluded vector in across | `mutate(across(-[k, z], fn(v) v * 10))` | every other column changes | active |
+| exclude-list-in-pivot | Excluded vector in pivot_longer | `pivot_longer(cols = -[k, z], names_to := name, values_to := value)` | the other two columns become rows | active |
+| exclude-list-needs-names | Excluded vector with a selector in it | `select(-[starts_with(\"x\")])` | `invalid-selector`: the vector holds column names | active |
+| exclude-list-unknown-column | Excluded vector with an unknown column | `select(-[x, w])` | `unknown-column` | active |
 | regex-name-in-matches | Regex bound to a name in matches() | `first := r"^x$"`, then `s \|> select(matches(first))` | the column `x` only: the name stands for its pattern, not a column | active |
 | repeated-selection | Repeated selection | `select(score_a, year:score_b, copy := score_a)` | `score_a` once, where it was first selected, and a renamed copy | active |
 | select-by-regex | Select by regular expression | `select(matches(r"^c[a-z]+$"))` | the columns whose names match the regular expression, in schema order | active |

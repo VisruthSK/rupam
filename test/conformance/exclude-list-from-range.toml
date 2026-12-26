@@ -1,0 +1,15 @@
+status = "active"
+title = "Excluded vector after a range"
+section = "tables.md#selectors-and-across"
+program = '''`select(k:z, -[x, y])`'''
+expected = '''the range without the two columns'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2, z = 3}])
+result := t |> select(k:z, -[x, y])
+'''
+
+[expect]
+value = '''k,z
+"a",3'''
