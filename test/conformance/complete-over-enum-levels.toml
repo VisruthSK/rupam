@@ -1,0 +1,19 @@
+status = "active"
+title = "Complete over enum levels"
+section = "tables.md#reshaping-and-combining"
+program = '''`complete(size, fill = {n = 0}, missing = skip)` on an optional enum column'''
+expected = '''a row for every level; the row without a size stays'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+s := Table([{size = Some(High), n = 1}, {size = None, n = 2}])
+t := s |> complete(size, fill = {n = 0}, missing = skip) |> arrange(size)
+'''
+
+[expect]
+value = '''size,n
+Low,0
+Mid,0
+High,1
+None,2'''
