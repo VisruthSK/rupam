@@ -28,7 +28,7 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 | `count(a, b)` | `summarize(n := n(), by = [a, b])` |
 | `distinct(a, b)` | only the selected key columns, one row per distinct combination; optional keys take `missing =` as grouping keys do |
 | `left_join`, `inner_join`, `right_join`, `full_join`, `semi_join`, `anti_join` | joins |
-| `pivot_longer(cols = [a, b], names_to := k, values_to := v)` | columns to key/value rows |
+| `pivot_longer(cols = selector, names_to := k, values_to := v)` | columns to key/value rows |
 | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` | key/value rows to columns |
 | `bind_rows(t, ...)` | concatenate tables by column name |
 | `expand(a, b)` | all combinations of supplied or observed domains |
@@ -39,6 +39,8 @@ produces an unordered table; it establishes a schema, not key uniqueness.
   one scalar per group; `filter` takes a scalar or aligned Boolean column.
   Materialised vectors cannot be implicitly attached by position, even if
   lengths match. Use a join or a row-aligned expression in `mutate`.
+- A cell never holds a table; that is an `unsupported-column-type` error. Keep
+  the rows in a table of their own and join them by a key.
 - Grouping exists only in `by =`, evaluated once at verb entry. The verb
   fixes a grouping witness: the group of every row as of entry. Group
   membership, and every fact the checker uses about groups (uniqueness and
@@ -261,7 +263,9 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
 
 ## Reshaping and combining
 
-- `pivot_longer` requires a common compatible type for selected columns;
+- `cols` in `pivot_longer` takes columns and selectors, as `select` does, and a
+  selection of no columns is a `pivot-shape` error.
+  `pivot_longer` requires a common compatible type for selected columns;
   numeric promotion and optional lifting apply. The key-name column is
   `String`, the value column has the common type, and remaining columns
   retain their schema order. Output names must be distinct.

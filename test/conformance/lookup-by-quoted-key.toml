@@ -1,4 +1,4 @@
-status = "pending"
+status = "active"
 title = "Lookup by a quoted key"
 section = "tables.md#keys-and-joins"
 program = '''``lookup(t, `Department ID` = 33)`` on that key'''

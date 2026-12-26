@@ -869,6 +869,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     fun id value e ->
     match e.node with
     | Variable v when v.stamp = id.stamp -> remake e value.node
+    | Embedded g -> remake e (Embedded (Grammar.map (substitute id value) g))
     | _ -> map (substitute id value) e
   ;;
 
@@ -879,6 +880,7 @@ module Traversal (Grammar : GRAMMAR) = struct
       (match List.find_opt (fun ((id : id), _) -> id.stamp = v.stamp) bindings with
        | Some (_, value) -> value
        | None -> e)
+    | Embedded g -> remake e (Embedded (Grammar.map (replace bindings) g))
     | _ -> map (replace bindings) e
   ;;
 
