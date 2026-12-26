@@ -20,7 +20,7 @@ relocking leaves previous proofs stale. Code-generation tests check that
 standalone scripts perform no lock or snapshot verification and contain no
 checks.
 
-Library functions are also compared with the reference on every short column of
+Reductions are also compared with the reference on every short column of
 a few awkward values. These tests use no fixed tolerance. Missingness and the
 results for constant columns compare exactly. Any other number may differ by a
 bound computed from the column, where n is the number of present values and u
@@ -30,6 +30,12 @@ the unit roundoff, 2^-53:
 | --- | --- |
 | `mean` | `2 * u * sum(abs(x))` |
 | `sd` | `2 * n * u * sum(abs(x))` |
+| `var` | `4 * n * u * sum(x^2)` |
+| `median` | `u * sum(abs(x))` |
+| `sum` | `2 * n * u * sum(abs(x))` |
+| `prod` | `2 * n * u * prod(abs(x))` |
+
+Every other reduction compares exactly.
 
 ## Cases
 

@@ -1,7 +1,17 @@
 type cell = string option
 type t = cell list list
 
-val floats : cell list
+type kind =
+  | Float
+  | Int
+  | Bool
+  | String
+  | Date
+  | Time
+
+val kinds : kind list
+val kind_name : kind -> string
+val values : kind -> cell list
 val up_to : int -> cell list -> t
 val count : t -> int
 val rows : t -> int
