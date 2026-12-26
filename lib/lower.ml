@@ -10,9 +10,16 @@ type context =
   ; bound : (int * C.expr) list
   ; rows : Rows.t
   ; parameters : (int, T.base) Hashtbl.t
+  ; open_numbers : bool
   }
 
-let context env = { env; bound = []; rows = Rows.none; parameters = Hashtbl.create 4 }
+let context ?(open_numbers = false) env =
+  { env; bound = []; rows = Rows.none; parameters = Hashtbl.create 4; open_numbers }
+;;
+
+let settle ctx body =
+  D.iter (fun (x : D.expr) -> T.default ~numbers:(not ctx.open_numbers) x.typ) body
+;;
 
 let ground ctx t =
   Ground.of_solved
@@ -612,7 +619,8 @@ and call ctx span typ (h : helper) args =
       params
       args;
     let body = Helper.opened ctx.env h copy in
-    D.iter (fun x -> T.default x.typ) body;
+    let body = if ctx.open_numbers then Helper.host_promoted body else body in
+    settle ctx body;
     let bound = List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args in
     C.retype typ (expr (within ctx bound) body)
   in
@@ -725,8 +733,8 @@ let helper env (h : helper) =
          then T.set_presence param.presence (not absence))
     (Helper.lifts h)
     params;
-  D.iter (fun x -> T.default ~numbers:false x.typ) body;
-  let ctx = context env in
+  let ctx = context ~open_numbers:true env in
+  settle ctx body;
   make
     body.span
     (ground ctx (T.single (Arrow (params, body.typ))))

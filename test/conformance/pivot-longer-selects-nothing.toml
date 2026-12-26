@@ -1,0 +1,14 @@
+status = "active"
+title = "Pivot longer with a selector that matches nothing"
+section = "tables.md#reshaping-and-combining"
+program = '''`cols = starts_with("lab")` with no such column'''
+expected = '''`pivot-shape`'''
+
+[run]
+source = '''
+scores := Table([{name = "Ada", quiz1 = 8, exam = 77, quiz2 = 9}])
+scores |> pivot_longer(cols = starts_with("lab"), names_to := test, values_to := score)
+'''
+
+[expect]
+diagnostic = "pivot-shape"

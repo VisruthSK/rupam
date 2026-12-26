@@ -74,14 +74,17 @@ let none t =
 ;;
 
 let absent t v =
-  match representation t with
-  | Atomic _ -> R.call "is.na" [ v ]
-  | Generic ->
+  match representation t, T.scalar t with
+  | Atomic _, _
+  | ( Generic
+    , Parameter { kind = Comparable | Number | Date_or_duration | Date_or_period; _ } ) ->
+    R.call "is.na" [ v ]
+  | Generic, _ ->
     R.Binary
       ( Either_scalar
       , is_null v
       , R.Binary (Both_scalar, R.call "is.atomic" [ v ], R.call "is.na" [ v ]) )
-  | Listed -> is_null v
+  | Listed, _ -> is_null v
 ;;
 
 let empty = function
