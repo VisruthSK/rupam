@@ -25,6 +25,8 @@ checked operations are errors, not silent fallback values.
 - Rounding is half to even unless `ties = away` is given. `var` and `sd`
   divide by `n - 1`. Undefined statistics, including sums of no present
   observations, are missing.
+- Statistics of equal values are exact on every target: `mean` is that value,
+  and `var` and `sd` are `0.0`.
 - Values are immutable; closures capture values. Numeric literals adapt to
   context and default according to their syntax.
 

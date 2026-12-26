@@ -96,6 +96,13 @@ module type TABLES = sig
   val range : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val places : R_syntax.expr
   val time_extreme : R_syntax.expr -> R_syntax.expr
+
+  val exactly
+    :  Definition.exact
+    -> (R_syntax.expr -> R_syntax.expr)
+    -> R_syntax.expr
+    -> R_syntax.expr
+
   val captured_date : R_syntax.expr -> R_syntax.expr
 
   val choose_dates

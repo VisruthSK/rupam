@@ -524,12 +524,28 @@ let program env declarations =
     declarations
 ;;
 
-let defined (h : helper) : Scope.defined =
+let reading env (p : Syntax.parameter) body element =
+  let id = fresh_id env p.name in
+  let env = bind env p.name (Value { id; scheme = T.mono (T.vector element) }) in
+  let ctx = Infer.context env in
+  id, finish env ctx (Infer.expr ctx body)
+;;
+
+let reads env p body element =
+  match reading env p body element with
+  | (_ : C.id * C.expr) -> true
+  | exception Diagnostic.Error _ -> false
+;;
+
+let defined env params body (h : helper) : Scope.defined =
   let copy = T.instantiation 1 h.scheme in
-  let params, result = Helper.signature h copy in
-  List.iter (fun p -> T.unify p (T.column (T.single Float))) params;
+  let inputs, result = Helper.signature h copy in
+  List.iter (fun input -> T.unify input (T.column (T.single Float))) inputs;
   T.unify (Helper.scope copy h) (T.single Bool);
-  { base = T.repr result.base; present = T.presence_now result.presence = Some false }
+  { base = T.repr result.base
+  ; of_one_value = T.presence_now result.presence = Some false
+  ; counts_truth = List.for_all (fun p -> reads env p body (T.single Bool)) params
+  }
 ;;
 
 let library =
@@ -539,13 +555,14 @@ let library =
   let define (env : Scope.env) (i : Syntax.item) =
     match i.declaration with
     | Let (name, Some params, body) ->
+      let body = unplaced body in
       let h =
-        match lookup (fst (helper env name params (unplaced body))) name with
+        match lookup (fst (helper env name params body)) name with
         | Some (Helper h) -> { h with shared = false }
         | _ -> invalid_arg "Elaborate.library: a helper binds its name"
       in
       (match Prelude.find name with
-       | Some _ -> { env with defined = (name, defined h) :: env.defined }
+       | Some _ -> { env with defined = (name, defined env params body h) :: env.defined }
        | None -> { env with library = (name, h) :: env.library })
     | _ -> invalid_arg "Elaborate.library: the library defines functions"
   in
@@ -571,11 +588,12 @@ let definition name policy =
        match i.declaration with
        | Let (n, Some [ p ], body) when n = name ->
          let env = environment ~directory:"." ~strict:true () in
-         let id = fresh_id env p.name in
-         let scheme = T.mono (T.vector (T.optional (T.single Float))) in
-         let env = bind env p.name (Value { id; scheme }) in
-         let ctx = Infer.context { env with missing = Some policy } in
-         Some (id, finish env ctx (Infer.expr ctx body))
+         Some
+           (reading
+              { env with missing = Some policy }
+              p
+              body
+              (T.optional (T.single Float)))
        | _ -> None)
     items
 ;;

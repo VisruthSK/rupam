@@ -620,3 +620,58 @@ let%expect_test "an absolute path is text" =
   explain {|absolute(p"data/../sales.csv") == "sales.csv"|};
   [%expect {| accepted |}]
 ;;
+
+let%expect_test "statistics of equal values are exact" =
+  let values name count =
+    List.init count (fun i -> Printf.sprintf "{g = %S, i = %d, x = %s}" name i name)
+  in
+  run
+    (Printf.sprintf
+       {|t := Table([%s])
+grouped := t |> summarize(m := mean(x) == max(x), v := var(x) == 0.0, s := sd(x) == 0.0, by = g)
+window := t |> mutate(m := mean(x) == x, c := center(x) == 0.0, s := sd(x) == 0.0, a := some(scale(x)), z := some(standardize(x)), by = g) |> distinct(g, m, c, s, a, z, missing = keep)
+running := t |> mutate(m := cummean(x, order_by = i) == x, by = g) |> distinct(g, m, missing = keep)
+whole := t |> filter(g == "0.1") |> summarize(m := mean(x) == 0.1, v := var(x) == 0.0, s := sd(x) == 0.0)
+vector := mean([0.1, 0.1, 0.1]) == 0.1
+spread := sd([0.7, 0.7, 0.7, 0.7, 0.7, 0.7]) == 0.0
+skipped := sd([0.1, None, 0.1, 0.1], missing = skip) == 0.0
+none := standardize([0.1, 0.1, 0.1])
+small := sd([0.1, 0.10000000000000002]) == 0.0
+large := sd([1000000000000001.0, 1000000000000002.0, 1000000000000004.0]) == sd([1.0, 2.0, 4.0])|}
+       (String.concat ", " (values "0.1" 3 @ values "0.7" 6)));
+  [%expect
+    {|
+    t:
+      g,i,x
+      "0.1",0,0.1
+      "0.1",1,0.1
+      "0.1",2,0.1
+      "0.7",0,0.7
+      "0.7",1,0.7
+      "0.7",2,0.7
+      "0.7",3,0.7
+      "0.7",4,0.7
+      "0.7",5,0.7
+    grouped:
+      g,m,v,s
+      "0.1",TRUE,TRUE,TRUE
+      "0.7",TRUE,TRUE,TRUE
+    window:
+      g,m,c,s,a,z
+      "0.1",TRUE,TRUE,TRUE,FALSE,FALSE
+      "0.7",TRUE,TRUE,TRUE,FALSE,FALSE
+    running:
+      g,m
+      "0.1",TRUE
+      "0.7",TRUE
+    whole:
+      m,v,s
+      TRUE,TRUE,TRUE
+    vector : Bool? = TRUE
+    spread : Bool? = TRUE
+    skipped : Bool? = TRUE
+    none : [Float?] = [None, None, None]
+    small : Bool? = FALSE
+    large : Bool? = TRUE
+    |}]
+;;
