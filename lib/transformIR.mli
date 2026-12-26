@@ -155,6 +155,7 @@ and ('t, 'e) operation =
 type ('t, 'e) query =
   | Table of ('t, 'e) relation
   | Lookup of ('t, 'e) relation
+  | Pull of ('t, 'e) relation
 
 type totality =
   | Unordered
