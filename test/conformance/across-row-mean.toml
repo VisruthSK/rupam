@@ -1,0 +1,17 @@
+status = "active"
+title = "Across a row"
+section = "tables.md#selectors-and-across"
+program = '''`mutate(m := across_row(starts_with("quiz"), mean))`'''
+expected = '''the mean of each row'''
+
+[run]
+source = '''
+g := read_csv("conformance/data/gradebook.csv")
+result := g |> mutate(m := across_row(starts_with("quiz"), mean)) |> select(name, m)
+'''
+
+[expect]
+value = '''name,m
+"Bob",8.25
+"Alice",7.25
+"Eve",8.0'''

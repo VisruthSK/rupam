@@ -77,6 +77,10 @@ and ('t, 'g) form =
   | Reduce of Prelude.reduction * 't decision * ('t, 'g) expression
   | Window of ('t, 'g) windowed * (('t, 'g) expression * direction) list
   | Count
+  | Rowwise of
+      { values : ('t, 'g) expression list
+      ; body : ('t, 'g) expression
+      }
   | Unary of Syntax.unary * ('t, 'g) expression
   | Binary of Syntax.binary * ('t, 'g) expression * ('t, 'g) expression
   | Convert of ('t, 'g) expression
@@ -166,11 +170,18 @@ and ('t, 'g) part =
   | Shown of ('t, 'g) expression * format option
 [@@deriving sexp_of]
 
+let row_value = ".value"
+
 let parts (type t g) (node : (t, g) form) : (t, g) expression list =
   match node with
   | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _ ->
     []
-  | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs -> xs
+  | Builtin (_, xs)
+  | Construct (_, xs)
+  | Foreign (_, _, xs)
+  | Tuple xs
+  | List xs
+  | Rowwise { values = xs; _ } -> xs
   | Reduce (_, _, x)
   | Unary (_, x)
   | Convert x
@@ -350,6 +361,14 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
       rule
         "a reduction takes and gives its declared types"
         (Ground.fits (declared (Signature.reduction 0 reduction)) [ x.typ ] typ)
+    | Rowwise { values; body } ->
+      rule
+        "a row's values share one type and its function gives the result's type"
+        (Ground.agree body.typ typ
+         && List.for_all
+              (fun (x : (Ground.t, g) expression) ->
+                 Ground.agree x.typ (List.hd values).typ)
+              values)
     | Window (window, order) ->
       rule "a window takes and gives its declared types" (window_fits typ order window)
     | Convert x ->
@@ -725,6 +744,7 @@ module Traversal (Grammar : GRAMMAR) = struct
       as node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
+    | Rowwise { values; body } -> Rowwise { values = List.map f values; body = f body }
     | Window (window, order) ->
       Window
         ( (match window with
@@ -898,6 +918,7 @@ module Traversal (Grammar : GRAMMAR) = struct
       let arm i (a : _ branch) = all (Matched i) (Option.to_list a.guard @ [ a.body ]) in
       (Same_rows, subject) :: List.concat (List.mapi arm arms)
     | Reduce _ | Window _ -> all Whole_group (children_of e)
+    | Rowwise { values; _ } -> all Same_rows values
     | _ -> all Same_rows (children_of e)
   ;;
 
@@ -937,6 +958,7 @@ module Traversal (Grammar : GRAMMAR) = struct
          match e.node with
          | Binary ((Add | Sub | Mul), _, _) -> Ground.scalar e.typ = Int
          | Call { inline; _ } -> integer_arithmetic inline
+         | Rowwise { body; _ } -> integer_arithmetic body
          | _ -> false)
       e
   ;;
@@ -951,6 +973,7 @@ module Traversal (Grammar : GRAMMAR) = struct
          | Builtin (Sorted, [ x ])
          | Window (Ranking { input = x; _ }, _) -> ranked x
          | Call { inline; _ } -> orders_enums inline
+         | Rowwise { body; _ } -> orders_enums body
          | _ -> false)
       e
   ;;
@@ -969,14 +992,17 @@ module Traversal (Grammar : GRAMMAR) = struct
     | _ -> None
   ;;
 
-  let orders_text =
-    exists (fun (e : Ground.t tree) ->
-      match e.node with
-      | Binary ((Less | Less_equal | Greater | Greater_equal), x, _)
-      | Reduce (Fold (Least | Greatest), _, x) ->
-        Ground.scalar x.typ = String && Ground.levels x.typ = None
-      | Match (_, arms) ->
-        List.exists (fun (arm : _ branch) -> bounds_text arm.pattern) arms
-      | _ -> false)
+  let rec orders_text e =
+    exists
+      (fun (e : Ground.t tree) ->
+         match e.node with
+         | Rowwise { body; _ } -> orders_text body
+         | Binary ((Less | Less_equal | Greater | Greater_equal), x, _)
+         | Reduce (Fold (Least | Greatest), _, x) ->
+           Ground.scalar x.typ = String && Ground.levels x.typ = None
+         | Match (_, arms) ->
+           List.exists (fun (arm : _ branch) -> bounds_text arm.pattern) arms
+         | _ -> false)
+      e
   ;;
 end

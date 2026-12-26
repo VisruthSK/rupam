@@ -63,6 +63,10 @@ and ('t, 'g) form =
   | Reduce of Prelude.reduction * 't decision * ('t, 'g) expression
   | Window of ('t, 'g) windowed * (('t, 'g) expression * direction) list
   | Count
+  | Rowwise of
+      { values : ('t, 'g) expression list
+      ; body : ('t, 'g) expression
+      }
   | Unary of Syntax.unary * ('t, 'g) expression
   | Binary of Syntax.binary * ('t, 'g) expression * ('t, 'g) expression
   | Convert of ('t, 'g) expression
@@ -157,6 +161,7 @@ val policy_name : policy -> string
 val policies : (string * policy) list
 val decided : Ground.t decision -> policy
 val constant_text : constant -> string
+val row_value : string
 val sexp_of_id : id -> Sexplib0.Sexp.t
 val sexp_of_policy : policy -> Sexplib0.Sexp.t
 val sexp_of_direction : direction -> Sexplib0.Sexp.t

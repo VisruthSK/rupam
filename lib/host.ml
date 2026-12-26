@@ -201,6 +201,7 @@ let risky =
     | Reduce (Fold (Add | Multiply), _, _) -> float e
     | Reduce ((Defined _ | Var), _, _) -> true
     | Window (Running _, _) -> float e
+    | Rowwise _ -> float e
     | _ -> false)
 ;;
 

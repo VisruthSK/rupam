@@ -456,6 +456,21 @@ results are compared. A pending case is specified but not yet implemented.
 | across-names-function | Across names the function | `mutate(across([score_a], (mean, max), names = "{fn}_of_{col}"))` | columns `mean_of_score_a` and `max_of_score_a` | active |
 | across-no-matching-column | Across with no matching column | `mutate(across(starts_with("missing_"), mean))` | a no-op | active |
 | across-reads-entry-stage | Across reads the entry stage | `mutate(across([score_a, score_b], fn(x) x + score_a))` | both results read `score_a` as it was before the call | active |
+| across-row-empty-table | Across a row of an empty table | `filter(quiz1 > 100) \|> mutate(m := across_row([quiz1, quiz2], median))` | no rows | active |
+| across-row-function | Across a row with a function | `across_row(starts_with("quiz"), fn(x) max(x) - min(x))` | the function reads the values of one row, also through a helper | active |
+| across-row-in-filter | Across a row in filter | `filter(across_row(starts_with("quiz"), min) >= 7)` | it is an ordinary column expression | active |
+| across-row-in-table-helper | Across a row in a helper of any table | `averaged(t) := t \|> mutate(m := across_row(where(is_number), mean))` | the selection uses the columns of each table | active |
+| across-row-inside-reduction | Across a row inside a reduction | `summarize(total := sum(across_row(starts_with("quiz"), sum)))` | the row is reduced first, then the column | active |
+| across-row-int-range | A row whose sum leaves the Int range | `across_row([a, b], sum)` over 9007199254740991 and 1 | `arithmetic-overflow` | active |
+| across-row-mean | Across a row | `mutate(m := across_row(starts_with("quiz"), mean))` | the mean of each row | active |
+| across-row-missing-policies | Across a row with missing values | `across_row([a, b, c], fn(x) sum(x, missing = skip))` | the policy applies to the values of each row | active |
+| across-row-mixed-types | Across a row of text and numbers | `across_row([name, quiz1], max)` | `type-mismatch` | active |
+| across-row-needs-policy | Across a row that can be missing | `across_row([a, b], sum)` | `missing-policy-required` | active |
+| across-row-needs-reduction | Across a row without a reduction | `across_row([quiz1, quiz2], fn(x) x + 1)` | `scalar-required` | active |
+| across-row-other-types | Across a row of text, dates and conditions | `across_row([d, e], fn(x) max(x, missing = skip))` | every reduction works on the values of a row | active |
+| across-row-selects-nothing | Across a row with no matching column | `across_row(starts_with("exam"), mean)` | `invalid-selector` | active |
+| across-row-window | Across a row with a window function | `across_row([quiz1, quiz2], fn(x) max(lag(x), missing = skip))` | `unsupported-feature` | active |
+| across-row-within-groups | Across a row within groups | `mutate(total := across_row(where(is_number), sum), by = year)` | the implicit selection excludes `year` | active |
 | across-several-functions | Across with several functions | `summarize(across(starts_with("score_"), (mean, max)), by = year)` | columns named `{col}_{fn}`, in column then function order | active |
 | across-with-selector | Across with a selector | `mutate(across(starts_with("score_"), rescale))` | one checked expression per selected column, each keeping its name | active |
 | across-within-groups | Across within groups | `mutate(across(where(is_number), fn(x) x - mean(x)), total := score_a + score_b, by = year)` | the implicit selection excludes `year`; later arguments see the outputs | active |

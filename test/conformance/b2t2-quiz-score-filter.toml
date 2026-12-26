@@ -8,15 +8,8 @@ expected = '''the benchmark's table'''
 source = '''
 gradebook := read_csv("conformance/data/gradebook.csv")
 
-averages := gradebook |>
-  pivot_longer(
-    cols = starts_with("quiz"),
-    names_to := quiz,
-    values_to := score
-  ) |>
-  summarize(`average-quiz` := mean(score), by = name)
-
-result := gradebook |> left_join(averages, by = name)
+result := gradebook |>
+  mutate(`average-quiz` := across_row(starts_with("quiz"), mean))
 '''
 
 [expect]

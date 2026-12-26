@@ -15,4 +15,10 @@ val reduction
   -> reduction
 
 val lifted : (Program.id * Program.expr) list -> Program.expr -> Program.expr
+
+type rowwise =
+  | Reduction of Prelude.reduction * Ground.t Program.decision * Program.expr
+  | Expression of Program.expr
+
+val rowwise : Program.expr list -> Program.expr -> rowwise
 val table : checked:bool -> Program.table -> Program.table

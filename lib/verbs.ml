@@ -9,6 +9,7 @@ type rows =
 type context =
   { expression :
       ?missing:C.policy
+      -> ?hidden:string list
       -> ?earlier:(string * C.expr) list
       -> rows:rows
       -> C.table
@@ -443,6 +444,16 @@ let application ?(taking = "across applies") (f : Syntax.expr) =
       (taking ^ " a function of one column, such as mean or fn(x) x - mean(x)")
 ;;
 
+let row_columns context ~hidden t (selectors : Syntax.expr) =
+  match selected ~hidden context selectors.span t (several selectors) with
+  | [] ->
+    fail
+      selectors.span
+      Invalid_selector
+      "across_row needs at least one column, and these selectors match none"
+  | names -> names
+;;
+
 let output_name (names : Syntax.expr) column called =
   let malformed () =
     fail
@@ -747,7 +758,7 @@ let summary context span (t : C.table) ~missing ~group_missing keys measures =
   let t = apply_group_policy span policy t keys in
   let rows = if keys = [] then Possibly_empty else Nonempty in
   let measure earlier (name, (x : Syntax.expr)) =
-    let value = context.expression ?missing ~earlier ~rows t x in
+    let value = context.expression ?missing ~hidden:keys ~earlier ~rows t x in
     (try T.restrict [ T.Scalar ] (T.parts value.typ).shape with
      | T.Shapes _ | T.Mismatch ->
        fail x.span Scalar_required "A summary needs one value per group");
@@ -916,9 +927,9 @@ let mutate context span (t : C.table) g =
     | Some Fail -> apply_group_policy span policy t keys
     | _ -> t
   in
-  let compute m (name, (x : Syntax.expr)) =
+  let compute hidden m (name, (x : Syntax.expr)) =
     let t = m.result in
-    let value = context.expression ?missing ~rows:Nonempty t x in
+    let value = context.expression ?missing ~hidden ~rows:Nonempty t x in
     let value =
       if policy = Some Skip && C.reduces value
       then (
@@ -936,7 +947,7 @@ let mutate context span (t : C.table) g =
       (fun m argument ->
          let hidden = keys @ List.map snd m.copies in
          outputs context m.result Replaces ~verb:"mutate" ~hidden argument
-         |> List.map (compute m)
+         |> List.map (compute hidden m)
          |> fun computed ->
          let reading =
            match m.reading with

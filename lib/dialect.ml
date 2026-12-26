@@ -29,6 +29,52 @@ let lifted bound body =
   List.fold_left (fun body ((id : C.id), value) -> C.substitute id value body) body bound
 ;;
 
+type rowwise =
+  | Reduction of Prelude.reduction * Ground.t C.decision * C.expr
+  | Expression of C.expr
+
+let rowwise values (body : C.expr) =
+  let columnar =
+    match values with
+    | (first : C.expr) :: _ -> first.typ.shape
+    | [] -> invalid_arg "A row has at least one value"
+  in
+  let raised (e : C.expr) =
+    if
+      e.typ.shape = Some Scalar
+      && List.exists (fun x -> C.shape x = Columnar) (C.children e)
+    then C.remake ~typ:{ e.typ with shape = columnar } e e.node
+    else e
+  in
+  let rec whole (e : C.expr) =
+    match e.node with
+    | Reduce (r, decision, x) ->
+      let item = C.remake x (Column C.row_value) in
+      C.remake
+        ~typ:{ e.typ with shape = columnar }
+        e
+        (Rowwise
+           { values = List.map (fun value -> at value x) values
+           ; body = C.remake e (Reduce (r, decision, item))
+           })
+    | _ -> unfolded whole e
+  and at value (e : C.expr) =
+    match e.node with
+    | Column name when name = C.row_value -> value
+    | Reduce _ -> whole e
+    | _ -> unfolded (at value) e
+  and unfolded visit (e : C.expr) =
+    match e.node with
+    | Let (id, value, body) -> visit (C.substitute id value body)
+    | Lift (bound, body) -> visit (lifted bound body)
+    | Call { inline; _ } -> visit inline
+    | _ -> raised (C.map visit e)
+  in
+  match body.node with
+  | Reduce (r, decision, ({ node = Column _; _ } as item)) -> Reduction (r, decision, item)
+  | _ -> Expression (whole body)
+;;
+
 let rec table ~checked (t : C.table) =
   let source : C.source =
     match t.source with

@@ -96,6 +96,8 @@ module type TABLES = sig
   val range : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val places : R_syntax.expr
   val time_extreme : R_syntax.expr -> R_syntax.expr
+  val across_row : Dialect.reduction -> R_syntax.expr list -> R_syntax.expr
+  val rows_keep_missing : Prelude.reduction -> bool
 
   val exactly
     :  Definition.exact

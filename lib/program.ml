@@ -98,6 +98,9 @@ let violation items =
         Option.value (Ground.vector_element value.typ) ~default:value.typ
       in
       within (List.map (fun (id, value) -> id, item value) named) body
+    | Rowwise { values; body } ->
+      List.iter (walk scope) values;
+      walk { scope with columns = Some [ row_value ] } body
     | Lambda (ids, body) ->
       let parameters =
         match Ground.payload e.typ with

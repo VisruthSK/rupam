@@ -540,6 +540,22 @@ let rec expr ctx (e : D.expr) : C.expr =
          ^ " reduces a single value here, because the expression it reads does not \
             depend on any column");
     here (Reduce (r, decision d, x))
+  | Rowwise { values; body } ->
+    let values = List.map go values in
+    let body = go body in
+    if
+      C.exists
+        (fun (x : C.expr) ->
+           match x.node with
+           | Window _ -> true
+           | _ -> false)
+        body
+    then
+      fail
+        e.span
+        Unsupported_feature
+        "across_row cannot use a window function such as lag or cumsum";
+    here (Rowwise { values; body })
   | Window (w, order) ->
     let w = window go w in
     here (Window (w, List.map (fun (x, direction) -> go x, direction) order))

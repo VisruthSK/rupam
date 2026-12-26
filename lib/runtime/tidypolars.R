@@ -4,6 +4,54 @@ rp_product <- function(x) {
   x$product()
 }
 
+rp_row_sum <- function(...) {
+  polars::pl$sum_horizontal(...)
+}
+
+rp_row_mean <- function(...) {
+  least <- polars::pl$min_horizontal(...)
+  greatest <- polars::pl$max_horizontal(...)
+  polars::pl$mean_horizontal(...)$clip(least, greatest)
+}
+
+rp_row_min <- function(...) {
+  polars::pl$min_horizontal(...)
+}
+
+rp_row_max <- function(...) {
+  polars::pl$max_horizontal(...)
+}
+
+rp_row <- function(values, reduced) {
+  do.call(polars::pl$concat_list, values)$list$eval(reduced)$list$first()
+}
+
+rp_row_product <- function(...) {
+  rp_row(list(...), polars::pl$element()$product())
+}
+
+rp_row_median <- function(...) {
+  rp_row(list(...), polars::pl$element()$median())
+}
+
+rp_row_sd <- function(...) {
+  value <- polars::pl$element()
+  rp_row(list(...), (value - value$min())$std())
+}
+
+rp_row_var <- function(...) {
+  value <- polars::pl$element()
+  rp_row(list(...), (value - value$min())$var())
+}
+
+rp_row_n_distinct <- function(...) {
+  rp_row(list(...), polars::pl$element()$drop_nulls()$n_unique())
+}
+
+rp_row_n_distinct_or_missing <- function(...) {
+  rp_row(list(...), polars::pl$element()$n_unique())
+}
+
 rp_range <- function(first, last) {
   polars::pl$int_range(first, last + 1)
 }

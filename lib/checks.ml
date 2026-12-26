@@ -85,6 +85,28 @@ let has_rows (like : C.expr) =
   C.remake ~typ:(T.beside like.typ (T.single T.Bool)) like (Binary (Greater, count, zero))
 ;;
 
+let magnitude ~skips values =
+  let size (x : C.expr) =
+    let size = C.remake x (Builtin (Abs, [ x ])) in
+    if skips && T.is_optional x.typ
+    then
+      C.remake
+        ~typ:(T.present x.typ)
+        x
+        (Coalesce (size, C.remake ~typ:(T.present x.typ) x (Constant (Int Integer.zero))))
+    else size
+  in
+  match List.map size values with
+  | first :: rest ->
+    List.fold_left
+      (fun (total : C.expr) (x : C.expr) ->
+         let typ = if T.is_optional x.typ then x.typ else total.typ in
+         C.remake ~typ total (Binary (Add, total, x)))
+      first
+      rest
+  | [] -> invalid_arg "A row has at least one value"
+;;
+
 let conditions ~each_row ~stops e =
   let found = ref [] in
   let note scope condition =
@@ -194,6 +216,31 @@ let conditions ~each_row ~stops e =
              true
            | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
              false)
+        | Rowwise { values; body } ->
+          (match Dialect.rowwise values body with
+           | Expression x -> through scope x
+           | Reduction (r, decision, item) ->
+             List.iter (absorbed scope) values;
+             if C.decided decision = Fail
+             then
+               values
+               |> List.filter (fun (x : C.expr) -> T.is_optional x.typ)
+               |> List.iter (fun x -> note scope (Condition_present x));
+             (match r with
+              | Fold Add when Host.integer item ->
+                note
+                  scope
+                  (Int_range (magnitude ~skips:(C.decided decision <> Keep) values));
+                false
+              | Defined { exact = Within_range; _ } when Host.integer item -> false
+              | Defined { exact = Within_range; _ } ->
+                let sum = C.remake body (Reduce (Fold Add, Decided Skip, item)) in
+                note scope (Finite (C.remake e (Rowwise { values; body = sum })));
+                false
+              | Fold (Add | Multiply) | Defined { exact = From_least; _ } | Median | Var
+                -> true
+              | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct
+                -> false))
         | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->
           let inside = whole scope in
           ignore (through inside input);
