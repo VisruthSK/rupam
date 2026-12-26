@@ -69,6 +69,7 @@ type column =
 
 type domain =
   | Observed of string list
+  | Observed_levels of string
   | Supplied of column
   | Computed of string * R_syntax.expr
 

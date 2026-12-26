@@ -1,0 +1,16 @@
+status = "active"
+title = "Stated enum pivot levels"
+section = "tables.md#reshaping-and-combining"
+program = '''`pivot_wider(..., levels = [Weight, Measure.Height])`'''
+expected = '''columns in the stated order'''
+
+[run]
+source = '''
+type Measure = | Height | Weight | Age
+s := Table([{id = 1, k = Height, v = 10}, {id = 1, k = Weight, v = 20}])
+t := s |> pivot_wider(names_from = k, values_from = v, levels = [Weight, Measure.Height])
+'''
+
+[expect]
+value = '''id,Weight,Height
+1,20,10'''
