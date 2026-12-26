@@ -33,6 +33,10 @@ type domain =
 
 type 't obligation =
   | Domain of 't Grammar.tree * domain
+  | Divisor of
+      { dividend : 't Grammar.tree
+      ; divisor : 't Grammar.tree
+      }
   | Power of 't Grammar.tree * 't Grammar.tree
 
 type verdict =
@@ -42,6 +46,7 @@ type verdict =
 
 val obligation : 't Grammar.tree -> 't obligation list
 val operands : 't obligation -> 't Grammar.tree list
+val domain : 't obligation -> ('t Grammar.tree * domain) option
 
 val map_obligation
   :  ('t Grammar.tree -> 't Grammar.tree)
@@ -51,6 +56,11 @@ val map_obligation
 val check : 't t -> 't obligation -> verdict
 val requirement_text : 't t -> 't obligation -> string
 val known_text : 't t -> 't obligation -> string
-val unproven : Program.expr -> Ground.t obligation list
+
+val unproven
+  :  ?values:(Program.id -> Program.expr option)
+  -> Program.expr
+  -> Ground.t obligation list
+
 val violation : Ground.t obligation -> Program.expr
 val violation_text : Ground.t obligation -> string
