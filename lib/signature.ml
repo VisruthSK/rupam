@@ -75,7 +75,7 @@ let reduction level : Prelude.reduction -> T.t list * T.t = function
   | Fold ((Add | Least | Greatest) as fold) ->
     let a = T.optional (T.fresh ~kind:(folded fold) level) in
     [ a ], a
-  | Fold Multiply | Mean | Median | Var | Sd ->
+  | Fold Multiply | Defined _ | Median | Var ->
     [ T.optional (T.fresh ~kind:Number level) ], T.optional (T.single Float)
   | Fold (Either | Both) ->
     let a = T.optional (T.single Bool) in

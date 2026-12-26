@@ -74,7 +74,7 @@ let%expect_test "each operand says which rows demand it" =
   show ~typ:(columnar Bool) (Binary (And, flag "a", flag "b"));
   show ~typ:(columnar Bool) (Binary (Or, flag "a", flag "b"));
   show (Binary (Add, amount, column "other"));
-  show (Reduce (Mean, Decided Skip, amount));
+  show (Reduce (Defined Definition.mean, Decided Skip, amount));
   [%expect
     {|
     a: same rows; amount: where a holds; other: where a fails
@@ -158,8 +158,11 @@ let%expect_test "each form of a solved node takes and gives its declared types" 
   attempt "log of a String" amount.typ (Builtin (Log, [ name ]));
   attempt "log of two values" amount.typ (Builtin (Log, [ amount; amount ]));
   attempt "abs that changes type" amount.typ (Builtin (Abs, [ count ]));
-  attempt "mean of a Float" (Ground.single Float) (reduce Mean amount);
-  attempt "mean of a String" (Ground.single Float) (reduce Mean name);
+  attempt
+    "mean of a Float"
+    (Ground.single Float)
+    (reduce (Defined Definition.mean) amount);
+  attempt "mean of a String" (Ground.single Float) (reduce (Defined Definition.mean) name);
   attempt "sum that changes type" (Ground.single Float) (reduce (Fold Add) count);
   attempt "day difference" count.typ (Binary (Sub, day, day));
   attempt "sum of days" day.typ (Binary (Add, day, day));

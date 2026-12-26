@@ -564,6 +564,10 @@ let on_compiled target fixture =
   | _ -> Unspecified
 ;;
 
+let load_library () =
+  ignore (Elaborate.environment ~directory:"." ~strict:true () : Scope.env)
+;;
+
 let on_targets target fixtures =
   if Target.runs_sessions target
   then (
@@ -577,7 +581,9 @@ let on_targets target fixtures =
               Session.Dev.reset session;
               fixture, check ~session fixture)
            fixtures))
-  else concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures
+  else (
+    load_library ();
+    concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures)
 ;;
 
 let on_target target fixture = snd (List.hd (on_targets target [ fixture ]))

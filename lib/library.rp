@@ -1,4 +1,9 @@
-mean(x) := sum(x) / sum(some(x))
+mean(x) := {
+  count := sum(some(x))
+  middle := sum(x) / count
+  middle + sum(Float(x) - middle) / count
+}
+
 sd(x) := sqrt(var(x))
 mad(x) := 1.4826 * median(abs(x - median(x)))
 positive(x) := if (coalesce(x > 0, FALSE)) x else None
