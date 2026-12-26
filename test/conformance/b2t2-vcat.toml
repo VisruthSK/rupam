@@ -1,0 +1,24 @@
+status = "active"
+title = "vcat"
+section = "b2t2.md#table-api"
+program = '''`gradebook` above itself with both exams curved'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+result := gradebook |>
+  bind_rows(
+    gradebook |> mutate(across([midterm, final], fn(score) score + 5))
+  )
+'''
+
+[expect]
+value = '''name,age,quiz1,quiz2,midterm,quiz3,quiz4,final
+"Bob",12,8,9,77,7,9,87
+"Alice",17,6,8,88,8,7,85
+"Eve",13,7,9,84,8,8,77
+"Bob",12,8,9,82,7,9,92
+"Alice",17,6,8,93,8,7,90
+"Eve",13,7,9,89,8,8,82'''

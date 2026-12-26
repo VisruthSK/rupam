@@ -24,12 +24,20 @@ and base =
   | Record of row
   | Table of row
   | Variant of string * t list
+  | Newtype of newtype
   | Arrow of t list * t
   | Nested of t
   | Parameter of
       { stamp : int
       ; kind : Types.kind
       }
+
+and newtype =
+  { name : string
+  ; holds : base
+  ; comparable : bool
+  ; within : Interval.t option
+  }
 
 and row =
   { fields : (string * t) list

@@ -199,6 +199,7 @@ type parameter =
 type declaration =
   | Alias of string * string list * annotation
   | Type of string * string list * variant list
+  | Newtype of string * annotation * string list
   | Import of string * string
   | Contract of string * string
   | Setting of string * string

@@ -115,6 +115,7 @@ type display =
   | Option of display
   | Tuple of display list
   | Record of (string * display) list
+  | Wrapped of string * display
 
 let rec display (t : T.t) =
   let value = if t.optional = Some true then Option (base t.base) else base t.base in
@@ -134,6 +135,7 @@ and base b =
   | Nested t -> display t
   | Tuple ts -> Tuple (List.map display ts)
   | Record row -> Record (List.map (fun (n, t) -> n, display t) row.fields)
+  | Newtype { name; holds; _ } -> Wrapped (name, base holds)
   | Variant _ | Parameter _ | Table _ -> Dynamic
   | Arrow _ -> Function
 ;;
@@ -152,6 +154,7 @@ let rec descriptor : display -> Yojson.Basic.t = function
   | Dynamic -> `String "any"
   | List element -> `List [ `String "list"; descriptor element ]
   | Option element -> `List [ `String "option"; descriptor element ]
+  | Wrapped (name, value) -> `List [ `String "newtype"; `String name; descriptor value ]
   | Tuple fields -> `List (`String "tuple" :: List.map descriptor fields)
   | Record fields ->
     `List

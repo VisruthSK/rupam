@@ -53,8 +53,8 @@ let window n = List.assoc_opt n windows
 let ordering ctx (x : Syntax.expr) =
   let key : Syntax.expr -> C.expr * C.direction = function
     | { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
-      ctx.expr x, Descending
-    | x -> ctx.expr x, Ascending
+      Terms.ordered (ctx.expr x), Descending
+    | x -> Terms.ordered (ctx.expr x), Ascending
   in
   match x.form with
   | List keys -> List.map key keys
@@ -389,6 +389,7 @@ and reduction ctx span n r missing (v : C.expr) =
   make span result (Reduce (r, policy, v))
 
 and scalar_row ctx span row params result values =
+  if row = Sorted then List.iter (fun v -> ignore (ordered v)) values;
   let values =
     match row, values with
     | (Pmin | Pmax), [ a; b ] ->

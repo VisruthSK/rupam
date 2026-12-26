@@ -61,6 +61,7 @@ results are compared. A pending case is specified but not yet implemented.
 | match-several-subjects | Match on several subjects | `match x, y { 0, _ => A, _, 0 => B, _, _ => C }` | exhaustive; selects per row | active |
 | optional-match | Optional match | `match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]` | `["A", None, "B"]`, type `String?` | active |
 | range-match-produces-enum | Range match produces an enum | `match bmi { ..<18.5 => Under, 18.5..<25.0 => Healthy, 25.0.. => Over }` on a column | enum column; exhaustive without `_` | active |
+| record-pattern-in-binding | Record pattern in a binding | `{name, ..} := {name = "Ada", age = 36}` | `"Ada"`: a binding takes any irrefutable pattern | pending |
 
 ### [Settings](syntax.md#settings)
 
@@ -152,6 +153,7 @@ results are compared. A pending case is specified but not yet implemented.
 | other-table-reads-column | Column captured by another table's stage | inside `mutate`, a block names a column and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the name reads the rows of the outer stage, which the inner stage does not have | active |
 | other-table-reads-reduction | Reduction captured by another table's stage | inside `mutate`, a block names `mean(x)` and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the reduction would read the inner table's rows instead of the outer ones | active |
 | other-table-reads-value | Single value captured by another table's stage | inside `mutate`, a block names a single value and uses it both in a `filter` of another table and beside a column | accepted: a single value has no rows of its own | active |
+| product-over-group-range | Product over a group's range | `summarize(orders := prod(1..n()))` over 3 rows | 6: a range whose bound is the group's own count | pending |
 | reduction-in-vector-arm | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
 | scalar-helper-over-column | Scalar helper lifted over a column | `mutate(s := square(revenue))` | element-wise; `s : Float` | active |
 | vector-attached-by-position | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
@@ -182,6 +184,7 @@ results are compared. A pending case is specified but not yet implemented.
 | guarded-rows-overflow | Overflow at rows a guard excludes | `filter(c < 2 and c * 9007199254740991 > 5)` and `if (b < 10) b + 5 else 0`, where the arithmetic overflows only in rows the guards exclude | the rows and values, with no error | active |
 | int-overflow-and-literals | Int overflow and out-of-range literals | maximum Int plus one; literal `9_007_199_254_740_992` | overflow; out-of-range literal error | active |
 | int-sum-overflow-any-order | Integer sum overflow in any order | integer sum `[MAX,1,-MAX]` and permutations | arithmetic-overflow in every order: the sum of magnitudes leaves the Int range | active |
+| integer-division-truncates | Integer division truncates | `[div(7, 2), div(-7, 2)]` | `[3, -3]` | pending |
 | largest-int-as-float | Largest exact Int promotes to Float | `i := 9_007_199_254_740_991; i * 1.0 - 9_007_199_254_740_990.0` | `1.0 : Float`; every Int promotes to Float exactly | active |
 | mixed-int-and-float-promote | Mixed Int and Float promote | `100 * 0.75`; `[1, 2.5]`; `if (TRUE) 1 else 2.5` | `75.0`; `[1.0, 2.5]`; `1.0`, all float elements/results | active |
 | negative-zero-from-int | Negative zero from Int arithmetic | `Float(v * -1)` where `v` is the Int `0` | `[0.0]` on every target: an Int has no negative zero | only python-polars |
@@ -261,6 +264,7 @@ results are compared. A pending case is specified but not yet implemented.
 | explicit-conversions | Explicit conversions | `Int` of each rounding, of a Bool and of an Int; `Float` of an Int and a Bool; `String` of a number and a Bool | whole values become Int, a Bool becomes 0 or 1, and String gives the display format | active |
 | float-to-int | Float to Int conversion | `Int(x)` with `x : Float` | type error: a Float is not known to be whole; `Int(round(x))` is accepted (statistic-from-other-statistics) | active |
 | generated-names-never-capture | Generated code never captures a user's name | bindings named `subject`, `v`, `i`, `item`, `reduced_values` and `fallback_value` used inside `match`, `seq`, `in`, `sum` and `??`, and a path interpolated into a string | every expression sees the user's binding, and an interpolated path inserts its text unquoted | active |
+| newtype-display | Printing and inserting a newtype | a `PatientId` printed alone, in a vector and in a tuple, and inserted in text | printing keeps the wrapper; interpolation and `String` use the base value | active |
 | printing-rounds-floats | Printing rounds floats to 4 significant digits; interpolation keeps every digit | Print ordinary floats, the largest finite Float, and a variant containing a Float | `(0.3, "0.30000000000000004", 0.3333, 1.798e+308, Boxed(1.235))` | active |
 | text-of-number-columns | Text of number columns | a Float column, its product with `1e-5`, and an Int column, each written as text in a `mutate` | the display format on every target | active |
 | whole-columns-convert | Whole columns convert | a rounded column, its sum with a whole number, and a Bool, converted in a later `mutate` | the checker remembers that the column is whole; missing stays missing | active |
@@ -281,16 +285,25 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| enum-from-data | Enum from data | `as_enum(island)` over values Torgersen, Biscoe, Dream, `None` | enum levels Biscoe, Dream, Torgersen; `None` kept; provisional until `:lock` | pending |
-| enum-many-levels | Enum with many levels | `as_enum(x)` over 51 distinct values | enum of 51 levels with the `many-levels` warning | pending |
+| enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen, `None` | enum levels Torgersen, Biscoe, Dream in that order; `None` kept; the absent level Dream is allowed; a value outside the levels is an error in checked execution | pending |
+| enum-reorder | Reordering an enum | `enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid` | the levels are listed High, Mid, Low, and the type stays the same; the second call is a static error that names the missing level | pending |
+| field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 
 ### [Newtypes](types.md#newtypes)
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| joining-different-key-types | Joining different key types | `PatientId` joined against `HospitalId` | type error | pending |
-| newtype-needs-unwrapping | Newtype needs unwrapping | nominal Usd used in `log` without explicit unwrapping | type error; explicit base conversion works with positive refinement | pending |
+| joining-different-key-types | Joining different key types | `PatientId` joined against `HospitalId` | type error | active |
+| joining-one-newtype | Joining one newtype | two tables joined on a `PatientId` declared in both schemas | rows match by the wrapped value | active |
+| newtype-column | Newtype columns | a `PatientId` column read with a schema, compared, wrapped and unwrapped in `mutate` | the generated columns hold the base values | active |
+| newtype-comparable | A comparable newtype | `<`, `max` and `arrange(desc(...))` with `deriving (comparable)` | the order of the wrapped values | active |
+| newtype-has-no-order | A newtype has no order by default | `arrange(customer_id)` on a `PatientId` column | type error: the declaration has no `deriving (comparable)` | active |
+| newtype-keeps-refinement | A newtype keeps its refinement | `log(Float(price))` with `type Price = new Float > 0` | accepted: unwrapping gives the refinement back | active |
+| newtype-needs-unwrapping | Newtype needs unwrapping | nominal Usd used in `log` without explicit unwrapping | type error; `log(Float(price))` is accepted (newtype-keeps-refinement) | active |
+| newtype-over-one-primitive | A newtype wraps one primitive | `type Maybe = new Int?` | type error | active |
+| newtype-patterns | Taking a newtype apart | `PatientId(n) := id`, and `match` over a `PatientId` and a refined newtype | the wrapped value is bound; the refinement decides which arms are needed | active |
+| newtype-refinement-required | Wrapping needs the refinement | `Price(x)` with `x : Float` and `type Price = new Float > 0` | type error: nothing shows that `x` is positive | active |
 
 ### [Dates and times](types.md#dates-and-times)
 
@@ -449,7 +462,9 @@ results are compared. A pending case is specified but not yet implemented.
 | left-join-missing-keys | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
 | lookup-by-key | Lookup by key | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error | active |
+| lookup-by-quoted-key | Lookup by a quoted key | ``lookup(t, `Department ID` = 33)`` on that key | the row, as for an unquoted key | pending |
 | lookup-on-non-key | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
+| lookup-row-bounds-range | A looked-up row bounds a range | a helper that looks up a row and sums `1..row.size`, over a size of 3 | 6: the row stays bound inside the helper | pending |
 | many-to-one-relationship-violated | Many-to-one relationship violated | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | the run fails with `join-relationship` before output | active |
 | one-to-one-relationship-duplicates | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | optional-and-required-keys | Optional and required keys of one type | required `customer_id` joined to optional `customer_id` with `missing = skip` | compatible keys; a missing key never matches | active |
@@ -513,6 +528,7 @@ results are compared. A pending case is specified but not yet implemented.
 | input-not-found | Input that cannot be found | `read_csv(p"conformance/data/sale.csv")` | `unreadable-input` naming the path as written, the resolved path, the root, and the closest existing name `sales.csv` | active |
 | nan-float-column | NaN in a float column | source file with NaN in a float column | read as `None` | pending |
 | project-root | Root is the project, not the working directory | a program in `analysis/` of a project reading `p"data/sales.csv"` | reads `data/sales.csv` under the directory holding `rupam.toml`: in the REPL and `rupam run` from any directory, and in the generated script run from inside the project | pending |
+| row-id-captures-position | Row id captures source position | `read_csv(..., row_id = position)` | a one-based `position` for each row, in file order | pending |
 
 ### [Order](tables.md#order)
 

@@ -120,13 +120,13 @@ let evaluate ?(root = Sys.getcwd ()) source =
            match Reference.rows v with
            | Some (names, rows) ->
              String.concat "\n" (List.map (String.concat ",") (names :: rows))
-           | None -> Reference.display v
+           | None -> Reference.display e.typ v
          in
          Some (Ground.display e.typ), Option.map render (List.assoc_opt id.stamp env)
        | (Show e | Write (e, _)) :: _ ->
          ( Some (Ground.display e.typ)
          , Option.map
-             (fun (_, v) -> Reference.display v)
+             (fun ((e : Program.expr), v) -> Reference.display e.typ v)
              (List.nth_opt (List.rev shown) 0) )
        | Variant _ :: _ | [] -> None, None)
   with
@@ -320,16 +320,21 @@ let contains text part =
 ;;
 
 let split_row row =
-  let rec cells cell quoted = function
+  let rec cells cell ~quoted ~depth = function
     | [] -> [ List.rev cell ]
-    | '\\' :: c :: rest when quoted -> cells (c :: '\\' :: cell) quoted rest
-    | '"' :: rest -> cells ('"' :: cell) (not quoted) rest
-    | ',' :: rest when not quoted -> List.rev cell :: cells [] quoted rest
-    | c :: rest -> cells (c :: cell) quoted rest
+    | '\\' :: c :: rest when quoted -> cells (c :: '\\' :: cell) ~quoted ~depth rest
+    | '"' :: rest -> cells ('"' :: cell) ~quoted:(not quoted) ~depth rest
+    | (('[' | '{') as c) :: rest when not quoted ->
+      cells (c :: cell) ~quoted ~depth:(depth + 1) rest
+    | ((']' | '}') as c) :: rest when not quoted ->
+      cells (c :: cell) ~quoted ~depth:(depth - 1) rest
+    | ',' :: rest when (not quoted) && depth = 0 ->
+      List.rev cell :: cells [] ~quoted ~depth rest
+    | c :: rest -> cells (c :: cell) ~quoted ~depth rest
   in
   List.map
     (fun cs -> String.of_seq (List.to_seq cs))
-    (cells [] false (List.of_seq (String.to_seq row)))
+    (cells [] ~quoted:false ~depth:0 (List.of_seq (String.to_seq row)))
 ;;
 
 let tie_blocks sorted text =
@@ -376,6 +381,7 @@ let parquet_cell typ = function
      | Tuple _
      | Record _
      | Table _
+     | Newtype _
      | Arrow _
      | Nested _
      | Parameter _ -> text)

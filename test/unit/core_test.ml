@@ -12,12 +12,14 @@ let run source =
     List.iter
       (fun (name, binding, description) ->
          match (binding : Scope.binding) with
-         | Value { id; _ } ->
+         | Value { id; scheme } ->
            Printf.printf
              "%s : %s = %s\n"
              name
              description
-             (Reference.display (List.assoc id.stamp values))
+             (Reference.display
+                (Ground.of_solved scheme.body)
+                (List.assoc id.stamp values))
          | Helper _ | Table_function _ -> Printf.printf "%s : %s\n" name description
          | Table_value { id; _ } ->
            (match Reference.rows (List.assoc id.stamp values) with
@@ -31,7 +33,7 @@ let run source =
       (Scope.bindings env);
     List.iter
       (fun ((e : Program.expr), v) ->
-         Printf.printf "%s : %s\n" (Reference.display v) (Ground.display e.typ))
+         Printf.printf "%s : %s\n" (Reference.display e.typ v) (Ground.display e.typ))
       shown
   with
   | () -> ()
@@ -522,6 +524,40 @@ let%expect_test "a chain of nested helpers costs linear elaboration" =
     20 helpers: 84 elaborations
     40 helpers: 164 elaborations
     80 helpers: 324 elaborations
+    |}]
+;;
+
+let%expect_test "schemes stay the same size along a chain of helpers" =
+  let indices name source =
+    let env =
+      Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ()
+    in
+    let env, _ = Elaborate.program env (Frontend.parse (Lexing.from_string source)) in
+    match Scope.lookup env name with
+    | Some (Helper h) -> List.length h.scheme.indices
+    | _ -> failwith (name ^ " is not a helper")
+  in
+  let chain (parameters, first, rest) n =
+    let define i body = Printf.sprintf "h%d(%s) := %s\n" i parameters body in
+    define 0 first
+    ^ String.concat
+        ""
+        (List.init n (fun i ->
+           define (i + 1) (Printf.sprintf "h%d(%s) %s" i parameters rest)))
+  in
+  List.iter
+    (fun ((parameters, first, rest) as shape) ->
+       Printf.printf "h(%s) := %s, then h(%s) %s:" parameters first parameters rest;
+       List.iter
+         (fun n -> Printf.printf " %d" (indices (Printf.sprintf "h%d" n) (chain shape n)))
+         [ 5; 10; 20; 40 ];
+       print_newline ())
+    [ "x", "x + 1.0", "+ 1.0"; "x, y", "x + y", "+ 1.0"; "x", "x - mean(x)", "* 2.0" ];
+  [%expect
+    {|
+    h(x) := x + 1.0, then h(x) + 1.0: 6 6 6 6
+    h(x, y) := x + y, then h(x, y) + 1.0: 13 13 13 13
+    h(x) := x - mean(x), then h(x) * 2.0: 8 8 8 8
     |}]
 ;;
 

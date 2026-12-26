@@ -1,5 +1,17 @@
-status = "pending"
+status = "active"
 title = "Joining different key types"
 section = "types.md#newtypes"
 program = '''`PatientId` joined against `HospitalId`'''
 expected = '''type error'''
+
+[run]
+source = '''
+type PatientId = new Int
+type HospitalId = new Int
+o := read_csv("conformance/data/orders.csv", schema = {order: Int, customer_id: PatientId?, amount: Float})
+c := read_csv("conformance/data/customers.csv", schema = {customer_id: HospitalId, name: String})
+t := o |> inner_join(c, by = customer_id, missing = skip, relationship = many_to_one)
+'''
+
+[expect]
+diagnostic = "join-keys"

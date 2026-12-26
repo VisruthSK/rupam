@@ -418,6 +418,13 @@ and node ctx (x : Syntax.expr) : C.expr =
       "Formulas (y ~ x) are reserved for the model and graphics libraries"
 
 and local ctx span n v_syntax body =
+  match lookup ctx.env n, v_syntax.form with
+  | Some (Wrapper _), Lambda (names, value) ->
+    let name, value = deconstruct n names value in
+    bound_locally ctx span name value body
+  | _ -> bound_locally ctx span n v_syntax body
+
+and bound_locally ctx span n v_syntax body =
   let assumed =
     match v_syntax.form with
     | Annotated (_, a) -> requirement ctx.env [] ctx.level a
@@ -541,6 +548,11 @@ and name ctx span reference n =
     | Some (Helper h) -> Some (passed ctx span n h)
     | Some (Constructor { scheme; arity = 0 }) ->
       Some (make (T.instantiate ctx.level scheme) (Construct (n, [])))
+    | Some (Wrapper _) ->
+      fail
+        span
+        Not_a_value
+        (Printf.sprintf "%s wraps one value. As a function, write fn(x) %s(x)" n n)
     | Some (Table_function _ | Constructor _ | Contract _ | Module _) | None -> None
   in
   let known = Option.fold ~none:[] ~some:T.known ctx.columns in
@@ -882,11 +894,43 @@ and invalid_text (b : Prelude.builtin) args : Prelude.builtin * _ =
 and convert ctx span n (target : Prelude.conversion) args =
   match target, args with
   | To_string, [ (None, value) ] ->
-    interpolate ctx span [ Slot { value; format = None; echo = None } ]
-  | (To_int | To_float), [ (None, value) ] ->
+    let text = interpolate ctx span [ Slot { value; format = None; echo = None } ] in
+    (match text.node with
+     | Text [ Shown (({ node = Nominal _; typ; _ } as inner), None) ]
+       when T.repr typ.base = String -> C.respan span inner
+     | _ -> text)
+  | (To_int | To_float | To_bool | To_date | To_time), [ (None, value) ] ->
     let x = expr ctx value in
     let result (converted : C.expr) = C.respan span converted in
     (match target, T.repr (parts x.span x.typ).base with
+     | _, Newtype { holds; _ } when T.display_base holds = n -> result (unwrapped x)
+     | _, (Newtype { holds; _ } as nominal) ->
+       fail
+         x.span
+         Type_mismatch
+         (Printf.sprintf
+            "%s() cannot convert %s, which wraps %s. Write %s(...) first"
+            n
+            (T.display_base nominal)
+            (T.display_base holds)
+            (T.display_base holds))
+     | (To_bool | To_date | To_time), Var _ ->
+       fail
+         x.span
+         Type_mismatch
+         (Printf.sprintf
+            "%s() unwraps a newtype over %s; give this value a type annotation"
+            n
+            n)
+     | (To_bool | To_date | To_time), other ->
+       fail
+         x.span
+         Type_mismatch
+         (Printf.sprintf
+            "%s() unwraps a newtype over %s, and this value is %s"
+            n
+            n
+            (T.display_base other))
      | To_float, (Float | Int | Var _) -> result (to_float x)
      | To_float, Bool -> result (converted x T.Float)
      | _, Int -> result x
@@ -914,6 +958,22 @@ and convert ctx span n (target : Prelude.conversion) args =
          Type_mismatch
          (Printf.sprintf "%s() cannot convert %s" n (T.display_base other)))
   | _ -> fail span Wrong_arguments (n ^ " takes 1 argument")
+
+and wrap ctx span (newtype : T.newtype) args =
+  match args with
+  | [ (None, value) ] ->
+    let x = expr ctx value in
+    let p = parts x.span x.typ in
+    let x =
+      if newtype.holds = Float
+      then to_float x
+      else (
+        expect_base x.span newtype.holds p.base;
+        x)
+    in
+    Option.iter (require ctx x.span x) newtype.within;
+    C.respan span (wrapped x newtype)
+  | _ -> fail span Wrong_arguments (newtype.name ^ " wraps 1 value")
 
 and whole ctx (x : C.expr) =
   let known = Fact.interval ctx.facts x in
@@ -1110,6 +1170,7 @@ and named_call ctx span f n args =
     obligate ctx span (Builtins.apply (builtins read) span n b ~missing values)
   | Some (Helper h), _, _ -> helper h
   | Some (Table_function template), _, _ -> expand ctx span n template args
+  | Some (Wrapper newtype), _, _ -> wrap ctx span newtype args
   | Some (Constructor { scheme; arity }), _, _ ->
     let values = List.map (fun (_, a) -> expr ctx a) args in
     if List.length values <> arity
@@ -1393,7 +1454,7 @@ and interpolate ctx span pieces =
     | Hole _ -> invalid_arg "Infer.interpolate: the frontend parses every hole"
     | Text_piece s -> [ C.Fixed s ], []
     | Slot { value; format; echo } ->
-      let v = expr ctx value in
+      let v = unwrapped (expr ctx value) in
       let p = parts ~allowed:row_shapes v.span v.typ in
       let number = Option.map (fun f -> C.Number_format f) format in
       let format : C.format option =
@@ -1441,19 +1502,20 @@ and pattern_interval ~integral (p : C.pattern) =
      | Some l, Some h -> Some (Interval.meet l h)
      | _ -> None)
   | Equals c -> Option.map (Interval.point ~integral) (value c)
-  | Named (_, p) | Present p -> pattern_interval ~integral p
+  | Named (_, p) | Present p | Unwrapped p -> pattern_interval ~integral p
   | _ -> None
 
 and pattern_exclusions ~integral (p : C.pattern) =
   match p with
   | Either ps -> List.concat_map (pattern_exclusions ~integral) ps
-  | Named (_, p) | Present p -> pattern_exclusions ~integral p
+  | Named (_, p) | Present p | Unwrapped p -> pattern_exclusions ~integral p
   | _ -> Option.bind (pattern_interval ~integral p) Interval.complement |> Option.to_list
 
-and bound_whole (p : C.pattern) =
+and bound_whole subject (p : C.pattern) =
   match p with
-  | Bind id | Named (id, _) -> Some id
-  | Present p -> bound_whole p
+  | Bind id | Named (id, _) -> Some (id, subject)
+  | Present p -> bound_whole subject p
+  | Unwrapped p -> bound_whole (unwrapped subject) p
   | _ -> None
 
 and restrict_subject facts (subject : C.expr) interval =
@@ -1480,7 +1542,7 @@ and match_ ctx span (subject : C.expr) syntax_arms =
     | _, Some Scalar -> t
     | _ -> { T.base = Nested t; shape = ps.shape; presence = T.known_presence false }
   in
-  let integral = T.repr (T.scalar subject.typ) = Int in
+  let integral = T.representation (T.scalar subject.typ) = Int in
   let excluded = ref [] in
   let arms =
     List.map
@@ -1495,12 +1557,12 @@ and match_ ctx span (subject : C.expr) syntax_arms =
                (Option.to_list within @ !excluded)
            in
            let ctx = { ctx with facts = assumed } in
-           match bound_whole p with
-           | Some id ->
+           match bound_whole subject p with
+           | Some (id, value) ->
              { ctx with
                facts =
                  Fact.restrict ctx.facts (Variable id) (Fact.interval ctx.facts subject)
-             ; locals = (id, C.replace ctx.locals subject) :: ctx.locals
+             ; locals = (id, C.replace ctx.locals value) :: ctx.locals
              }
            | None -> ctx
          in
@@ -1548,10 +1610,14 @@ and match_ ctx span (subject : C.expr) syntax_arms =
        Nonexhaustive_match
        ("Non-exhaustive match. Missing case " ^ Format.pattern p)
    | None -> ());
-  make
-    span
-    (pointwise ~shaped:[ ps ] span level (List.map snd arms) result)
-    (Match (subject, List.map fst arms))
+  match List.map fst arms with
+  | [ { C.pattern = Unwrapped (Bind id); guard = None; body = { node = Variable v; _ } } ]
+    when id.stamp = v.stamp -> C.respan span (unwrapped subject)
+  | matched ->
+    make
+      span
+      (pointwise ~shaped:[ ps ] span level (List.map snd arms) result)
+      (Match (subject, matched))
 
 and table ctx (x : Syntax.expr) : C.table =
   let e = expr { ctx with columns = None; stage = Rows.none } x in
