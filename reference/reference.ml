@@ -660,6 +660,10 @@ let rec eval env ?rows (e : C.expr) =
           if source >= 0 && source < Array.length sorted
           then value input sorted.(source)
           else Option.fold ~none:Missing ~some:here default))
+  | Rowwise { values; body } ->
+    let xs = Array.of_list (List.map here values) in
+    let frame = { columns = [ C.row_value, xs ]; rows = Array.length xs } in
+    eval env ~rows:{ frame; group = Array.init frame.rows Fun.id; row = 0 } body
   | Reduce ((Defined _ as r), decision, x) ->
     let values =
       match rows with

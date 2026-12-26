@@ -1,0 +1,14 @@
+status = "active"
+title = "Across a row with a window function"
+section = "tables.md#selectors-and-across"
+program = '''`across_row([quiz1, quiz2], fn(x) max(lag(x), missing = skip))`'''
+expected = '''`unsupported-feature`'''
+
+[run]
+source = '''
+g := read_csv("conformance/data/gradebook.csv")
+g |> mutate(m := across_row([quiz1, quiz2], fn(x) max(cumsum(x))))
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

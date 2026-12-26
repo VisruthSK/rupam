@@ -844,7 +844,7 @@ and node names (e : C.expr) : P.expr =
       ; P.Str (Host.policy_name names policy)
       ; go x
       ]
-  | Column _ | Reduce _ | Window _ | Count ->
+  | Column _ | Reduce _ | Rowwise _ | Window _ | Count ->
     Diagnostic.fail ~span:e.span Column_required "A column expression needs a table verb"
 
 and table names t =

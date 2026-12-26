@@ -381,6 +381,8 @@ module type TABLES = sig
   val range : R.expr -> R.expr -> R.expr
   val places : R.expr
   val time_extreme : R.expr -> R.expr
+  val across_row : Dialect.reduction -> R.expr list -> R.expr
+  val rows_keep_missing : Prelude.reduction -> bool
   val exactly : Definition.exact -> (R.expr -> R.expr) -> R.expr -> R.expr
   val captured_date : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
@@ -802,6 +804,14 @@ module Make (Tables : TABLES) = struct
         checking
         plan
         (expression checking names plan.input)
+    | Rowwise { values; body } ->
+      (match Dialect.rowwise values body with
+       | Expression x -> go x
+       | Reduction (r, decision, item) ->
+         reduce_row
+           checking
+           (Dialect.reduction ~checked:(Host.checked names) r decision item)
+           (List.map go values))
     | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
     | Lift (bound, body) -> go (Dialect.lifted bound body)
     | Member (x, { node = List items; _ }) ->
@@ -844,6 +854,57 @@ module Make (Tables : TABLES) = struct
         ~span:e.span
         Unsupported_feature
         "This expression has no dplyr lowering"
+
+  and reduce_row checking ({ reduction = r; input; policy; _ } as plan) values =
+    let optional = T.is_optional input.typ in
+    let values =
+      if optional && plan.require_present
+      then List.map (complete checking) values
+      else values
+    in
+    let is_missing x = R.call "is.na" [ x ] in
+    let first_present values =
+      R.qualified "dplyr" "coalesce" (List.map (fun x -> R.Positional x) values)
+    in
+    let joined op = function
+      | first :: rest -> List.fold_left (fun a b -> R.Binary (op, a, b)) first rest
+      | [] -> invalid_arg "A row has at least one value"
+    in
+    let filled fallback =
+      if optional && plan.drop_missing
+      then List.map (fun x -> first_present [ x; R.Logical fallback ]) values
+      else values
+    in
+    let absent = missing in
+    let known value =
+      let nothing =
+        if policy = Keep
+        then joined Either (List.map is_missing values)
+        else is_missing (first_present values)
+      in
+      let empty =
+        match r with
+        | Defined _ | Median | Var | Distinct | Count -> R.Na_real
+        | Fold _ | First | Last -> absent input.typ
+      in
+      if (not optional) || (policy = Keep && Tables.rows_keep_missing r)
+      then value
+      else (
+        match T.scalar input.typ with
+        | Date | Time -> Tables.choose_dates ~scalar:false nothing empty value
+        | _ -> if_else nothing empty value)
+    in
+    match r with
+    | Fold Either -> joined Either (filled false)
+    | Fold Both -> joined Both (filled true)
+    | First when not plan.drop_missing -> List.hd values
+    | Last when not plan.drop_missing -> List.hd (List.rev values)
+    | First -> first_present values
+    | Last -> first_present (List.rev values)
+    | Fold Add when Host.integer input ->
+      int_range checking (known (Tables.across_row plan values))
+    | Distinct -> double (Tables.across_row plan values)
+    | _ -> known (Tables.across_row plan values)
 
   and text checking names pieces =
     let go = expression checking names in
@@ -1681,6 +1742,38 @@ module Tibbles = struct
   let range = R_range.range
   let places = range (R.Number "1") (R.qualified "dplyr" "n" [])
   let time_extreme = clock
+
+  let rows_keep_missing : Prelude.reduction -> bool = function
+    | Fold (Add | Least | Greatest) | Defined { exact = Within_range; _ } -> true
+    | _ -> false
+  ;;
+
+  let across_row ({ reduction = r; input; policy; _ } as plan : Dialect.reduction) values =
+    let columns = R.call "cbind" values in
+    let dropping =
+      if T.is_optional input.typ && policy <> Keep
+      then [ R.Named ("na.rm", R.Logical true) ]
+      else []
+    in
+    let over name x = R.Call (R.Name name, R.Positional x :: dropping) in
+    let extreme name =
+      let value =
+        R.Call (R.Name name, List.map (fun x -> R.Positional x) values @ dropping)
+      in
+      match T.scalar input.typ with
+      | Time -> clock value
+      | _ -> value
+    in
+    match r with
+    | Fold Add -> over "rowSums" columns
+    | Defined { exact = Within_range; _ } -> over "rowMeans" columns
+    | Fold Least -> extreme "pmin"
+    | Fold Greatest -> extreme "pmax"
+    | _ ->
+      let value = reduction ~choose Unchecked plan (R.Name "x") in
+      R.call "apply" [ columns; R.Number "1"; R.Function ([ "x" ], value) ]
+  ;;
+
   let exactly = natively
   let captured_date = Fun.id
 
@@ -2032,6 +2125,17 @@ module Tidypolars = struct
   let choose = if_else
   let distinct = n_distinct
   let product x = R.call "rp_product" [ x ]
+  let rows_keep_missing _ = false
+
+  let across_row ({ reduction = r; drop_missing; _ } : Dialect.reduction) values =
+    let name =
+      match r with
+      | Distinct when not drop_missing -> "rp_row_n_distinct_or_missing"
+      | _ -> "rp_row_" ^ Prelude.reduction_name r
+    in
+    R.call name values
+  ;;
+
   let range first last = R.call "rp_range" [ first; last ]
   let places = R.call "row_number" []
 

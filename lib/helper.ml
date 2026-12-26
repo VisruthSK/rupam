@@ -91,6 +91,7 @@ let propagates (id : C.id) body =
           | Absent
           | Column _
           | Reduce _
+          | Rowwise _
           | Window _
           | Count
           | If _

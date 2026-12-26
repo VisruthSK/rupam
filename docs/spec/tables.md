@@ -169,6 +169,22 @@ expressions. Accidental output-name collisions are errors. Expansion uses the
 verb's grouping and missing policies and the function's inferred lifting.
 No callback is needed per row.
 
+`across_row(selector, f)` reduces the selected columns of each row to one
+value: `mutate(average := across_row(starts_with("quiz"), mean))`. It is an
+expression, so it may appear anywhere a verb takes a column expression.
+
+- `f` takes one column, as in `across`: a function's name or
+  `fn(x) max(x) - min(x)`. It is checked as a `summarize` over a table with
+  one row for each selected column, in selection order. It must therefore
+  reduce to one value, and the missing policies of its reductions apply to the
+  values of one row. `first` and `last` follow the selection order.
+- `f` sees only the values of its row. It cannot name another column of the
+  table. A window function in it is `unsupported-feature`.
+- The selected columns need one common type; `Int` and `Float` combine as
+  `Float`. A selection with no column is `invalid-selector`.
+- Implicit selections exclude the verb's grouping columns, as for `across`.
+  The rows of the table are unaffected: their number, order and keys stay.
+
 ## Keys and joins
 
 The checker distinguishes a required unique key, uniqueness among present

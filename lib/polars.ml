@@ -367,8 +367,23 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
          if order = []
          then shift (go input)
          else P.meth (shift (sorted (go input))) "gather" [ P.Positional (places ()) ])
-    | Reduce (r, decision, x) ->
-      reduce ~checked ~scalar (Dialect.reduction ~checked r decision x)
+    | Reduce (r, decision, x) -> reduce (Dialect.reduction ~checked r decision x) (go x)
+    | Rowwise { values; body } ->
+      (match Dialect.rowwise values body with
+       | Expression x -> go x
+       | Reduction (r, decision, item) ->
+         let whole (x : C.expr) =
+           match r, x.node with
+           | Defined { exact = Within_range; _ }, Convert inner
+             when T.scalar inner.typ = Int -> Some inner
+           | _ -> None
+         in
+         let numbers = List.filter_map whole values in
+         let exact = List.compare_lengths numbers values = 0 in
+         reduce_row
+           ~exact
+           (Dialect.reduction ~checked r decision item)
+           (List.map go (if exact then numbers else values)))
     | Let (id, v, body) -> go (C.substitute id v body)
     | Call { inline = body; _ } -> go body
     | Lift (bound, body) -> go (Dialect.lifted bound body)
@@ -383,12 +398,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
         Unsupported_feature
         "This expression has no Polars lowering")
 
-and reduce
-      ~checked
-      ~scalar
-      ({ reduction = r; input = x; drop_missing; _ } as plan : Dialect.reduction)
-  =
-  let source = expression ~checked ~scalar x in
+and reduce ({ reduction = r; drop_missing; _ } as plan : Dialect.reduction) source =
   let drop a = if drop_missing then P.meth source "drop_nulls" [] else a in
   let least = P.meth source "min" []
   and greatest = P.meth source "max" [] in
@@ -432,6 +442,65 @@ and reduce
   if plan.missing_if_any
   then choose (P.Binary (Equal, P.meth source "null_count" [], P.Int "0")) value P.Null
   else value
+
+and reduce_row
+      ~exact
+      ({ reduction = r; input; policy; _ } as plan : Dialect.reduction)
+      values
+  =
+  let optional = T.is_optional input.typ in
+  let across name options =
+    P.Call (pl (name ^ "_horizontal"), positional values @ options)
+  in
+  let keeping = [ P.Keyword ("ignore_nulls", P.Bool false) ] in
+  let keeps = optional && policy = Keep in
+  let first_present values = P.Call (pl "coalesce", positional values) in
+  let unless_absent value =
+    if optional
+    then choose (P.meth (first_present values) "is_not_null" []) value P.Null
+    else value
+  in
+  let unless_missing value =
+    if keeps
+    then
+      choose
+        (P.Call
+           ( pl "all_horizontal"
+           , positional (List.map (fun x -> P.meth x "is_not_null" []) values) ))
+        value
+        P.Null
+    else value
+  in
+  let filled fallback =
+    if optional && plan.drop_missing
+    then
+      List.map (fun x -> P.meth x "fill_null" [ P.Positional (P.Bool fallback) ]) values
+    else values
+  in
+  match r with
+  | Fold Add when keeps -> across "sum" keeping
+  | Fold Add -> unless_absent (across "sum" [])
+  | Defined { exact = Within_range; polars = { aggregate; _ }; _ } ->
+    let value = across aggregate (if keeps then keeping else []) in
+    if exact
+    then value
+    else P.meth value "clip" (positional [ across "min" []; across "max" [] ])
+  | Fold Least -> unless_missing (across "min" [])
+  | Fold Greatest -> unless_missing (across "max" [])
+  | Fold Either -> P.Call (pl "any_horizontal", positional (filled false))
+  | Fold Both -> P.Call (pl "all_horizontal", positional (filled true))
+  | First when not plan.drop_missing -> List.hd values
+  | Last when not plan.drop_missing -> List.hd (List.rev values)
+  | First -> first_present values
+  | Last -> first_present (List.rev values)
+  | Fold Multiply | Defined { exact = From_least; _ } | Median | Var | Distinct | Count ->
+    let items = P.Call (pl "concat_list", positional values) in
+    let value = reduce plan (P.Call (pl "element", [])) in
+    P.meth
+      (P.Attribute
+         (P.meth (P.Attribute (items, "list")) "eval" [ P.Positional value ], "list"))
+      "first"
+      []
 ;;
 
 (* One condition a session verifies, as a frame-wide flag, and what a failure raises. *)

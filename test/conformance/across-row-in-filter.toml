@@ -1,0 +1,16 @@
+status = "active"
+title = "Across a row in filter"
+section = "tables.md#selectors-and-across"
+program = '''`filter(across_row(starts_with("quiz"), min) >= 7)`'''
+expected = '''it is an ordinary column expression'''
+
+[run]
+source = '''
+g := read_csv("conformance/data/gradebook.csv")
+result := g |> filter(across_row(starts_with("quiz"), min) >= 7) |> select(name)
+'''
+
+[expect]
+value = '''name
+"Bob"
+"Eve"'''

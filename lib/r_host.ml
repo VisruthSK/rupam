@@ -704,7 +704,7 @@ module Make (Tables : Dplyr.TABLES) = struct
             (position levels (go x)) )
     | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
       Dplyr.vector_reduction ~checked:(Host.checked names) r policy x (go x)
-    | Column _ | Reduce _ | Window _ | Count ->
+    | Column _ | Reduce _ | Rowwise _ | Window _ | Count ->
       Diagnostic.fail
         ~span:e.span
         Column_required
