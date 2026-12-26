@@ -128,7 +128,11 @@ let windowed ctx span name kind ~missing args =
   | (Lag | Lead), [ x ] ->
     let input = ctx.expr x in
     let column (v : C.expr) =
-      try T.parts ~at:span ~allowed:[ T.Column ] v.typ with
+      try
+        let parts = T.parts ~at:span ~allowed:T.collection v.typ in
+        T.restrict ~at:span [ T.Column ] parts.shape;
+        parts
+      with
       | T.Shapes _ | T.Mismatch ->
         fail span Column_required (name ^ " shifts the rows of a column")
     in
