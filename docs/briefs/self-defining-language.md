@@ -275,20 +275,408 @@ Testing definitions over vectors turned up wrong results that the property
 tests had missed, because the generator never applied an operation to a vector.
 It now does.
 
+## The complete list
+
+The author committed on 2026-12-25 to defining the whole library in Rupam, without
+exception. This list covers all 105 built-in functions and verbs of 2026-12-26. It leaves
+out operators, conversions, readers, `print` and `write_parquet`.
+
+- **Now:** a definition works today.
+- **Blocked:** a definition exists, and one named thing in the language or checker stands in
+  its way.
+- **Primitive:** nothing to write it with, or no definition as accurate as the native
+  function. The definition is the meaning, so it must not be the less accurate of the two.
+
+| | Now | Blocked | Primitive | Total |
+|---|---|---|---|---|
+| Row functions | 22 | 17 | 13 | 52 |
+| Reductions | 5 | 6 | 4 | 15 |
+| Windows | 6 | 2 | 3 | 11 |
+| Verbs | 0 | 16 | 11 | 27 |
+| **Total** | **33** | **41** | **31** | **105** |
+
+Of the 33, 13 are in `lib/library.rp` already. A definition keeps its native code, so
+neither speed nor a native name counts as a reason. "Tested" means that the definition gave
+the built-in's result on the reference evaluator and every target, on a few values each.
+That does not show accuracy. Each needs a stated bound and has to pass
+`scripts/dev definitions` over large, small and awkward values before it replaces a built-in.
+If it proves less accurate than the native function, it becomes a primitive here.
+
+### What the language lacks
+
+The first column is what would unblock the functions beside it. The three rows marked
+"Checker" change no syntax. Each of the others is a [choice for the author](#choices-for-the-author).
+
+| Missing | Blocks |
+|---|---|
+| A table function that takes any number of names and passes on the missing policy of its call | `rename`, `count`, `distinct`, `slice_head`, `slice_min`, `slice_max`, five joins, `expand`, `complete` (13) |
+| Reading a String's characters | `str_length`, `str_trim`, `str_starts`, `str_ends`, `parse_int`, `parse_date` (6) |
+| An expression that fails, or warns, with a message | `parse_int`, `parse_bool`, `parse_date`, `validate` (4) |
+| Reading the missing policy a definition runs under | `any`, `all`, `n_distinct` (3) |
+| `Time - Time`, or a Time as a number of seconds | `hour`, `minute`, `second` (3) |
+| Repeating over columns or levels, with a column named from each | `pivot_longer`, `pivot_wider` (2) |
+| Adding an element to a vector | `map`, `keep` (2) |
+| A single value read as a column, as in `sum(1)` | `n`, `row_number` (2) |
+| Picking the value at one row when its type has no order | `first`, `last` (2) |
+| Checker: `if` with a vector in one branch and a single value in the other | `pmin`, `pmax` (2) |
+| A shift by a negative offset | `lead` (1) |
+| A parameter evaluated only where it is used | `coalesce` (1) |
+| Checker: `x - x % 1` is whole | `floor` (1) |
+| Checker: some element has every rank up to the length | `sort` (1) |
+
+`parse_int` and `parse_date` need two of these. Adding an element to a vector would trade
+two primitives for one, so it saves a single primitive.
+
+### Choices for the author
+
+Open. Each gap has two or three forms, shown on a function from the library. The names in the
+code are proposals too.
+
+#### 1. Verbs that take any number of names, and pass on the policy
+
+Blocks 13 functions. Today `count1(t, keys) := t |> summarize(n := n(), by = keys)` works when
+called as `count1([region, year])`. It cannot be called as `count(region, year)`, and
+`missing = skip` in the call has no effect. A helper over columns does take the policy of its
+call.
+
+**A. A parameter that gathers the rest,** written with two dots, as the rest of a vector or a
+record is. The grammar takes `..keys` as the last parameter: an open range such as `..5` ends
+in a number, not a name.
+
+```text
+count(t, ..keys) := t |> summarize(n := n(), by = keys)
+distinct(t, ..keys) := t |> summarize(by = keys)
+
+sales |> count(region, year, missing = skip)
+```
+
+**B. A list parameter, and the call writes the brackets.** No new syntax, but every existing
+`count(region, year)` changes.
+
+```text
+count(t, keys) := t |> summarize(n := n(), by = keys)
+
+sales |> count([region, year], missing = skip)
+```
+
+**C. A list parameter, and a call may leave out the brackets of the last one.** The definition is
+B's and the call is A's. A call with one argument too many is then no longer an error for any
+function whose last parameter is a list.
+
+- **Checker:** all three need the policy of the call to reach the body, as it does for
+  helpers over columns. A also needs the parameter in the grammar and in the function's type.
+  C needs a rule for every call.
+- **Core:** nothing. A table function is expanded where it is called.
+- **Recommendation: A.** The definition shows that it takes any number of names, and no
+  existing program changes. `rename` also needs "every other column, in its place", which
+  none of the three gives.
+
+#### 2. The characters of a String
+
+Blocks 6 functions.
+
+**A. One function, `characters(s)`, that gives a vector of one-character Strings.**
+
+```text
+str_length(s) := length(characters(s))
+
+str_starts(s, start) := {
+  letters := characters(s)
+  wanted := characters(start)
+  length(letters) >= length(wanted) and
+    all(map(1..length(wanted), fn(k) letters[k] == wanted[k]))
+}
+```
+
+**B. `str_sub(s, from, to)`, which the specification has and nobody built.** `str_length` stays a
+primitive beside it.
+
+```text
+str_starts(s, start) := str_sub(s, 1, str_length(start)) == start
+```
+
+**C. `code_points(s)`, a vector of Ints.** Digits become arithmetic, but text then compares as
+numbers, and no function turns the numbers back into text.
+
+```text
+str_length(s) := length(code_points(s))
+digit(code) := if (48 <= code <= 57) code - 48 else None
+```
+
+- **Checker:** one signature in each case.
+- **Core:** one primitive for A or C, two for B. The generated code does not change, since
+  every function keeps its native name. `characters` on a column gives a vector in each row,
+  which waits for nested cells; until then the checker refuses it there.
+- **Recommendation: A.** One primitive defines all six, and `str_sub` as well:
+  `reduce(characters(s)[from..to], "", fn(text, letter) "{text}{letter}")`.
+
+#### 3. An expression that fails with a message
+
+Blocks 4 functions, `validate` among them. `parse_int_or_none` is assumed below.
+
+**A. `fail(message)`, which has any type.**
+
+```text
+parse_int(s) := match parse_int_or_none(s) {
+  None => fail("{s} is not a whole number"),
+  n => n
+}
+```
+
+**B. `assert(condition, message)` in a block.** After it, the checker knows that the condition
+holds, so `n` is present here.
+
+```text
+parse_int(s) := {
+  n := parse_int_or_none(s)
+  assert(some(n), "{s} is not a whole number")
+  n
+}
+```
+
+**C. A result that says whether it failed.** Every program that parses must then take it apart.
+
+```text
+type Parsed<a> = Value(a) | Bad(String)
+parse_int(s) := match parse_int_or_none(s) { None => Bad(s), n => Value(n) }
+```
+
+- **Checker:** A needs a type that fits everywhere, and care that `fail` runs only for the rows
+  that reach it. B needs the facts of a condition to hold for the rest of a block, which `if`
+  gives its branch already. C needs nothing new.
+- **Core:** one node for A or B. C needs none.
+- **The diagnostic under B:** a failed `assert` in a user's function would be a new error,
+  `assertion-failed`. The entry of a library function names the error that its own `assert`
+  reports, so `parse_int` still reports `parse-failure`.
+- **A bad constant under B:** `parse_int("7x")` is a static error today, because the checker reads
+  the text itself. That reader stays, named in the function's entry. To find a failed `assert` on
+  constants in any function, the checker would have to run definitions, which it does not do now.
+  A user's own parser therefore fails only when it runs.
+- **In a target program under B:** the code for `parse_int` stays as it is, since the native call
+  comes from the template: `int(element)` in Python and `as.numeric(element)` in R. On bad text
+  Python stops with its own error, and R gives a missing value with a warning, as they do today. In
+  a user's own function the `assert` is erased, so a value that fails it flows on.
+- **In a target program under A:** `fail` is part of the program's meaning, so it would have to stay.
+- **A warning,** which `validate` also needs, would be B with a second name, such as
+  `warn_unless(condition, message)`.
+- **Recommendation: B.** It follows the rule that target programs run no checks, and it gives the
+  checker a fact. `assert_key` could later be an `assert` too.
+
+#### 4. The missing policy a definition runs under
+
+Blocks `any`, `all` and `n_distinct`. `any` must give `TRUE` for `[TRUE, None]` under `keep`, and
+must tell `[FALSE, None]` under `keep`, which is `None`, from the same under `skip`, which is
+`FALSE`.
+
+**A. `unknown(x)`:** `TRUE` when `x` has a missing value and the policy is `keep`.
+
+```text
+any(x) := {
+  found := coalesce(max(x, missing = skip), FALSE)
+  if (found) TRUE else if (unknown(x)) None else FALSE
+}
+n_distinct(x) := coalesce(max(rank(x, ties = dense, missing = skip), missing = skip), 0) +
+  (if (unknown(x)) 1 else 0)
+```
+
+**B. The policy as a value:** `match policy { keep => ..., skip => ..., error => ... }`.
+
+**C. Leave the three as they are.** `any` and `all` are already the fold with `or` and `and`.
+
+- **Cost:** A is one reduction in Core. B lets any definition behave differently under each
+  policy, so a reader can no longer rely on what `skip` means.
+- **Recommendation: A.**
+
+#### 5. A Time as a number
+
+Blocks `hour`, `minute` and `second`. Two dates subtract to an Int of days.
+
+- **A. Two times subtract to an Int of seconds:**
+  `hour(t) := Int(floor((t - t"00:00:00") / 3600))`
+- **B. A function:** `hour(t) := Int(floor(seconds_since_midnight(t) / 3600))`
+- **Cost:** one rule for subtraction and one primitive in Core, or one primitive.
+- **Recommendation: A.** It matches dates. `Time` is in whole seconds, so nothing is lost.
+
+#### 6. Repeating over columns or levels
+
+Blocks `pivot_longer` and `pivot_wider`.
+
+- **A. `across` over a list of levels,** with the name template it has for columns:
+
+  ```text
+  pivot_wider(t, names_from, values_from, levels, ids) := t |> summarize(
+    across(levels, fn(level) max(if (names_from == level) values_from else None, missing = skip),
+      names = "{level}"),
+    by = ids)
+  ```
+
+- **B. A loop for tables,** `for (level in levels) ...`, that builds columns.
+- **C. Leave the two as primitives.**
+- **Cost:** A extends one existing form. B is a new kind of expression whose result type depends
+  on its list.
+- **Recommendation: A** for `pivot_wider`. `pivot_longer` needs a `bind_rows` over a selection,
+  which A does not give, so it stays a primitive until table types are settled.
+
+#### 7. Adding an element to a vector
+
+Blocks `map` and `keep`.
+
+- **A. `append(xs, x)`:** `map(xs, f) := reduce(xs, [], fn(done, v) append(done, f(v)))`
+- **B. Leave `map` and `keep` as primitives.**
+- **Recommendation: B.** A trades two primitives for one. It also hides that `map` treats each
+  element alone, which proofs and vectorised code both use.
+
+#### 8. A single value read as a column
+
+Blocks `n` and `row_number`.
+
+- **A. A reduction accepts a single value inside a table:** `n() := coalesce(sum(1), 0)`. Then
+  `sum(rate)`, where `rate` is one number by mistake, multiplies by the number of rows and says
+  nothing.
+- **B. `each(value)`, a column that repeats a value:** `n() := coalesce(sum(each(1)), 0)` and
+  `row_number() := cumsum(each(1))`
+- **Cost:** A is a rule in the checker. B is one primitive that replaces two.
+- **Recommendation: B.**
+
+#### 9. The value at one row, without an order
+
+Blocks `first` and `last` for enums that have no order.
+
+- **A. Indexing a column by position:** `first(x) := x[1]` and `last(x) := x[end]`, under the
+  policy and the order that both need today.
+- **B. Leave both as primitives.**
+- **Recommendation: A.** The specification already uses `x[1]` on a column.
+
+#### 10. A shift the other way
+
+Blocks `lead`.
+
+- **A. `lag` takes a negative offset:** `lead(x, n) := lag(x, -n)`
+- **B. Core has one `shift`,** and both are defined with it. Programs still cannot write a negative
+  offset.
+- **Recommendation: B.**
+
+#### 11. A fallback evaluated only where needed
+
+Blocks `coalesce`.
+
+- **A. A parameter marked as evaluated where it is used:**
+  `coalesce(x, lazy y) := match x { None => y, v => v }`
+- **B. Count `coalesce` as the operator it is.** The specification calls `a ?? b` and
+  `coalesce(a, b)` one operation, and operators are outside this list.
+- **Recommendation: B.**
+
+#### 12. The last value of `seq`
+
+`seq(0.0, 0.3, 0.1)` gives three values in the reference evaluator and four in R, because
+`0.3 / 0.1` is just under 3 in Float arithmetic.
+
+- **A. Follow R,** which adds a tolerance of `1e-10` steps before rounding down.
+- **B. Follow the exact arithmetic,** and change the generated R.
+- **Recommendation: A.** Someone who writes `seq(0.0, 0.3, 0.1)` expects 0.3.
+
+### Row functions
+
+| Function | Class | Definition or reason |
+|---|---|---|
+| `abs(x)` | Now, tested | `if (x < 0) -x else x` |
+| `sign(x)` | Now, tested | `if (x > 0) 1 else if (x < 0) -1 else 0` |
+| `floor(x)` | Blocked, tested | `x - x % 1.0`. `Int(floor(x))` needs to know that the result is whole |
+| `ceiling(x)` | Now, tested | `-floor(-x)` |
+| `trunc(x)` | Now, tested | `if (x < 0) -floor(-x) else floor(x)` |
+| `round(x)` | Now, tested | `floor` and a comparison of `x - floor(x)` with 0.5; a tie goes to the even neighbour |
+| `round(x, digits)` | with `round` | `round(x * 10 ^ digits) / 10 ^ digits`, tested. The reference evaluator computes this already |
+| `pmin(a, b)` | Blocked, tested on columns | `if (a <= b) a else b`. Refused for a vector beside a single value |
+| `pmax(a, b)` | Blocked, tested on columns | `if (a >= b) a else b`, likewise |
+| `sqrt(x)` | Primitive | Accuracy. `x ^ 0.5` differs from the correctly rounded root in the last digit for 89 of 200,000 random values |
+| `exp(x)` | Primitive | Accuracy. `2.718281828459045 ^ x` is off by up to `4e-14`, against `2e-16`, because the base is rounded |
+| `log(x)`, `log2(x)`, `log10(x)` | Primitive | Accuracy. Halving `x` and summing a series is off by `3e-16` to `4e-16`, against `1e-16` |
+| `some(x)` | Now, tested | `match x { None => FALSE, _ => TRUE }`. The checker still learns that `x` is present |
+| `none(x)` | Now, tested | `match x { None => TRUE, _ => FALSE }` |
+| `coalesce(x, y)` | Blocked, tested | `match x { None => y, v => v }`. The built-in evaluates `y` only where `x` is missing; a definition evaluates it always, so a fallback that fails stops the run |
+| `length(x)` | Now, tested | `reduce(x, 0, fn(n, v) n + 1)` |
+| `rev(x)` | Now, tested | `map(1..length(x), fn(k) x[length(x) + 1 - k])` |
+| `unique(x)` | Now, tested | keep each position whose value is not in `x[1..k - 1]` |
+| `sort(x)` | Blocked, tested | for each `k`, the greatest value whose rank is at most `k`. Gives `Float?` where the built-in gives `Float` |
+| `seq(from, to, by)` | Now, tested | `map(0..Int(floor((to - from) / by)), fn(k) from + k * by)` |
+| `map(x, f)` | Blocked | `reduce`, adding `f(v)` each time |
+| `keep(x, f)` | Blocked | `reduce`, adding `v` where `f(v)` |
+| `reduce(x, init, f)` | Primitive | The one way to repeat a step; the language has no recursion |
+| `str_length(s)` | Blocked | `length` of the characters |
+| `str_trim(s)` | Blocked | drop white space from both ends of the characters |
+| `str_starts(s, p)`, `str_ends(s, p)` | Blocked | compare the first or last characters with those of `p` |
+| `str_to_lower(s)`, `str_to_upper(s)` | Primitive | They need Unicode's tables of case |
+| `str_detect(s, p)` | Primitive | A `Regex` cannot be taken apart. A plain-text pattern would be definable from characters |
+| `parse_int(s)` | Blocked | `reduce` over the digits; bad text must fail |
+| `parse_float(s)` | Primitive | The nearest Float to a decimal text needs exact decimal arithmetic |
+| `parse_bool(s)` | Blocked | `match s { "TRUE" => TRUE, "FALSE" => FALSE, _ => None }`, tested for `parse_bool_or_none`. The usual form must fail |
+| `parse_date(s, format)` | Blocked | read the fields, then count days from `d"0001-01-01"`; bad text must fail |
+| `absolute(p)` | Primitive | It reads where the project is, which is outside the language |
+| `year(d)`, `month(d)`, `day(d)` | Now, tested | Seven lines of arithmetic on the day count. The same arithmetic in Python was right for every date from 0001 to 9999 |
+| `wday(d)` | Now, tested | `(d - d"2001-01-01") % 7 + 1` |
+| `yday(d)` | Now, tested | `d - floor_date(d, "year") + 1` |
+| `floor_date(d, unit)` | Now, tested | `d - days(day(d) - 1)` for a month, less `months(month(d) - 1)` for a year, and `d - days(wday(d) - 1)` for a week |
+| `hour(t)`, `minute(t)`, `second(t)` | Blocked | division of the seconds since midnight |
+| `days(n)`, `months(n)` | Primitive | The only way to make a Duration and a Period |
+| `years(n)` | Now, in the library | `months(n * 12)` |
+| `positive`, `nonnegative`, `nonzero`, `ratio` | Now, in the library | `if` with a comparison |
+
+### Reductions
+
+| Function | Class | Definition or reason |
+|---|---|---|
+| `sum`, `prod`, `min`, `max` | Primitive | One form, the fold. Nothing else reads a whole column |
+| `any(x)` | Blocked, tested | `coalesce(max(x), FALSE)`. Wrong under `keep`, where `TRUE` beside a missing value is `TRUE` |
+| `all(x)` | Blocked | `coalesce(min(x), TRUE)`, likewise |
+| `n()` | Blocked, tested | `sum` of a column of ones |
+| `first(x)`, `last(x)` | Blocked, `first` tested | `max(if (row_number() == 1) x else None, missing = skip)`. `max` needs an order, which an enum will not have by default |
+| `mean(x)`, `sd(x)`, `mad(x)` | Now, in the library | |
+| `var(x)` | Now, plain form tested | The sum of squares of `d - mean(d)`, where `d` is `x - mean(x)`, over `nonzero(sum(some(x)) - 1)`. Without the second mean it is off by `5e-4` for values near `1e15`; with it, by `2e-16` |
+| `median(x)` | Now, tested | the middle of two values found with `rank`, `max` and `if`. It needs a type annotation today |
+| `n_distinct(x)` | Blocked, tested | `max(rank(x, ties = dense))`. Under `keep` the built-in also counts missing as a value |
+
+### Windows
+
+| Function | Class | Definition or reason |
+|---|---|---|
+| `lag(x, n)` | Primitive | Nothing else reads another row |
+| `lead(x, n)` | Blocked, tested | `lag(x, -n)`. Tested as `lag` with the order reversed |
+| `row_number()` | Blocked, tested | `cumsum` of a column of ones |
+| `rank(x, ties)` | Primitive | Nothing else compares a row with every other row of a column. `average` is half the sum of `min` and `max`, and `max` is `n() + 1 - rank(-x, ties = min)` for numbers, both tested |
+| `cumsum(x)` | Primitive | A total that grows by row; `lag` cannot refer to its own result |
+| `cummean(x)` | Now, tested | `low + cumsum(Float(x) - low) / cumsum(if (some(x)) 1 else 0)`, where `low` is `min(x)` |
+| `percent_rank`, `center`, `scale`, `standardize`, `rescale` | Now, in the library | |
+
+### Verbs
+
+| Verb | Class | Definition or reason |
+|---|---|---|
+| `filter`, `mutate`, `select`, `arrange`, `summarize` | Primitive | Nothing else removes rows, adds columns, chooses columns, sets an order or makes groups |
+| `rename(new := old)` | Blocked | `select` with every other column in its place |
+| `count(a, b)` | Blocked, tested | `summarize(n := n(), by = keys)` |
+| `distinct(a, b)` | Blocked, tested | `summarize(by = keys)` |
+| `slice_head(n)` | Blocked, tested | `filter(row_number() <= n)` |
+| `slice_min(x, n)`, `slice_max(x, n)` | Blocked, tested | `filter` on `rank(x, ties = min)`, or on `rank(-x, ties = min)` for a number |
+| `slice_sample(n, seed)` | Primitive | Nothing else draws at random from a seed |
+| `left_join` | Primitive | Nothing else reads two tables side by side |
+| `inner_join` | Blocked, tested | `left_join` with a marker column on the right, then `filter` |
+| `right_join` | Blocked, tested | `left_join` with the tables exchanged, then `select` |
+| `full_join` | Blocked, tested | `left_join`, then `bind_rows` of the right rows that `anti_join` finds |
+| `semi_join`, `anti_join` | Blocked, tested | `left_join` with the distinct keys of the right table, then `filter` |
+| `expand(a, b)` | Blocked, tested | `distinct` on each column, joined on a constant |
+| `complete(a, b)` | Blocked, tested | `bind_rows` of the combinations from `expand` that `anti_join` finds |
+| `bind_rows` | Primitive | Nothing else puts rows of two tables in one |
+| `pivot_longer` | Blocked | `bind_rows` of one `select` for each column |
+| `pivot_wider` | Blocked, tested | `summarize` with `max(if (name == level) value else None, missing = skip)` for each level |
+| `assert_key` | Primitive | It gives the checker evidence that a key is unique |
+| `validate` | Blocked | the share of rows that fail each check, against its limits |
+| `pull(t, column)`, `lookup(t, k = v)` | Primitive | The only ways from a table to a vector and to a row |
+
 ## Plan
 
-Classification of the standard library, from the trials of 2026-12-24. The author
-settled it on 2026-12-25, with `cumsum` a primitive for now:
-
-| Class | Operations |
-|---|---|
-| Primitive | `sum`, `prod`, `min`, `max`, `any`, `all`, `n`, `first`, `last`, `cumsum`, `lag`, `lead`, `row_number`, `rank`, `floor`, `round`, `some`, `coalesce`, conversions, `days`, `months`, `map`, `keep`, `reduce`, and the verbs not listed below |
-| Typed external | `median`, `quantile`, `n_distinct`, `var`, `sqrt`, `exp`, the logarithms, `round` with digits, date fields, text functions, parsers, `length`, `rev`, `sort`, `unique`, `seq` |
-| Definition with native names | `mean`, `sd`; candidates `abs`, `sign`, `pmin`, `pmax`, `ceiling`, `trunc`, `floor_date` |
-| Definition | `mad`, `percent_rank`, `center`, `scale`, `standardize`, `rescale`, `years`, `positive`, `nonnegative`, `nonzero`, `ratio`; candidates `cummean`, `count`, `slice_min`, `slice_max` and grouped `slice_head` |
-
-`median`, `quantile`, `n_distinct` and `var` stay built in. This was settled on
-2026-12-22 and confirmed on 2026-12-24.
+[The complete list](#the-complete-list) replaces the classification settled on
+2026-12-25. The stages below come first. The work then goes on until only the primitives of
+the list are left, and each stage updates its counts.
 
 Stages, each its own pull request:
 
@@ -305,7 +693,8 @@ Stages, each its own pull request:
 
 The author settled these on 2026-12-25:
 
-1. **The primitive set** is the table above. `cumsum` stays a primitive for now.
+1. **The primitive set** was a table that [the complete list](#the-complete-list) replaces.
+   `cumsum` stays a primitive for now.
 2. **An external is declared as typed OCaml data**, as `Definition.t` is.
 3. **Verbs as definitions** wait for the last stage. They need keys of any number
    and a policy that passes through the call.
