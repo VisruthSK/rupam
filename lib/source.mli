@@ -1,3 +1,4 @@
+val column_bases : Types.base list
 val names : (string * string) list
 val mem : string -> bool
 

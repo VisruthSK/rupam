@@ -12,3 +12,5 @@ import Rupam.Alignment
 import Rupam.Restriction
 import Rupam.Implicit
 import Rupam.Library
+import Rupam.Newtype
+import Rupam.Enum

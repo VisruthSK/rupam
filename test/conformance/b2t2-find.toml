@@ -1,0 +1,16 @@
+status = "active"
+title = "find"
+section = "b2t2.md#table-api"
+program = '''a student of age 14'''
+expected = '''`None`; a match would be the row itself, not its position'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+lookup(students |> assert_key(age), age = 14)
+'''
+
+[expect]
+type = '''{name: String, age: Int, `favorite color`: String}?'''
+value = '''None'''

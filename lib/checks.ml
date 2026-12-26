@@ -119,7 +119,7 @@ let conditions ~each_row ~stops e =
           absorbed scope x;
           note scope (Whole_range x);
           false
-        | Convert x | Unary (Negate, x) -> through scope x
+        | Convert x | Nominal x | Unary (Negate, x) -> through scope x
         | Builtin ((Abs | Floor | Ceiling | Trunc | Round), [ x ]) -> through scope x
         | Builtin ((Sqrt | Log | Log2 | Log10), [ x ]) ->
           absorbed scope x;
@@ -185,7 +185,13 @@ let conditions ~each_row ~stops e =
                (if missing_wins then at [ none_absent x ] inside else inside)
                (Int_sum x);
              false
-           | Fold (Add | Multiply) | Mean | Median | Var | Sd -> true
+           | Defined { exact = Within_range; _ } when Host.integer x -> false
+           | Defined { exact = Within_range; _ } ->
+             let typ = { x.typ with shape = Some Scalar } in
+             note inside (Finite (C.remake ~typ e (Reduce (Fold Add, Decided Skip, x))));
+             false
+           | Fold (Add | Multiply) | Defined { exact = From_least; _ } | Median | Var ->
+             true
            | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
              false)
         | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->

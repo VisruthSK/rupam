@@ -10,6 +10,9 @@ type conversion =
   | To_int
   | To_float
   | To_string
+  | To_bool
+  | To_date
+  | To_time
 
 val conversion : string -> conversion option
 val expected : parsed -> string
@@ -74,10 +77,9 @@ type combine =
 
 type reduction =
   | Fold of combine
-  | Mean
+  | Defined of Definition.t
   | Median
   | Var
-  | Sd
   | Distinct
   | First
   | Last

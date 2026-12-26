@@ -53,8 +53,19 @@ let rec mentions_arrow (t : T.t) =
   | Nested t -> mentions_arrow t
   | Tuple ts | Variant (_, ts) -> List.exists mentions_arrow ts
   | Record row | Table row -> List.exists (fun (_, t) -> mentions_arrow t) row.fields
-  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _
-    -> false
+  | Int
+  | Float
+  | Bool
+  | String
+  | Path
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Enum _
+  | Newtype _
+  | Var _ -> false
 ;;
 
 let rec scalar_compatible (t : T.t) =
@@ -68,8 +79,19 @@ let rec scalar_compatible (t : T.t) =
   | Tuple ts | Variant (_, ts) -> List.for_all scalar_compatible ts
   | Arrow (ts, t) -> List.for_all scalar_compatible (t :: ts)
   | Record row | Table row -> List.for_all (fun (_, t) -> scalar_compatible t) row.fields
-  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _
-    -> true
+  | Int
+  | Float
+  | Bool
+  | String
+  | Path
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Enum _
+  | Newtype _
+  | Var _ -> true
 ;;
 
 let helper env name (params : Syntax.parameter list) body =
@@ -104,15 +126,17 @@ let helper env name (params : Syntax.parameter list) body =
   let requirements = Infer.requirements ctx in
   let types = List.map (fun (_, _, t) -> t) declared in
   let arrow = T.single (Arrow (types, body.typ)) in
+  let scope = Helper.flag (Infer.scope ctx) in
+  let reduced = List.map (fun (r : Requirement.t) -> r.reduced) requirements in
+  let results =
+    List.filter_map
+      (fun (r : Requirement.t) -> Option.map Helper.flag r.result)
+      requirements
+  in
+  T.simplify_presences 0 ~kept:((arrow :: scope :: reduced) @ results);
   let inside = ref [] in
   D.iter (fun (x : D.expr) -> inside := x.typ :: !inside) body;
-  let scheme =
-    T.generalize_over
-      0
-      arrow
-      ((Helper.flag (Infer.scope ctx) :: !inside)
-       @ List.map (fun (r : Requirement.t) -> r.reduced) requirements)
-  in
+  let scheme = T.generalize_over 0 arrow ((scope :: !inside) @ reduced) in
   let id = fresh_id env name in
   let needs_specialization =
     D.exists
@@ -227,20 +251,129 @@ let fresh_type env name =
 
 let declare_type env name t = { env with types = (name, T.generalize 0 t) :: env.types }
 
-let variant env name params constructors =
+let constructor_owners env tag =
+  List.rev env.variants
+  |> List.filter_map (fun (owner, tags) ->
+    if List.mem_assoc tag tags then Some owner else None)
+;;
+
+let duplicate_constructor name =
+  Diagnostic.fail Duplicate_name ("Duplicate constructor " ^ name)
+;;
+
+let fresh_constructor env name =
+  let wraps = function
+    | n, Wrapper _ -> n = name
+    | _ -> false
+  in
+  if List.exists wraps env.names then duplicate_constructor name
+;;
+
+let derives_comparable constraints =
+  List.iter
+    (fun c ->
+       if c <> "comparable"
+       then Diagnostic.fail Wrong_arguments ("deriving takes only comparable, not " ^ c))
+    constraints;
+  constraints <> []
+;;
+
+let newtype env name body constraints =
+  fresh_type env name;
+  fresh_constructor env name;
+  if constructor_owners env name <> [] then duplicate_constructor name;
+  if Prelude.conversion name <> None
+  then Diagnostic.fail Duplicate_name (name ^ " is a built-in type");
+  let t = annotation env [] 1 body in
+  let holds = T.repr t.base in
+  let plain = T.shape_now t.shape = Some Scalar && not (T.is_optional t) in
+  if not (plain && List.mem holds Source.column_bases)
+  then
+    Diagnostic.fail
+      Wrong_arguments
+      "A newtype wraps one required Int, Float, Bool, String, Date or Time";
+  let wrapped : T.newtype =
+    { name
+    ; holds
+    ; comparable = derives_comparable constraints
+    ; within = requirement env [] 1 body
+    }
+  in
+  bind (declare_type env name (T.single (Newtype wrapped))) name (Wrapper wrapped)
+;;
+
+let stored_constant : Syntax.literal -> D.constant = function
+  | Int s ->
+    (match Integer.of_string s with
+     | Some i -> Number i
+     | None ->
+       Diagnostic.fail
+         Int_range
+         ("Integer literal is outside the Int range " ^ Integer.range))
+  | literal -> constant (Lexing.dummy_pos, Lexing.dummy_pos) literal
+;;
+
+let levels name (constructors : Syntax.variant list) =
+  let value (c : Syntax.variant) =
+    Option.value c.stored ~default:(Syntax.Text c.constructor)
+  in
+  let values = List.map (fun c -> stored_constant (value c)) constructors in
+  let same_type a b =
+    match (a : D.constant), (b : D.constant) with
+    | Number _, Number _ | Float _, Float _ | Text _, Text _ | Bool _, Bool _ -> true
+    | _ -> false
+  in
+  let rec distinct = function
+    | [] -> true
+    | v :: rest -> (not (List.mem v rest)) && distinct rest
+  in
+  if not (List.for_all (same_type (List.hd values)) values)
+  then
+    Diagnostic.fail
+      Type_mismatch
+      (Printf.sprintf
+         "The stored values of %s have different types. A constructor without one stores \
+          its name"
+         name);
+  if not (distinct values)
+  then Diagnostic.fail Duplicate_name ("Two constructors of " ^ name ^ " store one value");
+  List.map (fun (c : Syntax.variant) -> c.constructor, value c) constructors
+;;
+
+let variant env name params (constructors : Syntax.variant list) constraints =
   fresh_type env name;
   let ps = type_parameters params in
-  let t = T.single (Variant (name, List.map snd ps)) in
+  let enumerated =
+    ps = [] && List.for_all (fun (c : Syntax.variant) -> c.fields = []) constructors
+  in
+  if
+    (not enumerated)
+    && List.exists (fun (c : Syntax.variant) -> c.stored <> None) constructors
+  then
+    Diagnostic.fail
+      Wrong_arguments
+      "Stored values belong to an enum, whose constructors have no fields";
+  let ordered = derives_comparable constraints in
+  if ordered && not enumerated
+  then
+    Diagnostic.fail
+      Wrong_arguments
+      "deriving (comparable) belongs to an enum, whose constructors have no fields, or \
+       to a newtype";
+  let t =
+    T.single
+      (if enumerated
+       then Enum { name; levels = levels name constructors; ordered }
+       else Variant (name, List.map snd ps))
+  in
   let env =
     declare_type env name (if ps = [] then t else T.single (Arrow (List.map snd ps, t)))
   in
   let tags =
     List.fold_left
-      (fun tags (tag, fields) ->
-         if
-           List.exists (fun (_, cs) -> List.mem_assoc tag cs) env.variants
-           || List.mem_assoc tag tags
-         then Diagnostic.fail Duplicate_name ("Duplicate constructor " ^ tag);
+      (fun tags { Syntax.constructor = tag; fields; _ } ->
+         fresh_constructor env tag;
+         if List.mem_assoc tag tags then duplicate_constructor tag;
          let args = List.map (fun (_, a) -> annotation env ps 1 a) fields in
          (tag, T.generalize 0 (if args = [] then t else T.single (Arrow (args, t))))
          :: tags)
@@ -248,22 +381,45 @@ let variant env name params constructors =
       constructors
     |> List.rev
   in
-  let env =
+  let constructor env tag scheme arity =
+    match constructor_owners env tag with
+    | [] -> Constructor { scheme; arity }
+    | owners -> Shared_constructor (owners @ [ name ])
+  in
+  let bound =
     List.fold_left2
-      (fun env (tag, scheme) (_, fields) ->
-         bind env tag (Constructor { scheme; arity = List.length fields }))
-      { env with variants = (name, tags) :: env.variants }
+      (fun inner (tag, scheme) (c : Syntax.variant) ->
+         bind inner tag (constructor env tag scheme (List.length c.fields)))
+      env
       tags
       constructors
   in
-  ( env
+  ( { bound with variants = (name, tags) :: env.variants }
   , [ C.Variant
-        (name, List.map (fun (tag, fields) -> tag, List.length fields) constructors)
+        ( name
+        , List.map
+            (fun (c : Syntax.variant) -> c.constructor, List.length c.fields)
+            constructors )
     ] )
 ;;
 
 let rec declaration env (d : Syntax.declaration) =
+  let unwraps name =
+    match lookup env name with
+    | Some (Wrapper _) -> true
+    | _ -> false
+  in
+  let taken_apart name names value =
+    let name, value = deconstruct name names value in
+    declaration env (Let (name, None, value))
+  in
   match d with
+  | Let (name, Some params, body) when unwraps name ->
+    if List.exists (fun (p : Syntax.parameter) -> p.annotation <> None) params
+    then fail body.span Wrong_arguments "A pattern names values without their types";
+    taken_apart name (List.map (fun (p : Syntax.parameter) -> p.name) params) body
+  | Let (name, None, { form = Lambda (names, body); _ }) when unwraps name ->
+    taken_apart name names body
   | Let (name, Some params, body) -> function_ env name params body
   | Let (name, None, { form = Lambda (params, body); _ }) ->
     function_
@@ -321,7 +477,9 @@ let rec declaration env (d : Syntax.declaration) =
        | Some interval -> { env with refined = (name, interval) :: env.refined }
        | None -> env)
     , [] )
-  | Type (name, params, constructors) -> variant env name params constructors
+  | Type (name, params, constructors, constraints) ->
+    variant env name params constructors constraints
+  | Newtype (name, body, constraints) -> newtype env name body constraints, []
   | Import ("polars", alias) ->
     if env.strict
     then
@@ -366,12 +524,28 @@ let program env declarations =
     declarations
 ;;
 
-let defined (h : helper) : Scope.defined =
+let reading env (p : Syntax.parameter) body element =
+  let id = fresh_id env p.name in
+  let env = bind env p.name (Value { id; scheme = T.mono (T.vector element) }) in
+  let ctx = Infer.context env in
+  id, finish env ctx (Infer.expr ctx body)
+;;
+
+let reads env p body element =
+  match reading env p body element with
+  | (_ : C.id * C.expr) -> true
+  | exception Diagnostic.Error _ -> false
+;;
+
+let defined env params body (h : helper) : Scope.defined =
   let copy = T.instantiation 1 h.scheme in
-  let params, result = Helper.signature h copy in
-  List.iter (fun p -> T.unify p (T.column (T.single Float))) params;
+  let inputs, result = Helper.signature h copy in
+  List.iter (fun input -> T.unify input (T.column (T.single Float))) inputs;
   T.unify (Helper.scope copy h) (T.single Bool);
-  { base = T.repr result.base; present = T.presence_now result.presence = Some false }
+  { base = T.repr result.base
+  ; of_one_value = T.presence_now result.presence = Some false
+  ; counts_truth = List.for_all (fun p -> reads env p body (T.single Bool)) params
+  }
 ;;
 
 let library =
@@ -381,13 +555,14 @@ let library =
   let define (env : Scope.env) (i : Syntax.item) =
     match i.declaration with
     | Let (name, Some params, body) ->
+      let body = unplaced body in
       let h =
-        match lookup (fst (helper env name params (unplaced body))) name with
+        match lookup (fst (helper env name params body)) name with
         | Some (Helper h) -> { h with shared = false }
         | _ -> invalid_arg "Elaborate.library: a helper binds its name"
       in
       (match Prelude.find name with
-       | Some _ -> { env with defined = (name, defined h) :: env.defined }
+       | Some _ -> { env with defined = (name, defined env params body h) :: env.defined }
        | None -> { env with library = (name, h) :: env.library })
     | _ -> invalid_arg "Elaborate.library: the library defines functions"
   in
@@ -413,11 +588,12 @@ let definition name policy =
        match i.declaration with
        | Let (n, Some [ p ], body) when n = name ->
          let env = environment ~directory:"." ~strict:true () in
-         let id = fresh_id env p.name in
-         let scheme = T.mono (T.vector (T.optional (T.single Float))) in
-         let env = bind env p.name (Value { id; scheme }) in
-         let ctx = Infer.context { env with missing = Some policy } in
-         Some (id, finish env ctx (Infer.expr ctx body))
+         Some
+           (reading
+              { env with missing = Some policy }
+              p
+              body
+              (T.optional (T.single Float)))
        | _ -> None)
     items
 ;;

@@ -73,6 +73,7 @@ rp_format <- function(v, shape, digits = 17) {
       int = format(v, scientific = FALSE),
       float = rp_float(v, digits),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
+      enum = v,
       string = rp_quote(v),
       date = paste0(
         'd"',
@@ -99,6 +100,7 @@ rp_format <- function(v, shape, digits = 17) {
     } else {
       rp_format(v, shape[[2]], digits)
     },
+    newtype = paste0(shape[[2]], "(", rp_format(v, shape[[3]], digits), ")"),
     tuple = paste0(
       "(",
       paste(

@@ -66,6 +66,7 @@ and ('t, 'g) form =
   | Unary of Syntax.unary * ('t, 'g) expression
   | Binary of Syntax.binary * ('t, 'g) expression * ('t, 'g) expression
   | Convert of ('t, 'g) expression
+  | Nominal of ('t, 'g) expression
   | Lift :
       (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
       -> (Ground.t, 'g) form
@@ -139,6 +140,8 @@ and pattern =
   | Present of pattern
   | Between of (constant * bool) option * (constant * bool) option
   | Tag of string * pattern list
+  | Level of string
+  | Unwrapped of pattern
   | Elements of pattern list
   | Fields of (string * id) list
   | Either of pattern list
@@ -213,6 +216,7 @@ module type TRAVERSAL = sig
   val exists : ('t tree -> bool) -> 't tree -> bool
   val columns : 't tree -> string list
   val reads_rows : 't tree -> bool
+  val is_column : string -> 't tree -> bool
   val reduces : 't tree -> bool
   val inlined : 't tree -> 't tree
   val map : ('t tree -> 't tree) -> 't tree -> 't tree
@@ -239,6 +243,7 @@ module type TRAVERSAL = sig
     -> ('t, 't grammar) computed_domain option
 
   val integer_arithmetic : Ground.t tree -> bool
+  val orders_enums : Ground.t tree -> bool
   val called : id list -> Ground.t tree -> id option
   val orders_text : Ground.t tree -> bool
 end

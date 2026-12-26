@@ -24,6 +24,8 @@ let compare start finish op (a : expr) (b : expr) =
   | (Binary ((Equal | Not_equal | Approx), _, _) | Member _) when bare start a ->
     reject "Equality and membership do not chain"
   | _ -> at start finish (Binary (op, a, b))
+let keyword start finish expected found =
+  if found <> expected then Diagnostic.fail ~span:(start, finish) Syntax_error ("Expected " ^ expected ^ ", found " ^ found)
 let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
 let plain = { closed = true; marked = false }
 let open_end start finish edge =
@@ -70,12 +72,17 @@ items: /* empty */ { [] } | items separator { $1 } | items decl separator { { de
 separator: END {} | SEMI {};
 decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | TYPE ident type_params EQ annotation { Alias ($2,$3,$5) }
- | TYPE ident type_params EQ variants { Type ($2,$3,List.rev $5) }
+ | TYPE ident type_params EQ variants deriving { Type ($2,$3,List.rev $5,$6) }
+ | TYPE ident type_params EQ NAME annotation deriving {
+     keyword $startpos($5) $endpos($5) "new" $5;
+     if $3 <> [] then Diagnostic.fail ~span:($startpos($3), $endpos($3)) Syntax_error "A newtype takes no type parameters";
+     Newtype ($2,$6,$7) }
  | IMPORT CONTRACT STRING AS ident { Contract ($3,$5) }
  | SET ident EQ ident { Setting ($2,$4) }
  | binder ident return_type gets expr { Let ($2,None,result_annotation $3 $5) }
  | binder ident LP params RP return_type gets expr { Let ($2,Some (List.map (fun (name,annotation) -> { name; annotation }) $4),result_annotation $6 $8) }
  | expr { Evaluate $1 };
+deriving: /* empty */ { [] } | NAME LP names trailing RP { keyword $startpos($1) $endpos($1) "deriving" $1; List.rev $3 };
 type_params: /* empty */ { [] } | LT names trailing GT { List.rev $2 };
 annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named ($1,List.rev $3) }
  | annotation QUESTION { Optional $1 }
@@ -95,15 +102,20 @@ annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named (
  | LC typed_fields COMMA DOTDOT ident RC { Arow (List.rev $2,Some $5) };
 annotations: annotation %prec GENERIC { [$1] } | annotations COMMA annotation %prec GENERIC { $3 :: $1 };
 variants: BAR variant { [$2] } | variants BAR variant { $3 :: $1 };
-variant: ident { $1,[] } | ident LP typed_fields trailing RP { $1,List.rev $3 };
+variant: ident { { constructor = $1; fields = []; stored = None } }
+ | ident LP typed_fields trailing RP { { constructor = $1; fields = List.rev $3; stored = None } }
+ | ident EQ stored { { constructor = $1; fields = []; stored = Some $3 } };
+stored: signed { $1 } | STRING { Text $1 } | TRUE { Bool true } | FALSE { Bool false };
 typed_fields: ident COLON annotation { [$1,$3] } | typed_fields COMMA ident COLON annotation { ($3,$5) :: $1 };
 arms: arm { [$1] } | arms COMMA arm { $3 :: $1 };
 arm: patterns ARROW expr { { pattern = product (List.rev $1); guard = None; body = $3 } }
  | patterns IF expr ARROW expr { { pattern = product (List.rev $1); guard = Some $3; body = $5 } };
 pattern: alternative { $1 } | pattern BAR alternative { alternatives $1 $3 };
-alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]=$1.[0] then Tag ($1,[]) else Bind $1 }
+alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]=$1.[0] then Tag ({ owner = None; tag = $1 },[]) else Bind $1 }
+ | ident DOT ident { Tag ({ owner = Some $1; tag = $3 },[]) }
+ | ident DOT ident LP patterns trailing RP { Tag ({ owner = Some $1; tag = $3 },List.rev $5) }
  | ident AT alternative { Pas ($1,$3) }
- | ident LP patterns trailing RP { Tag ($1,List.rev $3) }
+ | ident LP patterns trailing RP { Tag ({ owner = None; tag = $1 },List.rev $3) }
  | LC names trailing RC { Precord (List.rev $2) }
  | LC names COMMA DOTDOT RC { Precord (List.rev $2) }
  | literal { Pliteral $1 }

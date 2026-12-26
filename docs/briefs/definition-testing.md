@@ -1,7 +1,8 @@
 # Fast property testing of definitions
 
 **Status:** Accepted for `0.0.0-alpha.3`, beside the
-[self-defining language](self-defining-language.md). Not built yet. The author
+[self-defining language](self-defining-language.md). Steps 1 and 2 of the
+[order of work](#order-of-work) are built. The author
 settled the [decisions](#decisions) on 2026-12-25.
 
 ## Objective

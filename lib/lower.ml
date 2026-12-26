@@ -10,9 +10,16 @@ type context =
   ; bound : (int * C.expr) list
   ; rows : Rows.t
   ; parameters : (int, T.base) Hashtbl.t
+  ; open_numbers : bool
   }
 
-let context env = { env; bound = []; rows = Rows.none; parameters = Hashtbl.create 4 }
+let context ?(open_numbers = false) env =
+  { env; bound = []; rows = Rows.none; parameters = Hashtbl.create 4; open_numbers }
+;;
+
+let settle ctx body =
+  D.iter (fun (x : D.expr) -> T.default ~numbers:(not ctx.open_numbers) x.typ) body
+;;
 
 let ground ctx t =
   Ground.of_solved
@@ -279,11 +286,16 @@ let combine env span typ node =
      | None -> make span typ node)
 ;;
 
+let unwrapped (x : C.expr) =
+  C.remake ~typ:{ x.typ with base = Ground.scalar x.typ } x (Nominal x)
+;;
+
 let rec pattern_values (subject : C.expr) (p : C.pattern) =
   match p with
-  | Wildcard | Equals _ | Missing | Between _ | Tag _ -> []
+  | Wildcard | Equals _ | Missing | Between _ | Tag _ | Level _ -> []
   | Bind id -> [ id, subject ]
   | Named (id, p) -> (id, subject) :: pattern_values subject p
+  | Unwrapped p -> pattern_values (unwrapped subject) p
   | Present p -> pattern_values (C.retype (Ground.present subject.typ) subject) p
   | Fields fields ->
     let typ name =
@@ -370,6 +382,7 @@ let decide
   let rec matches (s : C.expr) = function
     | C.Wildcard | Bind _ | Fields _ -> None
     | Named (_, p) -> matches s p
+    | Unwrapped p -> matches (unwrapped s) p
     | Missing when surely s -> Some (truth false)
     | Present p when surely s -> matches s p
     | Missing -> Some (test (Builtin (Absent, [ s ])))
@@ -400,6 +413,9 @@ let decide
         match List.filter_map Fun.id tests with
         | t :: rest -> Some (List.fold_left (fun a b -> test (Binary (Or, a, b))) t rest)
         | [] -> None)
+    | Level tag ->
+      let level = make span (Ground.required s.typ) (C.Construct (tag, [])) in
+      Some (test (Binary (Equal, s, level)))
     | Tag _ ->
       fail
         span
@@ -431,9 +447,9 @@ let rec takes_apart (x : C.expr) = function
     (match x.node with
      | Tuple xs when List.length xs = List.length ps -> List.exists2 takes_apart xs ps
      | _ -> true)
-  | Named (_, p) | Present p -> takes_apart x p
+  | Named (_, p) | Present p | Unwrapped p -> takes_apart x p
   | Either ps -> List.exists (takes_apart x) ps
-  | Wildcard | Bind _ | Equals _ | Missing | Between _ -> false
+  | Wildcard | Bind _ | Equals _ | Missing | Level _ | Between _ -> false
 ;;
 
 let within ctx (values : (C.id * C.expr) list) =
@@ -446,9 +462,22 @@ let elementwise (t : C.table) =
   { t with schema = List.map (fun (name, typ) -> name, Ground.element typ) t.schema }
 ;;
 
+let holds_table typ =
+  match Ground.payload typ with
+  | Table { fields; _ } ->
+    List.exists
+      (fun (_, field) ->
+         match Ground.payload field with
+         | Table _ -> true
+         | _ -> false)
+      fields
+  | _ -> false
+;;
+
 let rec expr ctx (e : D.expr) : C.expr =
   let go = expr ctx in
   let typ = ground ctx e.typ in
+  if holds_table typ then table_in_cell e.span;
   let here = make e.span typ in
   let combined node = combine ctx.env e.span typ node in
   match e.node with
@@ -463,8 +492,10 @@ let rec expr ctx (e : D.expr) : C.expr =
   | Absolute_path path -> here (Absolute_path path)
   | Embedded (Transform (Table t)) -> here (C.table (elementwise (table ctx t)))
   | Embedded (Transform (Lookup t)) -> here (C.lookup (table ctx t))
+  | Embedded (Transform (Pull t)) -> here (C.pull (table ctx t))
   | Convert x when T.repr x.typ.base = T.repr e.typ.base -> go x
   | Convert x -> combined (Convert (go x))
+  | Nominal x -> here (Nominal (go x))
   | Binary (op, a, b) ->
     let a = go a in
     combined (Binary (op, a, go b))
@@ -539,7 +570,7 @@ and variable ctx span typ id =
     let ids = List.map (fun (p : parameter) -> fresh_id ctx.env p.name) h.parameters in
     let args = List.map2 (fun id typ -> make span typ (C.Variable id)) ids params in
     let body = call ctx span result h args in
-    if C.integer_arithmetic body
+    if C.integer_arithmetic body || C.orders_enums body
     then make span typ (C.Lambda (ids, body))
     else make span typ (C.Variable id)
   | _ -> make span typ (C.Variable id)
@@ -591,7 +622,8 @@ and call ctx span typ (h : helper) args =
       params
       args;
     let body = Helper.opened ctx.env h copy in
-    D.iter (fun x -> T.default x.typ) body;
+    let body = if ctx.open_numbers then Helper.host_promoted body else body in
+    settle ctx body;
     let bound = List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args in
     C.retype typ (expr (within ctx bound) body)
   in
@@ -704,8 +736,8 @@ let helper env (h : helper) =
          then T.set_presence param.presence (not absence))
     (Helper.lifts h)
     params;
-  D.iter (fun x -> T.default ~numbers:false x.typ) body;
-  let ctx = context env in
+  let ctx = context ~open_numbers:true env in
+  settle ctx body;
   make
     body.span
     (ground ctx (T.single (Arrow (params, body.typ))))

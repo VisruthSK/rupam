@@ -1,0 +1,18 @@
+status = "active"
+title = "Spread of extreme integers"
+section = "stdlib.md#reductions"
+program = '''`sd(n)` and `var(n)` by group, at both ends of the Int range, for equal values at the top of it, and for three values two apart'''
+expected = '''the spread to six digits, exactly `0.0` for the equal values'''
+
+[run]
+source = '''
+values := Table([{g = "a", n = 9007199254740991}, {g = "a", n = -9007199254740991}, {g = "b", n = 9007199254740991}, {g = "b", n = 9007199254740991}, {g = "b", n = 9007199254740991}, {g = "c", n = 9007199254740985}, {g = "c", n = 9007199254740987}, {g = "c", n = 9007199254740989}])
+result := values |> summarize(spread := round(sd(n) / 1e15, 6), near := round(var(n), 6) < 5.0, exact := sd(n) == 0.0, by = g) |> arrange(g)
+'''
+
+[expect]
+type = '''Table<{g: String, spread: Float?, near: Bool?, exact: Bool?}>'''
+value = '''g,spread,near,exact
+"a",12.738103,FALSE,FALSE
+"b",0.0,TRUE,TRUE
+"c",0.0,TRUE,FALSE'''

@@ -3,6 +3,10 @@ open Syntax
 let comma f xs = String.concat ", " (List.map f xs)
 let names ns = String.concat ", " (List.map Identifier.quote ns)
 
+let deriving constraints =
+  if constraints = [] then "" else " deriving (" ^ names constraints ^ ")"
+;;
+
 let label_text = function
   | Plain name -> Identifier.quote name
   | Quoted name -> Identifier.backtick name
@@ -52,12 +56,18 @@ let rec annotation = function
     ^ literal_text l
 ;;
 
+let constructor { owner; tag } =
+  Option.fold ~none:"" ~some:(fun owner -> Identifier.quote owner ^ ".") owner
+  ^ Identifier.quote tag
+;;
+
 let rec pattern = function
   | Precord ns -> "{" ^ names ns ^ "}"
   | Wildcard -> "_"
-  | Bind n | Tag (n, []) -> Identifier.quote n
+  | Bind n -> Identifier.quote n
+  | Tag (c, []) -> constructor c
   | Pliteral l -> literal_text l
-  | Tag (n, ps) -> Identifier.quote n ^ "(" ^ comma pattern ps ^ ")"
+  | Tag (c, ps) -> constructor c ^ "(" ^ comma pattern ps ^ ")"
   | Ptuple ps -> "(" ^ comma pattern ps ^ ")"
   | Prange range -> range_text range
   | Palt ps -> String.concat " | " (List.map pattern ps)
@@ -331,7 +341,7 @@ let printer pool =
       ^ (if ps = [] then "" else "<" ^ names ps ^ ">")
       ^ " = "
       ^ annotation t
-    | Type (n, ps, vs) ->
+    | Type (n, ps, vs, constraints) ->
       "type "
       ^ Identifier.quote n
       ^ (if ps = [] then "" else "<" ^ names ps ^ ">")
@@ -339,17 +349,21 @@ let printer pool =
       ^ String.concat
           " "
           (List.map
-             (fun (tag, fs) ->
+             (fun { constructor; fields; stored } ->
                 "| "
-                ^ Identifier.quote tag
+                ^ Identifier.quote constructor
                 ^
-                if fs = []
-                then ""
-                else
+                match fields, stored with
+                | [], None -> ""
+                | [], Some value -> " = " ^ literal_text value
+                | fields, _ ->
                   "("
-                  ^ comma (fun (n, t) -> Identifier.quote n ^ ": " ^ annotation t) fs
+                  ^ comma (fun (n, t) -> Identifier.quote n ^ ": " ^ annotation t) fields
                   ^ ")")
              vs)
+      ^ deriving constraints
+    | Newtype (n, t, constraints) ->
+      "type " ^ Identifier.quote n ^ " = new " ^ annotation t ^ deriving constraints
     | Contract (path, name) ->
       "import contract " ^ Display.literal path ^ " as " ^ Identifier.quote name
     | Setting (name, value) ->
@@ -380,7 +394,7 @@ let declaration d = snd (printer (ref [])) d
 let kind = function
   | Import _ | Contract _ -> `Import
   | Setting _ -> `Set
-  | Alias _ | Type _ -> `Type
+  | Alias _ | Type _ | Newtype _ -> `Type
   | Let _ -> `Let
   | Evaluate _ -> `Evaluate
 ;;

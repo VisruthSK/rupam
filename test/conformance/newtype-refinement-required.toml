@@ -1,0 +1,14 @@
+status = "active"
+title = "Wrapping needs the refinement"
+section = "types.md#newtypes"
+program = '''`Price(x)` with `x : Float` and `type Price = new Float > 0`'''
+expected = '''type error: nothing shows that `x` is positive'''
+
+[run]
+source = '''
+type Price = new Float > 0
+label(x: Float) := Price(x)
+'''
+
+[expect]
+diagnostic = "refinement-required"

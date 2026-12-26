@@ -12,12 +12,14 @@ let run source =
     List.iter
       (fun (name, binding, description) ->
          match (binding : Scope.binding) with
-         | Value { id; _ } ->
+         | Value { id; scheme } ->
            Printf.printf
              "%s : %s = %s\n"
              name
              description
-             (Reference.display (List.assoc id.stamp values))
+             (Reference.display
+                (Ground.of_solved scheme.body)
+                (List.assoc id.stamp values))
          | Helper _ | Table_function _ -> Printf.printf "%s : %s\n" name description
          | Table_value { id; _ } ->
            (match Reference.rows (List.assoc id.stamp values) with
@@ -31,7 +33,7 @@ let run source =
       (Scope.bindings env);
     List.iter
       (fun ((e : Program.expr), v) ->
-         Printf.printf "%s : %s\n" (Reference.display v) (Ground.display e.typ))
+         Printf.printf "%s : %s\n" (Reference.display e.typ v) (Ground.display e.typ))
       shown
   with
   | () -> ()
@@ -525,6 +527,40 @@ let%expect_test "a chain of nested helpers costs linear elaboration" =
     |}]
 ;;
 
+let%expect_test "schemes stay the same size along a chain of helpers" =
+  let indices name source =
+    let env =
+      Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ()
+    in
+    let env, _ = Elaborate.program env (Frontend.parse (Lexing.from_string source)) in
+    match Scope.lookup env name with
+    | Some (Helper h) -> List.length h.scheme.indices
+    | _ -> failwith (name ^ " is not a helper")
+  in
+  let chain (parameters, first, rest) n =
+    let define i body = Printf.sprintf "h%d(%s) := %s\n" i parameters body in
+    define 0 first
+    ^ String.concat
+        ""
+        (List.init n (fun i ->
+           define (i + 1) (Printf.sprintf "h%d(%s) %s" i parameters rest)))
+  in
+  List.iter
+    (fun ((parameters, first, rest) as shape) ->
+       Printf.printf "h(%s) := %s, then h(%s) %s:" parameters first parameters rest;
+       List.iter
+         (fun n -> Printf.printf " %d" (indices (Printf.sprintf "h%d" n) (chain shape n)))
+         [ 5; 10; 20; 40 ];
+       print_newline ())
+    [ "x", "x + 1.0", "+ 1.0"; "x, y", "x + y", "+ 1.0"; "x", "x - mean(x)", "* 2.0" ];
+  [%expect
+    {|
+    h(x) := x + 1.0, then h(x) + 1.0: 6 6 6 6
+    h(x, y) := x + y, then h(x, y) + 1.0: 13 13 13 13
+    h(x) := x - mean(x), then h(x) * 2.0: 8 8 8 8
+    |}]
+;;
+
 let%expect_test "verb options are read against each verb's declaration" =
   let sales = "s := read_csv(\"../conformance/data/sales.csv\")\n" in
   let groups = "g := read_csv(\"../conformance/data/groups.csv\")\n" in
@@ -583,4 +619,59 @@ let%expect_test "verb options are read against each verb's declaration" =
 let%expect_test "an absolute path is text" =
   explain {|absolute(p"data/../sales.csv") == "sales.csv"|};
   [%expect {| accepted |}]
+;;
+
+let%expect_test "statistics of equal values are exact" =
+  let values name count =
+    List.init count (fun i -> Printf.sprintf "{g = %S, i = %d, x = %s}" name i name)
+  in
+  run
+    (Printf.sprintf
+       {|t := Table([%s])
+grouped := t |> summarize(m := mean(x) == max(x), v := var(x) == 0.0, s := sd(x) == 0.0, by = g)
+window := t |> mutate(m := mean(x) == x, c := center(x) == 0.0, s := sd(x) == 0.0, a := some(scale(x)), z := some(standardize(x)), by = g) |> distinct(g, m, c, s, a, z, missing = keep)
+running := t |> mutate(m := cummean(x, order_by = i) == x, by = g) |> distinct(g, m, missing = keep)
+whole := t |> filter(g == "0.1") |> summarize(m := mean(x) == 0.1, v := var(x) == 0.0, s := sd(x) == 0.0)
+vector := mean([0.1, 0.1, 0.1]) == 0.1
+spread := sd([0.7, 0.7, 0.7, 0.7, 0.7, 0.7]) == 0.0
+skipped := sd([0.1, None, 0.1, 0.1], missing = skip) == 0.0
+none := standardize([0.1, 0.1, 0.1])
+small := sd([0.1, 0.10000000000000002]) == 0.0
+large := sd([1000000000000001.0, 1000000000000002.0, 1000000000000004.0]) == sd([1.0, 2.0, 4.0])|}
+       (String.concat ", " (values "0.1" 3 @ values "0.7" 6)));
+  [%expect
+    {|
+    t:
+      g,i,x
+      "0.1",0,0.1
+      "0.1",1,0.1
+      "0.1",2,0.1
+      "0.7",0,0.7
+      "0.7",1,0.7
+      "0.7",2,0.7
+      "0.7",3,0.7
+      "0.7",4,0.7
+      "0.7",5,0.7
+    grouped:
+      g,m,v,s
+      "0.1",TRUE,TRUE,TRUE
+      "0.7",TRUE,TRUE,TRUE
+    window:
+      g,m,c,s,a,z
+      "0.1",TRUE,TRUE,TRUE,FALSE,FALSE
+      "0.7",TRUE,TRUE,TRUE,FALSE,FALSE
+    running:
+      g,m
+      "0.1",TRUE
+      "0.7",TRUE
+    whole:
+      m,v,s
+      TRUE,TRUE,TRUE
+    vector : Bool? = TRUE
+    spread : Bool? = TRUE
+    skipped : Bool? = TRUE
+    none : [Float?] = [None, None, None]
+    small : Bool? = FALSE
+    large : Bool? = TRUE
+    |}]
 ;;

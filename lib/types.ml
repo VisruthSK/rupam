@@ -2,6 +2,7 @@ module S = Solve
 
 type kind =
   | Any
+  | Sortable
   | Comparable
   | Number
   | Date_or_duration
@@ -44,9 +45,24 @@ and base =
   | Record of row
   | Table of row
   | Variant of string * t list
+  | Enum of enumeration
+  | Newtype of newtype
   | Arrow of t list * t
   | Nested of t
   | Var of var ref
+
+and enumeration =
+  { name : string
+  ; levels : (string * Syntax.literal) list
+  ; ordered : bool
+  }
+
+and newtype =
+  { name : string
+  ; holds : base
+  ; comparable : bool
+  ; within : Interval.t option
+  }
 
 and row =
   { fields : (string * t) list
@@ -113,6 +129,13 @@ let rec repr = function
   | b -> b
 ;;
 
+let representation b =
+  match repr b with
+  | Newtype { holds; _ } -> holds
+  | Enum _ -> String
+  | b -> b
+;;
+
 let variable ?width kind level =
   Var (ref (Unbound { level; kind; width; stamp = S.stamp () }))
 ;;
@@ -120,7 +143,7 @@ let variable ?width kind level =
 let fresh_base ?(kind = Any) level =
   match kind with
   | Number -> variable ~width:(S.fresh_width level) kind level
-  | Any | Comparable | Date_or_duration | Date_or_period -> variable kind level
+  | Any | Sortable | Comparable | Date_or_duration | Date_or_period -> variable kind level
 ;;
 
 let width b =
@@ -151,7 +174,7 @@ let single base = { base; shape = known_shape Scalar; presence = known_presence 
 
 let fresh ?(kind = Any) level =
   match kind with
-  | Comparable | Number | Date_or_duration | Date_or_period ->
+  | Sortable | Comparable | Number | Date_or_duration | Date_or_period ->
     single (fresh_base ~kind level)
   | Any ->
     { base = fresh_base level
@@ -224,7 +247,18 @@ and iter_base ?(widths = ignore) ~types ~shapes ~presences b =
     List.iter (fun (_, t) -> go t) row.fields;
     Option.iter (iter_base ~widths ~types ~shapes ~presences) row.rest
   | Arrow (args, result) -> List.iter go (result :: args)
-  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period -> ()
+  | Int
+  | Float
+  | Bool
+  | String
+  | Path
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Enum _
+  | Newtype _ -> ()
 ;;
 
 let rec resolve t = { t with base = resolve_base t.base }
@@ -237,8 +271,19 @@ and resolve_base b =
   | Record row -> Record (resolve_row row)
   | Table row -> Table (resolve_row row)
   | Arrow (args, result) -> Arrow (List.map resolve args, resolve result)
-  | (Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _)
-    as b -> b
+  | ( Int
+    | Float
+    | Bool
+    | String
+    | Path
+    | Date
+    | Time
+    | Regex
+    | Duration
+    | Period
+    | Enum _
+    | Newtype _
+    | Var _ ) as b -> b
 
 and resolve_row row =
   let rec flatten fields = function
@@ -272,7 +317,7 @@ let default ?(numbers = true) t =
     iter_all t ~shapes:ignore ~presences:ignore ~types:(fun v ->
       match !v with
       | Unbound { width = Some width; _ } -> S.set_width width Exact
-      | Unbound { kind = Comparable; _ } -> v := Link Int
+      | Unbound { kind = Sortable | Comparable; _ } -> v := Link Int
       | _ -> ());
   let shapes, presences = indices t in
   S.default ~shapes ~presences
@@ -294,6 +339,8 @@ let printer ?(constant = []) () =
       let same = List.length (List.filter (fun (_, (k, _)) -> k = kind) !names) in
       let n =
         match kind, same with
+        | Sortable, 0 -> "Sortable"
+        | Sortable, n -> "Sortable" ^ string_of_int (n + 1)
         | Comparable, 0 -> "Comparable"
         | Comparable, n -> "Comparable" ^ string_of_int (n + 1)
         | Number, _ -> "Number"
@@ -335,7 +382,7 @@ let printer ?(constant = []) () =
     | Tuple ts -> "(" ^ String.concat ", " (List.map show ts) ^ ")"
     | Record row -> render_row (columns, visible) row
     | Table row -> "Table<" ^ render_row (columns, visible) row ^ ">"
-    | Variant (n, []) -> n
+    | Variant (n, []) | Newtype { name = n; _ } | Enum { name = n; _ } -> n
     | Variant (n, ts) -> n ^ "<" ^ String.concat ", " (List.map show ts) ^ ">"
     | Arrow (args, result) ->
       let collections = fst (indices result) in
@@ -395,12 +442,14 @@ type meeting =
 let meet a b =
   match a, b with
   | Any, k | k, Any -> Narrowed k
+  | Sortable, ((Sortable | Comparable | Number) as k)
+  | ((Comparable | Number) as k), Sortable -> Narrowed k
   | Comparable, Comparable -> Narrowed Comparable
   | Comparable, Number | Number, Comparable | Number, Number -> Narrowed Number
   | Date_or_duration, Date_or_duration -> Narrowed Date_or_duration
   | Date_or_period, Date_or_period -> Narrowed Date_or_period
-  | Comparable, (Date_or_duration | Date_or_period)
-  | (Date_or_duration | Date_or_period), Comparable
+  | (Sortable | Comparable), (Date_or_duration | Date_or_period)
+  | (Date_or_duration | Date_or_period), (Sortable | Comparable)
   | Date_or_duration, Date_or_period
   | Date_or_period, Date_or_duration -> Only_date
   | Number, (Date_or_duration | Date_or_period)
@@ -410,11 +459,28 @@ let meet a b =
 let admits kind t =
   match kind, t with
   | Any, _
-  | Comparable, (String | Date | Time)
+  | Sortable, (Bool | String | Date | Time | Enum _)
+  | Comparable, (Bool | String | Date | Time)
   | Date_or_duration, (Date | Duration)
   | Date_or_period, (Date | Period) -> true
-  | (Comparable | Number), t -> numeric t
+  | (Sortable | Comparable), Newtype { comparable; _ } -> comparable
+  | Comparable, Enum { ordered; _ } -> ordered
+  | (Sortable | Comparable | Number), t -> numeric t
   | (Date_or_duration | Date_or_period), _ -> false
+;;
+
+let rec unordered_enum base =
+  match repr base with
+  | Enum ({ ordered = false; _ } as enumeration) -> Some enumeration
+  | Nested t -> unordered_enum t.base
+  | _ -> None
+;;
+
+let rec needs_order base =
+  match repr base with
+  | Var { contents = Unbound { kind = Comparable; _ } } -> true
+  | Nested t -> needs_order t.base
+  | _ -> false
 ;;
 
 let rec unify ?at a b =
@@ -492,6 +558,8 @@ and unify_base ?at a b =
   | Regex, Regex
   | Duration, Duration
   | Period, Period -> ()
+  | Newtype m, Newtype n when m.name = n.name -> ()
+  | Enum m, Enum n when m.name = n.name -> ()
   | Nested x, Nested y -> unify x y
   | Tuple xs, Tuple ys when List.length xs = List.length ys -> List.iter2 unify xs ys
   | Variant (m, xs), Variant (n, ys) when m = n && List.length xs = List.length ys ->
@@ -579,6 +647,10 @@ let generalize_over level t others =
 
 let generalize level t = generalize_over level t []
 
+let simplify_presences level ~kept =
+  S.simplify_presences level ~kept:(List.concat_map (fun t -> snd (indices t)) kept)
+;;
+
 let instantiation level { quantified; indices; _ } =
   match S.copy level indices, quantified with
   | None, [] -> Fun.id
@@ -608,8 +680,18 @@ let instantiation level { quantified; indices; _ } =
       | Record row -> Record (copy_row row)
       | Table row -> Table (copy_row row)
       | Arrow (args, result) -> Arrow (List.map copy args, copy result)
-      | (Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period) as
-        b -> b
+      | ( Int
+        | Float
+        | Bool
+        | String
+        | Path
+        | Date
+        | Time
+        | Regex
+        | Duration
+        | Period
+        | Enum _
+        | Newtype _ ) as b -> b
     and copy_row { fields; rest } =
       { fields = List.map (fun (n, t) -> n, copy t) fields
       ; rest = Option.map copy_base rest

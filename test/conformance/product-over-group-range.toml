@@ -1,0 +1,15 @@
+status = "active"
+title = "Product over a group's range"
+section = "types.md#shapes-and-lifting"
+program = '''`summarize(orders := prod(1..n()))` over 3 rows'''
+expected = '''6: a range whose bound is the group's own count'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+result := students |> summarize(orders := prod(1..n()))
+'''
+
+[expect]
+value = '''orders
+6.0'''

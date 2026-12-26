@@ -19,6 +19,8 @@ type value =
   | List of value list
   | Record of (string * value) list
   | Variant of string * value list
+  | Level of int * string
+  | Wrapped of string * value
   | Closure of C.id list * C.expr * env
   | Primitive of string
   | Frame of frame
@@ -56,13 +58,38 @@ let rec written float = function
     "{"
     ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ written float v) fs)
     ^ "}"
-  | Variant (n, []) -> n
+  | Variant (n, []) | Level (_, n) -> n
   | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
+  | Wrapped (n, v) -> n ^ "(" ^ written float v ^ ")"
   | Closure _ | Primitive _ -> "<function>"
   | Frame f -> Printf.sprintf "<table of %d rows>" f.rows
 ;;
 
-let display = written (Display.digits Display.default_digits)
+let rec wrapped (typ : T.t) v =
+  match T.vector_element typ, typ.base, v with
+  | _, _, Missing -> Missing
+  | Some element, _, List vs -> List (List.map (wrapped element) vs)
+  | Some _, _, v -> v
+  | None, Nested typ, v -> wrapped typ v
+  | None, Newtype { name; _ }, v -> Wrapped (name, v)
+  | None, Tuple types, Tuple vs -> Tuple (List.map2 wrapped types vs)
+  | None, Record row, Record fields ->
+    let field (n, v) =
+      n, Option.fold (List.assoc_opt n row.fields) ~none:v ~some:(fun t -> wrapped t v)
+    in
+    Record (List.map field fields)
+  | None, _, v -> v
+;;
+
+let rec bare = function
+  | Wrapped (_, v) -> v
+  | Tuple vs -> Tuple (List.map bare vs)
+  | List vs -> List (List.map bare vs)
+  | Record fields -> Record (List.map (fun (n, v) -> n, bare v) fields)
+  | v -> v
+;;
+
+let display typ v = written (Display.digits Display.default_digits) (wrapped typ v)
 
 let rows = function
   | Frame f ->
@@ -391,6 +418,12 @@ let builtin e call (row : Prelude.row) args =
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
+let mean xs =
+  let per_value total = total /. float_of_int (List.length xs) in
+  let middle = per_value (List.fold_left ( +. ) 0. xs) in
+  middle +. per_value (List.fold_left (fun total x -> total +. (x -. middle)) 0. xs)
+;;
+
 let aggregate e (reduction : Prelude.reduction) policy values =
   if policy = C.Fail && Array.mem Missing values
   then fail e Missing_under_error "A reduction met a missing value and missing = error"
@@ -439,10 +472,13 @@ let aggregate e (reduction : Prelude.reduction) policy values =
          then sorted.(n / 2)
          else (sorted.((n / 2) - 1) +. sorted.(n / 2)) /. 2.)
     | Var, _ ->
-      let m = List.fold_left ( +. ) 0. (floats xs) /. float_of_int n in
-      let squares = List.map (fun x -> (x -. m) *. (x -. m)) (floats xs) in
+      let from_mean values =
+        let m = mean values in
+        List.map (fun x -> x -. m) values
+      in
+      let squares = List.map (fun d -> d *. d) (from_mean (from_mean (floats xs))) in
       Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
-    | (Mean | Sd), _ -> invalid_arg "Reference.aggregate: defined in Rupam")
+    | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
 ;;
 
 let rec matches env (p : C.pattern) v =
@@ -464,8 +500,11 @@ let rec matches env (p : C.pattern) v =
     let below = Option.fold ~none:true ~some:(within (-1)) high in
     if above && below then Some env else None
   | Between _, _ -> None
-  | Tag (n, ps), Variant (m, vs) when n = m -> all env ps vs
+  | Unwrapped p, v -> matches env p v
+  | Tag (n, ps), Variant (m, vs) when n = m -> all env ps (List.map bare vs)
   | Tag _, _ -> None
+  | Level tag, Level (_, name) when tag = name -> Some env
+  | Level _, _ -> None
   | Elements ps, Tuple vs -> all env ps vs
   | Elements _, _ -> None
   | Fields fs, Record values ->
@@ -614,20 +653,19 @@ let rec eval env ?rows (e : C.expr) =
           let read = List.filteri (fun i _ -> i <= place) xs in
           absent_under e decision ~mine ~read (fun () ->
             let total = aggregate e (Fold Add) Skip (Array.of_list read) in
-            let present = List.length (List.filter (( <> ) Missing) read) in
-            if average then Float (number total /. float_of_int present) else total)
+            let present = List.filter (( <> ) Missing) read in
+            if average then Float (mean (List.map number present)) else total)
         | Shift { positions; input; default } ->
           let source = place - positions in
           if source >= 0 && source < Array.length sorted
           then value input sorted.(source)
           else Option.fold ~none:Missing ~some:here default))
-  | Reduce (((Mean | Sd) as r), decision, x) ->
+  | Reduce ((Defined _ as r), decision, x) ->
     let values =
       match rows with
-      | Some ({ group; _ } as at) ->
-        List
-          (List.map (fun row -> eval env ~rows:{ at with row } x) (Array.to_list group))
-      | None -> here x
+      | Some at when Ground.vector_element x.typ = None ->
+        List (Array.to_list (each_row env at x))
+      | Some _ | None -> here x
     in
     let id, body = definition (r, C.decided decision) in
     eval
@@ -636,13 +674,9 @@ let rec eval env ?rows (e : C.expr) =
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
     (match rows with
-     | Some ({ group; _ } as at) ->
-       aggregate
-         e
-         r
-         policy
-         (Array.map (fun row -> eval env ~rows:{ at with row } x) group)
-     | None ->
+     | Some at when Ground.vector_element x.typ = None ->
+       aggregate e r policy (each_row env at x)
+     | Some _ | None ->
        (match here x with
         | List xs -> aggregate e r policy (Array.of_list xs)
         | _ -> invalid_arg "A reduction outside a table"))
@@ -669,6 +703,7 @@ let rec eval env ?rows (e : C.expr) =
        then fail e Conversion_range "Int() was given a value outside the Int range"
        else Int (Integer.of_int (Float.to_int f))
      | v, _ -> v)
+  | Nominal x -> here x
   | Lift (bound, body) ->
     let values = List.map (fun (id, x) -> id.C.stamp, here x) bound in
     if List.exists (fun (_, v) -> v = Missing) values
@@ -719,7 +754,11 @@ let rec eval env ?rows (e : C.expr) =
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
   | Call { helper; args; _ } ->
     apply e (here (C.remake e (Variable helper))) (List.map here args)
-  | Construct (n, xs) -> Variant (n, List.map here xs)
+  | Construct (n, []) when Ground.levels e.typ <> None ->
+    let levels = Option.get (Ground.levels e.typ) in
+    Level (Option.get (List.find_index (String.equal n) levels), n)
+  | Construct (n, xs) ->
+    Variant (n, List.map (fun (x : C.expr) -> wrapped x.typ (here x)) xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body
   | Tuple xs -> Tuple (List.map here xs)
   | List xs -> List (List.map here xs)
@@ -795,7 +834,12 @@ let rec eval env ?rows (e : C.expr) =
     if frame.rows = 0
     then Missing
     else Record (List.map (fun (n, cells) -> n, cells.(0)) frame.columns)
+  | Embedded (Transform (Pull t)) ->
+    List (Array.to_list (snd (List.hd (table env t).columns)))
   | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
+
+and each_row env ({ group; _ } as at) x =
+  Array.map (fun row -> eval env ~rows:{ at with row } x) group
 
 and apply e f args =
   match f with
