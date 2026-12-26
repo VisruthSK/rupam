@@ -1,0 +1,16 @@
+status = "active"
+title = "The extreme rows of an ordered enum column"
+section = "types.md#variants-and-enums"
+program = '''`slice_max` on an enum column by group, then `slice_min` on a computed enum, with `deriving (comparable)`'''
+expected = '''the listed order of the levels; tied rows are kept'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+s := Table([{id = 1, g = 1, size = Mid}, {id = 2, g = 1, size = High}, {id = 3, g = 2, size = Low}, {id = 4, g = 2, size = Mid}, {id = 5, g = 2, size = Mid}])
+t := s |> slice_max(size, n = 1, by = g) |> mutate(grade := if (id > 4) High else if (id > 2) Low else Mid) |> slice_min(grade, n = 1) |> arrange(id)
+'''
+
+[expect]
+value = '''id,g,size,grade
+4,2,Mid,Low'''

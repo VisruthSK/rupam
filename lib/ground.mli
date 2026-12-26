@@ -71,6 +71,13 @@ val sexp_of_base : base -> Sexplib0.Sexp.t
 val scalar : t -> base
 val anything : t
 val payload : t -> base
+
+type scale =
+  { names : string list
+  ; ordered : bool
+  }
+
+val scale : t -> scale option
 val levels : t -> string list option
 val agree : t -> t -> bool
 val agree_all : t list -> t list -> bool

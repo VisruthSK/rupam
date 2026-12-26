@@ -1,5 +1,21 @@
-status = "pending"
+status = "active"
 title = "Expand over enum levels"
 section = "tables.md#reshaping-and-combining"
-program = '''`expand` over known enum with an unobserved level and year `2025..2026`'''
-expected = '''complete Cartesian product, including unobserved level'''
+program = '''`expand(size, year = 2025..2026)` where no row holds `Mid`'''
+expected = '''complete Cartesian product, including the unobserved level'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+s := Table([{size = High, n = 1}, {size = Low, n = 2}, {size = High, n = 3}])
+t := s |> expand(size, year = 2025..2026) |> arrange(size, year)
+'''
+
+[expect]
+value = '''size,year
+Low,2025
+Low,2026
+Mid,2025
+Mid,2026
+High,2025
+High,2026'''

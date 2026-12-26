@@ -137,7 +137,8 @@ let conditions ~each_row ~stops e =
           absorbed scope s;
           note scope (Date_range e);
           false
-        | Builtin (Parse ((Primitive_text _ as expected), Fails), [ s ]) ->
+        | Builtin (Parse (((Primitive_text _ | Stored_value) as expected), Fails), [ s ])
+          ->
           absorbed scope s;
           note scope (Parsed { text = s; value = e; expected });
           false

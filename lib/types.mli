@@ -106,6 +106,7 @@ val allows : shape_var -> shape -> bool
 val mono : t -> scheme
 val closed : (string * t) list -> row
 val repr : base -> base
+val stored_base : enumeration -> base
 val unordered_enum : base -> enumeration option
 val needs_order : base -> bool
 val representation : base -> base

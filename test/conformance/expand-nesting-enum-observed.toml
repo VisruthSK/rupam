@@ -1,0 +1,18 @@
+status = "active"
+title = "Nesting an enum keeps observed levels"
+section = "tables.md#reshaping-and-combining"
+program = '''`expand(nesting(size))` and `expand(nesting(size), missing = skip)`'''
+expected = '''only the observed levels'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+s := Table([{size = High, n = 1}, {size = Low, n = 2}, {size = High, n = 3}])
+o := s |> mutate(size := if (n == 3) None else Some(size)) |> expand(nesting(size), missing = skip)
+t := s |> expand(nesting(size)) |> bind_rows(o) |> arrange(size) |> summarize(rows := n(), by = size) |> arrange(size)
+'''
+
+[expect]
+value = '''size,rows
+Low,2
+High,2'''
