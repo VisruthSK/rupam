@@ -151,7 +151,10 @@ helped := people |> filter(above(age, income), missing = skip)
 direct_apart := people |> filter(2 < age - income, missing = skip)
 helped_apart := people |> filter(apart(age, income), missing = skip)
 direct_real := people |> filter(-1 <= age + score)
-helped_real := people |> filter(above(age, score))|};
+helped_real := people |> filter(above(age, score))
+near(x, y) := x - 8 <= y
+direct_zero := people |> mutate(zero := 0) |> filter(age - 8 <= zero)
+helped_zero := people |> mutate(zero := 0) |> filter(near(age, zero))|};
   [%expect
     {|
     above : (Number, Number) -> Bool

@@ -94,18 +94,18 @@ let rec reach step e =
   | Int | Bool | Text | Date -> exactly found.largest
 
 and quotient step e a b =
-  let largest = probed step e in
   let divisor = reach step b in
-  if a.error = 0. && divisor.error = 0.
-  then exactly largest
-  else (
-    match step.values b with
-    | None -> unbounded
-    | Some values ->
-      let nearest = smallest_of values -. divisor.error in
-      if nearest <= 0.
-      then unbounded
-      else rounded largest ((a.error +. times largest divisor.error) /. nearest))
+  match step.values b with
+  | None -> unbounded
+  | Some values ->
+    let nearest = smallest_of values -. divisor.error in
+    if nearest <= 0.
+    then unbounded
+    else (
+      let largest = Float.min (probed step e) (a.largest /. nearest) in
+      let by_reciprocal = 2. *. unit_roundoff *. largest in
+      let error = (a.error +. times largest divisor.error) /. nearest in
+      rounded largest (error +. by_reciprocal))
 
 and root step e a =
   let largest = probed step e in

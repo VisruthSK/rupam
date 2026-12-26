@@ -31,11 +31,12 @@ the unit roundoff, 2^-53:
 | `mean` | `2 * u * sum(abs(x))` |
 | `sd` | `2 * n * u * sum(abs(x))` |
 
-Generated pipelines have no fixed tolerance either. Arithmetic on single rows
-rounds alike everywhere, so only a reduction or a running total can bring in a
-difference. The test bounds that difference from the values the reduction read
-and carries the bound through the later steps. A column without one compares
-exactly. When rows or groups of one step fail for different reasons, a session
+Generated pipelines have no fixed tolerance either. Other arithmetic on single
+rows rounds alike everywhere, so only a reduction, a running total or a division
+can bring in a difference. Polars multiplies by the reciprocal of a constant
+divisor, which rounds twice. The test bounds each difference from the values that
+the step read and carries the bound through the later steps. A column without one
+compares exactly. When rows or groups of one step fail for different reasons, a session
 may report any of the errors that some of the rows give in the reference. The
 sign of a zero compares exactly in Python and is ignored in R, which stores an
 `Int` as a double and so can give its zero a sign.

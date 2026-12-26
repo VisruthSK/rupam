@@ -216,11 +216,17 @@ let combined kinds =
   else Literals
 ;;
 
+let holds_whole_values t e =
+  Option.bind (subject_of t e) (interval_of t)
+  |> Option.fold ~none:false ~some:Interval.whole
+;;
+
 let rec operands : type t. t facts -> t C.tree -> operands =
   fun t e ->
   match t.number e.typ with
   | Whole -> Whole_operands
   | Real | Other -> Unknown_operands
+  | Undecided when holds_whole_values t e -> Literals
   | Undecided | Generic ->
     (match (C.inlined e).node with
      | Constant (Int _ | Number _) | Absent -> Literals

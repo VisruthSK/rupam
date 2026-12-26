@@ -553,6 +553,7 @@ results are compared. A pending case is specified but not yet implemented.
 | csv-declared-text | Declared text is read exactly | a CSV column declared `String` that holds `1.5` and `nan` | the exact text `nan`, not a missing value | active |
 | csv-empty-and-missing-text | Empty strings and missing values in CSV | write/read required empty string and optional None to CSV | quoted empty string stays present; unquoted empty remains missing | pending |
 | csv-fields-empty-or-malformed | CSV fields that are empty or malformed | malformed numeric CSV field; quoted empty text; unquoted empty field; large exact integer | schema error; present empty string; None; exact integer | pending |
+| csv-negative-zero | A negative zero is read with its sign | a CSV column declared `Float` that holds `-0` and `1` | `-0.0` and `1.0` | active |
 | declared-column-all-empty | Declared column with only empty cells | `read_csv(..., schema = {id: Int, score: Int?})` where every `score` cell is empty | accepted: an empty cell parses as any declared type, so `score : Int?` holds only missing values | active |
 | declared-schema-without-rows | Declared schema with no rows | `read_csv(..., schema = {id: Int, when: Date})` on a file with a header and no rows | accepted: with no values every column parses as declared; an empty `{id: Int, when: Date}` table | active |
 | infinity-float-column | Infinity in a float column | source file with infinity in a float column | read fails | pending |
