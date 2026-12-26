@@ -165,6 +165,9 @@ helped_zero := people |> mutate(zero := 0) |> filter(near(age, zero))|};
     helped_apart : Table<{age: Int, income: Int, score: Float}> where age - income in 3..
     direct_real : Table<{age: Int, income: Int?, score: Float}>
     helped_real : Table<{age: Int, income: Int?, score: Float}>
+    near : (Number, Number) -> Bool
+    direct_zero : Table<{age: Int, income: Int?, score: Float, zero: Int}> where age in ..8, zero in 0..0, age - zero in ..8
+    helped_zero : Table<{age: Int, income: Int?, score: Float, zero: Int}> where age in ..8, zero in 0..0, age - zero in ..8
     |}]
 ;;
 
