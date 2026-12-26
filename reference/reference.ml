@@ -397,6 +397,23 @@ let builtin e call (row : Prelude.row) args =
   | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
+  | Parse (Stored_value, invalid), [ value ] ->
+    let same (_, (stored : C.constant)) =
+      match value, stored with
+      | Int a, (Int b | Number b) -> a = b
+      | Float a, Float b -> a = b
+      | Float a, (Int b | Number b) -> a = Integer.to_float b
+      | Text a, Text b -> a = b
+      | Bool a, Bool b -> a = b
+      | Date a, Date b -> a = b
+      | Time a, Time b -> a = b
+      | _ -> false
+    in
+    let levels = Host.stored e in
+    (match List.find_index same levels, invalid with
+     | Some i, _ -> Level (i, fst (List.nth levels i))
+     | None, Is_missing -> Missing
+     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected Stored_value))
   | Parse (parsed, invalid), s :: format ->
     let text = text s in
     let value =
@@ -1165,6 +1182,29 @@ and stage env frame (step : C.step) =
     let order = Array.copy all in
     Array.stable_sort (compare_rows keys) order;
     subset order
+  | Sample { n; seed; by } ->
+    let whole x =
+      match eval env x with
+      | Int i -> Integer.to_int i
+      | _ -> invalid_arg "Reference.stage: a sample takes whole numbers"
+    in
+    let keys = List.map (fun (_, cells) -> Array.get cells, C.Ascending) frame.columns in
+    let shuffled = Array.copy all in
+    Array.stable_sort (compare_rows keys) shuffled;
+    let state = Random.State.make [| whole seed |] in
+    for last = frame.rows - 1 downto 1 do
+      let chosen = Random.State.int state (last + 1) in
+      let row = shuffled.(last) in
+      shuffled.(last) <- shuffled.(chosen);
+      shuffled.(chosen) <- row
+    done;
+    let n = whole n in
+    let first group =
+      let drawn = Array.to_seq shuffled |> Seq.filter (fun row -> Array.mem row group) in
+      List.of_seq (Seq.take n drawn)
+    in
+    let groups = if by = [] then [ all ] else List.map snd (groups by) in
+    subset (Array.of_list (List.concat_map first groups))
   | Take n -> subset (Array.sub all 0 (min n frame.rows))
   | Distinct names ->
     let selected =
@@ -1273,16 +1313,21 @@ and stage env frame (step : C.step) =
     let groups = groups ids in
     let names = List.assoc names_from frame.columns
     and values = List.assoc values_from frame.columns in
+    let named i =
+      match names.(i) with
+      | Text name | Level (_, name) -> Some name
+      | _ -> None
+    in
     let cell group level =
-      match List.filter (fun i -> names.(i) = Text level) (Array.to_list group) with
+      match List.filter (fun i -> named i = Some level) (Array.to_list group) with
       | [] -> absent
       | [ i ] -> values.(i)
       | _ -> Diagnostic.fail Duplicate_pivot_cell "Two rows produce the same pivot cell"
     in
     Array.iter
       (fun i ->
-         match names.(i) with
-         | Text l when List.mem l levels -> ()
+         match named i with
+         | Some l when List.mem l levels -> ()
          | _ -> Diagnostic.fail Pivot_shape "A pivot key is not one of the levels")
       all;
     { rows = List.length groups

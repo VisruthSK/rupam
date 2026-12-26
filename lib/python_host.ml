@@ -643,6 +643,18 @@ and node names (e : C.expr) : P.expr =
     P.Call
       ( P.Name "sorted"
       , [ P.Positional (go x); P.Keyword ("key", P.Attribute (P.List order, "index")) ] )
+  | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+    let levels = Host.stored e in
+    let named =
+      P.Dict (List.map (fun (tag, value) -> constant value, P.Str tag) levels)
+    in
+    let found () = P.meth named "get" [ P.Positional (go x) ] in
+    (match invalid with
+     | Is_missing -> found ()
+     | Fails when Host.checked names ->
+       P.call "rp_parsed" [ found (); P.Str (Prelude.expected Stored_value) ]
+     | Fails when Host.stored_as_named levels -> go x
+     | Fails -> P.Subscript (named, go x))
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)

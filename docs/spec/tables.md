@@ -24,6 +24,7 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 | `arrange(a, desc(b))` | rows sorted lexicographically; establishes order |
 | `slice_head(n = 5)` | first rows, requiring total order |
 | `slice_min(x, n = 5)`, `slice_max(x, n = 5)` | extreme rows with explicit tie semantics |
+| `slice_sample(n = 5, seed = 1)` | rows drawn at random without replacement; the seed is required |
 | `summarize(name := e, ..., by = keys)` | one row per nonempty group: keys, then summaries; one row when ungrouped |
 | `count(a, b)` | `summarize(n := n(), by = [a, b])` |
 | `distinct(a, b)` | only the selected key columns, one row per distinct combination; optional keys take `missing =` as grouping keys do |
@@ -322,6 +323,10 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
   policy; `keep` includes missing as a distinct level and uses exact
   grouping equivalence for completion (not join matching). `skip` excludes
   missing values from generated domains, not from the retained source.
+  With `keep`, an enum column that can be missing supplies its declared values
+  and `None`, whether or not a row is missing, so the combinations do not
+  depend on the data. A required enum column supplies no `None`, and other
+  optional columns supply missing only where a row has it.
   Both verbs support local `by =` and return unordered tables. `complete`
   keeps the input's column order.
 - Inferred-schema provenance survives transformations, including joins and
@@ -454,6 +459,16 @@ General partial-order data structures are not needed for these verbs.
   slice within each group and keeps every column. Missing group keys follow
   the same policy as grouped `mutate`. A grouped `slice_head` keeps the
   established order; a grouped `slice_min` or `slice_max` establishes none.
+- `slice_sample(n = 5, seed = 1)` draws `n` different rows at random, or every
+  row when there are fewer. With `by =` it draws from each group. It is a pure
+  verb: it neither reads nor changes the stream of `set_seed`, so it works in
+  any function. Every set of `n` rows is equally likely, and equal rows count
+  separately. The rows drawn depend on the seed, the rows and columns of the
+  table, and the locked package versions. They do not depend on the order in
+  which the rows arrive, on the number of threads or on the execution engine.
+  R and Python need not draw the same rows. The result has no order. `n` is a
+  constant from 0, and `seed` one from 0 to 2147483647: written directly, bound
+  to a name, or passed to a helper.
 - Filtering, projection, renaming, row-preserving mutation and head slicing
   preserve established observation order. Removing or changing sort columns
   retains the sequence but not the claim it is sorted by their new values;

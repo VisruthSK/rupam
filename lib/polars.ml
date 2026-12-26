@@ -5,7 +5,8 @@ module P = Python_syntax
 let pl name = P.Attribute (P.Name "pl", name)
 let col n = P.Call (pl "col", [ P.Positional (P.Str n) ])
 let positional xs = List.map (fun x -> P.Positional x) xs
-let cast x dtype = P.meth x "cast" [ P.Positional (pl dtype) ]
+let cast_to x dtype = P.meth x "cast" [ P.Positional dtype ]
+let cast x dtype = cast_to x (pl dtype)
 let alias n e = P.meth e "alias" [ P.Positional (P.Str n) ]
 let wide e = cast e "Int128"
 let length = cast (P.Call (pl "len", [])) "Int64"
@@ -18,15 +19,16 @@ let choose condition yes no =
 ;;
 
 let dtype t =
-  match T.scalar t with
-  | Int -> "Int64"
-  | Float -> "Float64"
-  | Bool -> "Boolean"
-  | Date -> "Date"
-  | Time -> "Time"
-  | Duration -> "Duration"
-  | Period -> "Int64"
-  | _ -> "String"
+  match T.levels t, T.scalar t with
+  | Some levels, _ -> P.Call (pl "Enum", [ P.Positional (P.names levels) ])
+  | None, Int -> pl "Int64"
+  | None, Float -> pl "Float64"
+  | None, Bool -> pl "Boolean"
+  | None, Date -> pl "Date"
+  | None, Time -> pl "Time"
+  | None, Duration -> pl "Duration"
+  | None, Period -> pl "Int64"
+  | None, _ -> pl "String"
 ;;
 
 let extreme (keeps : P.operator) a b =
@@ -182,10 +184,8 @@ let columnar =
 let rec expression ~checked ~scalar (e : C.expr) : P.expr =
   let go = expression ~checked ~scalar in
   if not (columnar e)
-  then
-    P.Call (pl "lit", [ P.Positional (scalar e); P.Keyword ("dtype", pl (dtype e.typ)) ])
+  then P.Call (pl "lit", [ P.Positional (scalar e); P.Keyword ("dtype", dtype e.typ) ])
   else (
-    Host.refuse_enum_column e;
     match e.node with
     | Column n -> col n
     | If (c, a, b) -> choose (go c) (go a) (go b)
@@ -196,6 +196,27 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
        | Is_missing -> parse_primitive kind text
        | Fails when checked -> parse_primitive kind text
        | Fails -> read_primitive kind text)
+    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+      let total = invalid = Fails && not checked in
+      let levels = Host.stored e in
+      if Host.stored_as_named levels
+      then
+        P.meth
+          (go x)
+          "cast"
+          (P.Positional (dtype e.typ)
+           :: (if total then [] else [ P.Keyword ("strict", P.Bool false) ]))
+      else (
+        let level (tag, value) =
+          let typ = T.single (T.scalar x.typ) in
+          scalar (C.solved e.span typ (Constant value)), P.Str tag
+        in
+        P.meth
+          (go x)
+          "replace_strict"
+          ([ P.Positional (P.Dict (List.map level levels)) ]
+           @ (if total then [] else [ P.Keyword ("default", P.Null) ])
+           @ [ P.Keyword ("return_dtype", dtype e.typ) ]))
     | Builtin (Parse (Date_text, Fails), [ s; { node = Constant (Picture p); _ } ]) ->
       let text = go s
       and format = P.Str (Date_format.strftime p) in
@@ -442,7 +463,7 @@ let vector_window (e : C.expr) (input : C.expr) values =
     P.Call
       ( pl "DataFrame"
       , [ P.Positional (P.Dict [ P.Str "x", values ])
-        ; P.Keyword ("schema", P.Dict [ P.Str "x", pl (dtype input.typ) ])
+        ; P.Keyword ("schema", P.Dict [ P.Str "x", dtype input.typ ])
         ] )
   in
   let result = expression ~checked:false ~scalar:(fun _ -> assert false) window in
@@ -558,7 +579,7 @@ let combinations ~checked ~scalar (grid : C.grid) =
                 "explode"
                 [ P.Positional (P.Str name); P.Keyword ("empty_as_null", P.Bool false) ]
             ; P.link "drop_nulls" [ P.Positional (P.Str name) ]
-            ; P.link "with_columns" [ P.Positional (cast (col name) (dtype holds)) ]
+            ; P.link "with_columns" [ P.Positional (cast_to (col name) (dtype holds)) ]
             ; unique
             ] ))
     else
@@ -566,7 +587,7 @@ let combinations ~checked ~scalar (grid : C.grid) =
         ( P.Call
             ( pl "LazyFrame"
             , [ P.Positional (P.Dict [ P.Str name, scalar values ])
-              ; P.Keyword ("schema", P.Dict [ P.Str name, pl (dtype holds) ])
+              ; P.Keyword ("schema", P.Dict [ P.Str name, dtype holds ])
               ] )
         , [ unique ] )
   in
@@ -599,6 +620,8 @@ let combinations ~checked ~scalar (grid : C.grid) =
     after (supplied name holds values) (List.map join rest)
   | domains -> after (read []) (List.map join domains)
 ;;
+
+let drawn = ".drawn"
 
 let step ~checked ~scalar span : C.step -> P.link list =
   let go = expression ~checked ~scalar in
@@ -637,6 +660,24 @@ let step ~checked ~scalar span : C.step -> P.link list =
             , P.List (List.map (fun (_, d) -> P.Bool (d = C.Descending)) keys) )
         ; P.Keyword ("nulls_last", P.Bool true)
         ]
+    ]
+  | Sample { n; seed; by } ->
+    let draw = P.Call (pl "int_range", [ P.Positional length ]) in
+    let chosen =
+      match by with
+      | [] -> P.Binary (Less, col drawn, scalar n)
+      | _ ->
+        let place = P.meth (col drawn) "rank" [ P.Positional (P.Str "ordinal") ] in
+        P.Binary (Less_equal, P.meth place "over" [ P.Positional (P.names by) ], scalar n)
+    in
+    [ at "sort" [ P.Positional (P.Call (pl "all", [])) ]
+    ; at
+        "with_columns"
+        [ P.Positional
+            (alias drawn (P.meth draw "shuffle" [ P.Keyword ("seed", scalar seed) ]))
+        ]
+    ; at "filter" [ P.Positional chosen ]
+    ; at "drop" [ P.Positional (P.Str drawn) ]
     ]
   | Take n -> [ at "head" [ P.Positional (P.Int (string_of_int n)) ] ]
   | Distinct _ -> [ at "unique" [ P.Keyword ("maintain_order", P.Bool true) ] ]
@@ -769,7 +810,7 @@ let file (f : Ground.t C.file) ~path =
           ; P.link
               "cast"
               [ P.Positional
-                  (P.Dict (List.map (fun (n, t) -> P.Str n, pl (dtype t)) f.columns))
+                  (P.Dict (List.map (fun (n, t) -> P.Str n, dtype t) f.columns))
               ]
           ] )
     | format ->
@@ -779,7 +820,7 @@ let file (f : Ground.t C.file) ~path =
           @ (if format = Input.Tsv then [ P.Keyword ("separator", P.Str "\t") ] else [])
           @ [ P.Keyword
                 ( "schema_overrides"
-                , P.Dict (List.map (fun (n, t) -> P.Str n, pl (dtype t)) f.columns) )
+                , P.Dict (List.map (fun (n, t) -> P.Str n, dtype t) f.columns) )
             ; P.Keyword ("null_values", P.Str "")
             ] )
   in
@@ -844,7 +885,7 @@ let staged ~checked ~scalar (s : C.stage) =
       [ P.Str place; P.Int (string_of_int count); P.names columns ]
   | Pivot_wider { ids; names_from; levels; _ } ->
     P.call "rp_pivot_keys" [ apply (); P.names ids; P.Str names_from; P.names levels ]
-  | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _ -> computed []
+  | Select _ | Rename _ | Take _ | Sample _ | Distinct _ | Pivot_longer _ -> computed []
   | Expand grid | Complete { grid; _ } ->
     verified ~by:grid.within (Checks.domain_conditions ~stops grid)
 ;;
@@ -910,7 +951,7 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
       let cells (c : C.literal_column) =
         P.Str c.column, P.List (List.map scalar c.cells)
       in
-      let kind (c : C.literal_column) = P.Str c.column, pl (dtype c.holds) in
+      let kind (c : C.literal_column) = P.Str c.column, dtype c.holds in
       P.Call
         ( pl "LazyFrame"
         , [ P.Positional (P.Dict (List.map cells columns))
