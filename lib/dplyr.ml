@@ -1567,6 +1567,14 @@ module Make (Tables : TABLES) = struct
       R.call "rp_checks" [ output; R.call "list" checks; R.call "list" sources ]
   ;;
 
+  let tibble ~scalar names t =
+    let table = table ~scalar names t in
+    R.call
+      "as_tibble"
+      [ (if Host.checked names then R.call "rp_collect" [ table; R.strings [] ] else table)
+      ]
+  ;;
+
   let write ~scalar names t ~path =
     let ints = integer_columns t in
     let path = file_path names path in
