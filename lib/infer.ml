@@ -989,7 +989,7 @@ and convert ctx span n (target : Prelude.conversion) args =
          (Printf.sprintf "%s() cannot convert %s" n (T.display_base other)))
   | _ -> fail span Wrong_arguments (n ^ " takes 1 argument")
 
-and stored ctx span target (x : C.expr) ({ name; levels } : T.enumeration) =
+and stored ctx span target (x : C.expr) ({ name; levels; _ } : T.enumeration) =
   let kept : Syntax.literal -> string = function
     | Int _ -> "Int"
     | Float _ -> "Float"

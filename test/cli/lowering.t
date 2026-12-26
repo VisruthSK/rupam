@@ -62,11 +62,11 @@ A newtype leaves nothing behind in the generated code.
   padded = format(ann, "03d")
   same = ann == ben
 
-An enum value is its constructor name, and its order comes from the declaration.
+An enum value is its constructor name, and an ordered enum follows its declaration.
 A helper that orders enums is written out where it is called.
 
   $ cat > enum.rp <<'RP'
-  > type Size = | Low | Mid | High
+  > type Size = | Low | Mid | High deriving (comparable)
   > sizes := [High, Low, Mid]
   > below(a, b) := a < b
   > small := below(sizes[1], Mid)

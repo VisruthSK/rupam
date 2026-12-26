@@ -46,18 +46,28 @@ let shape_failure span (earlier : T.use) (later : T.use) =
        ^ " elsewhere; a materialised vector does not line up with a table's rows")
 ;;
 
-let mismatch span unify display expected actual =
+let mismatch span unify display base expected actual =
   try unify expected actual with
   | T.Mismatch ->
-    fail
-      span
-      Type_mismatch
-      (Printf.sprintf "Expected %s, found %s" (display expected) (display actual))
+    let unordered one other =
+      if T.needs_order (base one) then T.unordered_enum (base other) else None
+    in
+    let message =
+      match unordered expected actual, unordered actual expected with
+      | Some enumeration, _ | None, Some enumeration ->
+        Printf.sprintf
+          "%s has no order. Declare it with deriving (comparable) to order it as its \
+           levels are listed"
+          (T.display_base (Enum enumeration))
+      | None, None ->
+        Printf.sprintf "Expected %s, found %s" (display expected) (display actual)
+    in
+    fail span Type_mismatch message
   | T.Shapes (earlier, later) -> shape_failure span earlier later
 ;;
 
-let expect span = mismatch span (T.unify ~at:span) T.display
-let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base
+let expect span = mismatch span (T.unify ~at:span) T.display (fun (t : T.t) -> t.base)
+let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base Fun.id
 
 let constrain span f =
   try f () with
@@ -419,7 +429,8 @@ let single_valued (t : T.t) =
   | Period
   | Enum _
   | Newtype _ -> true
-  | Var { contents = Unbound { kind; _ } } -> kind <> Any && kind <> Comparable
+  | Var { contents = Unbound { kind; _ } } ->
+    not (List.mem kind [ T.Any; Sortable; Comparable ])
   | _ -> false
 ;;
 

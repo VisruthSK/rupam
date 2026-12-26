@@ -6,7 +6,7 @@ expected = '''the names order, print and match like any other constructor'''
 
 [run]
 source = '''
-type Smoker = | `Never smoked` | `Smokes daily`
+type Smoker = | `Never smoked` | `Smokes daily` deriving (comparable)
 smoker := `Smokes daily`
 (smoker, `Never smoked` < smoker, "{smoker}", match smoker { `Never smoked` => 0, `Smokes daily` => 1 })
 '''
