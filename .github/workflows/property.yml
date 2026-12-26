@@ -30,7 +30,7 @@ jobs:
         shell: bash
     env:
       DUNE_CACHE: enabled-except-user-rules
-      DUNE_CACHE_ROOT: ${{ github.workspace }}/../dune-cache
+      DUNE_CACHE_ROOT: ${{ github.workspace }}/.dune-cache
       RUPAM_PROPERTY_SEED: ${{ inputs.seed || (github.event_name == 'pull_request' && '0') || 'random' }}
       RUPAM_PROPERTY_SCALE: ${{ github.event_name != 'pull_request' && (inputs.scale || '25') || '' }}
     steps:
@@ -51,9 +51,9 @@ jobs:
       - uses: $/.github/actions/ocaml
         with:
           ocaml-compiler: '5.5.2'
-      - uses: actions/cache@v6.1.0
+      - uses: actions/cache/restore@v6.1.0
         with:
-          path: ${{ github.workspace }}/../dune-cache
+          path: ${{ github.workspace }}/.dune-cache
           key: dune-${{ runner.os }}-${{ runner.arch }}-5.5.2-${{ github.sha }}
           restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-5.5.2-
 

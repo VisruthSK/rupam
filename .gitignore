@@ -1,4 +1,5 @@
 _build/
+.dune-cache/
 .venv/
 __pycache__/
 *.parquet

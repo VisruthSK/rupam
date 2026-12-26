@@ -29,16 +29,16 @@ jobs:
       contents: read
     env:
       DUNE_CACHE: enabled-except-user-rules
-      DUNE_CACHE_ROOT: ${{ github.workspace }}/../dune-cache
+      DUNE_CACHE_ROOT: ${{ github.workspace }}/.dune-cache
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/ocaml
-      - uses: actions/cache@v6.1.0
+      - uses: actions/cache/restore@v6.1.0
         with:
-          path: ${{ github.workspace }}/../dune-cache
+          path: ${{ github.workspace }}/.dune-cache
           key: dune-${{ runner.os }}-${{ runner.arch }}-5.5.2-${{ github.sha }}
           restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-5.5.2-
       - uses: astral-sh/setup-uv@v10.4.2
