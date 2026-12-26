@@ -390,6 +390,39 @@ let%expect_test "checking order never changes a scheme" =
     |}]
 ;;
 
+let%test "a required reduction rules out a possibly empty vector before defaulting" =
+  let open Types in
+  let by = fresh_shape ~allowed:collection 1 in
+  let result = fresh_presence 1 in
+  let column = fresh_presence 1 in
+  select_presence result ~by ~column ~other:(known_presence true);
+  set_presence result false;
+  shape_now by = Some Column && presence_now column = Some false
+;;
+
+let%test "excluding a column keeps both other shapes" =
+  let open Types in
+  let by = fresh_shape 1 in
+  let other = fresh_presence 1 in
+  select_presence (known_presence true) ~by ~column:(known_presence false) ~other;
+  allows by Scalar
+  && allows by Vector
+  && (not (allows by Column))
+  && presence_now other = Some true
+;;
+
+let%expect_test "whole-vector membership works in either constraint order" =
+  run "f(x) := (1 in x, x in [[1]])\nf([1, 2])";
+  run "f(x) := (x in [[1]], 1 in x)\nf([1, 2])";
+  [%expect
+    {|
+    f : ([Number]) -> (Bool, Bool)
+    (TRUE, FALSE) : (Bool, Bool)
+    f : ([Number]) -> (Bool, Bool)
+    (FALSE, TRUE) : (Bool, Bool)
+    |}]
+;;
+
 let%expect_test "a parameter used as a single value and reduced is rejected at both uses" =
   explain "f(n) := sum(1..n) + sum(n)";
   explain "f(n) := sum(n) + sum(1..n)";

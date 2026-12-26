@@ -258,8 +258,9 @@ from observation order. Vectors have an intrinsic position order.
   when combined with a column. Nested reductions evaluate inner results first;
   they do not introduce another grouping level. Reducing a scalar is an error
   unless it is a one-value-per-row broadcast expression in a table context.
-- Single values broadcast. Vectors of different lengths do not combine; no
-  recycling. A materialised vector is not implicitly aligned with table rows.
+- Single values broadcast. Operations that combine vectors positionally
+  require equal lengths. A materialised vector is not implicitly aligned
+  with table rows.
 - Columns from different table stages cannot be combined as materialised
   values. A name bound to a column, or to a reduction over one, keeps the rows
   of the stage that bound it, so a stage of another table cannot read it

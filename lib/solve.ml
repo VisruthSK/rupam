@@ -217,10 +217,13 @@ and settle_select rule into by column other =
   | Known _ -> take other
   | Free { domain; _ } when not (List.mem (Shape Column) domain) -> take other
   | Free _ | Linked _ ->
-    (match now column, now other with
-     | Some a, Some b when a = b ->
+    (match now into, now column, now other with
+     | _, Some a, Some b when a = b ->
        rule.settled <- true;
        narrow into [ a ] []
+     | Some result, Some a, _ when result <> a ->
+       narrow by [ Shape Scalar; Shape Vector ] []
+     | Some result, _, Some b when result <> b -> narrow by [ Shape Column ] []
      | _ -> ())
 
 and narrow i allowed because =
