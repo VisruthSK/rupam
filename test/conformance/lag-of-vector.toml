@@ -1,0 +1,13 @@
+status = "active"
+title = "Lag of a plain vector"
+section = "tables.md#order"
+program = '''`lag([1, 2, 3])`'''
+expected = '''`column-required`'''
+
+[run]
+source = '''
+lag([1, 2, 3])
+'''
+
+[expect]
+diagnostic = "column-required"

@@ -587,6 +587,7 @@ results are compared. A pending case is specified but not yet implemented.
 | first-within-groups | First within groups | `arrange(a) \|> summarize(f := first(a, missing = keep), by = d)` | accepted: only rows of one group must not tie | active |
 | head-unordered-table | Head of an unordered table | `slice_head(n = 5)` on an unordered table | type error | active |
 | head-within-groups | Head within groups | `arrange(month, id) \|> slice_head(n = 1, by = patient)` | the first row of each patient, in the order of the table | active |
+| lag-of-vector | Lag of a plain vector | `lag([1, 2, 3])` | `column-required` | active |
 | lag-ordered-within-groups | Lag ordered within groups | local `order_by = month` with unique `(patient, month)` and `by = patient` | `lag` computed within each group, results in the original rows | active |
 | lag-over-tied-rows | Lag over tied rows | `arrange(month)` with tied months, then `lag` | `unordered-slice` when the data is checked | active |
 | lag-total-order | Lag over a total order | `arrange(month, id)` with unique `id`, then `lag` | `lag` follows the sorted rows | active |
