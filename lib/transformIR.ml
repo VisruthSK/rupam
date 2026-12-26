@@ -166,6 +166,7 @@ and ('t, 'e) operation =
 type ('t, 'e) query =
   | Table of ('t, 'e) relation
   | Lookup of ('t, 'e) relation
+  | Pull of ('t, 'e) relation
 [@@deriving sexp_of]
 
 let join_name = function
@@ -479,17 +480,18 @@ let rec convert_table ~typ f t =
 let map_table f = convert_table ~typ:Fun.id (fun _ -> f)
 
 let exists f = function
-  | Table t | Lookup t -> exists_table f t
+  | Table t | Lookup t | Pull t -> exists_table f t
 ;;
 
 let convert ~typ f = function
   | Table t -> Table (convert_table ~typ f t)
   | Lookup t -> Lookup (convert_table ~typ f t)
+  | Pull t -> Pull (convert_table ~typ f t)
 ;;
 
 let map f = convert ~typ:Fun.id (fun _ -> f)
 
-let changes (Table t | Lookup t) =
+let changes (Table t | Lookup t | Pull t) =
   let source : Rows.change list =
     match t.source with
     | Join _ | Bind_rows _ -> [ Combined ]
@@ -498,7 +500,7 @@ let changes (Table t | Lookup t) =
   source @ List.map (fun s -> change s.step) (stages t)
 ;;
 
-let reads (Table t | Lookup t) = sources t
+let reads (Table t | Lookup t | Pull t) = sources t
 
 let violation ~typed (typ : Ground.t) query =
   let named (row : Ground.row) t =
@@ -522,6 +524,11 @@ let violation ~typed (typ : Ground.t) query =
   let result, table =
     match query, Ground.payload typ with
     | Table t, Table row | Lookup t, Record row -> named row t, t
+    | Pull t, _ ->
+      ( (match t.schema with
+         | [ (_, cell) ] -> Ground.agree typ (Ground.vector (Ground.element cell))
+         | _ -> false)
+      , t )
     | (Table t | Lookup t), _ -> false, t
   in
   let conditions = function

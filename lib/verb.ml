@@ -42,7 +42,7 @@ type _ option_ =
   | Seed : Syntax.expr option_
   | Ties : ties option_
   | Order_by : (string * C.direction) list option_
-  | Cols : string list option_
+  | Cols : Syntax.expr list option_
   | Names_to : string option_
   | Values_to : string option_
   | Names_from : string option_
@@ -273,9 +273,9 @@ let declaration = function
     declare ~cases:[ "sort-then-head" ] "assert_key" "columns that identify each row" []
   | Pivot_longer ->
     declare
-      ~cases:[ "pivot-longer" ]
+      ~cases:[ "pivot-longer"; "pivot-longer-with-selector" ]
       "pivot_longer"
-      "cols = (a, b), names_to := k, values_to := v"
+      "cols = columns or selectors, names_to := k, values_to := v"
       [ Option Cols; Option Names_to; Option Values_to ]
   | Pivot_wider ->
     declare

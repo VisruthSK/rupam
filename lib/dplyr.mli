@@ -93,6 +93,8 @@ module type TABLES = sig
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
   val product : R_syntax.expr -> R_syntax.expr
+  val range : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val places : R_syntax.expr
   val time_extreme : R_syntax.expr -> R_syntax.expr
   val captured_date : R_syntax.expr -> R_syntax.expr
 
@@ -183,6 +185,12 @@ end
 
 module Make (_ : TABLES) : sig
   val table
+    :  scalar:(Program.expr -> R_syntax.expr)
+    -> Host.names
+    -> Program.table
+    -> R_syntax.expr
+
+  val tibble
     :  scalar:(Program.expr -> R_syntax.expr)
     -> Host.names
     -> Program.table

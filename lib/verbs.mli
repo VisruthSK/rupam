@@ -19,7 +19,11 @@ type context =
   ; levels : Draft.table -> string -> string list
   }
 
+val storable : Diagnostic.span -> Draft.expr -> Types.t
+
 type arguments = (Syntax.argument option * Syntax.expr) list
+
+val pull : context -> Diagnostic.span -> Draft.table -> Syntax.expr -> Draft.table
 
 val apply
   :  context

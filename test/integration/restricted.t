@@ -31,3 +31,11 @@ Restricted columns and values derived from them never reach an output.
   2 | South | 5.0
   3 | North | 9.0
   4 | South | 0.0
+  $ cat > pulled.rp <<'RP'
+  > import contract "data-dict.yaml" as shop
+  > load(shop.orders) |> arrange(customer_id) |> pull(cost)
+  > RP
+  $ rupam check pulled.rp
+  pulled.rp:2:1  restricted-output
+    cost is restricted, so its values cannot be shown
+  [123]
