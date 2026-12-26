@@ -299,8 +299,20 @@ results are compared. A pending case is specified but not yet implemented.
 | constructor-shared-by-types | A constructor that two types declare | `A.Yes` and `B.Yes` in expressions and patterns, with `No` declared once | each names its own type; `No` needs no type | active |
 | constructor-shared-needs-type | A shared constructor needs its type | `Yes` written bare when `A` and `B` both declare it | `ambiguous-name`, listing `A.Yes` and `B.Yes`; context never chooses | active |
 | deriving-needs-enum | deriving on a variant with fields | `type Reading = \| Measured(value: Float) \| Offline deriving (comparable)` | `wrong-arguments`: only an enum or a newtype derives an order | active |
+| enum-column-beside-single-values | Single enum values beside columns | an enum variable, an optional one and an `if` that reads no column, compared in `mutate` and in the `fill` of `complete` | the listed order; a missing value gives `None` | active |
+| enum-column-compares | Enum column compares by declaration | `size < High`, `size == Mid` and `size in [Low, High]` on an optional enum column | declaration order; missing where the value is missing | active |
+| enum-column-computed | Computed enum column | enums from `if` and `match`, ordered inside the same verb | the order is the declaration order even where no column holds the values yet | active |
+| enum-column-from-blocks | Enums computed in blocks, matches and helpers | `match`, a block with a local name, and a helper that reads its argument twice, each compared with a level in `mutate` or `filter` | the comparison follows the listed order, and every local name keeps its value | active |
+| enum-column-groups | Enum column in groups | `summarize` by an enum column, with the largest and smallest enum of each group | one row for each value that is present; `max` and `min` follow the declaration | active |
+| enum-column-joins | Enum column as a join key | `left_join` on an enum column, with a missing key and a level that has no match | rows match by constructor; the joined enum column keeps its type | active |
+| enum-column-missing | Missing values in an enum column | `size ?? Low`, `max` over gaps, and a `match` that handles `None` | the filled column holds the enum; `max` with `skip` ignores missing values | active |
+| enum-column-pull | Pull an enum column | `pull(size)` on an enum column with a missing value, then `sort`, `max`, `==` and `match` on the vector | a vector of enum values that keeps the listed order; missing values stay `None` | active |
+| enum-column-reshapes | Enum column in combined and reshaped tables | `bind_rows`, `pivot_longer` and `complete` over enum columns | the columns keep the enum and its order; an unused level can be supplied | active |
+| enum-column-sample | Sample rows that hold an enum | `slice_sample(n = 9, seed = 1)` on three rows with an ordered enum column, then `arrange(size)` and `size > Low` | every row, in the listed order of the levels; the column is still an enum | active |
+| enum-column-slices | The extreme rows of an ordered enum column | `slice_max` on an enum column by group, then `slice_min` on a computed enum, with `deriving (comparable)` | the listed order of the levels; tied rows are kept | active |
+| enum-column-sorts | Enum column sorts by declaration | `arrange(size)` and `arrange(desc(size))` on an enum column | declaration order, not the order of the names; missing values last | active |
+| enum-column-text | Enum column as text | an enum column interpolated in text and converted with `Int` | the constructor name; the stored value | active |
 | enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen, `None` | enum levels Torgersen, Biscoe, Dream in that order; `None` kept; the absent level Dream is allowed; a value outside the levels is an error in checked execution | pending |
-| enum-in-column | Enum in a table column | `mutate(size := q)` with `q := Mid` | `unsupported-column-type` until enum columns are available on every target | active |
 | enum-order-beside-quoted-names | An ordered enum beside quoted names | helpers named `` `match` ``, `sorted` and `index` beside `sort` and `max` on an ordered enum | the helpers do not replace the host functions that order the levels | active |
 | enum-order-missing-and-helpers | An ordered enum with missing values and helpers | `sort`, `max`, `rank` and `<` on an ordered enum with `None`, with no values, in a helper that calls another, and in a helper passed to `reduce` or `map` | `None` sorts last and stays `None` in a comparison; the largest of no values is `None` | active |
 | enum-order | An ordered enum | `<`, `max`, `min` and `sort` on `type Size = \| Low \| Mid \| High deriving (comparable)`, directly and through helpers | the listed order, not the order of the names; missing values sort last | active |
@@ -308,9 +320,14 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-stored-values-differ | Repeated stored values | `type Smoker = \| Never = 0 \| Current = 0` | `duplicate-name`: two constructors store one value | active |
 | enum-stored-values-one-type | Stored values of one type | `type Smoker = \| Never = 0 \| Current` | type error: `Current` stores its name, and `Never` stores an Int | active |
 | enum-stored-values | Stored values of an enum | `type Smoker = \| Never = 0 \| Current = 1`, converted with `Int` and inserted in text | `Int` gives the stored value; text and printing use the constructor name | active |
+| enum-summary-beside-single-values | Comparing summarised enums | `max` and `min` of an enum, an enum variable and an `if` over `n()`, compared in `summarize` | the listed order | active |
+| enum-unordered-column | Column of an unordered enum | `arrange(size)`, `lag(..., order_by = size)`, `==` and a join on a column of `type Size = \| Low \| Mid \| High` | the listed order of the levels, not the order of the names; a plain `factor` in R | active |
 | enum-unordered-compares | An unordered enum in a comparison | `Low < High` on `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
 | enum-unordered-equality | Equality on an unordered enum | `==`, `!=`, `in` and `match` on `type Size = \| Low \| Mid \| High` | they need no order | active |
 | enum-unordered-max | The largest value of an unordered enum | `max([High, Low])` on `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
+| enum-unordered-rank | Rank of an unordered enum column | `rank(size, ties = min)` on `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)`: a rank says which level is bigger | active |
+| enum-unordered-slice-max | The largest rows of an unordered enum column | `slice_max(size, n = 1)` on `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
+| enum-unordered-slice-min | The smallest rows by a computed unordered enum | `slice_min(grade, n = 1)`, where `mutate` computed `grade` from `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
 | enum-unordered-sort | Sorting a vector of an unordered enum | `sort([High, None, Low, Mid])` and a helper that sorts, on `type Size = \| Low \| Mid \| High` | the listed order of the levels | active |
 | field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
@@ -555,6 +572,8 @@ results are compared. A pending case is specified but not yet implemented.
 | csv-fields-empty-or-malformed | CSV fields that are empty or malformed | malformed numeric CSV field; quoted empty text; unquoted empty field; large exact integer | schema error; present empty string; None; exact integer | pending |
 | declared-column-all-empty | Declared column with only empty cells | `read_csv(..., schema = {id: Int, score: Int?})` where every `score` cell is empty | accepted: an empty cell parses as any declared type, so `score : Int?` holds only missing values | active |
 | declared-schema-without-rows | Declared schema with no rows | `read_csv(..., schema = {id: Int, when: Date})` on a file with a header and no rows | accepted: with no values every column parses as declared; an empty `{id: Int, when: Date}` table | active |
+| enum-schema-unknown-value | Unknown value in an enum column | a file with `Huge` in a column declared `Size` | `parse-failure` when the column is read | active |
+| enum-schema | Enum columns in a schema | `read_csv(..., schema = {id: Int, size: Size?, smoker: Smoker})` with stored values `0` and `9` | files hold stored values; the columns hold the enums and their order | active |
 | infinity-float-column | Infinity in a float column | source file with infinity in a float column | read fails | pending |
 | input-not-found | Input that cannot be found | `read_csv(p"conformance/data/sale.csv")` | `unreadable-input` naming the path as written, the resolved path, the root, and the closest existing name `sales.csv` | active |
 | nan-float-column | NaN in a float column | source file with NaN in a float column | read as `None` | pending |
@@ -581,6 +600,14 @@ results are compared. A pending case is specified but not yet implemented.
 | pull-result-in-expression | Use a pulled column | `sum(t \|> filter(id > 1) \|> arrange(id) \|> pull(size))` in a helper, and the same on no rows | the sum; `[]` when there are no rows | active |
 | pull-unknown-column | Pull a column that is not there | `pull(age)` on a table without `age` | `unknown-column` | active |
 | pull-unordered-table | Pull from an unordered table | `pull(name)` on a table that was never arranged | `unordered-slice` | active |
+| sample-by-group | Sample within groups | `slice_sample(n = 2, by = ward, seed = 1)` for wards of 3 and 1 rows | 2 different rows and 1 row: a group with fewer rows gives all of them | active |
+| sample-ignores-row-order | A sample does not depend on row order | the same rows in another order, sampled with the same seed | the same 3 rows | active |
+| sample-in-helper | Sample in a helper | `draw(t, size, seed) := t \|> slice_sample(n = size, seed = seed)`, called with constants | 2 | active |
+| sample-keeps-duplicates | Sample rows that repeat | `slice_sample(n = 3, seed = 1)` on 4 equal rows | 3 rows | active |
+| sample-more-than-rows | Sample more rows than there are | `slice_sample(n = 9, seed = 1)` on 4 rows, and `n = 0` | every row once, and no rows | active |
+| sample-needs-seed | Sample without a seed | `slice_sample(n = 2)` | `wrong-arguments`, which asks for `seed =` | active |
+| sample-size-from-data | Sample size computed from data | `slice_sample(n = size, seed = 1)`, where `size` is computed from a table | `needs-constant` | active |
+| sample-unordered | A sample has no order | `arrange(id) \|> slice_sample(n = 2, seed = 1) \|> slice_head(n = 1)` | `unordered-slice` | active |
 | slice-by-group | Slice by group | `slice_max(month, n = 1, by = patient)` | the last visit of each patient, unordered | active |
 | slice-drops-ties-at-cutoff | Slice with ties dropped, tie at the cutoff | `slice_min(score, n = 2, ties = drop)` with scores `[1, 2, 2]` | `unordered-slice`: which tied row to keep is not decided | active |
 | slice-drops-ties-inside | Slice with ties dropped, tie inside | `slice_min(score, n = 2, ties = drop)` with scores `[1, 1, 2]` | accepted: the tie does not cross the cutoff | active |
@@ -670,6 +697,12 @@ results are compared. A pending case is specified but not yet implemented.
 | invalid-constant-number | Invalid constant number text | `parse_int("12.5")` | parse-failure statically | active |
 | invalid-number-in-column | Invalid number text in a column | `parse_int(whole_text)` where a row holds `x` | parse-failure when the session evaluates it | active |
 | number-and-bool-parsers | Number and Bool parsers | `parse_int`, `parse_float` and `parse_bool` on constants, and their `_or_none` aliases on text that does not parse | the values; `None` for a fraction, a space, a value outside the Int range, an infinite value and lowercase `true` | active |
+| parse-enum-column | Parsing an enum column | `parse_enum` and `parse_enum_or_none` on String and Int columns | enum columns; unknown values are `None` on request | active |
+| parse-enum-needs-enum | parse_enum needs an enum | `parse_enum("1", enum = Int)` | `type-mismatch` | active |
+| parse-enum-stored-types | Enums stored as Float and Bool | `parse_enum` on Float and Bool columns, and in a definition | the declared stored value gives its constructor | active |
+| parse-enum-unknown-constant | A constant that no level stores | `parse_enum("Huge", enum = Size)` | `parse-failure` statically, on every target | active |
+| parse-enum-unknown-value | Unknown value given to parse_enum | `parse_enum(name, enum = Size)` where a row holds `tiny` | `parse-failure` in the session | active |
+| parse-enum | Parsing enums | `parse_enum(x, enum = E)` on stored values, and `parse_enum_or_none` | the stored value gives its constructor; an unknown value is an error, or `None` on request | active |
 | parse-number-columns | Parsing number and Bool columns | the `_or_none` parsers over text columns with invalid text and a missing value | invalid text and missing text are both missing in the result | active |
 | parse-or-none | Invalid text becomes None only on request | `parse_date(x, "YYYY-MM-DD", invalid = none)` and `parse_date_or_none(x, "YYYY-MM-DD")` over valid and invalid text, one handled with `match` | the date where the text is valid, and `None` or the fallback where it is not | active |
 | valid-numbers-in-column | Valid number text in a column | `parse_int`, `parse_float` and `parse_bool` over rows that all parse | the values, and missing text stays missing | active |

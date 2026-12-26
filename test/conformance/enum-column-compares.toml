@@ -1,0 +1,20 @@
+status = "active"
+title = "Enum column compares by declaration"
+section = "types.md#variants-and-enums"
+program = '''`size < High`, `size == Mid` and `size in [Low, High]` on an optional enum column'''
+expected = '''declaration order; missing where the value is missing'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+s := Table([{id = 1, size = Mid}, {id = 2, size = High}, {id = 3, size = None}, {id = 4, size = Mid}])
+limit := Mid
+t := s |> mutate(below := size < High, over := size > limit, same := size == Mid, ends := size in [Low, High])
+'''
+
+[expect]
+value = '''id,size,below,over,same,ends
+1,Mid,TRUE,FALSE,TRUE,FALSE
+2,High,FALSE,TRUE,FALSE,TRUE
+3,None,None,None,None,None
+4,Mid,TRUE,FALSE,TRUE,FALSE'''

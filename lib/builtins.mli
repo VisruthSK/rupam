@@ -25,6 +25,14 @@ val apply
   -> Syntax.expr list
   -> Draft.expr
 
+val parsed_enum
+  :  context
+  -> Syntax.span
+  -> Prelude.row
+  -> Types.enumeration
+  -> Draft.expr
+  -> Draft.expr
+
 val fallback : int -> Syntax.span -> Draft.expr -> Draft.expr -> Draft.expr
 
 type window =

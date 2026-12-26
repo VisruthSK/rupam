@@ -1,0 +1,19 @@
+status = "active"
+title = "Enums stored as Float and Bool"
+section = "stdlib.md#parsing"
+program = '''`parse_enum` on Float and Bool columns, and in a definition'''
+expected = '''the declared stored value gives its constructor'''
+
+[run]
+source = '''
+type R = | Lo = 0.5 | Hi = 1.5
+type B = | Yes = TRUE | No = FALSE deriving (comparable)
+s := Table([{r = 1.5, b = FALSE}, {r = 0.5, b = TRUE}])
+lowest := parse_enum(0.5, enum = R)
+t := s |> mutate(x := parse_enum(r, enum = R), y := parse_enum(b, enum = B), z := parse_enum_or_none(r + 1, enum = R)) |> mutate(back := Float(x), late := y > Yes, low := x == lowest)
+'''
+
+[expect]
+value = '''r,b,x,y,z,back,late,low
+1.5,FALSE,Hi,No,None,1.5,TRUE,FALSE
+0.5,TRUE,Lo,Yes,Hi,0.5,FALSE,TRUE'''

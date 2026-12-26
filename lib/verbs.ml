@@ -18,6 +18,7 @@ type context =
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
+  ; scalar : Syntax.expr -> C.expr
   ; constant : Syntax.expr -> C.constant option
   ; levels : C.table -> string -> string list
   }
@@ -32,7 +33,7 @@ let column span (t : C.table) name = Terms.column 1 span (C.row t) name
 let storable span (value : C.expr) =
   match T.scalar value.typ with
   | Regex -> fail span Unsupported_column_type "A Regex cannot be a column"
-  | (Enum _ | Variant _) as base ->
+  | Variant _ as base ->
     fail
       span
       Unsupported_column_type
@@ -293,6 +294,8 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
         | Some k when k >= 0 -> k
         | _ -> fail x.span Wrong_arguments (verb ^ " needs a nonnegative n"))
      | _ -> fail x.span Wrong_arguments (verb ^ " takes n = count"))
+  | Size -> x
+  | Seed -> x
   | Ties ->
     (match x.form with
      | Name (_, "keep") -> Keep_ties
@@ -973,6 +976,37 @@ let first_places span t n =
   add span (Filter (make span (T.column (T.single Bool)) within)) t
 ;;
 
+let slice_sample context span (t : C.table) g =
+  let whole option =
+    let x : C.expr = context.scalar option in
+    Terms.expect x.span (T.single Int) x.typ;
+    x
+  in
+  match get g Size, get g Seed, positional g with
+  | Some n, Some seed, [] ->
+    let n = whole n in
+    let seed = whole seed in
+    let keys = grouping span t g in
+    let policy =
+      group_policy
+        context
+        span
+        t
+        ~missing:(get g Missing)
+        ~group_missing:(get g Group_missing)
+        keys
+    in
+    let t = apply_group_policy span policy t keys in
+    add span (Sample { n; seed; by = keys }) { t with order = None }
+  | Some _, None, _ ->
+    fail
+      span
+      Wrong_arguments
+      "slice_sample needs a seed, a whole number such as seed = 1. The same seed draws \
+       the same rows again"
+  | _ -> fail span Wrong_arguments "slice_sample takes n = count and seed = whole number"
+;;
+
 let slice_head context span (t : C.table) g =
   let n =
     match get g N, g.rest with
@@ -1006,6 +1040,11 @@ let extreme context span (t : C.table) g direction =
     | Some n, [ x ] -> n, resolve t x
     | _ -> fail span Wrong_arguments (g.verb ^ " takes one column and n = count")
   in
+  let sorts name =
+    ignore (Terms.ordered (make span (T.column (column span t name)) (Column name)))
+  in
+  sorts x;
+  Terms.expect_base span (T.fresh_base ~kind:Comparable 1) (T.scalar (column span t x));
   let missing = get g Missing in
   let keys = grouping span t g in
   let groups =
@@ -1025,10 +1064,6 @@ let extreme context span (t : C.table) g direction =
            g.verb
            x)
   in
-  let sorts name =
-    ignore (Terms.ordered (make span (T.column (column span t name)) (Column name)))
-  in
-  sorts x;
   List.iter (fun (name, _) -> sorts name) (Option.value (get g Order_by) ~default:[]);
   let secret = List.mem x t.restricted in
   let t = apply_group_policy span groups t keys in
@@ -1788,6 +1823,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
       [ Some (Defines (Plain "n")), at (Call (at (Name (Bare, "n")), [])) ]
   | Arrange -> arrange context span t g
   | Slice_head -> slice_head context span t g
+  | Slice_sample -> slice_sample context span t g
   | Slice_min -> extreme context span t g Ascending
   | Slice_max -> extreme context span t g Descending
   | Distinct ->

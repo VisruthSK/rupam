@@ -21,6 +21,7 @@ let%expect_test "every built verb and builtin is in the specification" =
   [%expect
     {|
     parse_bool_or_none
+    parse_enum_or_none
     parse_float_or_none
     parse_int_or_none
     |}]
