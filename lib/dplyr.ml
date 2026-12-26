@@ -184,15 +184,15 @@ let format_number v spec =
           ])
 ;;
 
-let rec written args : Host_code.t -> R.expr =
+let rec filled args : Host_code.t -> R.expr =
   let native ({ from; name } : Host_code.name) =
     match from with
     | None -> R.Name name
     | Some from -> R.Namespaced (from, name)
   in
   let given : Host_code.argument -> R.argument = function
-    | Positional x -> R.Positional (written args x)
-    | Named (n, x) -> R.Named (n, written args x)
+    | Positional x -> R.Positional (filled args x)
+    | Named (n, x) -> R.Named (n, filled args x)
   in
   function
   | Argument i -> List.nth args i
@@ -205,8 +205,8 @@ let rec written args : Host_code.t -> R.expr =
   | Name n -> native n
   | Call (f, given_args) -> R.Call (native f, List.map given given_args)
   | Method (x, name, given_args) ->
-    R.Call (R.Dollar (written args x, name), List.map given given_args)
-  | Attribute (x, name) -> R.Dollar (written args x, name)
+    R.Call (R.Dollar (filled args x, name), List.map given given_args)
+  | Attribute (x, name) -> R.Dollar (filled args x, name)
 ;;
 
 let parse_date s picture =
@@ -793,7 +793,8 @@ module Make (Tables : TABLES) = struct
     | Builtin (row, args) ->
       let args = List.map written (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
-    | Invoke (f, args) -> written (List.map go args) (Tables.template (Function.native f))
+    | Invoke (f, args) ->
+      filled (List.map written args) (Tables.template (Function.native f))
     | Convert x ->
       (match T.scalar x.typ, T.scalar e.typ with
        | Bool, _ -> double (go x)

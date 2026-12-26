@@ -470,7 +470,7 @@ module Make (Tables : Dplyr.TABLES) = struct
        | Some (Row row), Arrow (params, result) ->
          lambda params (builtin row ~checked:(Host.checked names) ~types:params ~result)
        | Some (Library f), Arrow (params, _) ->
-         lambda params (fun args -> Dplyr.written args (Function.native f).r)
+         lambda params (fun args -> Dplyr.filled args (Function.native f).r)
        | _ -> R.Name name)
     | Variable id -> name id
     | Absolute_path location -> Dplyr.file_path names location
@@ -513,7 +513,7 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~result:e.typ
         (List.map (in_domain names e go) (Host.patterns Icu row args))
     | Invoke (f, args) ->
-      Dplyr.written (List.map (in_domain names e go) args) (Function.native f).r
+      Dplyr.filled (List.map (in_domain names e go) args) (Function.native f).r
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> Dplyr.approximately (go a) (go b)

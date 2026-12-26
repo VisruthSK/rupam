@@ -618,7 +618,7 @@ and node names (e : C.expr) : P.expr =
      | Some (Row row), Arrow (params, _) ->
        lambda params (builtin ~checked:(Host.checked names) row)
      | Some (Library f), Arrow (params, _) ->
-       lambda params (fun args -> Polars.written args (Function.native f).python)
+       lambda params (fun args -> Polars.filled args (Function.native f).python)
      | _ -> P.Name name)
   | Variable id -> name id
   | Absolute_path location -> absolute names location
@@ -646,7 +646,7 @@ and node names (e : C.expr) : P.expr =
       row
       (List.map (in_domain names e go) (Host.patterns Python row args))
   | Invoke (f, args) ->
-    Polars.written (List.map (in_domain names e go) args) (Function.native f).python
+    Polars.filled (List.map (in_domain names e go) args) (Function.native f).python
   | Unary (Not, x) -> P.Unary (Not, go x)
   | Unary (Negate, x) -> P.Unary (Negate, go x)
   | Binary (Approx, a, b) ->

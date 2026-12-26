@@ -487,7 +487,8 @@ let parsed_enum ctx span row (enumeration : T.enumeration) (value : C.expr) =
     scalar_row
       ctx
       span
-      row
+      ~reads_missing:false
+      (fun xs -> C.Builtin (row, xs))
       [ T.single (T.stored_base enumeration) ]
       (if invalid = Is_missing then T.optional result else result)
       [ value ]

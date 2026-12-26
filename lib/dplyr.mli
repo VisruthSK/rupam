@@ -14,7 +14,7 @@ val primitive_value
   -> R_syntax.expr
   -> R_syntax.expr
 
-val written : R_syntax.expr list -> Host_code.t -> R_syntax.expr
+val filled : R_syntax.expr list -> Host_code.t -> R_syntax.expr
 val parse_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
 val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr

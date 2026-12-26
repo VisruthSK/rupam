@@ -115,15 +115,15 @@ let truncate x every =
   P.meth (P.Attribute (x, "dt")) "truncate" [ P.Positional (P.Str every) ]
 ;;
 
-let rec written args : Host_code.t -> P.expr =
+let rec filled args : Host_code.t -> P.expr =
   let native ({ from; name } : Host_code.name) =
     match from with
     | None -> P.Name name
     | Some from -> P.Attribute (P.Name from, name)
   in
   let given : Host_code.argument -> P.argument = function
-    | Positional x -> P.Positional (written args x)
-    | Named (n, x) -> P.Keyword (n, written args x)
+    | Positional x -> P.Positional (filled args x)
+    | Named (n, x) -> P.Keyword (n, filled args x)
   in
   function
   | Argument i -> List.nth args i
@@ -136,8 +136,8 @@ let rec written args : Host_code.t -> P.expr =
   | Name n -> native n
   | Call (f, given_args) -> P.Call (native f, List.map given given_args)
   | Method (x, name, given_args) ->
-    P.meth (written args x) name (List.map given given_args)
-  | Attribute (x, name) -> P.Attribute (written args x, name)
+    P.meth (filled args x) name (List.map given given_args)
+  | Attribute (x, name) -> P.Attribute (filled args x, name)
 ;;
 
 let builtin (row : Prelude.row) args =
@@ -249,7 +249,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
           "Polars rounds a whole column to one number of digits";
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
-    | Invoke (f, args) -> written (List.map go args) (Function.native f).polars
+    | Invoke (f, args) -> filled (List.map go args) (Function.native f).polars
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
