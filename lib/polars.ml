@@ -590,6 +590,7 @@ let step ~checked ~scalar span : C.step -> P.link list =
   let at name args = P.link ~span name args in
   function
   | Filter x -> [ at "filter" [ P.Positional (go x) ] ]
+  | Mutate { name; value; _ } when C.is_column name value -> []
   | Mutate { name; value; by } ->
     let v = go value in
     let v = if by = [] then v else P.meth v "over" [ P.Positional (P.names by) ] in

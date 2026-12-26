@@ -62,7 +62,7 @@ val file_path : Host.names -> string -> R_syntax.expr
 
 type column =
   { name : string
-  ; levels : string list option
+  ; levels : Ground.scale option
   ; values : R_syntax.expr
   }
 
@@ -84,7 +84,7 @@ type grid =
 (** A value for new cells, written to run among a table's columns or outside. *)
 type filling =
   { filled : string
-  ; among : string list option
+  ; among : Ground.scale option
   ; masked : R_syntax.expr
   ; plain : R_syntax.expr
   }
@@ -111,8 +111,8 @@ module type TABLES = sig
     -> R_syntax.expr
 
   val orders_text : bool
-  val leveled : string list -> R_syntax.expr -> R_syntax.expr
-  val settle : (string * string list) list -> R_syntax.expr -> R_syntax.expr
+  val leveled : Ground.scale -> R_syntax.expr -> R_syntax.expr
+  val settle : (string * Ground.scale) list -> R_syntax.expr -> R_syntax.expr
   val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 

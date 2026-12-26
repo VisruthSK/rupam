@@ -1,0 +1,15 @@
+status = "pending"
+title = "Lookup by a quoted key"
+section = "tables.md#keys-and-joins"
+program = '''``lookup(t, `Department ID` = 33)`` on that key'''
+expected = '''the row, as for an unquoted key'''
+
+[run]
+source = '''
+departments := read_csv("conformance/data/departments.csv")
+
+lookup(departments |> assert_key(`Department ID`), `Department ID` = 33)
+'''
+
+[expect]
+type = '''{`Department ID`: Int, `Department Name`: String}?'''

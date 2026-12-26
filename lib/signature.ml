@@ -47,7 +47,7 @@ let row level (row : Prelude.row) =
     [ a ], a
   | Sorted ->
     let a = T.fresh_element level in
-    let a = T.vector { a with base = T.fresh_base ~kind:Comparable level } in
+    let a = T.vector { a with base = T.fresh_base ~kind:Sortable level } in
     [ a ], a
   | Map_each ->
     let a = T.fresh_element level

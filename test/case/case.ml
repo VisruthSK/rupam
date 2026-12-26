@@ -20,6 +20,7 @@ type description =
 type t =
   { id : string
   ; status : status
+  ; reason : string option
   ; description : description option
   }
 
@@ -99,7 +100,7 @@ let of_document ~file document =
     | (Active | Dialect _), _ ->
       invalid file "an active case needs a title, section, program and expected outcome"
   in
-  { id; status; description }
+  { id; status; reason = given "reason"; description }
 ;;
 
 let load file =
@@ -114,4 +115,11 @@ let all directory =
   |> List.filter (fun f -> Filename.check_suffix f ".toml")
   |> List.sort String.compare
   |> List.map (fun f -> load (Filename.concat directory f))
+;;
+
+let cell text =
+  String.split_on_char '\n' text
+  |> String.concat " "
+  |> String.split_on_char '|'
+  |> String.concat "\\|"
 ;;

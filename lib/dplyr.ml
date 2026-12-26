@@ -351,7 +351,7 @@ let summarise arguments = R.Call (R.Name "summarise", arguments)
 
 type column =
   { name : string
-  ; levels : string list option
+  ; levels : T.scale option
   ; values : R.expr
   }
 
@@ -369,7 +369,7 @@ type grid =
 
 type filling =
   { filled : string
-  ; among : string list option
+  ; among : T.scale option
   ; masked : R.expr
   ; plain : R.expr
   }
@@ -389,8 +389,8 @@ module type TABLES = sig
   val captured_date : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val orders_text : bool
-  val leveled : string list -> R.expr -> R.expr
-  val settle : (string * string list) list -> R.expr -> R.expr
+  val leveled : T.scale -> R.expr -> R.expr
+  val settle : (string * T.scale) list -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
   val add_days : R.expr -> R.expr -> R.expr
 
@@ -666,13 +666,13 @@ module Make (Tables : TABLES) = struct
   ;;
 
   let unsettled names (e : C.expr) =
-    match T.levels e.typ with
+    match T.scale e.typ with
     | Some levels when not (leveled_already names e) -> Some levels
     | _ -> None
   ;;
 
   let leveled (typ : T.t) value =
-    Option.fold (T.levels typ) ~none:value ~some:(fun levels ->
+    Option.fold (T.scale typ) ~none:value ~some:(fun levels ->
       Tables.leveled levels value)
   ;;
 
@@ -942,7 +942,7 @@ module Make (Tables : TABLES) = struct
               in
               Computed (name, R.pipe computed (R.call "distinct" []))
             | Supplied { name; values; holds } ->
-              Supplied { name; levels = T.levels holds; values = scalar values })
+              Supplied { name; levels = T.scale holds; values = scalar values })
           g.domains
     }
   ;;
@@ -1324,6 +1324,7 @@ module Make (Tables : TABLES) = struct
         |> settled
              (Option.fold filling ~none:[] ~some:(fun (f : C.fill) ->
                 List.map (fun level -> level, f.cell) levels))
+      | Mutate { name; value; _ } when C.is_column name value -> input
       | Mutate
           { name
           ; value =
@@ -1354,7 +1355,7 @@ module Make (Tables : TABLES) = struct
                else
                  Some
                    { filled = n
-                   ; among = T.levels x.typ
+                   ; among = T.scale x.typ
                    ; masked = expression Unchecked names x
                    ; plain = leveled x.typ (scalar x)
                    })
@@ -1524,7 +1525,7 @@ module Make (Tables : TABLES) = struct
       | Rows columns ->
         let column (c : C.literal_column) =
           { name = c.column
-          ; levels = T.levels c.holds
+          ; levels = T.scale c.holds
           ; values = R.call "c" (List.map scalar c.cells)
           }
         in
@@ -1792,13 +1793,11 @@ module Tibbles = struct
   let choose_dates ~scalar c a b = if scalar then choose c a b else if_else c a b
   let orders_text = false
 
-  let leveled levels value =
+  let leveled { T.names; ordered } value =
     R.Call
       ( R.Name "factor"
-      , [ R.Positional value
-        ; R.Named ("levels", R.strings levels)
-        ; R.Named ("ordered", R.Logical true)
-        ] )
+      , [ R.Positional value; R.Named ("levels", R.strings names) ]
+        @ if ordered then [ R.Named ("ordered", R.Logical true) ] else [] )
   ;;
 
   let settle _ table = table
@@ -1833,7 +1832,7 @@ module Tibbles = struct
           ( R.Binary (Greater, R.qualified "dplyr" "n" [], R.Number "0")
           , result
           , R.Index
-              ( Option.fold (T.levels holds) ~none:Fun.id ~some:leveled (missing holds)
+              ( Option.fold (T.scale holds) ~none:Fun.id ~some:leveled (missing holds)
               , R.Number "0" ) )
     in
     R.pipe input (R.qualified "dplyr" "reframe" (R.Named (name, result) :: by_columns by))
@@ -2177,7 +2176,7 @@ module Tidypolars = struct
     | _ ->
       let cast (name, levels) =
         let column = R.Call (pl "col", [ R.Positional (R.String name) ]) in
-        R.Positional (meth column "cast" [ R.Positional (polars_enum levels) ])
+        R.Positional (meth column "cast" [ R.Positional (polars_enum levels.T.names) ])
       in
       meth (frame table) "with_columns" (List.map cast columns)
   ;;

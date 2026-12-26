@@ -72,7 +72,7 @@ items: /* empty */ { [] } | items separator { $1 } | items decl separator { { de
 separator: END {} | SEMI {};
 decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | TYPE ident type_params EQ annotation { Alias ($2,$3,$5) }
- | TYPE ident type_params EQ variants { Type ($2,$3,List.rev $5) }
+ | TYPE ident type_params EQ variants deriving { Type ($2,$3,List.rev $5,$6) }
  | TYPE ident type_params EQ NAME annotation deriving {
      keyword $startpos($5) $endpos($5) "new" $5;
      if $3 <> [] then Diagnostic.fail ~span:($startpos($3), $endpos($3)) Syntax_error "A newtype takes no type parameters";

@@ -279,6 +279,15 @@ let fresh_constructor env name =
   if List.exists wraps env.names then duplicate_constructor name
 ;;
 
+let derives_comparable constraints =
+  List.iter
+    (fun c ->
+       if c <> "comparable"
+       then Diagnostic.fail Wrong_arguments ("deriving takes only comparable, not " ^ c))
+    constraints;
+  constraints <> []
+;;
+
 let newtype env name body constraints =
   fresh_type env name;
   fresh_constructor env name;
@@ -293,13 +302,12 @@ let newtype env name body constraints =
     Diagnostic.fail
       Wrong_arguments
       "A newtype wraps one required Int, Float, Bool, String, Date or Time";
-  List.iter
-    (fun c ->
-       if c <> "comparable"
-       then Diagnostic.fail Wrong_arguments ("deriving takes only comparable, not " ^ c))
-    constraints;
   let wrapped : T.newtype =
-    { name; holds; comparable = constraints <> []; within = requirement env [] 1 body }
+    { name
+    ; holds
+    ; comparable = derives_comparable constraints
+    ; within = requirement env [] 1 body
+    }
   in
   bind (declare_type env name (T.single (Newtype wrapped))) name (Wrapper wrapped)
 ;;
@@ -342,7 +350,7 @@ let levels name (constructors : Syntax.variant list) =
   List.map (fun (c : Syntax.variant) -> c.constructor, value c) constructors
 ;;
 
-let variant env name params (constructors : Syntax.variant list) =
+let variant env name params (constructors : Syntax.variant list) constraints =
   fresh_type env name;
   let ps = type_parameters params in
   let enumerated =
@@ -355,10 +363,17 @@ let variant env name params (constructors : Syntax.variant list) =
     Diagnostic.fail
       Wrong_arguments
       "Stored values belong to an enum, whose constructors have no fields";
+  let ordered = derives_comparable constraints in
+  if ordered && not enumerated
+  then
+    Diagnostic.fail
+      Wrong_arguments
+      "deriving (comparable) belongs to an enum, whose constructors have no fields, or \
+       to a newtype";
   let t =
     T.single
       (if enumerated
-       then Enum { name; levels = levels name constructors }
+       then Enum { name; levels = levels name constructors; ordered }
        else Variant (name, List.map snd ps))
   in
   let env =
@@ -472,7 +487,8 @@ let rec declaration env (d : Syntax.declaration) =
        | Some interval -> { env with refined = (name, interval) :: env.refined }
        | None -> env)
     , [] )
-  | Type (name, params, constructors) -> variant env name params constructors
+  | Type (name, params, constructors, constraints) ->
+    variant env name params constructors constraints
   | Newtype (name, body, constraints) -> newtype env name body constraints, []
   | Import ("polars", alias) ->
     if env.strict

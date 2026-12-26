@@ -237,7 +237,7 @@ let sexp_of_parameter = function
 
 type declaration =
   | Alias of string * string list * annotation
-  | Type of string * string list * variant list
+  | Type of string * string list * variant list * string list
   | Newtype of string * annotation * string list
   | Import of string * string
   | Contract of string * string
