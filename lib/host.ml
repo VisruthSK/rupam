@@ -10,6 +10,7 @@ type names =
   ; bound : (int, string) Hashtbl.t
   ; used : (string, unit) Hashtbl.t
   ; next : (string, int) Hashtbl.t
+  ; values : (int, C.expr) Hashtbl.t
   ; checked : bool
   ; root : Location.root
   ; rooted_files : bool ref
@@ -21,6 +22,7 @@ let names ?(digits = Display.default_digits) root reserved =
   ; bound = Hashtbl.create 64
   ; used = Hashtbl.create 64
   ; next = Hashtbl.create 64
+  ; values = Hashtbl.create 64
   ; checked = false
   ; root
   ; rooted_files = ref false
@@ -114,6 +116,30 @@ let name names (id : C.id) =
     chosen
 ;;
 
+let bind names bound =
+  List.iter
+    (fun ((id : C.id), value) -> Hashtbl.replace names.values id.stamp value)
+    bound
+;;
+
+let unproven names e =
+  if names.checked
+  then Fact.unproven ~values:(fun (id : C.id) -> Hashtbl.find_opt names.values id.stamp) e
+  else []
+;;
+
+let unproven_domain names e =
+  let domains =
+    List.filter_map
+      (fun o ->
+         Option.map
+           (fun (operand, domain) -> operand, (domain, Fact.violation_text o))
+           (Fact.domain o))
+      (unproven names e)
+  in
+  fun operand -> List.assq_opt operand domains
+;;
+
 type display =
   | Integer
   | Floating
@@ -201,7 +227,7 @@ let risky =
     | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e
     | Builtin ((Exp | Log | Log2 | Log10 | Sqrt), _) -> true
     | Reduce (Fold (Add | Multiply), _, _) -> float e
-    | Reduce ((Mean | Var | Sd), _, _) -> true
+    | Reduce ((Defined _ | Var), _, _) -> true
     | Window (Running _, _) -> float e
     | _ -> false)
 ;;

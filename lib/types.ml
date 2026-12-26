@@ -2,6 +2,7 @@ module S = Solve
 
 type kind =
   | Any
+  | Sortable
   | Comparable
   | Number
   | Date_or_duration
@@ -53,6 +54,7 @@ and base =
 and enumeration =
   { name : string option
   ; levels : (string * Syntax.literal) list
+  ; ordered : bool
   }
 
 and newtype =
@@ -130,15 +132,17 @@ let rec repr = function
 let same_enum (a : enumeration) (b : enumeration) =
   match a.name, b.name with
   | Some a, Some b -> a = b
-  | None, None -> a.levels = b.levels
+  | None, None -> a.ordered = b.ordered && a.levels = b.levels
   | _ -> false
 ;;
 
 let quoted_level level = "\"" ^ level ^ "\""
 
-let ordered_levels ({ name; levels } : enumeration) =
+let ordered_levels ({ name; levels; ordered } : enumeration) =
   let shown = if name = None then quoted_level else Identifier.quote in
-  String.concat " < " (List.map (fun (level, _) -> shown level) levels)
+  String.concat
+    (if ordered then " < " else ", ")
+    (List.map (fun (level, _) -> shown level) levels)
 ;;
 
 let stored_base ({ levels; _ } : enumeration) =
@@ -165,7 +169,7 @@ let variable ?width kind level =
 let fresh_base ?(kind = Any) level =
   match kind with
   | Number -> variable ~width:(S.fresh_width level) kind level
-  | Any | Comparable | Date_or_duration | Date_or_period -> variable kind level
+  | Any | Sortable | Comparable | Date_or_duration | Date_or_period -> variable kind level
 ;;
 
 let width b =
@@ -196,7 +200,7 @@ let single base = { base; shape = known_shape Scalar; presence = known_presence 
 
 let fresh ?(kind = Any) level =
   match kind with
-  | Comparable | Number | Date_or_duration | Date_or_period ->
+  | Sortable | Comparable | Number | Date_or_duration | Date_or_period ->
     single (fresh_base ~kind level)
   | Any ->
     { base = fresh_base level
@@ -339,7 +343,7 @@ let default ?(numbers = true) t =
     iter_all t ~shapes:ignore ~presences:ignore ~types:(fun v ->
       match !v with
       | Unbound { width = Some width; _ } -> S.set_width width Exact
-      | Unbound { kind = Comparable; _ } -> v := Link Int
+      | Unbound { kind = Sortable | Comparable; _ } -> v := Link Int
       | _ -> ());
   let shapes, presences = indices t in
   S.default ~shapes ~presences
@@ -361,6 +365,8 @@ let printer ?(constant = []) () =
       let same = List.length (List.filter (fun (_, (k, _)) -> k = kind) !names) in
       let n =
         match kind, same with
+        | Sortable, 0 -> "Sortable"
+        | Sortable, n -> "Sortable" ^ string_of_int (n + 1)
         | Comparable, 0 -> "Comparable"
         | Comparable, n -> "Comparable" ^ string_of_int (n + 1)
         | Number, _ -> "Number"
@@ -403,9 +409,8 @@ let printer ?(constant = []) () =
     | Record row -> render_row (columns, visible) row
     | Table row -> "Table<" ^ render_row (columns, visible) row ^ ">"
     | Variant (n, []) | Newtype { name = n; _ } | Enum { name = Some n; _ } -> n
-    | Enum { name = None; levels } ->
-      let shown = List.map (fun (level, _) -> quoted_level level) levels in
-      "Enum<" ^ String.concat ", " shown ^ ">"
+    | Enum ({ name = None; _ } as enumeration) ->
+      "Enum<" ^ ordered_levels enumeration ^ ">"
     | Variant (n, ts) -> n ^ "<" ^ String.concat ", " (List.map show ts) ^ ">"
     | Arrow (args, result) ->
       let collections = fst (indices result) in
@@ -465,12 +470,14 @@ type meeting =
 let meet a b =
   match a, b with
   | Any, k | k, Any -> Narrowed k
+  | Sortable, ((Sortable | Comparable | Number) as k)
+  | ((Comparable | Number) as k), Sortable -> Narrowed k
   | Comparable, Comparable -> Narrowed Comparable
   | Comparable, Number | Number, Comparable | Number, Number -> Narrowed Number
   | Date_or_duration, Date_or_duration -> Narrowed Date_or_duration
   | Date_or_period, Date_or_period -> Narrowed Date_or_period
-  | Comparable, (Date_or_duration | Date_or_period)
-  | (Date_or_duration | Date_or_period), Comparable
+  | (Sortable | Comparable), (Date_or_duration | Date_or_period)
+  | (Date_or_duration | Date_or_period), (Sortable | Comparable)
   | Date_or_duration, Date_or_period
   | Date_or_period, Date_or_duration -> Only_date
   | Number, (Date_or_duration | Date_or_period)
@@ -480,12 +487,28 @@ let meet a b =
 let admits kind t =
   match kind, t with
   | Any, _
-  | Comparable, (Bool | String | Date | Time | Enum _)
+  | Sortable, (Bool | String | Date | Time | Enum _)
+  | Comparable, (Bool | String | Date | Time)
   | Date_or_duration, (Date | Duration)
   | Date_or_period, (Date | Period) -> true
-  | Comparable, Newtype { comparable; _ } -> comparable
-  | (Comparable | Number), t -> numeric t
+  | (Sortable | Comparable), Newtype { comparable; _ } -> comparable
+  | Comparable, Enum { ordered; _ } -> ordered
+  | (Sortable | Comparable | Number), t -> numeric t
   | (Date_or_duration | Date_or_period), _ -> false
+;;
+
+let rec unordered_enum base =
+  match repr base with
+  | Enum ({ ordered = false; _ } as enumeration) -> Some enumeration
+  | Nested t -> unordered_enum t.base
+  | _ -> None
+;;
+
+let rec needs_order base =
+  match repr base with
+  | Var { contents = Unbound { kind = Comparable; _ } } -> true
+  | Nested t -> needs_order t.base
+  | _ -> false
 ;;
 
 let rec unify ?at a b =

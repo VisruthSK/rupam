@@ -1,0 +1,20 @@
+status = "active"
+title = "A looked-up row bounds a range"
+section = "tables.md#keys-and-joins"
+program = '''a helper that looks up a row and sums `1..row.size`, over a size of 3'''
+expected = '''6: the row stays bound inside the helper'''
+
+[run]
+source = '''
+sizes := Table([{id = 1, size = 3}]) |> assert_key(id)
+
+total(k) := match? lookup(sizes, id = k) {
+  row => sum(1..row.size),
+}
+
+total(1)
+'''
+
+[expect]
+type = '''Int?'''
+value = '''6'''

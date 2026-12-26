@@ -1,0 +1,14 @@
+status = "active"
+title = "as_enum gives an unordered enum"
+section = "types.md#variants-and-enums"
+program = '''`size > "Low"` after `as_enum(size, levels = ["Low", "Mid", "High"])`'''
+expected = '''`type-mismatch`, saying to give `as_enum` `ordered = TRUE`'''
+
+[run]
+source = '''
+size := as_enum("Mid", levels = ["Low", "Mid", "High"])
+size > "Low"
+'''
+
+[expect]
+diagnostic = "type-mismatch"

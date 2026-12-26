@@ -22,9 +22,9 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
       [ ( `Constructor { owner = None; tag = wrapped.name }
         , [ T.single wrapped.holds, within ] )
       ]
-    | None, Enum { name = Some name; levels } ->
+    | None, Enum { name = Some name; levels; _ } ->
       List.map (fun (tag, _) -> declared name tag, []) levels
-    | None, Enum { name = None; levels } ->
+    | None, Enum { name = None; levels; _ } ->
       List.map (fun (tag, _) -> `Constant (Syntax.Text tag), []) levels
     | None, Variant (name, _) ->
       List.assoc name env.variants

@@ -1,0 +1,14 @@
+status = "active"
+title = "A sample has no order"
+section = "tables.md#order"
+program = '''`arrange(id) |> slice_sample(n = 2, seed = 1) |> slice_head(n = 1)`'''
+expected = '''`unordered-slice`'''
+
+[run]
+source = '''
+visits := Table([{id = 1, ward = "a"}, {id = 2, ward = "a"}, {id = 3, ward = "a"}, {id = 4, ward = "b"}])
+visits |> arrange(id) |> slice_sample(n = 2, seed = 1) |> slice_head(n = 1)
+'''
+
+[expect]
+diagnostic = "unordered-slice"

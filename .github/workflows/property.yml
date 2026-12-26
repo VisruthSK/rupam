@@ -82,6 +82,8 @@ jobs:
       - run: scripts/dev property reference
       - if: success() || failure()
         run: scripts/dev property targets
+      - if: success() || failure()
+        run: scripts/dev definitions check ${{ github.event_name == 'pull_request' && '4' || '5' }}
       - if: failure()
         uses: actions/upload-artifact@v7.0.2
         with:

@@ -211,15 +211,22 @@ let anything =
   { base = Parameter { stamp = 0; kind = Any }; shape = None; optional = None }
 ;;
 
+type scale =
+  { names : string list
+  ; ordered : bool
+  }
+
 let rec payload t =
   match t.base with
   | Nested inner when t.shape = Some Scalar -> payload inner
   | base -> base
 
-and levels t =
+and scale t =
   match payload t with
-  | Enum { levels; _ } -> Some (List.map fst levels)
+  | Enum { levels; ordered; _ } -> Some { names = List.map fst levels; ordered }
   | _ -> None
+
+and levels t = Option.map (fun scale -> scale.names) (scale t)
 
 and agree a b =
   match payload a, payload b with

@@ -232,6 +232,60 @@ let helpers =
     , {|read_csv("small.csv") |> |} ^ verb ^ " |> select(z)" )
 ;;
 
+let defined =
+  let entry =
+    G.oneof_weighted
+      [ 1, G.return "None"
+      ; ( 4
+        , G.map
+            (fun n -> Printf.sprintf "%.1f" (float_of_int n /. 10.))
+            (G.int_range (-90) 90) )
+      ]
+  in
+  let name = pick (List.map (fun (d : Definition.t) -> d.name) Definition.all) in
+  let policy = pick [ "skip"; "keep" ] in
+  let reduce name policy x = call name [ x; "missing = " ^ policy ] in
+  let vector =
+    let* entries = G.list_size (G.int_range 0 6) entry in
+    let entries =
+      Printf.sprintf
+        "keep([%s], fn(v) coalesce(v, 0.0) < 100.0)"
+        (String.concat ", " ("100.0" :: "None" :: entries))
+    in
+    let* values =
+      pick [ entries; "keep([100.0], fn(v) v < 100.0)"; "[2.5]"; "[None, 2.5]" ]
+    in
+    G.map2
+      (fun name policy -> Printf.sprintf "Table([{z = %s}])" (reduce name policy values))
+      name
+      policy
+  in
+  let column =
+    let* random =
+      G.list_size (G.int_range 0 12) (G.pair (pick [ "a"; "b"; "c" ]) entry)
+    in
+    let rows =
+      [ "one", "1.5"; "none", "None"; "none", "None"; "some", "0.1"; "some", "None" ]
+      @ random
+      |> List.map (fun (g, x) -> Printf.sprintf "{g = \"%s\", x = %s}" g x)
+    in
+    let* kept = pick [ ""; ""; " |> filter(g == \"nowhere\")" ] in
+    let* name = name in
+    let* policy = policy in
+    let z = "z := " ^ reduce name policy "x" in
+    G.map
+      (fun verb ->
+         Printf.sprintf "Table([%s])%s |> %s" (String.concat ", " rows) kept verb)
+      (pick
+         [ "summarize(" ^ z ^ ", by = g) |> arrange(g)"
+         ; "summarize(" ^ z ^ ")"
+         ; "mutate(" ^ z ^ ", by = g) |> select(g, z)"
+         ; "mutate(" ^ z ^ ") |> select(g, z)"
+         ])
+  in
+  G.oneof_weighted [ 1, vector; 2, column ]
+;;
+
 type body =
   | Parameter
   | Literal of string
@@ -402,14 +456,14 @@ let equivalent expected actual =
   | _ -> expected = actual
 ;;
 
-let agree ?(definitions = "") ~table source =
+let agree ?key ?(definitions = "") ~table source =
   let expected = reference (definitions ^ if table then "t := " ^ source else source) in
   let key =
-    if definitions <> ""
-    then "composed helpers"
-    else if table
-    then "table pipelines"
-    else "scalars and vectors"
+    match key with
+    | Some key -> key
+    | None when definitions <> "" -> "composed helpers"
+    | None when table -> "table pipelines"
+    | None -> "scalars and vectors"
   in
   let total, failed = Option.value (Hashtbl.find_opt ran key) ~default:(0, 0) in
   Hashtbl.replace ran key (total + 1, if expected = Failed then failed + 1 else failed);
@@ -440,6 +494,11 @@ let () =
         ~name:"table pipelines"
         (QCheck.make ~print:Fun.id pipeline)
         (agree ~table:true)
+    ; QCheck.Test.make
+        ~count:80
+        ~name:"definitions and native operations"
+        (QCheck.make ~print:Fun.id defined)
+        (agree ~key:"definitions and native operations" ~table:true)
     ; QCheck.Test.make
         ~count:60
         ~name:"composed helpers"

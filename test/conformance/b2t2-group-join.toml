@@ -1,0 +1,26 @@
+status = "active"
+title = "groupJoin"
+section = "b2t2.md#table-api"
+program = '''how many graded students have a name as long as each student's'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+sizes := gradebook |>
+  mutate(letters := str_length(name)) |>
+  summarize(nrows := n(), by = letters)
+
+result := students |>
+  mutate(letters := str_length(name)) |>
+  left_join(sizes, by = letters) |>
+  select(-letters)
+'''
+
+[expect]
+value = '''name,age,favorite color,nrows
+"Bob",12,"blue",2
+"Alice",17,"green",1
+"Eve",13,"red",2'''

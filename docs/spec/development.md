@@ -210,6 +210,13 @@ the expected logical type, value or diagnostic code, and a status:
 | `pending` | runs; a pass is reported as `now passes` and fails the run until promoted |
 | `dialect` | active only on the listed dialects; the reason is recorded |
 
+A fixture whose section is in `b2t2.md` belongs to the B2T2 benchmark, and its
+title names the item it covers. `scripts/dev b2t2` runs these, also with
+`--targets` or `--target NAME`, and counts the passing, pending and failing
+items of each part of the benchmark. An item without a fixture is an error, and
+so is a pending one without a reason. [The datasheet](../b2t2.md) is generated
+from the same fixtures.
+
 The runner compares results by the rules in [Conformance](conformance.md) and
 prints counts per status, then each failure with expected and actual output and
 the dialect it occurred in.

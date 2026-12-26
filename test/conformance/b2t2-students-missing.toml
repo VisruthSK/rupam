@@ -1,0 +1,18 @@
+status = "active"
+title = "studentsMissing"
+section = "b2t2.md#example-tables"
+program = '''`studentsMissing`, read from a file'''
+expected = '''the benchmark's table; exactly the two columns with empty cells are optional'''
+
+[run]
+source = '''
+students_missing := read_csv("conformance/data/students_missing.csv")
+students := read_csv("conformance/data/students_missing.csv")
+'''
+
+[expect]
+type = '''Table<{name: String, age: Int?, `favorite color`: String?}>'''
+value = '''name,age,favorite color
+"Bob",None,"blue"
+"Alice",17,"green"
+"Eve",13,None'''

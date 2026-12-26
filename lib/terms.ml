@@ -46,18 +46,38 @@ let shape_failure span (earlier : T.use) (later : T.use) =
        ^ " elsewhere; a materialised vector does not line up with a table's rows")
 ;;
 
-let mismatch span unify display expected actual =
+let mismatch span unify display base expected actual =
   try unify expected actual with
   | T.Mismatch ->
-    fail
-      span
-      Type_mismatch
-      (Printf.sprintf "Expected %s, found %s" (display expected) (display actual))
+    let unordered one other =
+      if T.needs_order (base one) then T.unordered_enum (base other) else None
+    in
+    let message =
+      match unordered expected actual, unordered actual expected with
+      | Some enumeration, _ | None, Some enumeration ->
+        Printf.sprintf
+          "%s has no order. %s to order it as its levels are listed"
+          (T.display_base (Enum enumeration))
+          (if enumeration.name = None
+           then "Give as_enum ordered = TRUE"
+           else "Declare it with deriving (comparable)")
+      | None, None ->
+        Printf.sprintf "Expected %s, found %s" (display expected) (display actual)
+    in
+    fail span Type_mismatch message
   | T.Shapes (earlier, later) -> shape_failure span earlier later
 ;;
 
-let expect span = mismatch span (T.unify ~at:span) T.display
-let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base
+let table_in_cell span =
+  fail
+    span
+    Unsupported_column_type
+    "A cell cannot hold a table. Keep its rows in a table of their own and join them by \
+     a key"
+;;
+
+let expect span = mismatch span (T.unify ~at:span) T.display (fun (t : T.t) -> t.base)
+let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base Fun.id
 
 let constrain span f =
   try f () with
@@ -109,21 +129,27 @@ let rec entries locals (e : C.expr) =
 
 (* The presence of [e] when it differs from its type's, because a reduction in it
    reads one of the variables in [read]. *)
-let rec found_beside locals read level (e : C.expr) =
-  let go = found_beside locals read level in
+let rec found_beside defined locals read level (e : C.expr) =
+  let go = found_beside defined locals read level in
+  let by_one_value : Prelude.reduction -> bool = function
+    | Fold _ | Median | First | Last -> true
+    | Defined d -> (List.assoc d.name defined).of_one_value
+    | Var | Distinct | Count -> false
+  in
   if T.presence_now e.typ.presence = Some false
   then None
   else (
     match e.node with
-    | Reduce ((Fold _ | Mean | Median | First | Last), _, x)
-      when List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
+    | Reduce (r, _, x)
+      when by_one_value r
+           && List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
       Some x.typ.presence
     | Variable id ->
       Option.bind
         (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
         (fun (_, v) -> go v)
     | Convert x | Nominal x | Unary (_, x) | Use { instance = Some x; _ } -> go x
-    | Let (id, v, body) -> found_beside ((id, v) :: locals) read level body
+    | Let (id, v, body) -> found_beside defined ((id, v) :: locals) read level body
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
       (match go a, go b with
        | None, None -> None
@@ -135,14 +161,15 @@ let rec found_beside locals read level (e : C.expr) =
 
 (* An entry of [x] shows that [x] is not empty, so [median(x)] has a value
    beside it. *)
-let beside locals level operands =
+let beside defined locals level operands =
   match List.concat_map (fun (e, _) -> entries locals e) operands with
   | [] -> List.map snd operands
   | read ->
     List.map
       (fun (e, (t : T.t)) ->
          { t with
-           presence = Option.value (found_beside locals read level e) ~default:t.presence
+           presence =
+             Option.value (found_beside defined locals read level e) ~default:t.presence
          })
       operands
 ;;
@@ -450,7 +477,8 @@ let single_valued (t : T.t) =
   | Period
   | Enum _
   | Newtype _ -> true
-  | Var { contents = Unbound { kind; _ } } -> kind <> Any && kind <> Comparable
+  | Var { contents = Unbound { kind; _ } } ->
+    not (List.mem kind [ T.Any; Sortable; Comparable ])
   | _ -> false
 ;;
 

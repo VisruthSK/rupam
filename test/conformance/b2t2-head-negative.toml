@@ -1,0 +1,18 @@
+status = "active"
+title = "head"
+section = "b2t2.md#table-api"
+program = '''all but the last two students by age'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+result := students |>
+  arrange(age) |>
+  filter(row_number() <= n() - 2)
+'''
+
+[expect]
+value = '''name,age,favorite color
+"Bob",12,"blue"'''

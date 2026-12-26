@@ -437,6 +437,12 @@ let builtin e call (row : Prelude.row) args =
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
+let mean xs =
+  let per_value total = total /. float_of_int (List.length xs) in
+  let middle = per_value (List.fold_left ( +. ) 0. xs) in
+  middle +. per_value (List.fold_left (fun total x -> total +. (x -. middle)) 0. xs)
+;;
+
 let aggregate e (reduction : Prelude.reduction) policy values =
   if policy = C.Fail && Array.mem Missing values
   then fail e Missing_under_error "A reduction met a missing value and missing = error"
@@ -485,10 +491,13 @@ let aggregate e (reduction : Prelude.reduction) policy values =
          then sorted.(n / 2)
          else (sorted.((n / 2) - 1) +. sorted.(n / 2)) /. 2.)
     | Var, _ ->
-      let m = List.fold_left ( +. ) 0. (floats xs) /. float_of_int n in
-      let squares = List.map (fun x -> (x -. m) *. (x -. m)) (floats xs) in
+      let from_mean values =
+        let m = mean values in
+        List.map (fun x -> x -. m) values
+      in
+      let squares = List.map (fun d -> d *. d) (from_mean (from_mean (floats xs))) in
       Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
-    | (Mean | Sd), _ -> invalid_arg "Reference.aggregate: defined in Rupam")
+    | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
 ;;
 
 let rec matches env (p : C.pattern) v =
@@ -663,20 +672,19 @@ let rec eval env ?rows (e : C.expr) =
           let read = List.filteri (fun i _ -> i <= place) xs in
           absent_under e decision ~mine ~read (fun () ->
             let total = aggregate e (Fold Add) Skip (Array.of_list read) in
-            let present = List.length (List.filter (( <> ) Missing) read) in
-            if average then Float (number total /. float_of_int present) else total)
+            let present = List.filter (( <> ) Missing) read in
+            if average then Float (mean (List.map number present)) else total)
         | Shift { positions; input; default } ->
           let source = place - positions in
           if source >= 0 && source < Array.length sorted
           then value input sorted.(source)
           else Option.fold ~none:Missing ~some:here default))
-  | Reduce (((Mean | Sd) as r), decision, x) ->
+  | Reduce ((Defined _ as r), decision, x) ->
     let values =
       match rows with
-      | Some ({ group; _ } as at) ->
-        List
-          (List.map (fun row -> eval env ~rows:{ at with row } x) (Array.to_list group))
-      | None -> here x
+      | Some at when Ground.vector_element x.typ = None ->
+        List (Array.to_list (each_row env at x))
+      | Some _ | None -> here x
     in
     let id, body = definition (r, C.decided decision) in
     eval
@@ -685,13 +693,9 @@ let rec eval env ?rows (e : C.expr) =
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
     (match rows with
-     | Some ({ group; _ } as at) ->
-       aggregate
-         e
-         r
-         policy
-         (Array.map (fun row -> eval env ~rows:{ at with row } x) group)
-     | None ->
+     | Some at when Ground.vector_element x.typ = None ->
+       aggregate e r policy (each_row env at x)
+     | Some _ | None ->
        (match here x with
         | List xs -> aggregate e r policy (Array.of_list xs)
         | _ -> invalid_arg "A reduction outside a table"))
@@ -849,7 +853,12 @@ let rec eval env ?rows (e : C.expr) =
     if frame.rows = 0
     then Missing
     else Record (List.map (fun (n, cells) -> n, cells.(0)) frame.columns)
+  | Embedded (Transform (Pull t)) ->
+    List (Array.to_list (snd (List.hd (table env t).columns)))
   | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
+
+and each_row env ({ group; _ } as at) x =
+  Array.map (fun row -> eval env ~rows:{ at with row } x) group
 
 and apply e f args =
   match f with
@@ -1175,6 +1184,29 @@ and stage env frame (step : C.step) =
     let order = Array.copy all in
     Array.stable_sort (compare_rows keys) order;
     subset order
+  | Sample { n; seed; by } ->
+    let whole x =
+      match eval env x with
+      | Int i -> Integer.to_int i
+      | _ -> invalid_arg "Reference.stage: a sample takes whole numbers"
+    in
+    let keys = List.map (fun (_, cells) -> Array.get cells, C.Ascending) frame.columns in
+    let shuffled = Array.copy all in
+    Array.stable_sort (compare_rows keys) shuffled;
+    let state = Random.State.make [| whole seed |] in
+    for last = frame.rows - 1 downto 1 do
+      let chosen = Random.State.int state (last + 1) in
+      let row = shuffled.(last) in
+      shuffled.(last) <- shuffled.(chosen);
+      shuffled.(chosen) <- row
+    done;
+    let n = whole n in
+    let first group =
+      let drawn = Array.to_seq shuffled |> Seq.filter (fun row -> Array.mem row group) in
+      List.of_seq (Seq.take n drawn)
+    in
+    let groups = if by = [] then [ all ] else List.map snd (groups by) in
+    subset (Array.of_list (List.concat_map first groups))
   | Take n -> subset (Array.sub all 0 (min n frame.rows))
   | Distinct names ->
     let selected =

@@ -6,7 +6,7 @@ expected = '''the order is the declaration order even where no column holds the 
 
 [run]
 source = '''
-type Size = | Low | Mid | High
+type Size = | Low | Mid | High deriving (comparable)
 q := Mid
 s := Table([{id = 1}, {id = 2}, {id = 3}])
 sized := s |> mutate(size := if (id > 1) High else Low, whole := q)

@@ -1,0 +1,23 @@
+status = "active"
+title = "Single enum values beside columns"
+section = "types.md#variants-and-enums"
+program = '''an enum variable, an optional one and an `if` that reads no column, compared in `mutate` and in the `fill` of `complete`'''
+expected = '''the listed order; a missing value gives `None`'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+cut := 1
+lone := if (cut > 0) High else Low
+maybe: Size? := if (cut > 5) High else None
+s := Table([{id = 1, k = "a", size = Mid}, {id = 2, k = "b", size = High}])
+u := s |> mutate(alone := lone < Mid, gone := maybe < Mid, computed := lone > (if (id > 1) High else Low), column := size < lone, many := (if (n() > 1) High else Low) < Mid)
+t := u |> complete(id, k, fill = {alone = lone >= (if (cut > 5) Low else Mid), computed = lone < Mid}) |> arrange(id, k)
+'''
+
+[expect]
+value = '''id,k,size,alone,gone,computed,column,many
+1,"a",Mid,FALSE,None,TRUE,TRUE,FALSE
+1,"b",None,TRUE,None,FALSE,None,None
+2,"a",None,TRUE,None,FALSE,None,None
+2,"b",High,FALSE,None,FALSE,FALSE,FALSE'''

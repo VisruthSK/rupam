@@ -280,10 +280,15 @@ let vector_reduction (plan : Dialect.reduction) input =
       else xs
     in
     let bound = P.Walrus ("rp_values", kept) in
-    let nonempty result = P.If (bound, result, P.Null) in
-    let several result =
-      P.If (P.Binary (Greater, P.call "len" [ bound ], P.Int "1"), result, P.Null)
+    let with_values fewest result =
+      let enough =
+        if fewest = 1
+        then bound
+        else P.Binary (Greater, P.call "len" [ bound ], P.Int (string_of_int (fewest - 1)))
+      in
+      P.If (enough, result, P.Null)
     in
+    let nonempty = with_values 1 in
     let statistics f =
       as_float (P.Call (P.Attribute (P.Name "statistics", f), [ P.Positional values ]))
     in
@@ -298,10 +303,18 @@ let vector_reduction (plan : Dialect.reduction) input =
     in
     match plan.reduction with
     | Fold Add -> nonempty (P.call "sum" [ values ])
-    | Mean -> nonempty (statistics "fmean")
+    | Defined { exact; python = { statistic; fewest_values }; _ } ->
+      let value = statistics statistic in
+      with_values
+        fewest_values
+        (match exact with
+         | Within_range ->
+           P.call
+             "min"
+             [ P.call "max" [ value; P.call "min" [ values ] ]; P.call "max" [ values ] ]
+         | From_least -> value)
     | Median -> nonempty (statistics "median")
-    | Var -> several (statistics "variance")
-    | Sd -> several (statistics "stdev")
+    | Var -> with_values 2 (statistics "variance")
     | Fold Multiply ->
       nonempty
         (as_float (P.Call (P.Attribute (P.Name "math", "prod"), [ P.Positional values ])))
@@ -554,21 +567,17 @@ let in_domain names (e : C.expr) go =
     | Nonnegative -> Less
     | Positive -> Less_equal
   in
-  let obligations = if Host.checked names then Fact.unproven e else [] in
+  let domain_of = Host.unproven_domain names e in
   fun x ->
-    List.find_map
-      (function
-        | Fact.Domain (y, domain) as o when y == x ->
-          Some
-            (P.call
-               "rp_domain"
-               [ go x
-               ; P.Lambda ([ "rp_x" ], P.Binary (broken domain, P.Name "rp_x", P.Int "0"))
-               ; P.Str (Fact.violation_text o)
-               ])
-        | Domain _ | Power _ -> None)
-      obligations
-    |> Option.value ~default:(go x)
+    match domain_of x with
+    | None -> go x
+    | Some (domain, violation) ->
+      P.call
+        "rp_domain"
+        [ go x
+        ; P.Lambda ([ "rp_x" ], P.Binary (broken domain, P.Name "rp_x", P.Int "0"))
+        ; P.Str violation
+        ]
 ;;
 
 let format_date value picture =
@@ -688,7 +697,7 @@ and node names (e : C.expr) : P.expr =
     else if integer
     then P.call "rp_int" [ v ]
     else P.call "rp_real" [ v ]
-  | Binary (Power, a, b) when Host.checked names && Fact.unproven e <> [] ->
+  | Binary (Power, a, b) when Host.unproven names e <> [] ->
     as_float
       (P.call "rp_power" [ go a; go b; P.Str (Fact.violation_text (Fact.Power (a, b))) ])
   | Binary (Power, a, b) -> as_float (P.Binary (Power, go a, go b))
@@ -711,6 +720,7 @@ and node names (e : C.expr) : P.expr =
   | Convert x -> as_float (go x)
   | Nominal x -> go x
   | Lift (bound, body) ->
+    Host.bind names bound;
     let tests =
       List.map (fun (id, x) -> is_none (P.Walrus (Host.name names id, go x))) bound
     in
@@ -749,6 +759,7 @@ and node names (e : C.expr) : P.expr =
     then values
     else P.call "rp_variant" [ values; P.Str (Yojson.Basic.to_string shapes) ]
   | Let (id, v, body) ->
+    Host.bind names [ id, v ];
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])
   | Tuple xs -> P.Tuple (List.map go xs)
   | List xs -> P.List (List.map go xs)
@@ -793,6 +804,8 @@ and node names (e : C.expr) : P.expr =
   | Embedded (Transform (Table t)) -> table names t
   | Embedded (Transform (Lookup t)) ->
     P.call "next" [ P.call "iter" [ P.meth (collected names t) "to_dicts" [] ]; P.Null ]
+  | Embedded (Transform (Pull t)) ->
+    P.meth (P.meth (collected names t) "to_series" []) "to_list" []
   | Foreign (m, f, _) ->
     Diagnostic.fail
       ~span:e.span

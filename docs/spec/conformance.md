@@ -20,6 +20,23 @@ relocking leaves previous proofs stale. Code-generation tests check that
 standalone scripts perform no lock or snapshot verification and contain no
 checks.
 
+Reductions are also compared with the reference on every short column of
+a few awkward values. These tests use no fixed tolerance. Missingness compares
+exactly, and so do `mean`, `median`, `var` and `sd` of a constant column. Any
+other number may differ by a bound computed from the column, where n is the
+number of present values and u the unit roundoff, 2^-53:
+
+| Function | Bound |
+| --- | --- |
+| `mean` | `2 * u * sum(abs(x))` |
+| `sd` | `2 * n * u * sum(abs(x))` |
+| `var` | `4 * n * u * sum(x^2)` |
+| `median` | `u * sum(abs(x))` |
+| `sum` | `2 * n * u * sum(abs(x))` |
+| `prod` | `2 * n * u * prod(abs(x))` |
+
+Every other reduction compares exactly.
+
 ## Cases
 
 The required cases are listed in [Conformance cases](cases.md), grouped by the
@@ -45,5 +62,7 @@ Open a table and edit a Rupam filter without submitting it. Compare the full res
 
 ## Benchmarks
 
-The [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2), with
-coverage reported in [the B2T2 datasheet](../b2t2.md).
+Every item of the
+[Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) is a
+fixture. [The B2T2 datasheet](../b2t2.md) is generated from them and counts
+the supported and pending items; `scripts/dev b2t2` runs them.

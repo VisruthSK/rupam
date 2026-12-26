@@ -6,7 +6,7 @@ expected = '''the stored value gives its constructor; an unknown value is an err
 
 [run]
 source = '''
-type Size = | Low | Mid | High
+type Size = | Low | Mid | High deriving (comparable)
 type Smoker = | Never = 0 | Current = 9
 codes := [0, 9, 5]
 names := ["Mid", "mid"]

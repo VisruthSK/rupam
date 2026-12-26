@@ -1,7 +1,8 @@
 # Fast property testing of definitions
 
 **Status:** Accepted for `0.0.0-alpha.3`, beside the
-[self-defining language](self-defining-language.md). Not built yet. The author
+[self-defining language](self-defining-language.md). Steps 1 and 2 of the
+[order of work](#order-of-work) are built. The author
 settled the [decisions](#decisions) on 2026-12-25.
 
 ## Objective
@@ -88,7 +89,8 @@ that was also building other branches. Profile this first.
    engine and 0 on another.
 7. **Test the comparisons with zero.** A definition that branches on a rounded
    result can turn a rounding difference into a different answer. Constant
-   columns are always included, and compare exactly.
+   columns are always included. `mean`, `median`, `var` and `sd` of one compare
+   exactly; `sum`, `prod` and `cumsum` keep their bound.
 8. **Vary the number of Polars threads.** Polars rounds differently with
    `POLARS_MAX_THREADS` at 1, 4 and 20, and the constant-column fixtures passed at
    20 and failed at 4. Run the Polars targets at one thread and at several.

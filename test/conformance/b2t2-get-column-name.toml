@@ -1,0 +1,18 @@
+status = "active"
+title = "getColumn (by name)"
+section = "b2t2.md#table-api"
+program = '''the ages in `students`, by favorite color'''
+expected = '''the benchmark's values, in an explicit order'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+students |>
+  arrange(`favorite color`) |>
+  pull(age)
+'''
+
+[expect]
+type = '''[Int]'''
+value = '''[12, 17, 13]'''

@@ -126,7 +126,7 @@ let violation items =
        | Some arity when arity <> List.length arguments ->
          broken "constructor %s takes %d values" tag arity
        | _ -> List.iter (walk scope) arguments)
-    | Embedded (Transform (Table t | Lookup t)) -> table scope t
+    | Embedded (Transform (Table t | Lookup t | Pull t)) -> table scope t
     | _ -> List.iter (walk scope) (children e)
   and table scope t =
     let start =
@@ -176,7 +176,7 @@ let loaded items =
   let found = ref [] in
   let visit e =
     match e.node with
-    | Embedded (Transform (Table t | Lookup t)) -> found := loaded_by t @ !found
+    | Embedded (Transform (Table t | Lookup t | Pull t)) -> found := loaded_by t @ !found
     | _ -> ()
   in
   List.iter

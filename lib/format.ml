@@ -3,6 +3,10 @@ open Syntax
 let comma f xs = String.concat ", " (List.map f xs)
 let names ns = String.concat ", " (List.map Identifier.quote ns)
 
+let deriving constraints =
+  if constraints = [] then "" else " deriving (" ^ names constraints ^ ")"
+;;
+
 let label_text = function
   | Plain name -> Identifier.quote name
   | Quoted name -> Identifier.backtick name
@@ -337,7 +341,7 @@ let printer pool =
       ^ (if ps = [] then "" else "<" ^ names ps ^ ">")
       ^ " = "
       ^ annotation t
-    | Type (n, ps, vs) ->
+    | Type (n, ps, vs, constraints) ->
       "type "
       ^ Identifier.quote n
       ^ (if ps = [] then "" else "<" ^ names ps ^ ">")
@@ -357,12 +361,9 @@ let printer pool =
                   ^ comma (fun (n, t) -> Identifier.quote n ^ ": " ^ annotation t) fields
                   ^ ")")
              vs)
+      ^ deriving constraints
     | Newtype (n, t, constraints) ->
-      "type "
-      ^ Identifier.quote n
-      ^ " = new "
-      ^ annotation t
-      ^ if constraints = [] then "" else " deriving (" ^ names constraints ^ ")"
+      "type " ^ Identifier.quote n ^ " = new " ^ annotation t ^ deriving constraints
     | Contract (path, name) ->
       "import contract " ^ Display.literal path ^ " as " ^ Identifier.quote name
     | Setting (name, value) ->

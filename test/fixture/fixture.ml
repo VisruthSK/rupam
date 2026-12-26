@@ -322,16 +322,21 @@ let contains text part =
 ;;
 
 let split_row row =
-  let rec cells cell quoted = function
+  let rec cells cell ~quoted ~depth = function
     | [] -> [ List.rev cell ]
-    | '\\' :: c :: rest when quoted -> cells (c :: '\\' :: cell) quoted rest
-    | '"' :: rest -> cells ('"' :: cell) (not quoted) rest
-    | ',' :: rest when not quoted -> List.rev cell :: cells [] quoted rest
-    | c :: rest -> cells (c :: cell) quoted rest
+    | '\\' :: c :: rest when quoted -> cells (c :: '\\' :: cell) ~quoted ~depth rest
+    | '"' :: rest -> cells ('"' :: cell) ~quoted:(not quoted) ~depth rest
+    | (('[' | '{') as c) :: rest when not quoted ->
+      cells (c :: cell) ~quoted ~depth:(depth + 1) rest
+    | ((']' | '}') as c) :: rest when not quoted ->
+      cells (c :: cell) ~quoted ~depth:(depth - 1) rest
+    | ',' :: rest when (not quoted) && depth = 0 ->
+      List.rev cell :: cells [] ~quoted ~depth rest
+    | c :: rest -> cells (c :: cell) ~quoted ~depth rest
   in
   List.map
     (fun cs -> String.of_seq (List.to_seq cs))
-    (cells [] false (List.of_seq (String.to_seq row)))
+    (cells [] ~quoted:false ~depth:0 (List.of_seq (String.to_seq row)))
 ;;
 
 let tie_blocks sorted text =
@@ -559,6 +564,10 @@ let on_compiled target fixture =
   | _ -> Unspecified
 ;;
 
+let load_library () =
+  ignore (Elaborate.environment ~directory:"." ~strict:true () : Scope.env)
+;;
+
 let on_targets target fixtures =
   if Target.runs_sessions target
   then (
@@ -572,7 +581,9 @@ let on_targets target fixtures =
               Session.Dev.reset session;
               fixture, check ~session fixture)
            fixtures))
-  else concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures
+  else (
+    load_library ();
+    concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures)
 ;;
 
 let on_target target fixture = snd (List.hd (on_targets target [ fixture ]))

@@ -1,0 +1,15 @@
+status = "active"
+title = "midFinal"
+section = "b2t2.md#errors"
+program = '''`select(mid, final)` from `gradebook`'''
+expected = '''`unknown-column` at `mid`'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+result := gradebook |> select(mid, final)
+'''
+
+[expect]
+diagnostic = "unknown-column"
+message = '''No column named mid'''

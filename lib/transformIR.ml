@@ -125,6 +125,11 @@ and ('t, 'e) operation =
       }
   | Arrange of ('e * direction) list
   | Take of int
+  | Sample of
+      { n : 'e
+      ; seed : 'e
+      ; by : string list
+      }
   | Distinct of string list
   | Pivot_longer of
       { ids : string list
@@ -161,6 +166,7 @@ and ('t, 'e) operation =
 type ('t, 'e) query =
   | Table of ('t, 'e) relation
   | Lookup of ('t, 'e) relation
+  | Pull of ('t, 'e) relation
 [@@deriving sexp_of]
 
 let join_name = function
@@ -294,6 +300,7 @@ let project_order table columns =
 
 let operands = function
   | Filter x | Mutate { value = x; _ } -> [ x ]
+  | Sample { n; seed; _ } -> [ n; seed ]
   | Summarize { measures; _ } -> List.map snd measures
   | Arrange keys -> List.map fst keys
   | Pivot_wider { fill = Some { cell; _ }; _ } -> [ cell ]
@@ -310,6 +317,7 @@ let columns_after step before =
   | Filter _
   | Arrange _
   | Take _
+  | Sample _
   | Distinct _
   | Complete _
   | Validate _
@@ -343,7 +351,7 @@ let change : _ operation -> Rows.change = function
   | Assert_present _
   | Assert_total _
   | Assert_cutoff _ -> Kept
-  | Filter _ | Take _ | Distinct _ -> Chosen
+  | Filter _ | Take _ | Sample _ | Distinct _ -> Chosen
   | Arrange _ -> Reordered
   | Summarize _ | Pivot_wider _ -> Collapsed
   | Pivot_longer _ | Expand _ | Complete _ -> Generated
@@ -398,6 +406,9 @@ let convert_step ~typ f = function
     in
     Pivot_wider { ids; names_from; values_from; levels; fill; discovered }
   | Validate checks -> Validate (List.map (fun (c, x) -> c, f x) checks)
+  | Sample { n; seed; by } ->
+    let n = f n in
+    Sample { n; seed = f seed; by }
   | Expand grid -> Expand (convert_grid ~typ f grid)
   | Complete { grid; fill; everywhere } ->
     Complete
@@ -469,17 +480,18 @@ let rec convert_table ~typ f t =
 let map_table f = convert_table ~typ:Fun.id (fun _ -> f)
 
 let exists f = function
-  | Table t | Lookup t -> exists_table f t
+  | Table t | Lookup t | Pull t -> exists_table f t
 ;;
 
 let convert ~typ f = function
   | Table t -> Table (convert_table ~typ f t)
   | Lookup t -> Lookup (convert_table ~typ f t)
+  | Pull t -> Pull (convert_table ~typ f t)
 ;;
 
 let map f = convert ~typ:Fun.id (fun _ -> f)
 
-let changes (Table t | Lookup t) =
+let changes (Table t | Lookup t | Pull t) =
   let source : Rows.change list =
     match t.source with
     | Join _ | Bind_rows _ -> [ Combined ]
@@ -488,7 +500,7 @@ let changes (Table t | Lookup t) =
   source @ List.map (fun s -> change s.step) (stages t)
 ;;
 
-let reads (Table t | Lookup t) = sources t
+let reads (Table t | Lookup t | Pull t) = sources t
 
 let violation ~typed (typ : Ground.t) query =
   let named (row : Ground.row) t =
@@ -512,6 +524,11 @@ let violation ~typed (typ : Ground.t) query =
   let result, table =
     match query, Ground.payload typ with
     | Table t, Table row | Lookup t, Record row -> named row t, t
+    | Pull t, _ ->
+      ( (match t.schema with
+         | [ (_, cell) ] -> Ground.agree typ (Ground.vector (Ground.element cell))
+         | _ -> false)
+      , t )
     | (Table t | Lookup t), _ -> false, t
   in
   let conditions = function

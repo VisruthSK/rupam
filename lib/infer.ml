@@ -145,7 +145,7 @@ let single (x : C.expr) =
 (* A table's columns share their rows, which [ctx.empty] already accounts for. *)
 let beside_reductions ctx operands =
   if ctx.columns = None && !(ctx.reduced)
-  then beside ctx.locals ctx.level operands
+  then beside ctx.env.defined ctx.locals ctx.level operands
   else List.map snd operands
 ;;
 
@@ -1016,7 +1016,7 @@ and stored ctx span target (x : C.expr) (enumeration : T.enumeration) =
          target);
   stored_values ctx span x enumeration
 
-and stored_values ctx span x { name; levels } =
+and stored_values ctx span x { name; levels; _ } =
   let arm (tag, value) : Syntax.arm =
     { pattern =
         (match name with
@@ -1055,17 +1055,31 @@ and parse_enum ctx span n (b : Prelude.builtin) args =
   | _ -> fail span Wrong_arguments (n ^ " takes one value and enum = a type")
 
 and as_enum ctx span n args =
-  let levels, values =
-    List.partition (fun (label, _) -> label = Some (Configures (Plain "levels"))) args
+  let labeled name =
+    List.partition (fun (label, _) -> label = Some (Configures (Plain name)))
   in
+  let orders, args = labeled "ordered" args in
+  let ordered =
+    match orders with
+    | [] -> false
+    | [ (_, { form = Literal (Bool ordered); _ }) ] -> ordered
+    | _ -> fail span Wrong_arguments "ordered = takes TRUE or FALSE, written out"
+  in
+  let levels, values = labeled "levels" args in
   match levels, values with
-  | [], [ (None, { form = Match (subject, arms); _ }) ] -> renamed ctx span subject arms
+  | [], [ (None, { form = Match (subject, arms); _ }) ] ->
+    renamed ctx span ~ordered subject arms
   | _ :: _, [ (None, { form = Match _; _ }) ] ->
     fail span Wrong_arguments "The arms already give the levels, so leave out levels ="
   | [ (_, { form = List levels; span = at }) ], [ (None, value) ] ->
-    listed ctx span at levels value
+    listed ctx span ~ordered at levels value
   | _ ->
-    fail span Wrong_arguments (n ^ " takes one value and levels = [..], listed in order")
+    fail
+      span
+      Wrong_arguments
+      (n
+       ^ " takes one value and levels = [..], listed in order, and can take ordered = \
+          TRUE")
 
 and distinct_levels span names =
   if names = [] then fail span Wrong_arguments "An enum needs at least one level";
@@ -1077,7 +1091,7 @@ and distinct_levels span names =
     (fun name -> fail span Duplicate_name ("The level " ^ name ^ " is listed twice"))
     (repeated names)
 
-and listed ctx span at levels value =
+and listed ctx span ~ordered at levels value =
   let level (x : Syntax.expr) =
     let integer s =
       match Integer.of_string s with
@@ -1097,11 +1111,11 @@ and listed ctx span at levels value =
   in
   let levels = List.map level levels in
   distinct_levels at (List.map fst levels);
-  let enumeration = { T.name = None; levels } in
+  let enumeration = { T.name = None; levels; ordered } in
   let taking = T.stored_base enumeration in
   if
     List.exists
-      (fun l -> T.stored_base { T.name = None; levels = [ l ] } <> taking)
+      (fun l -> T.stored_base { T.name = None; levels = [ l ]; ordered } <> taking)
       levels
   then fail at Type_mismatch "The levels have different types";
   obligate
@@ -1116,7 +1130,7 @@ and listed ctx span at levels value =
        enumeration
        (expr ctx value))
 
-and renamed ctx span subject arms =
+and renamed ctx span ~ordered subject arms =
   let name (arm : Syntax.arm) =
     match arm.body.form with
     | Literal (Text s) when s <> "" -> s
@@ -1136,14 +1150,18 @@ and renamed ctx span subject arms =
   let names = once (List.map name arms) in
   distinct_levels span names;
   let enumeration =
-    { T.name = None; levels = List.map (fun name -> name, Syntax.Text name) names }
+    { T.name = None
+    ; levels = List.map (fun name -> name, Syntax.Text name) names
+    ; ordered
+    }
   in
   let x = expr ctx subject in
   let base = T.repr x.typ.base in
   let literals (arm : Syntax.arm) =
     let rec literal = function
       | Pliteral (Absent | Regex _) -> None
-      | Pliteral l when T.stored_base { T.name = None; levels = [ "", l ] } = base ->
+      | Pliteral l
+        when T.stored_base { T.name = None; levels = [ "", l ]; ordered } = base ->
         Some [ l ]
       | Palt ps ->
         List.fold_left
@@ -1265,6 +1283,7 @@ and call ctx span (f : Syntax.expr) args =
        table_value span (Source.table ctx.env span n ~location:(location ctx) args)
      | None, (None, rows) :: rest when n = "Table" -> rows_table ctx span rows rest
      | None, (None, t) :: rest when n = "lookup" -> lookup_row ctx span t rest
+     | None, (None, t) :: rest when n = "pull" -> pulled_column ctx span t rest
      | None, _ -> named_call ctx span f n args)
   | _ -> apply_syntax ctx span f args
 
@@ -1306,7 +1325,11 @@ and rows_table ctx span (rows : Syntax.expr) rest =
           rows.span
           Wrong_arguments
           (Printf.sprintf "Every record holds None for %s, so its type is unknown" name);
-      List.iter (fun (c : C.expr) -> ignore (single c)) cells;
+      List.iter
+        (fun (c : C.expr) ->
+           ignore (single c);
+           ignore (Verbs.storable c.span c))
+        cells;
       match (list ctx rows.span cells).node with
       | List cells ->
         let base = T.scalar (List.hd cells).typ in
@@ -1340,7 +1363,9 @@ and rows_table ctx span (rows : Syntax.expr) rest =
 and lookup_row ctx span t rest =
   let t = table ctx t in
   match rest with
-  | [ (Some (Configures (Plain key) | Defines (Plain key)), value) ] ->
+  | [ ( Some (Configures (Plain key | Quoted key) | Defines (Plain key | Quoted key))
+      , value )
+    ] ->
     let typ =
       match List.assoc_opt key t.schema with
       | Some typ -> typ
@@ -1380,6 +1405,14 @@ and lookup_row ctx span t rest =
       (C.lookup (C.add_stage span (Filter matches) t))
   | _ ->
     fail span Wrong_arguments "lookup takes a table and one key, lookup(t, k = value)"
+
+and pulled_column ctx span t rest =
+  match rest with
+  | [ (None, column) ] ->
+    let t = Verbs.pull (stage_context ctx) span (table ctx t) column in
+    let typ = T.element (snd (List.hd t.schema)) in
+    make span (T.vector typ) (C.pull t)
+  | _ -> fail span Wrong_arguments "pull takes a table and one column, pull(t, column)"
 
 and named_call ctx span f n args =
   let helper (h : helper) =
@@ -1954,6 +1987,7 @@ and stage_context ctx : Verbs.context =
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
+  ; scalar = (fun x -> expr { ctx with columns = None } x)
   ; constant = (fun x -> constant_value ctx (expr { ctx with columns = None } x))
   ; levels =
       (fun t name ->
