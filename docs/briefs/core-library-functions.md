@@ -65,16 +65,10 @@ The 38 row constructors that leave:
 gave the built-in results on every target for three dates. The checker accepts `length(x)`
 as `reduce(x, 0, fn(n, v) n + 1)`.
 
-| Externals | Why not a definition |
-|---|---|
-| `log2`, `log10` | Exactness. In R, `log(x) / log(2)` misses 424 of 2,001 powers of two, and `log(x) / log(10)` misses 333 of 601 powers of ten |
-| `sqrt`, `round` with digits | Exactness. `x ^ 0.5` need not round as `sqrt` does, and `round(x * 100) / 100` rounds more than once |
-| `exp`, `log` | Not expressible: no operation gives a limit or a series |
-| `rev`, `sort`, `unique`, `seq` | Not expressible: nothing adds an element to a vector. A primitive that did would allow all four |
-| `str_length`, `str_to_lower`, `str_to_upper`, `str_trim`, `str_starts`, `str_ends`, `str_detect`, `parse_*` | Not expressible: nothing reads the characters of a String, and case needs Unicode's tables |
-| `hour`, `minute`, `second` | No operation found that takes a Time apart |
-| `year`, `month`, `day` | Possible from the day count, in several lines of calendar arithmetic, which would be harder to read than an external |
-| `absolute` | It reads the project's location, which is outside the language |
+The reasons first given here for keeping functions external were tested on 2026-12-26, and
+most were wrong. [The complete list](self-defining-language.md#the-complete-list) says which
+functions can be definitions. An external moved by the first two pull requests becomes a
+definition later without a change to its native code.
 
 ## Where signatures and facts come from
 
