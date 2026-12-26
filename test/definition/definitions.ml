@@ -27,29 +27,50 @@ let timed run =
   Unix.gettimeofday () -. start
 ;;
 
-let session name =
+let with_session target use =
   let session = Session.create ~project:Project.standalone ~directory:"." in
-  Session.set_target session (List.assoc name Target.targets) ~origin:"definitions";
-  ignore (F.on_session session "1");
-  name, F.on_session session
+  Fun.protect
+    ~finally:(fun () -> Session.close session)
+    (fun () ->
+       Session.set_target session target ~origin:"definitions";
+       ignore (F.on_session session "1");
+       use (Target.name target, F.on_session session))
 ;;
 
-let engines () =
-  let sessions = List.map (fun t -> session (Target.name t)) Target.sessions in
-  let scripts =
-    List.filter_map
-      (fun (name, target) ->
-         if List.mem_assoc name sessions
-         then None
-         else Some (name, fun source -> F.on_script target source))
-      Target.targets
-  in
-  (("reference", fun source -> F.evaluate source) :: sessions) @ scripts
+let rec with_sessions targets use =
+  match targets with
+  | [] -> use []
+  | target :: rest ->
+    with_session target (fun first ->
+      with_sessions rest (fun others -> use (first :: others)))
+;;
+
+let with_directory use =
+  let directory = Filename.temp_dir "rupam-definitions" "" in
+  Fun.protect
+    ~finally:(fun () ->
+      Array.iter
+        (fun name -> Sys.remove (Filename.concat directory name))
+        (Sys.readdir directory);
+      Sys.rmdir directory)
+    (fun () -> use directory)
+;;
+
+let scripts =
+  List.filter_map
+    (fun (name, target) ->
+       if List.mem target Target.sessions
+       then None
+       else Some (name, fun source -> F.on_script target source))
+    Target.targets
 ;;
 
 let profile lengths =
-  let engines = engines () in
-  let directory = Filename.temp_dir "rupam-definitions" "" in
+  with_directory
+  @@ fun directory ->
+  with_sessions Target.sessions
+  @@ fun sessions ->
+  let engines = (("reference", fun source -> F.evaluate source) :: sessions) @ scripts in
   List.iter
     (fun length ->
        let columns = Columns.up_to length Columns.floats in
