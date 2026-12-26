@@ -1,0 +1,27 @@
+status = "active"
+title = "blackAndWhite"
+section = "b2t2.md#errors"
+program = '''who ate black and white'''
+expected = '''`FALSE` for everyone, since nobody ate white'''
+
+[run]
+source = '''
+jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+
+result := jelly_anon |>
+  mutate(`eat black and white` := black and white) |>
+  select(`eat black and white`)
+'''
+
+[expect]
+value = '''eat black and white
+FALSE
+FALSE
+FALSE
+FALSE
+FALSE
+FALSE
+FALSE
+FALSE
+FALSE
+FALSE'''

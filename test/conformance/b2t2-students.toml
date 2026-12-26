@@ -1,0 +1,23 @@
+status = "active"
+title = "students"
+section = "b2t2.md#example-tables"
+program = '''`students`, written as records'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+students := Table(
+  [
+    {name = "Bob", age = 12, `favorite color` = "blue"},
+    {name = "Alice", age = 17, `favorite color` = "green"},
+    {name = "Eve", age = 13, `favorite color` = "red"}
+  ]
+)
+'''
+
+[expect]
+type = '''Table<{name: String, age: Int, `favorite color`: String}>'''
+value = '''name,age,favorite color
+"Bob",12,"blue"
+"Alice",17,"green"
+"Eve",13,"red"'''

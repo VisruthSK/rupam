@@ -24,6 +24,8 @@ let compare start finish op (a : expr) (b : expr) =
   | (Binary ((Equal | Not_equal | Approx), _, _) | Member _) when bare start a ->
     reject "Equality and membership do not chain"
   | _ -> at start finish (Binary (op, a, b))
+let keyword start finish expected found =
+  if found <> expected then Diagnostic.fail ~span:(start, finish) Syntax_error ("Expected " ^ expected ^ ", found " ^ found)
 let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
 let plain = { closed = true; marked = false }
 let open_end start finish edge =
@@ -71,11 +73,16 @@ separator: END {} | SEMI {};
 decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | TYPE ident type_params EQ annotation { Alias ($2,$3,$5) }
  | TYPE ident type_params EQ variants { Type ($2,$3,List.rev $5) }
+ | TYPE ident type_params EQ NAME annotation deriving {
+     keyword $startpos($5) $endpos($5) "new" $5;
+     if $3 <> [] then Diagnostic.fail ~span:($startpos($3), $endpos($3)) Syntax_error "A newtype takes no type parameters";
+     Newtype ($2,$6,$7) }
  | IMPORT CONTRACT STRING AS ident { Contract ($3,$5) }
  | SET ident EQ ident { Setting ($2,$4) }
  | binder ident return_type gets expr { Let ($2,None,result_annotation $3 $5) }
  | binder ident LP params RP return_type gets expr { Let ($2,Some (List.map (fun (name,annotation) -> { name; annotation }) $4),result_annotation $6 $8) }
  | expr { Evaluate $1 };
+deriving: /* empty */ { [] } | NAME LP names trailing RP { keyword $startpos($1) $endpos($1) "deriving" $1; List.rev $3 };
 type_params: /* empty */ { [] } | LT names trailing GT { List.rev $2 };
 annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named ($1,List.rev $3) }
  | annotation QUESTION { Optional $1 }

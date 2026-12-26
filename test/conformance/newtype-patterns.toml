@@ -1,0 +1,19 @@
+status = "active"
+title = "Taking a newtype apart"
+section = "types.md#newtypes"
+program = '''`PatientId(n) := id`, and `match` over a `PatientId` and a refined newtype'''
+expected = '''the wrapped value is bound; the refinement decides which arms are needed'''
+
+[run]
+source = '''
+type PatientId = new Int
+type Percent = new Float in 0..=1
+id := PatientId(5)
+PatientId(n) := id
+kind := match id { PatientId(1) => "first", PatientId(k) => "patient {k}" }
+half(p: Percent) := match p { Percent(..<0.5) => "low", Percent(0.5..=1) => "high" }
+(n + 1, kind, half(Percent(0.75)))
+'''
+
+[expect]
+value = '''(6, "patient 5", "high")'''

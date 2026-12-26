@@ -1,0 +1,19 @@
+status = "active"
+title = "brownGetAcne"
+section = "b2t2.md#errors"
+program = '''how many ate brown and got acne'''
+expected = '''one participant did and nine did not'''
+
+[run]
+source = '''
+jelly_named := read_csv("conformance/data/jelly_named.csv")
+
+result := jelly_named |>
+  mutate(`brown and get acne` := brown and `get acne`) |>
+  count(`brown and get acne`)
+'''
+
+[expect]
+value = '''brown and get acne,n
+FALSE,9
+TRUE,1'''

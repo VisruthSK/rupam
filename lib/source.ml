@@ -55,15 +55,20 @@ let declared env span format (c : Input.column) annotation =
     | Parquet -> false
   in
   let resolve f = Diagnostic.locate span (fun () -> f env [] 0 annotation) in
-  if Option.is_some (resolve Terms.requirement)
-  then fail span Wrong_arguments ("Schema column " ^ c.name ^ " cannot be refined");
   let t = resolve Terms.annotation in
+  let refined =
+    match T.repr (T.present t).base with
+    | Newtype { within = Some _; _ } -> true
+    | _ -> Option.is_some (resolve Terms.requirement)
+  in
+  if refined
+  then fail span Wrong_arguments ("Schema column " ^ c.name ^ " cannot be refined");
   let optional, inner =
     match T.option_value t with
     | Some inner -> true, inner
     | None -> false, t
   in
-  let base = T.repr inner.base in
+  let base = T.representation inner.base in
   if not (List.mem base column_bases && T.shape_now inner.shape = Some Scalar)
   then
     fail
@@ -71,7 +76,8 @@ let declared env span format (c : Input.column) annotation =
       Wrong_arguments
       ("Schema column "
        ^ c.name
-       ^ " must be Int, Float, Bool, String, Date or Time, optionally with ?");
+       ^ " must be Int, Float, Bool, String, Date or Time, or a newtype over one, \
+          optionally with ?");
   let display b = T.display (T.single b) in
   (match c.typ, base with
    | Supported physical, _ when physical = base -> ()
@@ -104,8 +110,8 @@ let declared env span format (c : Input.column) annotation =
          "Column %s has missing values; declare it %s: %s?"
          c.name
          c.name
-         (display base));
-  if optional then T.optional (T.single base) else T.single base
+         (display inner.base));
+  if optional then T.optional (T.single inner.base) else T.single inner.base
 ;;
 
 let schema_columns env span format file fields =

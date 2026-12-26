@@ -1,0 +1,16 @@
+status = "active"
+title = "dotProduct"
+section = "b2t2.md#example-programs"
+program = '''the dot product of two quizzes, by a helper of any two columns'''
+expected = '''183'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+dot_product(t, a, b) := t |> summarize(dot := sum(a * b))
+result := gradebook |> dot_product(quiz1, quiz2)
+'''
+
+[expect]
+value = '''dot
+183'''
