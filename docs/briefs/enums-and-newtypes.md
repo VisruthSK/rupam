@@ -48,8 +48,8 @@ The examples use `type Size = | Low | Mid | High`.
      Python `pl.col("size").cast(pl.Enum(["Low", "Mid", "High"]))`.
    - `type Size = | Low | Mid | High deriving (comparable)` declares an order,
      and its R column also has `ordered = TRUE`. Polars has one kind of enum.
-   - `<`, `max`, `min` and `rank` need an ordered enum. On an unordered one they
-     are static errors that say how to declare an order.
+   - `<`, `max`, `min`, `rank`, `slice_max` and `slice_min` need an ordered enum.
+     On an unordered one they are static errors that say how to declare an order.
    - `arrange`, `sort` and `order_by =` follow the listed order of the levels for
      both kinds.
 2. **A shared constructor is qualified.** With `type A = | Yes | No` and

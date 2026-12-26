@@ -1,0 +1,15 @@
+status = "active"
+title = "The largest rows of an unordered enum column"
+section = "types.md#variants-and-enums"
+program = '''`slice_max(size, n = 1)` on `type Size = | Low | Mid | High`'''
+expected = '''`type-mismatch`, saying to declare it with `deriving (comparable)`'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+s := Table([{id = 1, size = Mid}, {id = 2, size = High}])
+s |> slice_max(size, n = 1)
+'''
+
+[expect]
+diagnostic = "type-mismatch"
