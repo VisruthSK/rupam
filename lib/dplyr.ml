@@ -424,6 +424,7 @@ module type TABLES = sig
   val order_by : (string * C.direction) list -> R.expr
   val order_name : (string * C.direction) list -> string option
   val nests_ordered_windows : bool
+  val sample : R.expr -> by:string list -> n:R.expr -> seed:R.expr -> R.expr
   val drop : R.expr -> string list -> R.expr
   val with_orders : R.expr -> (string * C.direction) list list -> R.expr
 
@@ -1044,6 +1045,7 @@ module Make (Tables : TABLES) = struct
         ; R.Named ("names_to", R.String names_to)
         ; R.Named ("values_to", R.String values_to)
         ]
+    | Sample _ -> invalid_arg "A sample lowers through Tables.sample"
     | Pivot_wider _ -> invalid_arg "A pivot lowers through Tables.pivot_wider"
     | Expand _ | Complete _ -> invalid_arg "Combinations lower through combined"
   ;;
@@ -1074,7 +1076,7 @@ module Make (Tables : TABLES) = struct
   ;;
 
   let grouping : C.step -> string list = function
-    | Mutate { by; _ } | Summarize { by; _ } -> by
+    | Mutate { by; _ } | Summarize { by; _ } | Sample { by; _ } -> by
     | Filter _
     | Select _
     | Rename _
@@ -1168,6 +1170,7 @@ module Make (Tables : TABLES) = struct
     | Summarize _
     | Arrange _
     | Take _
+    | Sample _
     | Distinct _
     | Pivot_longer _
     | Expand _
@@ -1178,6 +1181,7 @@ module Make (Tables : TABLES) = struct
     | Filter x | Mutate { value = x; _ } -> [ x ]
     | Summarize { measures; _ } -> List.map snd measures
     | Arrange keys -> List.map fst keys
+    | Sample { n; seed; _ } -> [ n; seed ]
     | Select _
     | Rename _
     | Take _
@@ -1457,6 +1461,8 @@ module Make (Tables : TABLES) = struct
                    , List.map (fun n -> R.Named (n, double (R.Name n))) counts ))))
       | Mutate { name; value; _ } ->
         R.pipe input (located (step Unchecked names s.step)) |> settled [ name, value ]
+      | Sample { n; seed; by } ->
+        located (Tables.sample input ~by ~n:(scalar n) ~seed:(scalar seed))
       | kind -> R.pipe input (located (step Unchecked names kind))
     in
     let conditions =
@@ -1769,6 +1775,26 @@ module Tibbles = struct
 
   let order_name _ = None
   let nests_ordered_windows = true
+
+  let sample input ~by ~n ~seed =
+    let sorted =
+      R.pipe
+        input
+        (R.call
+           "arrange"
+           [ R.qualified
+               "dplyr"
+               "across"
+               [ R.Positional (R.qualified "dplyr" "everything" []) ]
+           ])
+    in
+    let within = if by = [] then [] else [ R.Named ("by", all_of by) ] in
+    let drawn =
+      R.pipe sorted (R.qualified "dplyr" "slice_sample" (R.Named ("n", n) :: within))
+    in
+    R.qualified "withr" "with_seed" [ R.Positional seed; R.Positional drawn ]
+  ;;
+
   let drop table names = R.pipe table (R.call "select" [ R.Negate (all_of names) ])
   let adapters = Adapters.dplyr
   let inline_helpers = false
@@ -2099,6 +2125,34 @@ module Tidypolars = struct
   let order_by order = R.Name (order_column order)
   let order_name order = Some (order_column order)
   let nests_ordered_windows = false
+
+  let sample input ~by ~n ~seed =
+    let named name arguments = R.Call (pl name, arguments) in
+    let drawn = ".drawn" in
+    let column = named "col" [ R.Positional (R.String drawn) ] in
+    let places = named "int_range" [ R.Positional (named "len" []) ] in
+    let chosen =
+      match by with
+      | [] -> R.Binary (Less, column, n)
+      | _ ->
+        let place = meth column "rank" [ R.Positional (R.String "ordinal") ] in
+        let within = List.map (fun name -> R.Positional (R.String name)) by in
+        R.Binary (Less_equal, meth place "over" within, n)
+    in
+    let sorted =
+      meth
+        (R.qualified "polars" "as_polars_lf" [ R.Positional input ])
+        "sort"
+        [ R.Positional (named "all" []) ]
+    in
+    let shuffled = meth places "shuffle" [ R.Named ("seed", seed) ] in
+    let placed = meth sorted "with_columns" [ R.Named (drawn, shuffled) ] in
+    meth
+      (meth placed "filter" [ R.Positional chosen ])
+      "drop"
+      [ R.Positional (R.String drawn) ]
+  ;;
+
   let frame e = R.qualified "polars" "as_polars_lf" [ R.Positional e ]
 
   let drop table names =

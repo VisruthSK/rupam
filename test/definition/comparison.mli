@@ -1,4 +1,3 @@
-type answer = float option
+type answer = string
 
-val present : Columns.cell list -> float list
 val agree : bound:(float list -> float) -> Columns.cell list -> answer -> answer -> bool

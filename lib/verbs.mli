@@ -14,6 +14,7 @@ type context =
   ; table : Syntax.expr -> Draft.table
   ; missing : Draft.policy option
   ; group_missing : Draft.policy option
+  ; scalar : Syntax.expr -> Draft.expr
   ; constant : Syntax.expr -> Draft.constant option
   ; levels : Draft.table -> string -> string list
   }

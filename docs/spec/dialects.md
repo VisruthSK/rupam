@@ -5,7 +5,7 @@ A dialect is a host language and table library.
 | Dialect | Host | Libraries |
 | --- | --- | --- |
 | `r-tidypolars` | R | tidypolars, polars, dplyr, tidyr, arrow, lubridate, stringr, here |
-| `r-dplyr` | R | dplyr, tidyr, arrow, lubridate, stringr, here |
+| `r-dplyr` | R | dplyr, tidyr, arrow, lubridate, stringr, here, withr |
 | `python-polars` | Python | polars, pyarrow |
 
 `r-dplyr` is a compile target. Sessions, the REPL and the viewer run on
