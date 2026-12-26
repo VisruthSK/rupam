@@ -22,6 +22,14 @@ val file : names -> string -> file
 val uses_root : names -> bool
 val policy_name : names -> Program.policy -> string
 val name : names -> Program.id -> string
+val bind : names -> (Program.id * Program.expr) list -> unit
+val unproven : names -> Program.expr -> Ground.t Fact.obligation list
+
+val unproven_domain
+  :  names
+  -> Program.expr
+  -> Program.expr
+  -> (Fact.domain * string) option
 
 type display =
   | Integer
