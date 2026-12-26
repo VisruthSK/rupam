@@ -1,5 +1,17 @@
-status = "pending"
+status = "active"
 title = "Pivot levels from an enum"
 section = "tables.md#reshaping-and-combining"
-program = '''enum-derived levels Height, Weight, only Height observed'''
-expected = '''both output columns in declared order; missing Weight cell optional'''
+program = '''`pivot_wider(names_from = k, values_from = v)` where `k` is an enum and only `Height` is observed'''
+expected = '''both output columns in declared order; the missing Weight cell is `None`'''
+
+[run]
+source = '''
+type Measure = | Height | Weight
+s := Table([{id = 1, k = Height, v = 10}, {id = 2, k = Height, v = 20}])
+t := s |> pivot_wider(names_from = k, values_from = v) |> arrange(id)
+'''
+
+[expect]
+value = '''id,Height,Weight
+1,10,None
+2,20,None'''

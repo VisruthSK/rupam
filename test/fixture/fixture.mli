@@ -32,7 +32,7 @@ val on_script : ?root:string -> Rupam.Target.t -> string -> outcome
 val on_target : Rupam.Target.t -> t -> result
 val on_targets : Rupam.Target.t -> t list -> (t * result) list
 val check : ?session:Rupam_native.Session.t -> t -> result
-val cell : Rupam_native.Arrow_result.value -> string
+val cell : Rupam.Ground.t -> Rupam_native.Arrow_result.value -> string
 val capture : directory:string -> id:string -> string -> outcome
 
 (** Reads inputs as the tools do, and finds a pivot's columns on the reference. *)

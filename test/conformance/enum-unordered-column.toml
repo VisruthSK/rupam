@@ -1,0 +1,20 @@
+status = "active"
+title = "Column of an unordered enum"
+section = "types.md#variants-and-enums"
+program = '''`arrange(size)`, `lag(..., order_by = size)`, `==` and a join on a column of `type Size = | Low | Mid | High`'''
+expected = '''the listed order of the levels, not the order of the names; a plain `factor` in R'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+s := Table([{id = 1, size = Mid}, {id = 2, size = High}, {id = 3, size = Low}])
+prices := Table([{size = High, cost = 9}, {size = Low, cost = 2}, {size = Mid, cost = 5}])
+priced := s |> left_join(prices, by = size, relationship = many_to_one)
+t := priced |> mutate(before := lag(id, order_by = size), low := size == Low) |> arrange(size)
+'''
+
+[expect]
+value = '''id,size,cost,before,low
+3,Low,2,None,TRUE
+1,Mid,5,3,FALSE
+2,High,9,1,FALSE'''
