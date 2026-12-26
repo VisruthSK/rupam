@@ -95,16 +95,22 @@ let approximate cell =
   String.exists (fun c -> c = '.' || c = 'e') cell && Float.of_string_opt cell <> None
 ;;
 
-let close a b =
+let close limit a b =
   a = b
   ||
   match Float.of_string_opt a, Float.of_string_opt b with
   | Some x, Some y when approximate a && approximate b ->
-    Float.abs (x -. y) <= Float.max 1e-12 (1e-8 *. Float.max (Float.abs x) (Float.abs y))
+    limit > 0. && Float.abs (x -. y) <= limit
   | _ -> false
 ;;
 
-let same_row a b = List.length a = List.length b && List.for_all2 close a b
+let rec same_row limits a b =
+  match limits, a, b with
+  | [], [], [] -> true
+  | limit :: limits, a :: rest, b :: rest' ->
+    close limit a b && same_row limits rest rest'
+  | _ -> false
+;;
 
 let exact_part row =
   List.map (fun cell -> if approximate cell then None else Some cell) row
@@ -134,7 +140,7 @@ let perfect_matching same xs ys =
        (Seq.init (Array.length xs) Fun.id)
 ;;
 
-let same_bag rows rows' =
+let same_bag limits rows rows' =
   let partition rows =
     let parts = Hashtbl.create 16 in
     List.iter
@@ -155,49 +161,62 @@ let same_bag rows rows' =
           same
           &&
           match Hashtbl.find_opt parts' part with
-          | Some block' -> perfect_matching same_row block block'
+          | Some block' -> perfect_matching (same_row limits) block block'
           | None -> false)
        parts
        true
 ;;
 
-let blocks keys header rows =
+let blocks keys header limits rows =
   let positions =
     List.filter_map (fun k -> List.find_index (fun h -> h = k) header) keys
   in
   let key row = List.map (List.nth row) positions in
+  let limits = key limits in
   List.fold_left
     (fun acc row ->
        match acc with
-       | (k, block) :: rest when same_row k (key row) -> (k, row :: block) :: rest
+       | (k, block) :: rest when same_row limits k (key row) -> (k, row :: block) :: rest
        | _ -> (key row, [ row ]) :: acc)
     []
     rows
   |> List.rev_map snd
 ;;
 
-let table_equal ordering expected actual =
+let table_equal ~limits ordering expected actual =
   match String.split_on_char '\n' expected, String.split_on_char '\n' actual with
   | header :: rows, header' :: rows' when header = header' ->
     let parse = List.map cells in
     let rows = parse rows
     and rows' = parse rows' in
     let header = cells header in
+    let limits =
+      List.map (fun name -> Option.value (List.assoc_opt name limits) ~default:0.) header
+    in
     let grouped rows =
       match ordering with
       | Generated.Unordered -> [ rows ]
-      | Sorted keys -> blocks keys header rows
+      | Sorted keys -> blocks keys header limits rows
     in
     let a = grouped rows
     and b = grouped rows' in
-    List.length a = List.length b && List.for_all2 same_bag a b
+    List.length a = List.length b && List.for_all2 (same_bag limits) a b
   | _ -> false
 ;;
 
-let agree ordering (expected : F.outcome) (actual : F.outcome) =
+let agree
+      ?(limits = lazy [])
+      ?(either_error = fun _ -> false)
+      ordering
+      (expected : F.outcome)
+      (actual : F.outcome)
+  =
   match expected.diagnostic, actual.diagnostic, expected.value, actual.value with
-  | Some d, Some d', _, _ -> d = d'
-  | None, None, Some v, Some v' -> v = v' || table_equal ordering v v'
+  | Some d, Some d', _, _ -> d = d' || either_error d'
+  | None, None, Some v, Some v' ->
+    v = v'
+    || table_equal ~limits:[] ordering v v'
+    || table_equal ~limits:(Lazy.force limits) ordering v v'
   | None, None, None, None -> true
   | _ -> false
 ;;
@@ -228,9 +247,7 @@ let sessions =
 
 let cases = ref 0
 
-let relocate (p : Generated.program) =
-  incr cases;
-  let directory = Printf.sprintf "case%d" !cases in
+let place directory (p : Generated.program) =
   if not (Sys.file_exists directory) then Sys.mkdir directory 0o755;
   let move (t : Generated.table) =
     { t with file = directory ^ "/" ^ Filename.basename t.file }
@@ -246,6 +263,122 @@ let relocate (p : Generated.program) =
   let p = { Generated.input = move p.input; verbs } in
   Generated.write ~directory:"." p;
   p
+;;
+
+let relocate p =
+  incr cases;
+  place (Printf.sprintf "case%d" !cases) p
+;;
+
+let reference_cells p =
+  match (F.evaluate (Generated.source p)).value with
+  | None -> None
+  | Some text ->
+    (match String.split_on_char '\n' text with
+     | [] -> None
+     | header :: rows ->
+       let rows = List.map cells rows in
+       Some
+         (List.mapi
+            (fun i name -> name, List.map (fun row -> List.nth row i) rows)
+            (cells header)))
+;;
+
+let rec subsets = function
+  | [] -> Seq.return []
+  | row :: rest ->
+    Seq.concat_map (fun kept -> List.to_seq [ kept; row :: kept ]) (subsets rest)
+;;
+
+let with_right_rows choose (p : Generated.program) =
+  let change (t : Generated.table) = { t with rows = choose t.rows } in
+  { p with
+    verbs =
+      List.map
+        (function
+          | Generated.Join j -> Generated.Join { j with right = change j.right }
+          | Generated.Bind_rows t -> Generated.Bind_rows (change t)
+          | v -> v)
+        p.verbs
+  }
+;;
+
+let with_some_rows (p : Generated.program) =
+  let with_input p rows = { p with Generated.input = { p.Generated.input with rows } } in
+  let largest =
+    List.fold_left
+      (fun n (t : Generated.table) -> max n (List.length t.rows))
+      0
+      (Generated.tables p)
+  in
+  let positions = subsets (List.init largest Fun.id) in
+  let kept positions rows = List.filteri (fun i _ -> List.mem i positions) rows in
+  Seq.concat_map
+    (fun p -> Seq.map (with_input p) (subsets p.Generated.input.rows))
+    (List.to_seq [ p; with_right_rows (Fun.const []) p ])
+  |> Seq.append
+       (Seq.concat_map
+          (fun chosen ->
+             let p = with_right_rows (kept chosen) p in
+             List.to_seq [ p; with_input p [] ])
+          positions)
+;;
+
+let first_failing_step (p : Generated.program) =
+  let through n = { p with verbs = List.filteri (fun i _ -> i < n) p.verbs } in
+  Seq.init (List.length p.verbs + 1) through
+  |> Seq.find (fun p -> (F.evaluate (Generated.source p)).diagnostic <> None)
+;;
+
+let probes = ref 0
+
+let other_rows_fail_with p diagnostic =
+  match first_failing_step p with
+  | None -> false
+  | Some step ->
+    Seq.exists
+      (fun p ->
+         incr probes;
+         let p = place (Printf.sprintf "probe%d" !probes) p in
+         (F.evaluate (Generated.source p)).diagnostic = Some diagnostic)
+      (with_some_rows step)
+;;
+
+let optional_column p name =
+  match Elaborate.program (scope ()) (Frontend.read (Generated.source p)) with
+  | _, items ->
+    List.exists
+      (function
+        | Program.Define (_, { typ = { base = Table { fields; _ }; _ }; _ }) ->
+          Option.fold ~none:false ~some:Ground.is_optional (List.assoc_opt name fields)
+        | _ -> false)
+      items
+;;
+
+let extractions = Generated.extractions ~optional:optional_column
+
+let unsigned_zeros text =
+  let length = String.length text in
+  let part c = (c >= '0' && c <= '9') || c = 'e' || c = '.' in
+  let zero i =
+    i + 4 <= length
+    && String.sub text i 4 = "-0.0"
+    && (i + 4 = length || not (part text.[i + 4]))
+    && (i = 0 || not (part text.[i - 1]))
+  in
+  String.to_seqi text
+  |> Seq.filter_map (fun (i, c) -> if zero i then None else Some c)
+  |> String.of_seq
+;;
+
+let without_signed_zeros (o : F.outcome) =
+  { o with value = Option.map unsigned_zeros o.value }
+;;
+
+let as_compared (target : Target.t) outcome =
+  match target.language with
+  | R -> without_signed_zeros outcome
+  | Python -> outcome
 ;;
 
 type counterexample =
@@ -323,10 +456,21 @@ let cover (p : Generated.program) =
     p.verbs
 ;;
 
-let disagreement ~ordering source (expected : F.outcome) =
-  let differs ?(reported = true) name (actual : F.outcome) =
+let disagreement ?program ~ordering source (expected : F.outcome) =
+  let limits =
+    lazy (Option.fold ~none:[] ~some:(Rounding.limits ~table:reference_cells) program)
+  in
+  let either_error diagnostic =
+    Option.fold ~none:false ~some:(fun p -> other_rows_fail_with p diagnostic) program
+  in
+  let differs ?(reported = true) target name (actual : F.outcome) =
     if
-      agree ordering expected actual
+      agree
+        ~limits
+        ~either_error
+        ordering
+        (as_compared target expected)
+        (as_compared target actual)
       && ((not reported)
           || expected.diagnostic <> None
           || expected.validations = actual.validations)
@@ -342,14 +486,20 @@ let disagreement ~ordering source (expected : F.outcome) =
   in
   match
     List.find_map
-      (fun (name, session) -> differs name (F.on_session session source))
+      (fun (name, session) ->
+         differs (List.assoc name Target.targets) name (F.on_session session source))
       (Lazy.force sessions)
   with
   | Some _ as found -> found
   | None when expected.diagnostic = None ->
     incr scripted;
     if !scripted mod 4 = 0
-    then differs ~reported:false "compiled r-dplyr" (F.on_script Target.r_dplyr source)
+    then
+      differs
+        ~reported:false
+        Target.r_dplyr
+        "compiled r-dplyr"
+        (F.on_script Target.r_dplyr source)
     else None
   | None -> None
 ;;
@@ -367,7 +517,7 @@ let targets_agree (p : Generated.program) =
     cover p;
     let expected = F.evaluate source in
     if expected.diagnostic <> None then t.failed <- t.failed + 1;
-    match disagreement ~ordering:(Generated.ordering p) source expected with
+    match disagreement ~program:p ~ordering:(Generated.ordering p) source expected with
     | None -> true
     | Some report -> refute (Pipeline p) report)
 ;;
@@ -511,7 +661,7 @@ let stale project path items =
 let saves_reloads_and_locks (p : Generated.program) =
   let p = relocate p in
   let definition, program =
-    match Generated.extractions p with
+    match extractions p with
     | (definition, extracted) :: _ -> Some definition, extracted
     | [] -> None, p
   in
@@ -795,7 +945,7 @@ let extraction_preserves (p : Generated.program) =
                    "evaluates to\n%s\nbut inlined to\n%s"
                    (show actual)
                    (show (Lazy.force expected))))
-      (spread 4 (Generated.extractions p))
+      (spread 4 (extractions p))
 ;;
 
 let helpers =

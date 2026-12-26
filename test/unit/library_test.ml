@@ -147,3 +147,16 @@ lost := mad_of([1.0, 2.0, 4.0])|};
     lost : Float?
     |}]
 ;;
+
+let%expect_test "a reduction reads Bool when its definition does" =
+  show
+    {|share := d |> summarize(a := mean(x > 1.5), by = g)
+vector := mean([TRUE, FALSE])|};
+  show {|spread := sd([TRUE, FALSE])|};
+  [%expect
+    {|
+    share : Table<{g: String, a: Float}>
+    vector : Float?
+    type-mismatch: Expected Float, found Bool
+    |}]
+;;

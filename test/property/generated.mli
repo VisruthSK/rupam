@@ -174,6 +174,11 @@ val ordering : program -> ordering
 val write : directory:string -> program -> unit
 val shrink : program QCheck.Shrink.t
 val helper_name : string
-val extractions : program -> (string * program) list
+
+val extractions
+  :  optional:(program -> string -> bool)
+  -> program
+  -> (string * program) list
+
 val verb_name : verb -> string
 val verb_names : string list

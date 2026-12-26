@@ -1,0 +1,14 @@
+status = "active"
+title = "Overflow of a mean by group"
+section = "stdlib.md#reductions"
+program = '''`mean(x)` by group over `1e308` three times'''
+expected = '''arithmetic-overflow: the sum is not finite, though every value is'''
+
+[run]
+source = '''
+values := Table([{g = "a", x = 1e308}, {g = "a", x = 1e308}, {g = "a", x = 1e308}])
+result := values |> summarize(m := mean(x), by = g)
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

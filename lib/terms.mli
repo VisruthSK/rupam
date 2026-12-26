@@ -1,6 +1,7 @@
 val make : Syntax.span -> Types.t -> Draft.node -> Draft.expr
 val shape_failure : Diagnostic.span -> Types.use -> Types.use -> 'a
 val expect : Diagnostic.span -> Types.t -> Types.t -> unit
+val table_in_cell : Diagnostic.span -> 'a
 val expect_base : Diagnostic.span -> Types.base -> Types.base -> unit
 val constrain : Diagnostic.span -> (unit -> 'a) -> 'a
 val parts : ?allowed:Types.shape list -> Diagnostic.span -> Types.t -> Types.t
@@ -16,7 +17,8 @@ val pointwise
 val entries : (Draft.id * Draft.expr) list -> Draft.expr -> int list
 
 val beside
-  :  (Draft.id * Draft.expr) list
+  :  (string * Scope.defined) list
+  -> (Draft.id * Draft.expr) list
   -> int
   -> (Draft.expr * Types.t) list
   -> Types.t list
@@ -40,6 +42,7 @@ val converted : Draft.expr -> Types.base -> Draft.expr
 val wrapped : Draft.expr -> Types.newtype -> Draft.expr
 val unwrapped : Draft.expr -> Draft.expr
 val ordered : Draft.expr -> Draft.expr
+val constructor : Scope.env -> Syntax.span -> Syntax.constructor -> Scope.binding option
 val deconstruct : string -> string list -> Syntax.expr -> string * Syntax.expr
 
 val common

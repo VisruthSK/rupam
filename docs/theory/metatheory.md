@@ -71,6 +71,12 @@ these roles and requirements remain outside the checked calculus.
 | `Newtype.unwrap_wrap`, `Newtype.wrap_unwrap`, `Wrapped.equal_iff_values_equal`, `ScopedCalculation.unwrap_at`, `ScopedCalculation.unwrap_succeeds` | A newtype and its base value determine each other, so equality on base values is equality of newtypes. Unwrapping works element by element, keeps missing values and never fails. [Types](../spec/types.md#newtypes) |
 | `Wrapped.unwrap_establishes` | Unwrapping gives back the refinement that wrapping established. [Types](../spec/types.md#newtypes) |
 | `KeyType.join_newtypes_iff`, `KeyType.newtype_never_joins_base`, `KeyType.join_representation` | Keys of two newtypes join only when the newtype is the same. A newtype never joins its base type. [Tables](../spec/tables.md#keys-and-joins) |
+| `Enum.order_by_position`, `Enum.name_injective` | Comparing two enum values is comparing the positions of their names in the declaration, and a name stands for one level. [Types](../spec/types.md#variants-and-enums) |
+| `Enum.position_stored`, `Enum.store_injective` | A stored value gives back the level that it was written from. [Types](../spec/types.md#variants-and-enums) |
+
+Not yet proved for enums: that the generated `sort`, `max` and `min`, which work
+on positions, agree with the reference evaluator, and that a call to a shared
+helper agrees with its inlined body.
 
 Not yet proved for newtypes: that erasing them from typed Core preserves
 evaluation of a whole program, that the interval analysis in `lib/fact.ml`

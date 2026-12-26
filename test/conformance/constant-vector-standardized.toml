@@ -1,0 +1,15 @@
+status = "active"
+title = "Standardize a constant vector"
+section = "stdlib.md#transforms"
+program = '''`standardize` and `scale` of `0.1` three times and of `0.7` six times, as vectors'''
+expected = '''no element has a value'''
+
+[run]
+source = '''
+result := Table([{a = any(some(standardize([0.1, 0.1, 0.1]))), b = any(some(scale([0.1, 0.1, 0.1]))), c = any(some(standardize([0.7, 0.7, 0.7, 0.7, 0.7, 0.7]))), d = any(some(scale([0.7, 0.7, 0.7, 0.7, 0.7, 0.7])))}])
+'''
+
+[expect]
+type = '''Table<{a: Bool, b: Bool, c: Bool, d: Bool}>'''
+value = '''a,b,c,d
+FALSE,FALSE,FALSE,FALSE'''

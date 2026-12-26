@@ -219,6 +219,7 @@ There is no null, NA, NaN or infinity.
 | --- | --- |
 | `Number` | `Int`, `Float` |
 | `Comparable` | numbers, `String`, `Bool`, dates and times of compatible types, enums deriving `comparable` (listed order), vectors of comparables (lexicographic), newtypes deriving `comparable` |
+| `Sortable` | every `Comparable` type, and unordered enums (listed order); only `sort` asks for it |
 | `equatable` | `Int`, `Float`, `Bool`, `String`, dates and times, enums, and vectors, records and variants with equatable components; eligible newtypes |
 | `showable` | primitive values, tables and composites of showable values; not functions |
 
@@ -563,6 +564,9 @@ refinement on unrelated rows, stages or inputs. The schema and diagnostics
 identify static, contractual and snapshot-specific evidence separately.
 Overflow obligations follow the same proof lifecycle (see
 [Dialects](dialects.md)); safe helpers do not turn overflow into missing data.
+
+When different rows or groups of one step fail for different reasons, which of
+those errors is reported is not specified.
 
 ### Conversions
 

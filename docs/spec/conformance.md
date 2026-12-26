@@ -20,6 +20,26 @@ relocking leaves previous proofs stale. Code-generation tests check that
 standalone scripts perform no lock or snapshot verification and contain no
 checks.
 
+Library functions are also compared with the reference on every short column of
+a few awkward values. These tests use no fixed tolerance. Missingness and the
+results for constant columns compare exactly. Any other number may differ by a
+bound computed from the column, where n is the number of present values and u
+the unit roundoff, 2^-53:
+
+| Function | Bound |
+| --- | --- |
+| `mean` | `2 * u * sum(abs(x))` |
+| `sd` | `2 * n * u * sum(abs(x))` |
+
+Generated pipelines have no fixed tolerance either. Arithmetic on single rows
+rounds alike everywhere, so only a reduction or a running total can bring in a
+difference. The test bounds that difference from the values the reduction read
+and carries the bound through the later steps. A column without one compares
+exactly. When rows or groups of one step fail for different reasons, a session
+may report any of the errors that some of the rows give in the reference. The
+sign of a zero compares exactly in Python and is ignored in R, which stores an
+`Int` as a double and so can give its zero a sign.
+
 ## Cases
 
 The required cases are listed in [Conformance cases](cases.md), grouped by the
