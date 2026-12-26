@@ -32,6 +32,8 @@ let explain (t : C.table) =
       ^ if by = [] then "" else " by " ^ String.concat ", " by
     | Arrange _ -> "arrange"
     | Take n -> Printf.sprintf "take the first %d rows" n
+    | Sample { by = []; _ } -> "sample rows"
+    | Sample { by; _ } -> "sample rows by " ^ String.concat ", " by
     | Distinct _ -> "distinct rows"
     | Assert_key columns -> "check that " ^ String.concat ", " columns ^ " is a key"
     | Assert_present columns ->

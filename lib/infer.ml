@@ -1797,6 +1797,7 @@ and stage_context ctx : Verbs.context =
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
+  ; scalar = (fun x -> expr { ctx with columns = None } x)
   ; constant = (fun x -> constant_value ctx (expr { ctx with columns = None } x))
   ; levels =
       (fun t name ->
