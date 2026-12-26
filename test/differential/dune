@@ -7,15 +7,51 @@
  (alias integration)
  (deps .here small.csv labels.csv)
  (action
-  (run %{exe:differential.exe})))
+  (run %{exe:differential.exe} --part 1 6)))
+
+(rule
+ (alias integration)
+ (deps .here small.csv labels.csv)
+ (action
+  (run %{exe:differential.exe} --part 2 6)))
+
+(rule
+ (alias integration)
+ (deps .here small.csv labels.csv)
+ (action
+  (run %{exe:differential.exe} --part 3 6)))
+
+(rule
+ (alias integration)
+ (deps .here small.csv labels.csv)
+ (action
+  (run %{exe:differential.exe} --part 4 6)))
+
+(rule
+ (alias integration)
+ (deps .here small.csv labels.csv)
+ (action
+  (run %{exe:differential.exe} --part 5 6)))
+
+(rule
+ (alias integration)
+ (deps .here small.csv labels.csv)
+ (action
+  (run %{exe:differential.exe} --part 6 6)))
 
 (executable
  (name long_session)
  (modules long_session)
- (libraries rupam rupam_native unix))
+ (libraries rupam rupam_native rupam_fixture unix))
 
 (rule
  (alias integration)
  (deps .here small.csv)
  (action
-  (run %{exe:long_session.exe})))
+  (run %{exe:long_session.exe} --part 1 2)))
+
+(rule
+ (alias integration)
+ (deps .here small.csv)
+ (action
+  (run %{exe:long_session.exe} --part 2 2)))

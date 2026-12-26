@@ -530,6 +530,7 @@ let () =
            scheme b = scheme (swapped b)
            || QCheck.Test.fail_reportf "%s\nversus\n%s" (scheme b) (scheme (swapped b)))
     ]
+    |> Rupam_fixture.Part.of_arguments
   in
   let failed =
     List.filter

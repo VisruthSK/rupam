@@ -100,6 +100,6 @@ let grows (target : Target.t) =
 ;;
 
 let () =
-  let slow = List.filter grows Target.sessions in
+  let slow = List.filter grows (Rupam_fixture.Part.of_arguments Target.sessions) in
   if slow <> [] then exit 1
 ;;
