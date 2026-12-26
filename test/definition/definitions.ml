@@ -232,12 +232,23 @@ let form_name : Claim.form -> string = function
   | Window -> "window"
 ;;
 
+let calls_per_program = 10
+
+let rec batches outputs =
+  match List.filteri (fun i _ -> i < calls_per_program) outputs with
+  | [] -> []
+  | batch -> batch :: batches (List.filteri (fun i _ -> i >= calls_per_program) outputs)
+;;
+
 let table ~directory ?(layout = Grouped) ~name form kind engines outputs columns judge =
   let file = write directory (name ^ Columns.kind_name kind ^ ".csv") columns in
-  let on engine side = run_on form layout kind file engine outputs side in
-  let expected, seconds = on reference (fun o -> o.expected) in
   let subjects = subjects form columns in
-  let time engine seconds =
+  let on engine side =
+    let tables =
+      List.map
+        (fun batch -> run_on form layout kind file engine batch side)
+        (batches outputs)
+    in
     Printf.printf
       "%-8s %-8s %-6s %-26s %5d answers of %3d calls %7.2f s\n%!"
       name
@@ -246,21 +257,19 @@ let table ~directory ?(layout = Grouped) ~name form kind engines outputs columns
       engine.name
       (List.length subjects)
       (List.length outputs)
-      seconds
+      (List.fold_left (fun total (_, seconds) -> total +. seconds) 0. tables);
+    List.map fst tables
   in
-  time reference seconds;
-  List.for_all
-    Fun.id
-    (List.map
-       (fun engine ->
-          let actual, seconds = on engine (fun o -> o.actual) in
-          time engine seconds;
-          List.for_all
-            Fun.id
-            (List.map
-               (judge engine)
-               (compare_tables form layout outputs subjects expected actual)))
-       engines)
+  let expected = on reference (fun o -> o.expected) in
+  let agrees engine =
+    let actual = on engine (fun o -> o.actual) in
+    List.combine (batches outputs) (List.combine expected actual)
+    |> List.concat_map (fun (batch, (expected, actual)) ->
+      compare_tables form layout batch subjects expected actual)
+    |> List.map (judge engine)
+    |> List.for_all Fun.id
+  in
+  List.map agrees engines |> List.for_all Fun.id
 ;;
 
 let caught engine verdict =
