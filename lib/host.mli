@@ -12,7 +12,6 @@ val checked : names -> bool
 val printing : printing -> names -> names
 val prints_natively : names -> bool
 val needs_inline : names -> Program.expr -> bool
-val refuse_enum_column : Program.expr -> unit
 val rooted : Location.root -> names -> names
 val root : names -> Location.root
 

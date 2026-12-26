@@ -61,15 +61,6 @@ let file names path =
 
 let uses_root names = !(names.rooted_files)
 
-let refuse_enum_column (e : C.expr) =
-  if T.levels e.typ <> None
-  then
-    Diagnostic.fail
-      ~span:e.span
-      Unsupported_column_type
-      "Table verbs do not take enum values yet"
-;;
-
 let needs_inline names body =
   (names.checked && C.integer_arithmetic body) || C.orders_enums body
 ;;

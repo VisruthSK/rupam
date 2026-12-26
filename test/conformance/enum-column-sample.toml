@@ -1,0 +1,18 @@
+status = "active"
+title = "Sample rows that hold an enum"
+section = "types.md#variants-and-enums"
+program = '''`slice_sample(n = 9, seed = 1)` on three rows with an ordered enum column, then `arrange(size)` and `size > Low`'''
+expected = '''every row, in the listed order of the levels; the column is still an enum'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+s := Table([{id = 1, size = Mid}, {id = 2, size = High}, {id = 3, size = Low}])
+t := s |> slice_sample(n = 9, seed = 1) |> arrange(size) |> mutate(above := size > Low)
+'''
+
+[expect]
+value = '''id,size,above
+3,Low,FALSE
+1,Mid,TRUE
+2,High,TRUE'''

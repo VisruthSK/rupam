@@ -48,8 +48,8 @@ The examples use `type Size = | Low | Mid | High`.
      Python `pl.col("size").cast(pl.Enum(["Low", "Mid", "High"]))`.
    - `type Size = | Low | Mid | High deriving (comparable)` declares an order,
      and its R column also has `ordered = TRUE`. Polars has one kind of enum.
-   - `<`, `max`, `min` and `rank` need an ordered enum. On an unordered one they
-     are static errors that say how to declare an order.
+   - `<`, `max`, `min`, `rank`, `slice_max` and `slice_min` need an ordered enum.
+     On an unordered one they are static errors that say how to declare an order.
    - `arrange`, `sort` and `order_by =` follow the listed order of the levels for
      both kinds.
 2. **A shared constructor is qualified.** With `type A = | Yes | No` and
@@ -144,7 +144,10 @@ Checked with dplyr 1.2.1, tidyr 1.3.2, arrow 24.0.0, R polars 2.1.0, tidypolars
   return text, so constants need the factor type too.
 - tidypolars does not translate `factor()`. Cast in a step of its own,
   `$with_columns(pl$col("size")$cast(pl$Enum(levels)))`.
-- tidypolars `if_else` fails on enum columns; `case_when` works.
+- tidypolars `if_else` fails on enum columns; `case_when` works. A branch with
+  missing text turns the result into text, so the cast comes last.
+- tidypolars compares two text expressions as text, so an enum that no column
+  holds yet is stored in a column before it is ordered.
 - tidypolars `complete` leaves out unused levels, and `tidyr::complete` keeps
   them. Join with the levels instead.
 - An ordered factor converted to Polars becomes `Categorical`, and a Polars enum
@@ -162,15 +165,16 @@ Each is its own pull request, green on every target.
 |---|---|---|
 | 1 | Newtypes | `newtype-needs-unwrapping`, `joining-different-key-types` |
 | 2 | Stored values, ordering, qualified and backtick constructors | `enum-order`, `enum-stored-values`, `constructor-shared-by-types`, `constructor-shared-needs-type`, `constructor-quoted`, `sort-needs-an-order` |
-| 3 | Enum columns on every target and in sessions | corrects `range-match-produces-enum` |
+| 3 | Enum columns on every target and in sessions | `enum-column-sorts`, `enum-column-compares`, `enum-column-groups`, `enum-column-joins`, `enum-column-missing`, `enum-column-computed`, `enum-column-text`, `enum-column-reshapes`; corrects `range-match-produces-enum` |
 | 4 | Enums in schemas and writers, `parse_enum` | new cases |
 | 5 | Unused levels | `expand-over-enum-levels`, `pivot-levels-from-enum` |
 | 6 | `as_enum` and `enum_reorder`; renaming arms once settled | `enum-from-data`, `enum-reorder` |
 
 Outside a table, step 2 keeps an enum value as its constructor name, in R and in
 Python. Equality and text need nothing more, and `<`, `sort`, `max` and `min`
-look up positions in the list of levels. Step 3 gives columns the ordered type
-and removes `enum-in-column`.
+look up positions in the list of levels. Step 3 gives columns the ordered type.
+Until step 4, a schema or `write_parquet` with an enum column is an
+`unsupported-column-type` error.
 
 Contract `values` enums, `types =` and shared key domains wait for contracts,
 with `enums-two-contracts` and `contract-entity-keys`.
