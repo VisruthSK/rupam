@@ -34,6 +34,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| constructor-quoted | Constructors with quoted names | `` type Smoker = \| `Never smoked` \| `Smokes daily` `` in expressions and patterns | the names order, print and match like any other constructor | active |
 | formulas-rejected | Formulas are rejected | `f := y ~ x` | `unsupported-feature`, not silent acceptance | active |
 | not-in | Not in | `x not in ys` and `not (x in ys)` over optional `x`, empty `ys` and `ys` containing `None` | identical results | active |
 | pipe-into-holes | Pipe into holes | `sub(a, b) := a - b`; `g := 10 \|> sub(_, _)`; `g(3)` | `7`: the piped value fills the first hole and the call is a function of the rest | active |
@@ -135,8 +136,10 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| bool-order | Bool has an order | `<`, `max`, `min` and `sort` on Bool | `FALSE` comes before `TRUE`, and the result stays a Bool | active |
 | comparison-helper-mixed-types | Mixed types in a comparison helper | `earlier(a, b) := a < b`; `earlier("a", 1)` | `type-mismatch`: both sides share one comparable type | active |
 | comparison-in-helper | Comparison in a helper | `earlier(a, b) := a < b` used on numbers, strings and dates | accepted: a comparison needs a comparable type, not a number | active |
+| sort-needs-an-order | A helper that sorts needs an order | `s(xs) := sort(xs)` called with `PatientId` values | type error: `PatientId` has no `deriving (comparable)` | active |
 
 ### [Shapes and lifting](types.md#shapes-and-lifting)
 
@@ -291,8 +294,22 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| constructor-shared-by-types | A constructor that two types declare | `A.Yes` and `B.Yes` in expressions and patterns, with `No` declared once | each names its own type; `No` needs no type | active |
+| constructor-shared-needs-type | A shared constructor needs its type | `Yes` written bare when `A` and `B` both declare it | `ambiguous-name`, listing `A.Yes` and `B.Yes`; context never chooses | active |
+| deriving-needs-enum | deriving on a variant with fields | `type Reading = \| Measured(value: Float) \| Offline deriving (comparable)` | `wrong-arguments`: only an enum or a newtype derives an order | active |
 | enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen, `None` | enum levels Torgersen, Biscoe, Dream in that order; `None` kept; the absent level Dream is allowed; a value outside the levels is an error in checked execution | pending |
+| enum-in-column | Enum in a table column | `mutate(size := q)` with `q := Mid` | `unsupported-column-type` until enum columns are available on every target | active |
+| enum-order-beside-quoted-names | An ordered enum beside quoted names | helpers named `` `match` ``, `sorted` and `index` beside `sort` and `max` on an ordered enum | the helpers do not replace the host functions that order the levels | active |
+| enum-order-missing-and-helpers | An ordered enum with missing values and helpers | `sort`, `max`, `rank` and `<` on an ordered enum with `None`, with no values, in a helper that calls another, and in a helper passed to `reduce` or `map` | `None` sorts last and stays `None` in a comparison; the largest of no values is `None` | active |
+| enum-order | An ordered enum | `<`, `max`, `min` and `sort` on `type Size = \| Low \| Mid \| High deriving (comparable)`, directly and through helpers | the listed order, not the order of the names; missing values sort last | active |
 | enum-reorder | Reordering an enum | `enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid` | the levels are listed High, Mid, Low, and the type stays the same; the second call is a static error that names the missing level | pending |
+| enum-stored-values-differ | Repeated stored values | `type Smoker = \| Never = 0 \| Current = 0` | `duplicate-name`: two constructors store one value | active |
+| enum-stored-values-one-type | Stored values of one type | `type Smoker = \| Never = 0 \| Current` | type error: `Current` stores its name, and `Never` stores an Int | active |
+| enum-stored-values | Stored values of an enum | `type Smoker = \| Never = 0 \| Current = 1`, converted with `Int` and inserted in text | `Int` gives the stored value; text and printing use the constructor name | active |
+| enum-unordered-compares | An unordered enum in a comparison | `Low < High` on `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
+| enum-unordered-equality | Equality on an unordered enum | `==`, `!=`, `in` and `match` on `type Size = \| Low \| Mid \| High` | they need no order | active |
+| enum-unordered-max | The largest value of an unordered enum | `max([High, Low])` on `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
+| enum-unordered-sort | Sorting a vector of an unordered enum | `sort([High, None, Low, Mid])` and a helper that sorts, on `type Size = \| Low \| Mid \| High` | the listed order of the levels | active |
 | field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 

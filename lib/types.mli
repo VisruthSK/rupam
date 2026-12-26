@@ -1,5 +1,6 @@
 type kind =
   | Any
+  | Sortable
   | Comparable
   | Number
   | Date_or_duration
@@ -42,10 +43,17 @@ and base =
   | Record of row
   | Table of row
   | Variant of string * t list
+  | Enum of enumeration
   | Newtype of newtype
   | Arrow of t list * t
   | Nested of t
   | Var of var ref
+
+and enumeration =
+  { name : string
+  ; levels : (string * Syntax.literal) list
+  ; ordered : bool
+  }
 
 and newtype =
   { name : string
@@ -98,6 +106,8 @@ val allows : shape_var -> shape -> bool
 val mono : t -> scheme
 val closed : (string * t) list -> row
 val repr : base -> base
+val unordered_enum : base -> enumeration option
+val needs_order : base -> bool
 val representation : base -> base
 val optional : t -> t
 val present : t -> t

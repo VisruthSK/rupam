@@ -140,6 +140,7 @@ and pattern =
   | Present of pattern
   | Between of (constant * bool) option * (constant * bool) option
   | Tag of string * pattern list
+  | Level of string
   | Unwrapped of pattern
   | Elements of pattern list
   | Fields of (string * id) list
@@ -242,6 +243,7 @@ module type TRAVERSAL = sig
     -> ('t, 't grammar) computed_domain option
 
   val integer_arithmetic : Ground.t tree -> bool
+  val orders_enums : Ground.t tree -> bool
   val called : id list -> Ground.t tree -> id option
   val orders_text : Ground.t tree -> bool
 end

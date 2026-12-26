@@ -99,6 +99,27 @@ let absolute names location =
   | Under_root s -> P.meth (under_root s) "as_posix" []
 ;;
 
+let level_names levels = List.map (fun level -> P.Str level) levels
+
+let position levels v =
+  let looked_up = P.meth (P.List (level_names levels)) "index" [ P.Positional v ] in
+  match P.unlocated v with
+  | P.Str tag ->
+    List.find_index (String.equal tag) levels
+    |> Option.fold ~none:looked_up ~some:(fun i -> P.Int (string_of_int i))
+  | _ -> looked_up
+;;
+
+let positions levels values =
+  let numbered = List.mapi (fun i level -> P.Str level, P.Int (string_of_int i)) levels in
+  P.call "list" [ P.call "map" [ P.Attribute (P.Dict numbered, "get"); values ] ]
+;;
+
+let level_at levels position =
+  let named = List.mapi (fun i level -> P.Int (string_of_int i), P.Str level) levels in
+  P.meth (P.Dict named) "get" [ P.Positional position ]
+;;
+
 let math name a = P.Call (P.Attribute (P.Name "math", name), [ P.Positional a ])
 
 let math2 name a b =
@@ -141,6 +162,7 @@ let rec pieces digits (shape : Host.display) v =
   | Regex -> around "r\"" v "\""
   | Duration -> around "days(" (P.call "str" [ P.Attribute (v, "days") ]) ")"
   | Period -> around "months(" (P.call "str" [ v ]) ")"
+  | Enumerated -> [ v ]
   | Wrapped (name, value) -> (P.Str (name ^ "(") :: pieces digits value v) @ [ P.Str ")" ]
   | Function -> [ P.Str "<function>" ]
   | Dynamic | Option Dynamic -> [ P.call "rp_dynamic" [ v; digits ] ]
@@ -271,7 +293,13 @@ let vector_reduction (plan : Dialect.reduction) input =
       as_float (P.Call (P.Attribute (P.Name "statistics", f), [ P.Positional values ]))
     in
     let extreme f =
-      P.Call (P.Name f, [ P.Positional kept; P.Keyword ("default", P.Null) ])
+      let order =
+        T.levels typ
+        |> Option.map (fun levels ->
+          P.Keyword ("key", P.Attribute (P.List (level_names levels), "index")))
+        |> Option.to_list
+      in
+      P.Call (P.Name f, (P.Positional kept :: order) @ [ P.Keyword ("default", P.Null) ])
     in
     match plan.reduction with
     | Fold Add -> nonempty (P.call "sum" [ values ])
@@ -614,6 +642,11 @@ and node names (e : C.expr) : P.expr =
      | _ -> P.Name name)
   | Variable id -> name id
   | Absolute_path location -> absolute names location
+  | Builtin (Sorted, [ x ]) when T.levels x.typ <> None ->
+    let order = level_names (Option.get (T.levels x.typ)) @ [ P.Null ] in
+    P.Call
+      ( P.Name "sorted"
+      , [ P.Positional (go x); P.Keyword ("key", P.Attribute (P.List order, "index")) ] )
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)
@@ -660,6 +693,10 @@ and node names (e : C.expr) : P.expr =
     as_float
       (P.call "rp_power" [ go a; go b; P.Str (Fact.violation_text (Fact.Power (a, b))) ])
   | Binary (Power, a, b) -> as_float (P.Binary (Power, go a, go b))
+  | Binary (((Less | Less_equal | Greater | Greater_equal) as op), a, b)
+    when T.levels a.typ <> None ->
+    let position = position (Option.get (T.levels a.typ)) in
+    P.Binary (operator op, position (go a), position (go b))
   | Binary (op, a, b) -> P.Binary (operator op, go a, in_domain names e go b)
   | Convert { node = Builtin (((Floor | Ceiling | Trunc | Round) as rounding), [ x ]); _ }
     when integer && not (Host.checked names) ->
@@ -695,15 +732,15 @@ and node names (e : C.expr) : P.expr =
   | Match (subject, arms) -> match_ names subject arms
   | Lambda (ids, body) ->
     (match C.called ids body with
-     | Some helper when not (Host.checked names && C.integer_arithmetic body) ->
+     | Some helper when not (Host.needs_inline names body) ->
        go (C.remake e (Variable helper))
      | _ -> P.Lambda (List.map (Host.name names) ids, go body))
   | Apply (f, args) -> P.Call (go f, List.map (fun a -> P.Positional (go a)) args)
-  | Call { inline = body; _ } when Host.checked names && C.integer_arithmetic body ->
-    go body
+  | Call { inline = body; _ } when Host.needs_inline names body -> go body
   | Call { helper; args; _ } ->
     P.Call
       (go (C.remake e (Variable helper)), List.map (fun a -> P.Positional (go a)) args)
+  | Construct (tag, []) when T.levels e.typ <> None -> P.Str tag
   | Construct (tag, args) ->
     let shapes =
       `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
@@ -766,7 +803,13 @@ and node names (e : C.expr) : P.expr =
       (m ^ "." ^ f ^ " needs the Polars table context")
   | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
     when C.shape e = Scalar ->
-    let values = go input in
+    let input, values =
+      match T.levels input.typ with
+      | Some levels ->
+        let base = T.Int in
+        C.retype { input.typ with base } input, positions levels (go input)
+      | None -> input, go input
+    in
     let values =
       if Host.checked names
       then (
@@ -781,6 +824,19 @@ and node names (e : C.expr) : P.expr =
       else values
     in
     Polars.vector_window e input values
+  | Reduce ((Fold (Least | Greatest) as r), C.Decided policy, x)
+    when Host.checked names && C.shape x = Scalar && T.levels x.typ <> None ->
+    let levels = Option.get (T.levels x.typ) in
+    let base = T.Int in
+    let ranked = C.retype { x.typ with base } x in
+    level_at
+      levels
+      (P.call
+         "rp_vreduce"
+         [ P.Str (Host.reduction_kind names r ranked)
+         ; P.Str (Host.policy_name names policy)
+         ; positions levels (go x)
+         ])
   | Reduce (r, decision, x) when C.shape x = Scalar && not (Host.checked names) ->
     vector_reduction (Dialect.reduction ~checked:false r decision x) (go x)
   | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
@@ -814,6 +870,7 @@ and match_ names subject arms =
       let tests, bound = pattern path p in
       P.Binary (Is_not, path, P.Null) :: tests, bound
     | Equals c -> [ P.Binary (Equal, path, constant c) ], []
+    | Level tag -> [ P.Binary (Equal, path, P.Str tag) ], []
     | Between (low, high) ->
       ( Option.to_list
           (Option.map
