@@ -111,6 +111,9 @@ scripts/dev b2t2 [ARGS]         every item of the B2T2 table benchmark, with a c
 scripts/dev property [MODE]     generated programs and values against the reference: reference (default),
                                 or targets, which runs exactly what the pull request check runs;
                                 RUPAM_PROPERTY_SEED (default 0, or random) and RUPAM_PROPERTY_SCALE tune a run
+scripts/dev definitions check LENGTH
+                                compare library functions on R and Python with the reference on every
+                                column of up to LENGTH values, and check that planted errors are caught
 scripts/dev definitions profile LENGTH...
                                 seconds each engine takes to summarize every column of up to LENGTH values
 scripts/dev watch               rebuild and rerun tests on every change

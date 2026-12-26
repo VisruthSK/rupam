@@ -1,5 +1,5 @@
 type cell = string option
-type t
+type t = cell list list
 
 val floats : cell list
 val up_to : int -> cell list -> t
