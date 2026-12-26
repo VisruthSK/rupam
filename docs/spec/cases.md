@@ -286,6 +286,11 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | annotated-table-parameter | Annotated table parameter | `names(c: Table<{customer_id: Int, name: String}>) := c \|> select(name)` called on a read | the annotated table parameter is the same table as an unannotated one: the result is the selected table on every target | active |
 | columns-of-unrelated-tables | Columns of unrelated tables | columns of two unrelated tables combined in one `mutate` | type error | active |
+| empty-table-alias | Empty table of a named row type | `type Visit = {id: Int, age: Int?}` and `visits: Table<Visit> := Table([])` | a table with the columns of `Visit` | active |
+| empty-table-every-type | Empty table of every type | `t: Table<{i: Int, f: Float, s: String, b: Bool, d: Date, c: Time, o: Int?}> := Table([])` | no rows, and each column keeps its type through later verbs | active |
+| empty-table-in-verbs | Verbs on an empty table | `t \|> summarize(total := sum(x), n := n(), by = g)` | no groups, so no rows | active |
+| empty-table-without-type | Empty table without a row type | `Table([])` | `wrong-arguments`: nothing gives its columns | active |
+| empty-table-wrong-type | Empty table annotated as a number | `t: Int := Table([])` | `type-mismatch` | active |
 | generic-record-alias | Generic record alias | `type Keyed<K> = {customer_id: K, name: String}` used as `read_csv(..., schema = Keyed<String>)` | accepted: `customer_id` is read as `String` | active |
 | non-record-alias-as-schema | Non-record alias as a schema | `type Id = Int` used as `read_csv(..., schema = Id)` | rejected: a schema is a record type, `wrong-arguments` | active |
 | record-alias-as-schema | Record alias as a schema | `type Customer = {customer_id: Int, name: String}` used as `read_csv(..., schema = Customer)` and as the annotation `Table<Customer>` | accepted: the alias means the same as the record type it names | active |
