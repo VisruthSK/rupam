@@ -1,0 +1,19 @@
+status = "active"
+title = "Stored values of an enum"
+section = "types.md#variants-and-enums"
+program = '''`type Smoker = | Never = 0 | Current = 1`, converted with `Int` and inserted in text'''
+expected = '''`Int` gives the stored value; text and printing use the constructor name'''
+
+[run]
+source = '''
+type Smoker = | Never = 0 | Current = 1
+type Answer = | Yes = "Y" | No = "N"
+type Flag = | On = TRUE | Off = FALSE
+type Change = | Down = -1.5 | Up = 1.5
+smoker := Current
+answers := [Yes, None]
+(smoker, Int(smoker), "{smoker} {Yes}", String(No), Bool(Off), Float(Down), answers, match smoker { Never => "no", Current => "yes" })
+'''
+
+[expect]
+value = '''(Current, 1, "Current Yes", "No", FALSE, -1.5, [Yes, None], "yes")'''

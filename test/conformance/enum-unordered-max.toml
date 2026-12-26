@@ -1,0 +1,14 @@
+status = "active"
+title = "The largest value of an unordered enum"
+section = "types.md#variants-and-enums"
+program = '''`max([High, Low])` on `type Size = | Low | Mid | High`'''
+expected = '''`type-mismatch`, saying to declare it with `deriving (comparable)`'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+max([High, Low])
+'''
+
+[expect]
+diagnostic = "type-mismatch"

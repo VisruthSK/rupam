@@ -18,7 +18,7 @@ let check env level span view pattern =
       let id = fresh_id env n in
       let p, vars = go t p in
       C.Named (id, p), (n, id, t) :: vars
-    | Pliteral Absent | Tag ("None", []) ->
+    | Pliteral Absent | Tag ({ owner = None; tag = "None" }, []) ->
       presence_test t;
       C.Missing, []
     | Pliteral l ->
@@ -63,11 +63,11 @@ let check env level span view pattern =
           rest
       in
       C.Either (p :: others), vars
-    | Tag ("Some", [ p ]) ->
+    | Tag ({ owner = None; tag = "Some" }, [ p ]) ->
       presence_test t;
       let p, vars = go (T.present t) p in
       C.Present p, vars
-    | Tag (tag, ps) ->
+    | Tag (({ tag; _ } as named), ps) ->
       let inside fields typ =
         if List.length fields <> List.length ps
         then fail span Wrong_arguments (tag ^ " has a different number of fields");
@@ -75,7 +75,7 @@ let check env level span view pattern =
         let ps, vars = List.split (List.map2 go fields ps) in
         ps, List.concat vars
       in
-      (match lookup env tag with
+      (match constructor env span named with
        | Some (Constructor { scheme; _ }) ->
          let fields, variant =
            match T.instantiate level scheme with
@@ -83,7 +83,9 @@ let check env level span view pattern =
            | variant -> [], variant
          in
          let ps, vars = inside fields variant in
-         C.Tag (tag, ps), vars
+         (match variant.base with
+          | Enum _ -> C.Level tag, vars
+          | _ -> C.Tag (tag, ps), vars)
        | Some (Wrapper wrapped) ->
          let ps, vars = inside [ T.single wrapped.holds ] (T.single (Newtype wrapped)) in
          C.Unwrapped (List.hd ps), vars

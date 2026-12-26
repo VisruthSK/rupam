@@ -14,11 +14,16 @@ type context =
   ; table : Syntax.expr -> Draft.table
   ; missing : Draft.policy option
   ; group_missing : Draft.policy option
+  ; scalar : Syntax.expr -> Draft.expr
   ; constant : Syntax.expr -> Draft.constant option
   ; levels : Draft.table -> string -> string list
   }
 
+val storable : Diagnostic.span -> Draft.expr -> Types.t
+
 type arguments = (Syntax.argument option * Syntax.expr) list
+
+val pull : context -> Diagnostic.span -> Draft.table -> Syntax.expr -> Draft.table
 
 val apply
   :  context

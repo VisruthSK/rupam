@@ -1,0 +1,16 @@
+status = "active"
+title = "Sample rows that repeat"
+section = "tables.md#order"
+program = '''`slice_sample(n = 3, seed = 1)` on 4 equal rows'''
+expected = '''3 rows'''
+
+[run]
+source = '''
+result := Table([{x = 1}, {x = 1}, {x = 1}, {x = 1}]) |> slice_sample(n = 3, seed = 1)
+'''
+
+[expect]
+value = '''x
+1
+1
+1'''

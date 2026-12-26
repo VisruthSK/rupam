@@ -19,6 +19,7 @@ type value =
   | List of value list
   | Record of (string * value) list
   | Variant of string * value list
+  | Level of int * string
   | Wrapped of string * value
   | Closure of C.id list * C.expr * env
   | Primitive of string
@@ -57,7 +58,7 @@ let rec written float = function
     "{"
     ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ written float v) fs)
     ^ "}"
-  | Variant (n, []) -> n
+  | Variant (n, []) | Level (_, n) -> n
   | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
   | Wrapped (n, v) -> n ^ "(" ^ written float v ^ ")"
   | Closure _ | Primitive _ -> "<function>"
@@ -502,6 +503,8 @@ let rec matches env (p : C.pattern) v =
   | Unwrapped p, v -> matches env p v
   | Tag (n, ps), Variant (m, vs) when n = m -> all env ps (List.map bare vs)
   | Tag _, _ -> None
+  | Level tag, Level (_, name) when tag = name -> Some env
+  | Level _, _ -> None
   | Elements ps, Tuple vs -> all env ps vs
   | Elements _, _ -> None
   | Fields fs, Record values ->
@@ -660,10 +663,9 @@ let rec eval env ?rows (e : C.expr) =
   | Reduce ((Defined _ as r), decision, x) ->
     let values =
       match rows with
-      | Some ({ group; _ } as at) ->
-        List
-          (List.map (fun row -> eval env ~rows:{ at with row } x) (Array.to_list group))
-      | None -> here x
+      | Some at when Ground.vector_element x.typ = None ->
+        List (Array.to_list (each_row env at x))
+      | Some _ | None -> here x
     in
     let id, body = definition (r, C.decided decision) in
     eval
@@ -672,13 +674,9 @@ let rec eval env ?rows (e : C.expr) =
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
     (match rows with
-     | Some ({ group; _ } as at) ->
-       aggregate
-         e
-         r
-         policy
-         (Array.map (fun row -> eval env ~rows:{ at with row } x) group)
-     | None ->
+     | Some at when Ground.vector_element x.typ = None ->
+       aggregate e r policy (each_row env at x)
+     | Some _ | None ->
        (match here x with
         | List xs -> aggregate e r policy (Array.of_list xs)
         | _ -> invalid_arg "A reduction outside a table"))
@@ -756,6 +754,9 @@ let rec eval env ?rows (e : C.expr) =
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
   | Call { helper; args; _ } ->
     apply e (here (C.remake e (Variable helper))) (List.map here args)
+  | Construct (n, []) when Ground.levels e.typ <> None ->
+    let levels = Option.get (Ground.levels e.typ) in
+    Level (Option.get (List.find_index (String.equal n) levels), n)
   | Construct (n, xs) ->
     Variant (n, List.map (fun (x : C.expr) -> wrapped x.typ (here x)) xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body
@@ -833,7 +834,12 @@ let rec eval env ?rows (e : C.expr) =
     if frame.rows = 0
     then Missing
     else Record (List.map (fun (n, cells) -> n, cells.(0)) frame.columns)
+  | Embedded (Transform (Pull t)) ->
+    List (Array.to_list (snd (List.hd (table env t).columns)))
   | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
+
+and each_row env ({ group; _ } as at) x =
+  Array.map (fun row -> eval env ~rows:{ at with row } x) group
 
 and apply e f args =
   match f with
@@ -1159,6 +1165,29 @@ and stage env frame (step : C.step) =
     let order = Array.copy all in
     Array.stable_sort (compare_rows keys) order;
     subset order
+  | Sample { n; seed; by } ->
+    let whole x =
+      match eval env x with
+      | Int i -> Integer.to_int i
+      | _ -> invalid_arg "Reference.stage: a sample takes whole numbers"
+    in
+    let keys = List.map (fun (_, cells) -> Array.get cells, C.Ascending) frame.columns in
+    let shuffled = Array.copy all in
+    Array.stable_sort (compare_rows keys) shuffled;
+    let state = Random.State.make [| whole seed |] in
+    for last = frame.rows - 1 downto 1 do
+      let chosen = Random.State.int state (last + 1) in
+      let row = shuffled.(last) in
+      shuffled.(last) <- shuffled.(chosen);
+      shuffled.(chosen) <- row
+    done;
+    let n = whole n in
+    let first group =
+      let drawn = Array.to_seq shuffled |> Seq.filter (fun row -> Array.mem row group) in
+      List.of_seq (Seq.take n drawn)
+    in
+    let groups = if by = [] then [ all ] else List.map snd (groups by) in
+    subset (Array.of_list (List.concat_map first groups))
   | Take n -> subset (Array.sub all 0 (min n frame.rows))
   | Distinct names ->
     let selected =

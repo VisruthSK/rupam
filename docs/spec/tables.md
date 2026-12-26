@@ -24,11 +24,12 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 | `arrange(a, desc(b))` | rows sorted lexicographically; establishes order |
 | `slice_head(n = 5)` | first rows, requiring total order |
 | `slice_min(x, n = 5)`, `slice_max(x, n = 5)` | extreme rows with explicit tie semantics |
+| `slice_sample(n = 5, seed = 1)` | rows drawn at random without replacement; the seed is required |
 | `summarize(name := e, ..., by = keys)` | one row per nonempty group: keys, then summaries; one row when ungrouped |
 | `count(a, b)` | `summarize(n := n(), by = [a, b])` |
 | `distinct(a, b)` | only the selected key columns, one row per distinct combination; optional keys take `missing =` as grouping keys do |
 | `left_join`, `inner_join`, `right_join`, `full_join`, `semi_join`, `anti_join` | joins |
-| `pivot_longer(cols = [a, b], names_to := k, values_to := v)` | columns to key/value rows |
+| `pivot_longer(cols = selector, names_to := k, values_to := v)` | columns to key/value rows |
 | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` | key/value rows to columns |
 | `bind_rows(t, ...)` | concatenate tables by column name |
 | `expand(a, b)` | all combinations of supplied or observed domains |
@@ -39,6 +40,8 @@ produces an unordered table; it establishes a schema, not key uniqueness.
   one scalar per group; `filter` takes a scalar or aligned Boolean column.
   Materialised vectors cannot be implicitly attached by position, even if
   lengths match. Use a join or a row-aligned expression in `mutate`.
+- A cell never holds a table; that is an `unsupported-column-type` error. Keep
+  the rows in a table of their own and join them by a key.
 - Grouping exists only in `by =`, evaluated once at verb entry. The verb
   fixes a grouping witness: the group of every row as of entry. Group
   membership, and every fact the checker uses about groups (uniqueness and
@@ -210,6 +213,11 @@ Key transfer, for a key `k` of the input:
 record `{...}?`, and `None` when there is none. It requires `k` to be a known
 key of `t`.
 
+`pull(t, column)` returns the values of one column as a vector, in the table's
+order. The elements are optional when the column is. A vector has positions, so
+`pull` requires total order, as `slice_head` does. A restricted column is a
+`restricted-output` error.
+
 - Join keys compare identical underlying nominal types (or identical primitive
   types); optionality and refinements may differ. No numeric key promotion.
 
@@ -261,7 +269,9 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
 
 ## Reshaping and combining
 
-- `pivot_longer` requires a common compatible type for selected columns;
+- `cols` in `pivot_longer` takes columns and selectors, as `select` does, and a
+  selection of no columns is a `pivot-shape` error.
+  `pivot_longer` requires a common compatible type for selected columns;
   numeric promotion and optional lifting apply. The key-name column is
   `String`, the value column has the common type, and remaining columns
   retain their schema order. Output names must be distinct.
@@ -423,8 +433,8 @@ General partial-order data structures are not needed for these verbs.
   direction. Ties carry no implied physical order. A key contained in the
   sort key combination proves totality; other uniqueness may be established on locked
   data. Do not create hidden tie-breakers or automatically sort tables.
-- `lag`, `lead`, `row_number`, cumulative functions, `first`, `last`, `slice_head` and
-  `ntile` require total order for positional decisions (unless their input
+- `lag`, `lead`, `row_number`, cumulative functions, `first`, `last`, `slice_head`,
+  `pull` and `ntile` require total order for positional decisions (unless their input
   is an intrinsically ordered vector). `ntile` uses value order first; only
   ties need a total observation order. A sorted input with unresolved ties is insufficient;
   supply meaningful tie-breakers. `order_by =` on a positional operation or
@@ -445,6 +455,16 @@ General partial-order data structures are not needed for these verbs.
   slice within each group and keeps every column. Missing group keys follow
   the same policy as grouped `mutate`. A grouped `slice_head` keeps the
   established order; a grouped `slice_min` or `slice_max` establishes none.
+- `slice_sample(n = 5, seed = 1)` draws `n` different rows at random, or every
+  row when there are fewer. With `by =` it draws from each group. It is a pure
+  verb: it neither reads nor changes the stream of `set_seed`, so it works in
+  any function. Every set of `n` rows is equally likely, and equal rows count
+  separately. The rows drawn depend on the seed, the rows and columns of the
+  table, and the locked package versions. They do not depend on the order in
+  which the rows arrive, on the number of threads or on the execution engine.
+  R and Python need not draw the same rows. The result has no order. `n` is a
+  constant from 0, and `seed` one from 0 to 2147483647: written directly, bound
+  to a name, or passed to a helper.
 - Filtering, projection, renaming, row-preserving mutation and head slicing
   preserve established observation order. Removing or changing sort columns
   retains the sequence but not the claim it is sorted by their new values;

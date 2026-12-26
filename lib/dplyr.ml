@@ -378,6 +378,8 @@ module type TABLES = sig
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
   val product : R.expr -> R.expr
+  val range : R.expr -> R.expr -> R.expr
+  val places : R.expr
   val time_extreme : R.expr -> R.expr
   val exactly : Definition.exact -> (R.expr -> R.expr) -> R.expr -> R.expr
   val captured_date : R.expr -> R.expr
@@ -411,6 +413,7 @@ module type TABLES = sig
   val order_by : (string * C.direction) list -> R.expr
   val order_name : (string * C.direction) list -> string option
   val nests_ordered_windows : bool
+  val sample : R.expr -> by:string list -> n:R.expr -> seed:R.expr -> R.expr
   val drop : R.expr -> string list -> R.expr
   val with_orders : R.expr -> (string * C.direction) list list -> R.expr
 
@@ -544,6 +547,7 @@ let reduction
       unless_empty
         (match T.scalar input.typ with
          | Time -> time_extreme value
+         | Bool -> R.call "as.logical" [ value ]
          | _ -> value)
     | Fold ((Either | Both) as f) ->
       let name = Prelude.reduction_name (Fold f) in
@@ -658,8 +662,15 @@ module Make (Tables : TABLES) = struct
     List.rev !found
   ;;
 
+  let is_sequence (e : C.expr) =
+    match e.node with
+    | Sequence _ -> true
+    | _ -> false
+  ;;
+
   let rec expression checking names (e : C.expr) : R.expr =
     let go = expression checking names in
+    Host.refuse_enum_column e;
     match e.node with
     | Column n -> R.Name n
     | Variable { stamp = 0; name } -> R.Name name
@@ -723,7 +734,13 @@ module Make (Tables : TABLES) = struct
        | None -> R.Binary (operator op, go a, go b))
     | Require x -> present checking (go x)
     | Count -> double (R.qualified "dplyr" "n" [])
-    | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
+    | Each ([ (id, ({ node = Sequence _; _ } as range)) ], { node = Convert x; _ })
+      when x.node = Variable id -> go range
+    | Sequence ({ node = Constant (Int first); _ }, { node = Count; _ })
+      when first = Integer.one -> Tables.places
+    | Sequence (first, last) -> Tables.range (go first) (go last)
+    | Reduce (r, C.Decided policy, x)
+      when C.shape x = Scalar && not (C.exists is_sequence x) ->
       vector_reduction ~checked:(Host.checked names) r policy x (go x)
     | Window (Rank, order) ->
       let x, direction = List.hd order in
@@ -803,8 +820,7 @@ module Make (Tables : TABLES) = struct
       in
       R.Call (callee, List.map (fun a -> R.Positional (go a)) args)
     | Call { inline = body; _ } when Tables.inline_helpers -> go (C.unnamed body)
-    | Call { inline = body; _ } when Host.checked names && C.integer_arithmetic body ->
-      go body
+    | Call { inline = body; _ } when Host.needs_inline names body -> go body
     | Call { helper; args; _ } ->
       R.Call
         (R.Name (Host.name names helper), List.map (fun a -> R.Positional (go a)) args)
@@ -815,7 +831,6 @@ module Make (Tables : TABLES) = struct
         ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
     | Member _
     | Each _
-    | Sequence _
     | Element _
     | Slice _
     | Match _
@@ -934,6 +949,7 @@ module Make (Tables : TABLES) = struct
         ; R.Named ("names_to", R.String names_to)
         ; R.Named ("values_to", R.String values_to)
         ]
+    | Sample _ -> invalid_arg "A sample lowers through Tables.sample"
     | Pivot_wider _ -> invalid_arg "A pivot lowers through Tables.pivot_wider"
     | Expand _ | Complete _ -> invalid_arg "Combinations lower through combined"
   ;;
@@ -964,7 +980,7 @@ module Make (Tables : TABLES) = struct
   ;;
 
   let grouping : C.step -> string list = function
-    | Mutate { by; _ } | Summarize { by; _ } -> by
+    | Mutate { by; _ } | Summarize { by; _ } | Sample { by; _ } -> by
     | Filter _
     | Select _
     | Rename _
@@ -1058,6 +1074,7 @@ module Make (Tables : TABLES) = struct
     | Summarize _
     | Arrange _
     | Take _
+    | Sample _
     | Distinct _
     | Pivot_longer _
     | Expand _
@@ -1068,6 +1085,7 @@ module Make (Tables : TABLES) = struct
     | Filter x | Mutate { value = x; _ } -> [ x ]
     | Summarize { measures; _ } -> List.map snd measures
     | Arrange keys -> List.map fst keys
+    | Sample { n; seed; _ } -> [ n; seed ]
     | Select _
     | Rename _
     | Take _
@@ -1271,6 +1289,8 @@ module Make (Tables : TABLES) = struct
                 (R.Call
                    ( R.Name "mutate"
                    , List.map (fun n -> R.Named (n, double (R.Name n))) counts ))))
+      | Sample { n; seed; by } ->
+        located (Tables.sample input ~by ~n:(scalar n) ~seed:(scalar seed))
       | kind -> R.pipe input (located (step Unchecked names kind))
     in
     let conditions =
@@ -1430,6 +1450,14 @@ module Make (Tables : TABLES) = struct
       R.call "rp_checks" [ output; R.call "list" checks; R.call "list" sources ]
   ;;
 
+  let tibble ~scalar names t =
+    let table = table ~scalar names t in
+    R.call
+      "as_tibble"
+      [ (if Host.checked names then R.call "rp_collect" [ table; R.strings [] ] else table)
+      ]
+  ;;
+
   let write ~scalar names t ~path =
     let ints = integer_columns t in
     let path = file_path names path in
@@ -1570,6 +1598,26 @@ module Tibbles = struct
 
   let order_name _ = None
   let nests_ordered_windows = true
+
+  let sample input ~by ~n ~seed =
+    let sorted =
+      R.pipe
+        input
+        (R.call
+           "arrange"
+           [ R.qualified
+               "dplyr"
+               "across"
+               [ R.Positional (R.qualified "dplyr" "everything" []) ]
+           ])
+    in
+    let within = if by = [] then [] else [ R.Named ("by", all_of by) ] in
+    let drawn =
+      R.pipe sorted (R.qualified "dplyr" "slice_sample" (R.Named ("n", n) :: within))
+    in
+    R.qualified "withr" "with_seed" [ R.Positional seed; R.Positional drawn ]
+  ;;
+
   let drop table names = R.pipe table (R.call "select" [ R.Negate (all_of names) ])
   let adapters = Adapters.dplyr
   let inline_helpers = false
@@ -1656,6 +1704,8 @@ module Tibbles = struct
 
   let choose c a b = R.If (c, a, b)
   let product = product
+  let range = R_range.range
+  let places = range (R.Number "1") (R.qualified "dplyr" "n" [])
   let time_extreme = clock
   let exactly = natively
   let captured_date = Fun.id
@@ -1867,6 +1917,34 @@ module Tidypolars = struct
   let order_by order = R.Name (order_column order)
   let order_name order = Some (order_column order)
   let nests_ordered_windows = false
+
+  let sample input ~by ~n ~seed =
+    let named name arguments = R.Call (pl name, arguments) in
+    let drawn = ".drawn" in
+    let column = named "col" [ R.Positional (R.String drawn) ] in
+    let places = named "int_range" [ R.Positional (named "len" []) ] in
+    let chosen =
+      match by with
+      | [] -> R.Binary (Less, column, n)
+      | _ ->
+        let place = meth column "rank" [ R.Positional (R.String "ordinal") ] in
+        let within = List.map (fun name -> R.Positional (R.String name)) by in
+        R.Binary (Less_equal, meth place "over" within, n)
+    in
+    let sorted =
+      meth
+        (R.qualified "polars" "as_polars_lf" [ R.Positional input ])
+        "sort"
+        [ R.Positional (named "all" []) ]
+    in
+    let shuffled = meth places "shuffle" [ R.Named ("seed", seed) ] in
+    let placed = meth sorted "with_columns" [ R.Named (drawn, shuffled) ] in
+    meth
+      (meth placed "filter" [ R.Positional chosen ])
+      "drop"
+      [ R.Positional (R.String drawn) ]
+  ;;
+
   let frame e = R.qualified "polars" "as_polars_lf" [ R.Positional e ]
 
   let drop table names =
@@ -2008,6 +2086,8 @@ module Tidypolars = struct
   let choose = if_else
   let distinct = n_distinct
   let product x = R.call "rp_product" [ x ]
+  let range first last = R.call "rp_range" [ first; last ]
+  let places = R.call "row_number" []
 
   (* A Date from outside the table stays an R value, which tidypolars cannot
      combine with a column. coalesce makes it a column expression. *)

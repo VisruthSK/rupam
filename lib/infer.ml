@@ -309,6 +309,9 @@ and node ctx (x : Syntax.expr) : C.expr =
     when match lookup ctx.env m with
          | Some (Module _) -> true
          | _ -> false -> foreign ctx span m f args
+  | Call ({ form = Field ({ form = Name (Bare, owner); _ }, tag); _ }, args)
+    when declares_constructors ctx owner ->
+    constructed ctx span { owner = Some owner; tag } args
   | Call (f, args) -> call ctx span f args
   | Pipe (v, { form = Call (f, args); _ }) -> call ctx span f ((None, v) :: args)
   | Pipe (v, f) -> call ctx span f [ None, v ]
@@ -356,6 +359,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     make
       (T.single (Record (T.closed (List.map (fun (n, (v : C.expr)) -> n, v.typ) fields))))
       (Record fields)
+  | Field ({ form = Name (Bare, owner); _ }, tag) when declares_constructors ctx owner ->
+    constructed ctx span { owner = Some owner; tag } []
   | Field (v, n) ->
     let v = here v in
     let t = T.fresh ctx.level in
@@ -376,27 +381,7 @@ and node ctx (x : Syntax.expr) : C.expr =
   | Lambda (params, body) ->
     lambda ctx span params body (List.map (fun _ -> T.fresh ctx.level) params)
   | Match (subject, arms) -> match_ ctx span (here subject) arms
-  | Match_present (subject, arms) ->
-    let subject = here subject in
-    (match T.presence_now subject.typ.presence, subject.typ with
-     | Some false, _ -> match_ ctx span subject arms
-     | Some true, _ -> match_ ctx span subject (present_arms span arms)
-     | None, typ ->
-       let view = C.retype (T.present typ) subject in
-       let present = match_ ctx span view arms in
-       let presence = typ.presence in
-       let none = make { present.typ with presence } Absent in
-       let arms =
-         match present.node with
-         | Match (_, arms) ->
-           List.map (fun (a : C.arm) -> { a with pattern = Present a.pattern }) arms
-         | _ -> assert false
-       in
-       make
-         { present.typ with
-           presence = T.join_presence ctx.level [ presence; present.typ.presence ]
-         }
-         (Match (subject, { pattern = Missing; guard = None; body = none } :: arms)))
+  | Match_present (subject, arms) -> match_present ctx span (here subject) arms
   | Fallback (a, b) -> Builtins.fallback ctx.level span (here a) (here b)
   | Sequence r ->
     let a = bound ctx Add (here r.first) r.first_edge.closed in
@@ -526,6 +511,48 @@ and list ctx span (xs : C.expr list) =
     in
     make span (T.vector { T.shape; presence; base = value }) (List xs)
 
+and match_present ctx span (subject : C.expr) arms =
+  match T.presence_now subject.typ.presence, subject.typ with
+  | Some false, _ -> match_ ctx span subject arms
+  | Some true, _ -> match_ ctx span subject (present_arms span arms)
+  | None, typ ->
+    let view = C.retype (T.present typ) subject in
+    let present = match_ ctx span view arms in
+    let presence = typ.presence in
+    let none = make span { present.typ with presence } Absent in
+    let arms =
+      match present.node with
+      | Match (_, arms) ->
+        List.map (fun (a : C.arm) -> { a with pattern = Present a.pattern }) arms
+      | _ -> assert false
+    in
+    make
+      span
+      { present.typ with
+        presence = T.join_presence ctx.level [ presence; present.typ.presence ]
+      }
+      (Match (subject, { pattern = Missing; guard = None; body = none } :: arms))
+
+and declares_constructors ctx owner =
+  List.mem_assoc owner ctx.env.variants
+  &&
+  match lookup ctx.env owner with
+  | Some (Constructor _ | Shared_constructor _) | None -> true
+  | Some _ -> false
+
+and constructed ctx span named args =
+  match constructor ctx.env span named with
+  | Some (Constructor { scheme; arity }) ->
+    let values = List.map (fun (_, a) -> expr ctx a) args in
+    if List.length values <> arity
+    then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" named.tag arity);
+    (match T.instantiate ctx.level scheme with
+     | { base = Arrow (params, result); _ } ->
+       List.iter2 (fun p (v : C.expr) -> expect v.span p v.typ) params values;
+       make span result (Construct (named.tag, values))
+     | t -> make span t (Construct (named.tag, [])))
+  | _ -> fail span Unknown_constructor ("Unknown constructor " ^ named.tag)
+
 and name ctx span reference n =
   let make = make span in
   let as_column t = make (T.column t) (C.Column n) in
@@ -548,6 +575,8 @@ and name ctx span reference n =
     | Some (Helper h) -> Some (passed ctx span n h)
     | Some (Constructor { scheme; arity = 0 }) ->
       Some (make (T.instantiate ctx.level scheme) (Construct (n, [])))
+    | Some (Shared_constructor _) ->
+      Some (constructed ctx span { owner = None; tag = n } [])
     | Some (Wrapper _) ->
       fail
         span
@@ -904,6 +933,7 @@ and convert ctx span n (target : Prelude.conversion) args =
     let result (converted : C.expr) = C.respan span converted in
     (match target, T.repr (parts x.span x.typ).base with
      | _, Newtype { holds; _ } when T.display_base holds = n -> result (unwrapped x)
+     | _, Enum enumeration -> stored ctx span n x enumeration
      | _, (Newtype { holds; _ } as nominal) ->
        fail
          x.span
@@ -959,6 +989,28 @@ and convert ctx span n (target : Prelude.conversion) args =
          (Printf.sprintf "%s() cannot convert %s" n (T.display_base other)))
   | _ -> fail span Wrong_arguments (n ^ " takes 1 argument")
 
+and stored ctx span target (x : C.expr) ({ name; levels; _ } : T.enumeration) =
+  let kept : Syntax.literal -> string = function
+    | Int _ -> "Int"
+    | Float _ -> "Float"
+    | Bool _ -> "Bool"
+    | Text _ | Date _ | Time _ | Regex _ | Absent -> "String"
+  in
+  let holds = kept (snd (List.hd levels)) in
+  if holds <> target
+  then
+    fail
+      x.span
+      Type_mismatch
+      (Printf.sprintf "%s stores %s values, so %s() does not apply" name holds target);
+  let arm (tag, value) : Syntax.arm =
+    { pattern = Tag ({ owner = Some name; tag }, [])
+    ; guard = None
+    ; body = { form = Literal value; span }
+    }
+  in
+  match_present ctx span x (List.map arm levels)
+
 and wrap ctx span (newtype : T.newtype) args =
   match args with
   | [ (None, value) ] ->
@@ -1013,6 +1065,7 @@ and call ctx span (f : Syntax.expr) args =
        table_value span (Source.table ctx.env span n ~location:(location ctx) args)
      | None, (None, rows) :: rest when n = "Table" -> rows_table ctx span rows rest
      | None, (None, t) :: rest when n = "lookup" -> lookup_row ctx span t rest
+     | None, (None, t) :: rest when n = "pull" -> pulled_column ctx span t rest
      | None, _ -> named_call ctx span f n args)
   | _ -> apply_syntax ctx span f args
 
@@ -1054,7 +1107,11 @@ and rows_table ctx span (rows : Syntax.expr) rest =
           rows.span
           Wrong_arguments
           (Printf.sprintf "Every record holds None for %s, so its type is unknown" name);
-      List.iter (fun (c : C.expr) -> ignore (single c)) cells;
+      List.iter
+        (fun (c : C.expr) ->
+           ignore (single c);
+           ignore (Verbs.storable c.span c))
+        cells;
       match (list ctx rows.span cells).node with
       | List cells ->
         let base = T.scalar (List.hd cells).typ in
@@ -1088,7 +1145,9 @@ and rows_table ctx span (rows : Syntax.expr) rest =
 and lookup_row ctx span t rest =
   let t = table ctx t in
   match rest with
-  | [ (Some (Configures (Plain key) | Defines (Plain key)), value) ] ->
+  | [ ( Some (Configures (Plain key | Quoted key) | Defines (Plain key | Quoted key))
+      , value )
+    ] ->
     let typ =
       match List.assoc_opt key t.schema with
       | Some typ -> typ
@@ -1128,6 +1187,14 @@ and lookup_row ctx span t rest =
       (C.lookup (C.add_stage span (Filter matches) t))
   | _ ->
     fail span Wrong_arguments "lookup takes a table and one key, lookup(t, k = value)"
+
+and pulled_column ctx span t rest =
+  match rest with
+  | [ (None, column) ] ->
+    let t = Verbs.pull (stage_context ctx) span (table ctx t) column in
+    let typ = T.element (snd (List.hd t.schema)) in
+    make span (T.vector typ) (C.pull t)
+  | _ -> fail span Wrong_arguments "pull takes a table and one column, pull(t, column)"
 
 and named_call ctx span f n args =
   let helper (h : helper) =
@@ -1171,15 +1238,8 @@ and named_call ctx span f n args =
   | Some (Helper h), _, _ -> helper h
   | Some (Table_function template), _, _ -> expand ctx span n template args
   | Some (Wrapper newtype), _, _ -> wrap ctx span newtype args
-  | Some (Constructor { scheme; arity }), _, _ ->
-    let values = List.map (fun (_, a) -> expr ctx a) args in
-    if List.length values <> arity
-    then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" n arity);
-    (match T.instantiate ctx.level scheme with
-     | { base = Arrow (params, result); _ } ->
-       List.iter2 (fun p (v : C.expr) -> expect v.span p v.typ) params values;
-       make span result (Construct (n, values))
-     | t -> make span t (Construct (n, [])))
+  | Some (Constructor _ | Shared_constructor _), _, _ ->
+    constructed ctx span { owner = None; tag = n } args
   | _ -> apply_syntax ctx span f args
 
 and apply_syntax ctx span f args =
@@ -1372,7 +1432,8 @@ and present_arms span arms =
   ; body = { Syntax.form = Literal Absent; span }
   }
   :: List.map
-       (fun (a : Syntax.arm) -> { a with pattern = Tag ("Some", [ a.pattern ]) })
+       (fun (a : Syntax.arm) ->
+          { a with pattern = Tag ({ owner = None; tag = "Some" }, [ a.pattern ]) })
        arms
 
 and foreign ctx span m f args =
@@ -1460,7 +1521,7 @@ and interpolate ctx span pieces =
       let format : C.format option =
         match T.repr p.base, format with
         | (Int | Float), _ -> number
-        | (Var _ | Bool | String | Path | Date | Time | Regex), None -> None
+        | (Var _ | Bool | String | Path | Date | Time | Regex | Enum _), None -> None
         | Var _, Some _ ->
           expect_base span (T.fresh_base ~kind:Number ctx.level) p.base;
           number
@@ -1693,6 +1754,7 @@ and stage_context ctx : Verbs.context =
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
+  ; scalar = (fun x -> expr { ctx with columns = None } x)
   ; constant = (fun x -> constant_value ctx (expr { ctx with columns = None } x))
   ; levels =
       (fun t name ->

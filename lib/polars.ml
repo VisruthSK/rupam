@@ -185,6 +185,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
   then
     P.Call (pl "lit", [ P.Positional (scalar e); P.Keyword ("dtype", pl (dtype e.typ)) ])
   else (
+    Host.refuse_enum_column e;
     match e.node with
     | Column n -> col n
     | If (c, a, b) -> choose (go c) (go a) (go b)
@@ -216,6 +217,10 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     | Convert x -> cast (go x) "Float64"
     | Nominal x -> go x
     | Count -> length
+    | Each ([ (id, ({ node = Sequence _; _ } as range)) ], { node = Convert x; _ })
+      when x.node = Variable id -> cast (go range) "Float64"
+    | Sequence (first, last) ->
+      P.Call (pl "int_range", positional [ go first; P.Binary (Add, go last, P.Int "1") ])
     | Unary (Not, x) -> P.Unary (Invert, go x)
     | Unary (Negate, x) -> P.Unary (Negate, go x)
     | Binary (Approx, a, b) ->
@@ -595,6 +600,8 @@ let combinations ~checked ~scalar (grid : C.grid) =
   | domains -> after (read []) (List.map join domains)
 ;;
 
+let drawn = ".drawn"
+
 let step ~checked ~scalar span : C.step -> P.link list =
   let go = expression ~checked ~scalar in
   let at name args = P.link ~span name args in
@@ -632,6 +639,24 @@ let step ~checked ~scalar span : C.step -> P.link list =
             , P.List (List.map (fun (_, d) -> P.Bool (d = C.Descending)) keys) )
         ; P.Keyword ("nulls_last", P.Bool true)
         ]
+    ]
+  | Sample { n; seed; by } ->
+    let draw = P.Call (pl "int_range", [ P.Positional length ]) in
+    let chosen =
+      match by with
+      | [] -> P.Binary (Less, col drawn, scalar n)
+      | _ ->
+        let place = P.meth (col drawn) "rank" [ P.Positional (P.Str "ordinal") ] in
+        P.Binary (Less_equal, P.meth place "over" [ P.Positional (P.names by) ], scalar n)
+    in
+    [ at "sort" [ P.Positional (P.Call (pl "all", [])) ]
+    ; at
+        "with_columns"
+        [ P.Positional
+            (alias drawn (P.meth draw "shuffle" [ P.Keyword ("seed", scalar seed) ]))
+        ]
+    ; at "filter" [ P.Positional chosen ]
+    ; at "drop" [ P.Positional (P.Str drawn) ]
     ]
   | Take n -> [ at "head" [ P.Positional (P.Int (string_of_int n)) ] ]
   | Distinct _ -> [ at "unique" [ P.Keyword ("maintain_order", P.Bool true) ] ]
@@ -839,7 +864,7 @@ let staged ~checked ~scalar (s : C.stage) =
       [ P.Str place; P.Int (string_of_int count); P.names columns ]
   | Pivot_wider { ids; names_from; levels; _ } ->
     P.call "rp_pivot_keys" [ apply (); P.names ids; P.Str names_from; P.names levels ]
-  | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _ -> computed []
+  | Select _ | Rename _ | Take _ | Sample _ | Distinct _ | Pivot_longer _ -> computed []
   | Expand grid | Complete { grid; _ } ->
     verified ~by:grid.within (Checks.domain_conditions ~stops grid)
 ;;

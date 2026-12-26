@@ -219,6 +219,7 @@ There is no null, NA, NaN or infinity.
 | --- | --- |
 | `Number` | `Int`, `Float` |
 | `Comparable` | numbers, `String`, `Bool`, dates and times of compatible types, enums deriving `comparable` (listed order), vectors of comparables (lexicographic), newtypes deriving `comparable` |
+| `Sortable` | every `Comparable` type, and unordered enums (listed order); only `sort` asks for it |
 | `equatable` | `Int`, `Float`, `Bool`, `String`, dates and times, enums, and vectors, records and variants with equatable components; eligible newtypes |
 | `showable` | primitive values, tables and composites of showable values; not functions |
 
@@ -477,6 +478,9 @@ Sources:
   powers, `sqrt` and `exp` are nonnegative; `abs` of a nonzero value is
   positive. `sqrt` of a positive finite value is positive. Infer stronger facts
   only when valid for the actual representation;
+- a count of present values beside a reduction of them. In
+  `sum(x) / sum(some(x))` the count is zero only when no value is present, and
+  then the sum is `None` and nothing is divided;
 - interval arithmetic on a table's columns: a column carries an interval and
   a nonzero fact, `filter` adds them, and `mutate` computes them for the new
   column from `+`, `-`, `*`, negation, `abs`, rounding, and conversion between
