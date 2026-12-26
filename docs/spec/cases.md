@@ -297,8 +297,10 @@ results are compared. A pending case is specified but not yet implemented.
 | constructor-shared-by-types | A constructor that two types declare | `A.Yes` and `B.Yes` in expressions and patterns, with `No` declared once | each names its own type; `No` needs no type | active |
 | constructor-shared-needs-type | A shared constructor needs its type | `Yes` written bare when `A` and `B` both declare it | `ambiguous-name`, listing `A.Yes` and `B.Yes`; context never chooses | active |
 | deriving-needs-enum | deriving on a variant with fields | `type Reading = \| Measured(value: Float) \| Offline deriving (comparable)` | `wrong-arguments`: only an enum or a newtype derives an order | active |
+| enum-column-beside-single-values | Single enum values beside columns | an enum variable, an optional one and an `if` that reads no column, compared in `mutate` and in the `fill` of `complete` | the listed order; a missing value gives `None` | active |
 | enum-column-compares | Enum column compares by declaration | `size < High`, `size == Mid` and `size in [Low, High]` on an optional enum column | declaration order; missing where the value is missing | active |
 | enum-column-computed | Computed enum column | enums from `if` and `match`, ordered inside the same verb | the order is the declaration order even where no column holds the values yet | active |
+| enum-column-from-blocks | Enums computed in blocks, matches and helpers | `match`, a block with a local name, and a helper that reads its argument twice, each compared with a level in `mutate` or `filter` | the comparison follows the listed order, and every local name keeps its value | active |
 | enum-column-groups | Enum column in groups | `summarize` by an enum column, with the largest and smallest enum of each group | one row for each value that is present; `max` and `min` follow the declaration | active |
 | enum-column-joins | Enum column as a join key | `left_join` on an enum column, with a missing key and a level that has no match | rows match by constructor; the joined enum column keeps its type | active |
 | enum-column-missing | Missing values in an enum column | `size ?? Low`, `max` over gaps, and a `match` that handles `None` | the filled column holds the enum; `max` with `skip` ignores missing values | active |
@@ -314,6 +316,7 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-stored-values-differ | Repeated stored values | `type Smoker = \| Never = 0 \| Current = 0` | `duplicate-name`: two constructors store one value | active |
 | enum-stored-values-one-type | Stored values of one type | `type Smoker = \| Never = 0 \| Current` | type error: `Current` stores its name, and `Never` stores an Int | active |
 | enum-stored-values | Stored values of an enum | `type Smoker = \| Never = 0 \| Current = 1`, converted with `Int` and inserted in text | `Int` gives the stored value; text and printing use the constructor name | active |
+| enum-summary-beside-single-values | Comparing summarised enums | `max` and `min` of an enum, an enum variable and an `if` over `n()`, compared in `summarize` | the listed order | active |
 | enum-unordered-column | Column of an unordered enum | `arrange(size)`, `lag(..., order_by = size)`, `==` and a join on a column of `type Size = \| Low \| Mid \| High` | the listed order of the levels, not the order of the names; a plain `factor` in R | active |
 | enum-unordered-compares | An unordered enum in a comparison | `Low < High` on `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
 | enum-unordered-equality | Equality on an unordered enum | `==`, `!=`, `in` and `match` on `type Size = \| Low \| Mid \| High` | they need no order | active |
