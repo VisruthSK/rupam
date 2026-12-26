@@ -1,0 +1,15 @@
+status = "active"
+title = "Enum in a table column"
+section = "types.md#variants-and-enums"
+program = '''`mutate(size := q)` with `q := Mid`'''
+expected = '''`unsupported-column-type` until enum columns are available on every target'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+q := Mid
+read_csv("conformance/data/bmi.csv") |> mutate(size := q)
+'''
+
+[expect]
+diagnostic = "unsupported-column-type"

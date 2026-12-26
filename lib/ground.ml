@@ -26,6 +26,7 @@ and base =
   | Record of row
   | Table of row
   | Variant of string * t list
+  | Enum of T.enumeration
   | Newtype of newtype
   | Arrow of t list * t
   | Nested of t
@@ -79,6 +80,7 @@ let of_solved ?(parameter = fun _ _ -> ()) ?(rows = Rows.none) =
     | Record r -> Record (row r)
     | Table r -> Table (row r)
     | Variant (name, ts) -> Variant (name, List.map whole ts)
+    | Enum enumeration -> Enum enumeration
     | Newtype { name; holds; comparable; within } ->
       Newtype { name; holds = base holds; comparable; within }
     | Arrow (parameters, result) -> Arrow (List.map whole parameters, whole result)
@@ -120,6 +122,7 @@ let to_solver ~parameter =
     | Record r -> Record (row r)
     | Table r -> Table (row r)
     | Variant (name, ts) -> Variant (name, List.map whole ts)
+    | Enum enumeration -> Enum enumeration
     | Newtype { name; holds; comparable; within } ->
       Newtype { name; holds = base holds; comparable; within }
     | Arrow (parameters, result) -> Arrow (List.map whole parameters, whole result)
@@ -200,6 +203,7 @@ let sexp_of_base base = Sexplib0.Sexp.Atom (display_base base)
 let scalar t =
   match t.base with
   | Newtype { holds; _ } -> holds
+  | Enum _ -> String
   | base -> base
 ;;
 
@@ -212,12 +216,18 @@ let rec payload t =
   | Nested inner when t.shape = Some Scalar -> payload inner
   | base -> base
 
+and levels t =
+  match payload t with
+  | Enum { levels; _ } -> Some (List.map fst levels)
+  | _ -> None
+
 and agree a b =
   match payload a, payload b with
   | Parameter _, _ | _, Parameter _ -> true
   | Tuple xs, Tuple ys -> agree_all xs ys
   | Variant (a, xs), Variant (b, ys) -> a = b && agree_all xs ys
   | Newtype a, Newtype b -> a.name = b.name
+  | Enum a, Enum b -> a.name = b.name
   | Arrow (xs, x), Arrow (ys, y) -> agree_all xs ys && agree x y
   | Nested x, Nested y -> agree x y
   | Record x, Record y | Table x, Table y ->

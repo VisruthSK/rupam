@@ -1,0 +1,14 @@
+status = "active"
+title = "deriving on a variant with fields"
+section = "types.md#variants-and-enums"
+program = '''`type Reading = | Measured(value: Float) | Offline deriving (comparable)`'''
+expected = '''`wrong-arguments`: only an enum or a newtype derives an order'''
+
+[run]
+source = '''
+type Reading = | Measured(value: Float) | Offline deriving (comparable)
+1
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

@@ -1,0 +1,19 @@
+status = "active"
+title = "An ordered enum"
+section = "types.md#variants-and-enums"
+program = '''`<`, `max`, `min` and `sort` on `type Size = | Low | Mid | High deriving (comparable)`, directly and through helpers'''
+expected = '''the listed order, not the order of the names; missing values sort last'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+sizes := [High, Low, Mid]
+gaps := [Mid, None, Low]
+below(a, b) := a < b
+ordered(xs) := sort(xs)
+largest(xs) := max(xs)
+(Low < High, High <= Mid, max(sizes), min(sizes), sort(sizes), sort(gaps), max(gaps, missing = skip), below(Low, Mid), below(High, Mid), ordered(sizes), largest(sizes))
+'''
+
+[expect]
+value = '''(TRUE, FALSE, High, Low, [Low, Mid, High], [Low, Mid, None], Mid, TRUE, FALSE, [Low, Mid, High], High)'''
