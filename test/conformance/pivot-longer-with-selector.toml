@@ -1,0 +1,21 @@
+status = "active"
+title = "Pivot longer with selectors"
+section = "tables.md#reshaping-and-combining"
+program = '''`cols = -name`, then `cols = [quiz1:exam, starts_with("quiz")]`'''
+expected = '''every other column; `quiz1`, `exam` and `quiz2`, each once'''
+
+[run]
+source = '''
+scores := Table([{name = "Ada", quiz1 = 8, exam = 77, quiz2 = 9}])
+rest := scores |> pivot_longer(cols = -name, names_to := test, values_to := score)
+result := scores |> pivot_longer(cols = [quiz1:exam, starts_with("quiz")], names_to := test, values_to := score) |> bind_rows(rest)
+'''
+
+[expect]
+value = '''name,test,score
+"Ada","quiz1",8
+"Ada","exam",77
+"Ada","quiz2",9
+"Ada","quiz1",8
+"Ada","exam",77
+"Ada","quiz2",9'''

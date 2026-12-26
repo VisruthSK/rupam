@@ -280,10 +280,15 @@ let vector_reduction (plan : Dialect.reduction) input =
       else xs
     in
     let bound = P.Walrus ("rp_values", kept) in
-    let nonempty result = P.If (bound, result, P.Null) in
-    let several result =
-      P.If (P.Binary (Greater, P.call "len" [ bound ], P.Int "1"), result, P.Null)
+    let with_values fewest result =
+      let enough =
+        if fewest = 1
+        then bound
+        else P.Binary (Greater, P.call "len" [ bound ], P.Int (string_of_int (fewest - 1)))
+      in
+      P.If (enough, result, P.Null)
     in
+    let nonempty = with_values 1 in
     let statistics f =
       as_float (P.Call (P.Attribute (P.Name "statistics", f), [ P.Positional values ]))
     in
@@ -298,10 +303,18 @@ let vector_reduction (plan : Dialect.reduction) input =
     in
     match plan.reduction with
     | Fold Add -> nonempty (P.call "sum" [ values ])
-    | Mean -> nonempty (statistics "fmean")
+    | Defined { exact; python = { statistic; fewest_values }; _ } ->
+      let value = statistics statistic in
+      with_values
+        fewest_values
+        (match exact with
+         | Within_range ->
+           P.call
+             "min"
+             [ P.call "max" [ value; P.call "min" [ values ] ]; P.call "max" [ values ] ]
+         | From_least -> value)
     | Median -> nonempty (statistics "median")
-    | Var -> several (statistics "variance")
-    | Sd -> several (statistics "stdev")
+    | Var -> with_values 2 (statistics "variance")
     | Fold Multiply ->
       nonempty
         (as_float (P.Call (P.Attribute (P.Name "math", "prod"), [ P.Positional values ])))
@@ -793,6 +806,8 @@ and node names (e : C.expr) : P.expr =
   | Embedded (Transform (Table t)) -> table names t
   | Embedded (Transform (Lookup t)) ->
     P.call "next" [ P.call "iter" [ P.meth (collected names t) "to_dicts" [] ]; P.Null ]
+  | Embedded (Transform (Pull t)) ->
+    P.meth (P.meth (collected names t) "to_series" []) "to_list" []
   | Foreign (m, f, _) ->
     Diagnostic.fail
       ~span:e.span

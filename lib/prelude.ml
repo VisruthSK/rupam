@@ -77,10 +77,9 @@ type combine =
 
 type reduction =
   | Fold of combine
-  | Mean
+  | Defined of Definition.t
   | Median
   | Var
-  | Sd
   | Distinct
   | First
   | Last
@@ -189,10 +188,9 @@ let arithmetic = function
 let reduction_name = function
   | Fold Add -> "sum"
   | Fold Multiply -> "prod"
-  | Mean -> "mean"
+  | Defined d -> d.name
   | Median -> "median"
   | Var -> "var"
-  | Sd -> "sd"
   | Fold Least -> "min"
   | Fold Greatest -> "max"
   | Fold Either -> "any"
@@ -207,12 +205,12 @@ let reductions = List.map (fun r -> reduction_name r, r) all_of_reduction
 
 let reads_missing = function
   | Fold (Either | Both) | Distinct | First | Last -> true
-  | Fold (Add | Multiply | Least | Greatest) | Mean | Median | Var | Sd | Count -> false
+  | Fold (Add | Multiply | Least | Greatest) | Defined _ | Median | Var | Count -> false
 ;;
 
 let positional = function
   | First | Last -> true
-  | Fold _ | Mean | Median | Var | Sd | Distinct | Count -> false
+  | Fold _ | Defined _ | Median | Var | Distinct | Count -> false
 ;;
 
 let scalar = ("coalesce", Coalesce) :: List.map (fun (n, r) -> n, Row r) rows

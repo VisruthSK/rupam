@@ -160,14 +160,9 @@ as a dictionary of its names. Both read back as the same enums.
   ) |>
     mutate(id = as.numeric(id), smoker = as.numeric(smoker)) |>
     collect() |>
-    mutate(size = factor(size, levels = c("Low", "Mid", "High"), ordered = TRUE)) |>
+    mutate(size = factor(size, levels = c("Low", "Mid", "High"))) |>
     mutate(
-      smoker = factor(
-        smoker,
-        levels = c(0, 9),
-        labels = c("Never", "Current"),
-        ordered = TRUE
-      )
+      smoker = factor(smoker, levels = c(0, 9), labels = c("Never", "Current"))
     )
   people |>
     mutate(smoker = dplyr::if_else(smoker == "Never", 0, 9)) |>

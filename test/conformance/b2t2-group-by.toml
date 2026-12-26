@@ -1,0 +1,25 @@
+status = "active"
+title = "groupBy"
+section = "b2t2.md#table-api"
+program = '''the average final grade by age group'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+result := gradebook |>
+  mutate(
+    key := match age {
+      ..12 => "kid",
+      13..19 => "teenager",
+      20.. => "adult",
+    }
+  ) |>
+  summarize(average := mean(final), by = key)
+'''
+
+[expect]
+value = '''key,average
+"kid",87.0
+"teenager",81.0'''

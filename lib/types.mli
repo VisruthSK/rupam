@@ -1,5 +1,6 @@
 type kind =
   | Any
+  | Sortable
   | Comparable
   | Number
   | Date_or_duration
@@ -51,6 +52,7 @@ and base =
 and enumeration =
   { name : string
   ; levels : (string * Syntax.literal) list
+  ; ordered : bool
   }
 
 and newtype =
@@ -105,6 +107,8 @@ val mono : t -> scheme
 val closed : (string * t) list -> row
 val repr : base -> base
 val stored_base : enumeration -> base
+val unordered_enum : base -> enumeration option
+val needs_order : base -> bool
 val representation : base -> base
 val optional : t -> t
 val present : t -> t

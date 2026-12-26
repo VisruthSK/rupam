@@ -1,6 +1,7 @@
 module C = Program
 module T = Ground
 module R = R_syntax
+open R_range
 
 let reserved =
   [ "if"
@@ -31,10 +32,10 @@ let reserved =
       ' '
       "Filter Reduce abs all all_of any anyNA as_tibble attr cast cat ceiling character \
        collect desc distinct double endsWith exp factor filter floor format formatC \
-       grepl group_by identical integer item lapply length log log10 log2 logical max \
-       mean min mutate nchar nrow pmax pmin print prod rename replace rev round select \
-       seq seq_len sign slice_head sort sqrt startsWith stop structure sum summarise \
-       trunc ungroup unique vapply"
+       grepl group_by identical integer item lapply length log log10 log2 logical match \
+       max mean min mutate nchar nrow pmax pmin print prod pull rename replace rev round \
+       select seq seq_len sign slice_head sort sqrt startsWith stop structure sum \
+       summarise trunc ungroup unique vapply"
 ;;
 
 let names ?digits root = Host.names ?digits root reserved
@@ -74,14 +75,17 @@ let none t =
 ;;
 
 let absent t v =
-  match representation t with
-  | Atomic _ -> R.call "is.na" [ v ]
-  | Generic ->
+  match representation t, T.scalar t with
+  | Atomic _, _
+  | ( Generic
+    , Parameter { kind = Comparable | Number | Date_or_duration | Date_or_period; _ } ) ->
+    R.call "is.na" [ v ]
+  | Generic, _ ->
     R.Binary
       ( Either_scalar
       , is_null v
       , R.Binary (Both_scalar, R.call "is.atomic" [ v ], R.call "is.na" [ v ]) )
-  | Listed -> is_null v
+  | Listed, _ -> is_null v
 ;;
 
 let empty = function
@@ -124,58 +128,6 @@ let vector t items =
   | Atomic atom, [] -> empty atom
   | Atomic _, items -> R.call "c" items
   | (Generic | Listed), items -> R.call "list" items
-;;
-
-let literal e =
-  match R.unlocated e with
-  | R.Number s -> Float.of_string_opt s
-  | R.Negate x ->
-    (match R.unlocated x with
-     | R.Number s -> Option.map Float.neg (Float.of_string_opt s)
-     | _ -> None)
-  | _ -> None
-;;
-
-let number x =
-  if x < 0. then R.Negate (R.Number (R.number (-.x))) else R.Number (R.number x)
-;;
-
-let plus a b =
-  match literal a, literal b with
-  | Some x, Some y -> number (x +. y)
-  | _, Some 0. -> a
-  | Some 0., _ -> b
-  | _, Some y when y < 0. -> R.Binary (Subtract, a, number (-.y))
-  | _ -> R.Binary (Add, a, b)
-;;
-
-let minus a b =
-  match literal b with
-  | Some y -> plus a (number (-.y))
-  | None -> R.Binary (Subtract, a, b)
-;;
-
-let count n =
-  match literal n with
-  | Some c when c >= 0. -> R.call "seq_len" [ n ]
-  | Some _ -> R.call "integer" []
-  | None -> R.call "seq_len" [ R.call "max" [ n; R.Number "0" ] ]
-;;
-
-let positions first n =
-  match literal first with
-  | Some 1. -> count n
-  | _ -> plus (count n) (minus first (R.Number "1"))
-;;
-
-let width first last = plus (minus last first) (R.Number "1")
-
-let range first last =
-  match literal first, literal last with
-  | Some a, Some b when a <= b -> R.call "as.numeric" [ R.Binary (Range, first, last) ]
-  | Some _, Some _ -> empty Real
-  | Some 1., None -> R.call "as.numeric" [ count last ]
-  | _ -> positions first (width first last)
 ;;
 
 let stepped first last step =
@@ -722,12 +674,15 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Embedded (Transform (Lookup t)) ->
       named_once
         "row"
-        (texts_of_enums t (R.call "as_tibble" [ D.table ~scalar:(value names) names t ]))
+        (texts_of_enums t (D.tibble ~scalar:(value names) names t))
         (fun row ->
            R.If
              ( R.Binary (Equal, R.call "nrow" [ row ], R.Number "0")
              , R.Null
              , R.call "as.list" [ row ] ))
+    | Embedded (Transform (Pull t)) ->
+      let pulled = R.call "pull" [ D.tibble ~scalar:(value names) names t ] in
+      if T.levels e.typ = None then pulled else R.call "as.character" [ pulled ]
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
@@ -867,7 +822,7 @@ module Make (Tables : Dplyr.TABLES) = struct
   let show names (e : C.expr) =
     match e.node with
     | Embedded (Transform (Table t)) ->
-      R.call "print" [ R.call "as_tibble" [ D.table ~scalar:(value names) names t ] ]
+      R.call "print" [ D.tibble ~scalar:(value names) names t ]
     | _ when Host.prints_natively names -> R.call "print" [ value names e ]
     | _ ->
       let v = checked names (value names e) in

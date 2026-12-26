@@ -20,7 +20,7 @@ is conservative: inference removes optionality when definedness is proved.
 | `sum(x)` | `Int?` for integer or Boolean input, `Float?` for float input; `None` over no present values |
 | `prod(x)` | `Float?`; `None` over no present values |
 | `mean(x)`, `median(x)` | `Float?`; `None` over no present values |
-| `var(x)`, `sd(x)` | `Float?`, sample statistics (divisor `n - 1`); `None` under two present values |
+| `var(x)`, `sd(x)` | `Float?`, sample statistics (divisor `n - 1`); `None` under two present values, and exactly `0.0` for equal values |
 | `min(x)`, `max(x)` | `T?` for comparable `T`; `None` over no present values |
 | `quantile(x, p, method = type7)` | `Float?`; R's quantile conventions |
 | `mad(x)`, `iqr(x)` | `Float?`, robust spread |

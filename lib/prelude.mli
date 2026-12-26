@@ -78,10 +78,9 @@ type combine =
 
 type reduction =
   | Fold of combine
-  | Mean
+  | Defined of Definition.t
   | Median
   | Var
-  | Sd
   | Distinct
   | First
   | Last
