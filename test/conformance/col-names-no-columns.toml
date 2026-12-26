@@ -1,0 +1,15 @@
+status = "active"
+title = "Column names of a table without columns"
+section = "tables.md#keys-and-joins"
+program = '''`col_names(t |> select(-k, -x, -y))`'''
+expected = '''an empty vector'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2}])
+result := t |> select(-k, -x, -y) |> col_names()
+'''
+
+[expect]
+type = '''[String]'''
+value = '''[]'''

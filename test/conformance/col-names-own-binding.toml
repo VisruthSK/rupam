@@ -1,0 +1,14 @@
+status = "active"
+title = "Own function named col_names"
+section = "tables.md#keys-and-joins"
+program = '''`col_names(x) := x + 1`'''
+expected = '''the program's own function is called'''
+
+[run]
+source = '''
+col_names(x) := x + 1
+result := col_names(2)
+'''
+
+[expect]
+value = '''3'''

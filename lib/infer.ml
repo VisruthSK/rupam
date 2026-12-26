@@ -619,15 +619,20 @@ and name ctx span reference n =
              make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 }))
         | Some b ->
           make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 })
-        | None when List.mem_assoc n ctx.env.library ->
-          passed ctx span n (Helper.at span (List.assoc n ctx.env.library))
-        | None when List.mem_assoc n ctx.env.names ->
-          fail
-            span
-            Not_a_value
-            (n
-             ^ " reads its table's columns, so it can be called but not passed as a value"
-            )
+        | None
+          when List.mem_assoc n ctx.env.names
+               || List.mem_assoc n ctx.env.library
+               || Source.column_names n ->
+          (match List.assoc_opt n ctx.env.library with
+           | Some (Helper h) when not (List.mem_assoc n ctx.env.names) ->
+             passed ctx span n (Helper.at span h)
+           | _ ->
+             fail
+               span
+               Not_a_value
+               (n
+                ^ " reads its table's columns, so it can be called but not passed as a \
+                   value"))
         | None when List.mem_assoc n Syntax.taps ->
           fail
             span
@@ -1084,6 +1089,10 @@ and call ctx span (f : Syntax.expr) args =
      | None, (None, rows) :: rest when n = "Table" -> rows_table ctx span rows rest
      | None, (None, t) :: rest when n = "lookup" -> lookup_row ctx span t rest
      | None, (None, t) :: rest when n = "pull" -> pulled_column ctx span t rest
+     | None, [ (None, t) ] when Source.column_names n && lookup ctx.env n = None ->
+       column_names ctx span t
+     | None, _ when Source.column_names n && lookup ctx.env n = None ->
+       fail span Wrong_arguments (n ^ " takes a table, " ^ n ^ "(t)")
      | None, _ -> named_call ctx span f n args)
   | _ -> apply_syntax ctx span f args
 
@@ -1206,6 +1215,18 @@ and lookup_row ctx span t rest =
   | _ ->
     fail span Wrong_arguments "lookup takes a table and one key, lookup(t, k = value)"
 
+and column_names ctx span t =
+  let t = table ctx t in
+  if t.rest <> None
+  then
+    fail
+      span
+      Unsupported_feature
+      "This table may have more columns than its type names, so col_names cannot list \
+       them";
+  let name n = make span (T.single String) (Constant (Text n)) in
+  make span (T.vector (T.single String)) (List (List.map name (C.names t)))
+
 and pulled_column ctx span t rest =
   match rest with
   | [ (None, column) ] ->
@@ -1222,7 +1243,9 @@ and named_call ctx span f n args =
     helper_call ctx span n h (List.map2 read (Scope.parameter_types h) syntax) ~missing
   in
   match lookup ctx.env n, Prelude.find n, List.assoc_opt n ctx.env.library with
-  | None, None, Some h -> helper (Helper.at span h)
+  | None, None, Some (Helper h) -> helper (Helper.at span h)
+  | None, None, Some (Table_function template) ->
+    expand ctx span n (Template.at span template) args
   | None, None, None when Builtins.window n <> None ->
     let given, args =
       List.partition (fun (label, _) -> label = Some (Configures (Plain "missing"))) args
@@ -1326,6 +1349,8 @@ and expand ctx span n (template : template) args =
       (fun env (p, x) -> bind env p (Inline { value = expr ctx x; rows = ctx.stage }))
       { expansion.closure with
         inputs = ctx.env.inputs
+      ; supply = ctx.env.supply
+      ; elaborated = ctx.env.elaborated
       ; binding = ctx.env.binding
       ; pending_rev = ctx.env.pending_rev
       }

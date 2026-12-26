@@ -1,0 +1,14 @@
+status = "active"
+title = "Column names as a selector"
+section = "tables.md#keys-and-joins"
+program = '''`select(t, col_names(t))`'''
+expected = '''`invalid-selector`: a computed name does not select'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2}])
+result := t |> select(col_names(t))
+'''
+
+[expect]
+diagnostic = "invalid-selector"

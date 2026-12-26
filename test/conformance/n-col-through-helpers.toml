@@ -1,0 +1,17 @@
+status = "active"
+title = "Column count through two helpers"
+section = "tables.md#keys-and-joins"
+program = '''`width(t) := n_col(t)` and `twice(t) := width(t) * 2`'''
+expected = '''a helper may call another that takes any table'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2}])
+width(t) := n_col(t)
+twice(t) := width(t) * 2
+result := twice(t)
+'''
+
+[expect]
+type = '''Int'''
+value = '''6'''

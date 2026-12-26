@@ -1,0 +1,16 @@
+status = "active"
+title = "Column names in a helper that takes any table"
+section = "tables.md#keys-and-joins"
+program = '''`last_name(t) := col_names(t)[n_col(t)]`, called on two tables'''
+expected = '''the names of the table at each call'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2}])
+u := t |> select(x, k)
+last_name(t) := col_names(t)[n_col(t)]
+result := [last_name(t), last_name(u)]
+'''
+
+[expect]
+value = '''["y", "k"]'''

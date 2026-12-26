@@ -1,0 +1,15 @@
+status = "active"
+title = "Column names after verbs"
+section = "tables.md#keys-and-joins"
+program = '''`col_names(t |> mutate(z := x + y) |> select(-x))`'''
+expected = '''the names in column order'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2}])
+result := t |> mutate(z := x + y) |> select(-x) |> col_names()
+'''
+
+[expect]
+type = '''[String]'''
+value = '''["k", "y", "z"]'''
