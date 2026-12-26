@@ -667,7 +667,8 @@ module Make (Tables : Dplyr.TABLES) = struct
              , R.Null
              , R.call "as.list" [ row ] ))
     | Embedded (Transform (Pull t)) ->
-      R.call "pull" [ D.tibble ~scalar:(value names) names t ]
+      let pulled = R.call "pull" [ D.tibble ~scalar:(value names) names t ] in
+      if T.levels e.typ = None then pulled else R.call "as.character" [ pulled ]
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
