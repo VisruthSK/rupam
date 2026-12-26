@@ -73,6 +73,7 @@ jobs:
     env:
       RUN_COMPILER: ${{ needs.scripts.outputs.compiler != 'false' }}
       DUNE_CACHE: enabled-except-user-rules
+      RUPAM_TEST_JOB_MIB: 768
       DUNE_CACHE_ROOT: ${{ github.workspace }}/../dune-cache
     steps:
       - if: env.RUN_COMPILER == 'true'
