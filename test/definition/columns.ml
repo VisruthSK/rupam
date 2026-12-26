@@ -33,6 +33,12 @@ let values kind =
         | Time -> [ "00:00:00"; "23:59:59"; "12:30:00" ])
 ;;
 
+let number = function
+  | Some "true" -> Some 1.
+  | Some "false" -> Some 0.
+  | cell -> Option.bind cell float_of_string_opt
+;;
+
 let extended values columns =
   List.concat_map (fun column -> List.map (fun v -> column @ [ v ]) values) columns
 ;;
