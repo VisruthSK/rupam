@@ -381,6 +381,7 @@ module type TABLES = sig
   val range : R.expr -> R.expr -> R.expr
   val places : R.expr
   val time_extreme : R.expr -> R.expr
+  val exactly : Definition.exact -> (R.expr -> R.expr) -> R.expr -> R.expr
   val captured_date : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
   val add_months : R.expr -> R.expr -> R.expr
@@ -497,29 +498,43 @@ let product x =
   R.Call (R.Name "prod", [ R.Positional x; R.Named ("na.rm", R.Logical true) ])
 ;;
 
+let over_present x f = R.Call (f, [ R.Positional x; R.Named ("na.rm", R.Logical true) ])
+let natively (_ : Definition.exact) aggregate x = aggregate x
+
 let reduction
       ?(choose = if_else)
       ?(distinct = n_distinct)
       ?(product = product)
       ?(time_extreme = clock)
+      ?(exactly = natively)
       checking
       ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
       source
   =
   let x = if plan.require_present then complete checking source else source in
-  let present f = R.Call (f, [ R.Positional x; R.Named ("na.rm", R.Logical true) ]) in
+  let exact_with aggregate exact = exactly exact (fun x -> over_present x aggregate) x in
+  let present = over_present x in
   let missing =
     match (r : Prelude.reduction) with
-    | Mean | Median | Var | Sd | Distinct | Count -> R.Na_real
+    | Defined _ | Median | Var | Distinct | Count -> R.Na_real
     | Fold _ | First | Last -> missing input.typ
   in
   let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) missing value in
   let value =
     match r with
-    | Mean -> unless_empty (present (R.Name "mean"))
+    | Defined { exact; r = { package; name; without_values }; _ } ->
+      let value =
+        exact_with
+          (match package with
+           | None -> R.Name name
+           | Some package -> R.Namespaced (package, name))
+          exact
+      in
+      (match without_values with
+       | Not_a_number -> unless_empty value
+       | Missing -> value)
     | Median -> present (R.Namespaced ("stats", "median"))
-    | Var -> present (R.Namespaced ("stats", "var"))
-    | Sd -> present (R.Namespaced ("stats", "sd"))
+    | Var -> exact_with (R.Namespaced ("stats", "var")) From_least
     | Fold Add when Host.integer input ->
       unless_empty
         (match checking with
@@ -532,6 +547,7 @@ let reduction
       unless_empty
         (match T.scalar input.typ with
          | Time -> time_extreme value
+         | Bool -> R.call "as.logical" [ value ]
          | _ -> value)
     | Fold ((Either | Both) as f) ->
       let name = Prelude.reduction_name (Fold f) in
@@ -654,6 +670,7 @@ module Make (Tables : TABLES) = struct
 
   let rec expression checking names (e : C.expr) : R.expr =
     let go = expression checking names in
+    Host.refuse_enum_column e;
     match e.node with
     | Column n -> R.Name n
     | Variable { stamp = 0; name } -> R.Name name
@@ -782,6 +799,7 @@ module Make (Tables : TABLES) = struct
         ~distinct:Tables.distinct
         ~product:Tables.product
         ~time_extreme:Tables.time_extreme
+        ~exactly:Tables.exactly
         checking
         plan
         (expression checking names plan.input)
@@ -802,8 +820,7 @@ module Make (Tables : TABLES) = struct
       in
       R.Call (callee, List.map (fun a -> R.Positional (go a)) args)
     | Call { inline = body; _ } when Tables.inline_helpers -> go (C.unnamed body)
-    | Call { inline = body; _ } when Host.checked names && C.integer_arithmetic body ->
-      go body
+    | Call { inline = body; _ } when Host.needs_inline names body -> go body
     | Call { helper; args; _ } ->
       R.Call
         (R.Name (Host.name names helper), List.map (fun a -> R.Positional (go a)) args)
@@ -1690,6 +1707,7 @@ module Tibbles = struct
   let range = R_range.range
   let places = range (R.Number "1") (R.qualified "dplyr" "n" [])
   let time_extreme = clock
+  let exactly = natively
   let captured_date = Fun.id
 
   let distinct x ~drop_missing =
@@ -2075,6 +2093,15 @@ module Tidypolars = struct
      combine with a column. coalesce makes it a column expression. *)
   let captured_date value = R.qualified "dplyr" "coalesce" [ R.Positional value ]
   let time_extreme = Fun.id
+
+  let exactly (exact : Definition.exact) aggregate x =
+    let least = over_present x (R.Name "min") in
+    match exact with
+    | Within_range ->
+      let greatest = over_present x (R.Name "max") in
+      if_else (R.Binary (Equal, greatest, least)) least (aggregate x)
+    | From_least -> aggregate (R.Binary (Subtract, x, least))
+  ;;
 
   let choose_dates ~scalar:_ c a b =
     R.qualified

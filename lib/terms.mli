@@ -17,7 +17,8 @@ val pointwise
 val entries : (Draft.id * Draft.expr) list -> Draft.expr -> int list
 
 val beside
-  :  (Draft.id * Draft.expr) list
+  :  (string * Scope.defined) list
+  -> (Draft.id * Draft.expr) list
   -> int
   -> (Draft.expr * Types.t) list
   -> Types.t list
@@ -41,6 +42,7 @@ val converted : Draft.expr -> Types.base -> Draft.expr
 val wrapped : Draft.expr -> Types.newtype -> Draft.expr
 val unwrapped : Draft.expr -> Draft.expr
 val ordered : Draft.expr -> Draft.expr
+val constructor : Scope.env -> Syntax.span -> Syntax.constructor -> Scope.binding option
 val deconstruct : string -> string list -> Syntax.expr -> string * Syntax.expr
 
 val common

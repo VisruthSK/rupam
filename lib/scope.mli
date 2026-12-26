@@ -18,11 +18,10 @@ type helper =
   ; shared : bool
   }
 
-(* The result of a reduction that library.rp defines: [present] when one present
-   value is enough for it to have one. *)
 type defined =
   { base : Types.base
-  ; present : bool
+  ; of_one_value : bool
+  ; counts_truth : bool
   }
 
 type template =
@@ -47,6 +46,7 @@ and binding =
       { scheme : Types.scheme
       ; arity : int
       }
+  | Shared_constructor of string list
   | Wrapper of Types.newtype
   | Inline of
       { value : Draft.expr

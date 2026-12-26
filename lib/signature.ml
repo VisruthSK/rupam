@@ -42,8 +42,12 @@ let row level (row : Prelude.row) =
        | Fails -> value
        | Is_missing -> T.optional value) )
   | Size -> [ T.vector (T.fresh_element level) ], int
-  | Reverse | Sorted | Deduplicate ->
+  | Reverse | Deduplicate ->
     let a = T.vector (T.fresh_element level) in
+    [ a ], a
+  | Sorted ->
+    let a = T.fresh_element level in
+    let a = T.vector { a with base = T.fresh_base ~kind:Sortable level } in
     [ a ], a
   | Map_each ->
     let a = T.fresh_element level
@@ -71,7 +75,7 @@ let reduction level : Prelude.reduction -> T.t list * T.t = function
   | Fold ((Add | Least | Greatest) as fold) ->
     let a = T.optional (T.fresh ~kind:(folded fold) level) in
     [ a ], a
-  | Fold Multiply | Mean | Median | Var | Sd ->
+  | Fold Multiply | Defined _ | Median | Var ->
     [ T.optional (T.fresh ~kind:Number level) ], T.optional (T.single Float)
   | Fold (Either | Both) ->
     let a = T.optional (T.single Bool) in

@@ -111,6 +111,11 @@ scripts/dev b2t2 [ARGS]         every item of the B2T2 table benchmark, with a c
 scripts/dev property [MODE]     generated programs and values against the reference: reference (default),
                                 or targets, which runs exactly what the pull request check runs;
                                 RUPAM_PROPERTY_SEED (default 0, or random) and RUPAM_PROPERTY_SCALE tune a run
+scripts/dev definitions check LENGTH
+                                compare library functions on R and Python with the reference on every
+                                column of up to LENGTH values, and check that planted errors are caught
+scripts/dev definitions profile LENGTH...
+                                seconds each engine takes to summarize every column of up to LENGTH values
 scripts/dev watch               rebuild and rerun tests on every change
 scripts/dev wsl COMMAND...      on Windows, run scripts/dev COMMAND in WSL as the unprivileged tester
 
@@ -211,7 +216,7 @@ copy_vendor() {
       relative=vendor/$(basename "$dir")/$(basename "$file")
       if git -C "$main" check-ignore -q "$relative" && [ ! -e "$into/$relative" ]; then
         mkdir -p "$into/$(dirname "$relative")"
-        cp -r "$file" "$into/$relative"
+        cp -R "$file" "$into/$relative"
       fi
     done
   done
@@ -412,7 +417,7 @@ prune() {
   checked_out=$(git -C "$main" worktree list --porcelain | sed -n 's|^branch refs/heads/||p')
   while IFS=$'\t' read -r branch track; do
     [ "$track" = "[gone]" ] || continue
-    printf '%s\n' "$checked_out" | grep -qxF "$branch" && continue
+    grep -qxF "$branch" <<< "$checked_out" && continue
     prune_branch "$branch" "$dry" "$known_heads"
   done < <(git -C "$main" for-each-ref --format='%(refname:short)%09%(upstream:track)' refs/heads)
 }
@@ -610,6 +615,11 @@ case "${1:-}" in
   test) shift; test_target "$@" ;;
   conformance) shift; conformance --pending "$@" ;;
   b2t2) shift; conformance --b2t2 "$@" ;;
+  definitions)
+    shift
+    dune build test/definition/definitions.exe
+    with_venv "$build/default/test/definition/definitions.exe" "$@"
+    ;;
   property)
     shift
     dune build test/property/property.exe test/property/data/result.arrow

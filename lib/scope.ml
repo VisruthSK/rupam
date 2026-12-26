@@ -22,7 +22,8 @@ type helper =
 
 type defined =
   { base : T.base
-  ; present : bool
+  ; of_one_value : bool
+  ; counts_truth : bool
   }
 
 type template =
@@ -47,6 +48,7 @@ and binding =
       { scheme : T.scheme
       ; arity : int
       }
+  | Shared_constructor of string list
   | Wrapper of T.newtype
   | Inline of
       { value : C.expr
@@ -265,6 +267,7 @@ let describe = function
     Some
       (T.display
          (T.single (Arrow ([ T.single wrapped.holds ], T.single (Newtype wrapped)))))
+  | Shared_constructor owners -> Some ("constructor of " ^ String.concat " and " owners)
   | Contract _ -> Some "contract"
   | Module m -> Some ("module " ^ m)
   | Inline _ -> None

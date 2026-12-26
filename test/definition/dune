@@ -1,0 +1,3 @@
+(executable
+ (name definitions)
+ (libraries rupam rupam_native rupam_fixture unix))

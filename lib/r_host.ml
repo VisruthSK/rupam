@@ -32,8 +32,8 @@ let reserved =
       ' '
       "Filter Reduce abs all all_of any anyNA as_tibble attr cast cat ceiling character \
        collect desc distinct double endsWith exp factor filter floor format formatC \
-       grepl group_by identical integer item lapply length log log10 log2 logical max \
-       mean min mutate nchar nrow pmax pmin print prod pull rename replace rev round \
+       grepl group_by identical integer item lapply length log log10 log2 logical match \
+       max mean min mutate nchar nrow pmax pmin print prod pull rename replace rev round \
        select seq seq_len sign slice_head sort sqrt startsWith stop structure sum \
        summarise trunc ungroup unique vapply"
 ;;
@@ -63,7 +63,8 @@ let representation (t : T.t) =
   | Date -> Atomic Day
   | Time -> Atomic Clock
   | Parameter _ -> Generic
-  | Tuple _ | Record _ | Table _ | Variant _ | Newtype _ | Arrow _ | Nested _ -> Listed
+  | Tuple _ | Record _ | Table _ | Variant _ | Enum _ | Newtype _ | Arrow _ | Nested _ ->
+    Listed
 ;;
 
 let none t =
@@ -325,6 +326,19 @@ let separated first last pieces =
   (R.String first :: commas pieces) @ [ R.String last ]
 ;;
 
+let level_names levels = R.call "c" (List.map (fun level -> R.String level) levels)
+
+let position levels v =
+  let index tag rest =
+    List.find_index (String.equal tag) levels
+    |> Option.fold ~none:rest ~some:(fun i -> R.Number (string_of_int (i + 1)))
+  in
+  let looked_up = R.call "match" [ v; level_names levels ] in
+  match R.unlocated v with
+  | R.String tag -> index tag looked_up
+  | _ -> looked_up
+;;
+
 let named_once name v body =
   match R.unlocated v with
   | R.Name _ -> body v
@@ -343,6 +357,7 @@ let rec pieces digits (shape : Host.display) v =
   | Regex -> around "r\"" "\""
   | Duration -> around "days(" ")"
   | Period -> around "months(" ")"
+  | Enumerated -> [ v ]
   | Wrapped (name, value) ->
     (R.String (name ^ "(") :: pieces digits value v) @ [ R.String ")" ]
   | Function -> [ R.String "<function>" ]
@@ -465,6 +480,15 @@ module Make (Tables : Dplyr.TABLES) = struct
         (match invalid with
          | Fails -> Dplyr.parsed_value ~checked:(Host.checked names) Date_text text day
          | Is_missing -> day)
+    | Builtin (Sorted, [ x ]) when T.levels x.typ <> None ->
+      let levels = Option.get (T.levels x.typ) in
+      R.Index
+        ( level_names levels
+        , R.Call
+            ( R.Name "sort"
+            , [ R.Positional (position levels (go x))
+              ; R.Named ("na.last", R.Logical true)
+              ] ) )
     | Builtin (row, args) ->
       builtin
         row
@@ -478,6 +502,10 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Binary (((Add | Sub | Mul) as op), a, b)
       when Host.checked names && Host.integer a && Host.integer b ->
       R.call "rp_int" [ R.Binary (operator op, go a, go b) ]
+    | Binary (((Less | Less_equal | Greater | Greater_equal) as op), a, b)
+      when T.levels a.typ <> None ->
+      let position = position (Option.get (T.levels a.typ)) in
+      R.Binary (operator op, position (go a), position (go b))
     | Binary (Equal, a, b) when structural a.typ -> equal a.typ (go a) (go b)
     | Binary (Not_equal, a, b) when structural a.typ -> R.Not (equal a.typ (go a) (go b))
     | Binary (Power, a, b) when Host.checked names && Fact.unproven e <> [] ->
@@ -546,15 +574,15 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Match (subject, arms) -> match_ names subject arms
     | Lambda (ids, body) ->
       (match C.called ids body with
-       | Some helper when not (Host.checked names && C.integer_arithmetic body) ->
+       | Some helper when not (Host.needs_inline names body) ->
          go (C.remake e (Variable helper))
        | _ -> R.Function (List.map (Host.name names) ids, go body))
     | Apply (f, args) -> R.Call (go f, List.map (fun a -> R.Positional (go a)) args)
-    | Call { inline = body; _ } when Host.checked names && C.integer_arithmetic body ->
-      go body
+    | Call { inline = body; _ } when Host.needs_inline names body -> go body
     | Call { helper; args; _ } ->
       R.Call
         (go (C.remake e (Variable helper)), List.map (fun a -> R.Positional (go a)) args)
+    | Construct (tag, []) when T.levels e.typ <> None -> R.String tag
     | Construct (tag, args) ->
       let shapes =
         `List (List.map (fun (a : C.expr) -> Host.descriptor (Host.display a.typ)) args)
@@ -661,7 +689,21 @@ module Make (Tables : Dplyr.TABLES) = struct
         | _ -> assert false
       in
       R.Call
-        (R.Function ([ "rp_x" ], R.Block (checks, result)), [ R.Positional (go input) ])
+        ( R.Function ([ "rp_x" ], R.Block (checks, result))
+        , [ R.Positional
+              (Option.fold (T.levels input.typ) ~none:Fun.id ~some:position (go input))
+          ] )
+    | Reduce ((Fold (Least | Greatest) as r), C.Decided policy, x)
+      when C.shape x = Scalar && T.levels x.typ <> None ->
+      let levels = Option.get (T.levels x.typ) in
+      R.Index
+        ( level_names levels
+        , Dplyr.vector_reduction
+            ~checked:(Host.checked names)
+            r
+            policy
+            x
+            (position levels (go x)) )
     | Reduce (r, C.Decided policy, x) when C.shape x = Scalar ->
       Dplyr.vector_reduction ~checked:(Host.checked names) r policy x (go x)
     | Column _ | Reduce _ | Window _ | Count ->
@@ -685,6 +727,7 @@ module Make (Tables : Dplyr.TABLES) = struct
         let tests, bound = pattern ~typ path p in
         R.Not (absent typ path) :: tests, bound
       | Equals c -> [ R.call "isTRUE" [ R.Binary (Equal, path, Dplyr.constant c) ] ], []
+      | Level tag -> [ R.call "isTRUE" [ R.Binary (Equal, path, R.String tag) ] ], []
       | Between (low, high) ->
         ( Option.to_list
             (Option.map
