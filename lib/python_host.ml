@@ -141,6 +141,7 @@ let rec pieces digits (shape : Host.display) v =
   | Regex -> around "r\"" v "\""
   | Duration -> around "days(" (P.call "str" [ P.Attribute (v, "days") ]) ")"
   | Period -> around "months(" (P.call "str" [ v ]) ")"
+  | Wrapped (name, value) -> (P.Str (name ^ "(") :: pieces digits value v) @ [ P.Str ")" ]
   | Function -> [ P.Str "<function>" ]
   | Dynamic | Option Dynamic -> [ P.call "rp_dynamic" [ v; digits ] ]
   | Option inner ->
@@ -659,6 +660,7 @@ and node names (e : C.expr) : P.expr =
       (if Host.checked names && T.scalar x.typ = Float then "rp_whole" else "int")
       [ go x ]
   | Convert x -> as_float (go x)
+  | Nominal x -> go x
   | Lift (bound, body) ->
     let tests =
       List.map (fun (id, x) -> is_none (P.Walrus (Host.name names id, go x))) bound
@@ -820,6 +822,7 @@ and match_ names subject arms =
         :: P.Binary (Equal, P.Subscript (path, P.Int "0"), P.Str tag)
         :: tests
       , bound )
+    | Unwrapped p -> pattern path p
     | Elements ps -> elements path 0 ps
     | Fields fields ->
       [], List.map (fun (n, id) -> id, P.Subscript (path, P.Str n)) fields

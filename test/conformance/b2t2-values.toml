@@ -1,0 +1,15 @@
+status = "active"
+title = "values"
+section = "b2t2.md#table-api"
+program = '''a table from two rows'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+result := Table([{name = "Alice", age = 12}, {name = "Bob", age = 13}])
+'''
+
+[expect]
+value = '''name,age
+"Alice",12
+"Bob",13'''

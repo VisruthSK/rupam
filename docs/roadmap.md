@@ -150,7 +150,14 @@ Windows.
    then it compares every sorted result exactly.
 2. **B2T2 in full**: every program in the
    [Brown Benchmark for Table Types](https://github.com/brownplt/B2T2) runs on
-   every target, and [the datasheet](b2t2.md) records each as supported.
+   every target, and [the datasheet](b2t2.md) records each as supported. A
+   result reached by key, name or explicit order instead of position counts as
+   supported. In order: `slice_sample(n =, by =)`, and `pull(t, column)`, which
+   needs a total order; vectors and records in table cells, designed for nested
+   JSON from web APIs, with `nest` and `unnest`, while a table in a cell stays
+   an error; selectors in `pivot_longer`, then reductions across the columns of
+   a row. `cross_join` comes when joins are next changed. No function for a
+   table's column names is planned, so `header` and `ncols` stay pending.
 3. **The data analysts actually have**: `DateTime` with zones
    (`datetimes-different-zones`, `joining-different-key-types`,
    `newtype-needs-unwrapping`), stored as a UTC instant with the zone name in
@@ -160,7 +167,8 @@ Windows.
    dialect, which alpha.2 rejects with `unsupported-column-type`; explicit
    conversions with wholeness from `floor`, `ceiling`, `trunc` and `round`
    (`float-to-int`, `conversion-out-of-range`, `guarded-conversion`); strings
-   and regex; categorical columns as data-discovered enums.
+   and regex; categorical columns as enums, declared or with listed levels, and
+   newtypes ([brief](briefs/enums-and-newtypes.md)).
 4. **data-dict, exemplary**: contracts imported, validated and locked from a
    YAML data dictionary with no manual schema, and the contract validation
    cases active (required, ranges, NaN and infinity, keys and foreign keys,
@@ -235,9 +243,9 @@ Windows.
     without `rp_show` and `rp_equal`. A helper whose code depends on the type
     it is called with, such as `render(x) := "<{x}>"`, stays inlined: a target
     program never gets one function for each type.
-15. **The remaining parsers**: `parse_int`, `parse_float`, `parse_bool`,
-    `parse_datetime` and `parse_enum`, each an error on invalid text with an
-    `_or_none` alias, as `parse_date` is now.
+15. **The remaining parsers**: `parse_datetime` and `parse_enum`, each an
+    error on invalid text with an `_or_none` alias, as the other parsers are
+    now.
 16. **A console that stays responsive**
     ([brief](briefs/result-architecture.md)): a submitted entry runs without
     blocking the interface, so finished results still scroll, summarize and

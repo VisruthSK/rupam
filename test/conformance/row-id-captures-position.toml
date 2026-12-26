@@ -1,0 +1,19 @@
+status = "pending"
+title = "Row id captures source position"
+section = "tables.md#reading-and-writing"
+program = '''`read_csv(..., row_id = position)`'''
+expected = '''a one-based `position` for each row, in file order'''
+
+[run]
+source = '''
+students := read_csv("conformance/data/students.csv")
+
+result := read_csv("conformance/data/students.csv", row_id = position) |>
+  select(position, name)
+'''
+
+[expect]
+value = '''position,name
+1,"Bob"
+2,"Alice"
+3,"Eve"'''

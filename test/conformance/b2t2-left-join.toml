@@ -1,0 +1,29 @@
+status = "active"
+title = "leftJoin"
+section = "b2t2.md#table-api"
+program = '''each employee with their department'''
+expected = '''every employee, Williams without a department; Jones is in department 33, as in the benchmark's `employees`, not the 32 its result prints'''
+
+[run]
+source = '''
+employees := read_csv("conformance/data/employees.csv")
+departments := read_csv("conformance/data/departments.csv")
+
+result := employees |>
+  left_join(
+    departments,
+    by = `Department ID`,
+    relationship = many_to_one,
+    missing = skip
+  )
+'''
+
+[expect]
+type = '''Table<{`Last Name`: String, `Department ID`: Int?, `Department Name`: String?}>'''
+value = '''Last Name,Department ID,Department Name
+"Rafferty",31,"Sales"
+"Jones",33,"Engineering"
+"Heisenberg",33,"Engineering"
+"Robinson",34,"Clerical"
+"Smith",34,"Clerical"
+"Williams",None,None'''

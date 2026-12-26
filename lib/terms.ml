@@ -89,7 +89,8 @@ let rec entries locals (e : C.expr) =
            ~none:[]
            ~some:(fun (_, v) -> entries locals v)
            (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
-    | Convert x | Unary (_, x) | Use { instance = Some x; _ } -> entries locals x
+    | Convert x | Nominal x | Unary (_, x) | Use { instance = Some x; _ } ->
+      entries locals x
     | Binary (_, a, b) -> all [ a; b ]
     | If (c, a, b) -> all [ c; a; b ]
     | Builtin
@@ -121,7 +122,7 @@ let rec found_beside locals read level (e : C.expr) =
       Option.bind
         (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
         (fun (_, v) -> go v)
-    | Convert x | Unary (_, x) | Use { instance = Some x; _ } -> go x
+    | Convert x | Nominal x | Unary (_, x) | Use { instance = Some x; _ } -> go x
     | Let (id, v, body) -> found_beside ((id, v) :: locals) read level body
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
       (match go a, go b with
@@ -260,6 +261,50 @@ let policy (x : Syntax.expr) =
 let with_base (x : C.expr) base = { (T.parts x.typ) with base }
 let converted (x : C.expr) base = C.remake ~typ:(with_base x base) x (Convert x)
 
+let wrapped (x : C.expr) (newtype : T.newtype) =
+  C.remake ~typ:(with_base x (Newtype newtype)) x (Nominal x)
+;;
+
+let unwrapped (x : C.expr) =
+  match T.repr (T.parts x.typ).base, x.node with
+  | Newtype _, Nominal inner -> C.respan x.span inner
+  | Newtype { holds; _ }, _ -> C.remake ~typ:(with_base x holds) x (Nominal x)
+  | _ -> x
+;;
+
+let ordered (x : C.expr) =
+  match T.repr (T.parts x.typ).base with
+  | Newtype { name; holds; comparable = false; _ } ->
+    fail
+      x.span
+      Type_mismatch
+      (Printf.sprintf
+         "%s has no order. Declare it with deriving (comparable), or order by %s(...)"
+         name
+         (T.display_base holds))
+  | _ -> x
+;;
+
+let deconstruct newtype names (value : Syntax.expr) =
+  match names with
+  | [ name ] ->
+    let here form = { value with form } in
+    ( name
+    , here
+        (Syntax.Match
+           ( value
+           , [ { pattern = Tag (newtype, [ Bind name ])
+               ; guard = None
+               ; body = here (Name (Bare, name))
+               }
+             ] )) )
+  | _ ->
+    fail
+      value.span
+      Wrong_arguments
+      (newtype ^ "(...) := takes the wrapped value apart, so it names one value")
+;;
+
 let to_float (x : C.expr) =
   let p = T.parts x.typ in
   match T.repr p.base, x.node with
@@ -321,7 +366,17 @@ let single_valued (t : T.t) =
   T.shape_now t.shape = Some Scalar
   &&
   match T.repr t.base with
-  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period -> true
+  | Int
+  | Float
+  | Bool
+  | String
+  | Path
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Newtype _ -> true
   | Var { contents = Unbound { kind; _ } } -> kind <> Any && kind <> Comparable
   | _ -> false
 ;;

@@ -1,0 +1,17 @@
+status = "pending"
+reason = '''`pull` is decided but not built'''
+title = "getColumn (by number)"
+section = "b2t2.md#table-api"
+program = '''the names in `gradebook`, by final grade'''
+expected = '''the benchmark's values; the column is chosen by name and the order is explicit'''
+
+[run]
+source = '''
+gradebook |>
+  arrange(desc(final)) |>
+  pull(name)
+'''
+
+[expect]
+type = '''[String]'''
+value = '''["Bob", "Alice", "Eve"]'''

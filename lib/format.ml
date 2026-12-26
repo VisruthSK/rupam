@@ -350,6 +350,12 @@ let printer pool =
                   ^ comma (fun (n, t) -> Identifier.quote n ^ ": " ^ annotation t) fs
                   ^ ")")
              vs)
+    | Newtype (n, t, constraints) ->
+      "type "
+      ^ Identifier.quote n
+      ^ " = new "
+      ^ annotation t
+      ^ if constraints = [] then "" else " deriving (" ^ names constraints ^ ")"
     | Contract (path, name) ->
       "import contract " ^ Display.literal path ^ " as " ^ Identifier.quote name
     | Setting (name, value) ->
@@ -380,7 +386,7 @@ let declaration d = snd (printer (ref [])) d
 let kind = function
   | Import _ | Contract _ -> `Import
   | Setting _ -> `Set
-  | Alias _ | Type _ -> `Type
+  | Alias _ | Type _ | Newtype _ -> `Type
   | Let _ -> `Let
   | Evaluate _ -> `Evaluate
 ;;

@@ -110,3 +110,23 @@ Contract paths use Rupam string escapes and round-trip through the formatter.
   $ cat contract.fmt.rp
   import contract "café\{set\}.toml" as schema
   $ rupam fmt contract.fmt.rp | diff contract.fmt.rp -
+
+Newtype declarations keep their refinement and deriving clause. `new` and
+`deriving` stay ordinary names elsewhere.
+
+  $ cat > newtypes.rp <<'RP'
+  > type PatientId=new Int deriving(comparable)
+  > type Price = new   Float>0
+  > new := 1
+  > deriving := new + 1
+  > PatientId(n) := PatientId(deriving)
+  > RP
+  $ rupam fmt newtypes.rp > newtypes.fmt.rp
+  $ cat newtypes.fmt.rp
+  type PatientId = new Int deriving (comparable)
+  type Price = new Float > 0
+  
+  new := 1
+  deriving := new + 1
+  PatientId(n) := PatientId(deriving)
+  $ rupam fmt newtypes.fmt.rp | diff newtypes.fmt.rp -

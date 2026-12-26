@@ -1,0 +1,25 @@
+status = "active"
+title = "jellyAnon"
+section = "b2t2.md#example-tables"
+program = '''`jellyAnon`, read from a file'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+result := read_csv("conformance/data/jelly_anon.csv")
+'''
+
+[expect]
+type = '''Table<{`get acne`: Bool, red: Bool, black: Bool, white: Bool, green: Bool, yellow: Bool, brown: Bool, orange: Bool, pink: Bool, purple: Bool}>'''
+value = '''get acne,red,black,white,green,yellow,brown,orange,pink,purple
+TRUE,FALSE,FALSE,FALSE,TRUE,FALSE,FALSE,TRUE,FALSE,FALSE
+TRUE,FALSE,TRUE,FALSE,TRUE,TRUE,FALSE,FALSE,FALSE,FALSE
+FALSE,FALSE,FALSE,FALSE,TRUE,FALSE,FALSE,FALSE,TRUE,FALSE
+FALSE,FALSE,FALSE,FALSE,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE
+FALSE,FALSE,FALSE,FALSE,FALSE,TRUE,FALSE,FALSE,TRUE,FALSE
+TRUE,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,TRUE,TRUE,FALSE
+FALSE,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,TRUE,FALSE
+TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,TRUE,TRUE,FALSE,FALSE
+TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,TRUE,FALSE,FALSE
+FALSE,TRUE,FALSE,FALSE,FALSE,TRUE,TRUE,FALSE,TRUE,FALSE'''

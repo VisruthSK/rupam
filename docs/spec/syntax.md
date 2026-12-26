@@ -201,7 +201,8 @@ type_arg      = type | string ;
   argument names parsed this way; it is declared once, and `schema` is the
   only one implemented. `Table` constructs
   from a vector of records. Constructor and type names resolve in the type
-  and constructor namespace; ambiguous constructors require a type context.
+  and constructor namespace; a constructor that several types declare is
+  written with its type, `A.Yes`.
   Backtick names can denote constructors in constructor contexts. A nullary
   enum constructor may specify a distinct stored scalar with `= "value"`
   or a numeric or Boolean literal. All enum stored values have one primitive

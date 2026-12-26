@@ -1,0 +1,23 @@
+status = "active"
+title = "select"
+section = "b2t2.md#table-api"
+program = '''a full name and an exam average for each student'''
+expected = '''the benchmark's table'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+result := gradebook |>
+  mutate(
+    `full name` := "{name} Smith",
+    `(midterm + final) / 2` := (midterm + final) / 2
+  ) |>
+  select(`full name`, `(midterm + final) / 2`)
+'''
+
+[expect]
+value = '''full name,(midterm + final) / 2
+"Bob Smith",82.0
+"Alice Smith",86.5
+"Eve Smith",80.5'''

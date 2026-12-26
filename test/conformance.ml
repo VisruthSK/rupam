@@ -1,11 +1,13 @@
 open Rupam_fixture
+open Rupam_case
 module Target = Rupam.Target
 
 let usage problem =
   prerr_endline
     (problem
      ^ "\n\
-        usage: conformance [--pending | --triage | --targets | --target NAME...] [ID...]\n"
+        usage: conformance [--pending | --triage | --b2t2 | --targets | --target \
+        NAME...] [ID...]\n"
      ^ "NAME is one of "
      ^ String.concat ", " (List.map fst Target.targets));
   exit 2
@@ -18,7 +20,8 @@ let chosen_targets, chosen_ids =
        | Some target -> chosen (target :: targets, ids) rest
        | None -> usage ("unknown target " ^ name))
     | [ "--target" ] -> usage "--target needs a target name"
-    | ("--pending" | "--triage" | "--targets") :: rest -> chosen (targets, ids) rest
+    | ("--pending" | "--triage" | "--b2t2" | "--targets") :: rest ->
+      chosen (targets, ids) rest
     | argument :: _ when String.starts_with ~prefix:"-" argument ->
       usage ("unknown argument " ^ argument)
     | id :: rest -> chosen (targets, id :: ids) rest
@@ -72,10 +75,11 @@ let reference fixtures =
   List.filter_map
     (function
       | { Fixture.id; status = Active | Dialect _; _ }, Fixture.Failed problems ->
-        Some (id ^ ": " ^ String.concat "; " problems)
+        Some (id, id ^ ": " ^ String.concat "; " problems)
       | { id; status = Active | Dialect _; _ }, Unspecified ->
-        Some (id ^ ": no program or expectation")
-      | { id; status = Pending; _ }, Passed -> Some (id ^ ": now passes; mark it active")
+        Some (id, id ^ ": no program or expectation")
+      | { id; status = Pending; _ }, Passed ->
+        Some (id, id ^ ": now passes; mark it active")
       | { id; status = Pending; _ }, Failed problems when Array.mem "--pending" Sys.argv
         ->
         print_endline (id ^ " (pending): " ^ String.concat "; " problems);
@@ -125,11 +129,12 @@ let on_targets fixtures =
        match result with
        | Fixture.Failed problems ->
          Some
-           (Printf.sprintf
-              "%s on %s: %s"
-              f.id
-              (Target.name target)
-              (String.concat "; " problems))
+           ( f.id
+           , Printf.sprintf
+               "%s on %s: %s"
+               f.id
+               (Target.name target)
+               (String.concat "; " problems) )
        | Passed | Unspecified -> None)
     results
 ;;
@@ -157,6 +162,42 @@ let declared fixtures =
     Rupam.Verb.all
 ;;
 
+let messages = List.map snd
+let on_requested_targets = Array.mem "--targets" Sys.argv || chosen_targets <> []
+
+let b2t2 fixtures =
+  let items = B2t2.suite (Case.all "conformance") in
+  let ids =
+    List.concat_map
+      (fun (item : B2t2.item) -> List.map (fun ((c : Case.t), _) -> c.id) item.cases)
+      items
+  in
+  let suite = List.filter (fun (f : Fixture.t) -> List.mem f.id ids) fixtures in
+  let failures =
+    reference suite @ if on_requested_targets then on_targets suite else []
+  in
+  let failed id = List.mem_assoc id failures in
+  let row name items =
+    let count standing = B2t2.count ~failed standing items in
+    Printf.printf
+      "%-17s %7d %7d %7d %7d\n"
+      name
+      (count Passing)
+      (count Pending)
+      (count Failing)
+      (List.length items)
+  in
+  Printf.printf "\n%-17s %7s %7s %7s %7s\n" "B2T2" "passing" "pending" "failing" "total";
+  List.iter
+    (fun part ->
+       row
+         (B2t2.heading part)
+         (List.filter (fun (item : B2t2.item) -> item.part = part) items))
+    B2t2.parts;
+  row "All" items;
+  failures
+;;
+
 let () =
   let fixtures = Fixture.all "conformance" in
   let selected =
@@ -173,11 +214,13 @@ let () =
   let failures =
     if Array.mem "--triage" Sys.argv
     then triage selected
-    else if Array.mem "--targets" Sys.argv || chosen_targets <> []
-    then on_targets selected
+    else if Array.mem "--b2t2" Sys.argv
+    then messages (b2t2 fixtures)
+    else if on_requested_targets
+    then messages (on_targets selected)
     else if chosen_ids <> []
-    then reference selected
-    else declared fixtures @ reference fixtures
+    then messages (reference selected)
+    else declared fixtures @ messages (reference fixtures)
   in
   List.iter prerr_endline failures;
   if failures <> [] then exit 1

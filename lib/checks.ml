@@ -141,7 +141,7 @@ let conditions ~each_row ~stops e =
           absorbed scope x;
           note scope (Whole_range x);
           false
-        | Convert x | Unary (Negate, x) -> through scope x
+        | Convert x | Nominal x | Unary (Negate, x) -> through scope x
         | Builtin ((Abs | Floor | Ceiling | Trunc | Round), [ x ]) -> through scope x
         | Builtin ((Sqrt | Log | Log2 | Log10), [ x ]) ->
           absorbed scope x;

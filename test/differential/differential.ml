@@ -318,7 +318,9 @@ let reference source =
     | Program.Define (id, _) :: _ ->
       Option.get (Reference.rows (List.assoc id.stamp env))
       |> fun (names, rows) -> Rows (names, rows)
-    | _ -> Value (Reference.display (snd (List.hd (List.rev shown))))
+    | _ ->
+      let e, v = List.hd (List.rev shown) in
+      Value (Reference.display e.typ v)
   with
   | outcome -> outcome
   | exception Diagnostic.Error _ -> Failed

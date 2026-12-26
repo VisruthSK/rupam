@@ -1,0 +1,18 @@
+status = "active"
+title = "brownGetAcne"
+section = "b2t2.md#errors"
+program = '''a column built as `part2` and counted under another name'''
+expected = '''`unknown-column` at the name that was never built'''
+
+[run]
+source = '''
+jelly_named := read_csv("conformance/data/jelly_named.csv")
+
+result := jelly_named |>
+  mutate(part2 := brown and `get acne`) |>
+  count(`brown and get acne`)
+'''
+
+[expect]
+diagnostic = "unknown-column"
+message = '''No column named brown and get acne'''

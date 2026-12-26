@@ -47,6 +47,7 @@ and binding =
       { scheme : T.scheme
       ; arity : int
       }
+  | Wrapper of T.newtype
   | Inline of
       { value : C.expr
       ; rows : Rows.t
@@ -260,6 +261,10 @@ let describe = function
        ^ ") -> "
        ^ if tables = [] then "column" else "Table")
   | Constructor { scheme; _ } -> Some (T.display scheme.body)
+  | Wrapper wrapped ->
+    Some
+      (T.display
+         (T.single (Arrow ([ T.single wrapped.holds ], T.single (Newtype wrapped)))))
   | Contract _ -> Some "contract"
   | Module m -> Some ("module " ^ m)
   | Inline _ -> None
