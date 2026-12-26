@@ -753,6 +753,7 @@ results are compared. A pending case is specified but not yet implemented.
 | date-format-literal-characters | Date format with literal characters | `parse_date("2026%07%04", "YYYY%MM%DD")`, `parse_date_or_none("2026-02-30", "YYYY-MM-DD")` | `d"2026-07-04"`, `None`: characters other than the fields match themselves, and impossible dates are `None` | active |
 | date-year-range | Dates outside years 0001 to 9999 are capability errors | `d"9999-12-31" + days(1)` | `dialect-capability`: dates run from 0001-01-01 to 9999-12-31 | active |
 | month-arithmetic-clamps | Month arithmetic clamps | `d"2026-01-31" + months(1)` | `d"2026-02-28"` | active |
+| months-from-empty-column | Months from a column in an empty table | `mutate(due := d"2024-02-29" + years(id))` on a table with no rows | a table with no rows | active |
 | weekday-yearday-week-floor | Weekday, day of year and week floor | `wday`, `yday`, `floor_date(_, "week")` of `d"2026-01-01"` | `4`, `1`, `d"2025-12-29"` | active |
 
 ### [Vectors](stdlib.md#vectors)

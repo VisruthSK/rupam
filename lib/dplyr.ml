@@ -267,21 +267,33 @@ let dates (row : Prelude.row) args =
   | _ -> None
 ;;
 
-let add_months a n =
+let add_months ~length a n =
+  let dates =
+    match length with
+    | None -> a
+    | Some length -> R.call "rep" [ a; length ]
+  in
   R.qualified
     "lubridate"
     "add_with_rollback"
-    [ R.Positional a
+    [ R.Positional dates
     ; R.Positional (R.qualified "lubridate" "period" [ R.Named ("month", n) ])
     ]
 ;;
 
 let add_days a n = R.Binary (Add, a, n)
 
+let repeated (date : T.t) (period : T.t) months =
+  match date.shape, period.shape with
+  | Some Scalar, Some (Column _) -> Some (R.qualified "dplyr" "n" [])
+  | Some Scalar, Some Vector -> Some (R.call "length" [ months ])
+  | _ -> None
+;;
+
 let date_arithmetic ~add_months ~add_days (op : Syntax.binary) ta tb a b =
   match op, T.scalar ta, T.scalar tb with
-  | Add, Date, Period -> Some (add_months a b)
-  | Sub, Date, Period -> Some (add_months a (R.Negate b))
+  | Add, Date, Period -> Some (add_months ~length:(repeated ta tb b) a b)
+  | Sub, Date, Period -> Some (add_months ~length:(repeated ta tb b) a (R.Negate b))
   | Add, Date, Duration -> Some (add_days a b)
   | Sub, Date, Duration -> Some (add_days a (R.Negate b))
   | Sub, Date, Date -> Some (R.Binary (Subtract, double a, double b))
@@ -396,7 +408,7 @@ module type TABLES = sig
   val named : ordered:bool -> total:bool -> (string * R.expr) list -> R.expr -> R.expr
   val leveled : T.scale -> R.expr -> R.expr
   val settle : (string * T.scale) list -> R.expr -> R.expr
-  val add_months : R.expr -> R.expr -> R.expr
+  val add_months : length:R.expr option -> R.expr -> R.expr -> R.expr
   val add_days : R.expr -> R.expr -> R.expr
 
   val computed
@@ -2464,7 +2476,7 @@ module Tidypolars = struct
 
   let add_days x n = R.Binary (Add, x, lubridate "ddays" [ n ])
 
-  let add_months x n =
+  let add_months ~length:_ x n =
     let total =
       R.Binary
         ( Add

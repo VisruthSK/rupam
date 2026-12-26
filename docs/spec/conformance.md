@@ -20,11 +20,12 @@ relocking leaves previous proofs stale. Code-generation tests check that
 standalone scripts perform no lock or snapshot verification and contain no
 checks.
 
-Reductions are also compared with the reference on every short column of
-a few awkward values. These tests use no fixed tolerance. Missingness compares
-exactly, and so do `mean`, `median`, `var` and `sd` of a constant column. Any
-other number may differ by a bound computed from the column, where n is the
-number of present values and u the unit roundoff, 2^-53:
+Reductions, windows and the library's helpers are also compared with the
+reference on every short column of a few awkward values. These tests use no fixed
+tolerance. Missingness compares exactly, and so does every function of a constant
+column except `sum`, `prod` and `cumsum`. Any other number may differ by a bound
+computed from the column, where n is the number of present values and u the unit
+roundoff, 2^-53:
 
 | Function | Bound |
 | --- | --- |
@@ -34,8 +35,16 @@ number of present values and u the unit roundoff, 2^-53:
 | `median` | `u * sum(abs(x))` |
 | `sum` | `2 * n * u * sum(abs(x))` |
 | `prod` | `2 * n * u * prod(abs(x))` |
+| `cumsum`, `cummean` | `2 * n * u * sum(abs(x))` |
+| `mad` | `8 * u * sum(abs(x))` |
+| `center` | `4 * u * sum(abs(x))` |
+| `scale` | `u * sum(abs(x)) / s + 2 * n * u * sum(abs(x))^2 / s^2` |
+| `standardize` | `4 * u * sum(abs(x)) / s + 2 * n * u * sum(abs(x))^2 / s^2` |
+| `rescale`, `percent_rank` | `8 * u` |
 
-Every other reduction compares exactly.
+Here s is the standard deviation of the present values. A reduction used as a
+window has the bound of the reduction, and everything else compares exactly. A
+library definition that nothing compares fails the suite.
 
 ## Cases
 

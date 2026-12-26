@@ -11,47 +11,64 @@ type engine =
 type output =
   { label : string
   ; claim : Claim.t
+  ; policy : Claim.policy option
   ; expected : string
   ; actual : string
   }
 
-let faithful claims policies =
+let faithful claims =
   List.concat_map
-    (fun claim ->
-       List.filter_map
-         (fun policy ->
-            if List.mem policy policies
-            then (
-              let source = Claim.expression claim policy in
-              Some { label = source; claim; expected = source; actual = source })
-            else None)
-         (Claim.policies claim))
+    (fun (claim : Claim.t) ->
+       List.map
+         (fun ({ policy; source } : Claim.call) ->
+            { label = source; claim; policy; expected = source; actual = source })
+         claim.calls)
     claims
 ;;
 
-let planted kind =
+let planted form kind =
   List.filter_map
     (fun (p : Claim.planted) ->
-       if p.kind = kind
+       if p.kind = kind && p.of_.form = form
        then
          Some
-           { label = Printf.sprintf "%s that %s" (Claim.name p.of_) p.error
+           { label = Printf.sprintf "%s that %s" p.of_.name p.error
            ; claim = p.of_
-           ; expected = Claim.expression p.of_ Skip
+           ; policy = Some Skip
+           ; expected = p.right
            ; actual = p.wrong
            }
        else None)
     Claim.planted
 ;;
 
-let program ?(grouped = true) kind file expressions =
+type layout =
+  | Grouped
+  | Whole
+
+let program (form : Claim.form) layout kind file sources =
+  let named = List.mapi (Printf.sprintf "y%d := %s") sources in
+  let grouping =
+    match layout with
+    | Grouped -> [ "by = case" ]
+    | Whole -> []
+  in
+  let arguments = String.concat ", " (named @ grouping) in
   Printf.sprintf
-    "t := read_csv(%S, schema = {case: Int, row: Int, x: %s?}) |> arrange(row) |> \
-     summarize(%s%s)"
+    "t := read_csv(%S, schema = {case: Int, row: Int, x: %s?, reversed: %s?}) |> \
+     arrange(row) |> %s"
     file
     (Columns.kind_name kind)
-    (String.concat ", " (List.mapi (Printf.sprintf "y%d := %s") expressions))
-    (if grouped then ", by = case" else "")
+    (Columns.kind_name kind)
+    (match form with
+     | Summary -> Printf.sprintf "summarize(%s)" arguments
+     | Window ->
+       Printf.sprintf
+         "mutate(%s) |> select(%s)"
+         arguments
+         (String.concat
+            ", "
+            ("row" :: List.mapi (fun i _ -> Printf.sprintf "y%d" i) sources)))
 ;;
 
 let write directory name columns =
@@ -125,23 +142,38 @@ let scripts =
     Target.targets
 ;;
 
-let answers ~grouped table =
+let answers form layout table =
   match String.split_on_char '\n' table with
   | [] -> invalid_arg "Definitions.answers: a table has a header"
   | _ :: rows ->
     let found = Hashtbl.create (List.length rows) in
     List.iter
       (fun row ->
-         match grouped, String.split_on_char ',' row with
-         | true, case :: cells ->
-           Hashtbl.add found (int_of_string case) (Array.of_list cells)
-         | _, cells -> Hashtbl.add found 1 (Array.of_list cells))
+         match (form : Claim.form), layout, String.split_on_char ',' row with
+         | Summary, Whole, cells -> Hashtbl.add found 1 (Array.of_list cells)
+         | (Summary | Window), _, key :: cells ->
+           Hashtbl.add found (int_of_string key) (Array.of_list cells)
+         | _, _, [] -> invalid_arg "Definitions.answers: a row has cells")
       rows;
     found
 ;;
 
-type disagreement =
+type subject =
   { column : Columns.cell list
+  ; row : int option
+  }
+
+let subjects (form : Claim.form) columns =
+  match form with
+  | Summary -> List.map (fun column -> { column; row = None }) columns
+  | Window ->
+    List.concat_map
+      (fun column -> List.mapi (fun i _ -> { column; row = Some (i + 1) }) column)
+      columns
+;;
+
+type disagreement =
+  { subject : subject
   ; wanted : Comparison.answer
   ; given : Comparison.answer
   }
@@ -151,25 +183,25 @@ type verdict =
   ; disagreements : disagreement list
   }
 
-let compare_tables ~grouped outputs columns expected actual =
-  let expected = answers ~grouped expected
-  and actual = answers ~grouped actual in
+let compare_tables form layout outputs subjects expected actual =
+  let expected = answers form layout expected
+  and actual = answers form layout actual in
   if
-    Hashtbl.length expected <> List.length columns
-    || Hashtbl.length actual <> List.length columns
-  then failwith "a table has the wrong number of groups";
+    Hashtbl.length expected <> List.length subjects
+    || Hashtbl.length actual <> List.length subjects
+  then failwith "a table has the wrong number of rows";
   List.mapi
     (fun i output ->
        let disagreements =
          List.concat
            (List.mapi
-              (fun case column ->
-                 let wanted = (Hashtbl.find expected (case + 1)).(i)
-                 and given = (Hashtbl.find actual (case + 1)).(i) in
-                 if Comparison.agree ~bound:output.claim.bound column wanted given
+              (fun key subject ->
+                 let wanted = (Hashtbl.find expected (key + 1)).(i)
+                 and given = (Hashtbl.find actual (key + 1)).(i) in
+                 if Comparison.agree ~bound:output.claim.bound subject.column wanted given
                  then []
-                 else [ { column; wanted; given } ])
-              columns)
+                 else [ { subject; wanted; given } ])
+              subjects)
        in
        { output; disagreements })
     outputs
@@ -180,48 +212,64 @@ let report engine verdict =
   | [] -> true
   | first :: _ as all ->
     Printf.printf
-      "%s: %s differs on %d columns, first on [%s]: %s, and the reference gives %s\n%!"
+      "%s: %s differs %d times, first on [%s]%s: %s, and the reference gives %s\n%!"
       engine.name
       verdict.output.label
       (List.length all)
-      (String.concat ", " (List.map (Option.value ~default:"None") first.column))
+      (String.concat ", " (List.map (Option.value ~default:"None") first.subject.column))
+      (Option.fold ~none:"" ~some:(Printf.sprintf " at row %d") first.subject.row)
       first.given
       first.wanted;
     false
 ;;
 
-let run_on ?(grouped = true) kind file engine outputs side =
-  timed engine (program ~grouped kind file (List.map side outputs))
+let run_on form layout kind file engine outputs side =
+  timed engine (program form layout kind file (List.map side outputs))
 ;;
 
-let table ~directory ?(grouped = true) ~name kind engines outputs columns judge =
+let form_name : Claim.form -> string = function
+  | Summary -> "summary"
+  | Window -> "window"
+;;
+
+let calls_per_program = 10
+
+let rec batches outputs =
+  match List.filteri (fun i _ -> i < calls_per_program) outputs with
+  | [] -> []
+  | batch -> batch :: batches (List.filteri (fun i _ -> i >= calls_per_program) outputs)
+;;
+
+let table ~directory ?(layout = Grouped) ~name form kind engines outputs columns judge =
   let file = write directory (name ^ Columns.kind_name kind ^ ".csv") columns in
-  let on engine side = run_on ~grouped kind file engine outputs side in
-  let expected, seconds = on reference (fun o -> o.expected) in
-  let time engine seconds =
-    let comparisons = Columns.count columns * List.length outputs in
+  let subjects = subjects form columns in
+  let on engine side =
+    let tables =
+      List.map
+        (fun batch -> run_on form layout kind file engine batch side)
+        (batches outputs)
+    in
     Printf.printf
-      "%-8s %-6s %-26s %5d columns %6d comparisons %7.2f s\n%!"
+      "%-8s %-8s %-6s %-26s %5d answers of %3d calls %7.2f s\n%!"
       name
+      (form_name form)
       (Columns.kind_name kind)
       engine.name
-      (Columns.count columns)
-      comparisons
-      seconds
+      (List.length subjects)
+      (List.length outputs)
+      (List.fold_left (fun total (_, seconds) -> total +. seconds) 0. tables);
+    List.map fst tables
   in
-  time reference seconds;
-  List.for_all
-    Fun.id
-    (List.map
-       (fun engine ->
-          let actual, seconds = on engine (fun o -> o.actual) in
-          time engine seconds;
-          List.for_all
-            Fun.id
-            (List.map
-               (judge engine)
-               (compare_tables ~grouped outputs columns expected actual)))
-       engines)
+  let expected = on reference (fun o -> o.expected) in
+  let agrees engine =
+    let actual = on engine (fun o -> o.actual) in
+    List.combine (batches outputs) (List.combine expected actual)
+    |> List.concat_map (fun (batch, (expected, actual)) ->
+      compare_tables form layout batch subjects expected actual)
+    |> List.map (judge engine)
+    |> List.for_all Fun.id
+  in
+  List.map agrees engines |> List.for_all Fun.id
 ;;
 
 let caught engine verdict =
@@ -231,13 +279,13 @@ let caught engine verdict =
    false)
 ;;
 
-let rejects ~directory engines kind name column outputs =
+let rejects ~directory engines form kind name column outputs =
   let file = write directory (name ^ Columns.kind_name kind ^ ".csv") [ column ] in
   List.for_all
     Fun.id
     (List.concat_map
        (fun output ->
-          let source = program kind file [ output.expected ] in
+          let source = program form Grouped kind file [ output.expected ] in
           let diagnostic engine = (engine.run source).diagnostic in
           let expected = diagnostic reference in
           if expected = None
@@ -265,13 +313,13 @@ let accepted ~directory kind =
     write directory ("accepted" ^ Columns.kind_name kind ^ ".csv") [ [ value ] ]
   in
   List.filter
-    (fun claim ->
-       let source = program kind file [ Claim.expression claim Skip ] in
+    (fun output ->
+       let source = program output.claim.form Grouped kind file [ output.expected ] in
        match (reference.run source).diagnostic with
        | None -> true
        | Some ("type-mismatch" | "unsupported-type") -> false
-       | Some code -> failwith (Printf.sprintf "%s: %s" (Claim.name claim) code))
-    Claim.all
+       | Some code -> failwith (Printf.sprintf "%s: %s" output.label code))
+    (faithful Claim.all)
 ;;
 
 let check length =
@@ -284,16 +332,23 @@ let check length =
   let single = one_thread @ scripts in
   let covered = List.map (fun kind -> kind, accepted ~directory kind) Columns.kinds in
   List.iter
-    (fun claim ->
-       match List.filter (fun (_, claims) -> List.memq claim claims) covered with
-       | [] -> failwith (Claim.name claim ^ " accepts no type")
+    (fun (claim : Claim.t) ->
+       match
+         List.filter
+           (fun (_, outputs) -> List.exists (fun o -> o.claim == claim) outputs)
+           covered
+       with
+       | [] -> failwith (claim.name ^ " accepts no type")
        | kinds ->
          Printf.printf
-           "%-10s %s\n%!"
-           (Claim.name claim)
+           "%-8s %-12s %s\n%!"
+           (form_name claim.form)
+           claim.name
            (String.concat ", " (List.map (fun (kind, _) -> Columns.kind_name kind) kinds)))
     Claim.all;
-  let check_kind (kind, claims) =
+  let check_kind form (kind, outputs) =
+    let outputs = List.filter (fun o -> o.claim.form = form) outputs in
+    let errors, others = List.partition (fun o -> o.policy = Some Claim.Error) outputs in
     let values = Columns.values kind in
     let columns = Columns.up_to length values in
     let complete = List.filter (List.for_all Option.is_some) columns in
@@ -303,62 +358,45 @@ let check length =
       | Columns.Float -> four_threads @ single
       | Int | Bool | String | Date | Time -> single
     in
-    let error = List.filter (fun c -> List.mem Claim.Error (Claim.policies c)) claims in
+    let table ?layout ~name = table ~directory ?layout ~name form kind in
+    let wrong = planted form kind in
     List.for_all Fun.id
     @@ List.map
          (fun run -> run ())
-         [ (fun () ->
-             table
-               ~directory
-               ~name:"grouped"
-               kind
-               engines
-               (faithful claims [ Skip; Keep ])
-               columns
-               report)
+         [ (fun () -> others = [] || table ~name:"grouped" engines others columns report)
          ; (fun () ->
-             table
-               ~directory
-               ~name:"complete"
-               kind
-               engines
-               (faithful claims [ Error ])
-               complete
-               report)
+             errors = [] || table ~name:"complete" engines errors complete report)
          ; (fun () ->
-             table
-               ~directory
-               ~grouped:false
-               ~name:"empty"
-               kind
-               single
-               (faithful claims [ Skip; Keep; Error ])
-               [ [] ]
-               report)
-         ; (fun () ->
-             planted kind = []
-             || table ~directory ~name:"planted" kind single (planted kind) small caught)
+             outputs = []
+             || table ~layout:Whole ~name:"empty" single outputs [ [] ] report)
+         ; (fun () -> wrong = [] || table ~name:"planted" single wrong small caught)
          ; (fun () ->
              rejects
                ~directory
                single
+               form
                kind
                "a missing value"
                [ List.find Option.is_some values; None ]
-               (faithful error [ Error ]))
+               errors)
          ]
   in
   let overflow () =
-    let sums = List.filter (fun c -> c.Claim.reduction = Prelude.Fold Add) Claim.all in
     rejects
       ~directory
       single
+      Summary
       Int
       "an overflow"
       [ Some "9007199254740991"; Some "1" ]
-      (faithful sums [ Skip ])
+      (List.filter (fun o -> o.policy = Some Claim.Skip) (faithful Claim.overflowing))
   in
-  List.for_all Fun.id (overflow () :: List.map check_kind covered)
+  List.for_all
+    Fun.id
+    (overflow ()
+     :: List.concat_map
+          (fun form -> List.map (check_kind form) covered)
+          [ Claim.Summary; Window ])
 ;;
 
 let profile lengths =
@@ -371,10 +409,14 @@ let profile lengths =
     (fun length ->
        let columns = Columns.up_to length (Columns.values Float) in
        let file = write directory (Printf.sprintf "cases%d.csv" length) columns in
-       let outputs = faithful Claim.profiled [ Skip ] in
+       let outputs =
+         List.filter (fun o -> o.policy = Some Claim.Skip) (faithful Claim.profiled)
+       in
        List.iter
          (fun engine ->
-            let _, seconds = run_on Float file engine outputs (fun o -> o.actual) in
+            let _, seconds =
+              run_on Summary Grouped Float file engine outputs (fun o -> o.actual)
+            in
             Printf.printf
               "%-14s %6d columns %7d rows %8.3f s %10.0f comparisons/s\n%!"
               engine.name
