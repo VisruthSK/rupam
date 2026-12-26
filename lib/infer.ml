@@ -1054,7 +1054,11 @@ and rows_table ctx span (rows : Syntax.expr) rest =
           rows.span
           Wrong_arguments
           (Printf.sprintf "Every record holds None for %s, so its type is unknown" name);
-      List.iter (fun (c : C.expr) -> ignore (single c)) cells;
+      List.iter
+        (fun (c : C.expr) ->
+           ignore (single c);
+           ignore (Verbs.storable c.span c))
+        cells;
       match (list ctx rows.span cells).node with
       | List cells ->
         let base = T.scalar (List.hd cells).typ in
@@ -1088,7 +1092,9 @@ and rows_table ctx span (rows : Syntax.expr) rest =
 and lookup_row ctx span t rest =
   let t = table ctx t in
   match rest with
-  | [ (Some (Configures (Plain key) | Defines (Plain key)), value) ] ->
+  | [ ( Some (Configures (Plain key | Quoted key) | Defines (Plain key | Quoted key))
+      , value )
+    ] ->
     let typ =
       match List.assoc_opt key t.schema with
       | Some typ -> typ

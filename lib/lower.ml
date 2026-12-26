@@ -459,9 +459,22 @@ let elementwise (t : C.table) =
   { t with schema = List.map (fun (name, typ) -> name, Ground.element typ) t.schema }
 ;;
 
+let holds_table typ =
+  match Ground.payload typ with
+  | Table { fields; _ } ->
+    List.exists
+      (fun (_, field) ->
+         match Ground.payload field with
+         | Table _ -> true
+         | _ -> false)
+      fields
+  | _ -> false
+;;
+
 let rec expr ctx (e : D.expr) : C.expr =
   let go = expr ctx in
   let typ = ground ctx e.typ in
+  if holds_table typ then table_in_cell e.span;
   let here = make e.span typ in
   let combined node = combine ctx.env e.span typ node in
   match e.node with

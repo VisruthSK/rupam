@@ -158,7 +158,8 @@ results are compared. A pending case is specified but not yet implemented.
 | other-table-reads-column | Column captured by another table's stage | inside `mutate`, a block names a column and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the name reads the rows of the outer stage, which the inner stage does not have | active |
 | other-table-reads-reduction | Reduction captured by another table's stage | inside `mutate`, a block names `mean(x)` and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the reduction would read the inner table's rows instead of the outer ones | active |
 | other-table-reads-value | Single value captured by another table's stage | inside `mutate`, a block names a single value and uses it both in a `filter` of another table and beside a column | accepted: a single value has no rows of its own | active |
-| product-over-group-range | Product over a group's range | `summarize(orders := prod(1..n()))` over 3 rows | 6: a range whose bound is the group's own count | pending |
+| product-over-group-range | Product over a group's range | `summarize(orders := prod(1..n()))` over 3 rows | 6: a range whose bound is the group's own count | active |
+| ranges-bounded-by-group-count | Ranges bounded by a group's count | `sum(1..n())`, `mean(2..n())` and `sum(1..3)` for groups of 2 and 1 rows | each group's own range is reduced; `mean(2..1)` is `None`, for an empty range | active |
 | reduction-in-vector-arm | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
 | scalar-helper-over-column | Scalar helper lifted over a column | `mutate(s := square(revenue))` | element-wise; `s : Float` | active |
 | vector-attached-by-position | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
@@ -410,6 +411,9 @@ results are compared. A pending case is specified but not yet implemented.
 | later-summaries-see-earlier-ones | Later summaries see earlier ones | `summarize(total := sum(revenue), count := n(), average := total / count, spread := max(revenue) - average, by = region)` | later summaries see earlier ones as group values: North 400.0, 2, 200.0, 100.0 | active |
 | mutate-replaces-in-place | Mutate replaces a column in place | `mutate(revenue := revenue + 1.0)` | `revenue` replaced in place | active |
 | rename-columns | Rename | `rename(income := revenue)` | column renamed in place, values unchanged | active |
+| table-in-cell-through-helper | Table in a cell through a helper | a helper `keep_as(value) := Table([{key = "a", value = value}])` given a table | `unsupported-column-type`, as without the helper | active |
+| table-in-cell | Table in a cell | `mutate(y := t)` with a table `t` | `unsupported-column-type`: a cell never holds a table | active |
+| table-in-record-cell | Table in a cell of a constructed table | `Table([{key = "a", groups = Table([{y = 1}])}])` | `unsupported-column-type`, as for a computed column | active |
 
 ### [Column names](tables.md#column-names)
 
@@ -467,9 +471,9 @@ results are compared. A pending case is specified but not yet implemented.
 | left-join-missing-keys | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
 | lookup-by-key | Lookup by key | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error | active |
-| lookup-by-quoted-key | Lookup by a quoted key | ``lookup(t, `Department ID` = 33)`` on that key | the row, as for an unquoted key | pending |
+| lookup-by-quoted-key | Lookup by a quoted key | ``lookup(t, `Department ID` = 33)`` on that key | the row, as for an unquoted key | active |
 | lookup-on-non-key | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
-| lookup-row-bounds-range | A looked-up row bounds a range | a helper that looks up a row and sums `1..row.size`, over a size of 3 | 6: the row stays bound inside the helper | pending |
+| lookup-row-bounds-range | A looked-up row bounds a range | a helper that looks up a row and sums `1..row.size`, over a size of 3 | 6: the row stays bound inside the helper | active |
 | many-to-one-relationship-violated | Many-to-one relationship violated | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | the run fails with `join-relationship` before output | active |
 | one-to-one-relationship-duplicates | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | optional-and-required-keys | Optional and required keys of one type | required `customer_id` joined to optional `customer_id` with `missing = skip` | compatible keys; a missing key never matches | active |
