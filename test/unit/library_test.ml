@@ -160,3 +160,58 @@ vector := mean([TRUE, FALSE])|};
     type-mismatch: Expected Float, found Bool
     |}]
 ;;
+
+let domain_checks source =
+  let program = Printf.sprintf "d := read_csv(\"%s\")\n%s" data source in
+  let _, items = Elaborate.program (scope ()) (Frontend.read program) in
+  List.iter
+    (fun target ->
+       let module B = (val Backend.of_target target) in
+       let code = B.statements (Host.checking (B.names Here)) items in
+       Printf.printf
+         "%s: %d\n"
+         (Target.name target)
+         (List.length (Astring.String.cuts ~sep:"outside that" code) - 1))
+    Target.all
+;;
+
+let%expect_test "a count of present values divides their sum without a check" =
+  let own =
+    {|own(x) := {
+  count := sum(some(x))
+  middle := sum(x) / count
+  middle + sum(Float(x) - middle) / count
+}|}
+  in
+  let show uses = domain_checks (own ^ "\n" ^ uses) in
+  show "a := d |> summarize(a := own(x), b := own(i), by = g)";
+  show "b := d |> summarize(a := own(m, missing = skip), by = g)";
+  show "xs := [1.0, 2.0]\nc := own(xs)";
+  [%expect
+    {|
+    r-tidypolars: 0
+    r-dplyr: 0
+    python-polars: 0
+    r-tidypolars: 0
+    r-dplyr: 0
+    python-polars: 0
+    r-tidypolars: 0
+    r-dplyr: 0
+    python-polars: 0
+    |}];
+  show "d2 := d |> summarize(a := sum(x) / sum(some(m)), by = g)";
+  show "e := d |> summarize(a := 1.0 / sum(some(x)), by = g)";
+  show "f := d |> summarize(a := sum(coalesce(m, 0.0)) / sum(some(m)), by = g)";
+  [%expect
+    {|
+    r-tidypolars: 1
+    r-dplyr: 1
+    python-polars: 1
+    r-tidypolars: 1
+    r-dplyr: 1
+    python-polars: 1
+    r-tidypolars: 1
+    r-dplyr: 1
+    python-polars: 1
+    |}]
+;;

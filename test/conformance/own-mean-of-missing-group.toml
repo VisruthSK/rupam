@@ -1,0 +1,20 @@
+status = "active"
+title = "A hand-written mean of a group with no present value"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`sum(x) / sum(some(x))` by group, where every `x` of one group is missing'''
+expected = '''`None` for that group: the count is zero only where the sum is `None`, so nothing is divided'''
+
+[run]
+source = '''
+own(x) := {
+  count := sum(some(x), missing = skip)
+  sum(x, missing = skip) / count
+}
+values := Table([{g = "a", x = 1.0}, {g = "a", x = 2.0}, {g = "b", x = None}, {g = "b", x = None}])
+result := values |> summarize(m := own(x), by = g) |> arrange(g)
+'''
+
+[expect]
+value = '''g,m
+"a",1.5
+"b",None'''

@@ -125,6 +125,11 @@ and ('t, 'e) operation =
       }
   | Arrange of ('e * direction) list
   | Take of int
+  | Sample of
+      { n : 'e
+      ; seed : 'e
+      ; by : string list
+      }
   | Distinct of string list
   | Pivot_longer of
       { ids : string list
@@ -295,6 +300,7 @@ let project_order table columns =
 
 let operands = function
   | Filter x | Mutate { value = x; _ } -> [ x ]
+  | Sample { n; seed; _ } -> [ n; seed ]
   | Summarize { measures; _ } -> List.map snd measures
   | Arrange keys -> List.map fst keys
   | Pivot_wider { fill = Some { cell; _ }; _ } -> [ cell ]
@@ -311,6 +317,7 @@ let columns_after step before =
   | Filter _
   | Arrange _
   | Take _
+  | Sample _
   | Distinct _
   | Complete _
   | Validate _
@@ -344,7 +351,7 @@ let change : _ operation -> Rows.change = function
   | Assert_present _
   | Assert_total _
   | Assert_cutoff _ -> Kept
-  | Filter _ | Take _ | Distinct _ -> Chosen
+  | Filter _ | Take _ | Sample _ | Distinct _ -> Chosen
   | Arrange _ -> Reordered
   | Summarize _ | Pivot_wider _ -> Collapsed
   | Pivot_longer _ | Expand _ | Complete _ -> Generated
@@ -399,6 +406,9 @@ let convert_step ~typ f = function
     in
     Pivot_wider { ids; names_from; values_from; levels; fill; discovered }
   | Validate checks -> Validate (List.map (fun (c, x) -> c, f x) checks)
+  | Sample { n; seed; by } ->
+    let n = f n in
+    Sample { n; seed = f seed; by }
   | Expand grid -> Expand (convert_grid ~typ f grid)
   | Complete { grid; fill; everywhere } ->
     Complete

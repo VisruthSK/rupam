@@ -244,6 +244,8 @@ results are compared. A pending case is specified but not yet implemented.
 | log-of-nonpositive | Log of a nonpositive | `log(0.0)` | `refinement-required`: the operand is known not to be positive | active |
 | log-of-zero-row | A log of zero in the data | `mutate(r := log(x))` where a row holds `x = 0` | `refinement-required` | active |
 | nonzero-from-comparison | Nonzero from exact comparison | `x != 0` and `zero := 0.0; x != zero`, x is `1e-300` | both TRUE, nonzero refinement from exact comparison to known zero | active |
+| own-mean-of-missing-group | A hand-written mean of a group with no present value | `sum(x) / sum(some(x))` by group, where every `x` of one group is missing | `None` for that group: the count is zero only where the sum is `None`, so nothing is divided | active |
+| own-mean-of-missing-items | A hand-written mean of a vector with no present item | `sum(xs) / sum(some(xs))` over `[1.0, 2.0]` and over a vector whose items are all missing | `1.5` and `None`: the count is zero only where the sum is `None`, so nothing is divided | active |
 | pending-obligation-over-data | Pending obligation over data | `mutate(q := 8.0 / x)` over data whose `x` is not proved nonzero | a pending obligation over the snapshot, not a type error; the values are computed | active |
 | power-outside-domain-row | A fractional power of a negative in the data | `mutate(r := y ^ 0.5)` where a row holds `y = -4.0` | `refinement-required` | active |
 | refined-alias | Refined alias | `type Probability = Float in 0..1`; `p(x: Probability) := x`; `p(1.5)` | `refinement-required` naming the alias's interval | active |
@@ -306,6 +308,7 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-column-missing | Missing values in an enum column | `size ?? Low`, `max` over gaps, and a `match` that handles `None` | the filled column holds the enum; `max` with `skip` ignores missing values | active |
 | enum-column-pull | Pull an enum column | `pull(size)` on an enum column with a missing value, then `sort`, `max`, `==` and `match` on the vector | a vector of enum values that keeps the listed order; missing values stay `None` | active |
 | enum-column-reshapes | Enum column in combined and reshaped tables | `bind_rows`, `pivot_longer` and `complete` over enum columns | the columns keep the enum and its order; an unused level can be supplied | active |
+| enum-column-sample | Sample rows that hold an enum | `slice_sample(n = 9, seed = 1)` on three rows with an ordered enum column, then `arrange(size)` and `size > Low` | every row, in the listed order of the levels; the column is still an enum | active |
 | enum-column-slices | The extreme rows of an ordered enum column | `slice_max` on an enum column by group, then `slice_min` on a computed enum, with `deriving (comparable)` | the listed order of the levels; tied rows are kept | active |
 | enum-column-sorts | Enum column sorts by declaration | `arrange(size)` and `arrange(desc(size))` on an enum column | declaration order, not the order of the names; missing values last | active |
 | enum-column-text | Enum column as text | an enum column interpolated in text and converted with `Int` | the constructor name; the stored value | active |
@@ -595,6 +598,14 @@ results are compared. A pending case is specified but not yet implemented.
 | pull-result-in-expression | Use a pulled column | `sum(t \|> filter(id > 1) \|> arrange(id) \|> pull(size))` in a helper, and the same on no rows | the sum; `[]` when there are no rows | active |
 | pull-unknown-column | Pull a column that is not there | `pull(age)` on a table without `age` | `unknown-column` | active |
 | pull-unordered-table | Pull from an unordered table | `pull(name)` on a table that was never arranged | `unordered-slice` | active |
+| sample-by-group | Sample within groups | `slice_sample(n = 2, by = ward, seed = 1)` for wards of 3 and 1 rows | 2 different rows and 1 row: a group with fewer rows gives all of them | active |
+| sample-ignores-row-order | A sample does not depend on row order | the same rows in another order, sampled with the same seed | the same 3 rows | active |
+| sample-in-helper | Sample in a helper | `draw(t, size, seed) := t \|> slice_sample(n = size, seed = seed)`, called with constants | 2 | active |
+| sample-keeps-duplicates | Sample rows that repeat | `slice_sample(n = 3, seed = 1)` on 4 equal rows | 3 rows | active |
+| sample-more-than-rows | Sample more rows than there are | `slice_sample(n = 9, seed = 1)` on 4 rows, and `n = 0` | every row once, and no rows | active |
+| sample-needs-seed | Sample without a seed | `slice_sample(n = 2)` | `wrong-arguments`, which asks for `seed =` | active |
+| sample-size-from-data | Sample size computed from data | `slice_sample(n = size, seed = 1)`, where `size` is computed from a table | `needs-constant` | active |
+| sample-unordered | A sample has no order | `arrange(id) \|> slice_sample(n = 2, seed = 1) \|> slice_head(n = 1)` | `unordered-slice` | active |
 | slice-by-group | Slice by group | `slice_max(month, n = 1, by = patient)` | the last visit of each patient, unordered | active |
 | slice-drops-ties-at-cutoff | Slice with ties dropped, tie at the cutoff | `slice_min(score, n = 2, ties = drop)` with scores `[1, 2, 2]` | `unordered-slice`: which tied row to keep is not decided | active |
 | slice-drops-ties-inside | Slice with ties dropped, tie inside | `slice_min(score, n = 2, ties = drop)` with scores `[1, 1, 2]` | accepted: the tie does not cross the cutoff | active |
