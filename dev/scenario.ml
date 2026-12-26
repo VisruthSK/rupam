@@ -59,6 +59,7 @@ let summarized typ =
   | Tuple _
   | Record _
   | Table _
+  | Newtype _
   | Arrow _
   | Nested _
   | Parameter _ -> false

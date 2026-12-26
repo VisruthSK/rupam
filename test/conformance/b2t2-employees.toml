@@ -1,0 +1,21 @@
+status = "active"
+title = "employees"
+section = "b2t2.md#example-tables"
+program = '''`employees`, read from a file'''
+expected = '''the benchmark's table; only the department is optional'''
+
+[run]
+source = '''
+employees := read_csv("conformance/data/employees.csv")
+result := read_csv("conformance/data/employees.csv")
+'''
+
+[expect]
+type = '''Table<{`Last Name`: String, `Department ID`: Int?}>'''
+value = '''Last Name,Department ID
+"Rafferty",31
+"Jones",33
+"Heisenberg",33
+"Robinson",34
+"Smith",34
+"Williams",None'''

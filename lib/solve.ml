@@ -326,6 +326,65 @@ let reachable level indices =
   List.rev !found
 ;;
 
+let same a b =
+  root a == root b
+  ||
+  match now a with
+  | Some v -> now b = Some v
+  | None -> false
+;;
+
+let pending i =
+  match !(root i) with
+  | Free { rules; _ } -> List.filter (fun rule -> not rule.settled) rules
+  | Known _ | Linked _ -> []
+;;
+
+let merge_repeated_selection rule =
+  match rule.constraint_ with
+  | Join _ -> ()
+  | Select { into; by; column; other } ->
+    let selects_the_same earlier =
+      match earlier.constraint_ with
+      | Join _ -> false
+      | Select s -> same s.into other && same s.by by && same s.column column
+    in
+    if List.exists selects_the_same (pending other)
+    then (
+      rule.settled <- true;
+      merge other into)
+;;
+
+let sole_lower_bound i =
+  let rules = pending i in
+  let is_bound rule =
+    match rule.constraint_ with
+    | Join { into; from } -> List.exists (same into) from
+    | Select _ -> false
+  in
+  let below rule =
+    match rule.constraint_ with
+    | Join { into; from } when same into i -> List.filter (fun j -> not (same i j)) from
+    | Join _ | Select _ -> []
+  in
+  match distinct (List.concat_map below rules) with
+  | [ lower ] when List.for_all is_bound rules -> Some lower
+  | _ -> None
+;;
+
+let simplify_presences level ~kept =
+  let is_presence i = List.mem (Presence false) (domain i) in
+  let simplify i =
+    if is_presence i
+    then (
+      List.iter merge_repeated_selection (pending i);
+      match sole_lower_bound i with
+      | Some lower when not (List.exists (same i) kept) -> merge lower i
+      | Some _ | None -> ())
+  in
+  List.iter simplify (reachable level kept)
+;;
+
 let copy level indices =
   let copies = Hashtbl.create (List.length indices) in
   let originals =

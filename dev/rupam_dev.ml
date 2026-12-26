@@ -152,7 +152,7 @@ let mcp () =
            let value (e : Program.expr) v =
              `Assoc
                [ "type", `String (Ground.display e.typ)
-               ; "value", `String (Reference.display v)
+               ; "value", `String (Reference.display e.typ v)
                ]
            in
            let bindings =

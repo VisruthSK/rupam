@@ -1,0 +1,23 @@
+status = "active"
+title = "bin"
+section = "b2t2.md#table-api"
+program = '''a histogram of `final` in bins of 5'''
+expected = '''three bins, the empty one with a count of 0; the labels name `final`, where the benchmark prints `age`'''
+
+[run]
+source = '''
+gradebook := read_csv("conformance/data/gradebook.csv")
+
+result := gradebook |>
+  mutate(bin := Int(floor(final / 5))) |>
+  count(bin) |>
+  complete(bin = min(bin)..max(bin), fill = {n = 0}) |>
+  mutate(group := "{5 * bin} <= final < {5 * bin + 5}") |>
+  select(group, count := n)
+'''
+
+[expect]
+value = '''group,count
+"75 <= final < 80",1
+"80 <= final < 85",0
+"85 <= final < 90",2'''

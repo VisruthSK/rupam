@@ -197,6 +197,8 @@ def rp_format(v, shape, digits=17):
         return "[" + ", ".join(rp_format(x, shape[1], digits) for x in v) + "]"
     if kind == "option":
         return "None" if v is None else rp_format(v, shape[1], digits)
+    if kind == "newtype":
+        return f"{shape[1]}({rp_format(v, shape[2], digits)})"
     if kind == "tuple":
         return (
             "(" + ", ".join(rp_format(x, s, digits) for x, s in zip(v, shape[1:])) + ")"

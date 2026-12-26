@@ -674,7 +674,7 @@ module Make (Tables : TABLES) = struct
     | Variable { stamp = 0; name } -> R.Name name
     | Variable id ->
       let value = R.Dollar (R.Name ".env", Host.name names id) in
-      if e.typ.shape = Some Scalar && List.mem e.typ.base [ T.Date; T.Time ]
+      if e.typ.shape = Some Scalar && List.mem (T.scalar e.typ) [ T.Date; T.Time ]
       then Tables.captured_date value
       else value
     | Constant c -> constant c
@@ -710,6 +710,7 @@ module Make (Tables : TABLES) = struct
        | Bool, _ -> double (go x)
        | Float, Int -> whole_range checking (go x)
        | _ -> go x)
+    | Nominal x -> go x
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> approximately (go a) (go b)
@@ -1225,6 +1226,7 @@ module Make (Tables : TABLES) = struct
         in
         located
           (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels ~fill)
+      | Mutate { name; value; _ } when C.is_column name value -> input
       | Mutate
           { name
           ; value =

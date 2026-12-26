@@ -220,6 +220,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
         [ P.Positional (pl "Int64"); P.Keyword ("strict", P.Bool false) ]
     | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
+    | Nominal x -> go x
     | Count -> length
     | Unary (Not, x) -> P.Unary (Invert, go x)
     | Unary (Negate, x) -> P.Unary (Negate, go x)
@@ -614,6 +615,7 @@ let step ~checked ~scalar span : C.step -> P.link list =
   let at name args = P.link ~span name args in
   function
   | Filter x -> [ at "filter" [ P.Positional (go x) ] ]
+  | Mutate { name; value; _ } when C.is_column name value -> []
   | Mutate { name; value; by } ->
     let v = go value in
     let v = if by = [] then v else P.meth v "over" [ P.Positional (P.names by) ] in

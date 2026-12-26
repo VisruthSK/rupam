@@ -42,41 +42,53 @@ type 't facts =
   ; present : Subjects.t
   ; helpers : C.id -> (C.id list * 't C.tree) option
   ; number : 't -> number
+  ; within : 't -> Interval.t option
   ; known : C.id -> Interval.t option
   ; nonempty : bool
   }
 
 let same a b = Subject.compare a b = 0
 
-let empty number =
+let empty ~number ~within =
   { intervals = Intervals.empty
   ; relations = []
   ; present = Subjects.empty
   ; helpers = (fun _ -> None)
   ; known = (fun _ -> None)
   ; number
+  ; within
   ; nonempty = false
   }
 ;;
 
 let draft =
-  empty (fun (t : T.t) ->
-    match T.repr (T.present t).base with
-    | Int -> Whole
-    | Float -> Real
-    | Var { contents = Unbound { kind = Number; _ } } -> Undecided
-    | Var _ -> Generic
-    | _ -> Other)
+  empty
+    ~number:(fun (t : T.t) ->
+      match T.representation (T.present t).base with
+      | Int -> Whole
+      | Float -> Real
+      | Var { contents = Unbound { kind = Number; _ } } -> Undecided
+      | Var _ -> Generic
+      | _ -> Other)
+    ~within:(fun t ->
+      match T.repr (T.present t).base with
+      | Newtype { within; _ } -> within
+      | _ -> None)
 ;;
 
 let solved =
-  empty (fun (t : Ground.t) ->
-    match (Ground.present t).base with
-    | Int -> Whole
-    | Float -> Real
-    | Parameter { kind = Number; _ } -> Undecided
-    | Parameter _ -> Generic
-    | _ -> Other)
+  empty
+    ~number:(fun (t : Ground.t) ->
+      match Ground.scalar (Ground.present t) with
+      | Int -> Whole
+      | Float -> Real
+      | Parameter { kind = Number; _ } -> Undecided
+      | Parameter _ -> Generic
+      | _ -> Other)
+    ~within:(fun t ->
+      match (Ground.present t).base with
+      | Newtype { within; _ } -> within
+      | _ -> None)
 ;;
 
 let with_helpers helpers t = { t with helpers }
@@ -187,6 +199,7 @@ let rec subject_of : type t. t facts -> t C.tree -> subject option =
   | Column n -> Some (Column n)
   | Variable id -> Some (Variable id)
   | Convert x when number t x -> subject_of t x
+  | Nominal x -> subject_of t x
   | _ -> None
 ;;
 
@@ -243,6 +256,7 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
   let integral = integral t e in
   let top = Interval.top ~integral in
   let known = Option.bind (subject_of t e) (interval_of t) |> Option.value ~default:top in
+  let known = Option.fold (t.within e.typ) ~none:known ~some:(Interval.meet known) in
   (* Int arithmetic has Int operands, though a helper's literal may not say so. *)
   let operand x =
     let known = interval t x in
@@ -307,6 +321,7 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
         (Interval.below ~integral:true ~closed:true 1.0)
     | Convert a when integral -> interval t a
     | Convert a -> Interval.to_float (interval t a)
+    | Nominal a -> interval t a
     | Count ->
       Interval.above ~integral:true ~closed:true (if t.nonempty then 1.0 else 0.0)
     | Window ((Position | Rank | Ranking _), _) ->
@@ -331,7 +346,7 @@ and strict : type t. t facts -> t C.tree -> subject list =
   | Column _ | Variable _ -> Option.to_list (subject_of t e)
   | Binary ((And | Or), _, _) -> []
   | Binary (_, a, b) -> strict t a @ strict t b
-  | Unary (_, a) | Convert a -> strict t a
+  | Unary (_, a) | Convert a | Nominal a -> strict t a
   | Builtin ((Present | Absent), _) -> []
   | Builtin (_, args) -> List.concat_map (strict t) args
   | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict t v) bound @ strict t body
@@ -648,7 +663,7 @@ let assume t e truth = assume t (expanded t e) truth
 let restrict = learn
 
 let with_known known t =
-  let blank = empty t.number in
+  let blank = empty ~number:t.number ~within:t.within in
   { t with
     known =
       (fun id ->

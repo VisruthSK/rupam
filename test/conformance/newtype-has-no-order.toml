@@ -1,0 +1,15 @@
+status = "active"
+title = "A newtype has no order by default"
+section = "types.md#newtypes"
+program = '''`arrange(customer_id)` on a `PatientId` column'''
+expected = '''type error: the declaration has no `deriving (comparable)`'''
+
+[run]
+source = '''
+type PatientId = new Int
+c := read_csv("conformance/data/customers.csv", schema = {customer_id: PatientId, name: String})
+t := c |> arrange(customer_id)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

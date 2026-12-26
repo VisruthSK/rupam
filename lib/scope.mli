@@ -46,6 +46,7 @@ and binding =
       { scheme : Types.scheme
       ; arity : int
       }
+  | Wrapper of Types.newtype
   | Inline of
       { value : Draft.expr
       ; rows : Rows.t
