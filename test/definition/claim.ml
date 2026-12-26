@@ -37,6 +37,13 @@ let exact _ = 0.
 let of_sum factor xs = factor *. size xs *. unit_roundoff *. magnitude xs
 let of_magnitude factor xs = factor *. unit_roundoff *. magnitude xs
 
+let constant = function
+  | [] -> true
+  | x :: rest -> List.for_all (Float.equal x) rest
+;;
+
+let exact_if_constant bound xs = if constant xs then 0. else bound xs
+
 let spread xs =
   let middle = sum_of Fun.id xs /. size xs in
   sqrt (sum_of (fun x -> (x -. middle) *. (x -. middle)) xs /. (size xs -. 1.))
@@ -70,10 +77,12 @@ let reduction_bound (reduction : Prelude.reduction) =
     fun xs ->
       let product = List.fold_left (fun p x -> p *. Float.abs x) 1. xs in
       2. *. size xs *. unit_roundoff *. product
-  | Median -> of_magnitude 1.
-  | Var -> fun xs -> 4. *. size xs *. unit_roundoff *. sum_of (fun x -> x *. x) xs
-  | Defined { name = "mean"; _ } -> of_magnitude 2.
-  | Defined { name = "sd"; _ } -> of_sum 2.
+  | Median -> exact_if_constant (of_magnitude 1.)
+  | Var ->
+    exact_if_constant (fun xs ->
+      4. *. size xs *. unit_roundoff *. sum_of (fun x -> x *. x) xs)
+  | Defined { name = "mean"; _ } -> exact_if_constant (of_magnitude 2.)
+  | Defined { name = "sd"; _ } -> exact_if_constant (of_sum 2.)
   | Defined { name; _ } ->
     invalid_arg ("Claim.reduction_bound: state how far " ^ name ^ " may differ")
   | Fold (Least | Greatest | Either | Both) | Distinct | First | Last | Count -> exact
@@ -111,37 +120,59 @@ let window name =
   | Some Rank ->
     let tied ties = List.map (call ~order:(", ties = " ^ ties) name) with_policies in
     claim (List.concat_map tied [ "average"; "min"; "max"; "dense" ]) exact
-  | Some (Cumulative _) ->
-    claim (List.map (call ~order:in_order name) with_policies) (of_sum 2.)
+  | Some (Cumulative { average }) ->
+    let bound = if average then exact_if_constant (of_sum 2.) else of_sum 2. in
+    claim (List.map (call ~order:in_order name) with_policies) bound
 ;;
 
-let helper name =
+let helper name parameters =
   let claim calls bound = { name; form = Window; calls; bound } in
-  let reads_group = claim (List.map (call name) with_policies) in
-  let row_by_row = claim [ call name None ] in
-  match name with
-  | "mad" -> reads_group (of_magnitude 8.)
-  | "center" -> reads_group (of_magnitude 4.)
-  | "scale" -> reads_group (of_ratio ~error:(of_magnitude 1.))
-  | "standardize" -> reads_group (of_ratio ~error:(of_magnitude 4.))
-  | "rescale" | "percent_rank" -> reads_group (fun _ -> 8. *. unit_roundoff)
-  | "positive" | "nonnegative" | "nonzero" -> row_by_row exact
-  | "years" -> claim [ { policy = None; source = "d\"2024-02-29\" + years(x)" } ] exact
+  let reads_group bound = claim (List.map (call name) with_policies) bound in
+  let row_by_row source = claim [ { policy = None; source } ] exact in
+  match name, parameters with
+  | "mad", [ _ ] -> reads_group (exact_if_constant (of_magnitude 8.))
+  | "center", [ _ ] -> reads_group (exact_if_constant (of_magnitude 4.))
+  | "scale", [ _ ] -> reads_group (exact_if_constant (of_ratio ~error:(of_magnitude 1.)))
+  | "standardize", [ _ ] ->
+    reads_group (exact_if_constant (of_ratio ~error:(of_magnitude 4.)))
+  | ("rescale" | "percent_rank"), [ _ ] -> reads_group (fun _ -> 8. *. unit_roundoff)
+  | ("positive" | "nonnegative" | "nonzero"), [ _ ] -> row_by_row (name ^ "(x)")
+  | "ratio", [ _; _ ] -> row_by_row (name ^ "(x, reversed)")
+  | "years", [ _ ] -> row_by_row "d\"2024-02-29\" + years(x)"
   | _ -> invalid_arg ("Claim.helper: state how to call and compare " ^ name)
+;;
+
+let definitions =
+  List.filter_map
+    (fun (item : Syntax.item) ->
+       match item.declaration with
+       | Let (name, Some parameters, _) -> Some (name, parameters)
+       | _ -> None)
+    (Frontend.read ~file:"library.rp" Standard.source)
 ;;
 
 let helpers =
   List.filter_map
-    (fun (item : Syntax.item) ->
-       match item.declaration with
-       | Let (name, Some [ _ ], _) when Prelude.find name = None -> Some (helper name)
-       | _ -> None)
-    (Frontend.read ~file:"library.rp" Standard.source)
+    (fun (name, parameters) ->
+       if Prelude.find name = None then Some (helper name parameters) else None)
+    definitions
 ;;
 
 let summaries = List.map (reduction Summary) reductions
 let windows = List.map window Builtins.window_names @ helpers
 let all = summaries @ List.map (reduction Window) reductions @ windows
+
+let () =
+  match
+    List.filter
+      (fun (name, _) -> not (List.exists (fun claim -> claim.name = name) all))
+      definitions
+  with
+  | [] -> ()
+  | uncompared ->
+    invalid_arg
+      ("Claim.all: nothing compares " ^ String.concat ", " (List.map fst uncompared))
+;;
 
 let named claims name =
   match List.find_opt (fun claim -> claim.name = name) claims with
@@ -223,7 +254,10 @@ let planted =
   ; window ~right:(ranked "max") "rank" "leaves no gaps" (ranked "dense")
   ; window ~right:(running "cumsum") "cumsum" "gives the total" (source "sum" Skip)
   ; window ~right:(running "cummean") "cummean" "does not divide" (running "cumsum")
-  ; window "percent_rank" "divides by n" (ranked "min" ^ " / " ^ present)
+  ; window
+      "percent_rank"
+      "divides by n"
+      (Printf.sprintf "%s / nonzero(%s)" (ranked "min") present)
   ; window "center" "takes away the median" "x - median(x, missing = skip)"
   ; window "scale" "centers first" (source "standardize" Skip)
   ; window "standardize" "does not center" (source "scale" Skip)
@@ -235,6 +269,7 @@ let planted =
   ; window ~right:"positive(x)" "positive" "keeps zero" "nonnegative(x)"
   ; window ~right:"nonnegative(x)" "nonnegative" "drops zero" "positive(x)"
   ; window ~right:"nonzero(x)" "nonzero" "drops negatives" "positive(x)"
+  ; window ~right:"ratio(x, reversed)" "ratio" "swaps its arguments" "ratio(reversed, x)"
   ; plant
       ~kind:Int
       ~right:"d\"2024-02-29\" + years(x)"

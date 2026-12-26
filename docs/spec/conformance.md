@@ -20,11 +20,12 @@ relocking leaves previous proofs stale. Code-generation tests check that
 standalone scripts perform no lock or snapshot verification and contain no
 checks.
 
-Reductions, windows and the library's one-column helpers are also compared with
-the reference on every short column of a few awkward values. These tests use no fixed tolerance. Missingness and the
-results for constant columns compare exactly. Any other number may differ by a
-bound computed from the column, where n is the number of present values and u
-the unit roundoff, 2^-53:
+Reductions, windows and the library's helpers are also compared with the
+reference on every short column of a few awkward values. These tests use no fixed
+tolerance. Missingness compares exactly, and so does every function of a constant
+column except `sum`, `prod` and `cumsum`. Any other number may differ by a bound
+computed from the column, where n is the number of present values and u the unit
+roundoff, 2^-53:
 
 | Function | Bound |
 | --- | --- |
@@ -42,7 +43,8 @@ the unit roundoff, 2^-53:
 | `rescale`, `percent_rank` | `8 * u` |
 
 Here s is the standard deviation of the present values. A reduction used as a
-window has the bound of the reduction, and everything else compares exactly.
+window has the bound of the reduction, and everything else compares exactly. A
+library definition that nothing compares fails the suite.
 
 ## Cases
 

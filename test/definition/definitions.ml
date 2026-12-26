@@ -55,8 +55,10 @@ let program (form : Claim.form) layout kind file sources =
   in
   let arguments = String.concat ", " (named @ grouping) in
   Printf.sprintf
-    "t := read_csv(%S, schema = {case: Int, row: Int, x: %s?}) |> arrange(row) |> %s"
+    "t := read_csv(%S, schema = {case: Int, row: Int, x: %s?, reversed: %s?}) |> \
+     arrange(row) |> %s"
     file
+    (Columns.kind_name kind)
     (Columns.kind_name kind)
     (match form with
      | Summary -> Printf.sprintf "summarize(%s)" arguments
