@@ -18,6 +18,7 @@ type context =
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
+  ; scalar : Syntax.expr -> C.expr
   ; constant : Syntax.expr -> C.constant option
   ; levels : C.table -> string -> string list
   }
@@ -293,6 +294,8 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
         | Some k when k >= 0 -> k
         | _ -> fail x.span Wrong_arguments (verb ^ " needs a nonnegative n"))
      | _ -> fail x.span Wrong_arguments (verb ^ " takes n = count"))
+  | Size -> x
+  | Seed -> x
   | Ties ->
     (match x.form with
      | Name (_, "keep") -> Keep_ties
@@ -971,6 +974,37 @@ let first_places span t n =
   let count = make span (T.single Int) (Constant (Int (Integer.of_int n))) in
   let within : C.node = Binary (Less_equal, column, count) in
   add span (Filter (make span (T.column (T.single Bool)) within)) t
+;;
+
+let slice_sample context span (t : C.table) g =
+  let whole option =
+    let x : C.expr = context.scalar option in
+    Terms.expect x.span (T.single Int) x.typ;
+    x
+  in
+  match get g Size, get g Seed, positional g with
+  | Some n, Some seed, [] ->
+    let n = whole n in
+    let seed = whole seed in
+    let keys = grouping span t g in
+    let policy =
+      group_policy
+        context
+        span
+        t
+        ~missing:(get g Missing)
+        ~group_missing:(get g Group_missing)
+        keys
+    in
+    let t = apply_group_policy span policy t keys in
+    add span (Sample { n; seed; by = keys }) { t with order = None }
+  | Some _, None, _ ->
+    fail
+      span
+      Wrong_arguments
+      "slice_sample needs a seed, a whole number such as seed = 1. The same seed draws \
+       the same rows again"
+  | _ -> fail span Wrong_arguments "slice_sample takes n = count and seed = whole number"
 ;;
 
 let slice_head context span (t : C.table) g =
@@ -1830,6 +1864,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
       [ Some (Defines (Plain "n")), at (Call (at (Name (Bare, "n")), [])) ]
   | Arrange -> arrange context span t g
   | Slice_head -> slice_head context span t g
+  | Slice_sample -> slice_sample context span t g
   | Slice_min -> extreme context span t g Ascending
   | Slice_max -> extreme context span t g Descending
   | Distinct ->

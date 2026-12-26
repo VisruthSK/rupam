@@ -120,6 +120,11 @@ and ('t, 'e) operation =
       }
   | Arrange of ('e * direction) list
   | Take of int
+  | Sample of
+      { n : 'e
+      ; seed : 'e
+      ; by : string list
+      }
   | Distinct of string list
   | Pivot_longer of
       { ids : string list

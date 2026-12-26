@@ -164,6 +164,14 @@ module type TABLES = sig
   val order_by : (string * Program.direction) list -> R_syntax.expr
   val order_name : (string * Program.direction) list -> string option
   val nests_ordered_windows : bool
+
+  val sample
+    :  R_syntax.expr
+    -> by:string list
+    -> n:R_syntax.expr
+    -> seed:R_syntax.expr
+    -> R_syntax.expr
+
   val drop : R_syntax.expr -> string list -> R_syntax.expr
 
   val with_orders

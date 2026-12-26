@@ -1,0 +1,14 @@
+status = "active"
+title = "Sample without a seed"
+section = "tables.md#order"
+program = '''`slice_sample(n = 2)`'''
+expected = '''`wrong-arguments`, which asks for `seed =`'''
+
+[run]
+source = '''
+visits := Table([{id = 1, ward = "a"}, {id = 2, ward = "a"}, {id = 3, ward = "a"}, {id = 4, ward = "b"}])
+visits |> slice_sample(n = 2)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"
