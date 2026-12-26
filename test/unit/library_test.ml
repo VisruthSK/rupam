@@ -215,3 +215,10 @@ let%expect_test "a count of present values divides their sum without a check" =
     python-polars: 1
     |}]
 ;;
+
+let%expect_test "the reference evaluator gives every external function a meaning" =
+  List.iter
+    (fun f -> if not (Reference.defines f) then print_endline (Function.name f))
+    Function.all;
+  [%expect {||}]
+;;

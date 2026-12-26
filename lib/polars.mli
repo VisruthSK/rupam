@@ -12,4 +12,5 @@ val table
   -> Program.table
   -> Python_syntax.expr
 
+val written : Python_syntax.expr list -> Host_code.t -> Python_syntax.expr
 val parse_date : Python_syntax.expr -> Python_syntax.expr -> Python_syntax.expr

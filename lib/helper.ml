@@ -82,6 +82,7 @@ let propagates (id : C.id) body =
           | Unary _
           | Convert _
           | Nominal _
+          | Invoke _
           | Field _
           | Let _
           | Apply _

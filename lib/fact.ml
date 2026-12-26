@@ -272,13 +272,14 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
     | Binary (Mul, a, b) -> Interval.mul (operand a) (operand b)
     | Binary (Mod, a, b) -> Interval.modulo (operand a) (operand b)
     | Builtin (Abs, [ a ]) -> Interval.abs (interval t a)
-    | Builtin (Sqrt, [ a ]) ->
-      let positive = Interval.above ~integral:false ~closed:false 0.0 in
-      Interval.above
-        ~integral:false
-        ~closed:(not (Interval.subset (Interval.to_float (interval t a)) ~of_:positive))
-        0.0
-    | Builtin (Exp, [ _ ]) -> Interval.above ~integral:false ~closed:true 0.0
+    | Invoke (f, args) ->
+      (match Function.range f with
+       | Anything -> top
+       | At_least_zero -> Interval.above ~integral:false ~closed:true 0.0
+       | Above_zero_with_argument ->
+         let positive = Interval.above ~integral:false ~closed:false 0.0 in
+         let above a = Interval.subset (Interval.to_float (interval t a)) ~of_:positive in
+         Interval.above ~integral:false ~closed:(not (List.for_all above args)) 0.0)
     | Builtin (Floor, [ a ]) ->
       Interval.rounded ~low:Float.floor ~high:Float.floor (interval t a)
     | Builtin (Ceiling, [ a ]) ->
@@ -327,7 +328,7 @@ and strict : type t. t facts -> t C.tree -> subject list =
   | Binary (_, a, b) -> strict t a @ strict t b
   | Unary (_, a) | Convert a | Nominal a -> strict t a
   | Builtin ((Present | Absent), _) -> []
-  | Builtin (_, args) -> List.concat_map (strict t) args
+  | Builtin (_, args) | Invoke (_, args) -> List.concat_map (strict t) args
   | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict t v) bound @ strict t body
   | _ -> []
 
@@ -650,7 +651,7 @@ let with_known known t =
   }
 ;;
 
-type domain =
+type domain = Function.domain =
   | Nonzero
   | Nonnegative
   | Positive
@@ -681,8 +682,8 @@ let obligation (type t) (e : t C.tree) =
   match (C.inlined e).node with
   | Binary ((Div | Mod), dividend, divisor) -> [ Divisor { dividend; divisor } ]
   | Binary (Power, a, b) -> [ Power (a, b) ]
-  | Builtin (Sqrt, [ x ]) -> [ Domain (x, Nonnegative) ]
-  | Builtin ((Log | Log2 | Log10), [ x ]) -> [ Domain (x, Positive) ]
+  | Invoke (f, x :: _) ->
+    List.map (fun domain -> Domain (x, domain)) (Option.to_list (Function.domain f))
   | _ -> []
 ;;
 
@@ -774,6 +775,12 @@ let rec counted : type t. t facts -> t C.tree -> subject option =
   | _ -> None
 ;;
 
+let none_without_values : Prelude.reduction -> bool = function
+  | Fold (Add | Multiply | Least | Greatest) | Median | Var -> true
+  | Defined d -> d.none_without_values
+  | Fold (Either | Both) | Distinct | First | Last | Count -> false
+;;
+
 let rec missing_without : type t. t facts -> subject -> t C.tree -> bool =
   fun t subject e ->
   match (resolved t e).node with
@@ -781,8 +788,7 @@ let rec missing_without : type t. t facts -> subject -> t C.tree -> bool =
   | Unary (_, x) -> missing_without t subject x
   | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
     missing_without t subject a || missing_without t subject b
-  | Reduce ((Fold (Add | Multiply | Least | Greatest) | Defined _ | Median | Var), _, x)
-    -> carries t subject x
+  | Reduce (reduction, _, x) -> none_without_values reduction && carries t subject x
   | _ -> false
 ;;
 

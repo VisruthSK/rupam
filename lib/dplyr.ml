@@ -184,15 +184,29 @@ let format_number v spec =
           ])
 ;;
 
-let regex_literal s =
-  String.concat
-    ""
-    (List.map
-       (fun c ->
-          if String.contains "\\^$.|?*+()[]{}" c
-          then "\\" ^ String.make 1 c
-          else String.make 1 c)
-       (List.of_seq (String.to_seq s)))
+let rec written args : Host_code.t -> R.expr =
+  let native ({ from; name } : Host_code.name) =
+    match from with
+    | None -> R.Name name
+    | Some from -> R.Namespaced (from, name)
+  in
+  let given : Host_code.argument -> R.argument = function
+    | Positional x -> R.Positional (written args x)
+    | Named (n, x) -> R.Named (n, written args x)
+  in
+  function
+  | Argument i -> List.nth args i
+  | Matching ({ argument; refusal; _ } as matching) ->
+    (match R.unlocated (List.nth args argument) with
+     | R.String s -> R.String (Host_code.regex matching s)
+     | _ -> Diagnostic.fail Dialect_capability refusal)
+  | Text s -> R.String s
+  | Whole i -> R.Number (string_of_int i)
+  | Name n -> native n
+  | Call (f, given_args) -> R.Call (native f, List.map given given_args)
+  | Method (x, name, given_args) ->
+    R.Call (R.Dollar (written args x, name), List.map given given_args)
+  | Attribute (x, name) -> R.Dollar (written args x, name)
 ;;
 
 let parse_date s picture =
@@ -247,11 +261,7 @@ let parse_primitive ~inline (kind : Primitive_text.kind) text =
 let dates (row : Prelude.row) args =
   match row, args with
   | Wday, [ a ] -> Some (double (weekday a))
-  | (Year_of | Month_of | Day_of | Yday), _ ->
-    Some (double (lubridate (Prelude.row_name row) args))
-  | Hour_of, [ a ] -> Some (double (lubridate "hour" [ a ]))
-  | Minute_of, [ a ] -> Some (double (lubridate "minute" [ a ]))
-  | Second_of, [ a ] -> Some (double (lubridate "second" [ a ]))
+  | Yday, _ -> Some (double (lubridate "yday" args))
   | Floor_year, [ a ] ->
     Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
@@ -295,14 +305,7 @@ let scalars (row : Prelude.row) args =
     (match row, args with
      | Round_digits, [ x; d ] -> Some (R.call "round" [ x; R.call "as.integer" [ d ] ])
      | _ when Prelude.arithmetic row -> Some (R.call (Prelude.row_name row) args)
-     | Length, [ x ] ->
-       Some
-         (double
-            (R.Call
-               (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ])))
-     | Starts, [ x; p ] -> Some (R.call "startsWith" [ x; p ])
-     | Ends, [ x; p ] -> Some (R.call "endsWith" [ x; p ])
-     | (Lower | Upper | Trim | Detect), _ ->
+     | Detect, _ ->
        Some
          (R.qualified
             "stringr"
@@ -410,6 +413,7 @@ module type TABLES = sig
   val rows : R.argument list -> R.expr
   val bind_rows : R.expr list -> R.expr
   val builtin : Prelude.row -> R.expr list -> R.expr option
+  val template : Function.native -> Host_code.t
   val order_by : (string * C.direction) list -> R.expr
   val order_name : (string * C.direction) list -> string option
   val nests_ordered_windows : bool
@@ -706,6 +710,7 @@ module Make (Tables : TABLES) = struct
     | Builtin (row, args) ->
       let args = List.map go (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
+    | Invoke (f, args) -> written (List.map go args) (Tables.template (Function.native f))
     | Convert x ->
       (match T.scalar x.typ, T.scalar e.typ with
        | Bool, _ -> double (go x)
@@ -1691,6 +1696,7 @@ module Tibbles = struct
 
   let choose_dates ~scalar c a b = if scalar then choose c a b else if_else c a b
   let builtin _ _ = None
+  let template (native : Function.native) = native.r
   let add_months = add_months
   let add_days = add_days
   let summarise input ~by measures = R.pipe input (summarise (measures @ by_columns by))
@@ -2057,23 +2063,14 @@ module Tidypolars = struct
   ;;
 
   let builtin (row : Prelude.row) args =
-    let detect x pattern =
-      R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional pattern ]
-    in
     match row, args with
-    | (Starts | Ends), [ x; p ] ->
-      (match row, R.unlocated p with
-       | Starts, R.String s -> Some (detect x (R.String ("^" ^ regex_literal s)))
-       | _, R.String s -> Some (detect x (R.String (regex_literal s ^ "$")))
-       | _ ->
-         Diagnostic.fail
-           Dialect_capability
-           "r-tidypolars matches a prefix or suffix only when it is a literal string")
     | Round_digits, [ x; digits ] -> Some (R.call "round" [ x; digits ])
     | Pmin, [ a; b ] -> Some (if_else (R.Binary (Less_equal, a, b)) a b)
     | Pmax, [ a; b ] -> Some (if_else (R.Binary (Greater_equal, a, b)) a b)
     | _ -> None
   ;;
+
+  let template (native : Function.native) = native.tidypolars
 
   let join left right ~key ~kind ~relationship:_ ~columns =
     let probe, build, (kind : C.join_kind) =

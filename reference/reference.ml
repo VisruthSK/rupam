@@ -323,6 +323,62 @@ let trim_white text =
   uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
 ;;
 
+let meanings =
+  let whole i = Int (Integer.of_int i) in
+  let real f = function
+    | [ v ] -> Float (f (number v))
+    | _ -> invalid_arg "Expected one number"
+  and one f = function
+    | [ v ] -> f (text v)
+    | _ -> invalid_arg "Expected one text"
+  and two f = function
+    | [ v; p ] -> Bool (f (text p) (text v))
+    | _ -> invalid_arg "Expected two texts"
+  and date f = function
+    | [ Date d ] -> whole (f (Calendar.ymd d))
+    | _ -> invalid_arg "Expected a date"
+  and time f = function
+    | [ Time t ] -> whole (f t)
+    | _ -> invalid_arg "Expected a time"
+  in
+  [ "sqrt", real sqrt
+  ; "exp", real exp
+  ; "log", real log
+  ; "log2", real Float.log2
+  ; "log10", real log10
+  ; "str_length", one (fun s -> whole (Display.width s))
+  ; "str_to_lower", one (fun s -> Text (final_sigma s))
+  ; "str_to_upper", one (fun s -> Text (map_case Uucp.Case.Map.to_upper s))
+  ; "str_trim", one (fun s -> Text (trim_white s))
+  ; "str_starts", two (fun prefix s -> String.starts_with ~prefix s)
+  ; "str_ends", two (fun suffix s -> String.ends_with ~suffix s)
+  ; "year", date (fun (y, _, _) -> y)
+  ; "month", date (fun (_, m, _) -> m)
+  ; "day", date (fun (_, _, d) -> d)
+  ; "hour", time Time_of_day.hour
+  ; "minute", time Time_of_day.minute
+  ; "second", time Time_of_day.second
+  ]
+;;
+
+let defines f = List.mem_assoc (Function.name f) meanings
+
+let invoke e f args =
+  if List.mem Missing args
+  then Missing
+  else (
+    let inside : Fact.domain -> bool =
+      let v () = number (List.hd args) in
+      function
+      | Nonzero -> v () <> 0.
+      | Nonnegative -> v () >= 0.
+      | Positive -> v () > 0.
+    in
+    match Function.domain f with
+    | Some domain when not (inside domain) -> outside_domain e (Fact.Domain (e, domain))
+    | _ -> checked e (fun () -> (List.assoc (Function.name f) meanings) args))
+;;
+
 let builtin e call (row : Prelude.row) args =
   match row, args with
   | Present, [ v ] -> Bool (v <> Missing)
@@ -349,14 +405,6 @@ let builtin e call (row : Prelude.row) args =
   | Sign, [ v ] ->
     let x = number v in
     Int (Integer.of_int (if x > 0. then 1 else if x < 0. then -1 else 0))
-  | Sqrt, [ v ] when number v < 0. -> outside_domain e (Fact.Domain (e, Nonnegative))
-  | (Log | Log2 | Log10), [ v ] when number v <= 0. ->
-    outside_domain e (Fact.Domain (e, Positive))
-  | Sqrt, [ v ] -> checked e (fun () -> Float (sqrt (number v)))
-  | Exp, [ v ] -> checked e (fun () -> Float (exp (number v)))
-  | Log, [ v ] -> checked e (fun () -> Float (log (number v)))
-  | Log2, [ v ] -> checked e (fun () -> Float (Float.log2 (number v)))
-  | Log10, [ v ] -> checked e (fun () -> Float (log10 (number v)))
   | Floor, [ v ] -> Float (floor (number v))
   | Ceiling, [ v ] -> Float (ceil (number v))
   | Trunc, [ v ] -> Float (Float.trunc (number v))
@@ -366,28 +414,10 @@ let builtin e call (row : Prelude.row) args =
     Float (round_even (number v *. scale) /. scale)
   | Pmin, [ a; b ] -> if compare_values a b <= 0 then a else b
   | Pmax, [ a; b ] -> if compare_values a b >= 0 then a else b
-  | Length, [ v ] -> Int (Integer.of_int (Display.width (text v)))
-  | Lower, [ v ] -> Text (final_sigma (text v))
-  | Upper, [ v ] -> Text (map_case Uucp.Case.Map.to_upper (text v))
-  | Trim, [ v ] -> Text (trim_white (text v))
-  | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
-  | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
   | Detect, [ v; Regex pattern ] -> Bool (Regex.search pattern (text v))
   | Sequence, [ first; last; step ] -> sequence e first last step
-  | Year_of, [ Date d ] ->
-    let y, _, _ = Calendar.ymd d in
-    Int (Integer.of_int y)
-  | Month_of, [ Date d ] ->
-    let _, m, _ = Calendar.ymd d in
-    Int (Integer.of_int m)
-  | Day_of, [ Date d ] ->
-    let _, _, day = Calendar.ymd d in
-    Int (Integer.of_int day)
   | Wday, [ Date d ] -> Int (Integer.of_int (Calendar.weekday d))
   | Yday, [ Date d ] -> Int (Integer.of_int (Calendar.year_day d))
-  | Hour_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.hour t))
-  | Minute_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.minute t))
-  | Second_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.second t))
   | Floor_year, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
     Date (Option.get (Calendar.of_ymd (y, 1, 1)))
@@ -681,6 +711,7 @@ let rec eval env ?rows (e : C.expr) =
         | List xs -> aggregate e r policy (Array.of_list xs)
         | _ -> invalid_arg "A reduction outside a table"))
   | Builtin (row, xs) -> builtin e (apply e) row (List.map here xs)
+  | Invoke (f, xs) -> invoke e f (List.map here xs)
   | Unary (op, x) ->
     (match op, here x with
      | _, Missing -> Missing
@@ -800,7 +831,7 @@ let rec eval env ?rows (e : C.expr) =
      | Missing, _ -> Missing
      | v, List items -> Bool (List.exists (equal_values v) items)
      | _ -> invalid_arg "Expected a list")
-  | Foreign (_, "sqrt", [ x ]) -> builtin e (apply e) Sqrt [ here x ]
+  | Foreign (_, "sqrt", [ x ]) -> invoke e (Function.named "sqrt") [ here x ]
   | Foreign (m, f, _) ->
     fail e Dialect_capability (m ^ "." ^ f ^ " has no reference semantics")
   | Text pieces ->
@@ -848,6 +879,7 @@ and apply e f args =
   | Primitive name ->
     (match Prelude.find name with
      | Some (Row row) -> builtin e (apply e) row args
+     | Some (Library f) -> invoke e f args
      | Some Coalesce ->
        (match args with
         | [ Missing; b ] -> b
