@@ -91,6 +91,11 @@ results are compared. A pending case is specified but not yet implemented.
 | extracted-helper-promotion | Extracted helper argument promotion | `extracted(a, b) := a * b` called with `a: Int?` and `b: Float` | accepted: the `Int` argument promotes to `Float` as a numeric function argument, as `a * b` does inline | active |
 | extracted-helper-with-date | Extracted helper with a date parameter | `extracted(m2) := m2 + days(-315)` called with a `Date` | accepted: a parameter added to a `Duration` is `Date` or `Duration`, settled at each call, so the call is typed as the inlined `m2 + days(-315)` | active |
 | extraction-keeps-int-arithmetic | Extraction keeps Int arithmetic | `extracted(d, c, b) := d * c * b` called with two Int arguments whose product is outside the Int range and a Float | arithmetic-overflow, as when the product is written inline | active |
+| helper-chain-adds-its-argument | A helper that adds its argument to another helper's result | `h0(x) := x + 1.0; h1(x) := h0(x) + x`, called on one Float and passed to `map` | as when the body of `h0` is written inside `h1` | active |
+| helper-chain-checks-int | A helper chain checks Int arithmetic | `map([1, 9007199254740991], k1)` where `k1(x) := k0(x) - x` and `k0(x) := x + 1` | arithmetic-overflow on every target, because `k0` leaves the range | active |
+| helper-chain-of-three | A helper that calls two helpers, one of which calls the other | `h2(x) := h1(x) * h0(x)`, where `h1(x) := h0(x) + x` and `h0(x) := x + 1.0` | as when the bodies are written inside `h2`, for one value and for a column | active |
+| helper-chain-over-int | A helper chain called on an Int | `h1(x) := h0(x) + x` on the Int `3`, where `h0(x) := x + 1.0`, and `k1(x) := k0(x) - x` on `3` and `0.5`, where `k0(x) := x + 1` | an Int argument is converted once `h0` makes a Float; `k1` gives an Int for an Int and a Float for a Float | active |
+| helper-chain-over-optional | A helper chain called on an optional value | `h1(x) := h0(x) + x`, where `h0(x) := x + 1.0`, on `1.5` and `None` | `None` stays `None` | active |
 | helper-over-captured-int | Helper over a captured Int | `m := 3`, `f(x) := x * m`, then `f(2.5)` | `f : (Number) -> Number`; `7.5 : Float` | active |
 | helper-over-reduction-checks-int | A helper called on a reduction checks Int arithmetic | `up(a) := a + 1` called on the largest x of a group, which is the largest Int | arithmetic-overflow on every target | active |
 | helper-over-reductions | A helper called on reductions | `span(a, b) := b - a + 1` called on the smallest and largest x of each group | the same values as when the arithmetic is written inline | active |
@@ -153,7 +158,8 @@ results are compared. A pending case is specified but not yet implemented.
 | other-table-reads-column | Column captured by another table's stage | inside `mutate`, a block names a column and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the name reads the rows of the outer stage, which the inner stage does not have | active |
 | other-table-reads-reduction | Reduction captured by another table's stage | inside `mutate`, a block names `mean(x)` and then uses that name in a `filter` of another table | rejected with `row-domain-mismatch`: the reduction would read the inner table's rows instead of the outer ones | active |
 | other-table-reads-value | Single value captured by another table's stage | inside `mutate`, a block names a single value and uses it both in a `filter` of another table and beside a column | accepted: a single value has no rows of its own | active |
-| product-over-group-range | Product over a group's range | `summarize(orders := prod(1..n()))` over 3 rows | 6: a range whose bound is the group's own count | pending |
+| product-over-group-range | Product over a group's range | `summarize(orders := prod(1..n()))` over 3 rows | 6: a range whose bound is the group's own count | active |
+| ranges-bounded-by-group-count | Ranges bounded by a group's count | `sum(1..n())`, `mean(2..n())` and `sum(1..3)` for groups of 2 and 1 rows | each group's own range is reduced; `mean(2..1)` is `None`, for an empty range | active |
 | reduction-in-vector-arm | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
 | scalar-helper-over-column | Scalar helper lifted over a column | `mutate(s := square(revenue))` | element-wise; `s : Float` | active |
 | vector-attached-by-position | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
@@ -405,6 +411,9 @@ results are compared. A pending case is specified but not yet implemented.
 | later-summaries-see-earlier-ones | Later summaries see earlier ones | `summarize(total := sum(revenue), count := n(), average := total / count, spread := max(revenue) - average, by = region)` | later summaries see earlier ones as group values: North 400.0, 2, 200.0, 100.0 | active |
 | mutate-replaces-in-place | Mutate replaces a column in place | `mutate(revenue := revenue + 1.0)` | `revenue` replaced in place | active |
 | rename-columns | Rename | `rename(income := revenue)` | column renamed in place, values unchanged | active |
+| table-in-cell-through-helper | Table in a cell through a helper | a helper `keep_as(value) := Table([{key = "a", value = value}])` given a table | `unsupported-column-type`, as without the helper | active |
+| table-in-cell | Table in a cell | `mutate(y := t)` with a table `t` | `unsupported-column-type`: a cell never holds a table | active |
+| table-in-record-cell | Table in a cell of a constructed table | `Table([{key = "a", groups = Table([{y = 1}])}])` | `unsupported-column-type`, as for a computed column | active |
 
 ### [Column names](tables.md#column-names)
 
@@ -462,9 +471,9 @@ results are compared. A pending case is specified but not yet implemented.
 | left-join-missing-keys | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
 | lookup-by-key | Lookup by key | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error | active |
-| lookup-by-quoted-key | Lookup by a quoted key | ``lookup(t, `Department ID` = 33)`` on that key | the row, as for an unquoted key | pending |
+| lookup-by-quoted-key | Lookup by a quoted key | ``lookup(t, `Department ID` = 33)`` on that key | the row, as for an unquoted key | active |
 | lookup-on-non-key | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
-| lookup-row-bounds-range | A looked-up row bounds a range | a helper that looks up a row and sums `1..row.size`, over a size of 3 | 6: the row stays bound inside the helper | pending |
+| lookup-row-bounds-range | A looked-up row bounds a range | a helper that looks up a row and sums `1..row.size`, over a size of 3 | 6: the row stays bound inside the helper | active |
 | many-to-one-relationship-violated | Many-to-one relationship violated | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | the run fails with `join-relationship` before output | active |
 | one-to-one-relationship-duplicates | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | optional-and-required-keys | Optional and required keys of one type | required `customer_id` joined to optional `customer_id` with `missing = skip` | compatible keys; a missing key never matches | active |

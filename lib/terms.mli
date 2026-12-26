@@ -1,6 +1,7 @@
 val make : Syntax.span -> Types.t -> Draft.node -> Draft.expr
 val shape_failure : Diagnostic.span -> Types.use -> Types.use -> 'a
 val expect : Diagnostic.span -> Types.t -> Types.t -> unit
+val table_in_cell : Diagnostic.span -> 'a
 val expect_base : Diagnostic.span -> Types.base -> Types.base -> unit
 val constrain : Diagnostic.span -> (unit -> 'a) -> 'a
 val parts : ?allowed:Types.shape list -> Diagnostic.span -> Types.t -> Types.t
