@@ -20,11 +20,6 @@ type conversion =
 type row =
   | Abs
   | Sign
-  | Sqrt
-  | Exp
-  | Log
-  | Log2
-  | Log10
   | Floor
   | Ceiling
   | Trunc
@@ -34,12 +29,6 @@ type row =
   | Pmax
   | Present
   | Absent
-  | Length
-  | Lower
-  | Upper
-  | Trim
-  | Starts
-  | Ends
   | Detect
   | Absolute
   | Size
@@ -50,14 +39,8 @@ type row =
   | Retain
   | Accumulate
   | Sequence
-  | Year_of
-  | Month_of
-  | Day_of
   | Wday
   | Yday
-  | Hour_of
-  | Minute_of
-  | Second_of
   | Floor_year
   | Floor_month
   | Floor_week
@@ -89,6 +72,7 @@ type reduction =
 type builtin =
   | Row of row
   | Reduction of reduction
+  | Library of Function.t
   | Coalesce
 
 let parsers =
@@ -122,11 +106,6 @@ let expected = function
 let rows =
   [ "abs", Abs
   ; "sign", Sign
-  ; "sqrt", Sqrt
-  ; "exp", Exp
-  ; "log", Log
-  ; "log2", Log2
-  ; "log10", Log10
   ; "floor", Floor
   ; "ceiling", Ceiling
   ; "trunc", Trunc
@@ -136,12 +115,6 @@ let rows =
   ; "pmax", Pmax
   ; "some", Present
   ; "none", Absent
-  ; "str_length", Length
-  ; "str_to_lower", Lower
-  ; "str_to_upper", Upper
-  ; "str_trim", Trim
-  ; "str_starts", Starts
-  ; "str_ends", Ends
   ; "str_detect", Detect
   ; "absolute", Absolute
   ; "length", Size
@@ -152,14 +125,8 @@ let rows =
   ; "keep", Retain
   ; "reduce", Accumulate
   ; "seq", Sequence
-  ; "year", Year_of
-  ; "month", Month_of
-  ; "day", Day_of
   ; "wday", Wday
   ; "yday", Yday
-  ; "hour", Hour_of
-  ; "minute", Minute_of
-  ; "second", Second_of
   ; "floor_date", Floor_month
   ; "days", Days
   ; "months", Months
@@ -170,18 +137,7 @@ let rows =
 let row_name row = fst (List.find (fun (_, r) -> r = row) rows)
 
 let arithmetic = function
-  | Abs
-  | Sign
-  | Sqrt
-  | Exp
-  | Log
-  | Log2
-  | Log10
-  | Floor
-  | Ceiling
-  | Trunc
-  | Round
-  | Round_digits -> true
+  | Abs | Sign | Floor | Ceiling | Trunc | Round | Round_digits -> true
   | _ -> false
 ;;
 
@@ -213,6 +169,10 @@ let positional = function
   | Fold _ | Defined _ | Median | Var | Distinct | Count -> false
 ;;
 
-let scalar = ("coalesce", Coalesce) :: List.map (fun (n, r) -> n, Row r) rows
+let scalar =
+  (("coalesce", Coalesce) :: List.map (fun (n, r) -> n, Row r) rows)
+  @ List.map (fun f -> Function.name f, Library f) Function.all
+;;
+
 let all = scalar @ List.map (fun (n, r) -> n, Reduction r) reductions
 let find n = List.assoc_opt n all

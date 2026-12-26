@@ -172,7 +172,7 @@ let strict body =
           | Constant _ | Variable _ | Unary _ | Convert _ | Nominal _ -> false
           | Binary ((And | Or), _, _) -> true
           | Binary _ -> false
-          | Builtin ((Lower | Upper | Trim), _) -> false
+          | Invoke (f, _) -> not (Function.vectorised_in_r f)
           | Builtin (row, _) -> not (Prelude.arithmetic row)
           | _ -> true)
        body)
@@ -202,6 +202,7 @@ let vectorised names bound body =
     | Unary (Negate, x) | Convert x | Nominal x -> arithmetic x
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) -> arithmetic a && arithmetic b
     | Builtin (row, xs) -> Prelude.arithmetic row && List.for_all arithmetic xs
+    | Invoke (f, xs) -> Function.vectorised_in_r f && List.for_all arithmetic xs
     | Lift (bound, body) ->
       List.for_all (fun (_, x) -> arithmetic x) bound && arithmetic body
     | _ -> false
@@ -461,17 +462,15 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Constant c -> Dplyr.constant c
     | Absent -> none e.typ
     | Variable { stamp = 0; name } ->
+      let lambda params body =
+        let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
+        R.Function (ps, body (List.map (fun p -> R.Name p) ps))
+      in
       (match Prelude.find name, e.typ.base with
        | Some (Row row), Arrow (params, result) ->
-         let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
-         R.Function
-           ( ps
-           , builtin
-               row
-               ~checked:(Host.checked names)
-               ~types:params
-               ~result
-               (List.map (fun p -> R.Name p) ps) )
+         lambda params (builtin row ~checked:(Host.checked names) ~types:params ~result)
+       | Some (Library f), Arrow (params, _) ->
+         lambda params (fun args -> Dplyr.filled args (Function.native f).r)
        | _ -> R.Name name)
     | Variable id -> name id
     | Absolute_path location -> Dplyr.file_path names location
@@ -513,6 +512,8 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~types:(List.map (fun (a : C.expr) -> a.typ) args)
         ~result:e.typ
         (List.map (in_domain names e go) (Host.patterns Icu row args))
+    | Invoke (f, args) ->
+      Dplyr.filled (List.map (in_domain names e go) args) (Function.native f).r
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> Dplyr.approximately (go a) (go b)

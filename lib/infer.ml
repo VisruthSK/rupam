@@ -1252,7 +1252,7 @@ and named_call ctx span f n args =
     let read =
       match b with
       | Reduction _ -> unguarded ctx
-      | Row _ | Coalesce -> ctx
+      | Row _ | Library _ | Coalesce -> ctx
     in
     obligate ctx span (Builtins.apply (builtins read) span n b ~missing values)
   | Some (Helper h), _, _ -> helper h

@@ -326,10 +326,39 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
-    let e = scalar_row ctx span row params result values in
+    if row = Sorted then List.iter (fun v -> ignore (ordered v)) values;
+    let values =
+      match row, values with
+      | (Pmin | Pmax), [ a; b ] ->
+        let a, b, _ = common span a b in
+        [ a; b ]
+      | _ -> values
+    in
+    let e =
+      scalar_row
+        ctx
+        span
+        ~reads_missing:(row = Present || row = Absent)
+        (fun xs -> C.Builtin (row, xs))
+        params
+        result
+        values
+    in
     (match row, values with
      | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
      | _ -> e)
+  | Library f, values ->
+    let params, result = Function.signature f in
+    if List.length params <> List.length values
+    then fail span Wrong_arguments ("Wrong arguments to " ^ n);
+    scalar_row
+      ctx
+      span
+      ~reads_missing:false
+      (fun xs -> C.Invoke (f, xs))
+      params
+      result
+      values
   | Reduction Count, [] ->
     if not ctx.in_table then fail span Column_required "n() counts the rows of a table";
     make span (T.single Int) Count
@@ -389,15 +418,7 @@ and reduction ctx span n r missing (v : C.expr) =
   in
   make span result (Reduce (r, policy, v))
 
-and scalar_row ctx span row params result values =
-  if row = Sorted then List.iter (fun v -> ignore (ordered v)) values;
-  let values =
-    match row, values with
-    | (Pmin | Pmax), [ a; b ] ->
-      let a, b, _ = common span a b in
-      [ a; b ]
-    | _ -> values
-  in
+and scalar_row ctx span ~reads_missing build params result values =
   let operands =
     List.map2
       (fun param (v : C.expr) ->
@@ -426,14 +447,14 @@ and scalar_row ctx span row params result values =
     else List.map snd operands
   in
   let typ : T.t =
-    match lifted, T.shape_now result.shape, row with
-    | [], _, _ -> result
-    | _, Some Vector, _ ->
+    match lifted, T.shape_now result.shape with
+    | [], _ -> result
+    | _, Some Vector ->
       let held = pointwise span ctx.level lifted (Nested result) in
       if T.shape_now held.shape = Some Scalar && T.presence_now held.presence = Some false
       then result
       else held
-    | _, _, (Present | Absent) ->
+    | _ when reads_missing ->
       pointwise
         span
         ctx.level
@@ -446,7 +467,7 @@ and scalar_row ctx span row params result values =
         ({ result with shape = T.known_shape Scalar } :: lifted)
         result.base
   in
-  make span typ (Builtin (row, List.map fst operands))
+  make span typ (build (List.map fst operands))
 ;;
 
 let parsed_enum ctx span row (enumeration : T.enumeration) (value : C.expr) =
@@ -466,7 +487,8 @@ let parsed_enum ctx span row (enumeration : T.enumeration) (value : C.expr) =
     scalar_row
       ctx
       span
-      row
+      ~reads_missing:false
+      (fun xs -> C.Builtin (row, xs))
       [ T.single (T.stored_base enumeration) ]
       (if invalid = Is_missing then T.optional result else result)
       [ value ]

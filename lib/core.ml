@@ -73,6 +73,7 @@ and ('t, 'g) form =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * ('t, 'g) expression list
+  | Invoke of Function.t * ('t, 'g) expression list
   | Absolute_path of string
   | Reduce of Prelude.reduction * 't decision * ('t, 'g) expression
   | Window of ('t, 'g) windowed * (('t, 'g) expression * direction) list
@@ -170,7 +171,12 @@ let parts (type t g) (node : (t, g) form) : (t, g) expression list =
   match node with
   | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _ ->
     []
-  | Builtin (_, xs) | Construct (_, xs) | Foreign (_, _, xs) | Tuple xs | List xs -> xs
+  | Builtin (_, xs)
+  | Invoke (_, xs)
+  | Construct (_, xs)
+  | Foreign (_, _, xs)
+  | Tuple xs
+  | List xs -> xs
   | Reduce (_, _, x)
   | Unary (_, x)
   | Convert x
@@ -343,6 +349,13 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
         "a built-in function takes and gives its declared types"
         (Ground.fits
            (declared (Signature.row 0 row))
+           (List.map (fun x -> x.typ) args)
+           typ)
+    | Invoke (f, args) ->
+      rule
+        "a library function takes and gives its declared types"
+        (Ground.fits
+           (declared (Function.signature f))
            (List.map (fun x -> x.typ) args)
            typ)
     | Reduce (Count, _, _) -> rule "a count is an Int" (Ground.holds Int typ)
@@ -724,6 +737,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     | (Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _)
       as node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
+    | Invoke (g, xs) -> Invoke (g, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
     | Window (window, order) ->
       Window

@@ -56,7 +56,7 @@ let all =
   List.filter_map
     (function
       | _, Prelude.Reduction reduction -> Some (claim reduction)
-      | _, (Row _ | Coalesce) -> None)
+      | _, (Row _ | Library _ | Coalesce) -> None)
     Prelude.all
 ;;
 

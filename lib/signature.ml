@@ -13,19 +13,15 @@ let row level (row : Prelude.row) =
     let a = number () in
     [ a ], a
   | Sign -> [ number () ], int
-  | Sqrt | Exp | Log | Log2 | Log10 | Floor | Ceiling | Trunc | Round -> [ float ], float
+  | Floor | Ceiling | Trunc | Round -> [ float ], float
   | Round_digits -> [ float; int ], float
   | Pmin | Pmax ->
     let a = number () in
     [ a; a ], a
   | Present | Absent -> [ T.optional (T.fresh_element level) ], bool
-  | Length -> [ string ], int
-  | Lower | Upper | Trim -> [ string ], string
-  | Starts | Ends -> [ string; string ], bool
   | Detect -> [ string; T.single Regex ], bool
   | Absolute -> [ T.single Path ], string
-  | Year_of | Month_of | Day_of | Wday | Yday -> [ date ], int
-  | Hour_of | Minute_of | Second_of -> [ T.single Time ], int
+  | Wday | Yday -> [ date ], int
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration
   | Months -> [ int ], T.single Period
@@ -93,6 +89,7 @@ let builtin level : Prelude.builtin -> T.t =
   function
   | Row r -> arrow (row level r)
   | Reduction r -> arrow (reduction level r)
+  | Library f -> arrow (Function.signature f)
   | Coalesce ->
     let a = T.fresh_element level in
     arrow ([ T.optional a; a ], a)
