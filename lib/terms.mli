@@ -17,7 +17,8 @@ val pointwise
 val entries : (Draft.id * Draft.expr) list -> Draft.expr -> int list
 
 val beside
-  :  (Draft.id * Draft.expr) list
+  :  (string * Scope.defined) list
+  -> (Draft.id * Draft.expr) list
   -> int
   -> (Draft.expr * Types.t) list
   -> Types.t list
