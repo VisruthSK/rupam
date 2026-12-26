@@ -825,6 +825,8 @@ let rec eval env ?rows (e : C.expr) =
     if frame.rows = 0
     then Missing
     else Record (List.map (fun (n, cells) -> n, cells.(0)) frame.columns)
+  | Embedded (Transform (Pull t)) ->
+    List (Array.to_list (snd (List.hd (table env t).columns)))
   | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
 
 and each_row env ({ group; _ } as at) x =

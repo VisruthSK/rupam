@@ -1065,6 +1065,7 @@ and call ctx span (f : Syntax.expr) args =
        table_value span (Source.table ctx.env span n ~location:(location ctx) args)
      | None, (None, rows) :: rest when n = "Table" -> rows_table ctx span rows rest
      | None, (None, t) :: rest when n = "lookup" -> lookup_row ctx span t rest
+     | None, (None, t) :: rest when n = "pull" -> pulled_column ctx span t rest
      | None, _ -> named_call ctx span f n args)
   | _ -> apply_syntax ctx span f args
 
@@ -1186,6 +1187,14 @@ and lookup_row ctx span t rest =
       (C.lookup (C.add_stage span (Filter matches) t))
   | _ ->
     fail span Wrong_arguments "lookup takes a table and one key, lookup(t, k = value)"
+
+and pulled_column ctx span t rest =
+  match rest with
+  | [ (None, column) ] ->
+    let t = Verbs.pull (stage_context ctx) span (table ctx t) column in
+    let typ = T.element (snd (List.hd t.schema)) in
+    make span (T.vector typ) (C.pull t)
+  | _ -> fail span Wrong_arguments "pull takes a table and one column, pull(t, column)"
 
 and named_call ctx span f n args =
   let helper (h : helper) =

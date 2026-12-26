@@ -667,6 +667,13 @@ let select context span (t : C.table) (arguments : arguments) =
     result)
 ;;
 
+let pull context span (t : C.table) column =
+  let name = column_name column in
+  if List.mem name t.restricted
+  then fail span Restricted_output (name ^ " is restricted, so its values cannot be shown");
+  select context span (with_total_order span "pull" t t) [ None, column ]
+;;
+
 let existing span t keys =
   List.iter (fun k -> ignore (column span t k)) keys;
   keys
