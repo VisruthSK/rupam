@@ -1,0 +1,17 @@
+status = "active"
+title = "Levels from ranges"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(match age { 0..17 => "Child", 18.. => "Adult" })` on an optional column'''
+expected = '''levels in arm order; `None` stays `None`'''
+
+[run]
+source = '''
+t := Table([{age = 40}, {age = 3}, {age = None}])
+r := t |> mutate(group := as_enum(match age { 0..17 => "Child", 18.. => "Adult" })) |> arrange(group)
+'''
+
+[expect]
+value = '''age,group
+3,Child
+40,Adult
+None,None'''

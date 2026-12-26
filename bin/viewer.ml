@@ -272,7 +272,7 @@ let cell_literal typ value =
     let plain = node (Syntax.Literal value) in
     match Ground.payload typ, value with
     | _, Absent -> plain
-    | Enum { name; _ }, Text tag ->
+    | Enum { name = Some name; _ }, Text tag ->
       node (Syntax.Field (node (Syntax.Name (Bare, name)), tag))
     | Newtype { name; _ }, _ -> call name [ arg plain ]
     | _ -> plain

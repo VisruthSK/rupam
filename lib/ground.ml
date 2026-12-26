@@ -234,7 +234,7 @@ and agree a b =
   | Tuple xs, Tuple ys -> agree_all xs ys
   | Variant (a, xs), Variant (b, ys) -> a = b && agree_all xs ys
   | Newtype a, Newtype b -> a.name = b.name
-  | Enum a, Enum b -> a.name = b.name
+  | Enum a, Enum b -> T.same_enum a b
   | Arrow (xs, x), Arrow (ys, y) -> agree_all xs ys && agree x y
   | Nested x, Nested y -> agree x y
   | Record x, Record y | Table x, Table y ->

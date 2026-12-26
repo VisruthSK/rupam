@@ -1,0 +1,13 @@
+status = "active"
+title = "Arms and levels together"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(match code { ... }, levels = [...])`'''
+expected = '''`wrong-arguments`: the arms already give the order'''
+
+[run]
+source = '''
+as_enum(match "s" { "s" => "Small" }, levels = ["Small"])
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

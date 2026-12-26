@@ -312,10 +312,29 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-column-slices | The extreme rows of an ordered enum column | `slice_max` on an enum column by group, then `slice_min` on a computed enum, with `deriving (comparable)` | the listed order of the levels; tied rows are kept | active |
 | enum-column-sorts | Enum column sorts by declaration | `arrange(size)` and `arrange(desc(size))` on an enum column | declaration order, not the order of the names; missing values last | active |
 | enum-column-text | Enum column as text | an enum column interpolated in text and converted with `Int` | the constructor name; the stored value | active |
-| enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen, `None` | enum levels Torgersen, Biscoe, Dream in that order; `None` kept; the absent level Dream is allowed; a value outside the levels is an error in checked execution | pending |
+| enum-from-data-lone | Undeclared enums outside a table | `as_enum` on vectors and single values | the same levels and order as in a column | active |
+| enum-from-data-numbers | Enum from integers and Bool | `as_enum(code, levels = [2, 1])` and `as_factor(b, levels = [TRUE, FALSE])` | the levels are the text of the values, in the listed order; `Int` gives the value back | active |
+| enum-from-data-ordered | as_enum with an order | `as_enum(match size {...}, ordered = TRUE)`, then `max`, `>=` and `slice_max` | the order of the arms | active |
+| enum-from-data-outside-levels | A value outside the levels | `as_enum(island, levels = ["Biscoe"])` where a row holds Dream | `parse-failure` in checked execution | active |
+| enum-from-data-repeated-level | A level listed twice | `as_enum(x, levels = ["a", "a"])` | `duplicate-name` statically | active |
+| enum-from-data-same-levels | Undeclared enums with equal levels | `bind_rows` of two columns made by `as_enum` with the same levels | one type, because the lists of levels are equal | active |
+| enum-from-data-unordered | as_enum gives an unordered enum | `size > "Low"` after `as_enum(size, levels = ["Low", "Mid", "High"])` | `type-mismatch`, saying to give `as_enum` `ordered = TRUE` | active |
+| enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen and `None` | levels in the listed order; `None` kept last in the sort; the absent level Dream is allowed | active |
+| enum-level-text-compares | Level text beside comparisons | `size < "Low"`, `size == "High"` and `size in ["High", "Low"]` on levels High, Mid, Low | the listed order; text names a level | active |
+| enum-level-text-declared | Text beside a declared enum | `filter(size == "High")` where `size` is a `Size` | `type-mismatch`: a declared enum keeps its constructors | active |
+| enum-level-text-filter | Filtering one level | `filter(island == "Biscoe")` with `island` made by `as_enum` | the rows with that level | active |
+| enum-level-text-match-misspelled | A misspelled level in a match | `match size { "High" => 1, "Mdi" => 2, "Low" => 3 }` | `type-mismatch` statically | active |
+| enum-level-text-match | Matching an undeclared enum | `match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3, None => 0 }` | exhaustive without `_` | active |
+| enum-level-text-unknown | Text that is not a level | `filter(size == "Hihg")` on an enum made by `as_enum` | `type-mismatch` statically, listing the levels | active |
+| enum-level-text-variable | A String variable beside an enum | `filter(size == wanted)` with `wanted := "High"` | `type-mismatch`: only a text literal names a level | active |
 | enum-order-beside-quoted-names | An ordered enum beside quoted names | helpers named `` `match` ``, `sorted` and `index` beside `sort` and `max` on an ordered enum | the helpers do not replace the host functions that order the levels | active |
 | enum-order-missing-and-helpers | An ordered enum with missing values and helpers | `sort`, `max`, `rank` and `<` on an ordered enum with `None`, with no values, in a helper that calls another, and in a helper passed to `reduce` or `map` | `None` sorts last and stays `None` in a comparison; the largest of no values is `None` | active |
 | enum-order | An ordered enum | `<`, `max`, `min` and `sort` on `type Size = \| Low \| Mid \| High deriving (comparable)`, directly and through helpers | the listed order, not the order of the names; missing values sort last | active |
+| enum-renames-and-levels | Arms and levels together | `as_enum(match code { ... }, levels = [...])` | `wrong-arguments`: the arms already give the order | active |
+| enum-renames-levels | Renaming levels with match arms | `as_enum(match code { "s" \| "small" => "Small", "m" => "Medium", "l" => "Large" })` | Small < Medium < Large; arms with one result share a level | active |
+| enum-renames-ranges-uncovered | A number that no range covers | the same match where a row holds -1 | `parse-failure` in checked execution | active |
+| enum-renames-ranges | Levels from ranges | `as_enum(match age { 0..17 => "Child", 18.. => "Adult" })` on an optional column | levels in arm order; `None` stays `None` | active |
+| enum-renames-uncovered | A value that no arm covers | `as_enum(match code { "s" => "Small", "l" => "Large" })` where a row holds m | `parse-failure` in checked execution | active |
 | enum-reorder | Reordering an enum | `enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid` | the levels are listed High, Mid, Low, and the type stays the same; the second call is a static error that names the missing level | pending |
 | enum-stored-values-differ | Repeated stored values | `type Smoker = \| Never = 0 \| Current = 0` | `duplicate-name`: two constructors store one value | active |
 | enum-stored-values-one-type | Stored values of one type | `type Smoker = \| Never = 0 \| Current` | type error: `Current` stores its name, and `Never` stores an Int | active |

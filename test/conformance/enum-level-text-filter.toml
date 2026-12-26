@@ -1,0 +1,15 @@
+status = "active"
+title = "Filtering one level"
+section = "types.md#variants-and-enums"
+program = '''`filter(island == "Biscoe")` with `island` made by `as_enum`'''
+expected = '''the rows with that level'''
+
+[run]
+source = '''
+p := Table([{id = 1, island = "Biscoe"}, {id = 2, island = None}, {id = 3, island = "Torgersen"}]) |> mutate(island := as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"]))
+q := p |> filter(island == "Biscoe", missing = skip)
+'''
+
+[expect]
+value = '''id,island
+1,Biscoe'''

@@ -1,0 +1,13 @@
+status = "active"
+title = "A level listed twice"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(x, levels = ["a", "a"])`'''
+expected = '''`duplicate-name` statically'''
+
+[run]
+source = '''
+as_enum("a", levels = ["a", "a"])
+'''
+
+[expect]
+diagnostic = "duplicate-name"

@@ -1,0 +1,17 @@
+status = "active"
+title = "Undeclared enums with equal levels"
+section = "types.md#variants-and-enums"
+program = '''`bind_rows` of two columns made by `as_enum` with the same levels'''
+expected = '''one type, because the lists of levels are equal'''
+
+[run]
+source = '''
+a := Table([{x = "l"}]) |> mutate(x := as_enum(x, levels = ["h", "l"]))
+b := Table([{x = "h"}]) |> mutate(x := as_enum(x, levels = ["h", "l"]))
+r := bind_rows(a, b) |> arrange(x)
+'''
+
+[expect]
+value = '''x
+h
+l'''

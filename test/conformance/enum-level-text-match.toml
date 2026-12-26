@@ -1,0 +1,17 @@
+status = "active"
+title = "Matching an undeclared enum"
+section = "types.md#variants-and-enums"
+program = '''`match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3, None => 0 }`'''
+expected = '''exhaustive without `_`'''
+
+[run]
+source = '''
+p := Table([{id = 1, island = "Biscoe"}, {id = 2, island = None}, {id = 3, island = "Torgersen"}]) |> mutate(island := as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"]))
+q := p |> mutate(n := match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3, None => 0 })
+'''
+
+[expect]
+value = '''id,island,n
+1,Biscoe,1
+2,None,0
+3,Torgersen,3'''

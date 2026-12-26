@@ -1,0 +1,14 @@
+status = "active"
+title = "A value outside the levels"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(island, levels = ["Biscoe"])` where a row holds Dream'''
+expected = '''`parse-failure` in checked execution'''
+
+[run]
+source = '''
+p := Table([{island = "Biscoe"}, {island = "Dream"}])
+q := p |> mutate(island := as_enum(island, levels = ["Biscoe"]))
+'''
+
+[expect]
+diagnostic = "parse-failure"

@@ -9,6 +9,11 @@ let check env level span view pattern =
     expect span { (T.fresh_element level) with presence = T.known_presence true } t
   in
   let number value = expect_base span (T.fresh_base ~kind:Number level) value in
+  let undeclared t =
+    match T.repr (T.parts t).base with
+    | Enum ({ name = None; _ } as enumeration) -> Some enumeration
+    | _ -> None
+  in
   let rec go t = function
     | Syntax.Wildcard -> C.Wildcard, []
     | Bind n ->
@@ -21,6 +26,8 @@ let check env level span view pattern =
     | Pliteral Absent | Tag ({ owner = None; tag = "None" }, []) ->
       presence_test t;
       C.Missing, []
+    | Pliteral (Text text) when undeclared t <> None ->
+      C.Level (level_of_text span (Option.get (undeclared t)) text), []
     | Pliteral l ->
       let c = constant span l in
       expect_base span (constant_base level c) (T.parts t).base;

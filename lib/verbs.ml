@@ -1247,12 +1247,12 @@ let reshaped (t : C.table) ids schema ~hidden =
 
 let stated_levels context (t : C.table) (key : T.t) (x : Syntax.expr) =
   match T.scalar key with
-  | Enum { name; _ } ->
+  | Enum _ as base ->
     let level (x : Syntax.expr) =
-      let value = context.expression ~rows:Possibly_empty t x in
+      let value = Terms.beside_enum base (context.expression ~rows:Possibly_empty t x) in
       match value.node with
-      | Construct (tag, []) when T.scalar value.typ = T.scalar key -> tag
-      | _ -> fail x.span Pivot_shape (Printf.sprintf "A level here is a value of %s" name)
+      | Construct (tag, []) when T.scalar value.typ = base -> tag
+      | _ -> fail x.span Pivot_shape ("A level here is a value of " ^ T.display_base base)
     in
     (match x.form with
      | List xs | Tuple xs -> List.map level xs

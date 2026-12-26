@@ -1,0 +1,15 @@
+status = "active"
+title = "Text beside a declared enum"
+section = "types.md#variants-and-enums"
+program = '''`filter(size == "High")` where `size` is a `Size`'''
+expected = '''`type-mismatch`: a declared enum keeps its constructors'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+t := Table([{id = 1, size = Low}])
+r := t |> filter(size == "High")
+'''
+
+[expect]
+diagnostic = "type-mismatch"

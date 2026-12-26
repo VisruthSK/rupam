@@ -326,7 +326,7 @@ and node ctx (x : Syntax.expr) : C.expr =
   | Binary (Or, a, b) ->
     let a = here a in
     binary ctx span Or a (expr (refine_operand ctx a false) b)
-  | Binary (op, a, b) -> binary ctx span op (here a) (here b)
+  | Binary (op, a, b) -> compared ctx span op (here a) (here b)
   | Chain (first, links) ->
     chain ctx span (here first) (List.map (fun (op, x) -> op, here x) links)
   | If (c, a, b) ->
@@ -344,6 +344,7 @@ and node ctx (x : Syntax.expr) : C.expr =
     let v = here v
     and set = here set in
     let pv = parts ~allowed:row_shapes span v.typ in
+    let set = beside_enum pv.base set in
     expect span (T.vector (T.single pv.base)) set.typ;
     (match ctx.columns, (C.inlined set).node with
      | None, _ | Some _, List _ -> ()
@@ -639,6 +640,7 @@ and name ctx span reference n =
             List.map fst ctx.env.names
             @ Verb.names
             @ List.map fst Prelude.all
+            @ Prelude.enum_makers
             @ List.map fst ctx.env.library
           in
           (match closest n (columns @ names) with
@@ -781,6 +783,13 @@ and unary ctx span op (v : C.expr) =
       p.base
   in
   make span (pointwise span ctx.level [ p ] value) (Unary (op, v))
+
+and compared ctx span op (a : C.expr) (b : C.expr) =
+  match op with
+  | Equal | Not_equal | Less | Greater | Less_equal | Greater_equal ->
+    let base (x : C.expr) = (parts x.span x.typ).base in
+    binary ctx span op (beside_enum (base b) a) (beside_enum (base a) b)
+  | _ -> binary ctx span op a b
 
 and binary ctx span op (a : C.expr) (b : C.expr) =
   let level = ctx.level in
@@ -993,19 +1002,26 @@ and convert ctx span n (target : Prelude.conversion) args =
          (Printf.sprintf "%s() cannot convert %s" n (T.display_base other)))
   | _ -> fail span Wrong_arguments (n ^ " takes 1 argument")
 
-and stored ctx span target (x : C.expr) ({ name; _ } as enumeration : T.enumeration) =
+and stored ctx span target (x : C.expr) (enumeration : T.enumeration) =
   let holds = T.display_base (T.stored_base enumeration) in
   if holds <> target
   then
     fail
       x.span
       Type_mismatch
-      (Printf.sprintf "%s stores %s values, so %s() does not apply" name holds target);
+      (Printf.sprintf
+         "%s stores %s values, so %s() does not apply"
+         (T.display_base (Enum enumeration))
+         holds
+         target);
   stored_values ctx span x enumeration
 
 and stored_values ctx span x { name; levels; _ } =
   let arm (tag, value) : Syntax.arm =
-    { pattern = Tag ({ owner = Some name; tag }, [])
+    { pattern =
+        (match name with
+         | Some _ -> Tag ({ owner = name; tag }, [])
+         | None -> Pliteral (Text tag))
     ; guard = None
     ; body = { form = Literal value; span }
     }
@@ -1018,16 +1034,200 @@ and parse_enum ctx span n (b : Prelude.builtin) args =
   in
   let b, args = invalid_text b args in
   match b, named, args with
-  | Row row, [ (_, { form = Name (_, name); span = at }) ], [ (None, value) ] ->
+  | ( Row (Parse (_, invalid))
+    , [ (_, { form = Name (_, name); span = at }) ]
+    , [ (None, value) ] ) ->
     let named =
       Diagnostic.locate at (fun () ->
         Terms.annotation ctx.env [] ctx.level (Named (name, [])))
     in
     (match T.repr named.base with
      | Enum enumeration ->
-       Builtins.parsed_enum (builtins ctx) span row enumeration (expr ctx value)
+       Builtins.recoded
+         (builtins ctx)
+         span
+         ~taking:(T.stored_base enumeration)
+         ~mapping:enumeration.levels
+         invalid
+         enumeration
+         (expr ctx value)
      | _ -> fail at Type_mismatch (name ^ " is not an enum"))
   | _ -> fail span Wrong_arguments (n ^ " takes one value and enum = a type")
+
+and as_enum ctx span n args =
+  let labeled name =
+    List.partition (fun (label, _) -> label = Some (Configures (Plain name)))
+  in
+  let orders, args = labeled "ordered" args in
+  let ordered =
+    match orders with
+    | [] -> false
+    | [ (_, { form = Literal (Bool ordered); _ }) ] -> ordered
+    | _ -> fail span Wrong_arguments "ordered = takes TRUE or FALSE, written out"
+  in
+  let levels, values = labeled "levels" args in
+  match levels, values with
+  | [], [ (None, { form = Match (subject, arms); _ }) ] ->
+    renamed ctx span ~ordered subject arms
+  | _ :: _, [ (None, { form = Match _; _ }) ] ->
+    fail span Wrong_arguments "The arms already give the levels, so leave out levels ="
+  | [ (_, { form = List levels; span = at }) ], [ (None, value) ] ->
+    listed ctx span ~ordered at levels value
+  | _ ->
+    fail
+      span
+      Wrong_arguments
+      (n
+       ^ " takes one value and levels = [..], listed in order, and can take ordered = \
+          TRUE")
+
+and distinct_levels span names =
+  if names = [] then fail span Wrong_arguments "An enum needs at least one level";
+  let rec repeated = function
+    | [] -> None
+    | name :: rest -> if List.mem name rest then Some name else repeated rest
+  in
+  Option.iter
+    (fun name -> fail span Duplicate_name ("The level " ^ name ^ " is listed twice"))
+    (repeated names)
+
+and listed ctx span ~ordered at levels value =
+  let level (x : Syntax.expr) =
+    let integer s =
+      match Integer.of_string s with
+      | Some i -> Integer.to_string i, Syntax.Int (Integer.to_string i)
+      | None -> fail x.span Int_range ("This level is outside " ^ Integer.range)
+    in
+    match x.form with
+    | Literal (Text s) when s <> "" -> s, Syntax.Text s
+    | Literal (Int s) -> integer s
+    | Unary (Negate, { form = Literal (Int s); _ }) -> integer ("-" ^ s)
+    | Literal (Bool b) -> if b then "TRUE", Syntax.Bool b else "FALSE", Syntax.Bool b
+    | _ ->
+      fail
+        x.span
+        Wrong_arguments
+        "A level is text, an integer, TRUE or FALSE, written out"
+  in
+  let levels = List.map level levels in
+  distinct_levels at (List.map fst levels);
+  let enumeration = { T.name = None; levels; ordered } in
+  let taking = T.stored_base enumeration in
+  if
+    List.exists
+      (fun l -> T.stored_base { T.name = None; levels = [ l ]; ordered } <> taking)
+      levels
+  then fail at Type_mismatch "The levels have different types";
+  obligate
+    ctx
+    span
+    (Builtins.recoded
+       (builtins ctx)
+       span
+       ~taking
+       ~mapping:levels
+       Fails
+       enumeration
+       (expr ctx value))
+
+and renamed ctx span ~ordered subject arms =
+  let name (arm : Syntax.arm) =
+    match arm.body.form with
+    | Literal (Text s) when s <> "" -> s
+    | _ ->
+      fail
+        arm.body.span
+        Wrong_arguments
+        "Each arm of as_enum gives a level as text, such as \"Small\""
+  in
+  let once values =
+    List.rev
+      (List.fold_left
+         (fun kept v -> if List.mem v kept then kept else v :: kept)
+         []
+         values)
+  in
+  let names = once (List.map name arms) in
+  distinct_levels span names;
+  let enumeration =
+    { T.name = None
+    ; levels = List.map (fun name -> name, Syntax.Text name) names
+    ; ordered
+    }
+  in
+  let x = expr ctx subject in
+  let base = T.repr x.typ.base in
+  let literals (arm : Syntax.arm) =
+    let rec literal = function
+      | Pliteral (Absent | Regex _) -> None
+      | Pliteral l
+        when T.stored_base { T.name = None; levels = [ "", l ]; ordered } = base ->
+        Some [ l ]
+      | Palt ps ->
+        List.fold_left
+          (fun found p ->
+             match found, literal p with
+             | Some found, Some more -> Some (found @ more)
+             | _ -> None)
+          (Some [])
+          ps
+      | _ -> None
+    in
+    if arm.guard = None then literal arm.pattern else None
+  in
+  let mapped =
+    List.fold_left
+      (fun mapped arm ->
+         match mapped, literals arm with
+         | Some mapped, Some found ->
+           let fresh =
+             List.filter (fun l -> not (List.exists (fun (_, m) -> m = l) mapped))
+           in
+           Some (mapped @ List.map (fun l -> name arm, l) (fresh (once found)))
+         | _ -> None)
+      (Some [])
+      arms
+  in
+  let recoded mapping taking x =
+    obligate
+      ctx
+      span
+      (Builtins.recoded (builtins ctx) span ~taking ~mapping Fails enumeration x)
+  in
+  match mapped with
+  | Some mapping when List.for_all (fun n -> List.mem_assoc n mapping) names ->
+    recoded mapping base x
+  | _ ->
+    let matched = matching ~partial:true ctx span x arms in
+    let unmatched () =
+      let witness =
+        match x.node with
+        | Tuple (first :: _) -> first
+        | _ -> x
+      in
+      recoded [] (parts witness.span witness.typ).base witness
+    in
+    let level (arm : C.arm) =
+      let body =
+        match arm.body.node with
+        | Constant (Text "") ->
+          C.retype { arm.body.typ with base = Enum enumeration } (unmatched ())
+        | Constant (Text name) ->
+          make
+            arm.body.span
+            { arm.body.typ with base = Enum enumeration }
+            (Construct (name, []))
+        | _ -> C.retype { arm.body.typ with base = Enum enumeration } arm.body
+      in
+      { arm with body }
+    in
+    (match (matched : C.expr).node with
+     | Match (subject, arms) ->
+       make
+         span
+         { matched.typ with base = Enum enumeration }
+         (Match (subject, List.map level arms))
+     | _ -> assert false)
 
 and wrap ctx span (newtype : T.newtype) args =
   match args with
@@ -1239,7 +1439,8 @@ and named_call ctx span f n args =
     Builtins.windowed (builtins (unguarded ctx)) span n kind ~missing args
   | None, None, None when Prelude.conversion n <> None ->
     convert ctx span n (Option.get (Prelude.conversion n)) args
-  | None, Some (Row (Parse (Stored_value, _)) as b), _ ->
+  | None, None, None when List.mem n Prelude.enum_makers -> as_enum ctx span n args
+  | None, Some (Row (Parse (Stored_value _, _)) as b), _ ->
     obligate ctx span (parse_enum ctx span n b args)
   | None, Some b, _ ->
     let b, args = invalid_text b args in
@@ -1604,7 +1805,9 @@ and restrict_subject facts (subject : C.expr) interval =
   | Some s -> Fact.restrict facts s interval
   | None -> facts
 
-and match_ ctx span (subject : C.expr) syntax_arms =
+and match_ ctx span subject arms = matching ~partial:false ctx span subject arms
+
+and matching ~partial ctx span (subject : C.expr) syntax_arms =
   let level = ctx.level in
   let result = T.fresh_base level in
   let ps =
@@ -1677,24 +1880,34 @@ and match_ ctx span (subject : C.expr) syntax_arms =
          { C.pattern = p; guard; body }, pb)
       syntax_arms
   in
-  (match
-     Exhaustive.uncovered
-       ~within:(Fact.interval ctx.facts subject)
-       ctx.env
-       level
-       view
-       syntax_arms
-   with
-   | Some p ->
-     fail
-       span
-       Nonexhaustive_match
-       ("Non-exhaustive match. Missing case " ^ Format.pattern p)
-   | None -> ());
-  match List.map fst arms with
-  | [ { C.pattern = Unwrapped (Bind id); guard = None; body = { node = Variable v; _ } } ]
+  let uncovered =
+    Exhaustive.uncovered
+      ~within:(Fact.interval ctx.facts subject)
+      ctx.env
+      level
+      view
+      syntax_arms
+  in
+  match uncovered, List.map fst arms with
+  | Some p, _ when partial ->
+    let arm : Syntax.arm =
+      match p with
+      | Pliteral Absent ->
+        { pattern = p; guard = None; body = { form = Literal Absent; span } }
+      | _ ->
+        { pattern = Wildcard; guard = None; body = { form = Literal (Text ""); span } }
+    in
+    matching ~partial ctx span subject (syntax_arms @ [ arm ])
+  | Some p, _ ->
+    fail
+      span
+      Nonexhaustive_match
+      ("Non-exhaustive match. Missing case " ^ Format.pattern p)
+  | ( None
+    , [ { C.pattern = Unwrapped (Bind id); guard = None; body = { node = Variable v; _ } }
+      ] )
     when id.stamp = v.stamp -> C.respan span (unwrapped subject)
-  | matched ->
+  | None, matched ->
     make
       span
       (pointwise ~shaped:[ ps ] span level (List.map snd arms) result)
