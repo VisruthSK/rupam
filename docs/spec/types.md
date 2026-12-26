@@ -638,10 +638,11 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
   Syntax.
 - An enum is unordered unless it is declared with `deriving (comparable)`, as in
   `type Size = | Low | Mid | High deriving (comparable)`. Unordered means that
-  no level is bigger than another, so `<`, `max`, `min` and `rank` are static
-  errors that say how to declare an order. It does not mean that the levels have
-  no sequence: `arrange`, `sort` and `order_by =` follow the listed order of the
-  levels for both kinds. `arrange(String(size))` sorts by name.
+  no level is bigger than another, so `<`, `max`, `min`, `rank`, `slice_max` and
+  `slice_min` are static errors that say how to declare an order. It does not
+  mean that the levels have no sequence: `arrange`, `sort` and `order_by =`
+  follow the listed order of the levels for both kinds. `arrange(String(size))`
+  sorts by name.
 - A constructor that one type declares is written bare. A constructor that
   several types declare is written with its type, `A.Yes`, in expressions and
   patterns; writing it bare is an error that lists the choices. Context never

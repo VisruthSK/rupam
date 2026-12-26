@@ -87,7 +87,7 @@ A schema names each column of the file once, with a plain column type.
   bad.rp:1:8  wrong-arguments
     Schema column code cannot be refined
   bad.rp:1:8  wrong-arguments
-    Schema column code must be Int, Float, Bool, String, Date or Time, or a newtype over one, optionally with ?
+    Schema column code must be Int, Float, Bool, String, Date or Time, or an enum or newtype, optionally with ?
   bad.rp:1:8  type-mismatch
     Column score is Float in the file, not Int
   [123]
@@ -96,3 +96,76 @@ In CSV any column may be read as text, and integers as Float.
 
   $ printf 'ids := read_csv("ids.csv", schema = {id: Float, code: String, score: String?})\nids\n' > text.rp
   $ rupam check text.rp
+
+An enum with stored values is written as those values, and an enum without them
+as a dictionary of its names. Both read back as the same enums.
+
+  $ printf 'id,size,smoker\n1,Mid,9\n2,Low,0\n3,,9\n' > people.csv
+  $ cat > people.rp <<'RP'
+  > type Size = | Low | Mid | High
+  > type Smoker = | Never = 0 | Current = 9
+  > people := read_csv("people.csv", schema = {id: Int, size: Size?, smoker: Smoker})
+  > write_parquet(people, "people.parquet")
+  > RP
+  $ cat > again.rp <<'RP'
+  > type Size = | Low | Mid | High
+  > type Smoker = | Never = 0 | Current = 9
+  > again := read_parquet("people.parquet", schema = {id: Int, size: Size?, smoker: Smoker}) |> arrange(desc(size), id)
+  > write_parquet(again, "again.parquet")
+  > RP
+  $ for target in python-polars r-tidypolars; do
+  >   rupam lock --target $target people.rp > /dev/null && rupam run --target $target people.rp > /dev/null &&
+  >   rupam lock --target $target again.rp > /dev/null && rupam run --target $target again.rp > /dev/null &&
+  >   rupam-dev show people.parquet && rupam-dev show again.parquet
+  > done
+  id: Int, size: String?, smoker: Int
+  1 | Mid | 9
+  2 | Low | 0
+  3 | None | 9
+  id: Int, size: String?, smoker: Int
+  1 | Mid | 9
+  2 | Low | 0
+  3 | None | 9
+  id: Int, size: String?, smoker: Int
+  1 | Mid | 9
+  2 | Low | 0
+  3 | None | 9
+  id: Int, size: String?, smoker: Int
+  1 | Mid | 9
+  2 | Low | 0
+  3 | None | 9
+  $ rupam lock --target r-dplyr people.rp > /dev/null && rupam compile --target r-dplyr people.rp > people.R && Rscript people.R > /dev/null
+  $ rupam lock --target r-dplyr again.rp > /dev/null && rupam compile --target r-dplyr again.rp > again.R && Rscript again.R > /dev/null
+  $ rupam-dev show people.parquet && rupam-dev show again.parquet
+  id: Int, size: String?, smoker: Int
+  1 | Mid | 9
+  2 | Low | 0
+  3 | None | 9
+  id: Int, size: String?, smoker: Int
+  1 | Mid | 9
+  2 | Low | 0
+  3 | None | 9
+  $ sed -n '/^people/,$p' people.R
+  people <- arrow::read_csv_arrow(
+    file.path(rp_root, "people.csv"),
+    schema = arrow::schema(
+      id = arrow::int64(),
+      size = arrow::utf8(),
+      smoker = arrow::int64()
+    ),
+    skip = 1,
+    na = "",
+    skip_empty_rows = FALSE,
+    as_data_frame = FALSE
+  ) |>
+    mutate(id = as.numeric(id), smoker = as.numeric(smoker)) |>
+    collect() |>
+    mutate(size = factor(size, levels = c("Low", "Mid", "High"))) |>
+    mutate(
+      smoker = factor(smoker, levels = c(0, 9), labels = c("Never", "Current"))
+    )
+  people |>
+    mutate(smoker = dplyr::if_else(smoker == "Never", 0, 9)) |>
+    arrow::arrow_table() |>
+    mutate(id = cast(id, arrow::int64()), smoker = cast(smoker, arrow::int64())) |>
+    arrow::write_parquet(file.path(rp_root, "people.parquet"))
