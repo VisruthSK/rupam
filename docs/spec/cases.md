@@ -529,6 +529,8 @@ results are compared. A pending case is specified but not yet implemented.
 | pivot-id-columns | Pivot id columns | `id_cols =` naming some of the remaining columns, and naming none | one row per id combination; one row without ids | active |
 | pivot-levels-from-enum | Pivot levels from an enum | enum-derived levels Height, Weight, only Height observed | both output columns in declared order; missing Weight cell optional | pending |
 | pivot-longer-promotes-values | Pivot longer promotes values | `pivot_longer` over integer and float measurements | common Float with exact checked promotion | active |
+| pivot-longer-selects-nothing | Pivot longer with a selector that matches nothing | `cols = starts_with("lab")` with no such column | `pivot-shape` | active |
+| pivot-longer-with-selector | Pivot longer with selectors | `cols = -name`, then `cols = [quiz1:exam, starts_with("quiz")]` | every other column; `quiz1`, `exam` and `quiz2`, each once | active |
 | pivot-longer | Pivot longer | `pivot_longer(cols = [x, y], names_to := k, values_to := v)` | one row per cell: the column name in `k`, its value in `v` | active |
 | pivot-reduction-over-missing | Pivot reduction over missing values | `values_fn = sum` over a value column that can be missing, with no policy | `missing-policy-required` | active |
 | pivot-wider | Pivot wider | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell | one row per id; the absent cell is `None` | active |
