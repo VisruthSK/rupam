@@ -70,14 +70,11 @@ let declared env span format (c : Input.column) annotation =
     | Some inner -> true, inner
     | None -> false, t
   in
-  (match T.repr inner.base with
-   | Enum { name; _ } ->
-     fail
-       span
-       Unsupported_column_type
-       ("Schema column " ^ c.name ^ " cannot be read as " ^ name ^ " yet")
-   | _ -> ());
-  let base = T.representation inner.base in
+  let base =
+    match T.repr inner.base with
+    | Enum enumeration -> T.stored_base enumeration
+    | base -> T.representation base
+  in
   if not (List.mem base column_bases && T.shape_now inner.shape = Some Scalar)
   then
     fail
@@ -85,7 +82,7 @@ let declared env span format (c : Input.column) annotation =
       Wrong_arguments
       ("Schema column "
        ^ c.name
-       ^ " must be Int, Float, Bool, String, Date or Time, or a newtype over one, \
+       ^ " must be Int, Float, Bool, String, Date or Time, or an enum or newtype, \
           optionally with ?");
   let display b = T.display (T.single b) in
   (match c.typ, base with
@@ -157,6 +154,32 @@ let table_of ?(keys = []) ?(restricted = []) source schema : C.table =
   }
 ;;
 
+let physical (t : T.t) =
+  match T.repr t.base with
+  | Enum enumeration -> { t with base = T.stored_base enumeration }
+  | _ -> t
+;;
+
+let nominal span columns (t : C.table) =
+  List.fold_left
+    (fun (t : C.table) (name, (typ : T.t)) ->
+       match T.repr typ.base with
+       | Enum _ ->
+         let text = Terms.make span (T.column (physical typ)) (Column name) in
+         let value =
+           Terms.make
+             span
+             (T.column typ)
+             (Builtin (Parse (Stored_value, Fails), [ text ]))
+         in
+         { (C.add_stage span (Mutate { name; value; by = [] }) t) with
+           schema = List.map (fun (n, held) -> n, if n = name then typ else held) t.schema
+         }
+       | _ -> t)
+    t
+    columns
+;;
+
 let unreadable env span written path names =
   let closest =
     match Terms.closest (Filename.basename path) names with
@@ -192,6 +215,7 @@ let read env span reader written schema =
            c.name, if c.missing = Never then t else T.optional t)
         file
   in
+  let stored = List.map (fun (name, typ) -> name, physical typ) columns in
   let t =
     table_of
       (Read
@@ -202,16 +226,17 @@ let read env span reader written schema =
               else Location.relative ~root:env.directory path)
          ; digest = env.inputs.digest path
          ; format
-         ; columns
+         ; columns = stored
          })
-      columns
+      stored
+    |> nominal span columns
   in
   match schema with
   | Some fields when List.map fst fields <> List.map fst columns ->
     let names = List.map fst fields in
     { t with
       schema = List.map (fun n -> n, List.assoc n columns) names
-    ; stages_rev = [ { C.step = Select names; at = span } ]
+    ; stages_rev = { C.step = Select names; at = span } :: t.stages_rev
     }
   | _ -> t
 ;;

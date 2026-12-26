@@ -66,7 +66,7 @@ and ('t, 'e) axis =
       }
 
 and ('t, 'e) cross =
-  { among : string list
+  { among : (string * 't) list
   ; within : string list
   ; domains : ('t, 'e) axis list
   ; present : bool

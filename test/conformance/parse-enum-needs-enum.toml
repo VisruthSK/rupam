@@ -1,0 +1,14 @@
+status = "active"
+title = "parse_enum needs an enum"
+section = "stdlib.md#parsing"
+program = '''`parse_enum("1", enum = Int)`'''
+expected = '''`type-mismatch`'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+parse_enum("1", enum = Int)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

@@ -97,6 +97,10 @@ let scope ctx = ctx.empty
 let close ctx e = Requirement.close ctx.ledger e
 let surely_present t = T.presence_now t.T.presence = Some false
 
+let holds_stored_names { T.levels; _ } =
+  List.for_all (fun (tag, literal) -> literal = Text tag) levels
+;;
+
 let table_value span (t : C.table) =
   make span (T.single (Table (T.closed t.schema))) (C.table t)
 ;;
@@ -994,20 +998,17 @@ and convert ctx span n (target : Prelude.conversion) args =
          (Printf.sprintf "%s() cannot convert %s" n (T.display_base other)))
   | _ -> fail span Wrong_arguments (n ^ " takes 1 argument")
 
-and stored ctx span target (x : C.expr) ({ name; levels; _ } : T.enumeration) =
-  let kept : Syntax.literal -> string = function
-    | Int _ -> "Int"
-    | Float _ -> "Float"
-    | Bool _ -> "Bool"
-    | Text _ | Date _ | Time _ | Regex _ | Absent -> "String"
-  in
-  let holds = kept (snd (List.hd levels)) in
+and stored ctx span target (x : C.expr) ({ name; _ } as enumeration : T.enumeration) =
+  let holds = T.display_base (T.stored_base enumeration) in
   if holds <> target
   then
     fail
       x.span
       Type_mismatch
       (Printf.sprintf "%s stores %s values, so %s() does not apply" name holds target);
+  stored_values ctx span x enumeration
+
+and stored_values ctx span x { name; levels; _ } =
   let arm (tag, value) : Syntax.arm =
     { pattern = Tag ({ owner = Some name; tag }, [])
     ; guard = None
@@ -1015,6 +1016,23 @@ and stored ctx span target (x : C.expr) ({ name; levels; _ } : T.enumeration) =
     }
   in
   match_present ctx span x (List.map arm levels)
+
+and parse_enum ctx span n (b : Prelude.builtin) args =
+  let named, args =
+    List.partition (fun (label, _) -> label = Some (Configures (Plain "enum"))) args
+  in
+  let b, args = invalid_text b args in
+  match b, named, args with
+  | Row row, [ (_, { form = Name (_, name); span = at }) ], [ (None, value) ] ->
+    let named =
+      Diagnostic.locate at (fun () ->
+        Terms.annotation ctx.env [] ctx.level (Named (name, [])))
+    in
+    (match T.repr named.base with
+     | Enum enumeration ->
+       Builtins.parsed_enum (builtins ctx) span row enumeration (expr ctx value)
+     | _ -> fail at Type_mismatch (name ^ " is not an enum"))
+  | _ -> fail span Wrong_arguments (n ^ " takes one value and enum = a type")
 
 and wrap ctx span (newtype : T.newtype) args =
   match args with
@@ -1244,6 +1262,8 @@ and named_call ctx span f n args =
     Builtins.windowed (builtins (unguarded ctx)) span n kind ~missing args
   | None, None, None when Prelude.conversion n <> None ->
     convert ctx span n (Option.get (Prelude.conversion n)) args
+  | None, Some (Row (Parse (Stored_value, _)) as b), _ ->
+    obligate ctx span (parse_enum ctx span n b args)
   | None, Some b, _ ->
     let b, args = invalid_text b args in
     let missing, values = arguments ctx span n args in
@@ -1787,4 +1807,18 @@ and stage_context ctx : Verbs.context =
         | Some t -> ctx.env.inputs.levels ctx.env (Lower.table ctx.env t) name
         | None -> assert false)
   }
+;;
+
+let stored_columns ctx span (t : C.table) =
+  List.fold_left
+    (fun (t : C.table) (name, (typ : T.t)) ->
+       match T.repr (T.present typ).base with
+       | Enum enumeration when not (holds_stored_names enumeration) ->
+         let column = make span (T.column typ) (Column name) in
+         let within = { ctx with columns = Some (Draft.row t) } in
+         let value = stored_values within span column enumeration in
+         Verbs.assign (stage_context ctx) span t ~by:[] name value
+       | _ -> t)
+    t
+    t.schema
 ;;
