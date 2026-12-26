@@ -1,0 +1,16 @@
+status = "active"
+title = "Excluded vector in pivot_longer"
+section = "tables.md#selectors-and-across"
+program = '''`pivot_longer(cols = -[k, z], names_to := name, values_to := value)`'''
+expected = '''the other two columns become rows'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2, z = 3}])
+result := t |> pivot_longer(cols = -[k, z], names_to := name, values_to := value) |> arrange(name)
+'''
+
+[expect]
+value = '''k,z,name,value
+"a",3,"x",1
+"a",3,"y",2'''

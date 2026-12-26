@@ -404,14 +404,16 @@ let once names =
 
 let selected ?(hidden = []) context span (t : C.table) (selectors : Syntax.expr list) =
   let implicit = List.filter (fun n -> not (List.mem n hidden)) in
-  let excluded, included =
+  let exclusions, included =
     List.partition_map
       (fun (x : Syntax.expr) ->
          match x.form with
-         | Unary (Negate, x) -> Left (resolve t x)
+         | Unary (Negate, { form = List names; _ }) -> Left (List.map (resolve t) names)
+         | Unary (Negate, x) -> Left [ resolve t x ]
          | _ -> Right x)
       selectors
   in
+  let excluded = List.concat exclusions in
   let expand (x : Syntax.expr) =
     match x.form with
     | Range (a, b) -> implicit (range span (C.names t) (resolve t a) (resolve t b))
@@ -420,7 +422,7 @@ let selected ?(hidden = []) context span (t : C.table) (selectors : Syntax.expr 
        | Some names -> implicit names
        | None -> [ resolve t x ])
   in
-  (if included = [] && excluded <> []
+  (if included = [] && exclusions <> []
    then implicit (C.names t)
    else List.concat_map expand included)
   |> List.filter (fun n -> not (List.mem n excluded))
