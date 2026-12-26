@@ -23,6 +23,13 @@ let magnitude = sum_of Float.abs
 let size xs = float (List.length xs)
 let exact _ = 0.
 
+let constant = function
+  | [] -> true
+  | x :: rest -> List.for_all (Float.equal x) rest
+;;
+
+let exact_if_constant bound xs = if constant xs then 0. else bound xs
+
 let bound (reduction : Prelude.reduction) =
   match reduction with
   | Fold Add -> fun xs -> 2. *. size xs *. unit_roundoff *. magnitude xs
@@ -30,10 +37,14 @@ let bound (reduction : Prelude.reduction) =
     fun xs ->
       let product = List.fold_left (fun p x -> p *. Float.abs x) 1. xs in
       2. *. size xs *. unit_roundoff *. product
-  | Median -> fun xs -> unit_roundoff *. magnitude xs
-  | Var -> fun xs -> 4. *. size xs *. unit_roundoff *. sum_of (fun x -> x *. x) xs
-  | Defined { name = "mean"; _ } -> fun xs -> 2. *. unit_roundoff *. magnitude xs
-  | Defined { name = "sd"; _ } -> fun xs -> 2. *. size xs *. unit_roundoff *. magnitude xs
+  | Median -> exact_if_constant (fun xs -> unit_roundoff *. magnitude xs)
+  | Var ->
+    exact_if_constant (fun xs ->
+      4. *. size xs *. unit_roundoff *. sum_of (fun x -> x *. x) xs)
+  | Defined { name = "mean"; _ } ->
+    exact_if_constant (fun xs -> 2. *. unit_roundoff *. magnitude xs)
+  | Defined { name = "sd"; _ } ->
+    exact_if_constant (fun xs -> 2. *. size xs *. unit_roundoff *. magnitude xs)
   | Defined { name; _ } ->
     invalid_arg ("Claim.bound: state how far " ^ name ^ " may differ")
   | Fold (Least | Greatest | Either | Both) | Distinct | First | Last | Count -> exact

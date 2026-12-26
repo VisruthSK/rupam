@@ -21,10 +21,10 @@ standalone scripts perform no lock or snapshot verification and contain no
 checks.
 
 Reductions are also compared with the reference on every short column of
-a few awkward values. These tests use no fixed tolerance. Missingness and the
-results for constant columns compare exactly. Any other number may differ by a
-bound computed from the column, where n is the number of present values and u
-the unit roundoff, 2^-53:
+a few awkward values. These tests use no fixed tolerance. Missingness compares
+exactly, and so do `mean`, `median`, `var` and `sd` of a constant column. Any
+other number may differ by a bound computed from the column, where n is the
+number of present values and u the unit roundoff, 2^-53:
 
 | Function | Bound |
 | --- | --- |
