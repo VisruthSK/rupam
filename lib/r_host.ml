@@ -32,8 +32,8 @@ let reserved =
       ' '
       "Filter Reduce abs all all_of any anyNA as_tibble attr cast cat ceiling character \
        collect desc distinct double endsWith exp factor filter floor format formatC \
-       grepl group_by identical integer item lapply length log log10 log2 logical max \
-       mean min mutate nchar nrow pmax pmin print prod pull rename replace rev round \
+       grepl group_by identical integer item lapply length log log10 log2 logical match \
+       max mean min mutate nchar nrow pmax pmin print prod pull rename replace rev round \
        select seq seq_len sign slice_head sort sqrt startsWith stop structure sum \
        summarise trunc ungroup unique vapply"
 ;;
