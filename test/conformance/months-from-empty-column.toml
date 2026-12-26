@@ -1,0 +1,14 @@
+status = "active"
+title = "Months from a column in an empty table"
+section = "stdlib.md#dates-and-times"
+program = '''`mutate(due := d"2024-02-29" + years(id))` on a table with no rows'''
+expected = '''a table with no rows'''
+
+[run]
+source = '''
+s := read_csv("conformance/data/visits.csv")
+t := s |> filter(id > 1000) |> mutate(due := d"2024-02-29" + years(id)) |> select(id, due)
+'''
+
+[expect]
+value = '''id,due'''

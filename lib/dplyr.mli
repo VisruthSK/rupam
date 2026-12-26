@@ -15,11 +15,18 @@ val primitive_value
   -> R_syntax.expr
 
 val parse_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
-val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+
+val add_months
+  :  length:R_syntax.expr option
+  -> R_syntax.expr
+  -> R_syntax.expr
+  -> R_syntax.expr
+
 val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
 val date_arithmetic
-  :  add_months:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
+  :  add_months:
+       (length:R_syntax.expr option -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> add_days:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> Syntax.binary
   -> Ground.t
@@ -112,7 +119,12 @@ module type TABLES = sig
     -> R_syntax.expr
     -> R_syntax.expr
 
-  val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val add_months
+    :  length:R_syntax.expr option
+    -> R_syntax.expr
+    -> R_syntax.expr
+    -> R_syntax.expr
+
   val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
   val computed
