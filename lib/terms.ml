@@ -66,6 +66,14 @@ let mismatch span unify display base expected actual =
   | T.Shapes (earlier, later) -> shape_failure span earlier later
 ;;
 
+let table_in_cell span =
+  fail
+    span
+    Unsupported_column_type
+    "A cell cannot hold a table. Keep its rows in a table of their own and join them by \
+     a key"
+;;
+
 let expect span = mismatch span (T.unify ~at:span) T.display (fun (t : T.t) -> t.base)
 let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base Fun.id
 

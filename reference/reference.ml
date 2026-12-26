@@ -654,10 +654,9 @@ let rec eval env ?rows (e : C.expr) =
   | Reduce (((Mean | Sd) as r), decision, x) ->
     let values =
       match rows with
-      | Some ({ group; _ } as at) ->
-        List
-          (List.map (fun row -> eval env ~rows:{ at with row } x) (Array.to_list group))
-      | None -> here x
+      | Some at when Ground.vector_element x.typ = None ->
+        List (Array.to_list (each_row env at x))
+      | Some _ | None -> here x
     in
     let id, body = definition (r, C.decided decision) in
     eval
@@ -666,13 +665,9 @@ let rec eval env ?rows (e : C.expr) =
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
     (match rows with
-     | Some ({ group; _ } as at) ->
-       aggregate
-         e
-         r
-         policy
-         (Array.map (fun row -> eval env ~rows:{ at with row } x) group)
-     | None ->
+     | Some at when Ground.vector_element x.typ = None ->
+       aggregate e r policy (each_row env at x)
+     | Some _ | None ->
        (match here x with
         | List xs -> aggregate e r policy (Array.of_list xs)
         | _ -> invalid_arg "A reduction outside a table"))
@@ -831,6 +826,9 @@ let rec eval env ?rows (e : C.expr) =
     then Missing
     else Record (List.map (fun (n, cells) -> n, cells.(0)) frame.columns)
   | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
+
+and each_row env ({ group; _ } as at) x =
+  Array.map (fun row -> eval env ~rows:{ at with row } x) group
 
 and apply e f args =
   match f with

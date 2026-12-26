@@ -39,6 +39,8 @@ produces an unordered table; it establishes a schema, not key uniqueness.
   one scalar per group; `filter` takes a scalar or aligned Boolean column.
   Materialised vectors cannot be implicitly attached by position, even if
   lengths match. Use a join or a row-aligned expression in `mutate`.
+- A cell never holds a table; that is an `unsupported-column-type` error. Keep
+  the rows in a table of their own and join them by a key.
 - Grouping exists only in `by =`, evaluated once at verb entry. The verb
   fixes a grouping witness: the group of every row as of entry. Group
   membership, and every fact the checker uses about groups (uniqueness and

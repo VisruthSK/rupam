@@ -37,6 +37,7 @@ let storable span (value : C.expr) =
       span
       Unsupported_column_type
       (T.display_base base ^ " values cannot be stored in a column yet")
+  | Table _ -> Terms.table_in_cell span
   | _ when T.vector_element value.typ <> None ->
     fail
       span
@@ -1093,7 +1094,7 @@ let filter context span (t : C.table) g =
     if C.shape predicate <> Columnar
     then
       fail x.span Row_domain_mismatch "filter needs a condition on this table's columns";
-    T.unify_base T.Bool (T.scalar predicate.typ);
+    Terms.expect_base x.span T.Bool (T.scalar predicate.typ);
     let constant b = make span (T.single Bool) (Constant (Bool b)) in
     let predicate =
       match T.is_optional predicate.typ, policy with
