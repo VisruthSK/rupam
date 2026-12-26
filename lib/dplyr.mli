@@ -133,7 +133,7 @@ module type TABLES = sig
   val join
     :  R_syntax.expr
     -> R_syntax.expr
-    -> key:string
+    -> on:string list
     -> kind:Program.join_kind
     -> relationship:Program.relationship option
     -> columns:string list

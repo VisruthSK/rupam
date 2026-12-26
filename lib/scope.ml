@@ -319,7 +319,7 @@ let rec origin : 't 'e. env -> ('t, 'e) C.relation -> string =
       (C.join_name j.kind)
       (origin env j.left)
       (origin env j.right)
-      j.key
+      (String.concat ", " j.on)
   | Rows _ -> "a table written in the source"
   | Bind_rows tables -> "rows of " ^ String.concat " and " (List.map (origin env) tables)
 ;;

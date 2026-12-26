@@ -874,14 +874,14 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
     match t.source with
     | Read f | Load { file = f; _ } -> file f ~path:(path f.location)
     | Bound id -> P.Name (name id)
-    | Join { left; right; key; kind; covered; relationship } ->
+    | Join { left; right; on; kind; covered; relationship } ->
       let joined l r =
         let fields =
           C.names left
           @
           match kind with
           | Semi | Anti -> []
-          | _ -> List.filter (( <> ) key) (C.names right)
+          | _ -> List.filter (fun n -> not (List.mem n on)) (C.names right)
         in
         let probe, build, kind =
           match kind with
@@ -893,7 +893,11 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
           , [ P.link
                 "join"
                 ([ P.Positional build
-                 ; P.Keyword ("on", P.Str key)
+                 ; P.Keyword
+                     ( "on"
+                     , match on with
+                       | [ key ] -> P.Str key
+                       | keys -> P.names keys )
                  ; P.Keyword ("how", P.Str (C.join_name kind))
                  ; P.Keyword
                      ( "maintain_order"
@@ -916,7 +920,7 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
           "rp_joined"
           [ l
           ; r
-          ; P.Str key
+          ; P.names on
           ; (if covered then P.Str (C.join_name kind) else P.Null)
           ; Option.fold
               ~none:P.Null

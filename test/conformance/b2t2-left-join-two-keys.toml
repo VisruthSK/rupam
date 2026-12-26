@@ -1,5 +1,4 @@
-status = "pending"
-reason = '''a join on several columns is specified but not built'''
+status = "active"
 title = "leftJoin"
 section = "b2t2.md#table-api"
 program = '''`students` with their scores, by name and age'''

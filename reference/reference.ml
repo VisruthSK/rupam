@@ -961,18 +961,23 @@ and read (file : Ground.t C.file) =
 and join env (j : C.join) =
   let left = table env j.left
   and right = table env j.right in
-  let key frame = List.assoc j.key frame.columns in
+  let key frame =
+    let columns = List.map (fun n -> List.assoc n frame.columns) j.on in
+    Array.init frame.rows (fun row -> List.map (fun column -> column.(row)) columns)
+  in
   let lk = key left
   and rk = key right in
-  let normal = function
-    | Float f when f = 0. -> Float 0.
-    | v -> v
+  let missing = List.mem Missing in
+  let normal =
+    List.map (function
+      | Float f when f = 0. -> Float 0.
+      | v -> v)
   in
   let counts keys =
     let counts = Hashtbl.create (Array.length keys) in
     Array.iter
       (fun v ->
-         if v <> Missing
+         if not (missing v)
          then (
            let v = normal v in
            Hashtbl.replace
@@ -984,7 +989,7 @@ and join env (j : C.join) =
   in
   let left_counts = counts lk
   and right_counts = counts rk in
-  let matched other v = v <> Missing && Hashtbl.mem other (normal v) in
+  let matched other v = (not (missing v)) && Hashtbl.mem other (normal v) in
   let uncovered keys other = Array.exists (fun v -> not (matched other v)) keys in
   if
     j.covered
@@ -996,7 +1001,8 @@ and join env (j : C.join) =
   then
     Diagnostic.fail
       Join_keys
-      ("A join with unmatched = error found rows with no match on " ^ j.key);
+      ("A join with unmatched = error found rows with no match on "
+       ^ String.concat ", " j.on);
   (match j.relationship with
    | None | Some Many_to_many -> ()
    | Some r ->
@@ -1015,17 +1021,15 @@ and join env (j : C.join) =
        Diagnostic.fail
          Join_relationship
          ("Rows match more than once on "
-          ^ j.key
+          ^ String.concat ", " j.on
           ^ ", which relationship = "
           ^ C.relationship_name r
           ^ " does not allow"));
   let index = Hashtbl.create right.rows in
   for k = right.rows - 1 downto 0 do
-    if rk.(k) <> Missing then Hashtbl.add index (normal rk.(k)) k
+    if not (missing rk.(k)) then Hashtbl.add index (normal rk.(k)) k
   done;
-  let matches i =
-    if lk.(i) = Missing then [] else Hashtbl.find_all index (normal lk.(i))
-  in
+  let matches i = if missing lk.(i) then [] else Hashtbl.find_all index (normal lk.(i)) in
   let pairs =
     List.concat_map
       (fun i ->
@@ -1057,13 +1061,13 @@ and join env (j : C.join) =
   let columns =
     List.map
       (fun (n, _) ->
-         if n = j.key
+         if List.mem n j.on
          then
            ( n
            , Array.map
                (function
-                 | Some i, _ -> lk.(i)
-                 | None, Some k -> rk.(k)
+                 | Some i, _ -> (List.assoc n left.columns).(i)
+                 | None, Some k -> (List.assoc n right.columns).(k)
                  | None, None -> Missing)
                pairs )
          else n, pick left fst n)
@@ -1073,7 +1077,7 @@ and join env (j : C.join) =
     | Semi | Anti -> []
     | _ ->
       List.filter_map
-        (fun (n, _) -> if n = j.key then None else Some (n, pick right snd n))
+        (fun (n, _) -> if List.mem n j.on then None else Some (n, pick right snd n))
         j.right.schema
   in
   { rows = Array.length pairs; columns }

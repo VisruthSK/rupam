@@ -1,0 +1,19 @@
+status = "active"
+title = "Two columns proved unique"
+section = "tables.md#keys-and-joins"
+program = '''`left_join(l, totals, by = [a, b])` after `summarize(..., by = [a, b])`'''
+expected = '''no `relationship` is needed'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = "y", v = 20}, {a = 2, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 2, b = "y", w = 200}])
+totals := r |> summarize(total := sum(w), by = [a, b])
+result := left_join(l, totals, by = [a, b]) |> arrange(a, b)
+'''
+
+[expect]
+value = '''a,b,v,total
+1,"x",10,100
+1,"y",20,None
+2,"x",30,None'''
