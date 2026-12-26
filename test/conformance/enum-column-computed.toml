@@ -1,0 +1,19 @@
+status = "active"
+title = "Computed enum column"
+section = "types.md#variants-and-enums"
+program = '''enums from `if` and `match`, ordered inside the same verb'''
+expected = '''the order is the declaration order even where no column holds the values yet'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+q := Mid
+s := Table([{id = 1}, {id = 2}, {id = 3}])
+sized := s |> mutate(size := if (id > 1) High else Low, whole := q)
+t := sized |> mutate(small := match id { 1 => High, 2 => Low, _ => Mid } < Mid, place := rank(match id { 1 => High, 2 => Low, _ => Mid }, ties = min), before := lag(size, default = Mid, order_by = id)) |> filter(size >= whole)
+'''
+
+[expect]
+value = '''id,size,whole,small,place,before
+2,High,Mid,TRUE,1,Low
+3,High,Mid,FALSE,2,High'''

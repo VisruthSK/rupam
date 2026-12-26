@@ -1,0 +1,20 @@
+status = "active"
+title = "Enum column in combined and reshaped tables"
+section = "types.md#variants-and-enums"
+program = '''`bind_rows`, `pivot_longer` and `complete` over enum columns'''
+expected = '''the columns keep the enum and its order; an unused level can be supplied'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+a := Table([{id = 1, x = High, y = Mid}])
+b := Table([{id = 2, x = Mid, y = High}])
+long := a |> bind_rows(b) |> pivot_longer(cols = [x, y], names_to := which, values_to := size)
+t := long |> summarize(n := n(), by = size) |> complete(size = [Low, Mid, High], fill = {n = 0}) |> arrange(size)
+'''
+
+[expect]
+value = '''size,n
+Low,0
+Mid,2
+High,2'''
