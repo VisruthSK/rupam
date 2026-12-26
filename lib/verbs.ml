@@ -1006,6 +1006,11 @@ let extreme context span (t : C.table) g direction =
     | Some n, [ x ] -> n, resolve t x
     | _ -> fail span Wrong_arguments (g.verb ^ " takes one column and n = count")
   in
+  let sorts name =
+    ignore (Terms.ordered (make span (T.column (column span t name)) (Column name)))
+  in
+  sorts x;
+  Terms.expect_base span (T.fresh_base ~kind:Comparable 1) (T.scalar (column span t x));
   let missing = get g Missing in
   let keys = grouping span t g in
   let groups =
@@ -1025,10 +1030,6 @@ let extreme context span (t : C.table) g direction =
            g.verb
            x)
   in
-  let sorts name =
-    ignore (Terms.ordered (make span (T.column (column span t name)) (Column name)))
-  in
-  sorts x;
   List.iter (fun (name, _) -> sorts name) (Option.value (get g Order_by) ~default:[]);
   let secret = List.mem x t.restricted in
   let t = apply_group_policy span groups t keys in

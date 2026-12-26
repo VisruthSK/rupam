@@ -517,6 +517,7 @@ let reduction
       ?(product = product)
       ?(time_extreme = clock)
       ?(exactly = natively)
+      ?(missing_when_empty = false)
       checking
       ({ reduction = r; input; drop_missing; _ } as plan : Dialect.reduction)
       source
@@ -529,7 +530,11 @@ let reduction
     | Defined _ | Median | Var | Distinct | Count -> R.Na_real
     | Fold _ | First | Last -> missing input.typ
   in
-  let unless_empty value = choose (R.call "all" [ R.call "is.na" [ x ] ]) missing value in
+  let unless_empty value =
+    if missing_when_empty
+    then value
+    else choose (R.call "all" [ R.call "is.na" [ x ] ]) missing value
+  in
   let value =
     match r with
     | Defined { exact; r = { package; name; without_values }; _ } ->
@@ -681,6 +686,17 @@ module Make (Tables : TABLES) = struct
     | Reduce (((First | Last) as r), decision, x) when C.shape x = Columnar ->
       let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
       leveled_already names x && not plan.missing_if_any
+    | Reduce ((Fold (Least | Greatest) as r), decision, x) when C.shape x = Columnar ->
+      let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
+      native_extreme names plan && not plan.missing_if_any
+    | _ -> false
+
+  and native_extreme names (plan : Dialect.reduction) =
+    match plan.reduction with
+    | Fold (Least | Greatest) ->
+      Tables.orders_text
+      && T.levels plan.input.typ <> None
+      && leveled_already names plan.input
     | _ -> false
   ;;
 
@@ -688,6 +704,21 @@ module Make (Tables : TABLES) = struct
     match T.scale e.typ with
     | Some levels when not (leveled_already names e) -> Some levels
     | _ -> None
+  ;;
+
+  let position { T.names; _ } value =
+    let case i name =
+      R.Positional
+        (R.Binary
+           ( Tilde
+           , R.Binary (Equal, value, R.String name)
+           , R.Number (string_of_int (i + 1)) ))
+    in
+    let index name = List.find_index (String.equal name) names in
+    match R.unlocated value with
+    | R.String name when index name <> None ->
+      R.Number (string_of_int (Option.get (index name) + 1))
+    | _ -> R.qualified "dplyr" "case_when" (List.mapi case names)
   ;;
 
   let leveled (typ : T.t) value =
@@ -769,15 +800,12 @@ module Make (Tables : TABLES) = struct
     | Binary (((Add | Sub | Mul) as op), a, b) when Host.integer a && Host.integer b ->
       int_range checking (R.Binary (operator op, go a, go b))
     | Binary (op, a, b) when T.levels a.typ <> None ->
-      let settled = unsettled names a = None || unsettled names b = None in
-      let ranks =
-        match op with
-        | Equal | Not_equal -> false
-        | _ -> not settled
+      let side =
+        match op, unsettled names a, unsettled names b with
+        | (Less | Less_equal | Greater | Greater_equal), Some levels, Some _ ->
+          if Tables.orders_text then fun x -> position levels (written x) else go
+        | _ -> written
       in
-      if ranks && Tables.orders_text
-      then invalid_arg "An enum is ordered from a column in Polars";
-      let side = if ranks then go else written in
       R.Binary (operator op, side a, side b)
     | Binary (op, a, b) ->
       (match
@@ -862,6 +890,7 @@ module Make (Tables : TABLES) = struct
         ~product:Tables.product
         ~time_extreme:Tables.time_extreme
         ~exactly:Tables.exactly
+        ~missing_when_empty:(native_extreme names plan)
         checking
         plan
         (expression checking names plan.input)
@@ -1255,14 +1284,12 @@ module Make (Tables : TABLES) = struct
       | Window _ -> stored (C.map (C.rewrite separate) e)
       | _ -> C.rewrite separate e
     in
-    let ranked ~aggregated (x : C.expr) =
-      match unsettled names x with
-      | None -> x
-      | Some _ ->
-        let column = store (C.rewrite separate x) in
-        if aggregated then C.remake x (Reduce (First, C.Decided Keep, column)) else column
+    let ranked (x : C.expr) =
+      if C.shape x = Columnar && unsettled names x <> None
+      then store (C.rewrite separate x)
+      else x
     in
-    let rec rank ~aggregated (e : C.expr) =
+    let rec rank (e : C.expr) =
       let e =
         match e.node with
         | Call { inline; _ } when C.orders_enums inline -> C.unnamed inline
@@ -1271,42 +1298,43 @@ module Make (Tables : TABLES) = struct
       in
       match e.node with
       | Reduce (r, decision, x) when C.shape x = Columnar ->
-        let x = rank ~aggregated:false x in
+        let x = rank x in
         let x =
           match r with
-          | Fold (Least | Greatest) -> ranked ~aggregated:false x
+          | Fold (Least | Greatest) -> ranked x
           | _ -> x
         in
         C.remake e (Reduce (r, decision, x))
       | Binary (((Less | Less_equal | Greater | Greater_equal) as op), a, b)
         when T.levels a.typ <> None ->
-        let a = rank ~aggregated a
-        and b = rank ~aggregated b in
-        let a = if unsettled names b = None then a else ranked ~aggregated a in
+        let a = rank a
+        and b = rank b in
+        let a, b =
+          if unsettled names a = None || unsettled names b = None
+          then a, b
+          else if C.shape a = Columnar
+          then ranked a, b
+          else a, ranked b
+        in
         C.remake e (Binary (op, a, b))
       | Window (Rank, keys) ->
-        let key (x, direction) = ranked ~aggregated (rank ~aggregated x), direction in
+        let key (x, direction) = ranked (rank x), direction in
         C.remake e (Window (Rank, List.map key keys))
       | Window (Ranking r, order) ->
-        let input = ranked ~aggregated (rank ~aggregated r.input) in
+        let input = ranked (rank r.input) in
         C.remake
           e
           (Window (Ranking { ties = r.ties; input; decision = r.decision }, order))
-      | _ -> C.map (rank ~aggregated) e
+      | _ -> C.map rank e
     in
-    let row = rank ~aggregated:false in
     let step : C.step =
       match s.step with
-      | Mutate m -> Mutate { m with value = row m.value }
-      | Filter x -> Filter (row x)
-      | Arrange keys ->
-        Arrange (List.map (fun (x, d) -> ranked ~aggregated:false (row x), d) keys)
-      | Validate checks -> Validate (List.map (fun (c, x) -> c, row x) checks)
+      | Mutate m -> Mutate { m with value = rank m.value }
+      | Filter x -> Filter (rank x)
+      | Arrange keys -> Arrange (List.map (fun (x, d) -> ranked (rank x), d) keys)
+      | Validate checks -> Validate (List.map (fun (c, x) -> c, rank x) checks)
       | Summarize m ->
-        Summarize
-          { m with
-            measures = List.map (fun (n, x) -> n, rank ~aggregated:true x) m.measures
-          }
+        Summarize { m with measures = List.map (fun (n, x) -> n, rank x) m.measures }
       | step -> step
     in
     let step : C.step =
