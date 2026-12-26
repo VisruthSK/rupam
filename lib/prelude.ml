@@ -12,6 +12,9 @@ type conversion =
   | To_int
   | To_float
   | To_string
+  | To_bool
+  | To_date
+  | To_time
 
 type row =
   | Abs
@@ -103,6 +106,9 @@ let conversion = function
   | "Int" -> Some To_int
   | "Float" -> Some To_float
   | "String" -> Some To_string
+  | "Bool" -> Some To_bool
+  | "Date" -> Some To_date
+  | "Time" -> Some To_time
   | _ -> None
 ;;
 

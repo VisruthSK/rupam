@@ -1,0 +1,5 @@
+status = "pending"
+title = "Variants with fields in columns"
+section = "types.md#variants-and-enums"
+program = '''a column of `type Reading = | Measured(value: Float) | Offline`'''
+expected = '''the constructor and its fields are kept on every target; until then `unsupported-column-type`'''

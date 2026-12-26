@@ -279,11 +279,16 @@ let combine env span typ node =
      | None -> make span typ node)
 ;;
 
+let unwrapped (x : C.expr) =
+  C.remake ~typ:{ x.typ with base = Ground.scalar x.typ } x (Nominal x)
+;;
+
 let rec pattern_values (subject : C.expr) (p : C.pattern) =
   match p with
   | Wildcard | Equals _ | Missing | Between _ | Tag _ -> []
   | Bind id -> [ id, subject ]
   | Named (id, p) -> (id, subject) :: pattern_values subject p
+  | Unwrapped p -> pattern_values (unwrapped subject) p
   | Present p -> pattern_values (C.retype (Ground.present subject.typ) subject) p
   | Fields fields ->
     let typ name =
@@ -370,6 +375,7 @@ let decide
   let rec matches (s : C.expr) = function
     | C.Wildcard | Bind _ | Fields _ -> None
     | Named (_, p) -> matches s p
+    | Unwrapped p -> matches (unwrapped s) p
     | Missing when surely s -> Some (truth false)
     | Present p when surely s -> matches s p
     | Missing -> Some (test (Builtin (Absent, [ s ])))
@@ -431,7 +437,7 @@ let rec takes_apart (x : C.expr) = function
     (match x.node with
      | Tuple xs when List.length xs = List.length ps -> List.exists2 takes_apart xs ps
      | _ -> true)
-  | Named (_, p) | Present p -> takes_apart x p
+  | Named (_, p) | Present p | Unwrapped p -> takes_apart x p
   | Either ps -> List.exists (takes_apart x) ps
   | Wildcard | Bind _ | Equals _ | Missing | Between _ -> false
 ;;
@@ -479,6 +485,7 @@ let rec expr ctx (e : D.expr) : C.expr =
   | Embedded (Transform (Pull t)) -> here (C.pull (table ctx t))
   | Convert x when T.repr x.typ.base = T.repr e.typ.base -> go x
   | Convert x -> combined (Convert (go x))
+  | Nominal x -> here (Nominal (go x))
   | Binary (op, a, b) ->
     let a = go a in
     combined (Binary (op, a, go b))

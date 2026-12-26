@@ -63,7 +63,7 @@ let representation (t : T.t) =
   | Date -> Atomic Day
   | Time -> Atomic Clock
   | Parameter _ -> Generic
-  | Tuple _ | Record _ | Table _ | Variant _ | Arrow _ | Nested _ -> Listed
+  | Tuple _ | Record _ | Table _ | Variant _ | Newtype _ | Arrow _ | Nested _ -> Listed
 ;;
 
 let none t =
@@ -165,7 +165,7 @@ let strict body =
     (C.exists
        (fun (e : C.expr) ->
           match e.node with
-          | Constant _ | Variable _ | Unary _ | Convert _ -> false
+          | Constant _ | Variable _ | Unary _ | Convert _ | Nominal _ -> false
           | Binary ((And | Or), _, _) -> true
           | Binary _ -> false
           | Builtin ((Lower | Upper | Trim), _) -> false
@@ -178,7 +178,7 @@ let strict body =
 let rec only_converts (id : C.id) (e : C.expr) =
   match e.node with
   | Variable v -> v.stamp = id.stamp
-  | Convert x -> only_converts id x
+  | Convert x | Nominal x -> only_converts id x
   | Lift ([ (v, x) ], body) -> only_converts id x && only_converts v body
   | _ -> false
 ;;
@@ -195,7 +195,7 @@ let vectorised names bound body =
     &&
     match e.node with
     | Constant _ | Variable _ -> true
-    | Unary (Negate, x) | Convert x -> arithmetic x
+    | Unary (Negate, x) | Convert x | Nominal x -> arithmetic x
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) -> arithmetic a && arithmetic b
     | Builtin (row, xs) -> Prelude.arithmetic row && List.for_all arithmetic xs
     | Lift (bound, body) ->
@@ -340,6 +340,8 @@ let rec pieces digits (shape : Host.display) v =
   | Regex -> around "r\"" "\""
   | Duration -> around "days(" ")"
   | Period -> around "months(" ")"
+  | Wrapped (name, value) ->
+    (R.String (name ^ "(") :: pieces digits value v) @ [ R.String ")" ]
   | Function -> [ R.String "<function>" ]
   | Dynamic | Option Dynamic -> [ R.call "rp_dynamic" [ v; digits ] ]
   | Option inner ->
@@ -497,6 +499,7 @@ module Make (Tables : Dplyr.TABLES) = struct
        | Bool, _ -> Dplyr.double (go x)
        | Float, Int when Host.checked names -> R.call "rp_whole" [ go x ]
        | _ -> go x)
+    | Nominal x -> go x
     | Lift (bound, body)
       when strict body
            && List.for_all
@@ -697,6 +700,7 @@ module Make (Tables : Dplyr.TABLES) = struct
         ( R.call "identical" [ R.call "attr" [ path; R.String "tag" ]; R.String tag ]
           :: tests
         , bound )
+      | Unwrapped p -> pattern ~typ path p
       | Elements ps -> elements path ps
       | Fields fields ->
         [], List.map (fun (n, id) -> id, R.Element (path, R.String n)) fields

@@ -379,6 +379,7 @@ module type TABLES = sig
   val distinct : R.expr -> drop_missing:bool -> R.expr
   val product : R.expr -> R.expr
   val range : R.expr -> R.expr -> R.expr
+  val places : R.expr
   val time_extreme : R.expr -> R.expr
   val captured_date : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
@@ -657,7 +658,7 @@ module Make (Tables : TABLES) = struct
     | Variable { stamp = 0; name } -> R.Name name
     | Variable id ->
       let value = R.Dollar (R.Name ".env", Host.name names id) in
-      if e.typ.shape = Some Scalar && List.mem e.typ.base [ T.Date; T.Time ]
+      if e.typ.shape = Some Scalar && List.mem (T.scalar e.typ) [ T.Date; T.Time ]
       then Tables.captured_date value
       else value
     | Constant c -> constant c
@@ -693,6 +694,7 @@ module Make (Tables : TABLES) = struct
        | Bool, _ -> double (go x)
        | Float, Int -> whole_range checking (go x)
        | _ -> go x)
+    | Nominal x -> go x
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> approximately (go a) (go b)
@@ -716,6 +718,8 @@ module Make (Tables : TABLES) = struct
     | Count -> double (R.qualified "dplyr" "n" [])
     | Each ([ (id, ({ node = Sequence _; _ } as range)) ], { node = Convert x; _ })
       when x.node = Variable id -> go range
+    | Sequence ({ node = Constant (Int first); _ }, { node = Count; _ })
+      when first = Integer.one -> Tables.places
     | Sequence (first, last) -> Tables.range (go first) (go last)
     | Reduce (r, C.Decided policy, x)
       when C.shape x = Scalar && not (C.exists is_sequence x) ->
@@ -1203,6 +1207,7 @@ module Make (Tables : TABLES) = struct
         in
         located
           (Tables.pivot_wider input ~ids ~key:names_from ~value:values_from ~levels ~fill)
+      | Mutate { name; value; _ } when C.is_column name value -> input
       | Mutate
           { name
           ; value =
@@ -1657,6 +1662,7 @@ module Tibbles = struct
   let choose c a b = R.If (c, a, b)
   let product = product
   let range = R_range.range
+  let places = range (R.Number "1") (R.qualified "dplyr" "n" [])
   let time_extreme = clock
   let captured_date = Fun.id
 
@@ -2009,6 +2015,7 @@ module Tidypolars = struct
   let distinct = n_distinct
   let product x = R.call "rp_product" [ x ]
   let range first last = R.call "rp_range" [ first; last ]
+  let places = R.call "row_number" []
 
   (* A Date from outside the table stays an R value, which tidypolars cannot
      combine with a column. coalesce makes it a column expression. *)

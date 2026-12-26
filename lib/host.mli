@@ -39,6 +39,7 @@ type display =
   | Option of display
   | Tuple of display list
   | Record of (string * display) list
+  | Wrapped of string * display
 
 val display : Ground.t -> display
 val descriptor : display -> Yojson.Basic.t
