@@ -66,7 +66,7 @@ and ('t, 'e) axis =
       }
 
 and ('t, 'e) cross =
-  { among : string list
+  { among : (string * 't) list
   ; within : string list
   ; domains : ('t, 'e) axis list
   ; present : bool
@@ -120,6 +120,11 @@ and ('t, 'e) operation =
       }
   | Arrange of ('e * direction) list
   | Take of int
+  | Sample of
+      { n : 'e
+      ; seed : 'e
+      ; by : string list
+      }
   | Distinct of string list
   | Pivot_longer of
       { ids : string list

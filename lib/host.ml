@@ -10,6 +10,7 @@ type names =
   ; bound : (int, string) Hashtbl.t
   ; used : (string, unit) Hashtbl.t
   ; next : (string, int) Hashtbl.t
+  ; values : (int, C.expr) Hashtbl.t
   ; checked : bool
   ; root : Location.root
   ; rooted_files : bool ref
@@ -21,6 +22,7 @@ let names ?(digits = Display.default_digits) root reserved =
   ; bound = Hashtbl.create 64
   ; used = Hashtbl.create 64
   ; next = Hashtbl.create 64
+  ; values = Hashtbl.create 64
   ; checked = false
   ; root
   ; rooted_files = ref false
@@ -59,14 +61,19 @@ let file names path =
 
 let uses_root names = !(names.rooted_files)
 
-let refuse_enum_column (e : C.expr) =
-  if T.levels e.typ <> None
-  then
-    Diagnostic.fail
-      ~span:e.span
-      Unsupported_column_type
-      "Table verbs do not take enum values yet"
+let stored (e : C.expr) =
+  match T.payload e.typ with
+  | Enum { levels; _ } ->
+    let constant literal : C.constant =
+      match Terms.constant e.span literal with
+      | Number i -> Int i
+      | value -> value
+    in
+    List.map (fun (tag, literal) -> tag, constant literal) levels
+  | _ -> invalid_arg "Only an enum has stored values"
 ;;
+
+let stored_as_named = List.for_all (fun (tag, (value : C.constant)) -> value = Text tag)
 
 let needs_inline names body =
   (names.checked && C.integer_arithmetic body) || C.orders_enums body
@@ -110,6 +117,30 @@ let name names (id : C.id) =
     Hashtbl.replace names.used chosen ();
     Hashtbl.replace names.bound id.stamp chosen;
     chosen
+;;
+
+let bind names bound =
+  List.iter
+    (fun ((id : C.id), value) -> Hashtbl.replace names.values id.stamp value)
+    bound
+;;
+
+let unproven names e =
+  if names.checked
+  then Fact.unproven ~values:(fun (id : C.id) -> Hashtbl.find_opt names.values id.stamp) e
+  else []
+;;
+
+let unproven_domain names e =
+  let domains =
+    List.filter_map
+      (fun o ->
+         Option.map
+           (fun (operand, domain) -> operand, (domain, Fact.violation_text o))
+           (Fact.domain o))
+      (unproven names e)
+  in
+  fun operand -> List.assq_opt operand domains
 ;;
 
 type display =

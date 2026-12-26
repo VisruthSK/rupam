@@ -280,22 +280,17 @@ let in_domain names (e : C.expr) go =
     | Nonnegative -> Less
     | Positive -> Less_equal
   in
-  let obligations = if Host.checked names then Fact.unproven e else [] in
+  let domain_of = Host.unproven_domain names e in
   fun x ->
-    List.find_map
-      (function
-        | Fact.Domain (y, domain) as o when y == x ->
-          Some
-            (R.call
-               "rp_domain"
-               [ go x
-               ; R.Function
-                   ([ "rp_x" ], R.Binary (broken domain, R.Name "rp_x", R.Number "0"))
-               ; R.String (Fact.violation_text o)
-               ])
-        | Domain _ | Power _ -> None)
-      obligations
-    |> Option.value ~default:(go x)
+    match domain_of x with
+    | None -> go x
+    | Some (domain, violation) ->
+      R.call
+        "rp_domain"
+        [ go x
+        ; R.Function ([ "rp_x" ], R.Binary (broken domain, R.Name "rp_x", R.Number "0"))
+        ; R.String violation
+        ]
 ;;
 
 let structural (t : T.t) =
@@ -449,6 +444,14 @@ let byte_order = {|invisible(Sys.setlocale("LC_COLLATE", "C"))|}
 module Make (Tables : Dplyr.TABLES) = struct
   module D = Dplyr.Make (Tables)
 
+  let texts_of_enums (t : C.table) table =
+    match List.filter (fun (_, typ) -> T.levels typ <> None) t.schema with
+    | [] -> table
+    | columns ->
+      let text (name, _) = R.Named (name, R.call "as.character" [ R.Name name ]) in
+      R.pipe table (R.Call (R.Name "mutate", List.map text columns))
+  ;;
+
   let rec value names (e : C.expr) = R.Located (e.span, node names e)
 
   and node names (e : C.expr) : R.expr =
@@ -480,6 +483,20 @@ module Make (Tables : Dplyr.TABLES) = struct
         (match invalid with
          | Fails -> Dplyr.parsed_value ~checked:(Host.checked names) Date_text text day
          | Is_missing -> day)
+    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+      let levels = Host.stored e in
+      let checked = Host.checked names in
+      let value = go x in
+      if invalid = Fails && (not checked) && Host.stored_as_named levels
+      then value
+      else (
+        let stored = R.call "c" (List.map (fun (_, s) -> Dplyr.constant s) levels) in
+        let named =
+          R.Index (level_names (List.map fst levels), R.call "match" [ value; stored ])
+        in
+        match invalid with
+        | Fails -> Dplyr.parsed_value ~checked Stored_value value named
+        | Is_missing -> named)
     | Builtin (Sorted, [ x ]) when T.levels x.typ <> None ->
       let levels = Option.get (T.levels x.typ) in
       R.Index
@@ -508,7 +525,7 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.Binary (operator op, position (go a), position (go b))
     | Binary (Equal, a, b) when structural a.typ -> equal a.typ (go a) (go b)
     | Binary (Not_equal, a, b) when structural a.typ -> R.Not (equal a.typ (go a) (go b))
-    | Binary (Power, a, b) when Host.checked names && Fact.unproven e <> [] ->
+    | Binary (Power, a, b) when Host.unproven names e <> [] ->
       R.call "rp_power" [ go a; go b; R.String (Fact.violation_text (Fact.Power (a, b))) ]
     | Binary (op, a, b) ->
       let go = in_domain names e go in
@@ -540,6 +557,7 @@ module Make (Tables : Dplyr.TABLES) = struct
                    | Generic | Listed -> false)
                 bound -> go (Dialect.lifted bound body)
     | Lift (bound, body) ->
+      Host.bind names bound;
       let tests = List.map (fun (id, (x : C.expr)) -> absent x.typ (name id)) bound in
       let test =
         List.fold_left
@@ -596,7 +614,9 @@ module Make (Tables : Dplyr.TABLES) = struct
           if Host.prints_natively names
           then []
           else [ R.Named ("shapes", R.String (Yojson.Basic.to_string shapes)) ] )
-    | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], go body)
+    | Let (id, v, body) ->
+      Host.bind names [ id, v ];
+      R.Block ([ Host.name names id, go v ], go body)
     | Tuple xs -> R.call "list" (List.map go xs)
     | List xs -> vector e.typ (List.map go xs)
     | Sequence (a, b) -> range (go a) (go b)
@@ -652,14 +672,15 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Embedded (Transform (Lookup t)) ->
       named_once
         "row"
-        (D.tibble ~scalar:(value names) names t)
+        (texts_of_enums t (D.tibble ~scalar:(value names) names t))
         (fun row ->
            R.If
              ( R.Binary (Equal, R.call "nrow" [ row ], R.Number "0")
              , R.Null
              , R.call "as.list" [ row ] ))
     | Embedded (Transform (Pull t)) ->
-      R.call "pull" [ D.tibble ~scalar:(value names) names t ]
+      let pulled = R.call "pull" [ D.tibble ~scalar:(value names) names t ] in
+      if T.levels e.typ = None then pulled else R.call "as.character" [ pulled ]
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span

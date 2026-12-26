@@ -567,21 +567,17 @@ let in_domain names (e : C.expr) go =
     | Nonnegative -> Less
     | Positive -> Less_equal
   in
-  let obligations = if Host.checked names then Fact.unproven e else [] in
+  let domain_of = Host.unproven_domain names e in
   fun x ->
-    List.find_map
-      (function
-        | Fact.Domain (y, domain) as o when y == x ->
-          Some
-            (P.call
-               "rp_domain"
-               [ go x
-               ; P.Lambda ([ "rp_x" ], P.Binary (broken domain, P.Name "rp_x", P.Int "0"))
-               ; P.Str (Fact.violation_text o)
-               ])
-        | Domain _ | Power _ -> None)
-      obligations
-    |> Option.value ~default:(go x)
+    match domain_of x with
+    | None -> go x
+    | Some (domain, violation) ->
+      P.call
+        "rp_domain"
+        [ go x
+        ; P.Lambda ([ "rp_x" ], P.Binary (broken domain, P.Name "rp_x", P.Int "0"))
+        ; P.Str violation
+        ]
 ;;
 
 let format_date value picture =
@@ -647,6 +643,18 @@ and node names (e : C.expr) : P.expr =
     P.Call
       ( P.Name "sorted"
       , [ P.Positional (go x); P.Keyword ("key", P.Attribute (P.List order, "index")) ] )
+  | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+    let levels = Host.stored e in
+    let named =
+      P.Dict (List.map (fun (tag, value) -> constant value, P.Str tag) levels)
+    in
+    let found () = P.meth named "get" [ P.Positional (go x) ] in
+    (match invalid with
+     | Is_missing -> found ()
+     | Fails when Host.checked names ->
+       P.call "rp_parsed" [ found (); P.Str (Prelude.expected Stored_value) ]
+     | Fails when Host.stored_as_named levels -> go x
+     | Fails -> P.Subscript (named, go x))
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)
@@ -689,7 +697,7 @@ and node names (e : C.expr) : P.expr =
     else if integer
     then P.call "rp_int" [ v ]
     else P.call "rp_real" [ v ]
-  | Binary (Power, a, b) when Host.checked names && Fact.unproven e <> [] ->
+  | Binary (Power, a, b) when Host.unproven names e <> [] ->
     as_float
       (P.call "rp_power" [ go a; go b; P.Str (Fact.violation_text (Fact.Power (a, b))) ])
   | Binary (Power, a, b) -> as_float (P.Binary (Power, go a, go b))
@@ -712,6 +720,7 @@ and node names (e : C.expr) : P.expr =
   | Convert x -> as_float (go x)
   | Nominal x -> go x
   | Lift (bound, body) ->
+    Host.bind names bound;
     let tests =
       List.map (fun (id, x) -> is_none (P.Walrus (Host.name names id, go x))) bound
     in
@@ -750,6 +759,7 @@ and node names (e : C.expr) : P.expr =
     then values
     else P.call "rp_variant" [ values; P.Str (Yojson.Basic.to_string shapes) ]
   | Let (id, v, body) ->
+    Host.bind names [ id, v ];
     P.Call (P.Lambda ([ Host.name names id ], go body), [ P.Positional (go v) ])
   | Tuple xs -> P.Tuple (List.map go xs)
   | List xs -> P.List (List.map go xs)

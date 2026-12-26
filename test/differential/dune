@@ -19,3 +19,13 @@
  (deps .here small.csv)
  (action
   (run %{exe:long_session.exe})))
+
+(executable
+ (name worker_scope)
+ (modules worker_scope)
+ (libraries rupam rupam_native))
+
+(rule
+ (alias integration)
+ (action
+  (run %{exe:worker_scope.exe})))
