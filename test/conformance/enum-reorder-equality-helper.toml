@@ -1,0 +1,19 @@
+status = "active"
+title = "Equality in a helper across two orders"
+section = "types.md#variants-and-enums"
+program = '''`same(a, b) := a == b` called with two orders'''
+expected = '''orders do not matter to equality'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+same(a, b) := a == b
+t := Table([{id = 1, size = Low}, {id = 2, size = High}, {id = 3, size = Mid}])
+r := t |> mutate(x := same(size, enum_reorder(size, levels = [High, Mid, Low])))
+'''
+
+[expect]
+value = '''id,size,x
+1,Low,TRUE
+2,High,TRUE
+3,Mid,TRUE'''

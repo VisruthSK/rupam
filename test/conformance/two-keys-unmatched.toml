@@ -1,0 +1,15 @@
+status = "active"
+title = "Rows with no match on two columns"
+section = "tables.md#keys-and-joins"
+program = '''`left_join(l, r, by = [a, b], relationship = one_to_one, unmatched = error)`'''
+expected = '''`join-keys`: `a` alone matches, but not both'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = "y", v = 20}, {a = 2, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 2, b = "y", w = 200}])
+result := left_join(l, r, by = [a, b], relationship = one_to_one, unmatched = error)
+'''
+
+[expect]
+diagnostic = "join-keys"

@@ -1,0 +1,15 @@
+status = "active"
+title = "Comparison at the end of an echoed slot"
+section = "syntax.md#literals"
+program = '''`"{a == b=}"` and `"{a=}"`'''
+expected = '''a last `=` echoes the expression; `==`, `<=` and `>=` belong to it'''
+
+[run]
+source = '''
+a := 1
+b := 2
+("{a == b=}", "{a <= b}", "{a=}")
+'''
+
+[expect]
+value = '''("a == b=FALSE", "TRUE", "a=1")'''

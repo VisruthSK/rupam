@@ -1,0 +1,21 @@
+status = "active"
+title = "A helper takes any order"
+section = "types.md#variants-and-enums"
+program = '''`small(x: Size) := x < Mid` on a declared and a reordered column'''
+expected = '''each call compares in the order of its argument'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+small(x: Size) := x < Mid
+t := Table([{id = 1, size = Low}, {id = 2, size = High}, {id = 3, size = Mid}])
+s := t |> mutate(size := enum_reorder(size, levels = [High, Mid, Low]))
+a := t |> mutate(small := small(size)) |> select(id, small)
+r := s |> mutate(small := small(size)) |> select(id, small) |> left_join(a |> rename(before := small), by = id, relationship = one_to_one)
+'''
+
+[expect]
+value = '''id,small,before
+1,FALSE,TRUE
+2,TRUE,FALSE
+3,FALSE,FALSE'''

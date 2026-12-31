@@ -1,0 +1,14 @@
+status = "active"
+title = "A comparing helper keeps one type"
+section = "types.md#variants-and-enums"
+program = '''`same({a = 1}, {a = "a"})` where `same(x, y) := x == y`'''
+expected = '''`type-mismatch`'''
+
+[run]
+source = '''
+same(x, y) := x == y
+same({a = 1}, {a = "a"})
+'''
+
+[expect]
+diagnostic = "type-mismatch"

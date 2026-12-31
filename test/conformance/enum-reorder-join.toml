@@ -1,0 +1,20 @@
+status = "active"
+title = "Joining a reordered enum"
+section = "types.md#variants-and-enums"
+program = '''`left_join` of a `Size` key with its reordered enum'''
+expected = '''the rows match, and the left table keeps its order'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+t := Table([{id = 1, size = Low}, {id = 2, size = High}, {id = 3, size = Mid}])
+s := t |> mutate(size := enum_reorder(size, levels = [High, Mid, Low]))
+n := s |> mutate(n := id * 10) |> select(size, n)
+r := t |> left_join(n, by = size, relationship = one_to_one) |> arrange(size)
+'''
+
+[expect]
+value = '''id,size,n
+1,Low,10
+3,Mid,30
+2,High,20'''

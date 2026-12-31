@@ -1,0 +1,13 @@
+status = "active"
+title = "Escaped hidden characters are shown escaped"
+section = "syntax.md#literals"
+program = '''`"a\u{202e}b\u{ad}\u{e0041}"`'''
+expected = '''the text prints with the same escapes on every target'''
+
+[run]
+source = '''
+"a\u{202e}b\u{ad}\u{e0041}"
+'''
+
+[expect]
+value = '''"a\u{202e}b\u{ad}\u{e0041}"'''

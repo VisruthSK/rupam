@@ -67,4 +67,27 @@ theorem Enum.order_by_position (enum : Enum stored) (left right : enum.Level) :
     cases rightAt
     exact before
 
+theorem Enum.reorder_total (source target : Enum stored)
+    (covers : ∀ name, name ∈ source.names → name ∈ target.names) (level : source.Level) :
+    ∃ moved : target.Level, target.name moved = source.name level ∧
+      ∀ other : target.Level, target.name other = source.name level → other = moved := by
+  obtain ⟨index, inside, found⟩ :=
+    List.getElem_of_mem (covers (source.name level) (List.getElem_mem level.isLt))
+  refine ⟨⟨index, inside⟩, found, ?_⟩
+  intro other same
+  exact target.name_injective (same.trans found.symm)
+
+theorem Enum.reorder_keeps_equality (source target : Enum stored)
+    {left right : source.Level} {leftMoved rightMoved : target.Level}
+    (leftSame : target.name leftMoved = source.name left)
+    (rightSame : target.name rightMoved = source.name right) :
+    leftMoved = rightMoved ↔ left = right := by
+  constructor
+  · intro same
+    subst same
+    exact source.name_injective (leftSame.symm.trans rightSame)
+  · intro same
+    subst same
+    exact target.name_injective (leftSame.trans rightSame.symm)
+
 end Rupam

@@ -10,7 +10,7 @@ let explain (t : C.table) =
     | Join j ->
       source j.left
       @ source j.right
-      @ [ Printf.sprintf "%s join on %s" (C.join_name j.kind) j.key ]
+      @ [ Printf.sprintf "%s join on %s" (C.join_name j.kind) (String.concat ", " j.on) ]
     | Rows _ -> [ "build a table from records" ]
     | Bind_rows tables ->
       List.concat_map source tables

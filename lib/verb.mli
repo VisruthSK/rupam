@@ -32,7 +32,7 @@ type _ option_ =
   | Missing : Program.policy option_
   | Group_missing : Program.policy option_
   | By : string list option_
-  | Join_by : (string * string) option_
+  | Join_by : (string * string) list option_
   | Relationship : Program.relationship option_
   | Unmatched : bool option_
   | N : int option_

@@ -38,7 +38,8 @@ let open_end start finish edge =
 %token <Syntax.edge * Syntax.edge> RANGE
 %token BIND CONTRACT AS FN IF ELSE
 %token <string> NAME QUOTED INT FLOAT STRING TAP DATE TIME REGEX COMMENT TYPE_ARG
-%token <Syntax.piece list> TEMPLATE PATH
+%token TEMPLATE PATH_TEMPLATE TEMPLATE_END SLOT COLONS
+%token <string> PATH PIECE FORMAT ECHO SLOT_END
 %token TRUE FALSE NONE
 %token IN LB RB LC RC
 %token WALRUS LP RP COMMA EQ DOT PIPE DOLLAR CARET ARROW END SEMI EOF
@@ -169,7 +170,9 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
  | LP expr COMMA values trailing RP { at $startpos $endpos (Tuple ($2 :: List.rev $4)) }
  | ident { at $startpos $endpos (Name (Bare,$1)) } | DOLLAR ident { at $startpos $endpos (Name (Column,$2)) }
  | CARET ident { at $startpos $endpos (Name (Lexical,$2)) } | literal { at $startpos $endpos (Literal $1) }
- | TEMPLATE { at $startpos $endpos (Interpolate $1) } | PATH { at $startpos $endpos (Path $1) }
+ | TEMPLATE pieces TEMPLATE_END { at $startpos $endpos (Interpolate (List.rev $2)) }
+ | PATH { at $startpos $endpos (Path (if $1 = "" then [] else [Text_piece $1])) }
+ | PATH_TEMPLATE pieces TEMPLATE_END { at $startpos $endpos (Path (List.rev $2)) }
  | LP expr RP { $2 } | expr DOT ident { at $startpos $endpos (Field ($1,$3)) }
  | expr LP args RP {
      let callee = match $1.form with
@@ -224,4 +227,9 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
  | expr OR expr { at $startpos $endpos (Binary (Or,$1,$3)) }
  | expr COLON expr { at $startpos $endpos (Range ($1,$3)) }
 ;
+pieces: /* empty */ { [] } | pieces PIECE { Text_piece $2 :: $1 } | pieces slot { $2 :: $1 };
+slot: SLOT expr FORMAT SLOT_END { Slot { value = $2; format = Some $3; echo = None; written = $4 } }
+ | SLOT expr ECHO SLOT_END { Slot { value = $2; format = None; echo = Some $3; written = $4 } }
+ | SLOT expr SLOT_END { Slot { value = $2; format = None; echo = None; written = $3 } }
+ | SLOT FN SLOT_END { Placeholder { at = $startpos($2), $endpos($2); name = Identifier.spelling Fn } };
 ident: NAME { $1 } | QUOTED { $1 };

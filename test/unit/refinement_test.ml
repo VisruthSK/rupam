@@ -14,7 +14,7 @@ let show source =
     let env, _ =
       Elaborate.program
         (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
-        (Frontend.parse (Lexing.from_string program))
+        (Frontend.read program)
     in
     List.iter
       (fun (name, _, description) ->
@@ -368,7 +368,7 @@ let%expect_test "a relation and an interval bound each other" =
 ;;
 
 let explain source =
-  match Frontend.parse (Lexing.from_string source) with
+  match Frontend.read source with
   | items ->
     (match
        Elaborate.program
