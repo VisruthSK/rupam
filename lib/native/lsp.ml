@@ -46,8 +46,16 @@ let position text (p : Lexing.position) =
     ]
 ;;
 
+let last text : Lexing.position =
+  let pos_bol = Option.fold ~none:0 ~some:succ (String.rindex_opt text '\n') in
+  { pos_fname = ""
+  ; pos_lnum = List.length (String.split_on_char '\n' text)
+  ; pos_bol
+  ; pos_cnum = String.length text
+  }
+;;
+
 let inspect text =
-  let buf = Lexing.from_string text in
   let symbols = ref [] in
   let issue (a, b) message =
     [ `Assoc
@@ -60,7 +68,7 @@ let inspect text =
   in
   let diagnostics =
     try
-      let ds = Frontend.parse buf in
+      let ds = Frontend.read text in
       let env =
         List.fold_left
           (fun env d -> fst (Elaborate.item env d))
@@ -81,7 +89,8 @@ let inspect text =
     with
     | Diagnostic.Error { span = Some span; message; _ } -> issue span message
     | Diagnostic.Error { span = None; message; _ } ->
-      issue (buf.lex_start_p, buf.lex_curr_p) message
+      let finish = last text in
+      issue (finish, finish) message
   in
   !symbols, diagnostics
 ;;

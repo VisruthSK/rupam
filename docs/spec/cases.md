@@ -24,6 +24,11 @@ results are compared. A pending case is specified but not yet implemented.
 | path-interpolation-constant | Path interpolation computed statically | `name := "sales"; read_csv(p"conformance/data/{name}.csv")` | the sales table: the interpolated piece is known statically, so the input is resolved and locked | active |
 | path-literal | Path literal | `read_csv(p"conformance/data/sales.csv")` | the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path` | active |
 | regex-literal-checked-statically | Regex literal validated statically | `select(matches(r"[z-a]"))` | `syntax-error`: the class range runs backwards | active |
+| slot-echo-comparison | Comparison at the end of an echoed slot | `"{a == b=}"` and `"{a=}"` | a last `=` echoes the expression; `==`, `<=` and `>=` belong to it | active |
+| slot-nested-string | String inside a string slot | `"{str_length("x")}"` and a string slot inside a string slot | a slot holds any expression, including another string | active |
+| slot-unclosed | Unclosed string slot | `"{a"` | `bad-interpolation` at the opening brace | active |
+| slot-unfinished-expression | Unfinished expression in a string slot | `"{a <=}"` | `bad-interpolation` inside the slot, never an unfinished program | active |
+| text-names-runtime-helper | Text that names a runtime helper | `"call rp_int_sum"` | the text; the generated script defines no helper it does not call | active |
 | time-literal-checked-statically | Time literal validated statically | `t"24:00"`, `t"9:30"` | `syntax-error`: a time is `hh:mm` or `hh:mm:ss` from `00:00` to `23:59:59` | active |
 | time-literal | Time literal | `t"09:30"` | a value of type `Time` | active |
 | unicode-escape | Unicode escape | `"caf\u{e9}"` | the string `café` | active |

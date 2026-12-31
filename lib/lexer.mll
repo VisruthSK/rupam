@@ -13,31 +13,51 @@ let edge : char option -> Syntax.edge = function
   | Some _ -> { closed = true; marked = true }
   | None -> { closed = true; marked = false }
 
+type positioned = token * Lexing.position * Lexing.position
+
+type context =
+  { tokens : positioned Queue.t
+  ; enclosing : Syntax.span option
+  }
+
+type t =
+  { lexbuf : Lexing.lexbuf
+  ; context : context
+  }
+
 type kind = Text | Path
 
 type literal =
   { kind : kind
+  ; opening : Lexing.position
+  ; body : Lexing.position
+  ; context : context
+  ; parts : positioned Queue.t
   ; chars : Buffer.t
-  ; written : Buffer.t
-  ; mutable pieces : Syntax.piece list
+  ; mutable since : Lexing.position
   ; mutable backslash : bool
   }
 
-let literal kind =
-  { kind; chars = Buffer.create 16; written = Buffer.create 16; pieces = []; backslash = false }
+let literal kind context (lexbuf : Lexing.lexbuf) =
+  { kind
+  ; opening = lexbuf.lex_start_p
+  ; body = lexbuf.lex_curr_p
+  ; context
+  ; parts = Queue.create ()
+  ; chars = Buffer.create 16
+  ; since = lexbuf.lex_curr_p
+  ; backslash = false
+  }
 
-let flush s =
+let slice (lexbuf : Lexing.lexbuf) (first : Lexing.position) (last : Lexing.position) =
+  Bytes.sub_string lexbuf.lex_buffer first.pos_cnum (last.pos_cnum - first.pos_cnum)
+
+let flush s finish =
   if Buffer.length s.chars > 0 then (
-    s.pieces <- Syntax.Text_piece (Buffer.contents s.chars) :: s.pieces;
+    Queue.add (PIECE (Buffer.contents s.chars), s.since, finish) s.parts;
     Buffer.clear s.chars)
 
-let add s text written =
-  Buffer.add_string s.chars text;
-  if s.kind = Path then Buffer.add_string s.written written
-
-let separator s rest =
-  s.backslash <- true;
-  add s "/" ("/" ^ rest)
+let add s text = Buffer.add_string s.chars text
 
 let escaped = function
   | 'n' -> "\n"
@@ -59,33 +79,67 @@ let spanning rule lexbuf =
   lexbuf.lex_start_p <- start;
   token
 
-let finish s =
-  flush s;
-  match s.kind, List.rev s.pieces with
-  | Path, _ when s.backslash ->
+let opened token (start : Lexing.position) finish =
+  match token with
+  | TEMPLATE -> { start with pos_cnum = start.pos_cnum + 1 }
+  | PATH_TEMPLATE -> { start with pos_cnum = start.pos_cnum + 2 }
+  | _ -> finish
+
+let with_slashes path =
+  let fixed = Buffer.create (String.length path) in
+  let rec copy = function
+    | '\\' :: (('"' | '{' | '}') as c) :: rest ->
+      Buffer.add_char fixed '\\';
+      Buffer.add_char fixed c;
+      copy rest
+    | '\\' :: '\\' :: rest | '\\' :: rest ->
+      Buffer.add_char fixed '/';
+      copy rest
+    | c :: rest ->
+      Buffer.add_char fixed c;
+      copy rest
+    | [] -> Buffer.contents fixed
+  in
+  copy (List.of_seq (String.to_seq path))
+
+let unclosed span = Diagnostic.fail ~span Bad_interpolation "Unclosed { in a string"
+
+let finish s (lexbuf : Lexing.lexbuf) =
+  let closing = lexbuf.lex_start_p in
+  lexbuf.lex_start_p <- s.opening;
+  if s.backslash then
     Diagnostic.fail
       Syntax_error
-      ("A path separates directories with /, not \\. Write p\"" ^ Buffer.contents s.written ^ "\"")
-  | Path, pieces -> PATH pieces
-  | Text, [] -> STRING ""
-  | Text, [ Text_piece text ] -> STRING text
-  | Text, pieces -> TEMPLATE pieces
+      ("A path separates directories with /, not \\. Write p\""
+       ^ with_slashes (slice lexbuf s.body closing)
+       ^ "\"");
+  if Queue.is_empty s.parts then (
+    match s.kind with
+    | Text -> STRING (Buffer.contents s.chars)
+    | Path -> PATH (Buffer.contents s.chars))
+  else (
+    flush s closing;
+    Queue.transfer s.parts s.context.tokens;
+    Queue.add (TEMPLATE_END, closing, lexbuf.lex_curr_p) s.context.tokens;
+    match s.kind with
+    | Text -> TEMPLATE
+    | Path -> PATH_TEMPLATE)
 }
 let digit = ['0'-'9']
 let number = digit ('_'? digit)*
 let exponent = ['e' 'E'] ['+' '-']? number
 let start = ['a'-'z' 'A'-'Z' '_' '\128'-'\255']
 let id = start (start | digit)*
-rule token = parse
- | [' ' '\t']+ { token lexbuf }
+rule token context = parse
+ | [' ' '\t']+ { token context lexbuf }
  | '#' ([^'\n' '\r']* as text) { COMMENT text }
  | "\r\n" | '\n' | '\r' { Lexing.new_line lexbuf; END }
  | id as s { if Identifier.valid s then word s else Diagnostic.fail Syntax_error "Invalid Unicode identifier" }
  | '`' { spanning (quoted (Buffer.create 16)) lexbuf }
  | number as n { INT (digits n) }
  | number ('.' number exponent? | exponent) as n { FLOAT (digits n) }
- | '"' { spanning (string (literal Text)) lexbuf }
- | 'p' '"' { spanning (string (literal Path)) lexbuf }
+ | '"' { string (literal Text context lexbuf) lexbuf }
+ | 'p' '"' { string (literal Path context lexbuf) lexbuf }
  | 'd' '"' ([^'"' '\n']* as s) '"' { DATE s }
  | 't' '"' ([^'"' '\n']* as s) '"' { TIME s }
  | 'r' '"' ([^'"' '\n']* as s) '"' { REGEX s }
@@ -101,20 +155,20 @@ rule token = parse
  | '>' { GT } | '<' { LT } | "=>" { ARROW } | "|>" { PIPE }
  | "??" { FALLBACK } | "match?" { MATCH_PRESENT }
  | '+' { PLUS } | '-' { MINUS } | '*' { TIMES } | '/' { DIV } | '%' { MOD }
- | ":=" { WALRUS } | ':' { COLON } | '$' { DOLLAR } | '^' { CARET } | '~' { TILDE }
+ | ":=" { WALRUS } | "::" { COLONS } | ':' { COLON } | '$' { DOLLAR } | '^' { CARET } | '~' { TILDE }
  | eof { EOF } | _ as c { Diagnostic.fail Syntax_error (Printf.sprintf "Unexpected character %C" c) }
 and string s = parse
- | '"' { finish s }
- | '\\' (['"' '{' '}'] as c) { add s (String.make 1 c) (Printf.sprintf "\\%c" c); string s lexbuf }
+ | '"' { finish s lexbuf }
+ | '\\' (['"' '{' '}'] as c) { add s (String.make 1 c); string s lexbuf }
  | '\\' (['\\' '\'' 'n' 't' 'r'] as c)
    { (match s.kind with
-      | Text -> add s (escaped c) ""
-      | Path -> separator s (if c = '\\' then "" else String.make 1 c));
+      | Text -> add s (escaped c)
+      | Path -> s.backslash <- true);
      string s lexbuf }
  | "\\u{" (['0'-'9' 'a'-'f' 'A'-'F']* as hex) '}'
    { (match s.kind with
-      | Text -> add s (code_point hex) ""
-      | Path -> separator s ("u{" ^ hex ^ "}"));
+      | Text -> add s (code_point hex)
+      | Path -> s.backslash <- true);
      string s lexbuf }
  | '\\'
    { (match s.kind with
@@ -122,40 +176,116 @@ and string s = parse
         Diagnostic.fail
           Syntax_error
           "This string has an unknown escape. A string takes \\\\, \\\", \\', \\n, \\t, \\r, \\{, \\} and \\u{hex}"
-      | Path -> separator s "");
+      | Path -> s.backslash <- true);
      string s lexbuf }
  | '{'
-   { let start = Lexing.lexeme_start_p lexbuf in
-     let source, format = hole 0 (Buffer.create 16) lexbuf in
-     flush s;
-     s.pieces <- Hole { at = (start, Lexing.lexeme_end_p lexbuf); source; spec = format } :: s.pieces;
-     if s.kind = Path then
-       Buffer.add_string s.written
-         ("{" ^ source ^ Option.fold ~none:"" ~some:(fun f -> "::" ^ f) format ^ "}");
+   { let opening = lexbuf.lex_start_p and first = lexbuf.lex_curr_p in
+     flush s opening;
+     let add token start finish = Queue.add (token, start, finish) s.parts in
+     add SLOT opening first;
+     let context = { tokens = Queue.create (); enclosing = Some (opening, first) } in
+     let release = Option.iter (fun (start, finish) -> add EQ start finish) in
+     let close written =
+       add (SLOT_END written) lexbuf.lex_start_p lexbuf.lex_curr_p in
+     let rec read braces enclosed equals =
+       let token = token context lexbuf in
+       let start = lexbuf.lex_start_p and finish = lexbuf.lex_curr_p in
+       match token with
+       | RC when braces = 0 ->
+         let written = slice lexbuf first start in
+         Option.iter (fun (start, finish) -> add (ECHO (String.trim written)) start finish) equals;
+         close written
+       | COLONS when enclosed = 0 ->
+         release equals;
+         let written = slice lexbuf first start in
+         let spec = hole_format (opening, first) lexbuf in
+         add (FORMAT spec) start lexbuf.lex_start_p;
+         close written
+       | EQ ->
+         release equals;
+         read braces enclosed (Some (start, finish))
+       | END | EOF -> unclosed (opening, first)
+       | COMMENT _ ->
+         Diagnostic.fail Bad_interpolation "A string slot cannot hold a comment"
+       | token ->
+         release equals;
+         add token start (opened token start finish);
+         Queue.transfer context.tokens s.parts;
+         let deeper, wider =
+           match token with
+           | LC -> 1, 1
+           | RC -> -1, -1
+           | LP | LB -> 0, 1
+           | RP | RB -> 0, -1
+           | _ -> 0, 0
+         in
+         read (braces + deeper) (enclosed + wider) None
+     in
+     read 0 0 None;
+     s.since <- lexbuf.lex_curr_p;
      string s lexbuf }
  | '}' { Diagnostic.fail Bad_interpolation "Unmatched } in a string; write \\} for a literal brace" }
- | '\n' | '\r' | eof { Diagnostic.fail Syntax_error "This string is not closed before the end of the line" }
- | [^ '"' '\\' '{' '}' '\n' '\r']+ as text { add s text text; string s lexbuf }
-and hole depth buffer = parse
- | "::" { if depth = 0 then Buffer.contents buffer, Some (hole_format lexbuf)
-          else (Buffer.add_string buffer "::"; hole depth buffer lexbuf) }
- | '`' { Buffer.add_char buffer '`'; hole_identifier depth buffer lexbuf }
- | '{' { Buffer.add_char buffer '{'; hole (depth + 1) buffer lexbuf }
- | '}'
-   { if depth = 0 then Buffer.contents buffer, None
-     else (Buffer.add_char buffer '}'; hole (depth - 1) buffer lexbuf) }
- | '"' | '\n' | '\r' | eof { Diagnostic.fail Bad_interpolation "Unclosed { in a string" }
- | _ as c { Buffer.add_char buffer c; hole depth buffer lexbuf }
-and hole_identifier depth buffer = parse
- | "``" { Buffer.add_string buffer "``"; hole_identifier depth buffer lexbuf }
- | '`' { Buffer.add_char buffer '`'; hole depth buffer lexbuf }
- | '"' | '\n' | '\r' | eof { Diagnostic.fail Bad_interpolation "Unclosed quoted identifier in a string slot" }
- | _ as c { Buffer.add_char buffer c; hole_identifier depth buffer lexbuf }
-and hole_format = parse
- | ([^ '"' '\n' '\r' '{' '}']* as spec) '}' { spec }
- | "" { Diagnostic.fail Bad_interpolation "Unclosed format in a string slot" }
+ | '\n' | '\r' | eof
+   { match s.context.enclosing with
+     | Some span -> unclosed span
+     | None -> Diagnostic.fail Syntax_error "This string is not closed before the end of the line" }
+ | [^ '"' '\\' '{' '}' '\n' '\r']+ as text { add s text; string s lexbuf }
+and hole_format opening = parse
+ | [^ '"' '\n' '\r' '{' '}']* as spec { hole_end opening lexbuf; spec }
+and hole_end opening = parse
+ | '}' { () }
+ | "" { Diagnostic.fail ~span:opening Bad_interpolation "Unclosed format in a string slot" }
 and quoted buffer = parse
  | "``" { Buffer.add_char buffer '`'; quoted buffer lexbuf }
  | '`' { QUOTED (Buffer.contents buffer) }
  | [^'`' '\n' '\r']+ as s { Buffer.add_string buffer s; quoted buffer lexbuf }
  | eof | '\n' | '\r' { Diagnostic.fail Syntax_error "Unterminated quoted identifier" }
+{
+let first_invalid source =
+  let rec scan i =
+    let decoded = String.get_utf_8_uchar source i in
+    if Uchar.utf_decode_is_valid decoded then scan (i + Uchar.utf_decode_length decoded) else i
+  in
+  scan 0
+
+let locate file source offset =
+  let rec scan (p : Lexing.position) i =
+    if i = offset then { p with pos_cnum = offset }
+    else if source.[i] = '\n' then
+      scan { p with pos_lnum = p.pos_lnum + 1; pos_bol = i + 1 } (i + 1)
+    else scan p (i + 1)
+  in
+  scan { pos_fname = file; pos_lnum = 1; pos_bol = 0; pos_cnum = 0 } 0
+
+let byte_order_mark = "\xef\xbb\xbf"
+
+let create ?(file = "") source =
+  if not (String.is_valid_utf_8 source) then (
+    let offset = first_invalid source in
+    let start = locate file source offset in
+    Diagnostic.fail
+      ~span:(start, { start with pos_cnum = offset + 1 })
+      Syntax_error
+      (Printf.sprintf "The byte 0x%02X is not valid UTF-8. Save the source as UTF-8" (Char.code source.[offset])));
+  let lexbuf = Lexing.from_string source in
+  Lexing.set_filename lexbuf file;
+  if String.starts_with ~prefix:byte_order_mark source then (
+    let skipped = String.length byte_order_mark in
+    lexbuf.lex_curr_pos <- skipped;
+    lexbuf.lex_start_pos <- skipped;
+    lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_cnum = skipped; pos_bol = skipped });
+  { lexbuf
+  ; context = { tokens = Queue.create (); enclosing = None }
+  }
+
+let next { lexbuf; context } =
+  match Queue.take_opt context.tokens with
+  | Some positioned -> positioned
+  | None ->
+    let token = token context lexbuf in
+    let start = lexbuf.lex_start_p in
+    token, start, opened token start lexbuf.lex_curr_p
+
+let span { lexbuf; _ } = lexbuf.lex_start_p, lexbuf.lex_curr_p
+let text { lexbuf; _ } (first, last) = slice lexbuf first last
+}

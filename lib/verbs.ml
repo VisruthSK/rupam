@@ -464,9 +464,11 @@ let output_name (names : Syntax.expr) column called =
       (List.map
          (function
            | Text_piece text -> text
-           | Slot { value = { form = Name (Bare, "col"); _ }; format = None; echo = None }
+           | Slot
+               { value = { form = Name (Bare, "col"); _ }; format = None; echo = None; _ }
              -> column
-           | Slot { value = { form = Name (Bare, "fn"); _ }; format = None; echo = None }
+           | Slot
+               { value = { form = Name (Bare, "fn"); _ }; format = None; echo = None; _ }
              ->
              (match called with
               | Some name -> name
@@ -476,7 +478,7 @@ let output_name (names : Syntax.expr) column called =
                   Wrong_arguments
                   "{fn} has no name for an anonymous function. Bind the function to a \
                    name, or leave {fn} out of names =")
-           | Slot _ | Hole _ -> malformed ())
+           | Slot _ | Placeholder _ -> malformed ())
          pieces)
   | _ -> malformed ()
 ;;

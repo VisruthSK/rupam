@@ -14,6 +14,7 @@ Each brief is a self-contained task for one pull request or one stack. The
   ([performance brief](performance-remaining.md#deep-helper-chains))
 - [Portable numeric interpolation formats](numeric-format-grammar.md) and their
   [allocation limits](interpolation-allocation.md)
+- [Unicode in source](unicode-source.md)
 
 ## 0.0.0-alpha.4: the language as an interface, and fast files
 

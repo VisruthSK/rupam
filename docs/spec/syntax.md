@@ -2,7 +2,9 @@
 
 ## Lexical rules
 
-- Source files are UTF-8 with the extension `.rp`.
+- Source files are UTF-8 with the extension `.rp`. A byte that is not valid
+  UTF-8 is a syntax error at that byte, in a file and in the REPL. A byte
+  order mark at the start is ignored.
 - `#` starts a comment that runs to the end of the line.
 - Spaces and indentation separate tokens and are otherwise insignificant.
 - Identifiers are Unicode XID with `_`. Types, constructors and type
@@ -62,9 +64,12 @@
 - Date, time and regex literals are validated statically. A time is
   `t"hh:mm"` or `t"hh:mm:ss"` in ISO 8601 extended form, 24-hour, from
   `00:00` to `23:59:59`, in whole seconds.
-- Strings interpolate `{expr}`, `{expr::spec}` and `{expr=}`. A top-level
-  `::` outside a quoted identifier starts the format spec. A single `:`
-  belongs to the expression. `{expr}` inserts
+- Strings interpolate `{expr}`, `{expr::spec}` and `{expr=}`. A slot holds the
+  tokens of one expression on one line, including other strings and their
+  slots. `::` outside any brackets in the slot starts the format spec, and a
+  final `=` asks for the echo. A single `:` belongs to the expression. An
+  unfinished or unclosed slot is an error inside that slot, never an
+  unfinished program. A slot holds no comment. `{expr}` inserts
   `String(expr)`, the rupam display format ([Conversions](types.md#conversions)),
   and requires a `showable` type. `{expr=}` inserts the expression's source
   text, `=`, then its display. Specs follow Python's format mini-language for

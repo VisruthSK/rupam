@@ -294,6 +294,36 @@ let program statements =
   Document.contents d
 ;;
 
+let rec expression_names e =
+  let within = List.concat_map expression_names in
+  match e with
+  | Int _ | Float _ | Str _ | Bool _ | Null -> []
+  | Name name -> [ name ]
+  | Attribute (e, _) | Unary (_, e) | Walrus (_, e) | Lambda (_, e) | Located (_, e) ->
+    expression_names e
+  | Call (f, arguments) -> expression_names f @ argument_names arguments
+  | Binary (_, a, b) | Subscript (a, b) -> within [ a; b ]
+  | List items | Tuple items -> within items
+  | Dict entries -> within (List.concat_map (fun (key, value) -> [ key; value ]) entries)
+  | Slice (e, first, last) -> within ((e :: Option.to_list first) @ Option.to_list last)
+  | If (c, a, b) -> within [ c; a; b ]
+  | Chain (e, links) ->
+    expression_names e @ List.concat_map (fun link -> argument_names link.arguments) links
+
+and argument_names arguments =
+  List.concat_map
+    (function
+      | Positional e | Keyword (_, e) -> expression_names e)
+    arguments
+;;
+
+let used_names =
+  List.concat_map (function
+    | Import _ -> []
+    | Assign (_, e) | Expression e -> expression_names e
+    | Verbatim text -> Preamble.words text)
+;;
+
 let render e =
   let d = Document.create () in
   expr d 0 0 e;

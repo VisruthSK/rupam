@@ -1039,6 +1039,8 @@ let script_output =
 |}
 ;;
 
+let helpers = lazy (Preamble.helpers (Adapters.python ^ Adapters.polars))
+
 let script ?(printing = Host.Native) root items =
   let names = Host.printing printing (names root) in
   let body = statements names items in
@@ -1053,9 +1055,7 @@ let script ?(printing = Host.Native) root items =
     | Define _ | Variant _ | Write _ -> false
   in
   let body = if List.exists shows items then script_output :: body else body in
-  let adapters = Adapters.python ^ Adapters.polars in
-  let code = fst (P.program body) in
-  P.program (P.Verbatim (Preamble.used adapters code) :: body)
+  P.program (P.Verbatim (Preamble.used (Lazy.force helpers) (P.used_names body)) :: body)
 ;;
 
 let result names (t : C.table) ~path =
