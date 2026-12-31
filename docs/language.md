@@ -66,11 +66,11 @@ They are optional and checked when present.
 
 ```text
 shift(δ: Float): Float := δ + 1.0
-label(r: {name: String, ..rest}) := r.name
+label(r: {name: String, ...rest}) := r.name
 ```
 
 Types are written `Int`, `Float`, `String`, `Bool`, `T?`, `List<T>`,
-`(A, B)`, `A -> B` and records `{a: A, ..row}`.
+`(A, B)`, `A -> B` and records `{a: A, ...row}`.
 
 A number type can carry a bound:
 

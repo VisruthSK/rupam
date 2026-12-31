@@ -39,7 +39,7 @@ let rec annotation = function
     ^ String.concat
         ", "
         (List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ annotation t) fs
-         @ Option.to_list (Option.map (fun n -> ".." ^ Identifier.quote n) tail))
+         @ Option.to_list (Option.map (fun n -> "..." ^ Identifier.quote n) tail))
     ^ "}"
   | Named (n, []) -> Identifier.quote n
   | Named (n, ts) -> Identifier.quote n ^ "<" ^ comma annotation ts ^ ">"

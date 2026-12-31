@@ -95,7 +95,7 @@ rule token = parse
  | (['=' '<'] as low) ".." (['=' '<'] as high) { RANGE (edge (Some low), edge (Some high)) }
  | (['=' '<'] as low) ".." { RANGE (edge (Some low), edge None) }
  | ".." (['=' '<'] as high) { RANGE (edge None, edge (Some high)) }
- | ".." { DOTDOT } | "->" { TYPEARROW }
+ | "..." { ELLIPSIS } | ".." { DOTDOT } | "->" { TYPEARROW }
  | '!' (id as name) { TAP name }
  | "~=" | "\xe2\x89\x88" { APPROX } | "==" { EQUAL } | "!=" { NE } | ">=" { GE } | "<=" { LE } | '=' { EQ }
  | '>' { GT } | '<' { LT } | "=>" { ARROW } | "|>" { PIPE }
