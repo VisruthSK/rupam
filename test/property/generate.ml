@@ -494,7 +494,7 @@ let step state =
               , { state with
                   columns = chosen @ [ { name = "n"; scalar = Int; optional = false } ]
                 } ) )
-      ; ( 2
+      ; ( 3
         , let* by =
             G.oneof_weighted
               [ 1, G.return []; 2, G.map (fun c -> [ c ]) (G.oneof_list groups) ]
