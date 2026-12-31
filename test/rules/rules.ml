@@ -70,6 +70,7 @@ let () =
          id
          id)
     ids;
+  Printf.printf "\n(alias\n (name generated)\n (deps %s))\n" (each ".out" ids);
   Printf.printf
     "\n\
      (rule\n\

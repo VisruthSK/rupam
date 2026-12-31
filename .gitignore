@@ -10,3 +10,4 @@ vendor/nanoarrow/*
 !vendor/nanoarrow/dune
 examples/trips.parquet
 /bench/
+.generated-cache/

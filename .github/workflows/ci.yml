@@ -101,15 +101,6 @@ jobs:
           echo "RUPAM_LLD=$(cygpath -m "$(command -v ld.lld)")" >> "$GITHUB_ENV"
           cygpath -w "$PWD/scripts/lld" >> "$GITHUB_PATH"
           echo "FLEXLINKFLAGS=-link -fuse-ld=lld" >> "$GITHUB_ENV"
-      - name: Restore the results of generated programs
-        if: env.RUN_COMPILER == 'true' && github.event_name == 'pull_request' && !matrix.fresh
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: |
-            _build/.db
-            _build/default/test/scripts
-          key: generated-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: generated-${{ runner.os }}-${{ runner.arch }}-
       - if: env.RUN_COMPILER == 'true'
         run: dune build
 
@@ -146,6 +137,29 @@ jobs:
           working-directory: .github/r
           cache: false
 
+      - name: Restore the results of generated programs
+        if: env.RUN_COMPILER == 'true' && github.event_name == 'pull_request' && !matrix.fresh
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: .generated-cache
+          key: generated-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: generated-${{ runner.os }}-${{ runner.arch }}-
+      - name: Run the generated programs that changed
+        if: env.RUN_COMPILER == 'true'
+        env:
+          DUNE_CACHE: enabled
+          DUNE_CACHE_ROOT: ${{ github.workspace }}/.generated-cache
+        run: |
+          uv run --locked dune build @generated
+          ran=$(dune trace cat | grep '"name":"finish"' | grep -cE '"--vanilla","scripts' || true)
+          echo "$ran of $(find _build/default/test/scripts -name '*.out' | wc -l) generated programs ran"
+      - name: Save the results of generated programs
+        if: env.RUN_COMPILER == 'true' && github.event_name != 'merge_group' && !matrix.fresh
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .generated-cache
+          key: generated-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
       - if: env.RUN_COMPILER == 'true' && runner.os != 'Windows'
         run: scripts/dev check
       - if: failure() && env.RUN_COMPILER == 'true' && runner.os != 'Windows'
@@ -154,17 +168,3 @@ jobs:
         run: uv run --locked dune runtest
       - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
         run: uv run --locked dune build @integration
-      - name: Count the generated programs that ran
-        if: env.RUN_COMPILER == 'true'
-        run: |
-          cd _build/default/test/scripts
-          ran=$(find . -name '*.out' -newer "$GITHUB_WORKSPACE/dune-project" | wc -l)
-          echo "$ran of $(find . -name '*.out' | wc -l) generated programs ran"
-      - name: Save the results of generated programs
-        if: env.RUN_COMPILER == 'true' && github.event_name != 'merge_group' && !matrix.fresh
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: |
-            _build/.db
-            _build/default/test/scripts
-          key: generated-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
