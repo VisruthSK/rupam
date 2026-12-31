@@ -26,7 +26,7 @@ val interval : 't t -> 't Grammar.tree -> Interval.t
 val assume : 't t -> 't Grammar.tree -> bool -> 't t
 val restrict : 't t -> subject -> Interval.t -> 't t
 
-type domain =
+type domain = Function.domain =
   | Nonzero
   | Nonnegative
   | Positive
