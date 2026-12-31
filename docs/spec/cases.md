@@ -19,7 +19,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | backslash-in-path | Backslash in a path | `read_csv(p"conformance\data\sales.csv")` | `syntax-error` with a mechanical fix rewriting the path to `p"conformance/data/sales.csv"` | pending |
 | date-interpolated-with-picture | Date interpolated with a picture | `"{day::DD/MM/YYYY}"` for years 2026 and 1 | `"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits | active |
-| digit-separators-and-rest-patterns | Digit separators and rest patterns | `1_00_000`, `1.234_56 == 1.23456`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
+| digit-separators-and-rest-patterns | Digit separators and rest patterns | `1_00_000`, `1.234_56 == 1.23456`, `1e1_0`; `not x > 0`; `[...rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
 | escaped-braces | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | active |
 | path-interpolation-constant | Path interpolation computed statically | `name := "sales"; read_csv(p"conformance/data/{name}.csv")` | the sales table: the interpolated piece is known statically, so the input is resolved and locked | active |
 | path-literal | Path literal | `read_csv(p"conformance/data/sales.csv")` | the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path` | active |
@@ -54,6 +54,8 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | empty-and-reversed-ranges | Empty and reversed ranges | `1..0`; `1..5 \|> rev()`; `1:3` outside a selector | empty vector; `[5, 4, 3, 2, 1]`; `r-range` with fix `1..3` | active |
 | range-spellings | Range spellings | `1..3`, `1<..3`, `1..<3`, `1<..<3` and the marked spellings `1=..=3`, `1=..3` | `[1, 2, 3]`, `[2, 3]`, `[1, 2]`, `[2]`; marked spellings are the same ranges | active |
+| three-dots-for-the-rest | Three dots for the rest | `label(r: {name: String, ...rest}) := r.name`; `match r { {name, ...} => name }` | a row type and a record pattern take the rest with `...` | active |
+| two-dots-only-for-ranges | Two dots are only for ranges | `label(r: {name: String, ..rest}) := r.name` | `syntax-error` that shows `...rest` | active |
 
 ### [Patterns](syntax.md#patterns)
 
@@ -62,7 +64,7 @@ results are compared. A pending case is specified but not yet implemented.
 | match-several-subjects | Match on several subjects | `match x, y { 0, _ => A, _, 0 => B, _, _ => C }` | exhaustive; selects per row | active |
 | optional-match | Optional match | `match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]` | `["A", None, "B"]`, type `String?` | active |
 | range-match-produces-enum | Range match produces an enum | `match bmi { ..<18.5 => Under, 18.5..<25.0 => Healthy, 25.0.. => Over }` on a column | enum column; exhaustive without `_` | active |
-| record-pattern-in-binding | Record pattern in a binding | `{name, ..} := {name = "Ada", age = 36}` | `"Ada"`: a binding takes any irrefutable pattern | pending |
+| record-pattern-in-binding | Record pattern in a binding | `{name, ...} := {name = "Ada", age = 36}` | `"Ada"`: a binding takes any irrefutable pattern | pending |
 
 ### [Settings](syntax.md#settings)
 

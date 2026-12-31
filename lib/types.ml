@@ -416,7 +416,7 @@ let printer ?(constant = []) () =
       List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ render context t) row.fields
     in
     let rest =
-      Option.to_list (Option.map (fun b -> ".." ^ render_base context b) row.rest)
+      Option.to_list (Option.map (fun b -> "..." ^ render_base context b) row.rest)
     in
     "{" ^ String.concat ", " (fields @ rest) ^ "}"
   in

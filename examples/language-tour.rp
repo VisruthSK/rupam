@@ -32,7 +32,7 @@ shift(δ: Float): Float := δ + 1.0
 
 shift(1.0)
 
-label(r: {name: String, ..rest}) := r.name
+label(r: {name: String, ...rest}) := r.name
 
 label({name = "x", other = 1})
 

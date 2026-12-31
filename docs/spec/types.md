@@ -8,7 +8,7 @@ order properties, and refinements. Bindings generalise over unsolved type and
 shape variables and their constraints; each use instantiates them independently:
 
 ```text
-station(note) := note.station      # ({station: a, ..r}) -> a
+station(note) := note.station      # ({station: a, ...r}) -> a
 ```
 
 ## Inference core
@@ -619,7 +619,7 @@ needs a type annotation unless its use already makes it a number.
 ## Records and rows
 
 Records are immutable and structurally typed. A row type
-`{revenue: Float, ..r}` contains `revenue` and any other fields. Table rows
+`{revenue: Float, ...r}` contains `revenue` and any other fields. Table rows
 are records. Field order is not part of a record or table type.
 
 ## Variants and enums
