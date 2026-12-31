@@ -80,9 +80,11 @@ for (locale in c("C.UTF-8", ".UTF-8", "UTF-8")) {
 session <- new.env(parent = globalenv())
 functions <- new.env(parent = emptyenv())
 scoped <- function(script) {
-  scope <- list2env(as.list(functions, all.names = TRUE), new.env(parent = session))
+  code <- parse(text = script)
+  called <- intersect(all.names(code, unique = TRUE), ls(functions, all.names = TRUE))
+  scope <- list2env(mget(called, envir = functions), new.env(parent = session))
   tryCatch(
-    capture.output(eval(parse(text = script), envir = scope)),
+    capture.output(eval(code, envir = scope)),
     finally = for (name in ls(scope, all.names = TRUE)) {
       value <- get(name, envir = scope)
       assign(name, value, envir = session)

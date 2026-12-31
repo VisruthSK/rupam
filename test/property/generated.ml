@@ -667,7 +667,7 @@ let rec undetermined e =
   | _ -> []
 ;;
 
-let parameter present sub name =
+let parameter ~optional present sub name =
   let converted =
     List.concat_map
       (fun e ->
@@ -678,7 +678,7 @@ let parameter present sub name =
   in
   match List.assoc_opt name converted with
   | Some column ->
-    let optional = column.nullable && not (List.mem name present) in
+    let optional = optional name && not (List.mem name present) in
     name ^ ": " ^ scalar_name column.result ^ if optional then "?" else ""
   | None -> name
 ;;
@@ -713,11 +713,12 @@ let with_sites verb sites =
   | verb, _ -> verb
 ;;
 
-let extractions p =
+let extractions ~optional p =
   List.concat
     (List.mapi
        (fun v verb ->
           let sites = expression_sites verb in
+          let before = { p with verbs = List.filteri (fun i _ -> i < v) p.verbs } in
           List.concat
             (List.mapi
                (fun s site ->
@@ -752,7 +753,9 @@ let extractions p =
                                 helper_name
                                 (String.concat
                                    ", "
-                                   (List.map (parameter present sub) parameters))
+                                   (List.map
+                                      (parameter ~optional:(optional before) present sub)
+                                      parameters))
                                 (expression sub)
                             in
                             [ ( definition
