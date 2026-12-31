@@ -126,16 +126,9 @@ let windowed ctx span name kind ~missing args =
     then fail span Column_required "row_number() numbers the rows of a table";
     make span (T.column (T.single Int)) (Window (Position, order))
   | (Lag | Lead), [ x ] ->
-    let input = ctx.expr x in
-    let column (v : C.expr) =
-      try
-        let parts = T.parts ~at:span ~allowed:T.collection v.typ in
-        T.restrict ~at:span [ T.Column ] parts.shape;
-        parts
-      with
-      | T.Shapes _ | T.Mismatch ->
-        fail span Column_required (name ^ " shifts the rows of a column")
-    in
+    let input, _ = read x in
+    if order <> []
+    then Terms.constrain span (fun () -> T.restrict ~at:span [ T.Column ] input.typ.shape);
     let n =
       match option "n" with
       | None -> 1
@@ -152,14 +145,13 @@ let windowed ctx span name kind ~missing args =
       | None -> input, None
       | Some d ->
         let default = ctx.expr d in
-        ignore (column input);
         let input, default, _ = common span input default in
         (try ignore (T.parts ~at:d.span ~allowed:[ T.Scalar ] default.typ) with
          | T.Shapes _ | T.Mismatch ->
            fail d.span Scalar_required ("default = in " ^ name ^ " is one value"));
         input, Some default
     in
-    let parts = column input in
+    let parts = T.parts ~at:span ~allowed:T.collection input.typ in
     let presence =
       match default with
       | None -> T.known_presence true
@@ -167,7 +159,7 @@ let windowed ctx span name kind ~missing args =
     in
     make
       span
-      { parts with shape = T.known_shape Column; presence }
+      { parts with presence }
       (Window (Shift { positions; input; default }, order))
   | Row_number, _ -> fail span Wrong_arguments "row_number takes no column"
   | (Lag | Lead), _ -> fail span Wrong_arguments (name ^ " takes one column")

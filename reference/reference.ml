@@ -625,6 +625,19 @@ let rec eval env ?rows (e : C.expr) =
     let column = C.remake ~typ:(T.beside e.typ input.typ) input (Column "x") in
     let window = C.map (fun _ -> column) (C.retype (T.beside e.typ e.typ) e) in
     List (List.init frame.rows (fun row -> eval env ~rows:{ frame; group; row } window))
+  | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+    let xs =
+      match here input with
+      | List xs -> Array.of_list xs
+      | _ -> invalid_arg "A vector transform needs a vector"
+    in
+    let length = Array.length xs in
+    List
+      (List.init length (fun place ->
+         let source = place - positions in
+         if source >= 0 && source < length
+         then xs.(source)
+         else Option.fold ~none:Missing ~some:here default))
   | Window (window, order) ->
     (match rows with
      | None -> invalid_arg "A window outside a table"

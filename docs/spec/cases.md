@@ -609,7 +609,6 @@ results are compared. A pending case is specified but not yet implemented.
 | first-within-groups | First within groups | `arrange(a) \|> summarize(f := first(a, missing = keep), by = d)` | accepted: only rows of one group must not tie | active |
 | head-unordered-table | Head of an unordered table | `slice_head(n = 5)` on an unordered table | type error | active |
 | head-within-groups | Head within groups | `arrange(month, id) \|> slice_head(n = 1, by = patient)` | the first row of each patient, in the order of the table | active |
-| lag-of-vector | Lag of a plain vector | `lag([1, 2, 3])` | `column-required` | active |
 | lag-ordered-within-groups | Lag ordered within groups | local `order_by = month` with unique `(patient, month)` and `by = patient` | `lag` computed within each group, results in the original rows | active |
 | lag-over-tied-rows | Lag over tied rows | `arrange(month)` with tied months, then `lag` | `unordered-slice` when the data is checked | active |
 | lag-total-order | Lag over a total order | `arrange(month, id)` with unique `id`, then `lag` | `lag` follows the sorted rows | active |
@@ -681,8 +680,14 @@ results are compared. A pending case is specified but not yet implemented.
 | cumulative-sum-needs-order | A cumulative sum needs an order | `cumsum(x)` on rows with no order | `unordered-slice` | active |
 | lag-by-optional-column | Lag ordered by a column that can be missing | `lag(id, order_by = value)` where one `value` is missing | the row with a missing `value` comes last | active |
 | lag-in-expression | Lag inside an expression | `value - lag(value, order_by = month)` per patient, and `lag` in a `filter` | the change since the previous row; `None` for the first | active |
+| lag-in-helper-over-vector | A helper that lags a vector | `change(x) := x - lag(x)` on `[1, 4, 9]` | `[None, 3, 5]` | active |
 | lag-in-helper | Lag in a helper | `change(x, when) := x - lag(x, order_by = when)` used per patient | the helper reads its columns in the given order | active |
+| lag-of-empty-vector | Lag and lead of an empty vector | `lag` and `lead` of a vector with no values | an empty vector | active |
 | lag-of-lag | Lag of a lag | `lag(lag(id, order_by = month), order_by = month)` per patient | the id two rows earlier; `None` for the first two | active |
+| lag-of-vector-default | Lag and lead of a vector with a default | `lag([1, 2, 3], default = 0)` and other defaults | the default fills only positions outside the vector | active |
+| lag-of-vector-missing | Lag and lead of a vector with missing values | `lag([1, None, 3])`, and with `default = 0` | missing values keep their place in the order and are not filled | active |
+| lag-of-vector-named-offset | Lag of a vector by a named constant | `lag(xs, n = none)` and `lag(xs, n = two)`, where `none := 0` and `two := 2` | the names stand for 0 and 2 | active |
+| lag-of-vector | Lag and lead of a vector | `lag` and `lead` of `[1, 2, 3]`, with `n` of 0, 1 and past the end | shifted by the vector's own order, with `None` where nothing is left | active |
 | lead-offset-and-default | Lead, offset and default | `lead(value, n = 2, default = 0, order_by = desc(month))` per patient | descending order; rows past the end take the default, missing values stay missing | active |
 | percent-rank-missing-policy | Percent rank under a missing policy | `percent_rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks and counts the present rows, keep leaves the whole column missing | active |
 | percent-rank-ties | Percent rank with ties and a singleton group | `percent_rank(x)` by group, where one group has tied values and another has one row | ties share the lowest rank, from 0 to 1; `None` in the group of one | active |

@@ -811,6 +811,22 @@ and node names (e : C.expr) : P.expr =
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
+  | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+    let fill =
+      P.Binary
+        ( Multiply
+        , P.List [ Option.fold ~none:P.Null ~some:go default ]
+        , P.Int (string_of_int (abs positions)) )
+    in
+    if positions = 0
+    then go input
+    else if positions > 0
+    then
+      P.Slice
+        (P.Binary (Add, fill, go input), None, Some (P.Int (string_of_int (-positions))))
+    else
+      P.Slice
+        (P.Binary (Add, go input, fill), Some (P.Int (string_of_int (-positions))), None)
   | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
     when C.shape e = Scalar ->
     let input, values =
