@@ -1,0 +1,26 @@
+status = "active"
+title = "Across a row with missing values"
+section = "tables.md#selectors-and-across"
+program = '''`across_row([a, b, c], fn(x) sum(x, missing = skip))`'''
+expected = '''the policy applies to the values of each row'''
+
+[run]
+source = '''
+w := read_csv("conformance/data/across_row.csv")
+result := w |>
+  mutate(
+    skipped := across_row([a, b, c], fn(x) sum(x, missing = skip)),
+    kept := across_row([a, b, c], fn(x) sum(x, missing = keep)),
+    average := across_row([a, b, c], fn(x) mean(x, missing = skip)),
+    middle := across_row([a, b, c], fn(x) median(x, missing = skip)),
+    least := across_row([a, b], fn(x) min(x, missing = keep))
+  ) |>
+  select(id, skipped, kept, average, middle, least)
+'''
+
+[expect]
+value = '''id,skipped,kept,average,middle,least
+1,6.5,6.5,2.1666666666666665,2.5,1
+2,4.0,None,4.0,4.0,None
+3,None,None,None,None,None
+4,15.0,15.0,5.0,5.0,5'''
