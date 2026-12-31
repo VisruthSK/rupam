@@ -316,7 +316,7 @@ let meet a b =
       make ~integral ~nonzero low high)
 ;;
 
-let join a b =
+let join_values a b =
   let integral = a.integral && b.integral in
   let modulus =
     if a.modulus = 1 || b.modulus = 1
@@ -332,6 +332,8 @@ let join a b =
     (looser_low a.low b.low)
     (looser_high a.high b.high)
 ;;
+
+let join a b = if is_empty a then b else if is_empty b then a else join_values a b
 
 let low_within a b =
   match a, b with
@@ -375,22 +377,6 @@ let negate t =
     ~residue:(-t.residue)
     (mirrored t.high)
     (mirrored t.low)
-;;
-
-let abs t =
-  match t.low, t.high with
-  | Some l, _ when l.value >= 0.0 -> t
-  | _, Some h when h.value <= 0.0 -> negate t
-  | low, high ->
-    let mirrored = Option.map (fun b -> { b with value = -.b.value }) low in
-    make
-      ~integral:t.integral
-      ~nonzero:t.nonzero
-      ~whole:t.whole
-      ~modulus:(if t.modulus = 1 then 1 else gcd t.modulus (2 * t.residue))
-      ~residue:t.residue
-      (Some { value = 0.0; closed = true })
-      (looser_high mirrored high)
 ;;
 
 let low_end t = Option.value t.low ~default:{ value = neg_infinity; closed = false }

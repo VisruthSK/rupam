@@ -1,5 +1,6 @@
 type t =
   | Items_elaborated
+  | Ranges_derived
   | Inputs_scanned
   | Inputs_digested
   | Contracts_validated

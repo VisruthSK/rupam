@@ -5,6 +5,7 @@ type without_values =
 type exact =
   | Within_range
   | From_least
+  | As_given
 
 type r =
   { package : string option
@@ -34,6 +35,8 @@ type t = private
   }
 
 val mean : t
+val var : t
+val median : t
 val sd : t
 val all : t list
 val sexp_of_t : t -> Sexplib0.Sexp.t

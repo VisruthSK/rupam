@@ -221,16 +221,18 @@ let number_format e spec =
   if integer e && not typed then spec ^ "d" else spec
 ;;
 
-let risky =
-  C.exists (fun e ->
-    match e.node with
-    | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e
-    | Invoke _ -> float e
-    | Reduce (Fold (Add | Multiply), _, _) -> float e
-    | Reduce ((Defined _ | Var), _, _) -> true
-    | Window (Running _, _) -> float e
-    | Rowwise _ -> float e
-    | _ -> false)
+let rec risky e =
+  C.exists
+    (fun e ->
+       match e.node with
+       | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e
+       | Invoke (_, None, _) -> float e
+       | Reduce (Fold (Add | Multiply), _, _) -> float e
+       | Reduce (Defined { exact; _ }, _, _) -> exact <> As_given
+       | Window (Running _, _) -> float e
+       | Rowwise { body; _ } -> risky body
+       | _ -> false)
+    e
 ;;
 
 let nonportable items =

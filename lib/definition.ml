@@ -5,6 +5,7 @@ type without_values =
 type exact =
   | Within_range
   | From_least
+  | As_given
 
 type r =
   { package : string option
@@ -63,5 +64,35 @@ let sd =
   }
 ;;
 
-let all = [ mean; sd ]
+let var =
+  { name = "var"
+  ; exact = From_least
+  ; none_without_values = true
+  ; r =
+      { package = Some "stats"
+      ; name = "var"
+      ; without_values = Missing
+      ; across_rows = None
+      }
+  ; polars = { aggregate = "var"; options = [ "ddof", 1 ]; across_rows = None }
+  ; python = { statistic = "variance"; fewest_values = 2 }
+  }
+;;
+
+let median =
+  { name = "median"
+  ; exact = As_given
+  ; none_without_values = true
+  ; r =
+      { package = Some "stats"
+      ; name = "median"
+      ; without_values = Missing
+      ; across_rows = None
+      }
+  ; polars = { aggregate = "median"; options = []; across_rows = None }
+  ; python = { statistic = "median"; fewest_values = 1 }
+  }
+;;
+
+let all = [ mean; var; sd; median ]
 let sexp_of_t d = Sexplib0.Sexp.Atom d.name

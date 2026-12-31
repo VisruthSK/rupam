@@ -72,8 +72,26 @@ let map f c =
   { condition; rows = List.map f c.rows; groups = List.map (List.map f) c.groups }
 ;;
 
+let absolute (x : C.expr) =
+  let typ = { x.typ with shape = Some Scalar; optional = Some false } in
+  let id : C.id = { name = "x"; stamp = -1 } in
+  let given = C.remake ~typ x (Variable id) in
+  let negative =
+    C.remake
+      ~typ:{ typ with base = Bool }
+      x
+      (Binary (Less, given, C.remake ~typ x (Constant (Int Integer.zero))))
+  in
+  let meaning =
+    C.remake ~typ x (If (negative, C.remake ~typ x (Unary (Negate, given)), given))
+  in
+  C.remake
+    x
+    (Invoke (Function.named "abs", Some { parameters = [ id, typ ]; meaning }, [ x ]))
+;;
+
 let magnitudes (x : C.expr) =
-  let absolute = C.remake x (Builtin (Abs, [ x ])) in
+  let absolute = absolute x in
   C.remake ~typ:{ x.typ with base = T.Float } absolute (Convert absolute)
 ;;
 
@@ -109,7 +127,7 @@ let has_rows (like : C.expr) =
 
 let magnitude ~skips values =
   let size (x : C.expr) =
-    let size = C.remake x (Builtin (Abs, [ x ])) in
+    let size = absolute x in
     if skips && T.is_optional x.typ
     then
       C.remake
@@ -164,8 +182,10 @@ let conditions ~each_row ~stops e =
           note scope (Whole_range x);
           false
         | Convert x | Nominal x | Unary (Negate, x) -> through scope x
-        | Builtin ((Abs | Floor | Ceiling | Trunc | Round), [ x ]) -> through scope x
-        | Invoke (f, _) ->
+        | Builtin (Floor, [ x ]) -> through scope x
+        | Invoke (_, Some _, xs) ->
+          List.fold_left (fun found x -> through scope x || found) false xs
+        | Invoke (f, _, _) ->
           absorb_operands ();
           if Option.is_some (Function.domain f) then in_domain scope e;
           Function.overflows f
@@ -232,8 +252,7 @@ let conditions ~each_row ~stops e =
              let typ = { x.typ with shape = Some Scalar } in
              note inside (Finite (C.remake ~typ e (Reduce (Fold Add, Decided Skip, x))));
              false
-           | Fold (Add | Multiply) | Defined { exact = From_least; _ } | Median | Var ->
-             true
+           | Fold (Add | Multiply) | Defined { exact = From_least | As_given; _ } -> true
            | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
              false)
         | Rowwise { values; body } ->
@@ -257,8 +276,8 @@ let conditions ~each_row ~stops e =
                 let sum = C.remake body (Reduce (Fold Add, Decided Skip, item)) in
                 note scope (Finite (C.remake e (Rowwise { values; body = sum })));
                 false
-              | Fold (Add | Multiply) | Defined { exact = From_least; _ } | Median | Var
-                -> true
+              | Fold (Add | Multiply) | Defined { exact = From_least | As_given; _ } ->
+                true
               | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct
                 -> false))
         | Window

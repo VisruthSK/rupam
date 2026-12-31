@@ -36,7 +36,7 @@ analyze(data,
 )
 ```
 
-Unnamed extra arguments go to the first pack. A later pack is given whole, by name.
+Unnamed extra arguments go to the one vector pack. A second vector pack is given whole, by name.
 
 Arguments supplied by a wrapper are removed from its forwarded signature:
 
@@ -94,7 +94,7 @@ Use the same parameter interface for checking, completion and documentation.
 ## Acceptance criteria
 
 - Multiple independently inferred parameter packs.
-- Homogeneous and heterogeneous variadic arguments.
+- Vector packs and record packs.
 - Nested forwarding.
 - Automatic signature subtraction.
 - Inherited documentation and citations.
@@ -106,23 +106,19 @@ Use the same parameter interface for checking, completion and documentation.
 
 The author settled these on 2026-12-30.
 
-**Several packs.** A named argument goes to the pack that accepts it, and is qualified as
-`pack.name` when two do. Unnamed extras go to the first pack. A later pack is given whole, by name.
-There is no separator syntax.
-
-```rupam
-analyze(data, "robust", plot_args = ["red"])
-analyze(data, "robust", plot_args = ("red", 2))
-```
-
-**The type of a pack.** It is written with existing types and describes the whole pack. Without an
-annotation it is inferred. There is no new list type, and no untyped one.
+**Two kinds.** A pack is many of the same thing, unnamed, which is a vector, or named options, which
+is a record. There are no tuple packs: unnamed extras of different types are an error whose fix asks
+for their names. Without an annotation the type is inferred.
 
 | Annotation | Pack |
 |---|---|
-| `...xs: [Int]` | any number of arguments of one type |
-| `...parts: (String, Int)` | a fixed mix |
-| `...args: {method: String, intercept: Bool}` | named arguments |
+| `...xs: [Int]` | any number of unnamed arguments of one type |
+| `...keys` | any number of columns |
+| `...args: {method: String}` | named options |
+
+**Several packs.** A named argument goes to the pack that accepts it, and is qualified as
+`pack.name` when two do. Unnamed extras go to the one vector pack. A second vector pack is given
+whole, by name, as in `colours = ["red"]`. There is no separator syntax.
 
 **Forwarding.** A pack may be passed on only to a function the checker can see, not to a function
 parameter. `run(f, ...args) := f(...args)` is an error.

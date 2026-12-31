@@ -216,6 +216,17 @@ let rec filled args : Host_code.t -> R.expr =
   | Method (x, name, given_args) ->
     R.Call (R.Dollar (filled args x, name), List.map given given_args)
   | Attribute (x, name) -> R.Dollar (filled args x, name)
+  | Operation (op, a, b) ->
+    let op : R.operator =
+      match op with
+      | Greater -> Greater
+      | Greater_equal -> Greater_equal
+      | Less -> Less
+      | Subtract -> Subtract
+    in
+    R.Binary (op, filled args a, filled args b)
+  | Applied (parameter, body, x) ->
+    R.Call (R.Function ([ parameter ], filled args body), [ R.Positional (filled args x) ])
 ;;
 
 let parse_date s picture =
@@ -269,8 +280,6 @@ let parse_primitive ~inline (kind : Primitive_text.kind) text =
 
 let dates (row : Prelude.row) args =
   match row, args with
-  | Wday, [ a ] -> Some (double (weekday a))
-  | Yday, _ -> Some (double (lubridate "yday" args))
   | Floor_year, [ a ] ->
     Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
@@ -544,7 +553,7 @@ let reduction
   let present = over_present x in
   let missing =
     match (r : Prelude.reduction) with
-    | Defined _ | Median | Var | Distinct | Count -> R.Na_real
+    | Defined _ | Distinct | Count -> R.Na_real
     | Fold _ | First | Last -> missing input.typ
   in
   let unless_empty value =
@@ -565,8 +574,6 @@ let reduction
       (match without_values with
        | Not_a_number -> unless_empty value
        | Missing -> value)
-    | Median -> present (R.Namespaced ("stats", "median"))
-    | Var -> exact_with (R.Namespaced ("stats", "var")) From_least
     | Fold Add when Host.integer input ->
       unless_empty
         (match checking with
@@ -823,7 +830,7 @@ module Make (Tables : TABLES) = struct
       Option.value (Tables.builtin row args) ~default:(builtin row args)
     | Convert x when T.levels e.typ <> None ->
       if Tables.orders_text then R.call "as.character" [ go x ] else go x
-    | Invoke (f, args) ->
+    | Invoke (f, _, args) ->
       filled (List.map written args) (Tables.template (Function.native f))
     | Convert x ->
       (match T.scalar x.typ, T.scalar e.typ with
@@ -1012,7 +1019,7 @@ module Make (Tables : TABLES) = struct
       in
       let empty =
         match r with
-        | Defined _ | Median | Var | Distinct | Count -> R.Na_real
+        | Defined _ | Distinct | Count -> R.Na_real
         | Fold _ | First | Last -> absent input.typ
       in
       if (not optional) || (policy = Keep && Tables.rows_keep_missing r)
@@ -2507,6 +2514,7 @@ module Tidypolars = struct
       let greatest = over_present x (R.Name "max") in
       if_else (R.Binary (Equal, greatest, least)) least (aggregate x)
     | From_least -> aggregate (R.Binary (Subtract, x, least))
+    | As_given -> aggregate x
   ;;
 
   let choose_dates ~scalar:_ c a b =
