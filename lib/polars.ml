@@ -236,6 +236,8 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
+    | Convert x when T.levels e.typ <> None ->
+      P.meth (go x) "cast" [ P.Positional (dtype e.typ) ]
     | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
     | Nominal x -> go x

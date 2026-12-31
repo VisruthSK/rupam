@@ -1,0 +1,16 @@
+status = "active"
+title = "Equality of lists across two orders"
+section = "types.md#variants-and-enums"
+program = '''`same([a], [b])` with two orders'''
+expected = '''orders do not matter to equality'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+same(a, b) := a == b
+a := enum_reorder(Low, levels = [High, Mid, Low])
+same({x = Low}, {x = a})
+'''
+
+[expect]
+value = '''TRUE'''

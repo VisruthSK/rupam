@@ -21,11 +21,20 @@ type use =
 type index
 type shape_var
 type presence_var
+type order_var
+
+type order =
+  { enum : string option
+  ; listing : string list
+  ; ordered : bool
+  ; reordered : span option
+  }
 
 type t =
   { base : base
   ; shape : shape_var
   ; presence : presence_var
+  ; order : order_var
   }
 
 and base =
@@ -84,6 +93,7 @@ type scheme =
 
 exception Mismatch
 exception Shapes of use * use
+exception Orders of order * order
 
 val every : shape list
 val collection : shape list
@@ -132,6 +142,13 @@ val restrict : ?at:span -> shape list -> shape_var -> unit
 val merge_shapes : shape_var -> shape_var -> unit
 val join_shapes : int -> shape_var list -> shape_var
 val join_presence : int -> presence_var list -> presence_var
+val follow_orders : int -> t list -> order_var
+val tie_orders : t -> t -> unit
+val fresh_order : int -> order_var
+val known_order : order -> order_var
+val declared_order : enumeration -> order
+val enum_order : t -> order option
+val listed : order -> enumeration -> enumeration
 val at_most : presence_var -> presence_var -> unit
 
 val select_presence

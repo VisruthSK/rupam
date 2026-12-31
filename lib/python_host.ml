@@ -717,6 +717,7 @@ and node names (e : C.expr) : P.expr =
     P.call
       (if Host.checked names && T.scalar x.typ = Float then "rp_whole" else "int")
       [ go x ]
+  | Convert x when T.levels e.typ <> None -> go x
   | Convert x -> as_float (go x)
   | Nominal x -> go x
   | Lift (bound, body) ->

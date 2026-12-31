@@ -14,10 +14,18 @@ type width =
   | Exact
   | Binary64
 
+type order =
+  { enum : string option
+  ; listing : string list
+  ; ordered : bool
+  ; reordered : span option
+  }
+
 type value =
   | Shape of shape
   | Presence of bool
   | Width of width
+  | Order of order
 
 type index = state ref
 
@@ -52,9 +60,14 @@ and constraint_ =
       ; column : index
       ; other : index
       }
+  | Follow of
+      { into : index
+      ; from : index list
+      }
 
 exception Mismatch
 exception Shapes of use * use
+exception Orders of order * order
 
 let every = [ Scalar; Vector; Column ]
 
@@ -76,19 +89,25 @@ let now i =
 let shape_now s =
   match now s with
   | Some (Shape k) -> Some k
-  | Some (Presence _ | Width _) | None -> None
+  | Some (Presence _ | Width _ | Order _) | None -> None
 ;;
 
 let presence_now p =
   match now p with
   | Some (Presence b) -> Some b
-  | Some (Shape _ | Width _) | None -> None
+  | Some (Shape _ | Width _ | Order _) | None -> None
 ;;
 
 let width_now w =
   match now w with
   | Some (Width w) -> Some w
-  | Some (Shape _ | Presence _) | None -> None
+  | Some (Shape _ | Presence _ | Order _) | None -> None
+;;
+
+let order_now i =
+  match now i with
+  | Some (Order o) -> Some o
+  | Some (Shape _ | Presence _ | Width _) | None -> None
 ;;
 
 let stamps = Atomic.make 0
@@ -109,6 +128,8 @@ let fresh_presence level = free level [ Presence false; Presence true ]
 let known_presence b = known (Presence b)
 let fresh_width level = free level [ Width Exact; Width Binary64 ]
 let known_width w = known (Width w)
+let fresh_order level = free level []
+let known_order o = known (Order o)
 
 let uses i =
   match !(root i) with
@@ -130,7 +151,7 @@ let shapes s =
   List.filter_map
     (function
       | Shape k -> Some k
-      | Presence _ | Width _ -> None)
+      | Presence _ | Width _ | Order _ -> None)
     (domain s)
 ;;
 
@@ -138,6 +159,7 @@ let bottom = function
   | Shape _ -> Shape Scalar
   | Presence _ -> Presence false
   | Width _ -> Width Exact
+  | Order _ as order -> order
 ;;
 
 let is_bottom v = v = bottom v
@@ -164,8 +186,20 @@ let distinct indices =
 
 let members rule =
   match rule.constraint_ with
-  | Join { into; from } -> into :: from
+  | Join { into; from } | Follow { into; from } -> into :: from
   | Select { into; by; column; other } -> [ into; by; column; other ]
+;;
+
+let agree value other =
+  match value, other with
+  | Order a, Order b -> a.listing = b.listing || not (a.ordered && b.ordered)
+  | _ -> value = other
+;;
+
+let part_ways earlier value because later =
+  match value, later with
+  | Order a, Order b -> raise (Orders (a, b))
+  | _ -> conflict earlier because
 ;;
 
 let rec settle rule =
@@ -173,7 +207,8 @@ let rec settle rule =
   then (
     match rule.constraint_ with
     | Join { into; from } -> settle_join rule into from
-    | Select { into; by; column; other } -> settle_select rule into by column other)
+    | Select { into; by; column; other } -> settle_select rule into by column other
+    | Follow { into; from } -> settle_follow rule into from)
 
 and settle_join rule into from =
   let operands = distinct from in
@@ -223,13 +258,29 @@ and settle_select rule into by column other =
        narrow into [ a ] []
      | _ -> ())
 
+and settle_follow rule into from =
+  let operands = distinct from in
+  let take order =
+    rule.settled <- true;
+    List.iter (fun i -> narrow i [ order ] []) (operands @ [ into ])
+  in
+  match List.find_map order_now operands, now (List.hd operands) with
+  | Some ({ ordered = true; _ } as order), _ -> take (Order order)
+  | _, Some order -> take order
+  | _, None -> ()
+
 and narrow i allowed because =
   let i = root i in
   match !i with
   | Known { value; origin } ->
-    if not (List.mem value allowed) then conflict origin because
+    if not (List.exists (agree value) allowed)
+    then part_ways origin value because (List.hd allowed)
   | Free f ->
-    let narrowed = List.filter (fun v -> List.mem v allowed) f.domain in
+    let narrowed =
+      if f.domain = []
+      then allowed
+      else List.filter (fun v -> List.mem v allowed) f.domain
+    in
     let uses = f.uses @ List.filter (fun u -> not (List.mem u f.uses)) because in
     (match narrowed with
      | [] -> conflict f.uses because
@@ -251,11 +302,11 @@ and merge a b =
     | _, Known { value; origin } -> narrow a [ value ] origin
     | Free x, Free y ->
       let domain = List.filter (fun v -> List.mem v y.domain) x.domain in
-      if domain = [] then conflict x.uses y.uses;
+      if domain = [] && x.domain <> [] then conflict x.uses y.uses;
       let rules = x.rules @ y.rules in
       a := Free { x with level = min x.level y.level; rules };
       b := Linked a;
-      narrow a domain y.uses;
+      if domain <> [] then narrow a domain y.uses;
       List.iter settle rules
     | Linked _, _ | _, Linked _ -> assert false)
 ;;
@@ -282,6 +333,13 @@ let restrict ?at allowed s =
 let set_presence p b = narrow p [ Presence b ] []
 let set_width i w = narrow i [ Width w ] []
 let join into from = attach (Join { into; from })
+
+let follow into = function
+  | [] -> ()
+  | [ only ] -> merge into only
+  | from -> attach (Follow { into; from })
+;;
+
 let at_most lower upper = join upper [ upper; lower ]
 let select into ~by ~column ~other = attach (Select { into; by; column; other })
 
@@ -305,6 +363,23 @@ let default ~shapes ~presences =
   List.iter (fun s -> if free s then narrow s [ List.hd (domain s) ] []) collections;
   List.iter (fun s -> if free s then restrict [ Scalar ] s) rest;
   List.iter (fun p -> if free p then set_presence p false) presences
+;;
+
+let default_order i declared =
+  let i = root i in
+  match !i with
+  | Free f ->
+    let followed =
+      List.find_map
+        (fun rule ->
+           match rule.constraint_ with
+           | Follow { into; from } when (not rule.settled) && root into == i ->
+             List.find_map order_now from
+           | Follow _ | Join _ | Select _ -> None)
+        f.rules
+    in
+    narrow i [ Order (Option.value followed ~default:declared) ] []
+  | Known _ | Linked _ -> ()
 ;;
 
 let reachable level indices =
@@ -342,11 +417,11 @@ let pending i =
 
 let merge_repeated_selection rule =
   match rule.constraint_ with
-  | Join _ -> ()
+  | Join _ | Follow _ -> ()
   | Select { into; by; column; other } ->
     let selects_the_same earlier =
       match earlier.constraint_ with
-      | Join _ -> false
+      | Join _ | Follow _ -> false
       | Select s -> same s.into other && same s.by by && same s.column column
     in
     if List.exists selects_the_same (pending other)
@@ -360,12 +435,12 @@ let sole_lower_bound i =
   let is_bound rule =
     match rule.constraint_ with
     | Join { into; from } -> List.exists (same into) from
-    | Select _ -> false
+    | Select _ | Follow _ -> false
   in
   let below rule =
     match rule.constraint_ with
     | Join { into; from } when same into i -> List.filter (fun j -> not (same i j)) from
-    | Join _ | Select _ -> []
+    | Join _ | Select _ | Follow _ -> []
   in
   match distinct (List.concat_map below rules) with
   | [ lower ] when List.for_all is_bound rules -> Some lower
@@ -424,6 +499,8 @@ let copy level indices =
        attach
          (match rule.constraint_ with
           | Join { into; from } -> Join { into = index into; from = List.map index from }
+          | Follow { into; from } ->
+            Follow { into = index into; from = List.map index from }
           | Select { into; by; column; other } ->
             Select
               { into = index into
@@ -455,12 +532,12 @@ let rec missing_from ~visible seen p =
            (not rule.settled)
            &&
            match rule.constraint_ with
-           | Join { into; _ } | Select { into; _ } -> root into == p)
+           | Join { into; _ } | Select { into; _ } | Follow { into; _ } -> root into == p)
         rules
     in
     let sources rule =
       match rule.constraint_ with
-      | Join { from; _ } -> from
+      | Join { from; _ } | Follow { from; _ } -> from
       | Select { by; column; other; _ } ->
         if shape_now by = None && allows by Scalar
         then [ column; other ]

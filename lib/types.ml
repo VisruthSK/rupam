@@ -23,11 +23,20 @@ type use = S.use =
 type index = S.index
 type shape_var = index
 type presence_var = index
+type order_var = index
+
+type order = S.order =
+  { enum : string option
+  ; listing : string list
+  ; ordered : bool
+  ; reordered : span option
+  }
 
 type t =
   { base : base
   ; shape : shape_var
   ; presence : presence_var
+  ; order : order_var
   }
 
 and base =
@@ -86,6 +95,7 @@ type scheme =
 
 exception Mismatch = S.Mismatch
 exception Shapes = S.Shapes
+exception Orders = S.Orders
 
 let every = S.every
 let collection = [ Vector; Column ]
@@ -98,6 +108,8 @@ let fresh_shape = S.fresh_shape
 let known_shape = S.known_shape
 let fresh_presence = S.fresh_presence
 let known_presence = S.known_presence
+let fresh_order = S.fresh_order
+let known_order = S.known_order
 let restrict = S.restrict
 let set_presence = S.set_presence
 let merge_shapes = S.merge
@@ -112,6 +124,14 @@ let join fresh level from =
 
 let join_shapes = join (fun level -> fresh_shape level)
 let join_presence = join fresh_presence
+
+let follow_orders level from =
+  let into = S.fresh_order level in
+  S.follow into (List.map (fun t -> t.order) from);
+  into
+;;
+
+let tie_orders a b = S.merge a.order b.order
 
 let rec repr = function
   | Var { contents = Link b } -> repr b
@@ -132,8 +152,28 @@ let rec repr = function
 let same_enum (a : enumeration) (b : enumeration) =
   match a.name, b.name with
   | Some a, Some b -> a = b
-  | None, None -> a.ordered = b.ordered && a.levels = b.levels
+  | None, None ->
+    a.ordered = b.ordered && List.sort compare a.levels = List.sort compare b.levels
   | _ -> false
+;;
+
+let declared_order ({ name; levels; ordered } : enumeration) =
+  { enum = name; listing = List.map fst levels; ordered; reordered = None }
+;;
+
+let order_now t = S.order_now t.order
+
+let enum_order t =
+  match repr t.base with
+  | Enum enumeration ->
+    Some (Option.value (order_now t) ~default:(declared_order enumeration))
+  | _ -> None
+;;
+
+let listed ({ listing; _ } : order) (enumeration : enumeration) =
+  { enumeration with
+    levels = List.map (fun level -> level, List.assoc level enumeration.levels) listing
+  }
 ;;
 
 let quoted_level level = "\"" ^ level ^ "\""
@@ -196,7 +236,13 @@ let same_width a b =
   | _ -> false
 ;;
 
-let single base = { base; shape = known_shape Scalar; presence = known_presence false }
+let single base =
+  { base
+  ; shape = known_shape Scalar
+  ; presence = known_presence false
+  ; order = S.fresh_order max_int
+  }
+;;
 
 let fresh ?(kind = Any) level =
   match kind with
@@ -206,11 +252,16 @@ let fresh ?(kind = Any) level =
     { base = fresh_base level
     ; shape = fresh_shape level
     ; presence = fresh_presence level
+    ; order = S.fresh_order level
     }
 ;;
 
 let fresh_element level =
-  { base = fresh_base level; shape = known_shape Scalar; presence = fresh_presence level }
+  { base = fresh_base level
+  ; shape = known_shape Scalar
+  ; presence = fresh_presence level
+  ; order = S.fresh_order level
+  }
 ;;
 
 let present t =
@@ -221,15 +272,13 @@ let present t =
 
 let optional t =
   match shape_now t.shape with
-  | Some Vector ->
-    { base = Nested t; shape = known_shape Scalar; presence = known_presence true }
+  | Some Vector -> { (single (Nested t)) with presence = known_presence true }
   | _ -> { t with presence = known_presence true }
 ;;
 
 let vector t =
   match shape_now t.shape with
-  | Some (Vector | Column) ->
-    { base = Nested t; shape = known_shape Vector; presence = known_presence false }
+  | Some (Vector | Column) -> { (single (Nested t)) with shape = known_shape Vector }
   | _ -> { t with shape = known_shape Vector }
 ;;
 
@@ -255,13 +304,14 @@ let element t =
 
 let scalar t = repr t.base
 
-let rec iter_all ?(widths = ignore) ~types ~shapes ~presences t =
+let rec iter_all ?(widths = ignore) ?(orders = fun _ _ -> ()) ~types ~shapes ~presences t =
   shapes (S.root t.shape);
   presences (S.root t.presence);
-  iter_base ~widths ~types ~shapes ~presences t.base
+  orders t.base (S.root t.order);
+  iter_base ~widths ~types ~shapes ~presences ~orders t.base
 
-and iter_base ?(widths = ignore) ~types ~shapes ~presences b =
-  let go = iter_all ~widths ~types ~shapes ~presences in
+and iter_base ?(widths = ignore) ?(orders = fun _ _ -> ()) ~types ~shapes ~presences b =
+  let go = iter_all ~widths ~types ~shapes ~presences ~orders in
   match repr b with
   | Var ({ contents = Unbound { width; _ } } as v) ->
     types v;
@@ -271,7 +321,7 @@ and iter_base ?(widths = ignore) ~types ~shapes ~presences b =
   | Tuple ts | Variant (_, ts) -> List.iter go ts
   | Record row | Table row ->
     List.iter (fun (_, t) -> go t) row.fields;
-    Option.iter (iter_base ~widths ~types ~shapes ~presences) row.rest
+    Option.iter (iter_base ~widths ~types ~shapes ~presences ~orders) row.rest
   | Arrow (args, result) -> List.iter go (result :: args)
   | Int
   | Float
@@ -346,7 +396,11 @@ let default ?(numbers = true) t =
       | Unbound { kind = Sortable | Comparable; _ } -> v := Link Int
       | _ -> ());
   let shapes, presences = indices t in
-  S.default ~shapes ~presences
+  S.default ~shapes ~presences;
+  iter_all t ~types:ignore ~shapes:ignore ~presences:ignore ~orders:(fun base order ->
+    match repr base with
+    | Enum enumeration -> S.default_order order (declared_order enumeration)
+    | _ -> ())
 ;;
 
 let default_numbers t =
@@ -381,7 +435,18 @@ let printer ?(constant = []) () =
       n
   in
   let rec render ((columns, visible) as context) t =
-    let base = render_base context t.base in
+    let base =
+      match repr t.base, order_now t with
+      | Enum ({ name; _ } as enumeration), Some order
+        when order.ordered
+             && order <> { (declared_order enumeration) with reordered = order.reordered }
+        ->
+        let levels = ordered_levels (listed order enumeration) in
+        (match name with
+         | Some name -> name ^ "(" ^ levels ^ ")"
+         | None -> "Enum<" ^ levels ^ ">")
+      | _ -> render_base context t.base
+    in
     let inner = if S.possibly_missing ~visible t.presence then base ^ "?" else base in
     match shape_now t.shape with
     | Some Vector -> "[" ^ inner ^ "]"
@@ -461,6 +526,7 @@ let occurs_and_adjust var level b =
     ~widths:(S.lower_level level)
     ~shapes:(S.lower_level level)
     ~presences:(S.lower_level level)
+    ~orders:(fun _ -> S.lower_level level)
 ;;
 
 type meeting =
@@ -515,6 +581,7 @@ let rec unify ?at a b =
   let restrict = restrict ?at in
   let values a b =
     S.merge a.presence b.presence;
+    S.merge a.order b.order;
     unify_base ?at a.base b.base
   in
   let holds single collection =
@@ -647,7 +714,8 @@ let generic level t =
       | _ -> ())
     ~shapes:(fun i -> if S.above level i then found := true)
     ~widths:(fun i -> if S.above level i then found := true)
-    ~presences:(fun i -> if S.above level i then found := true);
+    ~presences:(fun i -> if S.above level i then found := true)
+    ~orders:(fun _ i -> if S.above level i then found := true);
   !found
 ;;
 
@@ -665,7 +733,8 @@ let generalize_over level t others =
          | _ -> ())
        ~shapes:(fun i -> indices := i :: !indices)
        ~widths:(fun i -> indices := i :: !indices)
-       ~presences:(fun i -> indices := i :: !indices))
+       ~presences:(fun i -> indices := i :: !indices)
+       ~orders:(fun _ i -> indices := i :: !indices))
     (t :: others);
   { quantified = List.rev !quantified
   ; indices = S.reachable level (List.rev !indices)
@@ -696,7 +765,11 @@ let instantiation level { quantified; indices; _ } =
          | Link _ -> ())
       quantified;
     let rec copy t =
-      { base = copy_base t.base; shape = index t.shape; presence = index t.presence }
+      { base = copy_base t.base
+      ; shape = index t.shape
+      ; presence = index t.presence
+      ; order = index t.order
+      }
     and copy_base b =
       match repr b with
       | Var { contents = Unbound { stamp; _ } } ->

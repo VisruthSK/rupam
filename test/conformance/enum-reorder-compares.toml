@@ -1,0 +1,18 @@
+status = "active"
+title = "Comparing in the new order"
+section = "types.md#variants-and-enums"
+program = '''`size < Low`, `max(size)` and `slice_max` after a reorder to High, Mid, Low'''
+expected = '''High < Mid < Low'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+t := Table([{id = 1, size = Low}, {id = 2, size = High}, {id = 3, size = Mid}])
+s := t |> mutate(size := enum_reorder(size, levels = [High, Mid, Low]))
+r := s |> mutate(early := size < Low, last := size == max(size)) |> slice_max(size, n = 2) |> arrange(size)
+'''
+
+[expect]
+value = '''id,size,early,last
+3,Mid,TRUE,FALSE
+1,Low,FALSE,TRUE'''

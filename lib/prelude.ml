@@ -106,6 +106,7 @@ let parsers =
 ;;
 
 let enum_makers = [ "as_enum"; "as_factor" ]
+let enum_reorder = "enum_reorder"
 
 let conversion = function
   | "Int" -> Some To_int

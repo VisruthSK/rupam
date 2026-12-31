@@ -46,6 +46,31 @@ let shape_failure span (earlier : T.use) (later : T.use) =
        ^ " elsewhere; a materialised vector does not line up with a table's rows")
 ;;
 
+let order_failure span (earlier : T.order) (later : T.order) =
+  let shown ({ enum; listing; _ } : T.order) =
+    List.map
+      (if enum = None then fun level -> "\"" ^ level ^ "\"" else Identifier.quote)
+      listing
+  in
+  let written order = String.concat " < " (shown order) in
+  let origin (order : T.order) =
+    match order.reordered with
+    | Some at -> [ at, written order ^ " is set here" ]
+    | None -> []
+  in
+  Diagnostic.fail
+    ~span
+    ~related:(origin earlier @ origin later)
+    Type_mismatch
+    (Printf.sprintf
+       "These values list the levels of %s in two orders, %s and %s. Give the second the \
+        order of the first with enum_reorder(..., levels = [%s])"
+       (Option.value earlier.enum ~default:"one enum")
+       (written earlier)
+       (written later)
+       (String.concat ", " (shown earlier)))
+;;
+
 let mismatch span unify display base expected actual =
   try unify expected actual with
   | T.Mismatch ->
@@ -66,6 +91,7 @@ let mismatch span unify display base expected actual =
     in
     fail span Type_mismatch message
   | T.Shapes (earlier, later) -> shape_failure span earlier later
+  | T.Orders (earlier, later) -> order_failure span earlier later
 ;;
 
 let table_in_cell span =
@@ -82,16 +108,23 @@ let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base Fun.
 let constrain span f =
   try f () with
   | T.Shapes (earlier, later) -> shape_failure span earlier later
+  | T.Orders (earlier, later) -> order_failure span earlier later
   | T.Mismatch -> fail span Type_mismatch "These values do not have compatible types"
 ;;
 
 let parts ?allowed span t = constrain span (fun () -> T.parts ?allowed t)
+let followed span level from = constrain span (fun () -> T.follow_orders level from)
+let tied span a b = constrain span (fun () -> T.tie_orders a b)
 
-let pointwise ?(shaped = []) span level (operands : T.t list) base : T.t =
+let pointwise ?(shaped = []) ?(ordered_as = []) span level (operands : T.t list) base
+  : T.t
+  =
   { shape =
       constrain span (fun () ->
         T.join_shapes level (List.map (fun (t : T.t) -> t.shape) (shaped @ operands)))
   ; presence = T.join_presence level (List.map (fun (t : T.t) -> t.presence) operands)
+  ; order =
+      (if ordered_as = [] then T.fresh_order level else followed span level ordered_as)
   ; base
   }
 ;;

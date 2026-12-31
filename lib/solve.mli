@@ -15,6 +15,15 @@ type index
 exception Mismatch
 exception Shapes of use * use
 
+type order =
+  { enum : string option
+  ; listing : string list
+  ; ordered : bool
+  ; reordered : span option
+  }
+
+exception Orders of order * order
+
 val stamp : unit -> int
 val every : shape list
 val root : index -> index
@@ -27,6 +36,11 @@ val fresh_width : int -> index
 val known_width : width -> index
 val width_now : index -> width option
 val set_width : index -> width -> unit
+val fresh_order : int -> index
+val known_order : order -> index
+val order_now : index -> order option
+val follow : index -> index list -> unit
+val default_order : index -> order -> unit
 val fresh_shape : ?allowed:shape list -> int -> index
 val known_shape : shape -> index
 val fresh_presence : int -> index

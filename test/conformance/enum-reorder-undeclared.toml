@@ -1,0 +1,16 @@
+status = "active"
+title = "Reordering an undeclared enum"
+section = "types.md#variants-and-enums"
+program = '''`enum_reorder` of the result of `as_enum`, with levels written as text'''
+expected = '''the new listing'''
+
+[run]
+source = '''
+t := Table([{x = "a"}, {x = "b"}]) |> mutate(x := as_enum(x, levels = ["a", "b"]))
+r := t |> mutate(x := enum_reorder(x, levels = ["b", "a"])) |> arrange(x)
+'''
+
+[expect]
+value = '''x
+b
+a'''

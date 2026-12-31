@@ -93,6 +93,7 @@ type builtin =
   | Coalesce
 
 val enum_makers : string list
+val enum_reorder : string
 val reads_missing : reduction -> bool
 val positional : reduction -> bool
 val all : (string * builtin) list

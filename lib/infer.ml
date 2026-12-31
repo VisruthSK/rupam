@@ -171,6 +171,7 @@ let none level =
   { T.base = T.fresh_base level
   ; shape = T.fresh_shape ~allowed:row_shapes level
   ; presence = T.known_presence true
+  ; order = T.fresh_order level
   }
 ;;
 
@@ -336,7 +337,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     let a, b, t =
       common span (expr (refine ctx c true) a) (expr (refine ctx c false) b)
     in
-    let typ = pointwise span ctx.level [ pc; parts span a.typ; parts span b.typ ] t in
+    let branches = [ parts span a.typ; parts span b.typ ] in
+    let typ = pointwise ~ordered_as:branches span ctx.level (pc :: branches) t in
     close_scope ctx span typ.shape ~inside:[ c; a; b ];
     demand ctx ~reason:Condition c pc.presence;
     make typ (If (c, a, b))
@@ -514,7 +516,8 @@ and list ctx span (xs : C.expr list) =
     let presence =
       T.join_presence ctx.level (List.map (fun (p : T.t) -> p.presence) ps)
     in
-    make span (T.vector { T.shape; presence; base = value }) (List xs)
+    let order = followed span ctx.level ps in
+    make span (T.vector { T.shape; presence; base = value; order }) (List xs)
 
 and match_present ctx span (subject : C.expr) arms =
   match T.presence_now subject.typ.presence, subject.typ with
@@ -640,7 +643,7 @@ and name ctx span reference n =
             List.map fst ctx.env.names
             @ Verb.names
             @ List.map fst Prelude.all
-            @ Prelude.enum_makers
+            @ (Prelude.enum_reorder :: Prelude.enum_makers)
             @ List.map fst ctx.env.library
           in
           (match closest n (columns @ names) with
@@ -841,6 +844,7 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
            T.Bool
          | Equal | Not_equal -> T.Bool
          | Less | Greater | Less_equal | Greater_equal ->
+           tied span (parts a.span a.typ) (parts b.span b.typ);
            expect_base span (T.fresh_base ~kind:Comparable level) t;
            T.Bool
          | Add | Sub | Mul | Mod | Div | Power | Approx -> assert false) )
@@ -1080,6 +1084,51 @@ and as_enum ctx span n args =
       (n
        ^ " takes one value and levels = [..], listed in order, and can take ordered = \
           TRUE")
+
+and enum_reorder ctx span n args =
+  let at, levels, value =
+    match args with
+    | [ (None, value)
+      ; (Some (Configures (Plain "levels")), { form = List levels; span })
+      ]
+    | [ (Some (Configures (Plain "levels")), { form = List levels; span })
+      ; (None, value)
+      ] -> span, levels, value
+    | _ ->
+      fail span Wrong_arguments (n ^ " takes one enum and levels = [..], listed in order")
+  in
+  let x = expr ctx value in
+  match T.repr (parts x.span x.typ).base with
+  | Enum source as base ->
+    let level (l : Syntax.expr) =
+      let given = beside_enum base (expr ctx l) in
+      match given.node with
+      | Construct (tag, []) ->
+        expect_base l.span base given.typ.base;
+        tag
+      | _ ->
+        fail l.span Type_mismatch ("A level here is a value of " ^ T.display_base base)
+    in
+    let listing = List.map level levels in
+    distinct_levels at listing;
+    List.iter
+      (fun (name, _) ->
+         if not (List.mem name listing)
+         then
+           fail
+             at
+             Nonexhaustive_match
+             (Printf.sprintf "levels leaves out %s. List every level once" name))
+      source.levels;
+    let order =
+      T.known_order { (T.declared_order source) with listing; reordered = Some at }
+    in
+    make span { x.typ with order } (Convert x)
+  | base ->
+    fail
+      x.span
+      Type_mismatch
+      ("enum_reorder takes an enum, and this value is " ^ T.display_base base)
 
 and distinct_levels span names =
   if names = [] then fail span Wrong_arguments "An enum needs at least one level";
@@ -1332,11 +1381,15 @@ and rows_table ctx span (rows : Syntax.expr) rest =
         cells;
       match (list ctx rows.span cells).node with
       | List cells ->
-        let base = T.scalar (List.hd cells).typ in
+        let first = (List.hd cells).typ in
+        let order =
+          followed rows.span ctx.level (List.map (fun (c : C.expr) -> c.typ) cells)
+        in
+        let single = { (T.single (T.scalar first)) with order } in
         let typ =
           if List.exists (fun (c : C.expr) -> T.is_optional c.typ) cells
-          then T.optional (T.single base)
-          else T.single base
+          then T.optional single
+          else single
         in
         { column = name; holds = typ; cells }
       | _ -> assert false
@@ -1440,6 +1493,7 @@ and named_call ctx span f n args =
   | None, None, None when Prelude.conversion n <> None ->
     convert ctx span n (Option.get (Prelude.conversion n)) args
   | None, None, None when List.mem n Prelude.enum_makers -> as_enum ctx span n args
+  | None, None, None when n = Prelude.enum_reorder -> enum_reorder ctx span n args
   | None, Some (Row (Parse (Stored_value _, _)) as b), _ ->
     obligate ctx span (parse_enum ctx span n b args)
   | None, Some b, _ ->
@@ -1572,6 +1626,7 @@ and pass
     if T.shape_now pv.shape = Some T.Scalar && not (T.allows pp.shape T.Scalar)
     then on_scalar v.span;
     constrain v.span (fun () -> T.merge_shapes pp.shape pv.shape);
+    tied v.span pp pv;
     let v =
       match T.repr pp.base, T.repr pv.base with
       | Float, Int -> to_float v
@@ -1824,7 +1879,7 @@ and matching ~partial ctx span (subject : C.expr) syntax_arms =
     match T.shape_now t.shape, T.shape_now ps.shape with
     | (Some Scalar | None), _ -> { t with shape = ps.shape }
     | _, Some Scalar -> t
-    | _ -> { T.base = Nested t; shape = ps.shape; presence = T.known_presence false }
+    | _ -> { (T.single (Nested t)) with shape = ps.shape }
   in
   let integral = T.representation (T.scalar subject.typ) = Int in
   let excluded = ref [] in
@@ -1910,7 +1965,8 @@ and matching ~partial ctx span (subject : C.expr) syntax_arms =
   | None, matched ->
     make
       span
-      (pointwise ~shaped:[ ps ] span level (List.map snd arms) result)
+      (let bodies = List.map snd arms in
+       pointwise ~shaped:[ ps ] ~ordered_as:bodies span level bodies result)
       (Match (subject, matched))
 
 and table ctx (x : Syntax.expr) : C.table =

@@ -288,6 +288,7 @@ let conversion_fits (from : Ground.t) (onto : Ground.t) =
   match Ground.payload from, Ground.payload onto with
   | Parameter _, _ | _, Parameter _ -> true
   | (Int | Float | Bool), (Int | Float) -> true
+  | Enum _, Enum _ -> Ground.agree from onto
   | a, b -> a = b
 ;;
 
@@ -353,7 +354,9 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
     | Window (window, order) ->
       rule "a window takes and gives its declared types" (window_fits typ order window)
     | Convert x ->
-      rule "a conversion is between numbers or from Bool" (conversion_fits x.typ typ)
+      rule
+        "a conversion is between numbers, from Bool or between two orders of an enum"
+        (conversion_fits x.typ typ)
     | Nominal x ->
       rule
         "a newtype is wrapped around or taken off a value of its base type"
