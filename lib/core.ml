@@ -371,7 +371,10 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
     | Reduce (reduction, _, x) ->
       rule
         "a reduction takes and gives its declared types"
-        (Ground.fits (declared (Signature.reduction 0 reduction)) [ x.typ ] typ)
+        (Ground.fits
+           (declared (Signature.reduction 0 reduction))
+           [ Ground.position x.typ ]
+           typ)
     | Window (window, order) ->
       rule "a window takes and gives its declared types" (window_fits typ order window)
     | Convert x ->
@@ -422,8 +425,12 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
               && Ground.agree arm.body.typ typ
               && Option.fold arm.guard ~none:true ~some:(fun g -> bool g.typ))
            arms)
-    | Let (_, _, body) | Sequence (_, body) | Lift (_, body) | Each (_, body) ->
+    | Let (_, _, body) | Sequence (_, body) | Lift (_, body) ->
       rule "a body has the result's type" (Ground.agree body.typ typ)
+    | Each (_, body) ->
+      rule
+        "a body over a vector has the type of its elements"
+        (Ground.agree body.typ (Ground.position typ))
     | Call { inline; _ } ->
       rule "an inlined call has the result's type" (Ground.agree inline.typ typ)
     | List xs ->
