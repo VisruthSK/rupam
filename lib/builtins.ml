@@ -126,12 +126,9 @@ let windowed ctx span name kind ~missing args =
     then fail span Column_required "row_number() numbers the rows of a table";
     make span (T.column (T.single Int)) (Window (Position, order))
   | (Lag | Lead), [ x ] ->
-    let input = ctx.expr x in
-    let column (v : C.expr) =
-      try T.parts ~at:span ~allowed:[ T.Column ] v.typ with
-      | T.Shapes _ | T.Mismatch ->
-        fail span Column_required (name ^ " shifts the rows of a column")
-    in
+    let input, _ = read x in
+    if order <> []
+    then Terms.constrain span (fun () -> T.restrict ~at:span [ T.Column ] input.typ.shape);
     let n =
       match option "n" with
       | None -> 1
@@ -148,14 +145,13 @@ let windowed ctx span name kind ~missing args =
       | None -> input, None
       | Some d ->
         let default = ctx.expr d in
-        ignore (column input);
         let input, default, _ = common span input default in
         (try ignore (T.parts ~at:d.span ~allowed:[ T.Scalar ] default.typ) with
          | T.Shapes _ | T.Mismatch ->
            fail d.span Scalar_required ("default = in " ^ name ^ " is one value"));
         input, Some default
     in
-    let parts = column input in
+    let parts = T.parts ~at:span ~allowed:T.collection input.typ in
     let presence =
       match default with
       | None -> T.known_presence true
@@ -163,7 +159,7 @@ let windowed ctx span name kind ~missing args =
     in
     make
       span
-      { parts with shape = T.known_shape Column; presence }
+      { parts with presence }
       (Window (Shift { positions; input; default }, order))
   | Row_number, _ -> fail span Wrong_arguments "row_number takes no column"
   | (Lag | Lead), _ -> fail span Wrong_arguments (name ^ " takes one column")
@@ -181,6 +177,7 @@ let constant_argument : Prelude.row -> (string * string) option = function
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
   | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
   | Parse (Date_text, _) -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | Parse (Stored_value _, _) -> Some ("parse_enum's enum", "a type, such as enum = Size")
   | _ -> None
 ;;
 
@@ -467,4 +464,43 @@ and scalar_row ctx span ~reads_missing build params result values =
         result.base
   in
   make span typ (build (List.map fst operands))
+;;
+
+let recoded
+      ctx
+      span
+      ~taking
+      ~mapping
+      (invalid : Prelude.invalid)
+      (enumeration : T.enumeration)
+      (value : C.expr)
+  =
+  let same (_, literal) (given : C.constant) =
+    match given, constant span literal with
+    | (Int a | Number a), (Int b | Number b) -> a = b
+    | (Int a | Number a), Float b -> Integer.to_float a = b
+    | a, b -> a = b
+  in
+  let result = T.single (Enum enumeration) in
+  let parsed =
+    scalar_row
+      ctx
+      span
+      ~reads_missing:false
+      (fun xs -> C.Builtin (Parse (Stored_value mapping, invalid), xs))
+      [ T.single taking ]
+      (if invalid = Is_missing then T.optional result else result)
+      [ value ]
+  in
+  (match ctx.constant value, invalid with
+   | Some given, Fails
+     when mapping <> [] && not (List.exists (fun level -> same level given) mapping) ->
+     fail
+       value.span
+       Parse_failure
+       (match enumeration.name with
+        | Some name -> "This is not a stored value of " ^ name
+        | None -> "This is not one of the values that become levels")
+   | _ -> ());
+  parsed
 ;;

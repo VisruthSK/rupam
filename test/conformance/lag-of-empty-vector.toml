@@ -1,0 +1,14 @@
+status = "active"
+title = "Lag and lead of an empty vector"
+section = "stdlib.md#transforms"
+program = '''`lag` and `lead` of a vector with no values'''
+expected = '''an empty vector'''
+
+[run]
+source = '''
+xs := keep([1, 2], fn(x) x > 5)
+(lag(xs), lead(xs), lag(xs, n = 2, default = 0))
+'''
+
+[expect]
+value = '''([], [], [])'''

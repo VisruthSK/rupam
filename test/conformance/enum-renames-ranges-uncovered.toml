@@ -1,0 +1,14 @@
+status = "active"
+title = "A number that no range covers"
+section = "types.md#variants-and-enums"
+program = '''the same match where a row holds -1'''
+expected = '''`parse-failure` in checked execution'''
+
+[run]
+source = '''
+t := Table([{age = 40}, {age = -1}])
+r := t |> mutate(group := as_enum(match age { 0..17 => "Child", 18.. => "Adult" }))
+'''
+
+[expect]
+diagnostic = "parse-failure"

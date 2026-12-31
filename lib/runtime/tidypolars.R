@@ -97,7 +97,12 @@ rp_collect <- function(data, ints) {
 
 rp_result <- function(data, path, ints) {
   data <- rp_collect(data, ints)
-  data$write_ipc(path, compression = "uncompressed", compat_level = "oldest")
+  text <- polars::cs$enum()$cast(polars::pl$String)
+  data$with_columns(text)$write_ipc(
+    path,
+    compression = "uncompressed",
+    compat_level = "oldest"
+  )
   data$height
 }
 

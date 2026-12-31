@@ -445,6 +445,14 @@ let byte_order = {|invisible(Sys.setlocale("LC_COLLATE", "C"))|}
 module Make (Tables : Dplyr.TABLES) = struct
   module D = Dplyr.Make (Tables)
 
+  let texts_of_enums (t : C.table) table =
+    match List.filter (fun (_, typ) -> T.levels typ <> None) t.schema with
+    | [] -> table
+    | columns ->
+      let text (name, _) = R.Named (name, R.call "as.character" [ R.Name name ]) in
+      R.pipe table (R.Call (R.Name "mutate", List.map text columns))
+  ;;
+
   let rec value names (e : C.expr) = R.Located (e.span, node names e)
 
   and node names (e : C.expr) : R.expr =
@@ -462,7 +470,7 @@ module Make (Tables : Dplyr.TABLES) = struct
        | Some (Row row), Arrow (params, result) ->
          lambda params (builtin row ~checked:(Host.checked names) ~types:params ~result)
        | Some (Library f), Arrow (params, _) ->
-         lambda params (fun args -> Dplyr.written args (Function.native f).r)
+         lambda params (fun args -> Dplyr.filled args (Function.native f).r)
        | _ -> R.Name name)
     | Variable id -> name id
     | Absolute_path location -> Dplyr.file_path names location
@@ -474,6 +482,23 @@ module Make (Tables : Dplyr.TABLES) = struct
         (match invalid with
          | Fails -> Dplyr.parsed_value ~checked:(Host.checked names) Date_text text day
          | Is_missing -> day)
+    | Builtin (Parse ((Stored_value [] as expected), _), [ x ]) ->
+      let missing = R.call "as.character" [ R.Name "NA" ] in
+      Dplyr.parsed_value ~checked:(Host.checked names) expected (go x) missing
+    | Builtin (Parse ((Stored_value mapping as expected), invalid), [ x ]) ->
+      let levels = Host.stored e.span mapping in
+      let checked = Host.checked names in
+      let value = go x in
+      if invalid = Fails && (not checked) && Host.stored_as_named levels
+      then value
+      else (
+        let stored = R.call "c" (List.map (fun (_, s) -> Dplyr.constant s) levels) in
+        let named =
+          R.Index (level_names (List.map fst levels), R.call "match" [ value; stored ])
+        in
+        match invalid with
+        | Fails -> Dplyr.parsed_value ~checked expected value named
+        | Is_missing -> named)
     | Builtin (Sorted, [ x ]) when T.levels x.typ <> None ->
       let levels = Option.get (T.levels x.typ) in
       R.Index
@@ -491,7 +516,7 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~result:e.typ
         (List.map (in_domain names e go) (Host.patterns Icu row args))
     | Invoke (f, args) ->
-      Dplyr.written (List.map (in_domain names e go) args) (Function.native f).r
+      Dplyr.filled (List.map (in_domain names e go) args) (Function.native f).r
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> Dplyr.approximately (go a) (go b)
@@ -651,19 +676,28 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Embedded (Transform (Lookup t)) ->
       named_once
         "row"
-        (D.tibble ~scalar:(value names) names t)
+        (texts_of_enums t (D.tibble ~scalar:(value names) names t))
         (fun row ->
            R.If
              ( R.Binary (Equal, R.call "nrow" [ row ], R.Number "0")
              , R.Null
              , R.call "as.list" [ row ] ))
     | Embedded (Transform (Pull t)) ->
-      R.call "pull" [ D.tibble ~scalar:(value names) names t ]
+      let pulled = R.call "pull" [ D.tibble ~scalar:(value names) names t ] in
+      if T.levels e.typ = None then pulled else R.call "as.character" [ pulled ]
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span
         Dialect_capability
         ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
+    | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+      R.qualified
+        "dplyr"
+        (if positions < 0 then "lead" else "lag")
+        ([ R.Positional (go input)
+         ; R.Named ("n", R.Number (string_of_int (abs positions)))
+         ]
+         @ Option.to_list (Option.map (fun d -> R.Named ("default", go d)) default))
     | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
       when C.shape e = Scalar ->
       let checked = Host.checked names in
@@ -678,9 +712,28 @@ module Make (Tables : Dplyr.TABLES) = struct
         | Ranking { ties; _ } -> checks, Dplyr.ranking ~vector:true ties input decision x
         | Running { average; _ } ->
           let skips = T.is_optional input.typ && C.decided decision <> Keep in
+          let total =
+            if C.decided decision = Keep
+            then
+              R.call
+                "rp_int"
+                [ Dplyr.running
+                    ~vector:true
+                    ~average:false
+                    ~skips:false
+                    (R.call "abs" [ x ])
+                ]
+            else R.call "rp_int_sum" [ x ]
+          in
           let checks =
-            if checked && Host.integer input
-            then checks @ [ "rp_total", R.call "rp_int_sum" [ x ] ]
+            if not checked
+            then checks
+            else if Host.integer input
+            then checks @ [ "rp_total", total ]
+            else if average
+            then (
+              let sum = Dplyr.running ~vector:true ~average:false ~skips x in
+              checks @ [ "rp_total", R.call "rp_finite" [ sum ] ])
             else checks
           in
           let result = Dplyr.running ~vector:true ~average ~skips x in

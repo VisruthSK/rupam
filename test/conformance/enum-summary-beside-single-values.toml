@@ -1,0 +1,19 @@
+status = "active"
+title = "Comparing summarised enums"
+section = "types.md#variants-and-enums"
+program = '''`max` and `min` of an enum, an enum variable and an `if` over `n()`, compared in `summarize`'''
+expected = '''the listed order'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+cut := 1
+lone := if (cut > 0) High else Low
+s := Table([{g = 1, size = Mid}, {g = 1, size = Low}, {g = 2, size = Mid}])
+t := s |> summarize(late := lone > (if (cut > 5) High else Low), many := (if (n() > 1) High else Low) < Mid, top := max(size) < lone, low := max(size) > min(if (size == Low) Mid else High), mixed := (if (n() > 1) max(size) else Low) >= Mid, by = g) |> arrange(g)
+'''
+
+[expect]
+value = '''g,late,many,top,low,mixed
+1,TRUE,FALSE,TRUE,FALSE,TRUE
+2,TRUE,TRUE,TRUE,FALSE,FALSE'''

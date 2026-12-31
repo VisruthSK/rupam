@@ -48,8 +48,8 @@ The examples use `type Size = | Low | Mid | High`.
      Python `pl.col("size").cast(pl.Enum(["Low", "Mid", "High"]))`.
    - `type Size = | Low | Mid | High deriving (comparable)` declares an order,
      and its R column also has `ordered = TRUE`. Polars has one kind of enum.
-   - `<`, `max`, `min` and `rank` need an ordered enum. On an unordered one they
-     are static errors that say how to declare an order.
+   - `<`, `max`, `min`, `rank`, `slice_max` and `slice_min` need an ordered enum.
+     On an unordered one they are static errors that say how to declare an order.
    - `arrange`, `sort` and `order_by =` follow the listed order of the levels for
      both kinds.
 2. **A shared constructor is qualified.** With `type A = | Yes | No` and
@@ -85,8 +85,8 @@ The examples use `type Size = | Low | Mid | High`.
      `match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3 }` is
      exhaustive without `_`, and a misspelled level is an error. To share an
      enum across tables, declare it and use `parse_enum`.
-   - `as_enum` also accepts `match` arms, to rename levels as it converts. How
-     they are written is [proposed below](#open-renaming-arms-in-as_enum).
+   - `as_enum` also accepts `match` arms, to rename levels as it converts, as
+     [settled below](#renaming-arms-and-undeclared-enums).
 5. **Text is the constructor name or the bare base value.** `"{smoker}"` gives
    `Current` and `"{id}"` gives `5`. `Int(smoker)` gives the stored value. The
    REPL shows `PatientId(5)`.
@@ -95,19 +95,26 @@ The examples use `type Size = | Low | Mid | High`.
 7. **A newtype wraps one required `Int`, `Float`, `Bool`, `String`, `Date` or
    `Time`**, optionally refined. These are the types a file column can hold.
 
-## Open: renaming arms in `as_enum`
+## Renaming arms and undeclared enums
 
-The author wants `as_enum` to accept `match` arms that rename levels. How they
-are written, and whether their order sets the level order, is not settled. This
-part is not built until it is.
+The author settled both on 25 December 2026.
 
-Proposal: the argument is an ordinary `match`, and `levels` is left out.
+- `as_enum` takes an ordinary `match` in place of `levels`. The order of the
+  arms is the order of the levels, arms with the same result share a level,
+  writing `levels` as well is an error, and a value that no arm covers is an
+  error in checked execution.
+- `as_enum` returns an undeclared enum whose type is its list of levels and
+  whether it is ordered. It is unordered unless `ordered = TRUE` is given, which
+  works with `levels` and with `match` arms.
+- A text literal names a level of an undeclared enum beside a comparison or
+  `in`, and in `match`. A declared enum keeps its constructors, and a String
+  variable beside an enum stays a type error.
 
 ```rupam
-sizes |> mutate(size = as_enum(match code {
+sizes |> mutate(size := as_enum(match code {
   "s" | "small" => "Small",
   "m" => "Medium",
-  "l" => "Large",
+  "l" => "Large"
 }))
 ```
 
@@ -119,7 +126,7 @@ sizes |> mutate(size = as_enum(match code {
 - It adds no grammar. The cost is that a `match` directly inside `as_enum` may
   omit `_` over text, which it may not do elsewhere.
 
-Planned output, not yet run:
+Output:
 
 ```r
 sizes |> mutate(size = factor(code,
@@ -133,6 +140,15 @@ sizes.with_columns(size=pl.col("code").replace_strict(
     return_dtype=pl.Enum(["Small", "Medium", "Large"])))
 ```
 
+`parse_enum` and `as_enum` with `levels` or literal arms share one typed Core
+node, a list of values and the level each becomes, which prints as `factor`,
+`replace_strict` or a cast. Arms with ranges, guards or `_` are an
+ordinary `match` whose uncovered case is a parse failure.
+
+`enum_reorder` and the checker's tracking of an order are not built yet. Until
+then, two undeclared enums are the same type only when their levels are listed
+alike.
+
 ## Library behavior that lowering must handle
 
 Checked with dplyr 1.2.1, tidyr 1.3.2, arrow 24.0.0, R polars 2.1.0, tidypolars
@@ -144,7 +160,10 @@ Checked with dplyr 1.2.1, tidyr 1.3.2, arrow 24.0.0, R polars 2.1.0, tidypolars
   return text, so constants need the factor type too.
 - tidypolars does not translate `factor()`. Cast in a step of its own,
   `$with_columns(pl$col("size")$cast(pl$Enum(levels)))`.
-- tidypolars `if_else` fails on enum columns; `case_when` works.
+- tidypolars `if_else` fails on enum columns; `case_when` works. A branch with
+  missing text turns the result into text, so the cast comes last.
+- tidypolars compares two text expressions as text, so an enum that no column
+  holds yet is stored in a column before it is ordered.
 - tidypolars `complete` leaves out unused levels, and `tidyr::complete` keeps
   them. Join with the levels instead.
 - An ordered factor converted to Polars becomes `Categorical`, and a Polars enum
@@ -162,15 +181,19 @@ Each is its own pull request, green on every target.
 |---|---|---|
 | 1 | Newtypes | `newtype-needs-unwrapping`, `joining-different-key-types` |
 | 2 | Stored values, ordering, qualified and backtick constructors | `enum-order`, `enum-stored-values`, `constructor-shared-by-types`, `constructor-shared-needs-type`, `constructor-quoted`, `sort-needs-an-order` |
-| 3 | Enum columns on every target and in sessions | corrects `range-match-produces-enum` |
-| 4 | Enums in schemas and writers, `parse_enum` | new cases |
-| 5 | Unused levels | `expand-over-enum-levels`, `pivot-levels-from-enum` |
-| 6 | `as_enum` and `enum_reorder`; renaming arms once settled | `enum-from-data`, `enum-reorder` |
+| 3 | Enum columns on every target and in sessions | `enum-column-sorts`, `enum-column-compares`, `enum-column-groups`, `enum-column-joins`, `enum-column-missing`, `enum-column-computed`, `enum-column-text`, `enum-column-reshapes`; corrects `range-match-produces-enum` |
+| 4 | Enums in schemas and writers, `parse_enum` | `enum-schema`, `enum-schema-unknown-value`, `parse-enum`, `parse-enum-column`, `parse-enum-stored-types`, `parse-enum-unknown-constant`, `parse-enum-unknown-value`, `parse-enum-needs-enum` |
+| 5 | Unused levels | `expand-over-enum-levels`, `expand-nesting-enum-observed`, `expand-keep-enum-with-missing`, `expand-keep-enum-without-missing`, `complete-keep-enum-with-missing`, `complete-keep-enum-without-missing`, `complete-over-enum-levels`, `complete-enum-levels-in-groups`, `pivot-levels-from-enum`, `pivot-stated-enum-levels`, `pivot-level-of-another-type` |
+| 6 | `as_enum` with levels or renaming arms, level text | `enum-from-data*`, `enum-renames-*`, `enum-level-text-*` |
+| 7 | `enum_reorder` | `enum-reorder` |
 
 Outside a table, step 2 keeps an enum value as its constructor name, in R and in
 Python. Equality and text need nothing more, and `<`, `sort`, `max` and `min`
-look up positions in the list of levels. Step 3 gives columns the ordered type
-and removes `enum-in-column`.
+look up positions in the list of levels. Step 3 gives columns the ordered type.
+
+`expand` and `complete` with `missing = keep` on an optional enum always add
+`None`, whether or not a row is missing, so the rows never depend on the data.
+The author settled this on 25 December 2026.
 
 Contract `values` enums, `types =` and shared key domains wait for contracts,
 with `enums-two-contracts` and `contract-entity-keys`.

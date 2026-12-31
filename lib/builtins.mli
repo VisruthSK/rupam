@@ -25,6 +25,16 @@ val apply
   -> Syntax.expr list
   -> Draft.expr
 
+val recoded
+  :  context
+  -> Syntax.span
+  -> taking:Types.base
+  -> mapping:(string * Syntax.literal) list
+  -> Prelude.invalid
+  -> Types.enumeration
+  -> Draft.expr
+  -> Draft.expr
+
 val fallback : int -> Syntax.span -> Draft.expr -> Draft.expr -> Draft.expr
 
 type window =

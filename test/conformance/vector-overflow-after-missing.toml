@@ -1,0 +1,13 @@
+status = "active"
+title = "A vector prefix sum overflows after a kept missing item"
+section = "stdlib.md#transforms"
+program = '''`cumsum([None, 9007199254740991, 1], missing = keep)`'''
+expected = '''`None` for every item: no result adds the items after the missing one'''
+
+[run]
+source = '''
+cumsum([None, 9007199254740991, 1], missing = keep)
+'''
+
+[expect]
+value = "[None, None, None]"

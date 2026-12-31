@@ -618,7 +618,7 @@ and node names (e : C.expr) : P.expr =
      | Some (Row row), Arrow (params, _) ->
        lambda params (builtin ~checked:(Host.checked names) row)
      | Some (Library f), Arrow (params, _) ->
-       lambda params (fun args -> Polars.written args (Function.native f).python)
+       lambda params (fun args -> Polars.filled args (Function.native f).python)
      | _ -> P.Name name)
   | Variable id -> name id
   | Absolute_path location -> absolute names location
@@ -627,6 +627,18 @@ and node names (e : C.expr) : P.expr =
     P.Call
       ( P.Name "sorted"
       , [ P.Positional (go x); P.Keyword ("key", P.Attribute (P.List order, "index")) ] )
+  | Builtin (Parse ((Stored_value mapping as expected), invalid), [ x ]) ->
+    let levels = Host.stored e.span mapping in
+    let named =
+      P.Dict (List.map (fun (tag, value) -> constant value, P.Str tag) levels)
+    in
+    let found () = P.meth named "get" [ P.Positional (go x) ] in
+    (match invalid with
+     | Is_missing -> found ()
+     | Fails when Host.checked names ->
+       P.call "rp_parsed" [ found (); P.Str (Prelude.expected expected) ]
+     | Fails when Host.stored_as_named levels -> go x
+     | Fails -> P.Subscript (named, go x))
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)
@@ -634,7 +646,7 @@ and node names (e : C.expr) : P.expr =
       row
       (List.map (in_domain names e go) (Host.patterns Python row args))
   | Invoke (f, args) ->
-    Polars.written (List.map (in_domain names e go) args) (Function.native f).python
+    Polars.filled (List.map (in_domain names e go) args) (Function.native f).python
   | Unary (Not, x) -> P.Unary (Not, go x)
   | Unary (Negate, x) -> P.Unary (Negate, go x)
   | Binary (Approx, a, b) ->
@@ -785,6 +797,22 @@ and node names (e : C.expr) : P.expr =
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
+  | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+    let fill =
+      P.Binary
+        ( Multiply
+        , P.List [ Option.fold ~none:P.Null ~some:go default ]
+        , P.Int (string_of_int (abs positions)) )
+    in
+    if positions = 0
+    then go input
+    else if positions > 0
+    then
+      P.Slice
+        (P.Binary (Add, fill, go input), None, Some (P.Int (string_of_int (-positions))))
+    else
+      P.Slice
+        (P.Binary (Add, go input, fill), Some (P.Int (string_of_int (-positions))), None)
   | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
     when C.shape e = Scalar ->
     let input, values =
@@ -801,7 +829,10 @@ and node names (e : C.expr) : P.expr =
         | Running _ ->
           P.call
             "rp_prefix_input"
-            [ values; P.Bool (C.decided decision = Fail); P.Bool (Host.integer input) ]
+            [ values
+            ; P.Str (Host.policy_name names (C.decided decision))
+            ; P.Bool (Host.integer input)
+            ]
         | Ranking _ when C.decided decision = Fail ->
           P.call "rp_present_vector" [ values ]
         | _ -> values)

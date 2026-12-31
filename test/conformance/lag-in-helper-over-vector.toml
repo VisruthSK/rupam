@@ -1,0 +1,14 @@
+status = "active"
+title = "A helper that lags a vector"
+section = "stdlib.md#transforms"
+program = '''`change(x) := x - lag(x)` on `[1, 4, 9]`'''
+expected = '''`[None, 3, 5]`'''
+
+[run]
+source = '''
+change(x) := x - lag(x)
+change([1, 4, 9])
+'''
+
+[expect]
+value = '''[None, 3, 5]'''

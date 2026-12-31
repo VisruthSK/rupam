@@ -5,7 +5,8 @@ module P = Python_syntax
 let pl name = P.Attribute (P.Name "pl", name)
 let col n = P.Call (pl "col", [ P.Positional (P.Str n) ])
 let positional xs = List.map (fun x -> P.Positional x) xs
-let cast x dtype = P.meth x "cast" [ P.Positional (pl dtype) ]
+let cast_to x dtype = P.meth x "cast" [ P.Positional dtype ]
+let cast x dtype = cast_to x (pl dtype)
 let alias n e = P.meth e "alias" [ P.Positional (P.Str n) ]
 let wide e = cast e "Int128"
 let length = cast (P.Call (pl "len", [])) "Int64"
@@ -18,15 +19,16 @@ let choose condition yes no =
 ;;
 
 let dtype t =
-  match T.scalar t with
-  | Int -> "Int64"
-  | Float -> "Float64"
-  | Bool -> "Boolean"
-  | Date -> "Date"
-  | Time -> "Time"
-  | Duration -> "Duration"
-  | Period -> "Int64"
-  | _ -> "String"
+  match T.levels t, T.scalar t with
+  | Some levels, _ -> P.Call (pl "Enum", [ P.Positional (P.names levels) ])
+  | None, Int -> pl "Int64"
+  | None, Float -> pl "Float64"
+  | None, Bool -> pl "Boolean"
+  | None, Date -> pl "Date"
+  | None, Time -> pl "Time"
+  | None, Duration -> pl "Duration"
+  | None, Period -> pl "Int64"
+  | None, _ -> pl "String"
 ;;
 
 let extreme (keeps : P.operator) a b =
@@ -71,6 +73,7 @@ let parse_date text format =
 ;;
 
 let int_max = P.Int (Integer.to_string Integer.max)
+let int_min = P.Unary (Negate, int_max)
 let within_int x = P.Binary (Less_equal, P.meth x "abs" [], int_max)
 
 let read_primitive (kind : Primitive_text.kind) text =
@@ -113,15 +116,15 @@ let truncate x every =
   P.meth (P.Attribute (x, "dt")) "truncate" [ P.Positional (P.Str every) ]
 ;;
 
-let rec written args : Host_code.t -> P.expr =
+let rec filled args : Host_code.t -> P.expr =
   let native ({ from; name } : Host_code.name) =
     match from with
     | None -> P.Name name
     | Some from -> P.Attribute (P.Name from, name)
   in
   let given : Host_code.argument -> P.argument = function
-    | Positional x -> P.Positional (written args x)
-    | Named (n, x) -> P.Keyword (n, written args x)
+    | Positional x -> P.Positional (filled args x)
+    | Named (n, x) -> P.Keyword (n, filled args x)
   in
   function
   | Argument i -> List.nth args i
@@ -134,8 +137,8 @@ let rec written args : Host_code.t -> P.expr =
   | Name n -> native n
   | Call (f, given_args) -> P.Call (native f, List.map given given_args)
   | Method (x, name, given_args) ->
-    P.meth (written args x) name (List.map given given_args)
-  | Attribute (x, name) -> P.Attribute (written args x, name)
+    P.meth (filled args x) name (List.map given given_args)
+  | Attribute (x, name) -> P.Attribute (filled args x, name)
 ;;
 
 let builtin (row : Prelude.row) args =
@@ -198,10 +201,8 @@ let columnar =
 let rec expression ~checked ~scalar (e : C.expr) : P.expr =
   let go = expression ~checked ~scalar in
   if not (columnar e)
-  then
-    P.Call (pl "lit", [ P.Positional (scalar e); P.Keyword ("dtype", pl (dtype e.typ)) ])
+  then P.Call (pl "lit", [ P.Positional (scalar e); P.Keyword ("dtype", dtype e.typ) ])
   else (
-    Host.refuse_enum_column e;
     match e.node with
     | Column n -> col n
     | If (c, a, b) -> choose (go c) (go a) (go b)
@@ -212,6 +213,29 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
        | Is_missing -> parse_primitive kind text
        | Fails when checked -> parse_primitive kind text
        | Fails -> read_primitive kind text)
+    | Builtin (Parse (Stored_value [], _), _) ->
+      P.Call (pl "lit", [ P.Positional P.Null; P.Keyword ("dtype", dtype e.typ) ])
+    | Builtin (Parse (Stored_value mapping, invalid), [ x ]) ->
+      let total = invalid = Fails && not checked in
+      let levels = Host.stored e.span mapping in
+      if Host.stored_as_named levels
+      then
+        P.meth
+          (go x)
+          "cast"
+          (P.Positional (dtype e.typ)
+           :: (if total then [] else [ P.Keyword ("strict", P.Bool false) ]))
+      else (
+        let level (tag, value) =
+          let typ = T.single (T.scalar x.typ) in
+          scalar (C.solved e.span typ (Constant value)), P.Str tag
+        in
+        P.meth
+          (go x)
+          "replace_strict"
+          ([ P.Positional (P.Dict (List.map level levels)) ]
+           @ (if total then [] else [ P.Keyword ("default", P.Null) ])
+           @ [ P.Keyword ("return_dtype", dtype e.typ) ]))
     | Builtin (Parse (Date_text, Fails), [ s; { node = Constant (Picture p); _ } ]) ->
       let text = go s
       and format = P.Str (Date_format.strftime p) in
@@ -228,8 +252,13 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
           "Polars rounds a whole column to one number of digits";
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
-    | Invoke (f, args) -> written (List.map go args) (Function.native f).polars
+    | Invoke (f, args) -> filled (List.map go args) (Function.native f).polars
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
+    | Convert x when checked && T.scalar x.typ = Float && T.scalar e.typ = Int ->
+      P.meth
+        (go x)
+        "cast"
+        [ P.Positional (pl "Int64"); P.Keyword ("strict", P.Bool false) ]
     | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
     | Nominal x -> go x
@@ -357,7 +386,13 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
          let x = if order = [] then x else sorted x in
          let total = P.meth x "cum_sum" [] in
          let value =
-           if average then P.Binary (Divide, total, P.meth x "cum_count" []) else total
+           if average
+           then
+             P.meth
+               (P.Binary (Divide, total, P.meth x "cum_count" []))
+               "clip"
+               (positional [ P.meth x "cum_min" []; P.meth x "cum_max" [] ])
+           else total
          in
          let value =
            if C.decided decision = Keep && T.is_optional input.typ
@@ -459,7 +494,7 @@ let vector_window (e : C.expr) (input : C.expr) values =
     P.Call
       ( pl "DataFrame"
       , [ P.Positional (P.Dict [ P.Str "x", values ])
-        ; P.Keyword ("schema", P.Dict [ P.Str "x", pl (dtype input.typ) ])
+        ; P.Keyword ("schema", P.Dict [ P.Str "x", dtype input.typ ])
         ] )
   in
   let result = expression ~checked:false ~scalar:(fun _ -> assert false) window in
@@ -475,12 +510,15 @@ let flag ~scalar (c : Checks.t) =
   let go = expression ~checked:true ~scalar in
   let on x name = P.meth x name [] in
   let beyond x = P.Binary (Greater, x, int_max) in
+  let outside_int x =
+    P.Unary (Invert, P.meth x "is_between" (positional [ int_min; int_max ]))
+  in
   let failing name = P.Name name in
   let broken, failure =
     match c.condition with
     | Int_range { node = Binary (op, a, b); _ } ->
-      beyond (on (P.Binary (operator op, wide (go a), go b)) "abs"), failing "rp_overflow"
-    | Int_range x -> beyond (on (go x) "abs"), failing "rp_overflow"
+      outside_int (P.Binary (operator op, wide (go a), go b)), failing "rp_overflow"
+    | Int_range x -> outside_int (go x), failing "rp_overflow"
     | Int_sum x -> beyond (on (on (wide (go x)) "abs") "sum"), failing "rp_overflow"
     | Finite x ->
       let x = go x in
@@ -493,7 +531,7 @@ let flag ~scalar (c : Checks.t) =
               "is_between"
               (positional [ P.Int "1"; P.Int "9999" ]) )
       , failing "rp_date_range_error" )
-    | Whole_range x -> beyond (on (go x) "abs"), failing "rp_beyond_int"
+    | Whole_range x -> outside_int (go x), failing "rp_beyond_int"
     | Parsed { text; value; expected } ->
       ( P.Binary (Both, on (go text) "is_not_null", on (go value) "is_null")
       , P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ]) )
@@ -575,7 +613,7 @@ let combinations ~checked ~scalar (grid : C.grid) =
                 "explode"
                 [ P.Positional (P.Str name); P.Keyword ("empty_as_null", P.Bool false) ]
             ; P.link "drop_nulls" [ P.Positional (P.Str name) ]
-            ; P.link "with_columns" [ P.Positional (cast (col name) (dtype holds)) ]
+            ; P.link "with_columns" [ P.Positional (cast_to (col name) (dtype holds)) ]
             ; unique
             ] ))
     else
@@ -583,7 +621,7 @@ let combinations ~checked ~scalar (grid : C.grid) =
         ( P.Call
             ( pl "LazyFrame"
             , [ P.Positional (P.Dict [ P.Str name, scalar values ])
-              ; P.Keyword ("schema", P.Dict [ P.Str name, pl (dtype holds) ])
+              ; P.Keyword ("schema", P.Dict [ P.Str name, dtype holds ])
               ] )
         , [ unique ] )
   in
@@ -806,7 +844,7 @@ let file (f : Ground.t C.file) ~path =
           ; P.link
               "cast"
               [ P.Positional
-                  (P.Dict (List.map (fun (n, t) -> P.Str n, pl (dtype t)) f.columns))
+                  (P.Dict (List.map (fun (n, t) -> P.Str n, dtype t) f.columns))
               ]
           ] )
     | format ->
@@ -816,7 +854,7 @@ let file (f : Ground.t C.file) ~path =
           @ (if format = Input.Tsv then [ P.Keyword ("separator", P.Str "\t") ] else [])
           @ [ P.Keyword
                 ( "schema_overrides"
-                , P.Dict (List.map (fun (n, t) -> P.Str n, pl (dtype t)) f.columns) )
+                , P.Dict (List.map (fun (n, t) -> P.Str n, dtype t) f.columns) )
             ; P.Keyword ("null_values", P.Str "")
             ] )
   in
@@ -947,7 +985,7 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
       let cells (c : C.literal_column) =
         P.Str c.column, P.List (List.map scalar c.cells)
       in
-      let kind (c : C.literal_column) = P.Str c.column, pl (dtype c.holds) in
+      let kind (c : C.literal_column) = P.Str c.column, dtype c.holds in
       P.Call
         ( pl "LazyFrame"
         , [ P.Positional (P.Dict (List.map cells columns))

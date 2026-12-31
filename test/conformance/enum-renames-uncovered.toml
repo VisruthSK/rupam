@@ -1,0 +1,14 @@
+status = "active"
+title = "A value that no arm covers"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(match code { "s" => "Small", "l" => "Large" })` where a row holds m'''
+expected = '''`parse-failure` in checked execution'''
+
+[run]
+source = '''
+c := Table([{id = 1, code = "s"}, {id = 2, code = "l"}, {id = 3, code = "small"}, {id = 4, code = "m"}])
+r := c |> mutate(size := as_enum(match code { "s" => "Small", "l" => "Large" }))
+'''
+
+[expect]
+diagnostic = "parse-failure"

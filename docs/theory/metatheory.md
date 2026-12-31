@@ -78,6 +78,16 @@ Not yet proved for enums: that the generated `sort`, `max` and `min`, which work
 on positions, agree with the reference evaluator, and that a call to a shared
 helper agrees with its inlined body.
 
+Trusted for enum columns: that an ordered factor in R and `pl.Enum` in Polars
+order and compare values by the position of their level, which is what
+`Enum.order_by_position` states. The `enum-column-*` conformance cases check it
+on every target.
+
+Trusted for reading and parsing enums: that `factor(levels, labels)` in R, and
+`replace_strict` and a cast to `pl.Enum` in Polars, give each stored value the
+level that declares it, which is what `Enum.position_stored` states. The
+`enum-schema*` and `parse-enum*` conformance cases check it on every target.
+
 Not yet proved for newtypes: that erasing them from typed Core preserves
 evaluation of a whole program, that the interval analysis in `lib/fact.ml`
 agrees with `Wrapped.refined`, and the exhaustiveness of patterns over a

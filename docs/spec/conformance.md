@@ -20,16 +20,32 @@ relocking leaves previous proofs stale. Code-generation tests check that
 standalone scripts perform no lock or snapshot verification and contain no
 checks.
 
-Library functions are also compared with the reference on every short column of
-a few awkward values. These tests use no fixed tolerance. Missingness and the
-results for constant columns compare exactly. Any other number may differ by a
-bound computed from the column, where n is the number of present values and u
-the unit roundoff, 2^-53:
+Reductions are also compared with the reference on every short column of
+a few awkward values. These tests use no fixed tolerance. Missingness compares
+exactly, and so do `mean`, `median`, `var` and `sd` of a constant column. Any
+other number may differ by a bound computed from the column, where n is the
+number of present values and u the unit roundoff, 2^-53:
 
 | Function | Bound |
 | --- | --- |
 | `mean` | `2 * u * sum(abs(x))` |
 | `sd` | `2 * n * u * sum(abs(x))` |
+| `var` | `4 * n * u * sum(x^2)` |
+| `median` | `u * sum(abs(x))` |
+| `sum` | `2 * n * u * sum(abs(x))` |
+| `prod` | `2 * n * u * prod(abs(x))` |
+
+Every other reduction compares exactly.
+
+Generated pipelines have no fixed tolerance either. Other arithmetic on single
+rows rounds alike everywhere, so only a reduction, a running total or a division
+can bring in a difference. Polars multiplies by the reciprocal of a constant
+divisor, which rounds twice. The test bounds each difference from the values that
+the step read and carries the bound through the later steps. A column without one
+compares exactly. When rows or groups of one step fail for different reasons, a session
+may report any of the errors that some of the rows give in the reference.
+
+`0.0` equals `-0.0` on every target, so both suites ignore the sign of a zero.
 
 ## Cases
 

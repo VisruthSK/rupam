@@ -211,15 +211,22 @@ let anything =
   { base = Parameter { stamp = 0; kind = Any }; shape = None; optional = None }
 ;;
 
+type scale =
+  { names : string list
+  ; ordered : bool
+  }
+
 let rec payload t =
   match t.base with
   | Nested inner when t.shape = Some Scalar -> payload inner
   | base -> base
 
-and levels t =
+and scale t =
   match payload t with
-  | Enum { levels; _ } -> Some (List.map fst levels)
+  | Enum { levels; ordered; _ } -> Some { names = List.map fst levels; ordered }
   | _ -> None
+
+and levels t = Option.map (fun scale -> scale.names) (scale t)
 
 and agree a b =
   match payload a, payload b with
@@ -227,7 +234,7 @@ and agree a b =
   | Tuple xs, Tuple ys -> agree_all xs ys
   | Variant (a, xs), Variant (b, ys) -> a = b && agree_all xs ys
   | Newtype a, Newtype b -> a.name = b.name
-  | Enum a, Enum b -> a.name = b.name
+  | Enum a, Enum b -> T.same_enum a b
   | Arrow (xs, x), Arrow (ys, y) -> agree_all xs ys && agree x y
   | Nested x, Nested y -> agree x y
   | Record x, Record y | Table x, Table y ->

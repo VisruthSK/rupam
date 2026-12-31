@@ -1,0 +1,15 @@
+status = "active"
+title = "Three dots for the rest"
+section = "syntax.md#ranges-and-indexing"
+program = '''`label(r: {name: String, ...rest}) := r.name`; `match r { {name, ...} => name }`'''
+expected = '''a row type and a record pattern take the rest with `...`'''
+
+[run]
+source = '''
+person := {name = "Ada", age = 36}
+label(r: {name: String, ...rest}) := r.name
+(label(person), match person { {name, ...} => name })
+'''
+
+[expect]
+value = '''("Ada", "Ada")'''

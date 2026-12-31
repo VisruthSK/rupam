@@ -1,0 +1,14 @@
+status = "active"
+title = "Lag and lead of a vector with missing values"
+section = "stdlib.md#transforms"
+program = '''`lag([1, None, 3])`, and with `default = 0`'''
+expected = '''missing values keep their place in the order and are not filled'''
+
+[run]
+source = '''
+xs := [1, None, 3]
+(lag(xs), lead(xs), lag(xs, default = 0), lead(xs, default = 0))
+'''
+
+[expect]
+value = '''([None, 1, None], [None, 3, None], [0, 1, None], [None, 3, 0])'''

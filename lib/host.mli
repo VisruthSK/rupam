@@ -11,8 +11,14 @@ val unchecked : names -> names
 val checked : names -> bool
 val printing : printing -> names -> names
 val prints_natively : names -> bool
+
+val stored
+  :  Syntax.span
+  -> (string * Syntax.literal) list
+  -> (string * Program.constant) list
+
+val stored_as_named : (string * Program.constant) list -> bool
 val needs_inline : names -> Program.expr -> bool
-val refuse_enum_column : Program.expr -> unit
 val rooted : Location.root -> names -> names
 val root : names -> Location.root
 

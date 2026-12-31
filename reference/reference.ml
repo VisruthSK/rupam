@@ -427,6 +427,25 @@ let builtin e call (row : Prelude.row) args =
   | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
+  | Parse ((Stored_value mapping as expected), invalid), [ value ] ->
+    let same (_, (stored : C.constant)) =
+      match value, stored with
+      | Int a, (Int b | Number b) -> a = b
+      | Float a, Float b -> a = b
+      | Float a, (Int b | Number b) -> a = Integer.to_float b
+      | Text a, Text b -> a = b
+      | Bool a, Bool b -> a = b
+      | Date a, Date b -> a = b
+      | Time a, Time b -> a = b
+      | _ -> false
+    in
+    let position tag =
+      Option.get (List.find_index (String.equal tag) (Option.get (Ground.levels e.typ)))
+    in
+    (match List.find_opt same (Host.stored e.span mapping), invalid with
+     | Some (tag, _), _ -> Level (position tag, tag)
+     | None, Is_missing -> Missing
+     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected expected))
   | Parse (parsed, invalid), s :: format ->
     let text = text s in
     let value =
@@ -638,6 +657,19 @@ let rec eval env ?rows (e : C.expr) =
     let column = C.remake ~typ:(T.beside e.typ input.typ) input (Column "x") in
     let window = C.map (fun _ -> column) (C.retype (T.beside e.typ e.typ) e) in
     List (List.init frame.rows (fun row -> eval env ~rows:{ frame; group; row } window))
+  | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+    let xs =
+      match here input with
+      | List xs -> Array.of_list xs
+      | _ -> invalid_arg "A vector transform needs a vector"
+    in
+    let length = Array.length xs in
+    List
+      (List.init length (fun place ->
+         let source = place - positions in
+         if source >= 0 && source < length
+         then xs.(source)
+         else Option.fold ~none:Missing ~some:here default))
   | Window (window, order) ->
     (match rows with
      | None -> invalid_arg "A window outside a table"
@@ -1328,16 +1360,21 @@ and stage env frame (step : C.step) =
     let groups = groups ids in
     let names = List.assoc names_from frame.columns
     and values = List.assoc values_from frame.columns in
+    let named i =
+      match names.(i) with
+      | Text name | Level (_, name) -> Some name
+      | _ -> None
+    in
     let cell group level =
-      match List.filter (fun i -> names.(i) = Text level) (Array.to_list group) with
+      match List.filter (fun i -> named i = Some level) (Array.to_list group) with
       | [] -> absent
       | [ i ] -> values.(i)
       | _ -> Diagnostic.fail Duplicate_pivot_cell "Two rows produce the same pivot cell"
     in
     Array.iter
       (fun i ->
-         match names.(i) with
-         | Text l when List.mem l levels -> ()
+         match named i with
+         | Some l when List.mem l levels -> ()
          | _ -> Diagnostic.fail Pivot_shape "A pivot key is not one of the levels")
       all;
     { rows = List.length groups

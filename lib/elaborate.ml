@@ -195,7 +195,7 @@ let helper env name (params : Syntax.parameter list) body =
 ;;
 
 let function_ env name params body =
-  if Template.defines body
+  if Template.defines env params body
   then bind env name (Table_function (Template.define env params body)), []
   else helper env name params body
 ;;
@@ -232,7 +232,7 @@ let evaluate env (x : Syntax.expr) =
   let finish = finish env ctx in
   match piped (Verb.output Write_parquet).name x, piped (Verb.output Print).name x with
   | Some (t, [ (None, target) ]), _ ->
-    let table = Infer.table ctx t in
+    let table = Infer.stored_columns ctx x.span (Infer.table ctx t) in
     [ C.Write (finish (shown table), Infer.location ctx target) ]
   | _, Some (t, []) -> [ C.Show (finish (shown (Infer.table ctx t))) ]
   | _ ->
@@ -363,7 +363,7 @@ let variant env name params (constructors : Syntax.variant list) constraints =
   let t =
     T.single
       (if enumerated
-       then Enum { name; levels = levels name constructors; ordered }
+       then Enum { name = Some name; levels = levels name constructors; ordered }
        else Variant (name, List.map snd ps))
   in
   let env =
@@ -556,14 +556,15 @@ let library =
     match i.declaration with
     | Let (name, Some params, body) ->
       let body = unplaced body in
-      let h =
-        match lookup (fst (helper env name params body)) name with
-        | Some (Helper h) -> { h with shared = false }
-        | _ -> invalid_arg "Elaborate.library: a helper binds its name"
-      in
-      (match Prelude.find name with
-       | Some _ -> { env with defined = (name, defined env params body h) :: env.defined }
-       | None -> { env with library = (name, h) :: env.library })
+      (match lookup (fst (function_ env name params body)) name, Prelude.find name with
+       | Some (Helper h), Some _ ->
+         let h = { h with shared = false } in
+         { env with defined = (name, defined env params body h) :: env.defined }
+       | Some (Helper h), None ->
+         { env with library = (name, Helper { h with shared = false }) :: env.library }
+       | Some (Table_function _ as f), None ->
+         { env with library = (name, f) :: env.library }
+       | _ -> invalid_arg "Elaborate.library: a function binds its name")
     | _ -> invalid_arg "Elaborate.library: the library defines functions"
   in
   lazy
@@ -609,5 +610,10 @@ let builtins () =
               argument is optional"
            | b -> T.display (Signature.builtin 1 b) ))
       Prelude.all
-  @ List.map (fun (n, h) -> n, Scope.signature h) (fst (Lazy.force library))
+  @ List.filter_map
+      (fun (n, b) ->
+         match b with
+         | Helper h -> Some (n, Scope.signature h)
+         | _ -> Option.map (fun shown -> n, shown) (Scope.describe b))
+      (fst (Lazy.force library))
 ;;
