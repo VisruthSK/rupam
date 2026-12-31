@@ -1,0 +1,16 @@
+status = "active"
+title = "A cumulative overflow at rows a condition excludes"
+section = "guarantees.md#control-flow"
+program = '''`if (used) cumsum(x, order_by = id) else 0` where the sum leaves the `Int` range only at a row with `used` FALSE'''
+expected = '''the running total of the selected row: only a selected row may fail'''
+
+[run]
+source = '''
+readings := Table([{id = 1, x = 9007199254740991, used = TRUE}, {id = 2, x = 1, used = FALSE}]) |> assert_key(id)
+result := readings |> mutate(total := if (used) cumsum(x, order_by = id) else 0)
+'''
+
+[expect]
+value = '''id,x,used,total
+1,9007199254740991,TRUE,9007199254740991
+2,1,FALSE,0'''

@@ -1,0 +1,16 @@
+status = "active"
+title = "Undeclared enums outside a table"
+section = "types.md#variants-and-enums"
+program = '''`as_enum` on vectors and single values'''
+expected = '''the same levels and order as in a column'''
+
+[run]
+source = '''
+sizes := as_enum(["Low", "High", "Mid"], levels = ["High", "Mid", "Low"])
+islands := as_enum(["b", "a", "b"], levels = ["b", "a"], ordered = TRUE)
+names := as_enum(match "x" { "x" | "y" => "Known", _ => "Other" })
+(sort(sizes), max(islands), islands == "b", names)
+'''
+
+[expect]
+value = '''([High, Mid, Low], a, [TRUE, FALSE, TRUE], Known)'''

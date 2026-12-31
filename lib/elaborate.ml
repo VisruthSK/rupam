@@ -363,7 +363,7 @@ let variant env name params (constructors : Syntax.variant list) constraints =
   let t =
     T.single
       (if enumerated
-       then Enum { name; levels = levels name constructors; ordered }
+       then Enum { name = Some name; levels = levels name constructors; ordered }
        else Variant (name, List.map snd ps))
   in
   let env =
