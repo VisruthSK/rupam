@@ -2,8 +2,9 @@
 
 A cell may hold a record or a vector, inside each other to any depth, so that
 JSON from a web API reads into a typed table. A cell never holds a table. The
-author settled this design, with the 15 decisions below, on 25 December 2026,
-and the R array parser on 30 December 2026. Nothing is built yet.
+author has settled the whole design: the 15 decisions below on 25 December 2026,
+the R array parser on 30 December 2026, and on 31 December 2026 the `...` marker,
+paths through missing records and the rule for R speed. Nothing is built yet.
 
 The acceptance programs are the three case studies in
 [Hierarchical data](https://r4ds.hadley.nz/rectangling.html) in R for Data
@@ -28,8 +29,8 @@ tidyr version of `gh_repos`, because `id` and `owner.id` are different paths.
 ### GitHub repositories
 
 ```text
-type Owner = {login: String, id: Int, ..}
-type Repo = {id: Int, full_name: String, owner: Owner, description: String?, ..}
+type Owner = {login: String, id: Int, ...}
+type Repo = {id: Int, full_name: String, owner: Owner, description: String?, ...}
 
 repos := read_json("gh_repos.json", schema = {value: [Repo]}) |>
   unnest(value, empty = drop) |>
@@ -48,7 +49,7 @@ with one field, `value`.
 ### Characters and their titles
 
 ```text
-type Character = {id: Int, name: String, titles: [String], aliases: [String], ..}
+type Character = {id: Int, name: String, titles: [String], aliases: [String], ...}
 
 characters := read_json("got_chars.json", schema = Character)
 
@@ -64,7 +65,7 @@ Each list becomes a table with the character's `id`, which joins back.
 
 ```text
 type Point = {lat: Float, lng: Float}
-type Place = {formatted_address: String, geometry: {location: Point, ..}, ..}
+type Place = {formatted_address: String, geometry: {location: Point, ...}, ...}
 type City = {city: String, json: {results: [Place], status: String}}
 
 places := read_json("gmaps_cities.json", schema = City) |>
@@ -86,9 +87,10 @@ and `lng` are optional.
 All of these are settled.
 
 1. **Fields of an optional record.** `r.f` on an optional record is optional.
-   Today `lookup(...).size` is a `type-mismatch`, because the record may be
-   missing. API records are often missing whole, and `match?` for every step
-   would hide the path.
+   A path uses plain dots at any depth, and one missing record on the way makes
+   the whole path `None`. Today `lookup(...).size` is a `type-mismatch`, because
+   the record may be missing. API records are often missing whole, and `match?`
+   for every step would hide the path.
 2. **Computed columns in `select`.** `select` accepts a field path after `:=`,
    and nothing else computed. Otherwise every program needs a `mutate` and then
    a `select`. Today `select(new := old)` only renames.
@@ -101,7 +103,7 @@ All of these are settled.
 5. **Missing fields and null.** Both are `None`, and the field is `T?`. A
    program that must tell them apart is rare, and neither Polars nor R keeps the
    difference.
-6. **Fields the schema does not name.** A record type ending in `..` ignores the
+6. **Fields the schema does not name.** A record type ending in `...` ignores the
    others. Without it, another field is an error. A CSV schema names every
    column, but `gh_repos` has 68 fields.
 7. **Values of different types in one field.** This is an error that gives the
@@ -245,21 +247,30 @@ Polars and an array with `yyjsonr`. In Python, checked execution must not trust
 `read_json` with a schema: it has to check the kinds of the values itself. On
 every target it has to find a number in a `String` field.
 
+### Making R fast
+
+Generated R uses native vectorized code and `yyjsonr` where the gain is obvious.
+It adds no layer of helper functions and no tuning without a measurement.
+Repeating the rows and combining the items took 1.9 s where `unnest_longer`
+took 9.0 s, so r-dplyr does that.
+
 ## Order of work
 
-Each step is its own pull request, with fixtures on the reference and every
-target.
+Each step is a pull request of medium size with one theme. It has fixtures on the
+reference and every target, and its semantics in `formal/`, with proofs where
+they are small. Anything Rupam can express is a definition in `library.rp`, and
+each pull request counts its definitions and built-ins.
 
-1. Record and vector columns in types, the reference and Polars, with field
-   access, `unnest` and `Table` literals. This passes B2T2's `gradebookSeq`,
-   `gradebookTable` and `flatten`.
-2. `nest`. This passes the four B2T2 grouping items.
+1. Records and vectors in cells: column types, `Table` literals and field paths.
+   This passes B2T2's `gradebookSeq` and `gradebookTable`.
+2. `unnest` and `nest`. This passes `flatten` and the four grouping items, which
+   are the last of B2T2. `across_row` is then redefined over a row's vector, and
+   its Core constructor goes.
 3. `read_json` with a schema, then inference and the lock.
-4. The R targets, measured against the table above.
-5. The three case studies as fixtures, and formal semantics for `unnest` and
-   `nest`.
+4. `write_json`, Parquet, and the CSV error that names the field paths.
+5. The three case studies as fixtures.
 
-## Not checked
+## To check while building
 
 - The three case study files themselves. The programs above follow the
   chapter's printed structure. Check the real files, and whether their license
