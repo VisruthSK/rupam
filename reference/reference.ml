@@ -932,17 +932,16 @@ and read (file : Ground.t C.file) =
     | Parquet -> "read_parquet"
     | Csv | Tsv -> "read_csv"
   in
-  let declared =
+  let texts =
     List.filter_map
       (fun (n, typ) ->
          match T.scalar typ, file.format with
          | String, (Csv | Tsv) -> Some (Data_file.literal n ^ ": 'VARCHAR'")
-         | Float, (Csv | Tsv) -> Some (Data_file.literal n ^ ": 'DOUBLE'")
          | _ -> None)
       file.columns
   in
   let options =
-    if declared = [] then "" else ", types = {" ^ String.concat ", " declared ^ "}"
+    if texts = [] then "" else ", types = {" ^ String.concat ", " texts ^ "}"
   in
   let names, rows =
     Data_file.query

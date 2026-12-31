@@ -204,6 +204,20 @@ let table_equal ~limits ordering expected actual =
   | _ -> false
 ;;
 
+let unsigned_zeros text =
+  let length = String.length text in
+  let part c = (c >= '0' && c <= '9') || c = 'e' || c = '.' in
+  let zero i =
+    i + 4 <= length
+    && String.sub text i 4 = "-0.0"
+    && (i + 4 = length || not (part text.[i + 4]))
+    && (i = 0 || not (part text.[i - 1]))
+  in
+  String.to_seqi text
+  |> Seq.filter_map (fun (i, c) -> if zero i then None else Some c)
+  |> String.of_seq
+;;
+
 let agree
       ?(limits = lazy [])
       ?(either_error = fun _ -> false)
@@ -214,6 +228,8 @@ let agree
   match expected.diagnostic, actual.diagnostic, expected.value, actual.value with
   | Some d, Some d', _, _ -> d = d' || either_error d'
   | None, None, Some v, Some v' ->
+    let v = unsigned_zeros v
+    and v' = unsigned_zeros v' in
     v = v'
     || table_equal ~limits:[] ordering v v'
     || table_equal ~limits:(Lazy.force limits) ordering v v'
@@ -357,30 +373,6 @@ let optional_column p name =
 
 let extractions = Generated.extractions ~optional:optional_column
 
-let unsigned_zeros text =
-  let length = String.length text in
-  let part c = (c >= '0' && c <= '9') || c = 'e' || c = '.' in
-  let zero i =
-    i + 4 <= length
-    && String.sub text i 4 = "-0.0"
-    && (i + 4 = length || not (part text.[i + 4]))
-    && (i = 0 || not (part text.[i - 1]))
-  in
-  String.to_seqi text
-  |> Seq.filter_map (fun (i, c) -> if zero i then None else Some c)
-  |> String.of_seq
-;;
-
-let without_signed_zeros (o : F.outcome) =
-  { o with value = Option.map unsigned_zeros o.value }
-;;
-
-let as_compared (target : Target.t) outcome =
-  match target.language with
-  | R -> without_signed_zeros outcome
-  | Python -> outcome
-;;
-
 type counterexample =
   | Pipeline of Generated.program
   | Helper of string * Generated.program
@@ -463,14 +455,9 @@ let disagreement ?program ~ordering source (expected : F.outcome) =
   let either_error diagnostic =
     Option.fold ~none:false ~some:(fun p -> other_rows_fail_with p diagnostic) program
   in
-  let differs ?(reported = true) target name (actual : F.outcome) =
+  let differs ?(reported = true) name (actual : F.outcome) =
     if
-      agree
-        ~limits
-        ~either_error
-        ordering
-        (as_compared target expected)
-        (as_compared target actual)
+      agree ~limits ~either_error ordering expected actual
       && ((not reported)
           || expected.diagnostic <> None
           || expected.validations = actual.validations)
@@ -486,20 +473,14 @@ let disagreement ?program ~ordering source (expected : F.outcome) =
   in
   match
     List.find_map
-      (fun (name, session) ->
-         differs (List.assoc name Target.targets) name (F.on_session session source))
+      (fun (name, session) -> differs name (F.on_session session source))
       (Lazy.force sessions)
   with
   | Some _ as found -> found
   | None when expected.diagnostic = None ->
     incr scripted;
     if !scripted mod 4 = 0
-    then
-      differs
-        ~reported:false
-        Target.r_dplyr
-        "compiled r-dplyr"
-        (F.on_script Target.r_dplyr source)
+    then differs ~reported:false "compiled r-dplyr" (F.on_script Target.r_dplyr source)
     else None
   | None -> None
 ;;

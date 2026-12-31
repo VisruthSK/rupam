@@ -43,9 +43,9 @@ can bring in a difference. Polars multiplies by the reciprocal of a constant
 divisor, which rounds twice. The test bounds each difference from the values that
 the step read and carries the bound through the later steps. A column without one
 compares exactly. When rows or groups of one step fail for different reasons, a session
-may report any of the errors that some of the rows give in the reference. The
-sign of a zero compares exactly in Python and is ignored in R, which stores an
-`Int` as a double and so can give its zero a sign.
+may report any of the errors that some of the rows give in the reference.
+
+`0.0` equals `-0.0` on every target, so both suites ignore the sign of a zero.
 
 ## Cases
 
