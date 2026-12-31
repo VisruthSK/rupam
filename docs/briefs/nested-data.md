@@ -32,7 +32,7 @@ tidyr version of `gh_repos`, because `id` and `owner.id` are different paths.
 type Owner = {login: String, id: Int, ...}
 type Repo = {id: Int, full_name: String, owner: Owner, description: String?, ...}
 
-repos := read_json("gh_repos.json", schema = {value: [Repo]}) |>
+repos := read_json(p"gh_repos.json", schema = {value: [Repo]}) |>
   unnest(value, empty = drop) |>
   select(
     id := value.id,
@@ -51,7 +51,7 @@ with one field, `value`.
 ```text
 type Character = {id: Int, name: String, titles: [String], aliases: [String], ...}
 
-characters := read_json("got_chars.json", schema = Character)
+characters := read_json(p"got_chars.json", schema = Character)
 
 titles := characters |>
   select(id, title := titles) |>
@@ -68,7 +68,7 @@ type Point = {lat: Float, lng: Float}
 type Place = {formatted_address: String, geometry: {location: Point, ...}, ...}
 type City = {city: String, json: {results: [Place], status: String}}
 
-places := read_json("gmaps_cities.json", schema = City) |>
+places := read_json(p"gmaps_cities.json", schema = City) |>
   select(city, place := json.results) |>
   unnest(place, empty = keep) |>
   select(
@@ -147,8 +147,8 @@ nothing new. It reads as a table with one row, and `unnest(data)` follows.
 | r-dplyr | data frame column | list column | repeat the rows, then combine the items |
 
 In a trial, tidypolars rejected both `owner$login` and a Polars field expression
-inside `mutate`, so field access needs a small runtime function there, like
-`rp_product`. Polars' own `explode` worked.
+inside `mutate`, so generated code should use native Polars operations for that
+step. Polars' own `explode` worked.
 
 Behavior the generated code must control, observed with Polars 2.2.0:
 
