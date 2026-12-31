@@ -1,0 +1,18 @@
+status = "active"
+title = "Excluded key parameter of a helper"
+section = "tables.md#selectors-and-across"
+program = '''`without(data, key) := data |> select(-key)` and `select(-[key, x])`'''
+expected = '''the key is the column named at the call'''
+
+[run]
+source = '''
+without(data, key) := data |> select(-key)
+without_x(data, key) := data |> select(-[key, x])
+t := Table([{k = "a", x = 1, y = 2, z = 3}])
+one := t |> without(k)
+result := one |> without_x(y)
+'''
+
+[expect]
+value = '''z
+3'''
