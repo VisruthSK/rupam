@@ -1,0 +1,14 @@
+status = "active"
+title = "Text that is not a level"
+section = "types.md#variants-and-enums"
+program = '''`filter(size == "Hihg")` on an enum made by `as_enum`'''
+expected = '''`type-mismatch` statically, listing the levels'''
+
+[run]
+source = '''
+s := Table([{id = 1, size = "Low"}, {id = 2, size = "High"}]) |> mutate(size := as_enum(size, levels = ["High", "Mid", "Low"]))
+r := s |> filter(size == "Hihg")
+'''
+
+[expect]
+diagnostic = "type-mismatch"

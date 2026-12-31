@@ -1,0 +1,13 @@
+status = "active"
+title = "Empty table annotated as a number"
+section = "types.md#records-and-rows"
+program = '''`t: Int := Table([])`'''
+expected = '''`type-mismatch`'''
+
+[run]
+source = '''
+t: Int := Table([])
+'''
+
+[expect]
+diagnostic = "type-mismatch"
