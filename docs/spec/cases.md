@@ -286,6 +286,12 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | annotated-table-parameter | Annotated table parameter | `names(c: Table<{customer_id: Int, name: String}>) := c \|> select(name)` called on a read | the annotated table parameter is the same table as an unannotated one: the result is the selected table on every target | active |
 | columns-of-unrelated-tables | Columns of unrelated tables | columns of two unrelated tables combined in one `mutate` | type error | active |
+| empty-table-alias | Empty table of a named row type | `type Visit = {id: Int, age: Int?}` and `visits: Table<Visit> := Table([])` | a table with the columns of `Visit` | active |
+| empty-table-enum-column | Empty table with enum and newtype columns | `t: Table<{size: Size, seat: Seat}> := Table([])` | no rows, and both columns keep their types when rows are bound to it | active |
+| empty-table-every-type | Empty table of every type | `t: Table<{i: Int, f: Float, s: String, b: Bool, d: Date, c: Time, o: Int?}> := Table([])` | no rows, and each column keeps its type through later verbs | active |
+| empty-table-in-verbs | Verbs on an empty table | `t \|> summarize(total := sum(x), n := n(), by = g)` | no groups, so no rows | active |
+| empty-table-without-type | Empty table without a row type | `Table([])` | `wrong-arguments`: nothing gives its columns | active |
+| empty-table-wrong-type | Empty table annotated as a number | `t: Int := Table([])` | `type-mismatch` | active |
 | generic-record-alias | Generic record alias | `type Keyed<K> = {customer_id: K, name: String}` used as `read_csv(..., schema = Keyed<String>)` | accepted: `customer_id` is read as `String` | active |
 | non-record-alias-as-schema | Non-record alias as a schema | `type Id = Int` used as `read_csv(..., schema = Id)` | rejected: a schema is a record type, `wrong-arguments` | active |
 | record-alias-as-schema | Record alias as a schema | `type Customer = {customer_id: Int, name: String}` used as `read_csv(..., schema = Customer)` and as the annotation `Table<Customer>` | accepted: the alias means the same as the record type it names | active |
@@ -312,10 +318,29 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-column-slices | The extreme rows of an ordered enum column | `slice_max` on an enum column by group, then `slice_min` on a computed enum, with `deriving (comparable)` | the listed order of the levels; tied rows are kept | active |
 | enum-column-sorts | Enum column sorts by declaration | `arrange(size)` and `arrange(desc(size))` on an enum column | declaration order, not the order of the names; missing values last | active |
 | enum-column-text | Enum column as text | an enum column interpolated in text and converted with `Int` | the constructor name; the stored value | active |
-| enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen, `None` | enum levels Torgersen, Biscoe, Dream in that order; `None` kept; the absent level Dream is allowed; a value outside the levels is an error in checked execution | pending |
+| enum-from-data-lone | Undeclared enums outside a table | `as_enum` on vectors and single values | the same levels and order as in a column | active |
+| enum-from-data-numbers | Enum from integers and Bool | `as_enum(code, levels = [2, 1])` and `as_factor(b, levels = [TRUE, FALSE])` | the levels are the text of the values, in the listed order; `Int` gives the value back | active |
+| enum-from-data-ordered | as_enum with an order | `as_enum(match size {...}, ordered = TRUE)`, then `max`, `>=` and `slice_max` | the order of the arms | active |
+| enum-from-data-outside-levels | A value outside the levels | `as_enum(island, levels = ["Biscoe"])` where a row holds Dream | `parse-failure` in checked execution | active |
+| enum-from-data-repeated-level | A level listed twice | `as_enum(x, levels = ["a", "a"])` | `duplicate-name` statically | active |
+| enum-from-data-same-levels | Undeclared enums with equal levels | `bind_rows` of two columns made by `as_enum` with the same levels | one type, because the lists of levels are equal | active |
+| enum-from-data-unordered | as_enum gives an unordered enum | `size > "Low"` after `as_enum(size, levels = ["Low", "Mid", "High"])` | `type-mismatch`, saying to give `as_enum` `ordered = TRUE` | active |
+| enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen and `None` | levels in the listed order; `None` kept last in the sort; the absent level Dream is allowed | active |
+| enum-level-text-compares | Level text beside comparisons | `size < "Low"`, `size == "High"` and `size in ["High", "Low"]` on levels High, Mid, Low | the listed order; text names a level | active |
+| enum-level-text-declared | Text beside a declared enum | `filter(size == "High")` where `size` is a `Size` | `type-mismatch`: a declared enum keeps its constructors | active |
+| enum-level-text-filter | Filtering one level | `filter(island == "Biscoe")` with `island` made by `as_enum` | the rows with that level | active |
+| enum-level-text-match-misspelled | A misspelled level in a match | `match size { "High" => 1, "Mdi" => 2, "Low" => 3 }` | `type-mismatch` statically | active |
+| enum-level-text-match | Matching an undeclared enum | `match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3, None => 0 }` | exhaustive without `_` | active |
+| enum-level-text-unknown | Text that is not a level | `filter(size == "Hihg")` on an enum made by `as_enum` | `type-mismatch` statically, listing the levels | active |
+| enum-level-text-variable | A String variable beside an enum | `filter(size == wanted)` with `wanted := "High"` | `type-mismatch`: only a text literal names a level | active |
 | enum-order-beside-quoted-names | An ordered enum beside quoted names | helpers named `` `match` ``, `sorted` and `index` beside `sort` and `max` on an ordered enum | the helpers do not replace the host functions that order the levels | active |
 | enum-order-missing-and-helpers | An ordered enum with missing values and helpers | `sort`, `max`, `rank` and `<` on an ordered enum with `None`, with no values, in a helper that calls another, and in a helper passed to `reduce` or `map` | `None` sorts last and stays `None` in a comparison; the largest of no values is `None` | active |
 | enum-order | An ordered enum | `<`, `max`, `min` and `sort` on `type Size = \| Low \| Mid \| High deriving (comparable)`, directly and through helpers | the listed order, not the order of the names; missing values sort last | active |
+| enum-renames-and-levels | Arms and levels together | `as_enum(match code { ... }, levels = [...])` | `wrong-arguments`: the arms already give the order | active |
+| enum-renames-levels | Renaming levels with match arms | `as_enum(match code { "s" \| "small" => "Small", "m" => "Medium", "l" => "Large" })` | Small < Medium < Large; arms with one result share a level | active |
+| enum-renames-ranges-uncovered | A number that no range covers | the same match where a row holds -1 | `parse-failure` in checked execution | active |
+| enum-renames-ranges | Levels from ranges | `as_enum(match age { 0..17 => "Child", 18.. => "Adult" })` on an optional column | levels in arm order; `None` stays `None` | active |
+| enum-renames-uncovered | A value that no arm covers | `as_enum(match code { "s" => "Small", "l" => "Large" })` where a row holds m | `parse-failure` in checked execution | active |
 | enum-reorder | Reordering an enum | `enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid` | the levels are listed High, Mid, Low, and the type stays the same; the second call is a static error that names the missing level | pending |
 | enum-stored-values-differ | Repeated stored values | `type Smoker = \| Never = 0 \| Current = 0` | `duplicate-name`: two constructors store one value | active |
 | enum-stored-values-one-type | Stored values of one type | `type Smoker = \| Never = 0 \| Current` | type error: `Current` stores its name, and `Never` stores an Int | active |
@@ -478,6 +503,13 @@ results are compared. A pending case is specified but not yet implemented.
 | across-several-functions | Across with several functions | `summarize(across(starts_with("score_"), (mean, max)), by = year)` | columns named `{col}_{fn}`, in column then function order | active |
 | across-with-selector | Across with a selector | `mutate(across(starts_with("score_"), rescale))` | one checked expression per selected column, each keeping its name | active |
 | across-within-groups | Across within groups | `mutate(across(where(is_number), fn(x) x - mean(x)), total := score_a + score_b, by = year)` | the implicit selection excludes `year`; later arguments see the outputs | active |
+| exclude-column-list | Excluded vector of columns | `select(-[x, z])` | the same as `select(-x, -z)` | active |
+| exclude-key-in-helper | Excluded key parameter of a helper | `without(data, key) := data \|> select(-key)` and `select(-[key, x])` | the key is the column named at the call | active |
+| exclude-list-from-range | Excluded vector after a range | `select(k:z, -[x, y])` | the range without the two columns | active |
+| exclude-list-in-across | Excluded vector in across | `mutate(across(-[k, z], fn(v) v * 10))` | every other column changes | active |
+| exclude-list-in-pivot | Excluded vector in pivot_longer | `pivot_longer(cols = -[k, z], names_to := name, values_to := value)` | the other two columns become rows | active |
+| exclude-list-needs-names | Excluded vector with a selector in it | `select(-[starts_with(\"x\")])` | `invalid-selector`: the vector holds column names | active |
+| exclude-list-unknown-column | Excluded vector with an unknown column | `select(-[x, w])` | `unknown-column` | active |
 | regex-name-in-matches | Regex bound to a name in matches() | `first := r"^x$"`, then `s \|> select(matches(first))` | the column `x` only: the name stands for its pattern, not a column | active |
 | repeated-selection | Repeated selection | `select(score_a, year:score_b, copy := score_a)` | `score_a` once, where it was first selected, and a renamed copy | active |
 | select-by-regex | Select by regular expression | `select(matches(r"^c[a-z]+$"))` | the columns whose names match the regular expression, in schema order | active |

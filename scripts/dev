@@ -18,6 +18,7 @@ RUPAM_REVISION=$(git describe --always --dirty --abbrev=12 2>/dev/null || true)
 export RUPAM_REVISION
 
 tester=rupam-tester
+test_job_mib=${RUPAM_TEST_JOB_MIB:-2048}
 switch=${RUPAM_SWITCH:-}
 diff_command=()
 
@@ -500,12 +501,12 @@ sync_venv() {
 unit() {
   sync_venv
   suite dependencies "$venv_bin/python" dev/declared.py "$root"
-  choose_jobs 2048
+  choose_jobs "$test_job_mib"
   with_venv suite unit dune build -j "$jobs" @default @runtest @fmt
 }
 
 integration() {
-  choose_jobs 2048
+  choose_jobs "$test_job_mib"
   with_venv suite integration dune build -j "$jobs" @integration
 }
 
