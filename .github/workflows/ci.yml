@@ -53,14 +53,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-          - os: macos-latest
-          - os: macos-15-intel
-          - os: windows-latest
-          - os: ubuntu-latest
-            ocaml: "5.4"
-            fresh: true
+        include: >-
+          ${{ fromJSON(format('[
+          {{"os": "ubuntu-latest"}},
+          {{"os": "macos-latest"}},
+          {0}
+          {{"os": "windows-latest"}},
+          {{"os": "ubuntu-latest", "ocaml": "5.4", "fresh": true}}
+          ]', (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+          && '{"os": "macos-15-intel"},' || '')) }}
     # Required checks are named per matrix entry, so a documentation-only change
     # still runs each entry, on a small runner with every step skipped.
     runs-on: ${{ needs.scripts.outputs.compiler == 'false' && 'ubuntu-slim' || matrix.os }}
@@ -74,7 +75,6 @@ jobs:
       RUN_COMPILER: ${{ needs.scripts.outputs.compiler != 'false' }}
       DUNE_CACHE: enabled-except-user-rules
       RUPAM_TEST_JOB_MIB: 768
-      DUNE_CACHE_ROOT: ${{ github.workspace }}/../dune-cache
     steps:
       - if: env.RUN_COMPILER == 'true'
         uses: actions/checkout@v7.0.1
@@ -97,12 +97,6 @@ jobs:
         with:
           ocaml-compiler: ${{ matrix.ocaml || '5.5.2' }}
           fresh: ${{ matrix.fresh || false }}
-      - if: env.RUN_COMPILER == 'true'
-        uses: actions/cache@v6.1.0
-        with:
-          path: ${{ github.workspace }}/../dune-cache
-          key: dune-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-${{ github.sha }}
-          restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-${{ matrix.ocaml || '5.5.2' }}-
       - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
         run: |
           echo "RUPAM_LLD=$(cygpath -m "$(command -v ld.lld)")" >> "$GITHUB_ENV"
