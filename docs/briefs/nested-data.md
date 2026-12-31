@@ -2,15 +2,15 @@
 
 A cell may hold a record or a vector, inside each other to any depth, so that
 JSON from a web API reads into a typed table. A cell never holds a table. The
-author decided this much on 25 December 2026. The rest of this page is a
-proposal, and nothing is built.
+author settled this design, with the 15 decisions below, on 25 December 2026,
+and the R array parser on 30 December 2026. Nothing is built yet.
 
 The acceptance programs are the three case studies in
 [Hierarchical data](https://r4ds.hadley.nz/rectangling.html) in R for Data
 Science: `gh_repos`, `got_chars` and `gmaps_cities`. The seven B2T2 items that
 need several values in a cell must pass too.
 
-## Proposal
+## Design
 
 Four additions cover all of it.
 
@@ -19,7 +19,7 @@ Four additions cover all of it.
 | Record and vector columns | a column may have type `{...}` or `[T]` |
 | `read_json(path, schema = ...)` | an array of records, or one record per line |
 | `unnest(t, column, ...)` | one row for each item; the column becomes the item |
-| `nest(t, name := [columns], by = keys)` | one row for each key, with a vector of records |
+| `nest(t, name := columns, by = keys)` | one row for each key, with a vector of records |
 
 There is no verb to widen a record. The checker knows its fields, so a program
 reads them: `owner.login`. This also removes the name collision that stops the
@@ -83,52 +83,53 @@ and `lng` are optional.
 
 ## Decisions
 
-Each has a recommendation, and none is settled.
+All of these are settled.
 
-1. **Fields of an optional record.** Today `lookup(...).size` is a
-   `type-mismatch`, because the record may be missing. Recommendation: `r.f` on
-   an optional record is optional. API records are often missing whole, and
-   `match?` for every step would hide the path.
-2. **Computed columns in `select`.** `select(new := old)` only renames today.
-   Recommendation: accept a field path after `:=`, and nothing else computed.
-   Otherwise every program needs a `mutate` and then a `select`.
-3. **Empty and missing lists in `unnest`.** tidyr drops these rows unless told
-   otherwise. Recommendation: `empty = drop` or `empty = keep` is required when
-   the program does not say why every list has an item. `keep` gives one row
-   with `None`. A missing list follows `missing =`, as elsewhere.
-4. **Lists that line up.** Recommendation: `unnest(a, b)` takes the items in
-   pairs. Different lengths in a row are an error in the session. Nothing is
-   recycled.
-5. **Missing fields and null.** Recommendation: both are `None`, and the field
-   is `T?`. A program that must tell them apart is rare, and neither Polars nor
-   R keeps the difference.
-6. **Fields the schema does not name.** A CSV schema names every column, but
-   `gh_repos` has 68 fields. Recommendation: a record type ending in `..`
-   ignores the others. Without it, another field is an error.
-7. **Values of different types in one field.** Recommendation: an error that
-   gives the path and the line. Declaring the field `String` reads scalars as
-   text. A field that is sometimes a list and sometimes a scalar stays
-   unsupported until a real case asks for it.
-8. **Where the type comes from.** Recommendation: as for CSV. Without `schema =`
-   the whole file is examined, the table is marked inferred, `rupam schema`
-   prints the type, and the lock records it. A field that is only ever null or
-   an empty list has no type, so it needs one from the schema.
-9. **Large numbers.** Recommendation: as for CSV. An integer outside `Int`, that
-   is beyond 2^53 − 1, is an `int-range` error, and `String` reads its exact
-   digits. It is never rounded.
-10. **A repeated key in one record.** Recommendation: an error. Polars silently
-    keeps the first value.
-11. **The order of a nested vector.** A vector has positions and an unordered
-    table has none. Recommendation: `nest` needs a total order within each
-    group, as `pull` does. The alternative is an unordered collection type,
-    which is a much larger change. The B2T2 programs then arrange first.
-12. **Equality, grouping and joins.** Records and vectors already compare by
-    value outside a table. Recommendation: keep that in a column, but reject
-    them as keys of a group, a join or `arrange`. Use a field instead.
-13. **Every other column in `nest`.** The B2T2 programs nest any table.
-    Recommendation: an `everything()` selector.
-14. **Writing.** Recommendation: Parquet and `write_json` keep nesting. CSV
-    rejects a nested column and names the field paths to select.
+1. **Fields of an optional record.** `r.f` on an optional record is optional.
+   Today `lookup(...).size` is a `type-mismatch`, because the record may be
+   missing. API records are often missing whole, and `match?` for every step
+   would hide the path.
+2. **Computed columns in `select`.** `select` accepts a field path after `:=`,
+   and nothing else computed. Otherwise every program needs a `mutate` and then
+   a `select`. Today `select(new := old)` only renames.
+3. **Empty and missing lists in `unnest`.** `empty = drop` or `empty = keep` is
+   required when the program does not say why every list has an item. `keep`
+   gives one row with `None`. A missing list follows `missing =`, as elsewhere.
+   tidyr drops these rows unless told otherwise.
+4. **Lists that line up.** `unnest(a, b)` takes the items in pairs. Different
+   lengths in a row are an error in the session. Nothing is recycled.
+5. **Missing fields and null.** Both are `None`, and the field is `T?`. A
+   program that must tell them apart is rare, and neither Polars nor R keeps the
+   difference.
+6. **Fields the schema does not name.** A record type ending in `..` ignores the
+   others. Without it, another field is an error. A CSV schema names every
+   column, but `gh_repos` has 68 fields.
+7. **Values of different types in one field.** This is an error that gives the
+   path and the line. Declaring the field `String` reads scalars as text. A
+   field that is sometimes a list and sometimes a scalar stays unsupported until
+   a real case asks for it.
+8. **Where the type comes from.** The rule is the one for CSV. Without
+   `schema =` the whole file is examined, the table is marked inferred,
+   `rupam schema` prints the type, and the lock records it. A field that is only
+   ever null or an empty list has no type, so it needs one from the schema.
+9. **Large numbers.** The rule is the one for CSV. An integer outside `Int`,
+   that is beyond 2^53 − 1, is an `int-range` error, and `String` reads its
+   exact digits. It is never rounded.
+10. **A repeated key in one record.** This is an error. Polars and the R parsers
+    silently keep the first value, so the session checks for it.
+11. **The order of a nested vector.** `nest` needs a total order within each
+    group, as `pull` does, because a vector has positions and an unordered table
+    has none. The B2T2 programs arrange first. The alternative was an unordered
+    collection type, which is a much larger change.
+12. **Equality, grouping and joins.** Records and vectors in a column compare by
+    value, as they already do outside a table. They are rejected as keys of a
+    group, a join or `arrange`. Use a field instead.
+13. **Every other column in `nest`.** The columns take any selector, so
+    `nest(students := -key, by = key)` nests every column but the key. `key` may
+    be a helper's key parameter, and `-[a, b]` excludes several columns. There
+    is no `everything()` selector.
+14. **Writing.** Parquet and `write_json` keep nesting. CSV rejects a nested
+    column and names the field paths to select.
 15. **Reading an array of records in R**, below.
 
 An object around the records, such as `{"data": [...], "next": ...}`, needs
@@ -199,19 +200,50 @@ What follows from this:
 The case studies are lists of records, which are arrays when saved as JSON. An R
 target that reads only lines would fail these acceptance programs.
 
-- A. `jsonlite` parses the array, and generated code takes the paths the program
-  uses from the lists. Exact with `bigint_as_char = TRUE`, and about 35 s for
-  182 MB.
+- A. A parser package reads the array, and generated code takes the paths the program
+  uses from the lists.
 - B. Rupam writes a copy of the array as lines, as part of locking the input,
   and every target reads the copy. Fast everywhere, but a target program then
   depends on a file that the analyst did not supply.
 - C. An array is an `unsupported-feature` in R.
 
-Recommendation: A for an array, and for lines `scan_ndjson` in r-tidypolars and
-`arrow` in r-dplyr. This is exact everywhere, but an array stays slow in R. If
-r-dplyr scripts may depend on `polars`, they can read lines about as fast as
-r-tidypolars does. The author decides whether that dependency is acceptable.
-`yyjsonr` and `RcppSimdJson` may parse an array faster and were not tried.
+Decided: A for an array, and for lines `scan_ndjson` in r-tidypolars and
+`arrow` in r-dplyr. This is exact everywhere.
+
+Decided: the parser is `yyjsonr`. It is less well known than `jsonlite`, but on
+this file it is about 80 times faster and uses a third of the memory. On 26
+December 2026, three parsers read a 17 MB array of 80,000 nested records on a busy laptop, so
+only the comparison counts:
+
+| Parser | Time | Peak R memory | Known by |
+| --- | --- | --- | --- |
+| `jsonlite` 2.1.0 | 79 s, or 5.3 s without building columns | 277 MB | 1.45 million downloads a month |
+| `yyjsonr` 0.1.22 | 1.0 s | 87 MB | 19,000, and the C library yyjson |
+| `RcppSimdJson` 0.1.17 | 1.6 to 2.8 s | 92 MB | 3,700, and the C++ library simdjson |
+
+All three read doubles and every whole number in the `Int` range exactly, and
+read `null` and a missing field as `NA`. A larger whole number still lands
+outside the range, so the session finds it. `duckdb` silently read 1.5 as 2 into
+a whole number column, which rules it out.
+
+### Polars' own readers
+
+Checked with Polars 2.2.0 and an explicit schema, on small files and 400,000
+random doubles. Both readers read every double exactly, whole numbers at both
+ends of the `Int` range, `null`, missing fields, nested records and lists.
+
+| Value | `read_ndjson`, one record per line | `read_json`, an array |
+| --- | --- | --- |
+| `1.5` in an `Int` field, nested or not | error | silently `1` |
+| `1.0` in an `Int` field | error | `1` |
+| `true` in an `Int` field | error | silently `1` |
+| 2^64 in an `Int` field | error | silently missing |
+| `5` in a `String` field | silently `"5"` | silently `"5"` |
+
+R `polars` 2.1.0 has only the reader for lines. So r-tidypolars reads lines with
+Polars and an array with `yyjsonr`. In Python, checked execution must not trust
+`read_json` with a schema: it has to check the kinds of the values itself. On
+every target it has to find a number in a `String` field.
 
 ## Order of work
 
@@ -221,7 +253,7 @@ target.
 1. Record and vector columns in types, the reference and Polars, with field
    access, `unnest` and `Table` literals. This passes B2T2's `gradebookSeq`,
    `gradebookTable` and `flatten`.
-2. `nest` and `everything()`. This passes the four B2T2 grouping items.
+2. `nest`. This passes the four B2T2 grouping items.
 3. `read_json` with a schema, then inference and the lock.
 4. The R targets, measured against the table above.
 5. The three case studies as fixtures, and formal semantics for `unnest` and
