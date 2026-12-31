@@ -377,6 +377,12 @@ and resolve_row row =
   }
 ;;
 
+let may_list_levels b =
+  match repr b with
+  | Enum _ | Var { contents = Unbound { kind = Any | Sortable | Comparable; _ } } -> true
+  | _ -> false
+;;
+
 let indices t =
   let shapes = ref []
   and presences = ref [] in
@@ -837,7 +843,7 @@ let generalize_over level t others =
        ~shapes:(fun i -> indices := i :: !indices)
        ~widths:(fun i -> indices := i :: !indices)
        ~presences:(fun i -> indices := i :: !indices)
-       ~orders:(fun _ i -> indices := i :: !indices))
+       ~orders:(fun base i -> if may_list_levels base then indices := i :: !indices))
     (t :: others);
   List.iter
     (fun v ->
@@ -894,7 +900,7 @@ let instantiation level { quantified; indices; _ } =
       { base = copy_base t.base
       ; shape = index t.shape
       ; presence = index t.presence
-      ; order = index t.order
+      ; order = (if may_list_levels t.base then index t.order else S.fresh_order level)
       }
     and copy_base b =
       match repr b with
