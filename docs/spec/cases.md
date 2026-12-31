@@ -19,7 +19,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | backslash-in-path | Backslash in a path | `read_csv(p"conformance\data\sales.csv")` | `syntax-error` with a mechanical fix rewriting the path to `p"conformance/data/sales.csv"` | pending |
 | date-interpolated-with-picture | Date interpolated with a picture | `"{day::DD/MM/YYYY}"` for years 2026 and 1 | `"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits | active |
-| digit-separators-and-rest-patterns | Digit separators and rest patterns | `1_00_000`, `1.234_56 == 1.23456`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
+| digit-separators-and-rest-patterns | Digit separators and rest patterns | `1_00_000`, `1.234_56 == 1.23456`, `1e1_0`; `not x > 0`; `[...rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
 | escaped-braces | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | active |
 | path-interpolation-constant | Path interpolation computed statically | `name := "sales"; read_csv(p"conformance/data/{name}.csv")` | the sales table: the interpolated piece is known statically, so the input is resolved and locked | active |
 | path-literal | Path literal | `read_csv(p"conformance/data/sales.csv")` | the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path` | active |
@@ -54,6 +54,8 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | empty-and-reversed-ranges | Empty and reversed ranges | `1..0`; `1..5 \|> rev()`; `1:3` outside a selector | empty vector; `[5, 4, 3, 2, 1]`; `r-range` with fix `1..3` | active |
 | range-spellings | Range spellings | `1..3`, `1<..3`, `1..<3`, `1<..<3` and the marked spellings `1=..=3`, `1=..3` | `[1, 2, 3]`, `[2, 3]`, `[1, 2]`, `[2]`; marked spellings are the same ranges | active |
+| three-dots-for-the-rest | Three dots for the rest | `label(r: {name: String, ...rest}) := r.name`; `match r { {name, ...} => name }` | a row type and a record pattern take the rest with `...` | active |
+| two-dots-only-for-ranges | Two dots are only for ranges | `label(r: {name: String, ..rest}) := r.name` | `syntax-error` that shows `...rest` | active |
 
 ### [Patterns](syntax.md#patterns)
 
@@ -62,7 +64,7 @@ results are compared. A pending case is specified but not yet implemented.
 | match-several-subjects | Match on several subjects | `match x, y { 0, _ => A, _, 0 => B, _, _ => C }` | exhaustive; selects per row | active |
 | optional-match | Optional match | `match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]` | `["A", None, "B"]`, type `String?` | active |
 | range-match-produces-enum | Range match produces an enum | `match bmi { ..<18.5 => Under, 18.5..<25.0 => Healthy, 25.0.. => Over }` on a column | enum column; exhaustive without `_` | active |
-| record-pattern-in-binding | Record pattern in a binding | `{name, ..} := {name = "Ada", age = 36}` | `"Ada"`: a binding takes any irrefutable pattern | pending |
+| record-pattern-in-binding | Record pattern in a binding | `{name, ...} := {name = "Ada", age = 36}` | `"Ada"`: a binding takes any irrefutable pattern | pending |
 
 ### [Settings](syntax.md#settings)
 
@@ -719,6 +721,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | constant-column-in-expressions | Constant column inside larger expressions | the spread of a constant column inside a sum, `center(x)`, `scale(x)` and two helpers that use `mean(x)` and `sd(x)`, by group and over a whole table | `0.0` from `var` and `center`, `1.0` from the sum, and `None` from every division by the spread | active |
+| constant-column-prefix-means | Prefix means of constant columns | `cummean(x, order_by = o)` by group over `0.1` six times and `0.7` six times, each stored out of order and starting with a missing value, under `skip` and `keep`, and `cummean(o)` in one group | the repeated value at every present row under `skip`, `None` at the missing row, and `None` throughout under `keep` | active |
 | constant-column-standardized | Standardize a constant column by group | `scale(x)` and `standardize(x)` by group, with three copies of `0.1` in one group and six of `0.7` in another | `None` for every row of the constant groups | active |
 | constant-table-standardized | Standardize a constant table | `scale(x)` and `standardize(x)` over a table that holds only `0.1` three times, and one that holds only `0.7` six times | `None` for every row | active |
 | constant-vector-standardized | Standardize a constant vector | `standardize` and `scale` of `0.1` three times and of `0.7` six times, as vectors | no element has a value | active |
@@ -730,12 +733,20 @@ results are compared. A pending case is specified but not yet implemented.
 | cumulative-total-of-no-rows | A grouped running total of no rows | `mutate(total := cumsum(count, order_by = [count, desc(group), id]), by = group)` after a filter that keeps no row | a table with no rows | active |
 | lag-by-optional-column | Lag ordered by a column that can be missing | `lag(id, order_by = value)` where one `value` is missing | the row with a missing `value` comes last | active |
 | lag-in-expression | Lag inside an expression | `value - lag(value, order_by = month)` per patient, and `lag` in a `filter` | the change since the previous row; `None` for the first | active |
+| lag-in-helper-over-vector | A helper that lags a vector | `change(x) := x - lag(x)` on `[1, 4, 9]` | `[None, 3, 5]` | active |
 | lag-in-helper | Lag in a helper | `change(x, when) := x - lag(x, order_by = when)` used per patient | the helper reads its columns in the given order | active |
+| lag-of-empty-vector | Lag and lead of an empty vector | `lag` and `lead` of a vector with no values | an empty vector | active |
 | lag-of-lag | Lag of a lag | `lag(lag(id, order_by = month), order_by = month)` per patient | the id two rows earlier; `None` for the first two | active |
+| lag-of-vector-default | Lag and lead of a vector with a default | `lag([1, 2, 3], default = 0)` and other defaults | the default fills only positions outside the vector | active |
+| lag-of-vector-missing | Lag and lead of a vector with missing values | `lag([1, None, 3])`, and with `default = 0` | missing values keep their place in the order and are not filled | active |
+| lag-of-vector-named-offset | Lag of a vector by a named constant | `lag(xs, n = none)` and `lag(xs, n = two)`, where `none := 0` and `two := 2` | the names stand for 0 and 2 | active |
+| lag-of-vector | Lag and lead of a vector | `lag` and `lead` of `[1, 2, 3]`, with `n` of 0, 1 and past the end | shifted by the vector's own order, with `None` where nothing is left | active |
 | lead-offset-and-default | Lead, offset and default | `lead(value, n = 2, default = 0, order_by = desc(month))` per patient | descending order; rows past the end take the default, missing values stay missing | active |
 | percent-rank-missing-policy | Percent rank under a missing policy | `percent_rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks and counts the present rows, keep leaves the whole column missing | active |
 | percent-rank-ties | Percent rank with ties and a singleton group | `percent_rank(x)` by group, where one group has tied values and another has one row | ties share the lowest rank, from 0 to 1; `None` in the group of one | active |
 | percent-rank-vector | Percent rank of a vector | `percent_rank([30, 10, 20])` and `percent_rank([5])` | positions in input order; `None` for a single value | active |
+| prefix-mean-of-opposite-extremes | Prefix mean of opposite extremes | `cummean(x, order_by = o)` over `1e308` and `-1e308` | `1e308` and `0.0`: no prefix overflows | active |
+| prefix-mean-overflow | Overflow of a prefix mean | `cummean(x, order_by = o)` over `1e308` twice and `-1e308` | arithmetic-overflow: the second prefix adds up to more than a Float holds, though its mean would not | active |
 | rank-text-by-bytes | Rank text by its bytes | `rank(s)` on `["b", "B", "é", "a"]` | uppercase first, accented letters last | active |
 | rank-tie-methods | Rank with each way to break ties | `rank(x)` with `ties = average`, `min`, `max` and `dense` on `[3, 1, 3, 7]` | average is Float, the rest are Int | active |
 | rank-under-missing-policy | Rank under a missing policy | `rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks the present rows, keep leaves the whole column missing | active |
@@ -824,6 +835,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| constant-vector-prefix-means | Prefix means of constant vectors | `cummean` of `0.1` three times, and of `0.7` six times with a missing item under `skip` | the repeated value for every present item | active |
 | map-and-reduce | Map and reduce | `map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)` | `[2,4,6]`; 6; ordinary host higher-order lowering permitted | active |
 
 ## Contracts
