@@ -1,7 +1,7 @@
 status = "active"
 title = "A helper takes any order"
 section = "types.md#variants-and-enums"
-program = '''`small(x: Size) := x < High` on a declared and a reordered column'''
+program = '''`small(x: Size) := x < Mid` on a declared and a reordered column'''
 expected = '''each call compares in the order of its argument'''
 
 [run]

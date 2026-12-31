@@ -335,7 +335,30 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-renames-ranges-uncovered | A number that no range covers | the same match where a row holds -1 | `parse-failure` in checked execution | active |
 | enum-renames-ranges | Levels from ranges | `as_enum(match age { 0..17 => "Child", 18.. => "Adult" })` on an optional column | levels in arm order; `None` stays `None` | active |
 | enum-renames-uncovered | A value that no arm covers | `as_enum(match code { "s" => "Small", "l" => "Large" })` where a row holds m | `parse-failure` in checked execution | active |
-| enum-reorder | Reordering an enum | `enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid` | the levels are listed High, Mid, Low, and the type stays the same; the second call is a static error that names the missing level | pending |
+| enum-reorder-compares | Comparing in the new order | `size < Low`, `max(size)` and `slice_max` after a reorder to High, Mid, Low | High < Mid < Low | active |
+| enum-reorder-equality-helper | Equality in a helper across two orders | `same(a, b) := a == b` called with two orders | orders do not matter to equality | active |
+| enum-reorder-equality-then-choice | A helper that compares and combines one order | `first(x, y) := if (x == y) x else y` called with records in one order | the helper is accepted, and its result keeps the order | active |
+| enum-reorder-equality-then-tie | A helper that compares and combines | `first(x, y) := if (x == y) x else y` called with records in two orders | `type-mismatch`: `==` accepts two orders and `if` does not | active |
+| enum-reorder-equality | Equality across two orders | `size == other`, `in` and `match` where `other` is reordered | orders do not matter to equality | active |
+| enum-reorder-helper-any-order | A helper takes any order | `small(x: Size) := x < Mid` on a declared and a reordered column | each call compares in the order of its argument | active |
+| enum-reorder-join | Joining a reordered enum | `left_join` of a `Size` key with its reordered enum | the rows match, and the left table keeps its order | active |
+| enum-reorder-list-equality-helper | Equality of records in a helper across two orders | `same({x = a}, {x = b})` and `same({x = [a]}, {x = [b]})`, where `same(x, y) := x == y` and `a` and `b` have different orders | orders do not matter to equality | active |
+| enum-reorder-list-equality | Equality of lists and records across two orders | `==` and `!=` on lists, records and records of lists, where `a` and `b` have different orders | orders do not matter to equality at any depth | active |
+| enum-reorder-missing-level | Reordering without a level | `enum_reorder(size, levels = [High, Low])` | `nonexhaustive-match`, naming Mid | active |
+| enum-reorder-not-an-enum | Reordering text | `enum_reorder` on a String | `type-mismatch` | active |
+| enum-reorder-repeated-level | Reordering with a repeated level | `enum_reorder(size, levels = [High, Mid, Low, High])` | `duplicate-name` statically | active |
+| enum-reorder-twice | Reordering twice | two calls of `enum_reorder` | the last order | active |
+| enum-reorder-two-orders-bind | Two orders in bind_rows | `bind_rows(t, s)` where `s` is reordered | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-coalesce | Two orders in ?? | `size ?? other` where `other` is reordered | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-helper | Two orders in a helper | `later(a, b) := if (a < b) b else a` called with two orders | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-if | Two orders in an if | `if (id > 1) size else other` where `other` is reordered | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-less | Two orders beside < | `size < other` where `other` is reordered | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-list | Two orders in a list | `[a, b]` where `a` and `b` have different orders | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-longer | Two orders in pivot_longer | `pivot_longer` of `size` and its reordered copy | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-undeclared | Reordering an undeclared enum | `enum_reorder` of the result of `as_enum`, with levels written as text | the new listing | active |
+| enum-reorder-unordered-choices | Two listings of an unordered enum | `if`, `??` and `match` over a column and its reordered copy | no error; the first listing sorts | active |
+| enum-reorder-unordered | Reordering an unordered enum | `enum_reorder(size, levels = [High, Mid, Low])` on an enum without an order, then `arrange` and `bind_rows` | the new listing sorts; the type is unchanged, so the tables bind and the first listing is kept | active |
+| enum-reorder | Sorting before and after a reorder | `arrange(size)`, `enum_reorder(size, levels = [High, Mid, Low])`, `arrange(size)` | the declared order first, then the new one | active |
 | enum-stored-values-differ | Repeated stored values | `type Smoker = \| Never = 0 \| Current = 0` | `duplicate-name`: two constructors store one value | active |
 | enum-stored-values-one-type | Stored values of one type | `type Smoker = \| Never = 0 \| Current` | type error: `Current` stores its name, and `Never` stores an Int | active |
 | enum-stored-values | Stored values of an enum | `type Smoker = \| Never = 0 \| Current = 1`, converted with `Int` and inserted in text | `Int` gives the stored value; text and printing use the constructor name | active |
@@ -348,6 +371,7 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-unordered-slice-max | The largest rows of an unordered enum column | `slice_max(size, n = 1)` on `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
 | enum-unordered-slice-min | The smallest rows by a computed unordered enum | `slice_min(grade, n = 1)`, where `mutate` computed `grade` from `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
 | enum-unordered-sort | Sorting a vector of an unordered enum | `sort([High, None, Low, Mid])` and a helper that sorts, on `type Size = \| Low \| Mid \| High` | the listed order of the levels | active |
+| equality-helper-types | A comparing helper keeps one type | `same({a = 1}, {a = "a"})` where `same(x, y) := x == y` | `type-mismatch` | active |
 | field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 

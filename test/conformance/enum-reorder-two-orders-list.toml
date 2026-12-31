@@ -1,13 +1,12 @@
 status = "active"
 title = "Two orders in a list"
 section = "types.md#variants-and-enums"
-program = '''`[Low, x]` compared with `x` reordered twice'''
+program = '''`[a, b]` where `a` and `b` have different orders'''
 expected = '''`type-mismatch` showing both orders and the `enum_reorder` that settles them'''
 
 [run]
 source = '''
 type Size = | Low | Mid | High deriving (comparable)
-size(x: Size) := x
 a := enum_reorder(Low, levels = [High, Mid, Low])
 b := enum_reorder(Low, levels = [Mid, High, Low])
 r := [a, b]

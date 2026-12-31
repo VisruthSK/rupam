@@ -671,11 +671,19 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
   `bind_rows` accept them, and a join or `bind_rows` keeps the listing of its
   left or first table.
 - Reordering an ordered enum changes what `<` means for that column, so the
-  checker tracks the order. `==`, `match` and joins accept two different orders,
-  and a join keeps the left table's. `<`, `max`, `min` and `bind_rows` across two
-  different orders are static errors that show both.
-- `as_enum` returns an undeclared enum, whose type is its list of levels and
-  whether it is ordered.
+  checker tracks the order. Combining two different orders of one ordered enum
+  is a static error: in `if`, `??` and `coalesce`, a list, the arms of a
+  `match`, `pivot_longer`, `bind_rows`, a fill, `<`, `max` and `min`, and in a
+  helper that does any of these. The error shows both orders, where each was
+  set, and the `enum_reorder` call that settles them. `==`, `!=`, `in`, the
+  subject of a `match` and join keys accept two orders, at any depth in lists and
+  records and in helpers, and a join keeps the left table's.
+- An order is not written in an annotation: `x: Size` accepts any order. A type
+  is displayed with its order, as in `Size(High < Mid < Low)`, only when that
+  differs from the declared one.
+- `as_enum` returns an undeclared enum, whose type is its set of levels and
+  whether it is ordered. Two with the same levels listed differently are one
+  type with two listings.
 - The levels of an undeclared enum add no names to the program. A text literal
   names one beside `==`, `!=`, `<`, `<=`, `>`, `>=` and `in`, as in
   `island == "Biscoe"`, and as a pattern in `match`, which needs no `_` when

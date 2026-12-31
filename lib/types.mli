@@ -82,6 +82,7 @@ and var =
       ; kind : kind
       ; width : index option
       ; stamp : int
+      ; alike : var ref list
       }
   | Link of base
 
@@ -138,6 +139,11 @@ val display_base : base -> string
 val numeric : base -> bool
 val unify : ?at:span -> t -> t -> unit
 val unify_base : ?at:span -> base -> base -> unit
+
+(** Unify two types whose enums may list their levels in different orders, as [==]
+    does. *)
+val unify_alike : ?at:span -> base -> base -> unit
+
 val restrict : ?at:span -> shape list -> shape_var -> unit
 val merge_shapes : shape_var -> shape_var -> unit
 val join_shapes : int -> shape_var list -> shape_var

@@ -347,7 +347,7 @@ and node ctx (x : Syntax.expr) : C.expr =
     and set = here set in
     let pv = parts ~allowed:row_shapes span v.typ in
     let set = beside_enum pv.base set in
-    expect span (T.vector (T.single pv.base)) set.typ;
+    expect_alike span (Nested (T.vector (T.single pv.base))) (Nested set.typ);
     (match ctx.columns, (C.inlined set).node with
      | None, _ | Some _, List _ -> ()
      | Some _, _ -> fail set.span Wrong_arguments "%in% needs a list of values");
@@ -835,7 +835,8 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
       number pb.base;
       common ~allowed span a b
     | _ ->
-      let a, b, t = common ~allowed span a b in
+      let alike = op = Equal || op = Not_equal in
+      let a, b, t = common ~allowed ~alike span a b in
       ( a
       , b
       , (match op with

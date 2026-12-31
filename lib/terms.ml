@@ -104,6 +104,7 @@ let table_in_cell span =
 
 let expect span = mismatch span (T.unify ~at:span) T.display (fun (t : T.t) -> t.base)
 let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base Fun.id
+let expect_alike span = mismatch span (T.unify_alike ~at:span) T.display_base Fun.id
 
 let constrain span f =
   try f () with
@@ -437,7 +438,7 @@ let widened (x : C.expr) base =
 
 let number span base = expect_base span (T.fresh_base ~kind:Number max_int) base
 
-let common ?allowed span (a : C.expr) (b : C.expr) =
+let common ?allowed ?(alike = false) span (a : C.expr) (b : C.expr) =
   let ea = (T.parts ?allowed a.typ).base
   and eb = (T.parts ?allowed b.typ).base in
   let settled = not (undetermined a || undetermined b) in
@@ -458,7 +459,7 @@ let common ?allowed span (a : C.expr) (b : C.expr) =
     when settled && T.has_width ea && T.has_width eb && not (T.same_width ea eb) ->
     widen ()
   | _ ->
-    expect_base span ea eb;
+    (if alike then expect_alike else expect_base) span ea eb;
     a, b, ea
 ;;
 

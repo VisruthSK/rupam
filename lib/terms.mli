@@ -3,6 +3,7 @@ val shape_failure : Diagnostic.span -> Types.use -> Types.use -> 'a
 val expect : Diagnostic.span -> Types.t -> Types.t -> unit
 val table_in_cell : Diagnostic.span -> 'a
 val expect_base : Diagnostic.span -> Types.base -> Types.base -> unit
+val expect_alike : Diagnostic.span -> Types.base -> Types.base -> unit
 val constrain : Diagnostic.span -> (unit -> 'a) -> 'a
 val parts : ?allowed:Types.shape list -> Diagnostic.span -> Types.t -> Types.t
 val followed : Diagnostic.span -> int -> Types.t list -> Types.order_var
@@ -50,6 +51,7 @@ val deconstruct : string -> string list -> Syntax.expr -> string * Syntax.expr
 
 val common
   :  ?allowed:Types.shape list
+  -> ?alike:bool
   -> Diagnostic.span
   -> Draft.expr
   -> Draft.expr

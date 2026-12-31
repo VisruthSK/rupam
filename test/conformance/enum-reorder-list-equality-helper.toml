@@ -1,16 +1,17 @@
 status = "active"
-title = "Equality of lists across two orders"
+title = "Equality of records in a helper across two orders"
 section = "types.md#variants-and-enums"
-program = '''`same([a], [b])` with two orders'''
+program = '''`same({x = a}, {x = b})` and `same({x = [a]}, {x = [b]})`, where `same(x, y) := x == y` and `a` and `b` have different orders'''
 expected = '''orders do not matter to equality'''
 
 [run]
 source = '''
 type Size = | Low | Mid | High deriving (comparable)
-same(a, b) := a == b
 a := enum_reorder(Low, levels = [High, Mid, Low])
-same({x = Low}, {x = a})
+b := enum_reorder(Low, levels = [Mid, High, Low])
+same(x, y) := x == y
+[same({x = a}, {x = b}), same({x = [a]}, {x = [b]}), same({x = a}, {x = Mid})]
 '''
 
 [expect]
-value = '''TRUE'''
+value = '''[TRUE, TRUE, FALSE]'''

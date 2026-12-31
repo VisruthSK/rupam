@@ -84,6 +84,7 @@ and var =
       ; kind : kind
       ; width : index option
       ; stamp : int
+      ; alike : var ref list
       }
   | Link of base
 
@@ -203,7 +204,7 @@ let representation b =
 ;;
 
 let variable ?width kind level =
-  Var (ref (Unbound { level; kind; width; stamp = S.stamp () }))
+  Var (ref (Unbound { level; kind; width; stamp = S.stamp (); alike = [] }))
 ;;
 
 let fresh_base ?(kind = Any) level =
@@ -409,12 +410,27 @@ let default_numbers t =
   | _ -> default t
 ;;
 
+let still_alike v =
+  match !v with
+  | Unbound { alike; _ } ->
+    List.filter
+      (fun w ->
+         w != v
+         &&
+         match !w with
+         | Unbound _ -> true
+         | Link _ -> false)
+      alike
+  | Link _ -> []
+;;
+
 let printer ?(constant = []) () =
   let marks = ref constant in
   let names = ref [] in
   let name v kind =
-    match List.assq_opt v !names with
-    | Some (_, n) -> n
+    let alike = v :: still_alike v in
+    match List.find_opt (fun (w, _) -> List.memq w alike) !names with
+    | Some (_, (_, n)) -> n
     | None ->
       let same = List.length (List.filter (fun (_, (k, _)) -> k = kind) !names) in
       let n =
@@ -515,13 +531,84 @@ let numeric t =
   | _ -> false
 ;;
 
+let join_alike v w =
+  let together =
+    List.fold_left
+      (fun found v -> if List.memq v found then found else v :: found)
+      []
+      ((v :: still_alike v) @ (w :: still_alike w))
+  in
+  let level_of v =
+    match !v with
+    | Unbound { level; _ } -> level
+    | Link _ -> max_int
+  in
+  let level = List.fold_left (fun level v -> min level (level_of v)) max_int together in
+  List.iter
+    (fun v ->
+       match !v with
+       | Unbound u -> v := Unbound { u with level; alike = together }
+       | Link _ -> ())
+    together
+;;
+
+let rec reordered level b =
+  let whole t = { t with base = reordered level t.base; order = S.fresh_order level } in
+  match repr b with
+  | Var ({ contents = Unbound { kind = Any; level; _ } } as v) ->
+    let w =
+      ref (Unbound { level; kind = Any; width = None; stamp = S.stamp (); alike = [] })
+    in
+    join_alike v w;
+    Var w
+  | Nested t -> Nested (whole t)
+  | Tuple ts -> Tuple (List.map whole ts)
+  | Variant (n, ts) -> Variant (n, List.map whole ts)
+  | Arrow (args, result) -> Arrow (List.map whole args, whole result)
+  | Record row -> Record (reordered_row level row)
+  | Table row -> Table (reordered_row level row)
+  | ( Int
+    | Float
+    | Bool
+    | String
+    | Path
+    | Date
+    | Time
+    | Regex
+    | Duration
+    | Period
+    | Enum _
+    | Newtype _
+    | Var _ ) as b -> b
+
+and reordered_row level { fields; rest } =
+  { fields =
+      List.map
+        (fun (n, t) ->
+           n, { t with base = reordered level t.base; order = S.fresh_order level })
+        fields
+  ; rest = Option.map (reordered level) rest
+  }
+;;
+
 let occurs_and_adjust var level b =
+  let alike =
+    match b with
+    | Var _ -> []
+    | _ -> still_alike var
+  in
   iter_base
     b
     ~types:(fun v ->
-      if v == var then raise Mismatch;
+      if v == var || List.memq v alike then raise Mismatch;
       match !v with
-      | Unbound u when u.level > level -> v := Unbound { u with level }
+      | Unbound u when u.level > level ->
+        List.iter
+          (fun v ->
+             match !v with
+             | Unbound u -> v := Unbound { u with level }
+             | Link _ -> ())
+          (v :: still_alike v)
       | _ -> ())
     ~widths:(S.lower_level level)
     ~shapes:(S.lower_level level)
@@ -577,16 +664,16 @@ let rec needs_order base =
   | _ -> false
 ;;
 
-let rec unify ?at a b =
+let rec unify ?at ?(alike = false) a b =
   let restrict = restrict ?at in
   let values a b =
     S.merge a.presence b.presence;
-    S.merge a.order b.order;
-    unify_base ?at a.base b.base
+    if not alike then S.merge a.order b.order;
+    unify_base ?at ~alike a.base b.base
   in
   let holds single collection =
     set_presence single.presence false;
-    unify_base ?at single.base (Nested collection)
+    unify_base ?at ~alike single.base (Nested collection)
   in
   let towards free known k =
     if k = Vector && not (allows free.shape Vector)
@@ -610,15 +697,21 @@ let rec unify ?at a b =
     | Some _, Some Scalar -> holds b a
     | Some _, Some _ -> raise Mismatch)
 
-and unify_base ?at a b =
-  let unify = unify ?at in
+and unify_base ?at ?(alike = false) a b =
+  let unify = unify ?at ~alike in
   match repr a, repr b with
   | Var x, Var y when x == y -> ()
+  | ( Var ({ contents = Unbound { kind = Any; _ } } as v)
+    , Var ({ contents = Unbound { kind = Any; _ } } as w) )
+    when alike -> join_alike v w
   | Var ({ contents = Unbound { level; kind; width; _ } } as v), t
   | t, Var ({ contents = Unbound { level; kind; width; _ } } as v) ->
     let link () =
+      let others = still_alike v in
       occurs_and_adjust v level t;
-      v := Link t
+      let t = if alike then reordered level t else t in
+      v := Link t;
+      settle_alike ?at others t
     in
     (match t with
      | Var ({ contents = Unbound u } as w) ->
@@ -662,12 +755,18 @@ and unify_base ?at a b =
   | Arrow (xs, x), Arrow (ys, y) when List.length xs = List.length ys ->
     List.iter2 unify xs ys;
     unify x y
-  | Record r, Record s | Table r, Table s -> unify_rows ?at r s
+  | Record r, Record s | Table r, Table s -> unify_rows ?at ~alike r s
   | _ -> raise Mismatch
 
-and unify_rows ?at r s =
-  let unify = unify ?at
-  and unify_base = unify_base ?at in
+and settle_alike ?at others t =
+  match repr t with
+  | Var ({ contents = Unbound { kind = Any; _ } } as w) -> List.iter (join_alike w) others
+  | Var w -> List.iter (fun v -> unify_base ?at (Var v) t) (others @ still_alike w)
+  | _ -> List.iter (fun v -> unify_base ?at ~alike:true (Var v) t) others
+
+and unify_rows ?at ~alike r s =
+  let unify = unify ?at ~alike
+  and unify_base = unify_base ?at ~alike in
   let r = resolve_row r
   and s = resolve_row s in
   let missing xs ys = List.filter (fun (n, _) -> not (List.mem_assoc n ys)) xs in
@@ -695,6 +794,10 @@ and unify_rows ?at r s =
     unify_base a (open_row only_s (Some rest));
     unify_base b (open_row only_r (Some rest))
 ;;
+
+let unify_alike ?at a b = unify_base ?at ~alike:true a b
+let unify ?at a b = unify ?at a b
+let unify_base ?at a b = unify_base ?at a b
 
 let parts ?at ?(allowed = every) t =
   if shape_now t.shape = Some Vector && not (List.mem Vector allowed)
@@ -736,6 +839,15 @@ let generalize_over level t others =
        ~presences:(fun i -> indices := i :: !indices)
        ~orders:(fun _ i -> indices := i :: !indices))
     (t :: others);
+  List.iter
+    (fun v ->
+       List.iter
+         (fun w ->
+            match !w with
+            | Unbound { stamp; _ } when not (Hashtbl.mem seen stamp) -> w := Link (Var v)
+            | Unbound _ | Link _ -> ())
+         (still_alike v))
+    !quantified;
   { quantified = List.rev !quantified
   ; indices = S.reachable level (List.rev !indices)
   ; body = t
@@ -763,6 +875,20 @@ let instantiation level { quantified; indices; _ } =
              stamp
              (variable ?width:(Option.map index width) kind level)
          | Link _ -> ())
+      quantified;
+    let copied v =
+      match !v with
+      | Unbound { stamp; _ } ->
+        (match Hashtbl.find_opt type_vars stamp with
+         | Some (Var w) -> Some w
+         | _ -> None)
+      | Link _ -> None
+    in
+    List.iter
+      (fun v ->
+         Option.iter
+           (fun w -> List.iter (join_alike w) (List.filter_map copied (still_alike v)))
+           (copied v))
       quantified;
     let rec copy t =
       { base = copy_base t.base
