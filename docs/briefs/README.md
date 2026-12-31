@@ -9,6 +9,8 @@ Each brief is a self-contained task for one pull request or one stack. The
 - [Enums, newtypes and `parse_enum`](enums-and-newtypes.md)
 - [A self-defining statistical language](self-defining-language.md) (high priority)
 - [Core names only primitives](core-library-functions.md): one form for every library function
+- [Inferred variadic parameter packs](parameter-packs.md): `...name` parameters; the column case comes first
+- [Constants that work everywhere](constants.md): evaluate what uses no data, and report certain failures early
 - [Fast property testing of definitions](definition-testing.md)
 - Scheme simplification for deep helper chains, done
   ([performance brief](performance-remaining.md#deep-helper-chains))
@@ -25,6 +27,7 @@ Each brief is a self-contained task for one pull request or one stack. The
 - [Fix what the benchmark suite measured](performance-fixes.md)
 - [Results that exploit what the compiler knows](result-architecture.md)
 - [The language as an interface](language-interface.md)
+- [Comments, API documentation and notebook narrative](comments-documentation-notebook.md): the notebook part is for 0.2.0
 - [The website](website.md)
 
 ## 0.0.0-alpha.5: agents and the browser
