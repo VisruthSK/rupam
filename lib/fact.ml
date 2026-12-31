@@ -177,34 +177,71 @@ let numeric t typ =
   | Generic | Other -> false
 ;;
 
+let same_type_operands (e : _ C.tree) =
+  match (C.inlined e).node with
+  | Unary (Negate, a) | Builtin (Abs, [ a ]) | Let (_, _, a) -> [ a ]
+  | Binary ((Add | Sub | Mul | Mod), a, b)
+  | Builtin ((Pmin | Pmax), [ a; b ])
+  | If (_, a, b)
+  | Coalesce (a, b) -> [ a; b ]
+  | Match (_, arms) -> List.map (fun (arm : _ C.branch) -> arm.body) arms
+  | _ -> []
+;;
+
+let rec number : type t. t facts -> t C.tree -> bool =
+  fun t e ->
+  numeric t e.typ
+  ||
+  let operands = same_type_operands e in
+  operands <> [] && List.for_all (number t) operands
+;;
+
 let rec subject_of : type t. t facts -> t C.tree -> subject option =
   fun t e ->
   match (C.inlined e).node with
   | Column n -> Some (Column n)
   | Variable id -> Some (Variable id)
-  | Convert x when numeric t x.typ -> subject_of t x
+  | Convert x when number t x -> subject_of t x
   | Nominal x -> subject_of t x
   | _ -> None
 ;;
 
-let rec integral : type t. t facts -> t C.tree -> bool =
+type operands =
+  | Literals
+  | Whole_operands
+  | Unknown_operands
+
+let combined kinds =
+  if List.mem Unknown_operands kinds
+  then Unknown_operands
+  else if List.mem Whole_operands kinds
+  then Whole_operands
+  else Literals
+;;
+
+let holds_whole_values t e =
+  Option.bind (subject_of t e) (interval_of t)
+  |> Option.fold ~none:false ~some:Interval.whole
+;;
+
+let rec operands : type t. t facts -> t C.tree -> operands =
   fun t e ->
   match t.number e.typ with
-  | Whole -> true
+  | Whole -> Whole_operands
+  | Real | Other -> Unknown_operands
+  | Undecided when holds_whole_values t e -> Literals
   | Undecided | Generic ->
-    let rec literal (x : t C.tree) =
-      match x.node with
-      | Constant (Int _ | Number _) -> true
-      | Unary (Negate, x) -> literal x
-      | _ -> false
-    in
     (match (C.inlined e).node with
-     | Unary (Negate, a) -> integral t a
-     | Binary ((Add | Sub | Mul | Mod), a, b) ->
-       (integral t a && (integral t b || literal b)) || (literal a && integral t b)
-     | _ -> false)
-  | Real | Other -> false
+     | Constant (Int _ | Number _) | Absent -> Literals
+     | Convert a -> operands t a
+     | _ ->
+       (match List.map (operands t) (same_type_operands e) with
+        | [] -> Unknown_operands
+        | kinds -> combined kinds))
 ;;
+
+let integral t e = operands t e = Whole_operands
+let compares_integers t l r = combined [ operands t l; operands t r ] = Whole_operands
 
 (* A call to a known helper says what its body says about the arguments, so every
    question starts by putting the bodies in place. *)
@@ -272,13 +309,14 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
     | Binary (Mul, a, b) -> Interval.mul (operand a) (operand b)
     | Binary (Mod, a, b) -> Interval.modulo (operand a) (operand b)
     | Builtin (Abs, [ a ]) -> Interval.abs (interval t a)
-    | Builtin (Sqrt, [ a ]) ->
-      let positive = Interval.above ~integral:false ~closed:false 0.0 in
-      Interval.above
-        ~integral:false
-        ~closed:(not (Interval.subset (Interval.to_float (interval t a)) ~of_:positive))
-        0.0
-    | Builtin (Exp, [ _ ]) -> Interval.above ~integral:false ~closed:true 0.0
+    | Invoke (f, args) ->
+      (match Function.range f with
+       | Anything -> top
+       | At_least_zero -> Interval.above ~integral:false ~closed:true 0.0
+       | Above_zero_with_argument ->
+         let positive = Interval.above ~integral:false ~closed:false 0.0 in
+         let above a = Interval.subset (Interval.to_float (interval t a)) ~of_:positive in
+         Interval.above ~integral:false ~closed:(not (List.for_all above args)) 0.0)
     | Builtin (Floor, [ a ]) ->
       Interval.rounded ~low:Float.floor ~high:Float.floor (interval t a)
     | Builtin (Ceiling, [ a ]) ->
@@ -294,7 +332,7 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
       Interval.whole_values
     | Convert { node = Constant (Bool b); _ } ->
       Interval.point ~integral (if b then 1.0 else 0.0)
-    | Convert a when not (numeric t a.typ) ->
+    | Convert a when t.number a.typ = Other ->
       Interval.meet
         (Interval.above ~integral:true ~closed:true 0.0)
         (Interval.below ~integral:true ~closed:true 1.0)
@@ -327,7 +365,7 @@ and strict : type t. t facts -> t C.tree -> subject list =
   | Binary (_, a, b) -> strict t a @ strict t b
   | Unary (_, a) | Convert a | Nominal a -> strict t a
   | Builtin ((Present | Absent), _) -> []
-  | Builtin (_, args) -> List.concat_map (strict t) args
+  | Builtin (_, args) | Invoke (_, args) -> List.concat_map (strict t) args
   | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict t v) bound @ strict t body
   | _ -> []
 
@@ -517,6 +555,7 @@ and linear : type t. t facts -> t C.tree -> (literal list * float) option =
            | Some (p, c), Some q -> Some (p @ fst (negated q), c +. snd (negated q))
            | _ -> None)
         | Unary (Negate, a) -> Option.map negated (linear t a)
+        | Convert a when number t a -> linear t a
         | _ -> None))
 
 and collect terms =
@@ -533,7 +572,7 @@ and constrain : type t. t facts -> t C.tree -> Syntax.binary -> Interval.t -> t 
   fun t x op other ->
   match Option.map (fun (terms, c) -> collect terms, c) (linear t x) with
   | Some ([ (sign, subject) ], offset)
-    when numeric t x.typ && permitted t x offset && Int.abs sign = 1 ->
+    when number t x && permitted t x offset && Int.abs sign = 1 ->
     let integral = integral t x in
     let shifted =
       if offset = 0.0 then other else Interval.sub other (Interval.point ~integral offset)
@@ -543,12 +582,12 @@ and constrain : type t. t facts -> t C.tree -> Syntax.binary -> Interval.t -> t 
 
 and relate : type t. t facts -> t C.tree -> Syntax.binary -> t C.tree -> t facts =
   fun t l op r ->
+  let integral = compares_integers t l r in
   match linear t l, linear t r with
-  | Some (p, c), Some (q, d) when numeric t l.typ ->
+  | Some (p, c), Some (q, d) when number t l ->
     (match collect (p @ List.map (fun (s, x) -> -s, x) q) with
      | [ ((s1, _) as a); ((s2, _) as b) ]
-       when Int.abs s1 = 1 && Int.abs s2 = 1 && permitted t l (d -. c) ->
-       let integral = integral t l in
+       when Int.abs s1 = 1 && Int.abs s2 = 1 && (integral || d = c) ->
        learn_relation t a b (restriction ~integral op (Interval.point ~integral (d -. c)))
      | _ -> t)
   | _ -> t
@@ -650,7 +689,7 @@ let with_known known t =
   }
 ;;
 
-type domain =
+type domain = Function.domain =
   | Nonzero
   | Nonnegative
   | Positive
@@ -681,8 +720,8 @@ let obligation (type t) (e : t C.tree) =
   match (C.inlined e).node with
   | Binary ((Div | Mod), dividend, divisor) -> [ Divisor { dividend; divisor } ]
   | Binary (Power, a, b) -> [ Power (a, b) ]
-  | Builtin (Sqrt, [ x ]) -> [ Domain (x, Nonnegative) ]
-  | Builtin ((Log | Log2 | Log10), [ x ]) -> [ Domain (x, Positive) ]
+  | Invoke (f, x :: _) ->
+    List.map (fun domain -> Domain (x, domain)) (Option.to_list (Function.domain f))
   | _ -> []
 ;;
 
@@ -774,6 +813,12 @@ let rec counted : type t. t facts -> t C.tree -> subject option =
   | _ -> None
 ;;
 
+let none_without_values : Prelude.reduction -> bool = function
+  | Fold (Add | Multiply | Least | Greatest) | Median | Var -> true
+  | Defined d -> d.none_without_values
+  | Fold (Either | Both) | Distinct | First | Last | Count -> false
+;;
+
 let rec missing_without : type t. t facts -> subject -> t C.tree -> bool =
   fun t subject e ->
   match (resolved t e).node with
@@ -781,8 +826,7 @@ let rec missing_without : type t. t facts -> subject -> t C.tree -> bool =
   | Unary (_, x) -> missing_without t subject x
   | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
     missing_without t subject a || missing_without t subject b
-  | Reduce ((Fold (Add | Multiply | Least | Greatest) | Defined _ | Median | Var), _, x)
-    -> carries t subject x
+  | Reduce (reduction, _, x) -> none_without_values reduction && carries t subject x
   | _ -> false
 ;;
 

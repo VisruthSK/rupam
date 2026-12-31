@@ -1,0 +1,14 @@
+status = "active"
+title = "A grouped running total of no rows"
+section = "stdlib.md#transforms"
+program = '''`mutate(total := cumsum(count, order_by = [count, desc(group), id]), by = group)` after a filter that keeps no row'''
+expected = '''a table with no rows'''
+
+[run]
+source = '''
+readings := Table([{id = 1, group = "a", count = 1}]) |> assert_key(id)
+result := readings |> filter(id > 1) |> mutate(total := cumsum(count, order_by = [count, desc(group), id]), by = group) |> select(id, total)
+'''
+
+[expect]
+value = '''id,total'''

@@ -1,0 +1,195 @@
+open Host_code
+
+type domain =
+  | Nonzero
+  | Nonnegative
+  | Positive
+
+type range =
+  | Anything
+  | At_least_zero
+  | Above_zero_with_argument
+
+type native =
+  { r : Host_code.t
+  ; tidypolars : Host_code.t
+  ; polars : Host_code.t
+  ; python : Host_code.t
+  }
+
+type t =
+  { name : string
+  ; takes : Types.base list
+  ; gives : Types.base
+  ; domain : domain option
+  ; range : range
+  ; overflows : bool
+  ; vectorised_in_r : bool
+  ; native : native
+  }
+
+let external_
+      ?domain
+      ?(range = Anything)
+      ?(overflows = false)
+      ?(vectorised_in_r = false)
+      name
+      takes
+      gives
+      ~r
+      ?(tidypolars = r)
+      ~polars
+      ~python
+      ()
+  =
+  let given hole = hole >= 0 && hole < List.length takes in
+  if not (List.for_all given (List.concat_map holes [ r; tidypolars; polars; python ]))
+  then invalid_arg ("Function.external_: " ^ name ^ " has no such argument");
+  { name
+  ; takes
+  ; gives
+  ; domain
+  ; range
+  ; overflows
+  ; vectorised_in_r
+  ; native = { r; tidypolars; polars; python }
+  }
+;;
+
+let x = arg 0
+let double code = call "as.numeric" [ code ]
+let int64 code = meth code "cast" [ name ~from:"pl" "Int64" ]
+
+let maths ?domain ?range ?overflows ?polars name =
+  external_
+    name
+    [ Float ]
+    Float
+    ?domain
+    ?range
+    ?overflows
+    ~vectorised_in_r:true
+    ~r:(call name [ x ])
+    ~polars:(Option.value polars ~default:(meth x name []))
+    ~python:(call ~from:"math" name [ x ])
+    ()
+;;
+
+let text ?vectorised_in_r ?tidypolars name takes gives ~r ~polars:(over, given) ~python =
+  external_
+    name
+    takes
+    gives
+    ?vectorised_in_r
+    ~r
+    ?tidypolars
+    ~polars:(meth (Attribute (x, "str")) over given)
+    ~python
+    ()
+;;
+
+let rewritten name ~polars ~python =
+  text
+    name
+    [ String ]
+    String
+    ~vectorised_in_r:true
+    ~r:(call ~from:"stringr" name [ x ])
+    ~polars:(polars, [])
+    ~python
+;;
+
+let affix name ~r ~polars ~python ~before ~after =
+  let regex =
+    Matching
+      { argument = 1
+      ; before
+      ; after
+      ; refusal =
+          "r-tidypolars matches a prefix or suffix only when it is a literal string"
+      }
+  in
+  text
+    name
+    [ String; String ]
+    Bool
+    ~r:(call r [ x; arg 1 ])
+    ~tidypolars:(call ~from:"stringr" "str_detect" [ x; regex ])
+    ~polars:(polars, [ arg 1 ])
+    ~python:(meth x python [ arg 1 ])
+;;
+
+let field name takes =
+  external_
+    name
+    [ takes ]
+    Int
+    ~r:(double (call ~from:"lubridate" name [ x ]))
+    ~polars:(int64 (meth (Attribute (x, "dt")) name []))
+    ~python:(Attribute (x, name))
+    ()
+;;
+
+let white_space =
+  let b = Buffer.create 32 in
+  List.iter
+    (fun c -> Buffer.add_utf_8_uchar b (Uchar.of_int c))
+    (List.init 5 (fun i -> 0x09 + i)
+     @ [ 0x20; 0x85; 0xA0; 0x1680 ]
+     @ List.init 11 (fun i -> 0x2000 + i)
+     @ [ 0x2028; 0x2029; 0x202F; 0x205F; 0x3000 ]);
+  Buffer.contents b
+;;
+
+let all =
+  [ maths "sqrt" ~domain:Nonnegative ~range:Above_zero_with_argument
+  ; maths "exp" ~range:At_least_zero ~overflows:true
+  ; maths "log" ~domain:Positive
+  ; maths "log2" ~domain:Positive ~polars:(meth x "log" [ Whole 2 ])
+  ; maths "log10" ~domain:Positive
+  ; external_
+      "str_length"
+      [ String ]
+      Int
+      ~r:(double (call_with "nchar" [ Positional x; Named ("type", Text "chars") ]))
+      ~polars:(int64 (meth (Attribute (x, "str")) "len_chars" []))
+      ~python:(call "len" [ x ])
+      ()
+  ; rewritten "str_to_lower" ~polars:"to_lowercase" ~python:(meth x "lower" [])
+  ; rewritten "str_to_upper" ~polars:"to_uppercase" ~python:(meth x "upper" [])
+  ; rewritten
+      "str_trim"
+      ~polars:"strip_chars"
+      ~python:(meth x "strip" [ Text white_space ])
+  ; affix
+      "str_starts"
+      ~r:"startsWith"
+      ~polars:"starts_with"
+      ~python:"startswith"
+      ~before:"^"
+      ~after:""
+  ; affix
+      "str_ends"
+      ~r:"endsWith"
+      ~polars:"ends_with"
+      ~python:"endswith"
+      ~before:""
+      ~after:"$"
+  ; field "year" Date
+  ; field "month" Date
+  ; field "day" Date
+  ; field "hour" Time
+  ; field "minute" Time
+  ; field "second" Time
+  ]
+;;
+
+let named wanted = List.find (fun f -> f.name = wanted) all
+let name f = f.name
+let signature f = List.map Types.single f.takes, Types.single f.gives
+let domain f = f.domain
+let range f = f.range
+let overflows f = f.overflows
+let vectorised_in_r f = f.vectorised_in_r
+let native f = f.native
+let sexp_of_t f = Sexplib0.Sexp.Atom f.name

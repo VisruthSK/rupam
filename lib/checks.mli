@@ -28,4 +28,5 @@ type t =
     outside the table. The conditions come in evaluation order. *)
 val conditions : each_row:bool -> stops:(Program.expr -> bool) -> Program.expr -> t list
 
+val map : (Program.expr -> Program.expr) -> t -> t
 val domain_conditions : stops:(Program.expr -> bool) -> Program.grid -> t list

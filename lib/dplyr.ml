@@ -193,15 +193,29 @@ let format_number v spec =
           ])
 ;;
 
-let regex_literal s =
-  String.concat
-    ""
-    (List.map
-       (fun c ->
-          if String.contains "\\^$.|?*+()[]{}" c
-          then "\\" ^ String.make 1 c
-          else String.make 1 c)
-       (List.of_seq (String.to_seq s)))
+let rec filled args : Host_code.t -> R.expr =
+  let native ({ from; name } : Host_code.name) =
+    match from with
+    | None -> R.Name name
+    | Some from -> R.Namespaced (from, name)
+  in
+  let given : Host_code.argument -> R.argument = function
+    | Positional x -> R.Positional (filled args x)
+    | Named (n, x) -> R.Named (n, filled args x)
+  in
+  function
+  | Argument i -> List.nth args i
+  | Matching ({ argument; refusal; _ } as matching) ->
+    (match R.unlocated (List.nth args argument) with
+     | R.String s -> R.String (Host_code.regex matching s)
+     | _ -> Diagnostic.fail Dialect_capability refusal)
+  | Text s -> R.String s
+  | Whole i -> R.Number (string_of_int i)
+  | Name n -> native n
+  | Call (f, given_args) -> R.Call (native f, List.map given given_args)
+  | Method (x, name, given_args) ->
+    R.Call (R.Dollar (filled args x, name), List.map given given_args)
+  | Attribute (x, name) -> R.Dollar (filled args x, name)
 ;;
 
 let parse_date s picture =
@@ -256,11 +270,7 @@ let parse_primitive ~inline (kind : Primitive_text.kind) text =
 let dates (row : Prelude.row) args =
   match row, args with
   | Wday, [ a ] -> Some (double (weekday a))
-  | (Year_of | Month_of | Day_of | Yday), _ ->
-    Some (double (lubridate (Prelude.row_name row) args))
-  | Hour_of, [ a ] -> Some (double (lubridate "hour" [ a ]))
-  | Minute_of, [ a ] -> Some (double (lubridate "minute" [ a ]))
-  | Second_of, [ a ] -> Some (double (lubridate "second" [ a ]))
+  | Yday, _ -> Some (double (lubridate "yday" args))
   | Floor_year, [ a ] ->
     Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
@@ -304,14 +314,7 @@ let scalars (row : Prelude.row) args =
     (match row, args with
      | Round_digits, [ x; d ] -> Some (R.call "round" [ x; R.call "as.integer" [ d ] ])
      | _ when Prelude.arithmetic row -> Some (R.call (Prelude.row_name row) args)
-     | Length, [ x ] ->
-       Some
-         (double
-            (R.Call
-               (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ])))
-     | Starts, [ x; p ] -> Some (R.call "startsWith" [ x; p ])
-     | Ends, [ x; p ] -> Some (R.call "endsWith" [ x; p ])
-     | (Lower | Upper | Trim | Detect), _ ->
+     | Detect, _ ->
        Some
          (R.qualified
             "stringr"
@@ -431,6 +434,7 @@ module type TABLES = sig
   val rows : column list -> R.expr
   val bind_rows : R.expr list -> R.expr
   val builtin : Prelude.row -> R.expr list -> R.expr option
+  val template : Function.native -> Host_code.t
   val order_by : (string * C.direction) list -> R.expr
   val order_name : (string * C.direction) list -> string option
   val nests_ordered_windows : bool
@@ -626,22 +630,31 @@ let ranking ?(vector = false) (ties : C.ties) (input : C.expr) decision x =
 
 let running ?(vector = false) ~average ~skips x =
   let missing = R.call "is.na" [ x ] in
-  let zeroed =
-    R.qualified "dplyr" "coalesce" [ R.Positional x; R.Positional (R.Number "0") ]
+  let filled value =
+    if skips
+    then R.qualified "dplyr" "coalesce" [ R.Positional x; R.Positional value ]
+    else x
   in
-  let total = R.call "cumsum" [ (if skips then zeroed else x) ] in
+  let total = R.call "cumsum" [ filled (R.Number "0") ] in
   let value =
     if not average
     then total
-    else
-      R.Binary
-        ( Divide
-        , total
-        , if skips
-          then R.call "cumsum" [ R.call "as.numeric" [ R.Not missing ] ]
-          else if vector
-          then R.call "seq_along" [ x ]
-          else R.call "row_number" [] )
+    else (
+      let infinite = R.Number "Inf" in
+      let count =
+        if skips
+        then R.call "cumsum" [ R.call "as.numeric" [ R.Not missing ] ]
+        else if vector
+        then R.call "seq_along" [ x ]
+        else R.call "row_number" []
+      in
+      R.call
+        "pmin"
+        [ R.call
+            "pmax"
+            [ R.Binary (Divide, total, count); R.call "cummin" [ filled infinite ] ]
+        ; R.call "cummax" [ filled (R.Negate infinite) ]
+        ])
   in
   if skips then if_else missing R.Na_real value else value
 ;;
@@ -691,7 +704,7 @@ module Make (Tables : TABLES) = struct
   let rec leveled_already names (e : C.expr) =
     match e.node with
     | Column _ -> true
-    | Builtin (Parse (Stored_value, _), _) -> not Tables.orders_text
+    | Builtin (Parse (Stored_value (_ :: _), _), _) -> not Tables.orders_text
     | If (_, a, b) | Coalesce (a, b) -> leveled_already names a && leveled_already names b
     | Require x | Window (Shift { input = x; _ }, _) -> leveled_already names x
     | Reduce (((First | Last) as r), decision, x) when C.shape x = Columnar ->
@@ -782,11 +795,12 @@ module Make (Tables : TABLES) = struct
         (match invalid with
          | Fails -> parsed checking Date_text text day
          | Is_missing -> day)
-    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+    | Builtin (Parse (Stored_value [], _), _) -> missing_text
+    | Builtin (Parse (Stored_value mapping, invalid), [ x ]) ->
       Tables.named
         ~ordered:(Option.fold (T.scale e.typ) ~none:false ~some:(fun s -> s.T.ordered))
         ~total:(invalid = Fails && not (Host.checked names))
-        (List.map (fun (tag, value) -> tag, constant value) (Host.stored e))
+        (List.map (fun (tag, value) -> tag, constant value) (Host.stored e.span mapping))
         (go x)
     | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
       primitive
@@ -799,6 +813,8 @@ module Make (Tables : TABLES) = struct
     | Builtin (row, args) ->
       let args = List.map written (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
+    | Invoke (f, args) ->
+      filled (List.map written args) (Tables.template (Function.native f))
     | Convert x ->
       (match T.scalar x.typ, T.scalar e.typ with
        | Bool, _ -> double (go x)
@@ -1268,7 +1284,15 @@ module Make (Tables : TABLES) = struct
     Option.get (every flags), failure
   ;;
 
-  let separated names (s : C.stage) =
+  type separator =
+    { stored : C.expr -> C.expr
+    ; rank : C.expr -> C.expr
+    ; ranked : C.expr -> C.expr
+    ; separate : C.expr -> C.expr
+    ; windows : unit -> (string * C.expr) list
+    }
+
+  let separator names =
     let windows = ref [] in
     let store e =
       let name = Printf.sprintf ".window%d" (List.length !windows + 1) in
@@ -1294,11 +1318,6 @@ module Make (Tables : TABLES) = struct
         let e = stored (C.map (C.rewrite separate) e) in
         store e
       | _ -> e
-    in
-    let inside (e : C.expr) =
-      match e.node with
-      | Window _ -> stored (C.map (C.rewrite separate) e)
-      | _ -> C.rewrite separate e
     in
     let ranked (x : C.expr) =
       if C.shape x = Columnar && unsettled names x <> None
@@ -1343,6 +1362,21 @@ module Make (Tables : TABLES) = struct
           (Window (Ranking { ties = r.ties; input; decision = r.decision }, order))
       | _ -> C.map rank e
     in
+    { stored
+    ; rank
+    ; ranked
+    ; separate = C.rewrite separate
+    ; windows = (fun () -> List.rev !windows)
+    }
+  ;;
+
+  let separated names (s : C.stage) =
+    let { stored; rank; ranked; separate; windows } = separator names in
+    let inside (e : C.expr) =
+      match e.node with
+      | Window _ -> stored (C.map separate e)
+      | _ -> separate e
+    in
     let step : C.step =
       match s.step with
       | Mutate m -> Mutate { m with value = rank m.value }
@@ -1356,18 +1390,14 @@ module Make (Tables : TABLES) = struct
     let step : C.step =
       match step with
       | Mutate m -> Mutate { m with value = inside m.value }
-      | Filter x -> Filter (C.rewrite separate x)
-      | Arrange keys -> Arrange (List.map (fun (x, d) -> C.rewrite separate x, d) keys)
-      | Validate checks ->
-        Validate (List.map (fun (c, x) -> c, C.rewrite separate x) checks)
+      | Filter x -> Filter (separate x)
+      | Arrange keys -> Arrange (List.map (fun (x, d) -> separate x, d) keys)
+      | Validate checks -> Validate (List.map (fun (c, x) -> c, separate x) checks)
       | Summarize m ->
-        Summarize
-          { m with
-            measures = List.map (fun (n, x) -> n, C.rewrite separate x) m.measures
-          }
+        Summarize { m with measures = List.map (fun (n, x) -> n, separate x) m.measures }
       | step -> step
     in
-    List.rev !windows, { s with step }
+    windows (), { s with step }
   ;;
 
   let single_stage ~scalar names input (s : C.stage) =
@@ -1471,55 +1501,74 @@ module Make (Tables : TABLES) = struct
                 (R.Call
                    ( R.Name "mutate"
                    , List.map (fun n -> R.Named (n, double (R.Name n))) counts ))))
+      | Mutate { name; value; _ }
+        when R.unlocated (expression Unchecked names value) = R.Name name ->
+        input |> settled [ name, value ]
       | Mutate { name; value; _ } ->
         R.pipe input (located (step Unchecked names s.step)) |> settled [ name, value ]
       | Sample { n; seed; by } ->
         located (Tables.sample input ~by ~n:(scalar n) ~seed:(scalar seed))
       | kind -> R.pipe input (located (step Unchecked names kind))
     in
-    let conditions =
-      if Host.checked names
-      then (
-        let stops _ = false in
-        let domains =
-          match s.step with
-          | Expand grid | Complete { grid; _ } -> Checks.domain_conditions ~stops grid
-          | _ -> []
-        in
-        let each_row =
-          match s.step with
-          | Summarize _ -> false
-          | _ -> true
-        in
-        List.concat_map (Checks.conditions ~each_row ~stops) (step_expressions s.step)
-        @ domains)
-      else []
-    in
-    let sites =
-      List.map
-        (fun c ->
-           let condition, failure = flag names c in
-           flagged input ~by:(grouping s.step) condition failure)
-        conditions
-    in
     let tables = if Host.checked names then table_checks names input s.step else [] in
-    restored output, sites @ tables
+    restored output, tables
+  ;;
+
+  let with_windows ~scalar names input (s : C.stage) windows =
+    List.fold_left
+      (fun input (name, value) ->
+         let step = C.Mutate { name; value; by = grouping s.step } in
+         fst (single_stage ~scalar names input { s with step }))
+      input
+      windows
+  ;;
+
+  let conditions (s : C.stage) =
+    let stops _ = false in
+    let domains =
+      match s.step with
+      | Expand grid | Complete { grid; _ } -> Checks.domain_conditions ~stops grid
+      | _ -> []
+    in
+    let each_row =
+      match s.step with
+      | Summarize _ -> false
+      | _ -> true
+    in
+    List.concat_map (Checks.conditions ~each_row ~stops) (step_expressions s.step)
+    @ domains
+  ;;
+
+  let verified ~scalar names input (s : C.stage) c =
+    let windows, c =
+      if Tables.nests_ordered_windows
+      then [], c
+      else (
+        let { rank; separate; windows; _ } = separator names in
+        let c = Checks.map (fun e -> separate (rank e)) c in
+        windows (), c)
+    in
+    let condition, failure = flag names c in
+    flagged
+      (with_windows ~scalar names input s windows)
+      ~by:(grouping s.step)
+      condition
+      failure
   ;;
 
   let stage ~scalar names input (s : C.stage) =
+    let checks =
+      if Host.checked names
+      then List.map (verified ~scalar names input s) (conditions s)
+      else []
+    in
     if Tables.nests_ordered_windows
-    then single_stage ~scalar names input s
+    then (
+      let output, found = single_stage ~scalar names input s in
+      output, checks @ found)
     else (
       let windows, step = separated names s in
-      let input, checks =
-        List.fold_left
-          (fun (input, checks) (name, value) ->
-             let step = C.Mutate { name; value; by = grouping s.step } in
-             let output, found = single_stage ~scalar names input { s with step } in
-             output, checks @ found)
-          (input, [])
-          windows
-      in
+      let input = with_windows ~scalar names input s windows in
       let output, found = single_stage ~scalar names input step in
       let output =
         match windows, s.step with
@@ -1937,6 +1986,7 @@ module Tibbles = struct
   ;;
 
   let builtin _ _ = None
+  let template (native : Function.native) = native.r
   let add_months = add_months
   let add_days = add_days
   let summarise input ~by measures = R.pipe input (summarise (measures @ by_columns by))
@@ -2198,7 +2248,13 @@ module Tidypolars = struct
     let x = R.Call (pl "col", [ R.Positional (R.String column) ]) in
     let total = meth x "cum_sum" [] in
     let value =
-      if average then R.Binary (Divide, total, meth x "cum_count" []) else total
+      if average
+      then
+        meth
+          (R.Binary (Divide, total, meth x "cum_count" []))
+          "clip"
+          [ R.Positional (meth x "cum_min" []); R.Positional (meth x "cum_max" []) ]
+      else total
     in
     let value =
       if keeps
@@ -2369,23 +2425,14 @@ module Tidypolars = struct
   ;;
 
   let builtin (row : Prelude.row) args =
-    let detect x pattern =
-      R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional pattern ]
-    in
     match row, args with
-    | (Starts | Ends), [ x; p ] ->
-      (match row, R.unlocated p with
-       | Starts, R.String s -> Some (detect x (R.String ("^" ^ regex_literal s)))
-       | _, R.String s -> Some (detect x (R.String (regex_literal s ^ "$")))
-       | _ ->
-         Diagnostic.fail
-           Dialect_capability
-           "r-tidypolars matches a prefix or suffix only when it is a literal string")
     | Round_digits, [ x; digits ] -> Some (R.call "round" [ x; digits ])
     | Pmin, [ a; b ] -> Some (if_else (R.Binary (Less_equal, a, b)) a b)
     | Pmax, [ a; b ] -> Some (if_else (R.Binary (Greater_equal, a, b)) a b)
     | _ -> None
   ;;
+
+  let template (native : Function.native) = native.tidypolars
 
   let join left right ~key ~kind ~relationship:_ ~columns =
     let probe, build, (kind : C.join_kind) =

@@ -1,0 +1,16 @@
+status = "active"
+title = "Column count inside a verb"
+section = "tables.md#keys-and-joins"
+program = '''`add_width(t) := t |> mutate(width := n_col(t))`'''
+expected = '''the count before the verb'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2}])
+add_width(t) := t |> mutate(width := n_col(t))
+result := add_width(t)
+'''
+
+[expect]
+value = '''k,x,y,width
+"a",1,2,3'''

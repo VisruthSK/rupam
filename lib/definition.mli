@@ -25,6 +25,7 @@ type python =
 type t = private
   { name : string
   ; exact : exact
+  ; none_without_values : bool
   ; r : r
   ; polars : polars
   ; python : python

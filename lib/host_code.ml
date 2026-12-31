@@ -1,0 +1,52 @@
+type name =
+  { from : string option
+  ; name : string
+  }
+
+type t =
+  | Argument of int
+  | Matching of matching
+  | Text of string
+  | Whole of int
+  | Name of name
+  | Call of name * argument list
+  | Method of t * string * argument list
+  | Attribute of t * string
+
+and argument =
+  | Positional of t
+  | Named of string * t
+
+and matching =
+  { argument : int
+  ; before : string
+  ; after : string
+  ; refusal : string
+  }
+
+let arg i = Argument i
+let name ~from name = Name { from = Some from; name }
+let call_with ?from name args = Call ({ from; name }, args)
+let positional = List.map (fun x -> Positional x)
+let call ?from name args = call_with ?from name (positional args)
+let meth x name args = Method (x, name, positional args)
+
+let rec holes = function
+  | Argument i | Matching { argument = i; _ } -> [ i ]
+  | Text _ | Whole _ | Name _ -> []
+  | Call (_, args) -> List.concat_map given args
+  | Method (x, _, args) -> holes x @ List.concat_map given args
+  | Attribute (x, _) -> holes x
+
+and given = function
+  | Positional x | Named (_, x) -> holes x
+;;
+
+let regex { before; after; _ } text =
+  let quoted c =
+    if String.contains "\\^$.|?*+()[]{}" c
+    then Printf.sprintf "\\%c" c
+    else String.make 1 c
+  in
+  before ^ String.concat "" (List.map quoted (List.of_seq (String.to_seq text))) ^ after
+;;

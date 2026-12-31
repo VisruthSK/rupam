@@ -148,6 +148,7 @@ let operands typ (node : C.node) =
     Some
       ( List.map2 (fun vectors x -> one vectors strict x) flags xs
       , fun xs -> C.Builtin (row, xs) )
+  | Invoke (f, xs) -> Some (List.map (one true true) xs, fun xs -> C.Invoke (f, xs))
   | Member (v, set) ->
     Some
       ( [ one false true v ]
@@ -343,7 +344,8 @@ let decide
     let each =
       match node with
       | C.Binary (_, a, b) | Coalesce (a, b) -> is_list a.typ || is_list b.typ
-      | Builtin (_, xs) -> List.exists (fun (x : C.expr) -> is_list x.typ) xs
+      | Builtin (_, xs) | Invoke (_, xs) ->
+        List.exists (fun (x : C.expr) -> is_list x.typ) xs
       | _ -> false
     in
     let typ =
@@ -386,14 +388,15 @@ let decide
   in
   (* Inside a vector match, a subject that is never missing needs no test. *)
   let surely (s : C.expr) = vector <> None && Ground.never_optional s.typ in
-  let rec matches (s : C.expr) = function
+  let rec matches ?(present = false) (s : C.expr) = function
     | C.Wildcard | Bind _ | Fields _ -> None
-    | Named (_, p) -> matches s p
+    | Named (_, p) -> matches ~present s p
     | Unwrapped p -> matches (unwrapped s) p
     | Missing when surely s -> Some (truth false)
-    | Present p when surely s -> matches s p
+    | Present p when surely s -> matches ~present:true s p
     | Missing -> Some (test (Builtin (Absent, [ s ])))
-    | Present p -> both (Some (test (Builtin (Present, [ s ])))) (matches s p)
+    | Present p ->
+      both (Some (test (Builtin (Present, [ s ])))) (matches ~present:true s p)
     | Equals c -> Some (compare s Equal c)
     | Between (low, high) ->
       both
@@ -413,7 +416,7 @@ let decide
            Unsupported_feature
            "Inside a table verb, match several values with match a, b { ... }")
     | Either ps ->
-      let tests = List.map (matches s) ps in
+      let tests = List.map (matches ~present s) ps in
       if List.mem None tests
       then None
       else (
@@ -422,7 +425,9 @@ let decide
         | [] -> None)
     | Level tag ->
       let level = make span (Ground.required s.typ) (C.Construct (tag, [])) in
-      Some (test (Binary (Equal, s, level)))
+      let missing = is_list s.typ && not (Ground.never_optional s.typ) in
+      let decided = test ~missing (Binary (Equal, s, level)) in
+      Some (if present || Ground.never_optional s.typ then decided else known decided)
     | Tag _ ->
       fail
         span
@@ -558,7 +563,19 @@ let rec expr ctx (e : D.expr) : C.expr =
     let a = go a in
     combined (Binary (op, a, go b))
   | Unary (op, x) -> combined (Unary (op, go x))
+  | Builtin (Size, [ x ]) ->
+    let x = go x in
+    (match x.node with
+     | List xs
+       when List.for_all
+              (fun (x : C.expr) ->
+                 match x.node with
+                 | Constant _ -> true
+                 | _ -> false)
+              xs -> here (Constant (Int (Integer.of_int (List.length xs))))
+     | _ -> combined (Builtin (Size, [ x ])))
   | Builtin (row, xs) -> combined (Builtin (row, List.map go xs))
+  | Invoke (f, xs) -> combined (Invoke (f, List.map go xs))
   | Member (x, set) ->
     let x = go x in
     combined (Member (x, go set))
