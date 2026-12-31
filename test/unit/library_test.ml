@@ -31,8 +31,8 @@ let show source =
 
 let%expect_test "the types derived from the library's definitions" =
   List.iter
-    (fun (name, (h : Scope.helper)) ->
-       Option.iter (Printf.printf "%s : %s\n" name) (Scope.describe (Helper h)))
+    (fun (name, binding) ->
+       Option.iter (Printf.printf "%s : %s\n" name) (Scope.describe binding))
     (scope ()).library;
   [%expect
     {|
@@ -42,6 +42,7 @@ let%expect_test "the types derived from the library's definitions" =
     nonzero : (Number) -> Number?
     ratio : (Number, Number) -> Float?
     years : (Int) -> Period
+    n_col : (t: Table) -> value
     percent_rank : (Column<Comparable>) -> Float?; reduces x per group (rank, sum); needs missing = when x can be missing
     center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     scale : (Column<Number>) -> Float?; reduces x per group (sd); needs missing = when x can be missing

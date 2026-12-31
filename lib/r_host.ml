@@ -690,6 +690,14 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~span:e.span
         Dialect_capability
         ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
+    | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+      R.qualified
+        "dplyr"
+        (if positions < 0 then "lead" else "lag")
+        ([ R.Positional (go input)
+         ; R.Named ("n", R.Number (string_of_int (abs positions)))
+         ]
+         @ Option.to_list (Option.map (fun d -> R.Named ("default", go d)) default))
     | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
       when C.shape e = Scalar ->
       let checked = Host.checked names in
@@ -718,8 +726,14 @@ module Make (Tables : Dplyr.TABLES) = struct
             else R.call "rp_int_sum" [ x ]
           in
           let checks =
-            if checked && Host.integer input
+            if not checked
+            then checks
+            else if Host.integer input
             then checks @ [ "rp_total", total ]
+            else if average
+            then (
+              let sum = Dplyr.running ~vector:true ~average:false ~skips x in
+              checks @ [ "rp_total", R.call "rp_finite" [ sum ] ])
             else checks
           in
           let result = Dplyr.running ~vector:true ~average ~skips x in

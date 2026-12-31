@@ -1,5 +1,4 @@
-status = "pending"
-reason = '''a table's column names are not a value, and no function for them is planned'''
+status = "active"
 title = "ncols"
 section = "b2t2.md#table-api"
 program = '''how many columns `students` has'''
@@ -9,7 +8,7 @@ expected = '''3'''
 source = '''
 students := read_csv("conformance/data/students.csv")
 
-length(names(students))
+n_col(students)
 '''
 
 [expect]

@@ -575,6 +575,17 @@ let rec expr ctx (e : D.expr) : C.expr =
     let a = go a in
     combined (Binary (op, a, relisted ctx.env a.typ (go b)))
   | Unary (op, x) -> combined (Unary (op, go x))
+  | Builtin (Size, [ x ]) ->
+    let x = go x in
+    (match x.node with
+     | List xs
+       when List.for_all
+              (fun (x : C.expr) ->
+                 match x.node with
+                 | Constant _ -> true
+                 | _ -> false)
+              xs -> here (Constant (Int (Integer.of_int (List.length xs))))
+     | _ -> combined (Builtin (Size, [ x ])))
   | Builtin (row, xs) -> combined (Builtin (row, List.map go xs))
   | Invoke (f, xs) -> combined (Invoke (f, List.map go xs))
   | Member (x, set) ->

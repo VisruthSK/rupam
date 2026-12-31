@@ -131,7 +131,7 @@ let%expect_test "records are row polymorphic" =
   run "station(note) := note.station\nstation({station = \"MRS\", n = 3})";
   [%expect
     {|
-    station : ({station: a, ..b}) -> a
+    station : ({station: a, ...b}) -> a
     "MRS" : String
     |}]
 ;;
