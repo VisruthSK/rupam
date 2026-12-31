@@ -377,17 +377,6 @@ let range first last step =
   P.call "list" [ P.call "range" ([ first; last ] @ Option.to_list step) ]
 ;;
 
-let white_space =
-  let b = Buffer.create 32 in
-  List.iter
-    (fun c -> Buffer.add_utf_8_uchar b (Uchar.of_int c))
-    (List.init 5 (fun i -> 0x09 + i)
-     @ [ 0x20; 0x85; 0xA0; 0x1680 ]
-     @ List.init 11 (fun i -> 0x2000 + i)
-     @ [ 0x2028; 0x2029; 0x202F; 0x205F; 0x3000 ]);
-  Buffer.contents b
-;;
-
 let primitive (kind : Primitive_text.kind) text =
   let s = P.Name "s" in
   let reads pattern =
@@ -426,7 +415,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
               , P.Binary (Greater, P.Name "x", P.Int "0")
               , P.Binary (Less, P.Name "x", P.Int "0") ) )
       , [ P.Positional a ] )
-  | (Sqrt | Exp | Log | Log2 | Log10), [ a ] -> math (Prelude.row_name row) a
   | Floor, [ a ] -> as_float (math "floor" a)
   | Ceiling, [ a ] -> as_float (math "ceil" a)
   | Trunc, [ a ] -> as_float (math "trunc" a)
@@ -436,12 +424,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   | Pmax, [ a; b ] -> P.call "max" [ a; b ]
   | Present, [ a ] -> P.Binary (Is_not, a, P.Null)
   | Absent, [ a ] -> is_none a
-  | Length, [ a ] -> P.call "len" [ a ]
-  | Lower, [ a ] -> P.meth a "lower" []
-  | Upper, [ a ] -> P.meth a "upper" []
-  | Trim, [ a ] -> P.meth a "strip" [ P.Positional (P.Str white_space) ]
-  | Starts, [ a; b ] -> P.meth a "startswith" [ P.Positional b ]
-  | Ends, [ a; b ] -> P.meth a "endswith" [ P.Positional b ]
   | Detect, [ a; b ] ->
     P.Binary
       ( Is_not
@@ -501,8 +483,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
                ] )
          ]
      | _ -> P.call "rp_seq" [ a; b; s ])
-  | (Year_of | Month_of | Day_of | Hour_of | Minute_of | Second_of), [ a ] ->
-    P.Attribute (a, Prelude.row_name row)
   | Wday, [ a ] -> P.meth a "isoweekday" []
   | Yday, [ a ] -> P.Attribute (P.meth a "timetuple" [], "tm_yday")
   | Floor_year, [ a ] ->
@@ -630,11 +610,15 @@ and node names (e : C.expr) : P.expr =
   | Constant c -> constant c
   | Absent -> P.Null
   | Variable { stamp = 0; name } ->
+    let lambda params body =
+      let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
+      P.Lambda (ps, body (List.map (fun p -> P.Name p) ps))
+    in
     (match Prelude.find name, e.typ.base with
      | Some (Row row), Arrow (params, _) ->
-       let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
-       P.Lambda
-         (ps, builtin ~checked:(Host.checked names) row (List.map (fun p -> P.Name p) ps))
+       lambda params (builtin ~checked:(Host.checked names) row)
+     | Some (Library f), Arrow (params, _) ->
+       lambda params (fun args -> Polars.filled args (Function.native f).python)
      | _ -> P.Name name)
   | Variable id -> name id
   | Absolute_path location -> absolute names location
@@ -661,6 +645,8 @@ and node names (e : C.expr) : P.expr =
       ~integers:(List.for_all (fun (a : C.expr) -> T.scalar a.typ = Int) args)
       row
       (List.map (in_domain names e go) (Host.patterns Python row args))
+  | Invoke (f, args) ->
+    Polars.filled (List.map (in_domain names e go) args) (Function.native f).python
   | Unary (Not, x) -> P.Unary (Not, go x)
   | Unary (Negate, x) -> P.Unary (Negate, go x)
   | Binary (Approx, a, b) ->

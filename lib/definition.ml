@@ -27,6 +27,7 @@ type python =
 type t =
   { name : string
   ; exact : exact
+  ; none_without_values : bool
   ; r : r
   ; polars : polars
   ; python : python
@@ -35,6 +36,7 @@ type t =
 let mean =
   { name = "mean"
   ; exact = Within_range
+  ; none_without_values = true
   ; r =
       { package = None
       ; name = "mean"
@@ -49,6 +51,7 @@ let mean =
 let sd =
   { name = "sd"
   ; exact = From_least
+  ; none_without_values = true
   ; r =
       { package = Some "stats"
       ; name = "sd"
