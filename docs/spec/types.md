@@ -535,7 +535,10 @@ Sources:
   nonzero facts, inferred from the body and instantiated at the arguments.
   `adult(age) := age >= 18` used in `filter(adult(age))` refines `age`
   exactly as `filter(age >= 18)` does. `and`, `or` and `not` combine
-  propositions: a disjunction keeps only what both alternatives establish.
+  propositions: a disjunction keeps only what both alternatives establish. An
+  `if` proves present only what both of its branches need:
+  `filter(if (y > 0) x > 1 else x < 9, missing = skip)` proves `x` present.
+  A branch that known facts rule out adds nothing to the range of an `if`.
   Facts about non-column arguments are not retained;
 - validated contract assertions that entail the property;
 - `positive(x)`, `nonnegative(x)` and `nonzero(x)` return the refined value
@@ -760,8 +763,8 @@ These are not constants, although they use no data:
 
 - a `Float` that targets can compute differently: `exp`, `log`, `log2`,
   `log10`, `^`, `round` to a number of digits, and `%` on `Float`;
-- reductions, windows, `map`, `filter` and `reduce` over a vector, text with a
-  format spec, and a parser given an enum type;
+- reductions such as `sum` and `mean`, windows, text with a format spec, and a
+  parser given an enum type;
 - `if`, `match` and `coalesce` that choose item by item over a vector;
 - an expression that takes more than 100,000 evaluation steps. The count is the
   same on every machine.

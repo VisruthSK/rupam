@@ -8,6 +8,7 @@ type context =
   ; locals : (Draft.id * Draft.expr) list
   ; reduced : bool ref
   ; defined : (string * Scope.defined) list
+  ; library : string -> Scope.helper option
   ; constant : Draft.expr -> Draft.constant option
   ; promised : Prelude.row -> Draft.expr -> bool
   }

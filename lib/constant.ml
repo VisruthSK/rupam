@@ -38,15 +38,14 @@ let literal (typ : T.t) (value : value) : C.constant option =
 
 let exact (row : Prelude.row) =
   match row with
-  | Round_digits -> false
-  | Map_each | Retain | Accumulate -> false
+  | Round_digits | Map_each | Retain | Accumulate -> false
   | Parse (Stored_value _, _) -> false
   | _ -> true
 ;;
 
 let takes_list (row : Prelude.row) =
   match row with
-  | Present | Absent | Size | Reverse | Sorted | Deduplicate -> true
+  | Present | Absent | Sorted -> true
   | _ -> false
 ;;
 
@@ -102,10 +101,28 @@ let evaluate ~callee known e =
     | Diagnostic.Error ({ span = None; _ } as d) ->
       raise (Diagnostic.Error { d with span = Some e.span })
   in
-  let at_call (e : C.expr) (f : unit -> value) : value =
+  let at_call ?(outside = fun _ -> true) (e : C.expr) (f : unit -> value) : value =
     try f () with
-    | Diagnostic.Error ({ span = Some span; _ } as d) when not (within e.span span) ->
+    | Diagnostic.Error ({ span = Some span; _ } as d) when outside span ->
       raise (Diagnostic.Error { d with span = Some e.span })
+  in
+  let bind known ids values =
+    List.fold_left2
+      (fun known (id : C.id) v -> Stamps.add id.stamp v known)
+      known
+      ids
+      values
+  in
+  let promoted typ (v : value) : value =
+    match v, T.repr (T.scalar typ) with
+    | Int i, Float -> Float (Integer.to_float i)
+    | v, _ -> v
+  in
+  let native = ref false in
+  let within_native f =
+    let outer = !native in
+    native := true;
+    Fun.protect ~finally:(fun () -> native := outer) f
   in
   let rec eval known (e : C.expr) : value =
     let here = eval known in
@@ -173,31 +190,17 @@ let evaluate ~callee known e =
        | Some v -> v
        | None -> raise Not_constant)
     | Nominal x -> here x
-    | Use { instance = Some x; _ } -> at_call e (fun () -> here x)
+    | Use { instance = Some x; _ } ->
+      at_call ~outside:(fun span -> not (within e.span span)) e (fun () -> here x)
     | Use { used; given; instance = None } ->
       let given = every given in
       (match callee used with
        | None -> raise Not_constant
        | Some { parameters; body } ->
-         let known =
-           List.fold_left2
-             (fun known (id : C.id) v -> Stamps.add id.stamp v known)
-             known
-             parameters
-             given
-         in
-         (match at_call e (fun () -> eval known body), T.repr (T.scalar e.typ) with
-          | Int i, Float -> Float (Integer.to_float i)
-          | v, _ -> v))
+         let known = bind known parameters given in
+         promoted e.typ (at_call e (fun () -> eval known body)))
     | Apply ({ node = Lambda (ids, body); _ }, xs) when List.compare_lengths ids xs = 0 ->
-      let known =
-        List.fold_left2
-          (fun known (id : C.id) v -> Stamps.add id.stamp v known)
-          known
-          ids
-          (every xs)
-      in
-      eval known body
+      eval (bind known ids (every xs)) body
     | Let (id, v, body) ->
       (match here v with
        | v -> eval (Stamps.add id.stamp v known) body
@@ -292,11 +295,42 @@ let evaluate ~callee known e =
           | _ -> []
         in
         Text (String.concat "" (joined pieces values)))
-    | Builtin (((Reverse | Sorted | Deduplicate) as row), [ x ]) -> builtin row [ here x ]
+    | Builtin (((Map_each | Retain) as row), [ xs; f ]) ->
+      (match here xs with
+       | List items when row = Map_each ->
+         List (List.map (fun v -> apply known f [ v ]) items)
+       | List items ->
+         List (List.filter (fun v -> apply known f [ v ] = Value.Bool true) items)
+       | _ -> raise Not_constant)
+    | Builtin (Accumulate, [ xs; first; f ]) ->
+      (match every [ xs; first ] with
+       | [ List items; first ] ->
+         List.fold_left (fun total v -> apply known f [ total; v ]) first items
+       | _ -> raise Not_constant)
+    | Builtin (Sorted, [ x ]) -> builtin Prelude.Sorted [ here x ]
     | Builtin (Sequence, _) -> unknown ()
     | Builtin (row, xs) when exact row ->
       if takes_list row then builtin row (every xs) else each xs (scalars (builtin row))
-    | Invoke (f, xs) when Function.exact f && Value.defines f ->
+    | Invoke (f, Some { parameters; meaning }, xs) when Function.exact f ->
+      let result values =
+        if List.mem Value.Missing values
+        then Value.Missing
+        else (
+          let known = bind known (List.map fst parameters) values in
+          let value =
+            at_call e (fun () -> within_native (fun () -> eval known meaning))
+          in
+          promoted e.typ value)
+      in
+      let by_item =
+        List.exists2
+          (fun (_, (parameter : T.t)) (x : C.expr) ->
+             is_vector x.typ && not (is_vector parameter))
+          parameters
+          xs
+      in
+      if by_item then each xs result else result (every xs)
+    | Invoke (f, None, xs) when Function.exact f && Value.defines f ->
       each xs (scalars (Value.invoke f))
     | If (c, yes, no) when not (is_vector c.typ) ->
       (match here c with
@@ -322,11 +356,15 @@ let evaluate ~callee known e =
       each [ a; b ] (fun values ->
         match op, values with
         | (Equal | Not_equal), [ a; b ] -> Value.binary op a b
-        | Mod, ([ Float _; _ ] | [ _; Float _ ]) -> raise Not_constant
+        | Mod, ([ Float _; _ ] | [ _; Float _ ]) when not !native -> raise Not_constant
         | _, [ a; b ] when not (is_list a || is_list b) -> Value.binary op a b
         | _ -> raise Not_constant)
     | Convert x -> each [ x ] (fun values -> converted e.typ (List.hd values))
     | _ -> unknown ()
+  and apply known (f : C.expr) values =
+    match (C.inlined f).node with
+    | Lambda (ids, body) -> eval (bind known ids values) body
+    | _ -> raise Not_constant
   and position = function
     | (Int i : value) -> Integer.to_int i
     | _ -> raise Not_constant

@@ -233,6 +233,12 @@ let needs (h : helper) =
       missing
 ;;
 
+let library_helper (env : env) name =
+  match List.assoc_opt name env.library with
+  | Some (Helper h) -> Some h
+  | Some _ | None -> None
+;;
+
 let describe = function
   | Value { scheme; _ } -> Some (T.display scheme.body)
   | Table_value { table; _ } ->

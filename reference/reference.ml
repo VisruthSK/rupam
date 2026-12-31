@@ -132,8 +132,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
   then Missing
   else (
     let xs = List.filter (( <> ) Missing) (Array.to_list values) in
-    let floats = List.map number in
-    let n = List.length xs in
     match reduction, xs with
     | Count, _ -> Int (Integer.of_int (Array.length values))
     | (First | Last), _ ->
@@ -152,7 +150,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
       then Missing
       else Bool (f = Both)
     | _, [] -> Missing
-    | Var, [ _ ] -> Missing
     | Fold Add, Int _ :: _ ->
       checked e (fun () -> Int (Integer.sum (List.map integer xs)))
     | Fold f, x :: rest ->
@@ -165,19 +162,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
         | Either | Both -> invalid_arg "Reference.aggregate: any and all are above"
       in
       checked e (fun () -> List.fold_left combine x rest)
-    | Median, _ ->
-      let sorted = Array.of_list (List.sort compare (floats xs)) in
-      Float
-        (if n mod 2 = 1
-         then sorted.(n / 2)
-         else (sorted.((n / 2) - 1) +. sorted.(n / 2)) /. 2.)
-    | Var, _ ->
-      let from_mean values =
-        let m = mean values in
-        List.map (fun x -> x -. m) values
-      in
-      let squares = List.map (fun d -> d *. d) (from_mean (from_mean (floats xs))) in
-      Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
     | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
 ;;
 
@@ -324,6 +308,10 @@ let rec eval env ?rows (e : C.expr) =
           if source >= 0 && source < Array.length sorted
           then value input sorted.(source)
           else Option.fold ~none:Missing ~some:here default))
+  | Rowwise { values; body } ->
+    let xs = Array.of_list (List.map here values) in
+    let frame = { columns = [ C.row_value, xs ]; rows = Array.length xs } in
+    eval env ~rows:{ frame; group = Array.init frame.rows Fun.id; row = 0 } body
   | Reduce ((Defined _ as r), decision, x) ->
     let values =
       match rows with
@@ -345,7 +333,15 @@ let rec eval env ?rows (e : C.expr) =
         | List xs -> aggregate e r policy (Array.of_list xs)
         | _ -> invalid_arg "A reduction outside a table"))
   | Builtin (row, xs) -> builtin e (apply e) row (List.map here xs)
-  | Invoke (f, xs) -> invoke e f (List.map here xs)
+  | Invoke (f, None, xs) -> invoke e f (List.map here xs)
+  | Invoke (_, Some { parameters; meaning }, xs) ->
+    let given = List.map here xs in
+    if List.mem Missing given
+    then Missing
+    else
+      eval
+        (List.map2 (fun ((id : C.id), _) v -> id.stamp, v) parameters given)
+        (C.rewrite (fun (inner : C.expr) -> C.respan e.span inner) meaning)
   | Unary (op, x) -> Value.unary op (here x)
   | Binary (((And | Or) as op), _, _) ->
     (match decided here e with

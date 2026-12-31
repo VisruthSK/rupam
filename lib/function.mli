@@ -20,7 +20,7 @@ type native =
 val all : t list
 val named : string -> t
 val name : t -> string
-val signature : t -> Types.t list * Types.t
+val signature : t -> (Types.t list * Types.t) option
 val domain : t -> domain option
 val range : t -> range
 val overflows : t -> bool
@@ -30,4 +30,6 @@ val exact : t -> bool
 
 val vectorised_in_r : t -> bool
 val native : t -> native
+val whole_in_python : t -> Host_code.t option
+val hashes_in_python : t -> bool
 val sexp_of_t : t -> Sexplib0.Sexp.t

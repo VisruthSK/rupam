@@ -1,5 +1,6 @@
 type t =
   | Items_elaborated
+  | Ranges_derived
   | Inputs_scanned
   | Inputs_digested
   | Contracts_validated
@@ -15,6 +16,7 @@ type t =
 
 let name = function
   | Items_elaborated -> "items elaborated"
+  | Ranges_derived -> "ranges derived"
   | Inputs_scanned -> "inputs scanned"
   | Inputs_digested -> "inputs digested"
   | Contracts_validated -> "contracts validated"

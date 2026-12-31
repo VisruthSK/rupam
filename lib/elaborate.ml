@@ -565,14 +565,17 @@ let library =
     match i.declaration with
     | Let (name, Some params, body) ->
       let body = unplaced body in
-      (match lookup (fst (function_ env name params body)) name, Prelude.find name with
-       | Some (Helper h), Some _ ->
+      let bound = lookup (fst (function_ env name params body)) name in
+      (match bound, Prelude.find name with
+       | Some (Helper h), Some (Reduction _) ->
          let h = { h with shared = false } in
          { env with defined = (name, defined env params body h) :: env.defined }
-       | Some (Helper h), None ->
+       | Some (Helper h), (Some (Library _) | None) ->
          { env with library = (name, Helper { h with shared = false }) :: env.library }
        | Some (Table_function _ as f), None ->
          { env with library = (name, f) :: env.library }
+       | _, Some (Row _ | Coalesce) ->
+         invalid_arg ("Elaborate.library: " ^ name ^ " is built in")
        | _ -> invalid_arg "Elaborate.library: a function binds its name")
     | _ -> invalid_arg "Elaborate.library: the library defines functions"
   in
@@ -609,20 +612,23 @@ let definition name policy =
 ;;
 
 let builtins () =
+  let library = fst (Lazy.force library) in
   Source.names
-  @ List.map
+  @ List.filter_map
       (fun (n, b) ->
-         ( n
-         , match b with
-           | Prelude.Coalesce ->
-             "(a?, ..., a?, a) -> a; the first present argument, or a? when every \
-              argument is optional"
-           | b -> T.display (Signature.builtin 1 b) ))
+         match b with
+         | Prelude.Coalesce ->
+           Some
+             ( n
+             , "(a?, ..., a?, a) -> a; the first present argument, or a? when every \
+                argument is optional" )
+         | _ when List.mem_assoc n library -> None
+         | b -> Some (n, T.display (Signature.builtin 1 b)))
       Prelude.all
   @ List.filter_map
       (fun (n, b) ->
          match b with
          | Helper h -> Some (n, Scope.signature h)
          | _ -> Option.map (fun shown -> n, shown) (Scope.describe b))
-      (fst (Lazy.force library))
+      library
 ;;
