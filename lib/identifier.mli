@@ -19,6 +19,7 @@ type keyword =
   | End
 
 val keyword : string -> keyword option
+val spelling : keyword -> string
 val valid : string -> bool
 val quote : string -> string
 val backtick : string -> string

@@ -36,26 +36,45 @@ let words text =
     (Re.all word text)
 ;;
 
-let used adapters code =
-  let blocks = blocks adapters in
-  let named = Hashtbl.create 64 in
+type block =
+  { text : string
+  ; name : string option
+  ; needs : string list
+  }
+
+type t =
+  { blocks : block list
+  ; defined : (string, block) Hashtbl.t
+  }
+
+let helpers adapters =
+  let blocks =
+    List.map (fun (name, text) -> { text; name; needs = words text }) (blocks adapters)
+  in
+  let defined = Hashtbl.create 64 in
   List.iter
-    (fun (n, body) -> Option.iter (fun n -> Hashtbl.replace named n body) n)
+    (fun block -> Option.iter (fun name -> Hashtbl.replace defined name block) block.name)
     blocks;
+  { blocks; defined }
+;;
+
+let used { blocks; defined } names =
   let needed = Hashtbl.create 64 in
   let rec close = function
     | [] -> ()
-    | w :: rest when Hashtbl.mem needed w || not (Hashtbl.mem named w) -> close rest
-    | w :: rest ->
-      Hashtbl.replace needed w ();
-      close (List.rev_append (words (Hashtbl.find named w)) rest)
+    | name :: rest ->
+      (match Hashtbl.find_opt defined name with
+       | Some block when not (Hashtbl.mem needed name) ->
+         Hashtbl.replace needed name ();
+         close (List.rev_append block.needs rest)
+       | Some _ | None -> close rest)
   in
-  close (words code);
+  close names;
   blocks
-  |> List.filter (fun (name, body) ->
-    match name with
-    | Some n -> Hashtbl.mem needed n && Hashtbl.find named n == body
-    | None -> String.trim body <> "")
-  |> List.map snd
+  |> List.filter (fun block ->
+    match block.name with
+    | Some name -> Hashtbl.mem needed name && Hashtbl.find defined name == block
+    | None -> String.trim block.text <> "")
+  |> List.map (fun block -> block.text)
   |> String.concat "\n"
 ;;

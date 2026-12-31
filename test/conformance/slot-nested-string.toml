@@ -1,0 +1,14 @@
+status = "active"
+title = "String inside a string slot"
+section = "syntax.md#literals"
+program = '''`"{str_length("x")}"` and a string slot inside a string slot'''
+expected = '''a slot holds any expression, including another string'''
+
+[run]
+source = '''
+name := "ab"
+("{str_length("x")}", "<{"[{name}]"}>", "{str_length("{name}!")=}")
+'''
+
+[expect]
+value = '''("1", "<[ab]>", "str_length(\"{name}!\")=3")'''

@@ -6,7 +6,7 @@ let run source =
     let env, items =
       Elaborate.program
         (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
-        (Frontend.parse (Lexing.from_string source))
+        (Frontend.read source)
     in
     let values, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
     List.iter
@@ -58,7 +58,7 @@ let explain source =
   match
     Elaborate.program
       (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
-      (Frontend.parse (Lexing.from_string source))
+      (Frontend.read source)
   with
   | _ -> print_endline "accepted"
   | exception exn -> print_endline (Diagnostic.render (Diagnostic.of_exn exn))
@@ -66,7 +66,7 @@ let explain source =
 
 let elaborations source =
   let env = Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true () in
-  ignore (Elaborate.program env (Frontend.parse (Lexing.from_string source)));
+  ignore (Elaborate.program env (Frontend.read source));
   !(env.elaborated)
 ;;
 
@@ -532,7 +532,7 @@ let%expect_test "schemes stay the same size along a chain of helpers" =
     let env =
       Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ()
     in
-    let env, _ = Elaborate.program env (Frontend.parse (Lexing.from_string source)) in
+    let env, _ = Elaborate.program env (Frontend.read source) in
     match Scope.lookup env name with
     | Some (Helper h) -> List.length h.scheme.indices
     | _ -> failwith (name ^ " is not a helper")
