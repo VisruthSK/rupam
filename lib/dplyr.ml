@@ -337,8 +337,8 @@ let builtin (row : Prelude.row) args =
   | Some e, _, _ -> e
   | None, Pmin, [ a; b ] -> R.call "pmin" [ a; b ]
   | None, Pmax, [ a; b ] -> R.call "pmax" [ a; b ]
-  | None, Absent, [ x ] -> R.call "is.na" [ x ]
   | None, Present, [ x ] -> R.Not (R.call "is.na" [ x ])
+  | None, Absent, [ x ] -> R.call "is.na" [ x ]
   | None, _, _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
