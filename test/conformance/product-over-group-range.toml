@@ -1,4 +1,4 @@
-status = "pending"
+status = "active"
 title = "Product over a group's range"
 section = "types.md#shapes-and-lifting"
 program = '''`summarize(orders := prod(1..n()))` over 3 rows'''

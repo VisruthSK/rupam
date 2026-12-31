@@ -8,11 +8,25 @@ open Terms
 type context =
   { env : Scope.env
   ; bound : (int * C.expr) list
+  ; known : (int * C.constant) list
   ; rows : Rows.t
   ; parameters : (int, T.base) Hashtbl.t
+  ; open_numbers : bool
   }
 
-let context env = { env; bound = []; rows = Rows.none; parameters = Hashtbl.create 4 }
+let context ?(open_numbers = false) env =
+  { env
+  ; bound = []
+  ; known = []
+  ; rows = Rows.none
+  ; parameters = Hashtbl.create 4
+  ; open_numbers
+  }
+;;
+
+let settle ctx body =
+  D.iter (fun (x : D.expr) -> T.default ~numbers:(not ctx.open_numbers) x.typ) body
+;;
 
 let ground ctx t =
   Ground.of_solved
@@ -285,7 +299,7 @@ let unwrapped (x : C.expr) =
 
 let rec pattern_values (subject : C.expr) (p : C.pattern) =
   match p with
-  | Wildcard | Equals _ | Missing | Between _ | Tag _ -> []
+  | Wildcard | Equals _ | Missing | Between _ | Tag _ | Level _ -> []
   | Bind id -> [ id, subject ]
   | Named (id, p) -> (id, subject) :: pattern_values subject p
   | Unwrapped p -> pattern_values (unwrapped subject) p
@@ -406,6 +420,9 @@ let decide
         match List.filter_map Fun.id tests with
         | t :: rest -> Some (List.fold_left (fun a b -> test (Binary (Or, a, b))) t rest)
         | [] -> None)
+    | Level tag ->
+      let level = make span (Ground.required s.typ) (C.Construct (tag, [])) in
+      Some (test (Binary (Equal, s, level)))
     | Tag _ ->
       fail
         span
@@ -439,7 +456,7 @@ let rec takes_apart (x : C.expr) = function
      | _ -> true)
   | Named (_, p) | Present p | Unwrapped p -> takes_apart x p
   | Either ps -> List.exists (takes_apart x) ps
-  | Wildcard | Bind _ | Equals _ | Missing | Between _ -> false
+  | Wildcard | Bind _ | Equals _ | Missing | Level _ | Between _ -> false
 ;;
 
 let within ctx (values : (C.id * C.expr) list) =
@@ -452,9 +469,73 @@ let elementwise (t : C.table) =
   { t with schema = List.map (fun (name, typ) -> name, Ground.element typ) t.schema }
 ;;
 
+let constant_of ctx (e : C.expr) =
+  match e.node with
+  | Constant c -> Some c
+  | Variable id ->
+    (match List.assoc_opt id.stamp ctx.known with
+     | Some c -> Some c
+     | None -> Scope.Stamps.find_opt id.stamp ctx.env.constants)
+  | _ -> None
+;;
+
+let rec sampled ctx (t : C.table) =
+  let whole ~what ~written ~upto (e : C.expr) =
+    match constant_of ctx e with
+    | Some (Int i | Number i)
+      when Integer.compare i Integer.zero >= 0 && Integer.compare i upto <= 0 ->
+      C.remake e (C.Constant (Int i))
+    | Some _ -> fail e.span Wrong_arguments (what ^ " is " ^ written)
+    | None -> Diagnostic.needs_constant e.span ~what ~written
+  in
+  let step : C.step -> C.step = function
+    | Sample { n; seed; by } ->
+      Sample
+        { n =
+            whole
+              n
+              ~what:"The n of slice_sample"
+              ~written:"a whole number from 0"
+              ~upto:Integer.max
+        ; seed =
+            whole
+              seed
+              ~what:"The seed of slice_sample"
+              ~written:"a whole number from 0 to 2147483647"
+              ~upto:(Integer.of_int 0x7fffffff)
+        ; by
+        }
+    | step -> step
+  in
+  let source : C.source =
+    match t.source with
+    | Join j -> Join { j with left = sampled ctx j.left; right = sampled ctx j.right }
+    | Bind_rows tables -> Bind_rows (List.map (sampled ctx) tables)
+    | (Read _ | Load _ | Bound _ | Rows _) as source -> source
+  in
+  { t with
+    source
+  ; stages_rev =
+      List.map (fun (s : C.stage) -> { s with step = step s.step }) t.stages_rev
+  }
+;;
+
+let holds_table typ =
+  match Ground.payload typ with
+  | Table { fields; _ } ->
+    List.exists
+      (fun (_, field) ->
+         match Ground.payload field with
+         | Table _ -> true
+         | _ -> false)
+      fields
+  | _ -> false
+;;
+
 let rec expr ctx (e : D.expr) : C.expr =
   let go = expr ctx in
   let typ = ground ctx e.typ in
+  if holds_table typ then table_in_cell e.span;
   let here = make e.span typ in
   let combined node = combine ctx.env e.span typ node in
   match e.node with
@@ -469,6 +550,7 @@ let rec expr ctx (e : D.expr) : C.expr =
   | Absolute_path path -> here (Absolute_path path)
   | Embedded (Transform (Table t)) -> here (C.table (elementwise (table ctx t)))
   | Embedded (Transform (Lookup t)) -> here (C.lookup (table ctx t))
+  | Embedded (Transform (Pull t)) -> here (C.pull (table ctx t))
   | Convert x when T.repr x.typ.base = T.repr e.typ.base -> go x
   | Convert x -> combined (Convert (go x))
   | Nominal x -> here (Nominal (go x))
@@ -538,7 +620,8 @@ let rec expr ctx (e : D.expr) : C.expr =
     here (Slice (x, low, Option.map go high))
   | Foreign (m, f, xs) -> here (Foreign (m, f, List.map go xs))
 
-and table ctx t = C.convert_table ~typ:(ground ctx) (fun rows -> expr { ctx with rows }) t
+and table ctx t =
+  sampled ctx (C.convert_table ~typ:(ground ctx) (fun rows -> expr { ctx with rows }) t)
 
 and variable ctx span typ id =
   match Scope.helper ctx.env id, typ.base with
@@ -546,7 +629,7 @@ and variable ctx span typ id =
     let ids = List.map (fun (p : parameter) -> fresh_id ctx.env p.name) h.parameters in
     let args = List.map2 (fun id typ -> make span typ (C.Variable id)) ids params in
     let body = call ctx span result h args in
-    if C.integer_arithmetic body
+    if C.integer_arithmetic body || C.orders_enums body
     then make span typ (C.Lambda (ids, body))
     else make span typ (C.Variable id)
   | _ -> make span typ (C.Variable id)
@@ -560,6 +643,11 @@ and let_all ctx span bindings body =
     if C.shape value = Columnar || C.columns value <> []
     then let_all (within ctx [ id, value ]) span rest body
     else (
+      let ctx =
+        match constant_of ctx value with
+        | Some c -> { ctx with known = (id.stamp, c) :: ctx.known }
+        | None -> ctx
+      in
       let body = let_all ctx span rest body in
       make span body.typ (C.Let (id, value, body)))
 
@@ -598,7 +686,8 @@ and call ctx span typ (h : helper) args =
       params
       args;
     let body = Helper.opened ctx.env h copy in
-    D.iter (fun x -> T.default x.typ) body;
+    let body = if ctx.open_numbers then Helper.host_promoted body else body in
+    settle ctx body;
     let bound = List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args in
     C.retype typ (expr (within ctx bound) body)
   in
@@ -711,8 +800,8 @@ let helper env (h : helper) =
          then T.set_presence param.presence (not absence))
     (Helper.lifts h)
     params;
-  D.iter (fun x -> T.default ~numbers:false x.typ) body;
-  let ctx = context env in
+  let ctx = context ~open_numbers:true env in
+  settle ctx body;
   make
     body.span
     (ground ctx (T.single (Arrow (params, body.typ))))

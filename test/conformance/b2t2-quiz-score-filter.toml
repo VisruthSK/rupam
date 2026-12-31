@@ -1,5 +1,4 @@
-status = "pending"
-reason = '''selectors in `pivot_longer` are specified but not built'''
+status = "active"
 title = "quizScoreFilter"
 section = "b2t2.md#example-programs"
 program = '''the average of the columns whose names start with `quiz`'''

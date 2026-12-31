@@ -1,0 +1,15 @@
+status = "active"
+title = "A helper that sorts needs an order"
+section = "types.md#constraints"
+program = '''`s(xs) := sort(xs)` called with `PatientId` values'''
+expected = '''type error: `PatientId` has no `deriving (comparable)`'''
+
+[run]
+source = '''
+type PatientId = new Int
+s(xs) := sort(xs)
+s([PatientId(2), PatientId(1)])
+'''
+
+[expect]
+diagnostic = "type-mismatch"

@@ -32,6 +32,23 @@ let%expect_test "bounds from a filter flow through arithmetic" =
     {| adults : Table<{age: Int, income: Int?, score: Float, remaining: Int}> where age in 18..65, remaining in 35..82 |}]
 ;;
 
+let%expect_test "a helper that calls another keeps its numbers open" =
+  show
+    {|h0(x) := x + 1.0
+h1(x) := h0(x) + x
+h2(x) := h1(x) < h0(x)
+of_int := h1(2)
+of_float := h1(2.5)|};
+  [%expect
+    {|
+    h0 : (Number) -> Float
+    h1 : (Number) -> Float
+    h2 : (Number) -> Bool
+    of_int : Float
+    of_float : Float
+    |}]
+;;
+
 let%expect_test "a helper predicate refines like its body" =
   show
     {|adult(age) := age >= 18
@@ -122,6 +139,35 @@ helped := people |> mutate(a := less(age), b := least(age), c := zero(income), d
     filled : (Number) -> Number
     direct : Table<{age: Int, income: Int?, score: Float, a: Int, b: Int, c: Int?, d: Float, e: Float}> where d whole, e whole
     helped : Table<{age: Int, income: Int?, score: Float, a: Int, b: Int, c: Int?, d: Float, e: Float}> where d whole, e whole
+    |}]
+;;
+
+let%expect_test "a helper that compares a literal with a sum relates the columns" =
+  show
+    {|above(x, y) := -1 <= x + y
+apart(x, y) := 2 < x - y
+direct := people |> filter(-1 <= age + income, missing = skip)
+helped := people |> filter(above(age, income), missing = skip)
+direct_apart := people |> filter(2 < age - income, missing = skip)
+helped_apart := people |> filter(apart(age, income), missing = skip)
+direct_real := people |> filter(-1 <= age + score)
+helped_real := people |> filter(above(age, score))
+near(x, y) := x - 8 <= y
+direct_zero := people |> mutate(zero := 0) |> filter(age - 8 <= zero)
+helped_zero := people |> mutate(zero := 0) |> filter(near(age, zero))|};
+  [%expect
+    {|
+    above : (Number, Number) -> Bool
+    apart : (Number, Number) -> Bool
+    direct : Table<{age: Int, income: Int, score: Float}> where age + income in -1..
+    helped : Table<{age: Int, income: Int, score: Float}> where age + income in -1..
+    direct_apart : Table<{age: Int, income: Int, score: Float}> where age - income in 3..
+    helped_apart : Table<{age: Int, income: Int, score: Float}> where age - income in 3..
+    direct_real : Table<{age: Int, income: Int?, score: Float}>
+    helped_real : Table<{age: Int, income: Int?, score: Float}>
+    near : (Number, Number) -> Bool
+    direct_zero : Table<{age: Int, income: Int?, score: Float, zero: Int}> where age in ..8, zero in 0..0, age - zero in ..8
+    helped_zero : Table<{age: Int, income: Int?, score: Float, zero: Int}> where age in ..8, zero in 0..0, age - zero in ..8
     |}]
 ;;
 

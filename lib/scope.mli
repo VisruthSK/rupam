@@ -46,6 +46,7 @@ and binding =
       { scheme : Types.scheme
       ; arity : int
       }
+  | Shared_constructor of string list
   | Wrapper of Types.newtype
   | Inline of
       { value : Draft.expr

@@ -1,0 +1,16 @@
+status = "active"
+title = "Sample within groups"
+section = "tables.md#order"
+program = '''`slice_sample(n = 2, by = ward, seed = 1)` for wards of 3 and 1 rows'''
+expected = '''2 different rows and 1 row: a group with fewer rows gives all of them'''
+
+[run]
+source = '''
+visits := Table([{id = 1, ward = "a"}, {id = 2, ward = "a"}, {id = 3, ward = "a"}, {id = 4, ward = "b"}])
+result := visits |> slice_sample(n = 2, by = ward, seed = 1) |> distinct(id, ward) |> count(ward)
+'''
+
+[expect]
+value = '''ward,n
+"a",2
+"b",1'''

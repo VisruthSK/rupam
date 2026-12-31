@@ -1,0 +1,15 @@
+status = "active"
+title = "Equality on an unordered enum"
+section = "types.md#variants-and-enums"
+program = '''`==`, `!=`, `in` and `match` on `type Size = | Low | Mid | High`'''
+expected = '''they need no order'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+size := Mid
+(size == Mid, size != Low, size in [Low, High], match size { Low => 1, Mid => 2, High => 3 })
+'''
+
+[expect]
+value = '''(TRUE, TRUE, FALSE, 2)'''

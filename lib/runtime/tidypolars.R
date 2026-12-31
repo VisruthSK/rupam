@@ -4,6 +4,10 @@ rp_product <- function(x) {
   x$product()
 }
 
+rp_range <- function(first, last) {
+  polars::pl$int_range(first, last + 1)
+}
+
 rp_checks <- function(data, checks, sources) {
   inherited <- unlist(
     lapply(sources, function(source) attr(source, "rp_checks")),
@@ -93,7 +97,12 @@ rp_collect <- function(data, ints) {
 
 rp_result <- function(data, path, ints) {
   data <- rp_collect(data, ints)
-  data$write_ipc(path, compression = "uncompressed", compat_level = "oldest")
+  text <- polars::cs$enum()$cast(polars::pl$String)
+  data$with_columns(text)$write_ipc(
+    path,
+    compression = "uncompressed",
+    compat_level = "oldest"
+  )
   data$height
 }
 

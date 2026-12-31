@@ -8,6 +8,7 @@ Each brief is a self-contained task for one pull request or one stack. The
 - [The full transformation grammar](transformation-grammar.md)
 - [Enums, newtypes and `parse_enum`](enums-and-newtypes.md)
 - [A self-defining statistical language](self-defining-language.md) (high priority)
+- [Core names only primitives](core-library-functions.md): one form for every library function
 - [Fast property testing of definitions](definition-testing.md)
 - Scheme simplification for deep helper chains, done
   ([performance brief](performance-remaining.md#deep-helper-chains))

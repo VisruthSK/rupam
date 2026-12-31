@@ -178,6 +178,8 @@ def rp_format(v, shape, digits=17):
         return "TRUE" if v else "FALSE"
     if shape == "string":
         return rp_quote(v)
+    if shape == "enum":
+        return v
     if shape == "date":
         return 'd"' + v.isoformat() + '"'
     if shape == "time":

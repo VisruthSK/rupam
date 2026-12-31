@@ -1,0 +1,13 @@
+status = "active"
+title = "Stored values of one type"
+section = "types.md#variants-and-enums"
+program = '''`type Smoker = | Never = 0 | Current`'''
+expected = '''type error: `Current` stores its name, and `Never` stores an Int'''
+
+[run]
+source = '''
+type Smoker = | Never = 0 | Current
+'''
+
+[expect]
+diagnostic = "type-mismatch"

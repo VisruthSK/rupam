@@ -1,0 +1,13 @@
+status = "active"
+title = "Table in a cell of a constructed table"
+section = "tables.md#verbs"
+program = '''`Table([{key = "a", groups = Table([{y = 1}])}])`'''
+expected = '''`unsupported-column-type`, as for a computed column'''
+
+[run]
+source = '''
+result := Table([{key = "a", groups = Table([{y = 1}])}])
+'''
+
+[expect]
+diagnostic = "unsupported-column-type"

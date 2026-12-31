@@ -24,6 +24,7 @@ and base =
   | Record of row
   | Table of row
   | Variant of string * t list
+  | Enum of Types.enumeration
   | Newtype of newtype
   | Arrow of t list * t
   | Nested of t
@@ -70,6 +71,14 @@ val sexp_of_base : base -> Sexplib0.Sexp.t
 val scalar : t -> base
 val anything : t
 val payload : t -> base
+
+type scale =
+  { names : string list
+  ; ordered : bool
+  }
+
+val scale : t -> scale option
+val levels : t -> string list option
 val agree : t -> t -> bool
 val agree_all : t list -> t list -> bool
 val holds : base -> t -> bool

@@ -310,9 +310,9 @@ The author settled these on 2026-12-25:
 3. **Verbs as definitions** wait for the last stage. They need keys of any number
    and a policy that passes through the call.
 4. **The divisor of `mean`.** The definition divides by a count that cannot be
-   zero where the result is present. The checker learns that fact, so a user's own
-   copy of `mean` needs no check that `mean` does not. Not built yet; it gets its
-   own pull request.
+   zero where the result is present. The checker knows that fact
+   (`countPresent_pos`), so a user's own copy of `mean` needs no check that `mean`
+   does not.
 5. **A constant column.** `var` and `sd` read `x - x.min()` on Polars, and `mean`
    stays inside the range of its values on Polars and in Python. See below.
 

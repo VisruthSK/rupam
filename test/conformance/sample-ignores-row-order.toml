@@ -1,0 +1,17 @@
+status = "active"
+title = "A sample does not depend on row order"
+section = "tables.md#order"
+program = '''the same rows in another order, sampled with the same seed'''
+expected = '''the same 3 rows'''
+
+[run]
+source = '''
+numbers := Table([{x = 1}, {x = 2}, {x = 3}, {x = 4}, {x = 5}, {x = 6}, {x = 7}, {x = 8}])
+draw(t) := t |> slice_sample(n = 3, seed = 7)
+
+result := draw(numbers) |> inner_join(draw(numbers |> arrange(desc(x))), by = x, relationship = one_to_one) |> count()
+'''
+
+[expect]
+value = '''n
+3'''

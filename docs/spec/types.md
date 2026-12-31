@@ -219,6 +219,7 @@ There is no null, NA, NaN or infinity.
 | --- | --- |
 | `Number` | `Int`, `Float` |
 | `Comparable` | numbers, `String`, `Bool`, dates and times of compatible types, enums deriving `comparable` (listed order), vectors of comparables (lexicographic), newtypes deriving `comparable` |
+| `Sortable` | every `Comparable` type, and unordered enums (listed order); only `sort` asks for it |
 | `equatable` | `Int`, `Float`, `Bool`, `String`, dates and times, enums, and vectors, records and variants with equatable components; eligible newtypes |
 | `showable` | primitive values, tables and composites of showable values; not functions |
 
@@ -483,6 +484,9 @@ Sources:
   powers, `sqrt` and `exp` are nonnegative; `abs` of a nonzero value is
   positive. `sqrt` of a positive finite value is positive. Infer stronger facts
   only when valid for the actual representation;
+- a count of present values beside a reduction of them. In
+  `sum(x) / sum(some(x))` the count is zero only when no value is present, and
+  then the sum is `None` and nothing is divided;
 - interval arithmetic on a table's columns: a column carries an interval and
   a nonzero fact, `filter` adds them, and `mutate` computes them for the new
   column from `+`, `-`, `*`, negation, `abs`, rounding, and conversion between
@@ -564,6 +568,9 @@ identify static, contractual and snapshot-specific evidence separately.
 Overflow obligations follow the same proof lifecycle (see
 [Dialects](dialects.md)); safe helpers do not turn overflow into missing data.
 
+When different rows or groups of one step fail for different reasons, which of
+those errors is reported is not specified.
+
 ### Conversions
 
 `T(x)` converts, wraps or unwraps explicitly. Conversion preserves value;
@@ -640,10 +647,11 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
   Syntax.
 - An enum is unordered unless it is declared with `deriving (comparable)`, as in
   `type Size = | Low | Mid | High deriving (comparable)`. Unordered means that
-  no level is bigger than another, so `<`, `max`, `min` and `rank` are static
-  errors that say how to declare an order. It does not mean that the levels have
-  no sequence: `arrange`, `sort` and `order_by =` follow the listed order of the
-  levels for both kinds. `arrange(String(size))` sorts by name.
+  no level is bigger than another, so `<`, `max`, `min`, `rank`, `slice_max` and
+  `slice_min` are static errors that say how to declare an order. It does not
+  mean that the levels have no sequence: `arrange`, `sort` and `order_by =`
+  follow the listed order of the levels for both kinds. `arrange(String(size))`
+  sorts by name.
 - A constructor that one type declares is written bare. A constructor that
   several types declare is written with its type, `A.Yes`, in expressions and
   patterns; writing it bare is an error that lists the choices. Context never

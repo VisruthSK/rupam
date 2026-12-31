@@ -1,0 +1,17 @@
+status = "active"
+title = "A helper chain called on an Int"
+section = "types.md#inference-core"
+program = '''`h1(x) := h0(x) + x` on the Int `3`, where `h0(x) := x + 1.0`, and `k1(x) := k0(x) - x` on `3` and `0.5`, where `k0(x) := x + 1`'''
+expected = '''an Int argument is converted once `h0` makes a Float; `k1` gives an Int for an Int and a Float for a Float'''
+
+[run]
+source = '''
+h0(x) := x + 1.0
+h1(x) := h0(x) + x
+k0(x) := x + 1
+k1(x) := k0(x) - x
+r := (h1(3), k1(3), map([0.5, 10.5], k1))
+'''
+
+[expect]
+value = "(7.0, 1, [1.0, 1.0])"

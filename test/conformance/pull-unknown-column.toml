@@ -1,0 +1,14 @@
+status = "active"
+title = "Pull a column that is not there"
+section = "tables.md#order"
+program = '''`pull(age)` on a table without `age`'''
+expected = '''`unknown-column`'''
+
+[run]
+source = '''
+visits := Table([{id = 2, name = "Bo", score = None}, {id = 1, name = "Ada", score = 2.5}, {id = 3, name = "Cy", score = 4.0}]) |> assert_key(id) |> arrange(id)
+visits |> pull(age)
+'''
+
+[expect]
+diagnostic = "unknown-column"

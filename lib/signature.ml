@@ -36,14 +36,19 @@ let row level (row : Prelude.row) =
       | Primitive_text Int -> [ string ], int
       | Primitive_text Float -> [ string ], float
       | Primitive_text Bool -> [ string ], bool
+      | Stored_value -> [ T.fresh_element level ], T.single (T.fresh_base level)
     in
     ( arguments
     , (match invalid with
        | Fails -> value
        | Is_missing -> T.optional value) )
   | Size -> [ T.vector (T.fresh_element level) ], int
-  | Reverse | Sorted | Deduplicate ->
+  | Reverse | Deduplicate ->
     let a = T.vector (T.fresh_element level) in
+    [ a ], a
+  | Sorted ->
+    let a = T.fresh_element level in
+    let a = T.vector { a with base = T.fresh_base ~kind:Sortable level } in
     [ a ], a
   | Map_each ->
     let a = T.fresh_element level

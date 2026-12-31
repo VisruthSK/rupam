@@ -60,7 +60,7 @@ exception Violation of string
 type binders =
   { values : (int * Ground.t) list
   ; columns : string list option
-  ; constructors : (string * int) list
+  ; constructors : (string * (string * int) list) list
   }
 
 let violation items =
@@ -116,11 +116,17 @@ let violation items =
            within names arm.body)
         arms
     | Construct (tag, arguments) ->
-      (match List.assoc_opt tag scope.constructors with
+      let declared =
+        match Ground.payload e.typ with
+        | Variant (name, _) | Enum { name; _ } ->
+          Option.bind (List.assoc_opt name scope.constructors) (List.assoc_opt tag)
+        | _ -> None
+      in
+      (match declared with
        | Some arity when arity <> List.length arguments ->
          broken "constructor %s takes %d values" tag arity
        | _ -> List.iter (walk scope) arguments)
-    | Embedded (Transform (Table t | Lookup t)) -> table scope t
+    | Embedded (Transform (Table t | Lookup t | Pull t)) -> table scope t
     | _ -> List.iter (walk scope) (children e)
   and table scope t =
     let start =
@@ -150,8 +156,8 @@ let violation items =
          (stages t))
   in
   let item scope = function
-    | Variant (_, constructors) ->
-      { scope with constructors = constructors @ scope.constructors }
+    | Variant (name, constructors) ->
+      { scope with constructors = (name, constructors) :: scope.constructors }
     | Define (id, value) ->
       walk scope value;
       bind scope [ id, value.typ ]
@@ -170,7 +176,7 @@ let loaded items =
   let found = ref [] in
   let visit e =
     match e.node with
-    | Embedded (Transform (Table t | Lookup t)) -> found := loaded_by t @ !found
+    | Embedded (Transform (Table t | Lookup t | Pull t)) -> found := loaded_by t @ !found
     | _ -> ()
   in
   List.iter

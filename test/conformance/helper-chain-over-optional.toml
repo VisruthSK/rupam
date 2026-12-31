@@ -1,0 +1,16 @@
+status = "active"
+title = "A helper chain called on an optional value"
+section = "types.md#inference-core"
+program = '''`h1(x) := h0(x) + x`, where `h0(x) := x + 1.0`, on `1.5` and `None`'''
+expected = '''`None` stays `None`'''
+
+[run]
+source = '''
+h0(x) := x + 1.0
+h1(x) := h0(x) + x
+xs := [1.5, None]
+r := (h1(xs[1]), h1(xs[2]))
+'''
+
+[expect]
+value = "(4.0, None)"

@@ -149,12 +149,14 @@ let evaluate ?(root = Sys.getcwd ()) source =
     }
 ;;
 
-let cell = function
-  | Arrow_result.Missing -> "None"
+let cell typ (value : Arrow_result.value) =
+  match value with
+  | Missing -> "None"
   | Unsupported -> "?"
   | Bool b -> Display.bool b
   | Int i -> Int64.to_string i
   | Float f -> Display.float f
+  | Text s when Ground.levels typ <> None -> s
   | Text s -> Display.quote s
   | Date d -> Display.date_literal (Calendar.to_iso d)
   | Time t -> Display.time_literal (Time_of_day.to_iso t)
@@ -162,10 +164,10 @@ let cell = function
 
 let rows session name =
   let result = Session.result session (Session.table session name) in
-  let names = List.map fst (Session.table session name).schema in
-  ( names
+  let schema = (Session.table session name).schema in
+  ( List.map fst schema
   , List.init (Session.total result) (fun row ->
-      List.map (fun n -> cell (snd (Session.cell result ~row n))) names) )
+      List.map (fun (n, typ) -> cell typ (snd (Session.cell result ~row n))) schema) )
 ;;
 
 let fits typ (value : Arrow_result.value) =
@@ -197,7 +199,7 @@ let misfit session name =
                    column
                    (row + 1)
                    name
-                   (cell value)
+                   (cell typ value)
                    (Ground.display typ)))
          (Seq.init (Session.total result) Fun.id))
     table.schema
@@ -367,6 +369,7 @@ let same ordering expected actual =
 
 let parquet_cell typ = function
   | None -> "None"
+  | Some text when Ground.levels typ <> None -> text
   | Some text ->
     (match Ground.scalar typ with
      | Bool -> Display.bool (text = "true")
@@ -381,6 +384,7 @@ let parquet_cell typ = function
      | Tuple _
      | Record _
      | Table _
+     | Enum _
      | Newtype _
      | Arrow _
      | Nested _
@@ -560,6 +564,10 @@ let on_compiled target fixture =
   | _ -> Unspecified
 ;;
 
+let load_library () =
+  ignore (Elaborate.environment ~directory:"." ~strict:true () : Scope.env)
+;;
+
 let on_targets target fixtures =
   if Target.runs_sessions target
   then (
@@ -573,7 +581,9 @@ let on_targets target fixtures =
               Session.Dev.reset session;
               fixture, check ~session fixture)
            fixtures))
-  else concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures
+  else (
+    load_library ();
+    concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures)
 ;;
 
 let on_target target fixture = snd (List.hd (on_targets target [ fixture ]))
