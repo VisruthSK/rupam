@@ -18,10 +18,12 @@ let%expect_test "every reduction has a fixture on the columns of a row" =
            In_channel.input_all
        in
        List.iter
-         (fun (name, _) ->
-            if not (Astring.String.is_infix ~affix:("fn(x) " ^ name ^ "(") text)
-            then Printf.printf "%s lacks %s\n" fixture name)
-         Rupam.Prelude.reductions)
+         (function
+           | name, Rupam.Prelude.Reduction _
+             when not (Astring.String.is_infix ~affix:("fn(x) " ^ name ^ "(") text) ->
+             Printf.printf "%s lacks %s\n" fixture name
+           | _ -> ())
+         Rupam.Prelude.all)
     [ "across-row-every-reduction"
     ; "across-row-reductions-skip"
     ; "across-row-reductions-keep"
