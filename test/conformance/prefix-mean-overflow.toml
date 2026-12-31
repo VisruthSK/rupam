@@ -1,0 +1,14 @@
+status = "active"
+title = "Overflow of a prefix mean"
+section = "stdlib.md#transforms"
+program = '''`cummean(x, order_by = o)` over `1e308` twice and `-1e308`'''
+expected = '''arithmetic-overflow: the second prefix adds up to more than a Float holds, though its mean would not'''
+
+[run]
+source = '''
+values := Table([{o = 1, x = 1e308}, {o = 2, x = 1e308}, {o = 3, x = -1e308}])
+result := values |> mutate(m := cummean(x, order_by = o))
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"
