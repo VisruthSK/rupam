@@ -1,0 +1,15 @@
+status = "active"
+title = "Arithmetic over a constant vector"
+section = "types.md#constants"
+program = '''`[1, 2] * 10` used to index a vector'''
+expected = '''the products are constants'''
+
+[run]
+source = '''
+picks := [1, 2] * 1 + [0, 1]
+units := ["week", "month", "year"]
+floor_date(d"2026-07-04", units[picks[2]])
+'''
+
+[expect]
+value = '''2026-01-01'''

@@ -1,0 +1,14 @@
+status = "active"
+title = "A call with constant arguments is a constant"
+section = "types.md#constants"
+program = '''`floor_date(d"2026-07-04", unit(1))` with `unit(x) := "month"`'''
+expected = '''the result of the function is the unit'''
+
+[run]
+source = '''
+unit(x) := "month"
+floor_date(d"2026-07-04", unit(1))
+'''
+
+[expect]
+value = '''2026-07-01'''

@@ -67,7 +67,7 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
-  ; constants : Draft.constant Stamps.t
+  ; constants : Constant.known
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -295,6 +295,18 @@ let helper env (id : C.id) =
       | _, Helper h when h.id.stamp = id.stamp -> Some h
       | _ -> None)
     env.names
+;;
+
+let evaluate env e =
+  let callee id =
+    Option.map
+      (fun (h : helper) : Constant.callee ->
+         { parameters = List.map (fun (p : parameter) -> p.id) h.parameters
+         ; body = h.body
+         })
+      (helper env id)
+  in
+  Constant.evaluate ~callee env.constants e
 ;;
 
 let rec origin : 't 'e. env -> ('t, 'e) C.relation -> string =

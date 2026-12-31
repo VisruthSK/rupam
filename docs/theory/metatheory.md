@@ -74,6 +74,11 @@ these roles and requirements remain outside the checked calculus.
 | `Enum.order_by_position`, `Enum.name_injective` | Comparing two enum values is comparing the positions of their names in the declaration, and a name stands for one level. [Types](../spec/types.md#variants-and-enums) |
 | `Enum.reorder_total`, `Enum.reorder_keeps_equality` | Reordering gives every level exactly one place in the new order, and two reordered values are equal exactly when the values were, so `==`, `in` and joins do not depend on the order. [Types](../spec/types.md#variants-and-enums) |
 | `Enum.position_stored`, `Enum.store_injective` | A stored value gives back the level that it was written from. [Types](../spec/types.md#variants-and-enums) |
+| `Expr.constant_sound` | Evaluating a constant while checking gives the value that checked execution gives, and an expression reported as certain to fail always fails. Vectors and columns are treated as unknown. [Types](../spec/types.md#constants) |
+
+Not yet proved for constants: calls to functions, `match`, records, and the
+primitives other than `Int` addition and Bool logic. The `constant-*` conformance
+cases and the property tests cover them.
 
 Not yet proved for enums: that the checker's order of a value is the order its
 column has, and rejects every combination of two orders. The `enum-reorder*`

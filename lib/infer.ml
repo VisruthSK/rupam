@@ -1666,28 +1666,16 @@ and path ctx pieces =
 and constant_value ctx (e : C.expr) : C.constant option =
   match (C.inlined e).node with
   | Constant c -> Some c
-  | Variable id when Scope.Stamps.mem id.stamp ctx.env.constants ->
-    Some (Scope.Stamps.find id.stamp ctx.env.constants)
-  | Text parts ->
-    let piece = function
-      | C.Fixed s -> Some s
-      | Shown (x, None) -> Option.map C.constant_text (constant_value ctx x)
-      | Shown (_, Some _) -> None
-    in
-    let rec collect acc = function
-      | [] -> Some (Text (String.concat "" (List.rev acc)) : C.constant)
-      | part :: rest ->
-        (match piece part with
-         | Some s -> collect (s :: acc) rest
-         | None -> None)
-    in
-    collect [] parts
-  | _ when C.shape e = Columnar -> None
   | _ ->
-    (match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
-     | Int, Some f -> Some (Int (Integer.of_int (Float.to_int f)))
-     | Float, Some f -> Some (Float f)
-     | _ -> None)
+    (match Scope.evaluate ctx.env e with
+     | Value v -> Constant.literal e.typ v
+     | Fails d -> raise (Diagnostic.Error d)
+     | Unknown when C.shape e = Columnar -> None
+     | Unknown ->
+       (match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
+        | Int, Some f -> Some (Int (Integer.of_int (Float.to_int f)))
+        | Float, Some f -> Some (Float f)
+        | _ -> None))
 
 and interpolate ctx span pieces =
   let piece = function

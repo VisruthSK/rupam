@@ -1,0 +1,355 @@
+module C = Draft
+module T = Types
+module Stamps = Map.Make (Int)
+
+type nothing = |
+type value = nothing Value.t
+type known = value Stamps.t
+
+type outcome =
+  | Value of value
+  | Fails of Diagnostic.t
+  | Unknown
+
+type callee =
+  { parameters : C.id list
+  ; body : C.expr
+  }
+
+exception Not_constant
+exception Exhausted
+
+let step_limit = 100_000
+
+let literal (typ : T.t) (value : value) : C.constant option =
+  match value, T.repr (T.scalar typ) with
+  | Int i, Int -> Some (Int i)
+  | Int i, Var _ -> Some (Number i)
+  | Float f, Float -> Some (Float f)
+  | Text s, Path -> Some (Path s)
+  | Text s, _ -> Some (Text s)
+  | Bool b, _ -> Some (Bool b)
+  | Date d, _ -> Some (Date d)
+  | Time t, _ -> Some (Time t)
+  | Regex r, _ -> Some (Regex r)
+  | Picture p, _ -> Some (Picture p)
+  | _ -> None
+;;
+
+let exact (row : Prelude.row) =
+  match row with
+  | Round_digits -> false
+  | Map_each | Retain | Accumulate -> false
+  | Parse (Stored_value _, _) -> false
+  | _ -> true
+;;
+
+let takes_list (row : Prelude.row) =
+  match row with
+  | Present | Absent | Size | Reverse | Sorted | Deduplicate -> true
+  | _ -> false
+;;
+
+let is_list : value -> bool = function
+  | List _ -> true
+  | _ -> false
+;;
+
+let level (typ : T.t) name : value option =
+  Option.bind (T.enum_order typ) (fun (order : T.order) ->
+    Option.map
+      (fun position : value -> Level (position, name))
+      (List.find_index (String.equal name) order.listing))
+;;
+
+let visited (e : C.expr) =
+  match e.node with
+  | Lambda _ | Embedded _ -> []
+  | Let (_, value, _) -> [ value ]
+  | Foreign (_, _, xs) -> xs
+  | _ ->
+    List.filter_map
+      (fun (demand, x) ->
+         match demand with
+         | Core.Same_rows | Whole_group -> Some x
+         | Selected _ | Matched _ -> None)
+      (C.operands e)
+;;
+
+let within (outer : Syntax.span) (inner : Syntax.span) =
+  let start, finish = outer
+  and first, last = inner in
+  String.equal start.pos_fname first.pos_fname
+  && start.pos_cnum <= first.pos_cnum
+  && last.pos_cnum <= finish.pos_cnum
+;;
+
+let is_vector (typ : T.t) = T.shape_now typ.shape = Some Vector
+
+let evaluate ~callee known e =
+  let steps = ref 0 in
+  let spend n =
+    if n > step_limit - !steps then raise Exhausted;
+    steps := !steps + n
+  in
+  let failing (e : C.expr) (f : unit -> value) : value =
+    try f () with
+    | Value.Failed failure ->
+      let code, message =
+        Value.explain ~integral:(T.repr (T.scalar e.typ) = Int) failure
+      in
+      Diagnostic.fail ~span:e.span code message
+    | Diagnostic.Error ({ span = None; _ } as d) ->
+      raise (Diagnostic.Error { d with span = Some e.span })
+  in
+  let at_call (e : C.expr) (f : unit -> value) : value =
+    try f () with
+    | Diagnostic.Error ({ span = Some span; _ } as d) when not (within e.span span) ->
+      raise (Diagnostic.Error { d with span = Some e.span })
+  in
+  let rec eval known (e : C.expr) : value =
+    let here = eval known in
+    let every (xs : C.expr list) : value list =
+      let values =
+        List.map
+          (fun x ->
+             match here x with
+             | v -> Some v
+             | exception Not_constant -> None)
+          xs
+      in
+      if List.mem None values then raise Not_constant;
+      List.map Option.get values
+    in
+    let unknown () =
+      ignore (every (visited e));
+      raise Not_constant
+    in
+    let each xs f : value =
+      let values = every xs in
+      if not (is_vector e.typ)
+      then failing e (fun () -> f values)
+      else (
+        let columns =
+          List.map2
+            (fun (x : C.expr) (v : value) ->
+               match v with
+               | List items when is_vector x.typ -> Some items, v
+               | _ -> None, v)
+            xs
+            values
+        in
+        match
+          List.sort_uniq
+            compare
+            (List.filter_map (fun (items, _) -> Option.map List.length items) columns)
+        with
+        | [] -> raise Not_constant
+        | [ length ] ->
+          spend (length * List.length xs);
+          let rows =
+            List.fold_right
+              (fun (items, v) rows ->
+                 match items with
+                 | Some items -> List.map2 List.cons items rows
+                 | None -> List.map (List.cons v) rows)
+              columns
+              (List.init length (fun _ -> []))
+          in
+          List (List.map (fun row -> failing e (fun () -> f row)) rows)
+        | _ -> failing e (fun () -> raise (Value.Failed Unequal_lengths)))
+    in
+    let scalars f values =
+      if List.exists is_list values then raise Not_constant else f values
+    in
+    spend 1;
+    match e.node with
+    | Constant (Number i) when T.repr (T.scalar e.typ) = Float ->
+      Float (Integer.to_float i)
+    | Constant c -> Value.constant c
+    | Absent -> Missing
+    | Variable id ->
+      (match Stamps.find_opt id.stamp known with
+       | Some v -> v
+       | None -> raise Not_constant)
+    | Nominal x -> here x
+    | Use { instance = Some x; _ } -> at_call e (fun () -> here x)
+    | Use { used; given; instance = None } ->
+      let given = every given in
+      (match callee used with
+       | None -> raise Not_constant
+       | Some { parameters; body } ->
+         let known =
+           List.fold_left2
+             (fun known (id : C.id) v -> Stamps.add id.stamp v known)
+             known
+             parameters
+             given
+         in
+         (match at_call e (fun () -> eval known body), T.repr (T.scalar e.typ) with
+          | Int i, Float -> Float (Integer.to_float i)
+          | v, _ -> v))
+    | Apply ({ node = Lambda (ids, body); _ }, xs) when List.compare_lengths ids xs = 0 ->
+      let known =
+        List.fold_left2
+          (fun known (id : C.id) v -> Stamps.add id.stamp v known)
+          known
+          ids
+          (every xs)
+      in
+      eval known body
+    | Let (id, v, body) ->
+      (match here v with
+       | v -> eval (Stamps.add id.stamp v known) body
+       | exception Not_constant -> eval (Stamps.remove id.stamp known) body)
+    | Tuple xs -> Tuple (every xs)
+    | List xs -> List (every xs)
+    | Record fields ->
+      Record (List.combine (List.map fst fields) (every (List.map snd fields)))
+    | Field (x, name) ->
+      (match here x with
+       | Record fields when List.mem_assoc name fields -> List.assoc name fields
+       | _ -> raise Not_constant)
+    | Construct (name, xs) ->
+      (match level e.typ name, xs with
+       | Some v, [] -> v
+       | None, [] when T.enum_order e.typ <> None -> raise Not_constant
+       | _ -> Variant (name, every xs))
+    | Element (x, i) ->
+      (match every (x :: Option.to_list i) with
+       | [ List items ] -> failing e (fun () -> Value.item items (List.length items))
+       | [ List items; Int i ] ->
+         failing e (fun () -> Value.item items (Integer.to_int i))
+       | _ -> raise Not_constant)
+    | Slice (x, low, high) ->
+      (match every (x :: (Option.to_list low @ Option.to_list high)) with
+       | List items :: _ ->
+         let bound none = Option.fold ~none ~some:(fun i -> position (here i)) in
+         let first = bound 1 low
+         and last = bound (List.length items) high in
+         failing e (fun () -> Value.slice items first last)
+       | _ -> raise Not_constant)
+    | Sequence (low, high) ->
+      (match every [ low; high ] with
+       | [ Int low; Int high ] ->
+         let low = Integer.to_int low in
+         let length = max 0 (Integer.to_int high - low + 1) in
+         spend length;
+         List (List.init length (fun k : value -> Int (Integer.of_int (low + k))))
+       | _ -> raise Not_constant)
+    | Member (x, set) when not (is_vector e.typ) ->
+      (match every [ x; set ] with
+       | [ Missing; _ ] -> Missing
+       | [ v; List items ] ->
+         spend (List.length items);
+         Bool (List.exists (Value.equal_values v) items)
+       | _ -> raise Not_constant)
+    | Match (x, arms) ->
+      let v = here x in
+      let taken (arm : C.arm) =
+        Option.bind (Value.matches [] arm.pattern v) (fun bound ->
+          let known =
+            List.fold_left (fun known (stamp, v) -> Stamps.add stamp v known) known bound
+          in
+          match arm.guard with
+          | None -> Some (known, arm.body)
+          | Some guard ->
+            (match eval known guard with
+             | Bool true -> Some (known, arm.body)
+             | Bool false -> None
+             | _ -> raise Not_constant))
+      in
+      if is_vector x.typ then raise Not_constant;
+      (match List.find_map taken arms with
+       | Some (known, body) -> eval known body
+       | None -> failing e (fun () -> raise (Value.Failed Unmatched)))
+    | Text pieces when not (is_vector e.typ) ->
+      let shown =
+        List.filter_map
+          (function
+            | C.Fixed _ -> None
+            | Shown (x, format) -> Some (x, format))
+          pieces
+      in
+      let values = every (List.map fst shown) in
+      if
+        List.exists (fun (_, format) -> format <> None) shown
+        || List.exists is_list values
+      then raise Not_constant;
+      if List.mem Value.Missing values
+      then Missing
+      else (
+        let rec joined (pieces : C.piece list) values =
+          match pieces, values with
+          | Fixed s :: pieces, _ -> s :: joined pieces values
+          | Shown _ :: pieces, v :: values ->
+            Value.shown
+              ~other:(fun (v : nothing) ->
+                match v with
+                | _ -> .)
+              v
+            :: joined pieces values
+          | _ -> []
+        in
+        Text (String.concat "" (joined pieces values)))
+    | Builtin (((Reverse | Sorted | Deduplicate) as row), [ x ]) -> builtin row [ here x ]
+    | Builtin (Sequence, _) -> unknown ()
+    | Builtin (row, xs) when exact row ->
+      if takes_list row then builtin row (every xs) else each xs (scalars (builtin row))
+    | Invoke (f, xs) when Function.exact f && Value.defines f ->
+      each xs (scalars (Value.invoke f))
+    | If (c, yes, no) when not (is_vector c.typ) ->
+      (match here c with
+       | Bool true -> here yes
+       | Bool false -> here no
+       | _ -> raise Not_constant)
+    | Coalesce (x, instead) when not (is_vector e.typ) ->
+      (match here x with
+       | Missing -> here instead
+       | v -> v)
+    | Require x when not (is_vector e.typ) ->
+      (match here x with
+       | Missing -> failing e (fun () -> raise (Value.Failed Missing_condition))
+       | v -> v)
+    | Unary (op, x) ->
+      each [ x ] (scalars (fun values -> Value.unary op (List.hd values)))
+    | Binary (((And | Or) as op), a, b) when not (is_vector e.typ) ->
+      (match op, here a with
+       | And, (Bool false as v) | Or, (Bool true as v) -> v
+       | _, v -> Value.binary op v (here b))
+    | Binary (Power, _, _) -> unknown ()
+    | Binary (op, a, b) ->
+      each [ a; b ] (fun values ->
+        match op, values with
+        | (Equal | Not_equal), [ a; b ] -> Value.binary op a b
+        | Mod, ([ Float _; _ ] | [ _; Float _ ]) -> raise Not_constant
+        | _, [ a; b ] when not (is_list a || is_list b) -> Value.binary op a b
+        | _ -> raise Not_constant)
+    | Convert x -> each [ x ] (fun values -> converted e.typ (List.hd values))
+    | _ -> unknown ()
+  and position = function
+    | (Int i : value) -> Integer.to_int i
+    | _ -> raise Not_constant
+  and builtin row xs = Value.builtin ~call:(fun _ _ -> raise Not_constant) row xs
+  and converted typ v =
+    match v, T.repr (T.scalar typ) with
+    | Missing, _ -> Missing
+    | Int i, Float -> Float (Integer.to_float i)
+    | Bool b, Float -> Float (if b then 1. else 0.)
+    | Bool b, Int -> Int (if b then Integer.one else Integer.zero)
+    | Float f, Int ->
+      if Float.abs f > Integer.to_float Integer.max
+      then raise (Value.Failed Outside_conversion)
+      else Int (Integer.of_int (Float.to_int f))
+    | Level (_, name), _ ->
+      (match level typ name with
+       | Some v -> v
+       | None -> raise Not_constant)
+    | ((Int _ | Float _) as v), (Int | Float | Var _) -> v
+    | _ -> raise Not_constant
+  in
+  match eval known e with
+  | v -> Value v
+  | exception (Not_constant | Exhausted) -> Unknown
+  | exception Diagnostic.Error d -> Fails d
+;;

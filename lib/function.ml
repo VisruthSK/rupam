@@ -24,6 +24,7 @@ type t =
   ; domain : domain option
   ; range : range
   ; overflows : bool
+  ; exact : bool
   ; vectorised_in_r : bool
   ; native : native
   }
@@ -32,6 +33,7 @@ let external_
       ?domain
       ?(range = Anything)
       ?(overflows = false)
+      ?(exact = true)
       ?(vectorised_in_r = false)
       name
       takes
@@ -51,6 +53,7 @@ let external_
   ; domain
   ; range
   ; overflows
+  ; exact
   ; vectorised_in_r
   ; native = { r; tidypolars; polars; python }
   }
@@ -60,7 +63,7 @@ let x = arg 0
 let double code = call "as.numeric" [ code ]
 let int64 code = meth code "cast" [ name ~from:"pl" "Int64" ]
 
-let maths ?domain ?range ?overflows ?polars name =
+let maths ?domain ?range ?overflows ?exact ?polars name =
   external_
     name
     [ Float ]
@@ -68,6 +71,7 @@ let maths ?domain ?range ?overflows ?polars name =
     ?domain
     ?range
     ?overflows
+    ?exact
     ~vectorised_in_r:true
     ~r:(call name [ x ])
     ~polars:(Option.value polars ~default:(meth x name []))
@@ -143,10 +147,10 @@ let white_space =
 
 let all =
   [ maths "sqrt" ~domain:Nonnegative ~range:Above_zero_with_argument
-  ; maths "exp" ~range:At_least_zero ~overflows:true
-  ; maths "log" ~domain:Positive
-  ; maths "log2" ~domain:Positive ~polars:(meth x "log" [ Whole 2 ])
-  ; maths "log10" ~domain:Positive
+  ; maths "exp" ~exact:false ~range:At_least_zero ~overflows:true
+  ; maths "log" ~exact:false ~domain:Positive
+  ; maths "log2" ~exact:false ~domain:Positive ~polars:(meth x "log" [ Whole 2 ])
+  ; maths "log10" ~exact:false ~domain:Positive
   ; external_
       "str_length"
       [ String ]
@@ -189,6 +193,7 @@ let name f = f.name
 let signature f = List.map Types.single f.takes, Types.single f.gives
 let domain f = f.domain
 let range f = f.range
+let exact f = f.exact
 let overflows f = f.overflows
 let vectorised_in_r f = f.vectorised_in_r
 let native f = f.native

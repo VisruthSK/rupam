@@ -830,6 +830,65 @@ let values_run body =
     | _ -> true)
 ;;
 
+let constants = ref 0
+
+let constant_values body =
+  let elaborated source = Elaborate.program (scope ()) (Frontend.read source) in
+  let run items = fst (Reference.run ~root:(Sys.getcwd ()) [] items) in
+  let source = value_source body in
+  match elaborated source with
+  | env, items ->
+    let known (id : Program.id) =
+      Option.map
+        (Value.written
+           ~other:(fun (v : Constant.nothing) ->
+             match v with
+             | _ -> .)
+           (Printf.sprintf "%h"))
+        (Scope.Stamps.find_opt id.stamp env.constants)
+    in
+    (match List.rev items with
+     | Program.Define (id, _) :: _ when known id <> None ->
+       incr constants;
+       let constant = Option.get (known id) in
+       (match List.assoc id.stamp (run items) with
+        | v when Reference.exact v = constant -> true
+        | v ->
+          refute
+            (Source source)
+            (Printf.sprintf
+               "%s\nconstant: %s\nreference: %s"
+               source
+               constant
+               (Reference.exact v))
+        | exception Diagnostic.Error d ->
+          refute
+            (Source source)
+            (Printf.sprintf "%s\nconstant: %s\nreference: %s" source constant d.message))
+     | _ -> true)
+  | exception Diagnostic.Error d ->
+    let depends_on_data =
+      Printf.sprintf
+        "on := length(pull(Table([{a = 1}]), a)) == 1\nx := if (on) %s else %s"
+        body
+        body
+    in
+    (match elaborated depends_on_data with
+     | exception Diagnostic.Error _ -> true
+     | _, items ->
+       incr constants;
+       (match run items with
+        | exception Diagnostic.Error d' when d.code = d'.code -> true
+        | exception Diagnostic.Error d' ->
+          refute
+            (Source source)
+            (Printf.sprintf "%s\nchecker: %s\nreference: %s" source d.message d'.message)
+        | _ ->
+          refute
+            (Source source)
+            (Printf.sprintf "%s\nchecker: %s\nreference: a value" source d.message)))
+;;
+
 let reference_runs (p : Generated.program) =
   let p = relocate p in
   let source = Generated.source p in
@@ -1164,6 +1223,11 @@ let () =
         ~name:"generated values on the reference"
         (QCheck.make ~print:value_source values)
         (guarded (fun body -> Source (value_source body)) values_run)
+    ; QCheck.Test.make
+        ~count:(400 * scale)
+        ~name:"constants on the reference"
+        (QCheck.make ~print:value_source values)
+        (guarded (fun body -> Source (value_source body)) constant_values)
     ; QCheck.Test.make
         ~count:(100 * scale)
         ~name:"format round trips"
