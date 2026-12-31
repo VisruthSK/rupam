@@ -1,7 +1,7 @@
 type parsed =
   | Date_text
   | Primitive_text of Primitive_text.kind
-  | Stored_value
+  | Stored_value of (string * Syntax.literal) list
 
 type invalid =
   | Fails
@@ -21,11 +21,6 @@ val expected : parsed -> string
 type row =
   | Abs
   | Sign
-  | Sqrt
-  | Exp
-  | Log
-  | Log2
-  | Log10
   | Floor
   | Ceiling
   | Trunc
@@ -35,12 +30,6 @@ type row =
   | Pmax
   | Present
   | Absent
-  | Length
-  | Lower
-  | Upper
-  | Trim
-  | Starts
-  | Ends
   | Detect
   | Absolute
   | Size
@@ -51,14 +40,8 @@ type row =
   | Retain
   | Accumulate
   | Sequence
-  | Year_of
-  | Month_of
-  | Day_of
   | Wday
   | Yday
-  | Hour_of
-  | Minute_of
-  | Second_of
   | Floor_year
   | Floor_month
   | Floor_week
@@ -90,8 +73,13 @@ type reduction =
 type builtin =
   | Row of row
   | Reduction of reduction
+  | Library of Function.t
   | Coalesce
 
+val enum_makers : (string * invalid) list
+val enum_maker : string -> invalid option
+val former_enum_makers : string list
+val enum_reorder : string
 val reads_missing : reduction -> bool
 val positional : reduction -> bool
 val all : (string * builtin) list

@@ -22,6 +22,9 @@ let check env level span view pattern =
       presence_test t;
       C.Missing, []
     | Pliteral l ->
+      (match l, T.repr (T.parts t).base with
+       | Text text, Enum enumeration -> text_is_not_a_level env span enumeration text
+       | _ -> ());
       let c = constant span l in
       expect_base span (constant_base level c) (T.parts t).base;
       C.Equals c, []

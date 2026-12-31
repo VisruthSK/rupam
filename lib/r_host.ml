@@ -172,7 +172,7 @@ let strict body =
           | Constant _ | Variable _ | Unary _ | Convert _ | Nominal _ -> false
           | Binary ((And | Or), _, _) -> true
           | Binary _ -> false
-          | Builtin ((Lower | Upper | Trim), _) -> false
+          | Invoke (f, _) -> not (Function.vectorised_in_r f)
           | Builtin (row, _) -> not (Prelude.arithmetic row)
           | _ -> true)
        body)
@@ -202,6 +202,7 @@ let vectorised names bound body =
     | Unary (Negate, x) | Convert x | Nominal x -> arithmetic x
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) -> arithmetic a && arithmetic b
     | Builtin (row, xs) -> Prelude.arithmetic row && List.for_all arithmetic xs
+    | Invoke (f, xs) -> Function.vectorised_in_r f && List.for_all arithmetic xs
     | Lift (bound, body) ->
       List.for_all (fun (_, x) -> arithmetic x) bound && arithmetic body
     | _ -> false
@@ -448,7 +449,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     match List.filter (fun (_, typ) -> T.levels typ <> None) t.schema with
     | [] -> table
     | columns ->
-      let text (name, _) = R.Named (name, R.call "as.character" [ R.Name name ]) in
+      let text (name, _) = R.Named (name, R.call "as.character" [ R.Column name ]) in
       R.pipe table (R.Call (R.Name "mutate", List.map text columns))
   ;;
 
@@ -461,17 +462,15 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Constant c -> Dplyr.constant c
     | Absent -> none e.typ
     | Variable { stamp = 0; name } ->
+      let lambda params body =
+        let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
+        R.Function (ps, body (List.map (fun p -> R.Name p) ps))
+      in
       (match Prelude.find name, e.typ.base with
        | Some (Row row), Arrow (params, result) ->
-         let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
-         R.Function
-           ( ps
-           , builtin
-               row
-               ~checked:(Host.checked names)
-               ~types:params
-               ~result
-               (List.map (fun p -> R.Name p) ps) )
+         lambda params (builtin row ~checked:(Host.checked names) ~types:params ~result)
+       | Some (Library f), Arrow (params, _) ->
+         lambda params (fun args -> Dplyr.filled args (Function.native f).r)
        | _ -> R.Name name)
     | Variable id -> name id
     | Absolute_path location -> Dplyr.file_path names location
@@ -483,8 +482,11 @@ module Make (Tables : Dplyr.TABLES) = struct
         (match invalid with
          | Fails -> Dplyr.parsed_value ~checked:(Host.checked names) Date_text text day
          | Is_missing -> day)
-    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
-      let levels = Host.stored e in
+    | Builtin (Parse ((Stored_value [] as expected), _), [ x ]) ->
+      let missing = R.call "as.character" [ R.Name "NA" ] in
+      Dplyr.parsed_value ~checked:(Host.checked names) expected (go x) missing
+    | Builtin (Parse ((Stored_value mapping as expected), invalid), [ x ]) ->
+      let levels = Host.stored e.span mapping in
       let checked = Host.checked names in
       let value = go x in
       if invalid = Fails && (not checked) && Host.stored_as_named levels
@@ -495,7 +497,7 @@ module Make (Tables : Dplyr.TABLES) = struct
           R.Index (level_names (List.map fst levels), R.call "match" [ value; stored ])
         in
         match invalid with
-        | Fails -> Dplyr.parsed_value ~checked Stored_value value named
+        | Fails -> Dplyr.parsed_value ~checked expected value named
         | Is_missing -> named)
     | Builtin (Sorted, [ x ]) when T.levels x.typ <> None ->
       let levels = Option.get (T.levels x.typ) in
@@ -513,6 +515,8 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~types:(List.map (fun (a : C.expr) -> a.typ) args)
         ~result:e.typ
         (List.map (in_domain names e go) (Host.patterns Icu row args))
+    | Invoke (f, args) ->
+      Dplyr.filled (List.map (in_domain names e go) args) (Function.native f).r
     | Unary (Not, x) -> R.Not (go x)
     | Unary (Negate, x) -> R.Negate (go x)
     | Binary (Approx, a, b) -> Dplyr.approximately (go a) (go b)
@@ -686,6 +690,14 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~span:e.span
         Dialect_capability
         ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
+    | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+      R.qualified
+        "dplyr"
+        (if positions < 0 then "lead" else "lag")
+        ([ R.Positional (go input)
+         ; R.Named ("n", R.Number (string_of_int (abs positions)))
+         ]
+         @ Option.to_list (Option.map (fun d -> R.Named ("default", go d)) default))
     | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
       when C.shape e = Scalar ->
       let checked = Host.checked names in
@@ -897,6 +909,9 @@ module Make (Tables : Dplyr.TABLES) = struct
          Location.here_suffix)
   ;;
 
+  let plain = lazy (Preamble.helpers Adapters.r)
+  let tabular = lazy (Preamble.helpers (Adapters.r ^ Tables.adapters))
+
   let script ?(printing = Host.Native) root items =
     let names = Host.printing printing (names root) in
     let body = statements names items in
@@ -908,9 +923,8 @@ module Make (Tables : Dplyr.TABLES) = struct
       | true, Here -> here_root :: body
       | _ -> body
     in
-    let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
-    let code = fst (R.program body) in
-    let setup = [ R.Verbatim (Preamble.used adapters code) ] in
+    let helpers = Lazy.force (if C.tabular items then tabular else plain) in
+    let setup = [ R.Verbatim (Preamble.used helpers (R.used_names body)) ] in
     let setup =
       if C.texts_ordered items then setup @ [ R.Verbatim byte_order ] else setup
     in

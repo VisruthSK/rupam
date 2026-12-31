@@ -143,13 +143,10 @@ let conditions ~each_row ~stops e =
           false
         | Convert x | Nominal x | Unary (Negate, x) -> through scope x
         | Builtin ((Abs | Floor | Ceiling | Trunc | Round), [ x ]) -> through scope x
-        | Builtin ((Sqrt | Log | Log2 | Log10), [ x ]) ->
-          absorbed scope x;
-          in_domain scope e;
-          false
-        | Builtin (Exp, [ x ]) ->
-          absorbed scope x;
-          true
+        | Invoke (f, _) ->
+          absorb_operands ();
+          if Option.is_some (Function.domain f) then in_domain scope e;
+          Function.overflows f
         | Builtin (Parse (Date_text, Fails), [ s; _ ]) ->
           absorbed scope s;
           note scope (Parsed { text = s; value = e; expected = Date_text });
@@ -159,7 +156,7 @@ let conditions ~each_row ~stops e =
           absorbed scope s;
           note scope (Date_range e);
           false
-        | Builtin (Parse (((Primitive_text _ | Stored_value) as expected), Fails), [ s ])
+        | Builtin (Parse (((Primitive_text _ | Stored_value _) as expected), Fails), [ s ])
           ->
           absorbed scope s;
           note scope (Parsed { text = s; value = e; expected });

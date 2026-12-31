@@ -89,7 +89,7 @@ and 't file =
 and ('t, 'e) pairing =
   { left : ('t, 'e) relation
   ; right : ('t, 'e) relation
-  ; key : string
+  ; on : string list
   ; kind : join_kind
   ; relationship : relationship option
   ; covered : bool

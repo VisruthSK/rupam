@@ -102,7 +102,7 @@ let reductions =
   List.filter_map
     (function
       | _, Prelude.Reduction r -> Some r
-      | _, (Row _ | Coalesce) -> None)
+      | _, (Row _ | Library _ | Coalesce) -> None)
     Prelude.all
 ;;
 

@@ -58,7 +58,7 @@ let cell t = function
        | Bool -> Display.bool (String.lowercase_ascii text = "true")
        | Date -> Option.fold ~none:text ~some:Calendar.to_iso (int_of_string_opt text)
        | Time -> Option.fold ~none:text ~some:Time_of_day.to_iso (int_of_string_opt text)
-       | _ -> text)
+       | _ -> Display.cell text)
 ;;
 
 let of_arrow ?columns arrow ~ordering ~offset ~limit fields =

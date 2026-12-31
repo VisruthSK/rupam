@@ -19,7 +19,11 @@ module Scales = Core.Traversal (struct
 let expression typ node = Scales.solved (Lexing.dummy_pos, Lexing.dummy_pos) typ node
 let columnar base = Ground.column Rows.none (Ground.single base)
 let column ?(base = Ground.Float) name = expression (columnar base) (Core.Column name)
-let logged input = expression input.Core.typ (Core.Builtin (Prelude.Log, [ input ]))
+
+let logged input =
+  expression input.Core.typ (Core.Invoke (Function.named "log", [ input ]))
+;;
+
 let scale input = expression input.Core.typ (Core.Embedded { mapped = input })
 
 let%expect_test "Core reads and rewrites the expressions of a grammar without tables" =
@@ -154,9 +158,12 @@ let%expect_test "each form of a solved node takes and gives its declared types" 
        | exception Invalid_argument _ -> "refused")
   in
   let reduce r x : _ Core.form = Reduce (r, Decided Skip, x) in
-  attempt "log of a Float" amount.typ (Builtin (Log, [ amount ]));
-  attempt "log of a String" amount.typ (Builtin (Log, [ name ]));
-  attempt "log of two values" amount.typ (Builtin (Log, [ amount; amount ]));
+  attempt "log of a Float" amount.typ (Invoke (Function.named "log", [ amount ]));
+  attempt "log of a String" amount.typ (Invoke (Function.named "log", [ name ]));
+  attempt
+    "log of two values"
+    amount.typ
+    (Invoke (Function.named "log", [ amount; amount ]));
   attempt "abs that changes type" amount.typ (Builtin (Abs, [ count ]));
   attempt
     "mean of a Float"
@@ -242,13 +249,13 @@ let%expect_test "a table term has its schema's types and a join its key" =
     ; relations = []
     }
   in
-  let join ?(key = "k") base : Program.table =
+  let join ?(on = [ "k" ]) base : Program.table =
     { (side Int) with
       source =
         Join
           { left = side Int
           ; right = side base
-          ; key
+          ; on
           ; kind = Inner
           ; relationship = None
           ; covered = false
@@ -268,7 +275,7 @@ let%expect_test "a table term has its schema's types and a join its key" =
   attempt String (side Int);
   attempt Int (join Int);
   attempt Int (join String);
-  attempt Int (join ~key:"missing" Int);
+  attempt Int (join ~on:[ "k"; "missing" ] Int);
   [%expect
     {|
     built

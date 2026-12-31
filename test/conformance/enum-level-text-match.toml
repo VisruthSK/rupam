@@ -1,0 +1,15 @@
+status = "active"
+title = "Text as a pattern on an enum"
+section = "types.md#variants-and-enums"
+program = '''`match island { "Biscoe" => 1, _ => 2 }`'''
+expected = '''`type-mismatch` statically, saying to write `Biscoe`'''
+
+[run]
+source = '''
+type Island = | Torgersen | Biscoe | Dream
+p := Table([{id = 1, island = "Biscoe"}, {id = 2, island = None}, {id = 3, island = "Torgersen"}]) |> mutate(island := as_enum(island, Island))
+q := p |> mutate(n := match island { "Biscoe" => 1, _ => 2 })
+'''
+
+[expect]
+diagnostic = "type-mismatch"

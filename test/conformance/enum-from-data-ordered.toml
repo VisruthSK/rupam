@@ -1,0 +1,18 @@
+status = "active"
+title = "A match gives an ordered enum"
+section = "types.md#variants-and-enums"
+program = '''`match size {...}` with the constructors of an ordered enum, then `max`, `>=` and `slice_max`'''
+expected = '''the declared order'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+s := Table([{id = 1, size = "l"}, {id = 2, size = "h"}, {id = 3, size = "m"}])
+t := s |> mutate(size := match size { "l" => Low, "m" => Mid, _ => High })
+r := t |> mutate(late := size >= Mid, under := size < max(size)) |> slice_max(size, n = 2) |> arrange(size)
+'''
+
+[expect]
+value = '''id,size,late,under
+3,Mid,TRUE,TRUE
+2,High,TRUE,FALSE'''

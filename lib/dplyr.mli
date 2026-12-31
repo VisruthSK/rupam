@@ -14,6 +14,7 @@ val primitive_value
   -> R_syntax.expr
   -> R_syntax.expr
 
+val filled : R_syntax.expr list -> Host_code.t -> R_syntax.expr
 val parse_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
 
 val add_months
@@ -165,7 +166,7 @@ module type TABLES = sig
   val join
     :  R_syntax.expr
     -> R_syntax.expr
-    -> key:string
+    -> on:string list
     -> kind:Program.join_kind
     -> relationship:Program.relationship option
     -> columns:string list
@@ -174,6 +175,7 @@ module type TABLES = sig
   val rows : column list -> R_syntax.expr
   val bind_rows : R_syntax.expr list -> R_syntax.expr
   val builtin : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+  val template : Function.native -> Host_code.t
   val order_by : (string * Program.direction) list -> R_syntax.expr
   val order_name : (string * Program.direction) list -> string option
   val nests_ordered_windows : bool

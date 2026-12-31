@@ -1,0 +1,14 @@
+status = "active"
+title = "Lag and lead of a vector"
+section = "stdlib.md#transforms"
+program = '''`lag` and `lead` of `[1, 2, 3]`, with `n` of 0, 1 and past the end'''
+expected = '''shifted by the vector's own order, with `None` where nothing is left'''
+
+[run]
+source = '''
+xs := [1, 2, 3]
+(lag(xs), lead(xs), lag(xs, n = 2), lag(xs, n = 0), lead(xs, n = 0), lag(xs, n = 5), lead(xs, n = 5))
+'''
+
+[expect]
+value = '''([None, 1, 2], [2, 3, None], [None, None, 1], [1, 2, 3], [1, 2, 3], [None, None, None], [None, None, None])'''

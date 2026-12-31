@@ -1,0 +1,16 @@
+status = "active"
+title = "Equality of lists and records across two orders"
+section = "types.md#variants-and-enums"
+program = '''`==` and `!=` on lists, records and records of lists, where `a` and `b` have different orders'''
+expected = '''orders do not matter to equality at any depth'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+a := enum_reorder(Low, levels = [High, Mid, Low])
+b := enum_reorder(Low, levels = [Mid, High, Low])
+[[a] == [b], [a, High] != [b, Mid], {x = a} == {x = b}, {x = [a]} == {x = [b]}]
+'''
+
+[expect]
+value = '''[TRUE, TRUE, TRUE, TRUE]'''

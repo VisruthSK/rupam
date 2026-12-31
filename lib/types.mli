@@ -21,11 +21,20 @@ type use =
 type index
 type shape_var
 type presence_var
+type order_var
+
+type order =
+  { enum : string
+  ; listing : string list
+  ; ordered : bool
+  ; reordered : span option
+  }
 
 type t =
   { base : base
   ; shape : shape_var
   ; presence : presence_var
+  ; order : order_var
   }
 
 and base =
@@ -73,6 +82,7 @@ and var =
       ; kind : kind
       ; width : index option
       ; stamp : int
+      ; alike : var ref list
       }
   | Link of base
 
@@ -84,6 +94,7 @@ type scheme =
 
 exception Mismatch
 exception Shapes of use * use
+exception Orders of order * order
 
 val every : shape list
 val collection : shape list
@@ -106,6 +117,8 @@ val allows : shape_var -> shape -> bool
 val mono : t -> scheme
 val closed : (string * t) list -> row
 val repr : base -> base
+val same_enum : enumeration -> enumeration -> bool
+val ordered_levels : enumeration -> string
 val stored_base : enumeration -> base
 val unordered_enum : base -> enumeration option
 val needs_order : base -> bool
@@ -126,10 +139,22 @@ val display_base : base -> string
 val numeric : base -> bool
 val unify : ?at:span -> t -> t -> unit
 val unify_base : ?at:span -> base -> base -> unit
+
+(** Unify two types whose enums may list their levels in different orders, as [==]
+    does. *)
+val unify_alike : ?at:span -> base -> base -> unit
+
 val restrict : ?at:span -> shape list -> shape_var -> unit
 val merge_shapes : shape_var -> shape_var -> unit
 val join_shapes : int -> shape_var list -> shape_var
 val join_presence : int -> presence_var list -> presence_var
+val follow_orders : int -> t list -> order_var
+val tie_orders : t -> t -> unit
+val fresh_order : int -> order_var
+val known_order : order -> order_var
+val declared_order : enumeration -> order
+val enum_order : t -> order option
+val listed : order -> enumeration -> enumeration
 val at_most : presence_var -> presence_var -> unit
 
 val select_presence

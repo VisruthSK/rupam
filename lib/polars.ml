@@ -116,12 +116,35 @@ let truncate x every =
   P.meth (P.Attribute (x, "dt")) "truncate" [ P.Positional (P.Str every) ]
 ;;
 
+let rec filled args : Host_code.t -> P.expr =
+  let native ({ from; name } : Host_code.name) =
+    match from with
+    | None -> P.Name name
+    | Some from -> P.Attribute (P.Name from, name)
+  in
+  let given : Host_code.argument -> P.argument = function
+    | Positional x -> P.Positional (filled args x)
+    | Named (n, x) -> P.Keyword (n, filled args x)
+  in
+  function
+  | Argument i -> List.nth args i
+  | Matching ({ argument; refusal; _ } as matching) ->
+    (match P.unlocated (List.nth args argument) with
+     | P.Str s -> P.Str (Host_code.regex matching s)
+     | _ -> Diagnostic.fail Dialect_capability refusal)
+  | Text s -> P.Str s
+  | Whole i -> P.Int (string_of_int i)
+  | Name n -> native n
+  | Call (f, given_args) -> P.Call (native f, List.map given given_args)
+  | Method (x, name, given_args) ->
+    P.meth (filled args x) name (List.map given given_args)
+  | Attribute (x, name) -> P.Attribute (filled args x, name)
+;;
+
 let builtin (row : Prelude.row) args =
   let on x name = P.meth x name [] in
   let text x name args = P.meth (P.Attribute (x, "str")) name (positional args) in
   match row, args with
-  | (Year_of | Month_of | Day_of | Hour_of | Minute_of | Second_of), [ x ] ->
-    dt x (Prelude.row_name row)
   | Wday, [ x ] -> dt x "weekday"
   | Yday, [ x ] -> dt x "ordinal_day"
   | Floor_year, [ x ] -> truncate x "1y"
@@ -129,9 +152,8 @@ let builtin (row : Prelude.row) args =
   | Floor_week, [ x ] -> truncate x "1w"
   | Days, [ n ] -> P.Call (pl "duration", [ P.Keyword ("days", n) ])
   | Months, [ n ] -> n
-  | (Abs | Sqrt | Exp | Log | Log10 | Floor), [ x ] -> on x (Prelude.row_name row)
+  | (Abs | Floor), [ x ] -> on x (Prelude.row_name row)
   | Sign, [ x ] -> cast (on x "sign") "Int64"
-  | Log2, [ x ] -> P.meth x "log" [ P.Positional (P.Int "2") ]
   | Ceiling, [ x ] -> on x "ceil"
   | Trunc, [ x ] ->
     choose (P.Binary (Greater_equal, x, P.Int "0")) (on x "floor") (on x "ceil")
@@ -146,12 +168,6 @@ let builtin (row : Prelude.row) args =
   | Pmax, [ a; b ] -> extreme Greater_equal a b
   | Present, [ x ] -> on x "is_not_null"
   | Absent, [ x ] -> on x "is_null"
-  | Length, [ x ] -> cast (text x "len_chars" []) "Int64"
-  | Lower, [ x ] -> text x "to_lowercase" []
-  | Upper, [ x ] -> text x "to_uppercase" []
-  | Trim, [ x ] -> text x "strip_chars" []
-  | Starts, [ x; p ] -> text x "starts_with" [ p ]
-  | Ends, [ x; p ] -> text x "ends_with" [ p ]
   | Detect, [ x; p ] -> text x "contains" [ p ]
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
@@ -197,9 +213,11 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
        | Is_missing -> parse_primitive kind text
        | Fails when checked -> parse_primitive kind text
        | Fails -> read_primitive kind text)
-    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+    | Builtin (Parse (Stored_value [], _), _) ->
+      P.Call (pl "lit", [ P.Positional P.Null; P.Keyword ("dtype", dtype e.typ) ])
+    | Builtin (Parse (Stored_value mapping, invalid), [ x ]) ->
       let total = invalid = Fails && not checked in
-      let levels = Host.stored e in
+      let levels = Host.stored e.span mapping in
       if Host.stored_as_named levels
       then
         P.meth
@@ -234,7 +252,10 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
           "Polars rounds a whole column to one number of digits";
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
+    | Invoke (f, args) -> filled (List.map go args) (Function.native f).polars
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
+    | Convert x when T.levels e.typ <> None ->
+      P.meth (go x) "cast" [ P.Positional (dtype e.typ) ]
     | Convert x when checked && T.scalar x.typ = Float && T.scalar e.typ = Int ->
       P.meth
         (go x)
@@ -910,14 +931,14 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
     match t.source with
     | Read f | Load { file = f; _ } -> file f ~path:(path f.location)
     | Bound id -> P.Name (name id)
-    | Join { left; right; key; kind; covered; relationship } ->
+    | Join { left; right; on; kind; covered; relationship } ->
       let joined l r =
         let fields =
           C.names left
           @
           match kind with
           | Semi | Anti -> []
-          | _ -> List.filter (( <> ) key) (C.names right)
+          | _ -> List.filter (fun n -> not (List.mem n on)) (C.names right)
         in
         let probe, build, kind =
           match kind with
@@ -929,7 +950,11 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
           , [ P.link
                 "join"
                 ([ P.Positional build
-                 ; P.Keyword ("on", P.Str key)
+                 ; P.Keyword
+                     ( "on"
+                     , match on with
+                       | [ key ] -> P.Str key
+                       | keys -> P.names keys )
                  ; P.Keyword ("how", P.Str (C.join_name kind))
                  ; P.Keyword
                      ( "maintain_order"
@@ -952,7 +977,7 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
           "rp_joined"
           [ l
           ; r
-          ; P.Str key
+          ; P.names on
           ; (if covered then P.Str (C.join_name kind) else P.Null)
           ; Option.fold
               ~none:P.Null

@@ -1,0 +1,15 @@
+status = "active"
+title = "Text beside an enum in a filter"
+section = "types.md#variants-and-enums"
+program = '''`filter(island == "Biscoe")` with `island` made by `as_enum`'''
+expected = '''`type-mismatch` statically, saying to write `Biscoe`'''
+
+[run]
+source = '''
+type Island = | Torgersen | Biscoe | Dream
+p := Table([{id = 1, island = "Biscoe"}, {id = 2, island = None}, {id = 3, island = "Torgersen"}]) |> mutate(island := as_enum(island, Island))
+q := p |> filter(island == "Biscoe", missing = skip)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

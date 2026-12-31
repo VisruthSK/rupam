@@ -60,7 +60,10 @@ let of_solved ?(parameter = fun _ _ -> ()) ?(rows = Rows.none) =
     | Column -> Column rows
   in
   let rec whole (t : T.t) =
-    { base = base t.base
+    { base =
+        (match T.repr t.base, T.enum_order t with
+         | Enum enumeration, Some order -> Enum (T.listed order enumeration)
+         | _ -> base t.base)
     ; shape = Option.map placed (T.shape_now t.shape)
     ; optional = T.presence_now t.presence
     }
@@ -106,6 +109,10 @@ let to_solver ~parameter =
           T.known_shape (solver_shape shape))
     ; presence =
         Option.fold t.optional ~none:(T.fresh_presence max_int) ~some:T.known_presence
+    ; order =
+        (match t.base with
+         | Enum enumeration -> T.known_order (T.declared_order enumeration)
+         | _ -> T.fresh_order max_int)
     }
   and base : base -> T.base = function
     | Int -> Int
@@ -234,7 +241,7 @@ and agree a b =
   | Tuple xs, Tuple ys -> agree_all xs ys
   | Variant (a, xs), Variant (b, ys) -> a = b && agree_all xs ys
   | Newtype a, Newtype b -> a.name = b.name
-  | Enum a, Enum b -> a.name = b.name
+  | Enum a, Enum b -> T.same_enum a b
   | Arrow (xs, x), Arrow (ys, y) -> agree_all xs ys && agree x y
   | Nested x, Nested y -> agree x y
   | Record x, Record y | Table x, Table y ->

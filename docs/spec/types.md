@@ -8,7 +8,7 @@ order properties, and refinements. Bindings generalise over unsolved type and
 shape variables and their constraints; each use instantiates them independently:
 
 ```text
-station(note) := note.station      # ({station: a, ..r}) -> a
+station(note) := note.station      # ({station: a, ...r}) -> a
 ```
 
 ## Inference core
@@ -628,7 +628,7 @@ needs a type annotation unless its use already makes it a number.
 ## Records and rows
 
 Records are immutable and structurally typed. A row type
-`{revenue: Float, ..r}` contains `revenue` and any other fields. Table rows
+`{revenue: Float, ...r}` contains `revenue` and any other fields. Table rows
 are records. Field order is not part of a record or table type.
 
 ## Variants and enums
@@ -661,26 +661,35 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
   `ordered = TRUE` only for an ordered enum. Polars has one kind, `pl.Enum`, for
   both. Files hold stored values, mapped when a file is read or written. An enum
   without a mapping is written to Parquet as a dictionary.
-- `as_enum(x, levels = [...])` (alias `as_factor`) converts a String, Int or
-  Bool column to an enum with the listed levels, in that order; `None` stays
-  `None`. It is a `match` with one arm per level. The levels must cover every
-  present value, and checked execution reports one that they do not. A listed
-  level may be absent from the data. The result is unordered unless
-  `ordered = TRUE` is given.
-- `enum_reorder(x, levels = [...])` lists the levels of an enum in the order of
-  `levels` and keeps its type. It is a total `match`: a missing, repeated or
+- Every enum is declared with `type`. `as_enum(x, E)` (alias `as_factor`)
+  converts stored values to the enum `E`: `as_enum(island, Island)`. The
+  declaration must cover every present value, and checked execution reports one
+  that it does not. `None` stays `None`, and a level may be absent from the data.
+  With `invalid = none`, or as `as_enum_or_none(x, E)`, a value outside the
+  declaration becomes `None`.
+- Text that is no constructor name is a stored value, as in
+  `type City = | NewYork = "new york" | Boston`.
+- Renaming or merging levels is an ordinary `match` that returns constructors:
+  `match code { "s" | "small" => Small, _ => Large }`.
+- Text beside an enum is a static error in a comparison, `in`, a pattern and the
+  `levels` of `enum_reorder`. The error names the constructor to write.
+- `enum_reorder(x, levels = [High, Low])` lists the levels of an enum in the order
+  of `levels` and keeps its type. It is a total `match`: a missing, repeated or
   unknown level is a static error.
 - Two listings of one unordered enum mix freely: `==`, `match`, joins and
   `bind_rows` accept them, and a join or `bind_rows` keeps the listing of its
   left or first table.
 - Reordering an ordered enum changes what `<` means for that column, so the
-  checker tracks the order. `==`, `match` and joins accept two different orders,
-  and a join keeps the left table's. `<`, `max`, `min` and `bind_rows` across two
-  different orders are static errors that show both.
-- The levels of `as_enum` add no names to the program. `match` takes them as
-  literals, needs no `_` when every level has an arm, and rejects a literal
-  that is not a level. Tables share an enum by declaring it and using
-  `parse_enum`.
+  checker tracks the order. Combining two different orders of one ordered enum
+  is a static error: in `if`, `??` and `coalesce`, a list, the arms of a
+  `match`, `pivot_longer`, `bind_rows`, a fill, `<`, `max` and `min`, and in a
+  helper that does any of these. The error shows both orders, where each was
+  set, and the `enum_reorder` call that settles them. `==`, `!=`, `in`, the
+  subject of a `match` and join keys accept two orders, at any depth in lists and
+  records and in helpers, and a join keeps the left table's.
+- An order is not written in an annotation: `x: Size` accepts any order. A type
+  is displayed with its order, as in `Size(High < Mid < Low)`, only when that
+  differs from the declared one.
 - Variants with fields are not yet stored in columns, which is an
   `unsupported-column-type` error.
 - Exhaustiveness is decided by Maranget's usefulness algorithm. `Bool`,

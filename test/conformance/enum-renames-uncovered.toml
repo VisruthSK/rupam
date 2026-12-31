@@ -1,0 +1,15 @@
+status = "active"
+title = "A renaming match without a catch-all"
+section = "types.md#variants-and-enums"
+program = '''`match code { "s" => Small, "l" => Large }` on text'''
+expected = '''`nonexhaustive-match` statically'''
+
+[run]
+source = '''
+type Size = | Small | Medium | Large
+c := Table([{id = 1, code = "s"}, {id = 2, code = "l"}, {id = 3, code = "small"}, {id = 4, code = "m"}])
+r := c |> mutate(size := match code { "s" => Small, "l" => Large })
+'''
+
+[expect]
+diagnostic = "nonexhaustive-match"

@@ -28,6 +28,12 @@ type arguments = (Syntax.argument option * Syntax.expr) list
 let fail = Scope.fail
 let make = Terms.make
 let distinct xs = List.length xs = List.length (List.sort_uniq compare xs)
+
+let join_keys =
+  " needs by = key, by = (left_key == right_key), or a vector of these, like by = [name, \
+   age]"
+;;
+
 let column span (t : C.table) name = Terms.column 1 span (C.row t) name
 
 let storable span (value : C.expr) =
@@ -149,6 +155,27 @@ let private_ (t : C.table) e =
 let everything (t : C.table) = { t with restricted = C.names t }
 let add = C.add_stage
 
+(* One physical listing of levels per column, so that rows from two tables combine. *)
+let relisted span (t : C.table) name onto =
+  let held = typ t name in
+  let settled =
+    match T.enum_order held, T.enum_order { held with order = (onto : T.t).order } with
+    | None, _ -> true
+    | Some a, Some b -> a.listing = b.listing
+    | Some _, None -> false
+  in
+  if settled
+  then t
+  else (
+    let column = make span (T.column held) (Column name) in
+    let held = { held with order = onto.order } in
+    let value = C.remake ~typ:(T.column held) column (Convert column) in
+    let t = add span (Mutate { name; value; by = [] }) t in
+    { t with
+      schema = List.map (fun (n, old) -> n, if n = name then held else old) t.schema
+    })
+;;
+
 let renamed changes n =
   match List.find_opt (fun (_, old) -> old = n) changes with
   | Some (fresh, _) -> fresh
@@ -268,11 +295,21 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
              [species, island], not %s. Use by = [] for no grouping"
             (Format.expression x)))
   | Join_by ->
-    (match x.form with
-     | Name (_, k) -> k, k
-     | Binary (Equal, { form = Name (_, l); _ }, { form = Name (_, r); _ }) -> l, r
-     | _ ->
-       fail x.span Join_keys (verb ^ " needs by = key, or by = (left_key == right_key)"))
+    let key : Syntax.expr -> string * string = function
+      | { form = Name (_, k); _ } -> k, k
+      | { form = Binary (Equal, { form = Name (_, l); _ }, { form = Name (_, r); _ }); _ }
+        -> l, r
+      | x -> fail x.span Join_keys (verb ^ join_keys)
+    in
+    let keys =
+      match x.form with
+      | List keys -> List.map key keys
+      | _ -> [ key x ]
+    in
+    if keys = [] then fail x.span Join_keys (verb ^ join_keys);
+    if not (distinct (List.map fst keys) && distinct (List.map snd keys))
+    then fail x.span Join_keys (verb ^ " names a key column twice");
+    keys
   | Relationship ->
     (match x.form with
      | Name (_, name) when List.mem_assoc name C.relationships ->
@@ -464,9 +501,11 @@ let output_name (names : Syntax.expr) column called =
       (List.map
          (function
            | Text_piece text -> text
-           | Slot { value = { form = Name (Bare, "col"); _ }; format = None; echo = None }
+           | Slot
+               { value = { form = Name (Bare, "col"); _ }; format = None; echo = None; _ }
              -> column
-           | Slot { value = { form = Name (Bare, "fn"); _ }; format = None; echo = None }
+           | Slot
+               { value = { form = Name (Bare, "fn"); _ }; format = None; echo = None; _ }
              ->
              (match called with
               | Some name -> name
@@ -476,7 +515,7 @@ let output_name (names : Syntax.expr) column called =
                   Wrong_arguments
                   "{fn} has no name for an anonymous function. Bind the function to a \
                    name, or leave {fn} out of names =")
-           | Slot _ | Hole _ -> malformed ())
+           | Slot _ | Placeholder _ -> malformed ())
          pieces)
   | _ -> malformed ()
 ;;
@@ -1249,12 +1288,12 @@ let reshaped (t : C.table) ids schema ~hidden =
 
 let stated_levels context (t : C.table) (key : T.t) (x : Syntax.expr) =
   match T.scalar key with
-  | Enum { name; _ } ->
+  | Enum _ as base ->
     let level (x : Syntax.expr) =
       let value = context.expression ~rows:Possibly_empty t x in
       match value.node with
-      | Construct (tag, []) when T.scalar value.typ = T.scalar key -> tag
-      | _ -> fail x.span Pivot_shape (Printf.sprintf "A level here is a value of %s" name)
+      | Construct (tag, []) when T.scalar value.typ = base -> tag
+      | _ -> fail x.span Pivot_shape ("A level here is a value of " ^ T.display_base base)
     in
     (match x.form with
      | List xs | Tuple xs -> List.map level xs
@@ -1271,7 +1310,7 @@ let pivot_wider context span (t : C.table) g =
   let declared =
     match T.scalar key with
     | String -> None
-    | Enum { levels; _ } -> Some (List.map fst levels)
+    | Enum _ -> Option.map (fun (o : T.order) -> o.listing) (T.enum_order key)
     | _ -> fail span Pivot_shape "names_from must be a String or enum column"
   in
   let stated = Option.map (stated_levels context t key) (get g Levels) in
@@ -1328,6 +1367,7 @@ let pivot_wider context span (t : C.table) g =
       then fail x.span Scalar_required "values_fill is a single value, such as 0";
       let stored = make span (T.column value) (Column values_from) in
       let widened, fill, base = Terms.common x.span stored given in
+      Terms.tied x.span value given.typ;
       let t =
         if widened == stored
         then t
@@ -1373,7 +1413,8 @@ let pivot_longer context span (t : C.table) g =
       (T.scalar (List.hd types))
       types
   in
-  let element = T.single element in
+  let order = Terms.followed span 1 types in
+  let element = { (T.single element) with order } in
   let value = if List.exists T.is_optional types then T.optional element else element in
   let ids = List.filter (fun n -> not (List.mem n columns)) (C.names t) in
   let schema =
@@ -1387,6 +1428,7 @@ let pivot_longer context span (t : C.table) g =
   let promotes =
     element.base = Float && List.exists (fun typ -> T.repr (T.scalar typ) = Int) types
   in
+  let t = List.fold_left (fun t name -> relisted span t name element) t columns in
   let t = add span (Pivot_longer { ids; columns; names_to; values_to; promotes }) t in
   reshaped t ids schema ~hidden
 ;;
@@ -1490,10 +1532,13 @@ let every_level span policy t (_, (x : Syntax.expr)) domain =
   | Name _, C.Observed [ name ] ->
     let held = typ t name in
     (match T.scalar held with
-     | Enum { levels; _ } ->
+     | Enum _ ->
        let present = T.present { held with shape = T.known_shape Scalar } in
-       let level (tag, _) = make span present (C.Construct (tag, [])) in
-       let levels = List.map level levels in
+       let level tag = make span present (C.Construct (tag, [])) in
+       let levels =
+         let order = Option.get (T.enum_order held) in
+         List.map level order.listing
+       in
        let holds, values =
          if T.is_optional held && policy = Some C.Keep
          then T.optional present, levels @ [ make span (T.optional present) C.Absent ]
@@ -1578,7 +1623,7 @@ let complete context span (t : C.table) g =
       | Supplied { name; holds; values : C.expr } ->
         let stored = column values.span t name in
         (match T.unify_base (T.scalar stored) (T.scalar holds) with
-         | () -> ()
+         | () -> Terms.tied values.span stored holds
          | exception T.Mismatch ->
            fail
              values.span
@@ -1607,6 +1652,7 @@ let complete context span (t : C.table) g =
          then fail x.span Scalar_required "A fill is a single value, such as 0";
          let stored = make x.span (T.column (typ t name)) (Column name) in
          let widened, value, base = Terms.common x.span stored value in
+         Terms.tied x.span stored.typ value.typ;
          let t =
            if widened == stored
            then t
@@ -1685,13 +1731,22 @@ let bind_rows context span (t : C.table) g =
         (T.scalar (List.hd types))
         types
     in
-    let typ = T.single element in
+    let typ = { (T.single element) with order = Terms.followed span 1 types } in
     ( name
     , if List.mem None found || List.exists T.is_optional types
       then T.optional typ
       else typ )
   in
   let schema = List.map shared names in
+  let tables =
+    List.map
+      (fun (t : C.table) ->
+         List.fold_left
+           (fun t name -> relisted span t name (List.assoc name schema))
+           t
+           (C.names t))
+      tables
+  in
   { C.source = Bind_rows tables
   ; stages_rev = []
   ; schema
@@ -1707,7 +1762,7 @@ let bind_rows context span (t : C.table) g =
   }
 ;;
 
-let join_key_policy context span g (left : C.table) (right : C.table) key =
+let join_key_policy context span g (left : C.table) (right : C.table) on =
   let explicit = get g Missing in
   if explicit = Some C.Keep
   then
@@ -1717,25 +1772,27 @@ let join_key_policy context span g (left : C.table) (right : C.table) key =
       (g.verb
        ^ " takes missing = skip or missing = error: a missing key never matches, so \
           there is nothing to keep");
-  let optional t = T.is_optional (typ t key) in
-  if not (optional left || optional right)
-  then left, right
-  else (
+  let optional t key = T.is_optional (typ t key) in
+  match List.find_opt (fun key -> optional left key || optional right key) on with
+  | None -> left, right
+  | Some key ->
     let require t =
-      if optional t then apply_group_policy span (Some C.Fail) t [ key ] else t
+      if List.exists (optional t) on
+      then apply_group_policy span (Some C.Fail) t on
+      else t
     in
-    match explicit, context.missing with
-    | Some C.Skip, _ | None, Some Skip -> left, right
-    | Some Fail, _ | None, Some Fail -> require left, require right
-    | Some Keep, _ | None, (Some Keep | None) ->
-      fail
-        span
-        Missing_policy_required
-        (Printf.sprintf
-           "The join key %s can be missing, and a missing key never matches. Say what to \
-            do with those rows: missing = skip leaves them unmatched, missing = error \
-            stops the run"
-           key))
+    (match explicit, context.missing with
+     | Some C.Skip, _ | None, Some Skip -> left, right
+     | Some Fail, _ | None, Some Fail -> require left, require right
+     | Some Keep, _ | None, (Some Keep | None) ->
+       fail
+         span
+         Missing_policy_required
+         (Printf.sprintf
+            "The join key %s can be missing, and a missing key never matches. Say what \
+             to do with those rows: missing = skip leaves them unmatched, missing = \
+             error stops the run"
+            key))
 ;;
 
 let join context span (kind : C.join_kind) (left : C.table) g : C.table =
@@ -1746,12 +1803,12 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
     | [] -> fail span Wrong_arguments "A join needs the table to join"
     | _ -> fail span Wrong_arguments (verb ^ " takes one table")
   in
-  let key, right_key =
+  let pairs =
     match get g Join_by with
-    | Some keys -> keys
-    | None ->
-      fail span Join_keys (verb ^ " needs by = key, or by = (left_key == right_key)")
+    | Some pairs -> pairs
+    | None -> fail span Join_keys (verb ^ join_keys)
   in
+  let on = List.map fst pairs in
   let covered =
     match get g Unmatched, kind with
     | Some true, (Semi | Anti) ->
@@ -1760,27 +1817,47 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   in
   let declared = get g Relationship in
   let right =
-    if key = right_key
-    then right
-    else
+    match List.filter (fun (l, r) -> l <> r) pairs with
+    | [] -> right
+    | renamed ->
       rename
         span
         right
-        [ Some (Defines (Plain key)), { Syntax.form = Name (Bare, right_key); span } ]
+        (List.map
+           (fun (l, r) ->
+              Some (Syntax.Defines (Plain l)), { Syntax.form = Name (Bare, r); span })
+           renamed)
   in
-  let lk = column span left key
-  and rk = column span right key in
-  (try T.unify_base (T.scalar lk) (T.scalar rk) with
-   | T.Mismatch | Diagnostic.Error _ ->
-     fail span Join_keys "The join keys have different types");
-  let left, right = join_key_policy context span g left right key in
+  List.iter
+    (fun key ->
+       let left = column span left key
+       and right = column span right key in
+       try T.unify_base (T.scalar left) (T.scalar right) with
+       | T.Mismatch | Diagnostic.Error _ ->
+         fail
+           span
+           Join_keys
+           (match on with
+            | [ _ ] -> "The join keys have different types"
+            | _ -> "The join key " ^ key ^ " has a different type in each table"))
+    on;
+  let right =
+    List.fold_left
+      (fun right key -> relisted span right key (column span left key))
+      right
+      on
+  in
+  let right_key key =
+    { (column span right key) with order = (column span left key).order }
+  in
+  let left, right = join_key_policy context span g left right on in
   let relationship =
     match declared, kind with
     | Some r, _ -> Some r
     | None, (Semi | Anti) -> None
-    | None, (Left | Inner) when unique right [ key ] -> Some C.Many_to_one
-    | None, Right when unique left [ key ] -> Some One_to_many
-    | None, Full when unique left [ key ] && unique right [ key ] -> Some One_to_one
+    | None, (Left | Inner) when unique right on -> Some C.Many_to_one
+    | None, Right when unique left on -> Some One_to_many
+    | None, Full when unique left on && unique right on -> Some One_to_one
     | None, _ ->
       fail
         span
@@ -1788,7 +1865,7 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
         (verb
          ^ " needs relationship = one_to_one, many_to_one, one_to_many or many_to_many: \
             no key proves how many rows match on "
-         ^ key)
+         ^ String.concat ", " on)
   in
   let optional_left = kind = Right || kind = Full
   and optional_right = kind = Left || kind = Full in
@@ -1797,17 +1874,17 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
     List.map
       (fun (n, typ) ->
          ( n
-         , if n = key
+         , if List.mem n on
            then (
              match kind with
-             | Right -> rk
-             | Full -> lift (T.is_optional rk) typ
+             | Right -> right_key n
+             | Full -> lift (T.is_optional (right_key n)) typ
              | Left | Inner | Semi | Anti -> typ)
            else lift optional_left typ ))
       left.schema
     @ List.filter_map
         (fun (n, typ) ->
-           if n = key || kind = Semi || kind = Anti
+           if List.mem n on || kind = Semi || kind = Anti
            then None
            else (
              if List.mem_assoc n left.schema
@@ -1832,13 +1909,16 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   let hidden =
     left.restricted @ List.filter (fun n -> List.mem_assoc n schema) right.restricted
   in
-  { source = Join { left; right; key; kind; relationship; covered }
+  { source = Join { left; right; on; kind; relationship; covered }
   ; stages_rev = []
   ; schema
   ; rest = None
   ; keys
   ; order = None
-  ; restricted = (if List.mem key hidden then List.map fst schema else hidden)
+  ; restricted =
+      (if List.exists (fun key -> List.mem key hidden) on
+       then List.map fst schema
+       else hidden)
   ; refinements = []
   ; relations = []
   }

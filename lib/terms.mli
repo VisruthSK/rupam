@@ -3,11 +3,15 @@ val shape_failure : Diagnostic.span -> Types.use -> Types.use -> 'a
 val expect : Diagnostic.span -> Types.t -> Types.t -> unit
 val table_in_cell : Diagnostic.span -> 'a
 val expect_base : Diagnostic.span -> Types.base -> Types.base -> unit
+val expect_alike : Diagnostic.span -> Types.base -> Types.base -> unit
 val constrain : Diagnostic.span -> (unit -> 'a) -> 'a
 val parts : ?allowed:Types.shape list -> Diagnostic.span -> Types.t -> Types.t
+val followed : Diagnostic.span -> int -> Types.t list -> Types.order_var
+val tied : Diagnostic.span -> Types.t -> Types.t -> unit
 
 val pointwise
   :  ?shaped:Types.t list
+  -> ?ordered_as:Types.t list
   -> Diagnostic.span
   -> int
   -> Types.t list
@@ -47,10 +51,16 @@ val deconstruct : string -> string list -> Syntax.expr -> string * Syntax.expr
 
 val common
   :  ?allowed:Types.shape list
+  -> ?alike:bool
   -> Diagnostic.span
   -> Draft.expr
   -> Draft.expr
   -> Draft.expr * Draft.expr * Types.base
+
+val text_is_not_a_level : Scope.env -> Syntax.span -> Types.enumeration -> string -> 'a
+
+(** Reject text where a value of the enum belongs, naming the constructor to write. *)
+val text_beside_enum : Scope.env -> Types.base -> Draft.expr -> unit
 
 val single_valued : Types.t -> bool
 val vector_operator : Syntax.binary -> bool

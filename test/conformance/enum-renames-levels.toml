@@ -1,0 +1,19 @@
+status = "active"
+title = "Renaming levels with a match"
+section = "types.md#variants-and-enums"
+program = '''`match code { "s" | "small" => Small, "m" => Medium, _ => Large }`'''
+expected = '''the constructors in their declared order; arms with one result share a level'''
+
+[run]
+source = '''
+type Size = | Small | Medium | Large
+c := Table([{id = 1, code = "s"}, {id = 2, code = "l"}, {id = 3, code = "small"}, {id = 4, code = "m"}])
+r := c |> mutate(size := match code { "s" | "small" => Small, "m" => Medium, _ => Large }) |> arrange(size, id)
+'''
+
+[expect]
+value = '''id,code,size
+1,"s",Small
+3,"small",Small
+4,"m",Medium
+2,"l",Large'''

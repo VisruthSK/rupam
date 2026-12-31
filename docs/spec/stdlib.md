@@ -79,8 +79,8 @@ in size by at most one, larger buckets first. Distinct values establish the
 rank order directly; only ties require meaningful observation order, not
 arbitrary physical row positions. Positional transforms accept
 operation-local `order_by =` for columns (see [Tables](tables.md#order)).
-On vectors, `rank` returns ranks in input order and `cumsum` and `cummean`
-use the vector's own order.
+On vectors, `rank` returns ranks in input order, and `cumsum`, `cummean`, `lag`
+and `lead` use the vector's own order.
 
 For centering, scaling, ranking and rescaling, `skip` computes using present
 observations, preserving missing positions; `keep` produces missing
@@ -112,7 +112,7 @@ failures, not arithmetic overflow.
 ## Parsing
 
 `parse_int`, `parse_float`, `parse_bool`, `parse_date(s, format)`,
-`parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T`.
+`parse_datetime(s, format, zone)` and `as_enum(s, E)` return `T`.
 Text that is not a value of that type is a `parse-failure` error. It is a
 static error when the text is a [constant](types.md#constants),
 and a dynamic error otherwise. Missing input stays missing.
@@ -209,6 +209,9 @@ Text that does not match, or names no real date such as `2026-02-30`, is a
 capability error even with `invalid = none`.
 
 ## Vectors
+
+`n_col(t)` returns the number of columns of a table
+([Tables](tables.md#keys-and-joins)).
 
 `length(xs)` returns Int; `rev`, `sort` and `unique` return vectors of the
 input element type (`unique` retains first occurrences); `sort` uses the

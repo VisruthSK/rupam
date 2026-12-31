@@ -2,7 +2,18 @@
 
 ## Lexical rules
 
-- Source files are UTF-8 with the extension `.rp`.
+- Source files are UTF-8 with the extension `.rp`. A byte that is not valid
+  UTF-8 is a syntax error at that byte, in a file and in the REPL. A byte
+  order mark at the start is ignored.
+- Source holds no character that hides what a program does. Direction controls
+  (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), control
+  characters other than tab and line ends, U+00AD, U+200B, U+2028, U+2029,
+  U+2060, U+FEFF and tag characters are a syntax error everywhere, comments
+  included. A string writes one as `\u{hex}`. U+200C and U+200D, which Persian,
+  several Indic scripts and emoji need, are allowed in strings and comments.
+- Curly quotes, `−`, `–`, spaces other than the ordinary one and full-width
+  punctuation are a syntax error outside strings and comments; the error names
+  the character and the plain one to write.
 - `#` starts a comment that runs to the end of the line.
 - Spaces and indentation separate tokens and are otherwise insignificant.
 - Identifiers are Unicode XID with `_`. Types, constructors and type
@@ -62,9 +73,12 @@
 - Date, time and regex literals are validated statically. A time is
   `t"hh:mm"` or `t"hh:mm:ss"` in ISO 8601 extended form, 24-hour, from
   `00:00` to `23:59:59`, in whole seconds.
-- Strings interpolate `{expr}`, `{expr::spec}` and `{expr=}`. A top-level
-  `::` outside a quoted identifier starts the format spec. A single `:`
-  belongs to the expression. `{expr}` inserts
+- Strings interpolate `{expr}`, `{expr::spec}` and `{expr=}`. A slot holds the
+  tokens of one expression on one line, including other strings and their
+  slots. `::` outside any brackets in the slot starts the format spec, and a
+  final `=` asks for the echo. A single `:` belongs to the expression. An
+  unfinished or unclosed slot is an error inside that slot, never an
+  unfinished program. A slot holds no comment. `{expr}` inserts
   `String(expr)`, the rupam display format ([Conversions](types.md#conversions)),
   and requires a `showable` type. `{expr=}` inserts the expression's source
   text, `=`, then its display. Specs follow Python's format mini-language for
@@ -77,6 +91,10 @@
 - `\` is the only escape character. A string accepts `\\`, `\"`, `\'`, `\n`,
   `\t`, `\r`, `\{`, `\}` and `\u{hex}`, a Unicode scalar value of one to six
   hex digits; any other escape is a syntax error.
+- Text is never normalized or changed. Where the REPL, the console, an error or
+  a printed value shows text, the hidden characters above appear as `\u{hex}`.
+  Written files keep the text exactly, and a compiled script writes such a
+  character as an escape.
 - `"""` strings span lines and strip common indentation.
 - `p"..."` is a path ([Reading and writing](tables.md#reading-and-writing)).
   It interpolates like a string, separates directories with `/`, and is
@@ -166,9 +184,9 @@ alternative   = "_" | ident [ "@" alternative ] | literal | signed_number
               | upto signed_number | signed_number from
               | Ident [ "(" pattern { "," pattern } [ "," ] ")" ]
               | "(" pattern "," pattern { "," pattern } [ "," ] ")"
-              | "[" [ pattern { "," pattern } [ "," ".." [ ident ] ]
-                      | ".." [ ident ] ] "]"
-              | "{" field_pattern { "," field_pattern } [ "," [ ".." ] ] "}" ;
+              | "[" [ pattern { "," pattern } [ "," "..." [ ident ] ]
+                      | "..." [ ident ] ] "]"
+              | "{" field_pattern { "," field_pattern } [ "," [ "..." ] ] "}" ;
 field_pattern = ident [ "=" pattern ] ;
 signed_number = [ "-" ] numeric_literal ;
 
@@ -181,7 +199,7 @@ interval      = signed_number between signed_number
 optional_type = atom_type [ "?" ] ;
 atom_type     = Ident [ "<" type_arg { "," type_arg } [ "," ] ">" ] | ident
               | "[" type "]"
-              | "{" [ field_type { "," field_type } [ "," [ ".." ident ] ] | ".." ident ] "}"
+              | "{" [ field_type { "," field_type } [ "," [ "..." ident ] ] | "..." ident ] "}"
               | "(" type { "," type } [ "," ] ")" ;
 type_arg      = type | string ;
 
@@ -193,7 +211,7 @@ type_arg      = type | string ;
 
 - `T?` and `Option<T>` denote the same type; `rupam fmt` writes `T?`.
   Nested options flatten. `Float? > 0` refines present values.
-- In contextual type arguments (`schema =`, `types =`, `parse_enum(enum = ...)`),
+- In contextual type arguments (`schema =`, `types =`, `as_enum(x, E)`),
   parse a type rather than a value expression. A type alias, generic or not,
   is accepted wherever the type it names is: `type Visit = {id: Int, age: Int?}`
   makes `schema = Visit` mean `schema = {id: Int, age: Int?}`, and
@@ -291,6 +309,9 @@ A bound is included unless a `<` next to the dots excludes it:
   down: `5..1` is empty, and `1..5 |> rev()` is `[5, 4, 3, 2, 1]`.
   `1..n-1` is `1..(n-1)`.
 - Open ranges (`a..`, `a<..`, `..b`, `..<b`) appear only in patterns, indexing and refinements.
+- `..` is only for ranges. The rest of a row type, a record pattern or a list
+  pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`. Writing `..`
+  there is a `syntax-error` whose message shows the form with `...`.
 - In a column selector, `a:b` is the columns from `a` to `b` in schema order,
   as in dplyr. Elsewhere `a:b` is an `r-range` error with the fix `a..b`.
 - Inside a string slot, a top-level `::` outside a quoted identifier starts a
@@ -329,8 +350,8 @@ match reading {
   (`a..b`, `a..<b`, `a<..b`, `a<..<b`, `a..`, `a<..`, `..b`, `..<b`);
   adjacent arms such as `..<18`,
   `18..<65`, `65..` cover a domain without gaps or overlap, constructors,
-  `Some(v)` and `None` for options, vector heads with `..rest`
-  (including `[..rest]`), records with optional `..`,
+  `Some(v)` and `None` for options, vector heads with `...rest`
+  (including `[...rest]`), records with optional `...`,
   alternatives, `@` bindings, guards.
 - A binding or parameter without a fallback must have an irrefutable pattern
   for its inferred type.
