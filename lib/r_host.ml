@@ -444,6 +444,14 @@ let byte_order = {|invisible(Sys.setlocale("LC_COLLATE", "C"))|}
 module Make (Tables : Dplyr.TABLES) = struct
   module D = Dplyr.Make (Tables)
 
+  let texts_of_enums (t : C.table) table =
+    match List.filter (fun (_, typ) -> T.levels typ <> None) t.schema with
+    | [] -> table
+    | columns ->
+      let text (name, _) = R.Named (name, R.call "as.character" [ R.Name name ]) in
+      R.pipe table (R.Call (R.Name "mutate", List.map text columns))
+  ;;
+
   let rec value names (e : C.expr) = R.Located (e.span, node names e)
 
   and node names (e : C.expr) : R.expr =
@@ -475,6 +483,20 @@ module Make (Tables : Dplyr.TABLES) = struct
         (match invalid with
          | Fails -> Dplyr.parsed_value ~checked:(Host.checked names) Date_text text day
          | Is_missing -> day)
+    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+      let levels = Host.stored e in
+      let checked = Host.checked names in
+      let value = go x in
+      if invalid = Fails && (not checked) && Host.stored_as_named levels
+      then value
+      else (
+        let stored = R.call "c" (List.map (fun (_, s) -> Dplyr.constant s) levels) in
+        let named =
+          R.Index (level_names (List.map fst levels), R.call "match" [ value; stored ])
+        in
+        match invalid with
+        | Fails -> Dplyr.parsed_value ~checked Stored_value value named
+        | Is_missing -> named)
     | Builtin (Sorted, [ x ]) when T.levels x.typ <> None ->
       let levels = Option.get (T.levels x.typ) in
       R.Index
@@ -650,14 +672,15 @@ module Make (Tables : Dplyr.TABLES) = struct
     | Embedded (Transform (Lookup t)) ->
       named_once
         "row"
-        (D.tibble ~scalar:(value names) names t)
+        (texts_of_enums t (D.tibble ~scalar:(value names) names t))
         (fun row ->
            R.If
              ( R.Binary (Equal, R.call "nrow" [ row ], R.Number "0")
              , R.Null
              , R.call "as.list" [ row ] ))
     | Embedded (Transform (Pull t)) ->
-      R.call "pull" [ D.tibble ~scalar:(value names) names t ]
+      let pulled = R.call "pull" [ D.tibble ~scalar:(value names) names t ] in
+      if T.levels e.typ = None then pulled else R.call "as.character" [ pulled ]
     | Foreign (m, f, _) ->
       Diagnostic.fail
         ~span:e.span

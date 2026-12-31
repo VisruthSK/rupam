@@ -129,6 +129,16 @@ let rec repr = function
   | b -> b
 ;;
 
+let stored_base ({ levels; _ } : enumeration) =
+  match snd (List.hd levels) with
+  | Int _ -> Int
+  | Float _ -> Float
+  | Bool _ -> Bool
+  | Date _ -> Date
+  | Time _ -> Time
+  | Text _ | Regex _ | Absent -> String
+;;
+
 let representation b =
   match repr b with
   | Newtype { holds; _ } -> holds

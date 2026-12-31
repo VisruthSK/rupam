@@ -1,6 +1,7 @@
 type parsed =
   | Date_text
   | Primitive_text of Primitive_text.kind
+  | Stored_value
 
 type invalid =
   | Fails

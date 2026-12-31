@@ -65,6 +65,7 @@ let rowwise values (body : C.expr) =
     | _ -> unfolded (at value) e
   and unfolded visit (e : C.expr) =
     match e.node with
+    | Count -> C.remake e (Constant (Int (Integer.of_int (List.length values))))
     | Let (id, value, body) -> visit (C.substitute id value body)
     | Lift (bound, body) -> visit (lifted bound body)
     | Call { inline; _ } -> visit inline

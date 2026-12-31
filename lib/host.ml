@@ -61,14 +61,19 @@ let file names path =
 
 let uses_root names = !(names.rooted_files)
 
-let refuse_enum_column (e : C.expr) =
-  if T.levels e.typ <> None
-  then
-    Diagnostic.fail
-      ~span:e.span
-      Unsupported_column_type
-      "Table verbs do not take enum values yet"
+let stored (e : C.expr) =
+  match T.payload e.typ with
+  | Enum { levels; _ } ->
+    let constant literal : C.constant =
+      match Terms.constant e.span literal with
+      | Number i -> Int i
+      | value -> value
+    in
+    List.map (fun (tag, literal) -> tag, constant literal) levels
+  | _ -> invalid_arg "Only an enum has stored values"
 ;;
+
+let stored_as_named = List.for_all (fun (tag, (value : C.constant)) -> value = Text tag)
 
 let needs_inline names body =
   (names.checked && C.integer_arithmetic body) || C.orders_enums body

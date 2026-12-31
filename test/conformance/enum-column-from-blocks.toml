@@ -1,0 +1,22 @@
+status = "active"
+title = "Enums computed in blocks, matches and helpers"
+section = "types.md#variants-and-enums"
+program = '''`match`, a block with a local name, and a helper that reads its argument twice, each compared with a level in `mutate` or `filter`'''
+expected = '''the comparison follows the listed order, and every local name keeps its value'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+cut := 1
+s := Table([{id = 1}, {id = 2}, {id = 3}])
+grade(x, at) := if (x == at) High else if (x > at + 1) High else Low
+under(x, at) := grade(x, at) < Mid
+t := s |> filter(match id + 1 { 3 => Low, _ => High } >= Low) |> mutate(matched := match id + 1 { 2 => High, 3 => Low, _ => Mid } < Mid, local := { k := cut + 1
+  (if (id == k) High else Low) < Mid }, first := under(id, cut + 1), second := under(id, cut + 2)) |> arrange(id)
+'''
+
+[expect]
+value = '''id,matched,local,first,second
+1,FALSE,TRUE,TRUE,TRUE
+2,TRUE,FALSE,FALSE,TRUE
+3,FALSE,TRUE,TRUE,FALSE'''

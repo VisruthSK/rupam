@@ -14,7 +14,7 @@ depends: [
   "camlp-streams" {= "5.0.1" & with-dev-setup}
   "cmarkit" {= "0.4.0"}
   "cmdliner" {= "2.1.2"}
-  "csexp" {= "1.5.2"}
+  "csexp" {= "1.6.0"}
   "digestif" {= "1.4.2"}
   "dune" {= "3.25.0"}
   "dune-build-info" {= "3.25.0" & with-dev-setup}

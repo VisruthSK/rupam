@@ -117,7 +117,7 @@ def rp_collect(frame):
 
 def rp_result(frame, path):
     data = rp_collect(frame)
-    data.write_ipc(
+    data.with_columns(pl.selectors.enum().cast(pl.String)).write_ipc(
         path, compression="uncompressed", compat_level=pl.CompatLevel.oldest()
     )
     return data.height

@@ -1,0 +1,19 @@
+status = "active"
+title = "Sample size computed from data"
+section = "tables.md#order"
+program = '''`slice_sample(n = size, seed = 1)`, where `size` is computed from a table'''
+expected = '''`needs-constant`'''
+
+[run]
+source = '''
+visits := Table([{id = 1, ward = "a"}, {id = 2, ward = "a"}, {id = 3, ward = "a"}, {id = 4, ward = "b"}])
+found := match? lookup(visits |> assert_key(id), id = 2) {
+  row => row.id,
+}
+size := found ?? 1
+
+visits |> slice_sample(n = size, seed = 1)
+'''
+
+[expect]
+diagnostic = "needs-constant"

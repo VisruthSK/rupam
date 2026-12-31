@@ -1,0 +1,15 @@
+status = "active"
+title = "Rank of an unordered enum column"
+section = "types.md#variants-and-enums"
+program = '''`rank(size, ties = min)` on `type Size = | Low | Mid | High`'''
+expected = '''`type-mismatch`, saying to declare it with `deriving (comparable)`: a rank says which level is bigger'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+s := Table([{size = Mid}, {size = High}])
+s |> mutate(place := rank(size, ties = min))
+'''
+
+[expect]
+diagnostic = "type-mismatch"

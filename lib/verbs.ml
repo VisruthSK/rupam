@@ -19,6 +19,7 @@ type context =
   ; table : Syntax.expr -> C.table
   ; missing : C.policy option
   ; group_missing : C.policy option
+  ; scalar : Syntax.expr -> C.expr
   ; constant : Syntax.expr -> C.constant option
   ; levels : C.table -> string -> string list
   }
@@ -33,7 +34,7 @@ let column span (t : C.table) name = Terms.column 1 span (C.row t) name
 let storable span (value : C.expr) =
   match T.scalar value.typ with
   | Regex -> fail span Unsupported_column_type "A Regex cannot be a column"
-  | (Enum _ | Variant _) as base ->
+  | Variant _ as base ->
     fail
       span
       Unsupported_column_type
@@ -294,6 +295,8 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
         | Some k when k >= 0 -> k
         | _ -> fail x.span Wrong_arguments (verb ^ " needs a nonnegative n"))
      | _ -> fail x.span Wrong_arguments (verb ^ " takes n = count"))
+  | Size -> x
+  | Seed -> x
   | Ties ->
     (match x.form with
      | Name (_, "keep") -> Keep_ties
@@ -309,7 +312,7 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
      | List keys -> List.map key keys
      | _ -> [ key x ])
   | Cols -> several x
-  | Levels -> column_names x
+  | Levels -> x
   | Names_to -> column_name x
   | Values_to -> column_name x
   | Names_from -> column_name x
@@ -402,14 +405,16 @@ let once names =
 
 let selected ?(hidden = []) context span (t : C.table) (selectors : Syntax.expr list) =
   let implicit = List.filter (fun n -> not (List.mem n hidden)) in
-  let excluded, included =
+  let exclusions, included =
     List.partition_map
       (fun (x : Syntax.expr) ->
          match x.form with
-         | Unary (Negate, x) -> Left (resolve t x)
+         | Unary (Negate, { form = List names; _ }) -> Left (List.map (resolve t) names)
+         | Unary (Negate, x) -> Left [ resolve t x ]
          | _ -> Right x)
       selectors
   in
+  let excluded = List.concat exclusions in
   let expand (x : Syntax.expr) =
     match x.form with
     | Range (a, b) -> implicit (range span (C.names t) (resolve t a) (resolve t b))
@@ -418,7 +423,7 @@ let selected ?(hidden = []) context span (t : C.table) (selectors : Syntax.expr 
        | Some names -> implicit names
        | None -> [ resolve t x ])
   in
-  (if included = [] && excluded <> []
+  (if included = [] && exclusions <> []
    then implicit (C.names t)
    else List.concat_map expand included)
   |> List.filter (fun n -> not (List.mem n excluded))
@@ -984,6 +989,37 @@ let first_places span t n =
   add span (Filter (make span (T.column (T.single Bool)) within)) t
 ;;
 
+let slice_sample context span (t : C.table) g =
+  let whole option =
+    let x : C.expr = context.scalar option in
+    Terms.expect x.span (T.single Int) x.typ;
+    x
+  in
+  match get g Size, get g Seed, positional g with
+  | Some n, Some seed, [] ->
+    let n = whole n in
+    let seed = whole seed in
+    let keys = grouping span t g in
+    let policy =
+      group_policy
+        context
+        span
+        t
+        ~missing:(get g Missing)
+        ~group_missing:(get g Group_missing)
+        keys
+    in
+    let t = apply_group_policy span policy t keys in
+    add span (Sample { n; seed; by = keys }) { t with order = None }
+  | Some _, None, _ ->
+    fail
+      span
+      Wrong_arguments
+      "slice_sample needs a seed, a whole number such as seed = 1. The same seed draws \
+       the same rows again"
+  | _ -> fail span Wrong_arguments "slice_sample takes n = count and seed = whole number"
+;;
+
 let slice_head context span (t : C.table) g =
   let n =
     match get g N, g.rest with
@@ -1017,6 +1053,11 @@ let extreme context span (t : C.table) g direction =
     | Some n, [ x ] -> n, resolve t x
     | _ -> fail span Wrong_arguments (g.verb ^ " takes one column and n = count")
   in
+  let sorts name =
+    ignore (Terms.ordered (make span (T.column (column span t name)) (Column name)))
+  in
+  sorts x;
+  Terms.expect_base span (T.fresh_base ~kind:Comparable 1) (T.scalar (column span t x));
   let missing = get g Missing in
   let keys = grouping span t g in
   let groups =
@@ -1036,10 +1077,6 @@ let extreme context span (t : C.table) g direction =
            g.verb
            x)
   in
-  let sorts name =
-    ignore (Terms.ordered (make span (T.column (column span t name)) (Column name)))
-  in
-  sorts x;
   List.iter (fun (name, _) -> sorts name) (Option.value (get g Order_by) ~default:[]);
   let secret = List.mem x t.restricted in
   let t = apply_group_policy span groups t keys in
@@ -1221,22 +1258,43 @@ let reshaped (t : C.table) ids schema ~hidden =
   }
 ;;
 
+let stated_levels context (t : C.table) (key : T.t) (x : Syntax.expr) =
+  match T.scalar key with
+  | Enum { name; _ } ->
+    let level (x : Syntax.expr) =
+      let value = context.expression ~rows:Possibly_empty t x in
+      match value.node with
+      | Construct (tag, []) when T.scalar value.typ = T.scalar key -> tag
+      | _ -> fail x.span Pivot_shape (Printf.sprintf "A level here is a value of %s" name)
+    in
+    (match x.form with
+     | List xs | Tuple xs -> List.map level xs
+     | _ -> [ level x ])
+  | _ -> column_names x
+;;
+
 let pivot_wider context span (t : C.table) g =
   if g.rest <> [] then fail span Pivot_shape "pivot_wider takes named arguments only";
   let names_from = needed span g Names_from
   and values_from = needed span g Values_from
-  and stated = get g Levels
   and missing = get g Missing in
+  let key = column span t names_from in
+  let declared =
+    match T.scalar key with
+    | String -> None
+    | Enum { levels; _ } -> Some (List.map fst levels)
+    | _ -> fail span Pivot_shape "names_from must be a String or enum column"
+  in
+  let stated = Option.map (stated_levels context t key) (get g Levels) in
   if stated = Some [] || not (distinct (Option.value stated ~default:[]))
   then fail span Pivot_shape "levels must be distinct and nonempty";
-  if T.scalar (column span t names_from) <> String
-  then fail span Pivot_shape "names_from must be a String column";
+  let known = if stated = None then declared else stated in
   if List.mem names_from t.restricted
   then
     fail span Restricted_output (names_from ^ " is restricted, so it cannot name columns");
   ignore (column span t values_from);
   let levels =
-    match stated with
+    match known with
     | Some levels -> levels
     | None ->
       (match context.levels t names_from with
@@ -1301,7 +1359,7 @@ let pivot_wider context span (t : C.table) g =
     add
       span
       (Pivot_wider
-         { ids; names_from; values_from; levels; fill; discovered = stated = None })
+         { ids; names_from; values_from; levels; fill; discovered = known = None })
       t
   in
   { (reshaped t ids schema ~hidden) with keys = [ ids ] }
@@ -1438,6 +1496,25 @@ let domain context (t : C.table) (label, (x : Syntax.expr)) =
     Supplied { name; holds = element; values }
 ;;
 
+let every_level span policy t (_, (x : Syntax.expr)) domain =
+  match x.form, domain with
+  | Name _, C.Observed [ name ] ->
+    let held = typ t name in
+    (match T.scalar held with
+     | Enum { levels; _ } ->
+       let present = T.present { held with shape = T.known_shape Scalar } in
+       let level (tag, _) = make span present (C.Construct (tag, [])) in
+       let levels = List.map level levels in
+       let holds, values =
+         if T.is_optional held && policy = Some C.Keep
+         then T.optional present, levels @ [ make span (T.optional present) C.Absent ]
+         else present, levels
+       in
+       C.Supplied { name; holds; values = make span (T.vector holds) (List values) }
+     | _ -> domain)
+  | _ -> domain
+;;
+
 (* The combinations a table's domains span, and the table they are read from. *)
 let grid context span (t : C.table) g =
   let within = grouping span t g in
@@ -1468,7 +1545,8 @@ let grid context span (t : C.table) g =
     then apply_group_policy span policy t (within @ observed)
     else t
   in
-  let grid = { C.among = C.names t; within; domains; present = policy = Some Skip } in
+  let domains = List.map2 (every_level span policy t) g.rest domains in
+  let grid = { C.among = t.schema; within; domains; present = policy = Some Skip } in
   t, grid, within @ observed
 ;;
 
@@ -1799,6 +1877,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
       [ Some (Defines (Plain "n")), at (Call (at (Name (Bare, "n")), [])) ]
   | Arrange -> arrange context span t g
   | Slice_head -> slice_head context span t g
+  | Slice_sample -> slice_sample context span t g
   | Slice_min -> extreme context span t g Ascending
   | Slice_max -> extreme context span t g Descending
   | Distinct ->

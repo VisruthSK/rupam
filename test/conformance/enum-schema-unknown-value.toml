@@ -1,0 +1,14 @@
+status = "active"
+title = "Unknown value in an enum column"
+section = "tables.md#reading-and-writing"
+program = '''a file with `Huge` in a column declared `Size`'''
+expected = '''`parse-failure` when the column is read'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+t := read_csv("conformance/data/enum_unknown.csv", schema = {id: Int, size: Size})
+'''
+
+[expect]
+diagnostic = "parse-failure"

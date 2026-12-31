@@ -26,7 +26,7 @@ rp_row <- function(values, reduced) {
   do.call(polars::pl$concat_list, values)$list$eval(reduced)$list$first()
 }
 
-rp_row_product <- function(...) {
+rp_row_prod <- function(...) {
   rp_row(list(...), polars::pl$element()$product())
 }
 
@@ -145,7 +145,12 @@ rp_collect <- function(data, ints) {
 
 rp_result <- function(data, path, ints) {
   data <- rp_collect(data, ints)
-  data$write_ipc(path, compression = "uncompressed", compat_level = "oldest")
+  text <- polars::cs$enum()$cast(polars::pl$String)
+  data$with_columns(text)$write_ipc(
+    path,
+    compression = "uncompressed",
+    compat_level = "oldest"
+  )
   data$height
 }
 

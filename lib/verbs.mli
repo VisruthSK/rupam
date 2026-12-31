@@ -15,6 +15,7 @@ type context =
   ; table : Syntax.expr -> Draft.table
   ; missing : Draft.policy option
   ; group_missing : Draft.policy option
+  ; scalar : Syntax.expr -> Draft.expr
   ; constant : Syntax.expr -> Draft.constant option
   ; levels : Draft.table -> string -> string list
   }
@@ -36,6 +37,15 @@ val row_columns
   -> Draft.table
   -> Syntax.expr
   -> string list
+
+val assign
+  :  context
+  -> Diagnostic.span
+  -> Draft.table
+  -> by:string list
+  -> string
+  -> Draft.expr
+  -> Draft.table
 
 val pull : context -> Diagnostic.span -> Draft.table -> Syntax.expr -> Draft.table
 
