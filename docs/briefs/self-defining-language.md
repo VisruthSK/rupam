@@ -614,6 +614,8 @@ cumsum(x) := sum(x[1..row_number()])
   write a window that the library lacks, such as `mean(x[row_number() - 2..row_number()])`.
 - **Vectors:** `lag` and `lead` also take a plain vector, shifted by its own order, as `cumsum` does.
   There the position is the element's own.
+- **The count:** `n` stays a constant, but a helper may pass its own parameter on, as a constant
+  parameter does for a regex.
 - **`rank` stays built in.** A definition that reads `x[1..n()]` would need an order, and `rank`
   needs none today.
 - **Later:** a function such as `sum`, whose result does not depend on the order, could discharge

@@ -36,7 +36,7 @@ analyze(data,
 )
 ```
 
-Multiple positional packs require explicit boundaries when their partition cannot be inferred uniquely.
+Unnamed extra arguments go to the first pack. A later pack is given whole, by name.
 
 Arguments supplied by a wrapper are removed from its forwarded signature:
 
@@ -58,7 +58,7 @@ Extend function schemes with parameter-row polymorphism and variadic positional 
 - Required and defaulted parameters.
 - Latent contextual requirements.
 
-Infer these properties compositionally through nested wrappers and higher-order functions. Preserve principal inference and decidable checking. Reject ambiguous argument resolution rather than guessing.
+Infer these properties compositionally through nested wrappers. Preserve principal inference and decidable checking. Reject ambiguous argument resolution rather than guessing.
 
 ## Documentation inheritance
 
@@ -95,15 +95,36 @@ Use the same parameter interface for checking, completion and documentation.
 
 - Multiple independently inferred parameter packs.
 - Homogeneous and heterogeneous variadic arguments.
-- Nested and higher-order forwarding.
+- Nested forwarding.
 - Automatic signature subtraction.
 - Inherited documentation and citations.
 - Preservation of defaults and contextual requirements.
 - Static rejection of unknown, duplicate and ambiguous arguments.
 - Semantic equivalence across dialects.
 
-## Open decisions
+## Decisions
 
-Determine the syntax for explicitly delimiting multiple positional packs, the annotation syntax for polymorphic packs and the inference restrictions needed to preserve principality.
+The author settled these on 2026-12-30.
+
+**Several packs.** A named argument goes to the pack that accepts it, and is qualified as
+`pack.name` when two do. Unnamed extras go to the first pack. A later pack is given whole, by name.
+There is no separator syntax.
+
+```rupam
+analyze(data, "robust", plot_args = ["red"])
+analyze(data, "robust", plot_args = ("red", 2))
+```
+
+**The type of a pack.** It is written with existing types and describes the whole pack. Without an
+annotation it is inferred. There is no new list type, and no untyped one.
+
+| Annotation | Pack |
+|---|---|
+| `...xs: [Int]` | any number of arguments of one type |
+| `...parts: (String, Int)` | a fixed mix |
+| `...args: {method: String, intercept: Bool}` | named arguments |
+
+**Forwarding.** A pack may be passed on only to a function the checker can see, not to a function
+parameter. `run(f, ...args) := f(...args)` is an error.
 
 The proposed pack qualification syntax is `pack.parameter`. All new syntax in this brief is proposed, rather than implemented.
