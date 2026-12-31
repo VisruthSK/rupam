@@ -1,0 +1,17 @@
+status = "active"
+title = "as_enum with an order"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(match size {...}, ordered = TRUE)`, then `max`, `>=` and `slice_max`'''
+expected = '''the order of the arms'''
+
+[run]
+source = '''
+s := Table([{id = 1, size = "l"}, {id = 2, size = "h"}, {id = 3, size = "m"}])
+t := s |> mutate(size := as_enum(match size { "l" => "Low", "m" => "Mid", "h" => "High" }, ordered = TRUE))
+r := t |> mutate(late := size >= "Mid", under := size < max(size)) |> slice_max(size, n = 2) |> arrange(size)
+'''
+
+[expect]
+value = '''id,size,late,under
+3,Mid,TRUE,TRUE
+2,High,TRUE,FALSE'''

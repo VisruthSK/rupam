@@ -1,7 +1,9 @@
+open Sexplib0.Sexp_conv
+
 type parsed =
   | Date_text
   | Primitive_text of Primitive_text.kind
-  | Stored_value
+  | Stored_value of (string * Syntax.literal) list
 [@@deriving sexp_of]
 
 type invalid =
@@ -99,9 +101,11 @@ let parsers =
     ; "parse_int", Primitive_text Int
     ; "parse_float", Primitive_text Float
     ; "parse_bool", Primitive_text Bool
-    ; "parse_enum", Stored_value
+    ; "parse_enum", Stored_value []
     ]
 ;;
+
+let enum_makers = [ "as_enum"; "as_factor" ]
 
 let conversion = function
   | "Int" -> Some To_int
@@ -116,7 +120,7 @@ let conversion = function
 let expected = function
   | Date_text -> "a date in the given format"
   | Primitive_text kind -> Primitive_text.expected kind
-  | Stored_value -> "a stored value of the enum"
+  | Stored_value _ -> "a stored value of the enum"
 ;;
 
 let rows =

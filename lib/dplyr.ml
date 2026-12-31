@@ -42,6 +42,15 @@ let missing typ =
   | _ -> R.Na
 ;;
 
+let empty typ =
+  match T.scalar typ with
+  | Int | Float -> R.call "numeric" []
+  | String | Path | Regex -> R.call "character" []
+  | Date -> R.call "as.Date" [ R.call "character" [] ]
+  | Time -> clock (R.call "numeric" [])
+  | _ -> R.call "logical" []
+;;
+
 let operator : Syntax.binary -> R.operator = function
   | Add -> Add
   | Sub -> Subtract
@@ -682,7 +691,7 @@ module Make (Tables : TABLES) = struct
   let rec leveled_already names (e : C.expr) =
     match e.node with
     | Column _ -> true
-    | Builtin (Parse (Stored_value, _), _) -> not Tables.orders_text
+    | Builtin (Parse (Stored_value (_ :: _), _), _) -> not Tables.orders_text
     | If (_, a, b) | Coalesce (a, b) -> leveled_already names a && leveled_already names b
     | Require x | Window (Shift { input = x; _ }, _) -> leveled_already names x
     | Reduce (((First | Last) as r), decision, x) when C.shape x = Columnar ->
@@ -773,11 +782,12 @@ module Make (Tables : TABLES) = struct
         (match invalid with
          | Fails -> parsed checking Date_text text day
          | Is_missing -> day)
-    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+    | Builtin (Parse (Stored_value [], _), _) -> missing_text
+    | Builtin (Parse (Stored_value mapping, invalid), [ x ]) ->
       Tables.named
         ~ordered:(Option.fold (T.scale e.typ) ~none:false ~some:(fun s -> s.T.ordered))
         ~total:(invalid = Fails && not (Host.checked names))
-        (List.map (fun (tag, value) -> tag, constant value) (Host.stored e))
+        (List.map (fun (tag, value) -> tag, constant value) (Host.stored e.span mapping))
         (go x)
     | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
       primitive
@@ -1259,7 +1269,15 @@ module Make (Tables : TABLES) = struct
     Option.get (every flags), failure
   ;;
 
-  let separated names (s : C.stage) =
+  type separator =
+    { stored : C.expr -> C.expr
+    ; rank : C.expr -> C.expr
+    ; ranked : C.expr -> C.expr
+    ; separate : C.expr -> C.expr
+    ; windows : unit -> (string * C.expr) list
+    }
+
+  let separator names =
     let windows = ref [] in
     let store e =
       let name = Printf.sprintf ".window%d" (List.length !windows + 1) in
@@ -1285,11 +1303,6 @@ module Make (Tables : TABLES) = struct
         let e = stored (C.map (C.rewrite separate) e) in
         store e
       | _ -> e
-    in
-    let inside (e : C.expr) =
-      match e.node with
-      | Window _ -> stored (C.map (C.rewrite separate) e)
-      | _ -> C.rewrite separate e
     in
     let ranked (x : C.expr) =
       if C.shape x = Columnar && unsettled names x <> None
@@ -1334,6 +1347,21 @@ module Make (Tables : TABLES) = struct
           (Window (Ranking { ties = r.ties; input; decision = r.decision }, order))
       | _ -> C.map rank e
     in
+    { stored
+    ; rank
+    ; ranked
+    ; separate = C.rewrite separate
+    ; windows = (fun () -> List.rev !windows)
+    }
+  ;;
+
+  let separated names (s : C.stage) =
+    let { stored; rank; ranked; separate; windows } = separator names in
+    let inside (e : C.expr) =
+      match e.node with
+      | Window _ -> stored (C.map separate e)
+      | _ -> separate e
+    in
     let step : C.step =
       match s.step with
       | Mutate m -> Mutate { m with value = rank m.value }
@@ -1347,18 +1375,14 @@ module Make (Tables : TABLES) = struct
     let step : C.step =
       match step with
       | Mutate m -> Mutate { m with value = inside m.value }
-      | Filter x -> Filter (C.rewrite separate x)
-      | Arrange keys -> Arrange (List.map (fun (x, d) -> C.rewrite separate x, d) keys)
-      | Validate checks ->
-        Validate (List.map (fun (c, x) -> c, C.rewrite separate x) checks)
+      | Filter x -> Filter (separate x)
+      | Arrange keys -> Arrange (List.map (fun (x, d) -> separate x, d) keys)
+      | Validate checks -> Validate (List.map (fun (c, x) -> c, separate x) checks)
       | Summarize m ->
-        Summarize
-          { m with
-            measures = List.map (fun (n, x) -> n, C.rewrite separate x) m.measures
-          }
+        Summarize { m with measures = List.map (fun (n, x) -> n, separate x) m.measures }
       | step -> step
     in
-    List.rev !windows, { s with step }
+    windows (), { s with step }
   ;;
 
   let single_stage ~scalar names input (s : C.stage) =
@@ -1462,55 +1486,74 @@ module Make (Tables : TABLES) = struct
                 (R.Call
                    ( R.Name "mutate"
                    , List.map (fun n -> R.Named (n, double (R.Name n))) counts ))))
+      | Mutate { name; value; _ }
+        when R.unlocated (expression Unchecked names value) = R.Name name ->
+        input |> settled [ name, value ]
       | Mutate { name; value; _ } ->
         R.pipe input (located (step Unchecked names s.step)) |> settled [ name, value ]
       | Sample { n; seed; by } ->
         located (Tables.sample input ~by ~n:(scalar n) ~seed:(scalar seed))
       | kind -> R.pipe input (located (step Unchecked names kind))
     in
-    let conditions =
-      if Host.checked names
-      then (
-        let stops _ = false in
-        let domains =
-          match s.step with
-          | Expand grid | Complete { grid; _ } -> Checks.domain_conditions ~stops grid
-          | _ -> []
-        in
-        let each_row =
-          match s.step with
-          | Summarize _ -> false
-          | _ -> true
-        in
-        List.concat_map (Checks.conditions ~each_row ~stops) (step_expressions s.step)
-        @ domains)
-      else []
-    in
-    let sites =
-      List.map
-        (fun c ->
-           let condition, failure = flag names c in
-           flagged input ~by:(grouping s.step) condition failure)
-        conditions
-    in
     let tables = if Host.checked names then table_checks names input s.step else [] in
-    restored output, sites @ tables
+    restored output, tables
+  ;;
+
+  let with_windows ~scalar names input (s : C.stage) windows =
+    List.fold_left
+      (fun input (name, value) ->
+         let step = C.Mutate { name; value; by = grouping s.step } in
+         fst (single_stage ~scalar names input { s with step }))
+      input
+      windows
+  ;;
+
+  let conditions (s : C.stage) =
+    let stops _ = false in
+    let domains =
+      match s.step with
+      | Expand grid | Complete { grid; _ } -> Checks.domain_conditions ~stops grid
+      | _ -> []
+    in
+    let each_row =
+      match s.step with
+      | Summarize _ -> false
+      | _ -> true
+    in
+    List.concat_map (Checks.conditions ~each_row ~stops) (step_expressions s.step)
+    @ domains
+  ;;
+
+  let verified ~scalar names input (s : C.stage) c =
+    let windows, c =
+      if Tables.nests_ordered_windows
+      then [], c
+      else (
+        let { rank; separate; windows; _ } = separator names in
+        let c = Checks.map (fun e -> separate (rank e)) c in
+        windows (), c)
+    in
+    let condition, failure = flag names c in
+    flagged
+      (with_windows ~scalar names input s windows)
+      ~by:(grouping s.step)
+      condition
+      failure
   ;;
 
   let stage ~scalar names input (s : C.stage) =
+    let checks =
+      if Host.checked names
+      then List.map (verified ~scalar names input s) (conditions s)
+      else []
+    in
     if Tables.nests_ordered_windows
-    then single_stage ~scalar names input s
+    then (
+      let output, found = single_stage ~scalar names input s in
+      output, checks @ found)
     else (
       let windows, step = separated names s in
-      let input, checks =
-        List.fold_left
-          (fun (input, checks) (name, value) ->
-             let step = C.Mutate { name; value; by = grouping s.step } in
-             let output, found = single_stage ~scalar names input { s with step } in
-             output, checks @ found)
-          (input, [])
-          windows
-      in
+      let input = with_windows ~scalar names input s windows in
       let output, found = single_stage ~scalar names input step in
       let output =
         match windows, s.step with
@@ -1600,7 +1643,10 @@ module Make (Tables : TABLES) = struct
         let column (c : C.literal_column) =
           { name = c.column
           ; levels = T.scale c.holds
-          ; values = R.call "c" (List.map scalar c.cells)
+          ; values =
+              (match c.cells with
+               | [] -> empty c.holds
+               | cells -> R.call "c" (List.map scalar cells))
           }
         in
         Tables.rows (List.map column columns), [], []
