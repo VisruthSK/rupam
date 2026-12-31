@@ -177,7 +177,7 @@ rule token context = parse
  | (['=' '<'] as low) ".." (['=' '<'] as high) { RANGE (edge (Some low), edge (Some high)) }
  | (['=' '<'] as low) ".." { RANGE (edge (Some low), edge None) }
  | ".." (['=' '<'] as high) { RANGE (edge None, edge (Some high)) }
- | ".." { DOTDOT } | "->" { TYPEARROW }
+ | "..." { ELLIPSIS } | ".." { DOTDOT } | "->" { TYPEARROW }
  | '!' (id as tap) { TAP (name (advanced lexbuf.lex_start_p 1) tap) }
  | "~=" | "\xe2\x89\x88" { APPROX } | "==" { EQUAL } | "!=" { NE } | ">=" { GE } | "<=" { LE } | '=' { EQ }
  | '>' { GT } | '<' { LT } | "=>" { ARROW } | "|>" { PIPE }
@@ -262,7 +262,10 @@ and string s = parse
      add s (visible ~fix lexbuf.lex_start_p text);
      string s lexbuf }
 and hole_format opening = parse
- | [^ '"' '\n' '\r' '{' '}']* as spec { hole_end opening lexbuf; spec }
+ | [^ '"' '\n' '\r' '{' '}']* as spec
+   { let spec = visible ~fix:delete_it lexbuf.lex_start_p spec in
+     hole_end opening lexbuf;
+     spec }
 and hole_end opening = parse
  | '}' { () }
  | "" { Diagnostic.fail ~span:opening Bad_interpolation "Unclosed format in a string slot" }

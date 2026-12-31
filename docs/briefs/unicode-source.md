@@ -5,7 +5,8 @@ operators, and no program should be able to look different from what it does.
 The author asked for this on 2026-12-30, after reading
 <https://boppreh.com/parsing> and <https://boppreh.com/strings>.
 
-Land it as four pull requests, in this order. Each has its own specification
+Land it as two pull requests, in this order. The first has sections 1 and 3, and
+the second has sections 2 and 4 with Tab completion. Each has its own specification
 text and conformance cases.
 
 ## What happens today
@@ -59,8 +60,12 @@ Each of these was run on a build of 2026-12-30.
   Latin `a` and Cyrillic `а`, are an error that shows both, with their code points.
   Use the skeletons of UTS 39, and compare only when at least one of the two names
   has a character outside ASCII, so `l1` and `ll` are fine. Mixing Greek with Latin
-  stays allowed: `Δx` and `μ_hat` are ordinary names.
-- **Case:** letters without case, such as `値`, start a value, as they do now.
+  stays allowed: `Δx` and `μ_hat` are ordinary names. `α`, `γ`, `ι`, `ν`, `ρ`, `σ`,
+  `υ`, `Θ` and `θ` are not lookalikes of Latin letters. Omicron, the Greek capitals
+  that match Latin ones, and Cyrillic letters still are.
+- **Case:** letters without case, such as `値`, start a value, as they do now. A
+  script without case gets no new syntax for types: a type can start with any capital
+  letter, as in `T値`. The specification says so.
 - **Columns:** data is never changed. A written column name matches a column in this
   order: exactly, then by NFC, then without the characters that do not show. Two
   columns that match at the same step are an error that lists them. The script uses
@@ -90,8 +95,9 @@ Each of these was run on a build of 2026-12-30.
 
 ## 4. Operators
 
-Accept `∈`, `∉`, `≤`, `≥`, `≠` and `→` for `in`, `not in`, `<=`, `>=`, `!=` and `->`.
-`≈` already works. Each is the same token as its ASCII spelling, so
+Accept `∈`, `∉`, `≤`, `≥`, `≠` and `→` for `in`, `not in`, `<=`, `>=`, `!=` and `->`,
+and `×`, `¬`, `∧` and `∨` for `*`, `not`, `and` and `or`. `≈` already works. `÷`, `√`
+and `∘` are not operators. Each is the same token as its ASCII spelling, so
 nothing after the lexer changes. `fmt` keeps the spelling that was written, as
 `future.md` says. Tab turns `\in`, `\notin`, `\le`, `\ge`, `\ne`, `\to`,
 `\approx`, the Greek letters and `\_1` into the character, in the REPL, the console
@@ -119,10 +125,11 @@ limits above.
 - Compile programs with Greek, accented, Chinese and subscripted names to every
   target and run them, including a pair that Python folds together.
 
-## Bring to the author
+## Decided by the author
 
-Do not decide these. Send them to the orchestrator together, with a recommendation:
+- `×` is another spelling of `*`, and `¬`, `∧` and `∨` are other spellings of `not`,
+  `and` and `or`. `÷`, `√` and `∘` are not added.
+- A script without case gets no new syntax for types.
+- The Greek letters listed under Lookalikes are not lookalikes of Latin letters.
 
-- whether `×`, `÷`, `¬`, `∧`, `∨`, `∘` or `√` should be operators;
-- whether a script without capital letters needs a way to name types;
-- any rule above that does not work as written.
+Bring any rule above that does not work as written to the author.

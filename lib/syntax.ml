@@ -149,6 +149,7 @@ let american name =
   | "categorise" -> "categorize"
   | "colour" -> "color"
   | "colours" -> "colors"
+  | "column_names" -> "col_names"
   | name -> name
 ;;
 

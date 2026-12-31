@@ -148,6 +148,7 @@ let operands typ (node : C.node) =
     Some
       ( List.map2 (fun vectors x -> one vectors strict x) flags xs
       , fun xs -> C.Builtin (row, xs) )
+  | Invoke (f, xs) -> Some (List.map (one true true) xs, fun xs -> C.Invoke (f, xs))
   | Member (v, set) ->
     Some
       ( [ one false true v ]
@@ -343,7 +344,8 @@ let decide
     let each =
       match node with
       | C.Binary (_, a, b) | Coalesce (a, b) -> is_list a.typ || is_list b.typ
-      | Builtin (_, xs) -> List.exists (fun (x : C.expr) -> is_list x.typ) xs
+      | Builtin (_, xs) | Invoke (_, xs) ->
+        List.exists (fun (x : C.expr) -> is_list x.typ) xs
       | _ -> false
     in
     let typ =
@@ -561,7 +563,19 @@ let rec expr ctx (e : D.expr) : C.expr =
     let a = go a in
     combined (Binary (op, a, go b))
   | Unary (op, x) -> combined (Unary (op, go x))
+  | Builtin (Size, [ x ]) ->
+    let x = go x in
+    (match x.node with
+     | List xs
+       when List.for_all
+              (fun (x : C.expr) ->
+                 match x.node with
+                 | Constant _ -> true
+                 | _ -> false)
+              xs -> here (Constant (Int (Integer.of_int (List.length xs))))
+     | _ -> combined (Builtin (Size, [ x ])))
   | Builtin (row, xs) -> combined (Builtin (row, List.map go xs))
+  | Invoke (f, xs) -> combined (Invoke (f, List.map go xs))
   | Member (x, set) ->
     let x = go x in
     combined (Member (x, go set))

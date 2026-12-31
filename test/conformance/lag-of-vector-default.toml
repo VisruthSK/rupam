@@ -1,0 +1,13 @@
+status = "active"
+title = "Lag and lead of a vector with a default"
+section = "stdlib.md#transforms"
+program = '''`lag([1, 2, 3], default = 0)` and other defaults'''
+expected = '''the default fills only positions outside the vector'''
+
+[run]
+source = '''
+(lag([1, 2, 3], default = 0), lead(["a", "b", "c"], n = 2, default = "z"), lag([1.5, 2.5], default = 0), lead([1, 2], n = 5, default = 9))
+'''
+
+[expect]
+value = '''([0, 1, 2], ["c", "z", "z"], [0.0, 1.5], [9, 9])'''

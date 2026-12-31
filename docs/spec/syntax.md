@@ -184,9 +184,9 @@ alternative   = "_" | ident [ "@" alternative ] | literal | signed_number
               | upto signed_number | signed_number from
               | Ident [ "(" pattern { "," pattern } [ "," ] ")" ]
               | "(" pattern "," pattern { "," pattern } [ "," ] ")"
-              | "[" [ pattern { "," pattern } [ "," ".." [ ident ] ]
-                      | ".." [ ident ] ] "]"
-              | "{" field_pattern { "," field_pattern } [ "," [ ".." ] ] "}" ;
+              | "[" [ pattern { "," pattern } [ "," "..." [ ident ] ]
+                      | "..." [ ident ] ] "]"
+              | "{" field_pattern { "," field_pattern } [ "," [ "..." ] ] "}" ;
 field_pattern = ident [ "=" pattern ] ;
 signed_number = [ "-" ] numeric_literal ;
 
@@ -199,7 +199,7 @@ interval      = signed_number between signed_number
 optional_type = atom_type [ "?" ] ;
 atom_type     = Ident [ "<" type_arg { "," type_arg } [ "," ] ">" ] | ident
               | "[" type "]"
-              | "{" [ field_type { "," field_type } [ "," [ ".." ident ] ] | ".." ident ] "}"
+              | "{" [ field_type { "," field_type } [ "," [ "..." ident ] ] | "..." ident ] "}"
               | "(" type { "," type } [ "," ] ")" ;
 type_arg      = type | string ;
 
@@ -309,6 +309,9 @@ A bound is included unless a `<` next to the dots excludes it:
   down: `5..1` is empty, and `1..5 |> rev()` is `[5, 4, 3, 2, 1]`.
   `1..n-1` is `1..(n-1)`.
 - Open ranges (`a..`, `a<..`, `..b`, `..<b`) appear only in patterns, indexing and refinements.
+- `..` is only for ranges. The rest of a row type, a record pattern or a list
+  pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`. Writing `..`
+  there is a `syntax-error` whose message shows the form with `...`.
 - In a column selector, `a:b` is the columns from `a` to `b` in schema order,
   as in dplyr. Elsewhere `a:b` is an `r-range` error with the fix `a..b`.
 - Inside a string slot, a top-level `::` outside a quoted identifier starts a
@@ -347,8 +350,8 @@ match reading {
   (`a..b`, `a..<b`, `a<..b`, `a<..<b`, `a..`, `a<..`, `..b`, `..<b`);
   adjacent arms such as `..<18`,
   `18..<65`, `65..` cover a domain without gaps or overlap, constructors,
-  `Some(v)` and `None` for options, vector heads with `..rest`
-  (including `[..rest]`), records with optional `..`,
+  `Some(v)` and `None` for options, vector heads with `...rest`
+  (including `[...rest]`), records with optional `...`,
   alternatives, `@` bindings, guards.
 - A binding or parameter without a fallback must have an irrefutable pattern
   for its inferred type.

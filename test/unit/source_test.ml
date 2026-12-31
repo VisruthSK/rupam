@@ -191,6 +191,7 @@ let%expect_test "every hidden character is rejected everywhere in source" =
   let places =
     [ "x := \"a%b\""
     ; "x := \"{f(\"%\")}\""
+    ; "x := \"{s::%<6}\""
     ; "x := p\"a%b\""
     ; "x := r\"a%b\""
     ; "# a%b"
