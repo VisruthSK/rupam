@@ -10,7 +10,9 @@ rows; these properties are inferred, not separate user-visible containers.
 
 `Table([{id = 1, site = "A"}, {id = 2, site = "B"}])` constructs a table
 from a vector of records, with inferred common field types. An empty vector
-requires a row-type annotation. Field names must be unique. Construction
+requires a row-type annotation on the binding,
+`t: Table<{id: Int, site: String}> := Table([])`, and gives a table with those
+columns and no rows. Field names must be unique. Construction
 produces an unordered table; it establishes a schema, not key uniqueness.
 
 ## Verbs
@@ -218,6 +220,14 @@ key of `t`.
 order. The elements are optional when the column is. A vector has positions, so
 `pull` requires total order, as `slice_head` does. A restricted column is a
 `restricted-output` error.
+
+`col_names(t)` returns the column names of a table as a vector of text, in
+column order. `column_names(t)` is another spelling, formatted as `col_names`.
+`n_col(t)` returns how many columns there are. The checker knows both from the
+table's type, so the target program holds the constant and reads no data for
+it. In a helper that takes any table, the names are those of the table at each
+call. `col_names` never selects columns: a computed name in a selector is an
+error. Neither function can be passed as a value.
 
 - Join keys compare identical underlying nominal types (or identical primitive
   types); optionality and refinements may differ. No numeric key promotion.
