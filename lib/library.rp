@@ -1,3 +1,21 @@
+abs(x) := if (x < 0) -x else x
+ceiling(x) := -floor(-x)
+length(x): Int := reduce(x, 0, fn(count, value) count + 1)
+rev(x) := 1..length(x) |> map(fn(place) x[length(x) + 1 - place])
+
+unique(x) := 1..length(x) |>
+  keep(
+    fn(place) not reduce(
+      x[1..place - 1],
+      FALSE,
+      fn(seen, value) seen or coalesce(value == x[place], none(value) and none(x[place]))
+    )
+  ) |>
+  map(fn(place) x[place])
+
+wday(date) := (date - d"2001-01-01") % 7 + 1
+yday(date) := date - floor_date(date, "year") + 1
+
 mean(x) := {
   count := sum(some(x))
   middle := sum(x) / count

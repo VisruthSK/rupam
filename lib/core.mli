@@ -59,7 +59,7 @@ and ('t, 'g) form =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * ('t, 'g) expression list
-  | Invoke of Function.t * ('t, 'g) expression list
+  | Invoke of Function.t * ('t, 'g) definition option * ('t, 'g) expression list
   | Absolute_path of string
   | Reduce of Prelude.reduction * 't decision * ('t, 'g) expression
   | Window of ('t, 'g) windowed * (('t, 'g) expression * direction) list
@@ -95,6 +95,11 @@ and ('t, 'g) form =
   | Foreign of string * string * ('t, 'g) expression list
   | Text of ('t, 'g) part list
   | Embedded of 'g
+
+and ('t, 'g) definition =
+  { parameters : (id * 't) list
+  ; meaning : ('t, 'g) expression
+  }
 
 and ('t, 'g) windowed =
   | Shift of

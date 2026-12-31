@@ -18,10 +18,8 @@ type conversion =
   | To_time
 
 type row =
-  | Abs
   | Sign
   | Floor
-  | Ceiling
   | Trunc
   | Round
   | Round_digits
@@ -31,16 +29,11 @@ type row =
   | Absent
   | Detect
   | Absolute
-  | Size
-  | Reverse
   | Sorted
-  | Deduplicate
   | Map_each
   | Retain
   | Accumulate
   | Sequence
-  | Wday
-  | Yday
   | Floor_year
   | Floor_month
   | Floor_week
@@ -104,10 +97,8 @@ let expected = function
 ;;
 
 let rows =
-  [ "abs", Abs
-  ; "sign", Sign
+  [ "sign", Sign
   ; "floor", Floor
-  ; "ceiling", Ceiling
   ; "trunc", Trunc
   ; "round", Round
   ; "round", Round_digits
@@ -117,16 +108,11 @@ let rows =
   ; "none", Absent
   ; "str_detect", Detect
   ; "absolute", Absolute
-  ; "length", Size
-  ; "rev", Reverse
   ; "sort", Sorted
-  ; "unique", Deduplicate
   ; "map", Map_each
   ; "keep", Retain
   ; "reduce", Accumulate
   ; "seq", Sequence
-  ; "wday", Wday
-  ; "yday", Yday
   ; "floor_date", Floor_month
   ; "days", Days
   ; "months", Months
@@ -137,7 +123,7 @@ let rows =
 let row_name row = fst (List.find (fun (_, r) -> r = row) rows)
 
 let arithmetic = function
-  | Abs | Sign | Floor | Ceiling | Trunc | Round | Round_digits -> true
+  | Sign | Floor | Trunc | Round | Round_digits -> true
   | _ -> false
 ;;
 

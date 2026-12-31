@@ -56,19 +56,6 @@ let%expect_test "multiplication by a negative flips the interval" =
   [%expect {| [-2, 0] |}]
 ;;
 
-let%expect_test "absolute value" =
-  let around_zero = Interval.meet (float_above true (-3.0)) (float_below true 2.0) in
-  show (Interval.abs around_zero);
-  show (Interval.abs (Interval.nonzero ~integral:false));
-  show (Interval.abs (float_below false (-1.0)));
-  [%expect
-    {|
-    [0, 3]
-    (0, inf)
-    (1, inf)
-    |}]
-;;
-
 let%expect_test "nonzero removes a closed zero bound" =
   show (Interval.meet (float_above true 0.0) (Interval.nonzero ~integral:false));
   show (Interval.meet (int_above true 0.0) (Interval.nonzero ~integral:true));

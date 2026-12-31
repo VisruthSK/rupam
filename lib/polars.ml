@@ -109,8 +109,6 @@ let parse_primitive (kind : Primitive_text.kind) text =
       P.Null
 ;;
 
-let dt x name = cast (P.meth (P.Attribute (x, "dt")) name []) "Int64"
-
 let truncate x every =
   P.meth (P.Attribute (x, "dt")) "truncate" [ P.Positional (P.Str every) ]
 ;;
@@ -144,16 +142,13 @@ let builtin (row : Prelude.row) args =
   let on x name = P.meth x name [] in
   let text x name args = P.meth (P.Attribute (x, "str")) name (positional args) in
   match row, args with
-  | Wday, [ x ] -> dt x "weekday"
-  | Yday, [ x ] -> dt x "ordinal_day"
   | Floor_year, [ x ] -> truncate x "1y"
   | Floor_month, [ x ] -> truncate x "1mo"
   | Floor_week, [ x ] -> truncate x "1w"
   | Days, [ n ] -> P.Call (pl "duration", [ P.Keyword ("days", n) ])
   | Months, [ n ] -> n
-  | (Abs | Floor), [ x ] -> on x (Prelude.row_name row)
+  | Floor, [ x ] -> on x "floor"
   | Sign, [ x ] -> cast (on x "sign") "Int64"
-  | Ceiling, [ x ] -> on x "ceil"
   | Trunc, [ x ] ->
     choose (P.Binary (Greater_equal, x, P.Int "0")) (on x "floor") (on x "ceil")
   | Round, [ x ] ->
@@ -249,7 +244,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
           "Polars rounds a whole column to one number of digits";
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
-    | Invoke (f, args) -> filled (List.map go args) (Function.native f).polars
+    | Invoke (f, _, args) -> filled (List.map go args) (Function.native f).polars
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"

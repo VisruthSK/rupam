@@ -29,5 +29,6 @@ val name : from:string -> string -> t
 val call : ?from:string -> string -> t list -> t
 val call_with : ?from:string -> string -> argument list -> t
 val meth : t -> string -> t list -> t
+val within : string -> t -> t option
 val holes : t -> int list
 val regex : matching -> string -> string

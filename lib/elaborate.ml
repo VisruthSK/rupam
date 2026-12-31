@@ -562,8 +562,11 @@ let library =
         | _ -> invalid_arg "Elaborate.library: a helper binds its name"
       in
       (match Prelude.find name with
-       | Some _ -> { env with defined = (name, defined env params body h) :: env.defined }
-       | None -> { env with library = (name, h) :: env.library })
+       | Some (Reduction _) ->
+         { env with defined = (name, defined env params body h) :: env.defined }
+       | Some (Library _) | None -> { env with library = (name, h) :: env.library }
+       | Some (Row _ | Coalesce) ->
+         invalid_arg ("Elaborate.library: " ^ name ^ " is built in"))
     | _ -> invalid_arg "Elaborate.library: the library defines functions"
   in
   lazy
@@ -599,15 +602,18 @@ let definition name policy =
 ;;
 
 let builtins () =
+  let library = fst (Lazy.force library) in
   Source.names
-  @ List.map
+  @ List.filter_map
       (fun (n, b) ->
-         ( n
-         , match b with
-           | Prelude.Coalesce ->
-             "(a?, ..., a?, a) -> a; the first present argument, or a? when every \
-              argument is optional"
-           | b -> T.display (Signature.builtin 1 b) ))
+         match b with
+         | Prelude.Coalesce ->
+           Some
+             ( n
+             , "(a?, ..., a?, a) -> a; the first present argument, or a? when every \
+                argument is optional" )
+         | _ when List.mem_assoc n library -> None
+         | b -> Some (n, T.display (Signature.builtin 1 b)))
       Prelude.all
-  @ List.map (fun (n, h) -> n, Scope.signature h) (fst (Lazy.force library))
+  @ List.map (fun (n, h) -> n, Scope.signature h) library
 ;;

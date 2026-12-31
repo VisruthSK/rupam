@@ -31,6 +31,11 @@ let positional = List.map (fun x -> Positional x)
 let call ?from name args = call_with ?from name (positional args)
 let meth x name args = Method (x, name, positional args)
 
+let within wrapper = function
+  | Call ({ from = None; name }, [ Positional code ]) when name = wrapper -> Some code
+  | _ -> None
+;;
+
 let rec holes = function
   | Argument i | Matching { argument = i; _ } -> [ i ]
   | Text _ | Whole _ | Name _ -> []

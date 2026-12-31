@@ -617,6 +617,15 @@ and name ctx span reference n =
            | Some (what, written) -> Diagnostic.needs_constant span ~what ~written
            | None ->
              make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 }))
+        | Some (Library f) when List.mem_assoc n ctx.env.library ->
+          let h = List.assoc n ctx.env.library in
+          let params, result = Helper.declared ctx.level h in
+          let ids =
+            List.mapi (fun i _ -> fresh_id ctx.env ("x" ^ string_of_int (i + 1))) params
+          in
+          let args = List.map2 (fun id typ -> make typ (Variable id)) ids params in
+          let body = make result (Invoke (f, Some (Helper.meaning h), args)) in
+          make (T.single (Arrow (params, result))) (Lambda (ids, body))
         | Some b ->
           make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 })
         | None when List.mem_assoc n ctx.env.library ->
@@ -1735,6 +1744,7 @@ and builtins ctx : Builtins.context =
   ; locals = ctx.locals
   ; reduced = ctx.reduced
   ; defined = ctx.env.defined
+  ; library = ctx.env.library
   ; constant = constant_value ctx
   ; promised = promised ctx
   }

@@ -20,7 +20,7 @@ type native =
 val all : t list
 val named : string -> t
 val name : t -> string
-val signature : t -> Types.t list * Types.t
+val signature : t -> (Types.t list * Types.t) option
 val domain : t -> domain option
 val range : t -> range
 val overflows : t -> bool

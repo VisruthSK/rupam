@@ -73,7 +73,7 @@ and ('t, 'g) form =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * ('t, 'g) expression list
-  | Invoke of Function.t * ('t, 'g) expression list
+  | Invoke of Function.t * ('t, 'g) definition option * ('t, 'g) expression list
   | Absolute_path of string
   | Reduce of Prelude.reduction * 't decision * ('t, 'g) expression
   | Window of ('t, 'g) windowed * (('t, 'g) expression * direction) list
@@ -109,6 +109,11 @@ and ('t, 'g) form =
   | Foreign of string * string * ('t, 'g) expression list
   | Text of ('t, 'g) part list
   | Embedded of 'g
+
+and ('t, 'g) definition =
+  { parameters : (id * 't) list
+  ; meaning : ('t, 'g) expression
+  }
 
 and ('t, 'g) windowed =
   | Shift of
@@ -172,7 +177,7 @@ let parts (type t g) (node : (t, g) form) : (t, g) expression list =
   | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _ ->
     []
   | Builtin (_, xs)
-  | Invoke (_, xs)
+  | Invoke (_, _, xs)
   | Construct (_, xs)
   | Foreign (_, _, xs)
   | Tuple xs
@@ -351,13 +356,16 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
            (declared (Signature.row 0 row))
            (List.map (fun x -> x.typ) args)
            typ)
-    | Invoke (f, args) ->
+    | Invoke (f, definition, args) ->
+      let types =
+        match definition, Function.signature f with
+        | Some { parameters; meaning }, _ -> Some (List.map snd parameters, meaning.typ)
+        | None, signature -> Option.map declared signature
+      in
       rule
         "a library function takes and gives its declared types"
-        (Ground.fits
-           (declared (Function.signature f))
-           (List.map (fun x -> x.typ) args)
-           typ)
+        (Option.fold types ~none:false ~some:(fun types ->
+           Ground.fits types (List.map (fun x -> x.typ) args) typ))
     | Reduce (Count, _, _) -> rule "a count is an Int" (Ground.holds Int typ)
     | Reduce (reduction, _, x) ->
       rule
@@ -737,7 +745,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     | (Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _)
       as node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
-    | Invoke (g, xs) -> Invoke (g, List.map f xs)
+    | Invoke (g, definition, xs) -> Invoke (g, definition, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
     | Window (window, order) ->
       Window

@@ -21,7 +21,7 @@ let columnar base = Ground.column Rows.none (Ground.single base)
 let column ?(base = Ground.Float) name = expression (columnar base) (Core.Column name)
 
 let logged input =
-  expression input.Core.typ (Core.Invoke (Function.named "log", [ input ]))
+  expression input.Core.typ (Core.Invoke (Function.named "log", None, [ input ]))
 ;;
 
 let scale input = expression input.Core.typ (Core.Embedded { mapped = input })
@@ -158,13 +158,13 @@ let%expect_test "each form of a solved node takes and gives its declared types" 
        | exception Invalid_argument _ -> "refused")
   in
   let reduce r x : _ Core.form = Reduce (r, Decided Skip, x) in
-  attempt "log of a Float" amount.typ (Invoke (Function.named "log", [ amount ]));
-  attempt "log of a String" amount.typ (Invoke (Function.named "log", [ name ]));
+  attempt "log of a Float" amount.typ (Invoke (Function.named "log", None, [ amount ]));
+  attempt "log of a String" amount.typ (Invoke (Function.named "log", None, [ name ]));
   attempt
     "log of two values"
     amount.typ
-    (Invoke (Function.named "log", [ amount; amount ]));
-  attempt "abs that changes type" amount.typ (Builtin (Abs, [ count ]));
+    (Invoke (Function.named "log", None, [ amount; amount ]));
+  attempt "sign that changes type" amount.typ (Builtin (Sign, [ count ]));
   attempt
     "mean of a Float"
     (Ground.single Float)
@@ -193,7 +193,7 @@ let%expect_test "each form of a solved node takes and gives its declared types" 
     log of a Float: built
     log of a String: refused
     log of two values: refused
-    abs that changes type: refused
+    sign that changes type: refused
     mean of a Float: built
     mean of a String: refused
     sum that changes type: refused

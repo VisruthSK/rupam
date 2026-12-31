@@ -148,7 +148,15 @@ let operands typ (node : C.node) =
     Some
       ( List.map2 (fun vectors x -> one vectors strict x) flags xs
       , fun xs -> C.Builtin (row, xs) )
-  | Invoke (f, xs) -> Some (List.map (one true true) xs, fun xs -> C.Invoke (f, xs))
+  | Invoke (f, definition, xs) ->
+    let elementwise =
+      match definition with
+      | None -> List.map (fun _ -> true) xs
+      | Some { parameters; _ } -> List.map (fun (_, typ) -> not (is_list typ)) parameters
+    in
+    Some
+      ( List.map2 (fun vectors x -> one vectors true x) elementwise xs
+      , fun xs -> C.Invoke (f, definition, xs) )
   | Member (v, set) ->
     Some
       ( [ one false true v ]
@@ -344,7 +352,7 @@ let decide
     let each =
       match node with
       | C.Binary (_, a, b) | Coalesce (a, b) -> is_list a.typ || is_list b.typ
-      | Builtin (_, xs) | Invoke (_, xs) ->
+      | Builtin (_, xs) | Invoke (_, _, xs) ->
         List.exists (fun (x : C.expr) -> is_list x.typ) xs
       | _ -> false
     in
@@ -561,7 +569,9 @@ let rec expr ctx (e : D.expr) : C.expr =
     combined (Binary (op, a, go b))
   | Unary (op, x) -> combined (Unary (op, go x))
   | Builtin (row, xs) -> combined (Builtin (row, List.map go xs))
-  | Invoke (f, xs) -> combined (Invoke (f, List.map go xs))
+  | Invoke (f, definition, xs) ->
+    let xs = List.map go xs in
+    combined (Invoke (f, Option.map (fun _ -> definition_at ctx f xs) definition, xs))
   | Member (x, set) ->
     let x = go x in
     combined (Member (x, go set))
@@ -678,6 +688,28 @@ and apply ctx span typ (f : D.expr) args =
      | Some h when h.shared -> call ctx span typ h args
      | _ -> make span typ (C.Apply (f, args)))
   | _ -> make span typ (C.Apply (f, args))
+
+and definition_at ctx f args : (Ground.t, _) Core.definition =
+  let h = List.assoc (Function.name f) ctx.env.library in
+  let copy, params = Helper.closed h in
+  let given (param : T.t) (arg : C.expr) =
+    let one =
+      if T.shape_now param.shape = Some Vector
+      then arg.typ
+      else Option.value (Ground.vector_element arg.typ) ~default:arg.typ
+    in
+    if T.shape_now param.shape = Some Vector
+    then solver ctx one
+    else T.single (solver ctx (Ground.present one)).base
+  in
+  List.iter2 (fun param arg -> T.unify param (given param arg)) params args;
+  let body = Helper.opened ctx.env h copy in
+  let body = if ctx.open_numbers then Helper.host_promoted body else body in
+  settle ctx body;
+  { parameters =
+      List.map2 (fun (p : parameter) param -> p.id, ground ctx param) h.parameters params
+  ; meaning = expr ctx body
+  }
 
 and call ctx span typ (h : helper) args =
   let instance args =

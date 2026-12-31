@@ -228,7 +228,7 @@ let risky =
   C.exists (fun e ->
     match e.node with
     | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e
-    | Invoke _ -> float e
+    | Invoke (_, None, _) -> float e
     | Reduce (Fold (Add | Multiply), _, _) -> float e
     | Reduce ((Defined _ | Var), _, _) -> true
     | Window (Running _, _) -> float e

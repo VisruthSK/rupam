@@ -260,8 +260,6 @@ let parse_primitive ~inline (kind : Primitive_text.kind) text =
 
 let dates (row : Prelude.row) args =
   match row, args with
-  | Wday, [ a ] -> Some (double (weekday a))
-  | Yday, _ -> Some (double (lubridate "yday" args))
   | Floor_year, [ a ] ->
     Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
@@ -794,7 +792,7 @@ module Make (Tables : TABLES) = struct
     | Builtin (row, args) ->
       let args = List.map written (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
-    | Invoke (f, args) ->
+    | Invoke (f, _, args) ->
       filled (List.map written args) (Tables.template (Function.native f))
     | Convert x ->
       (match T.scalar x.typ, T.scalar e.typ with

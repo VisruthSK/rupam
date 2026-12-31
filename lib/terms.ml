@@ -111,17 +111,13 @@ let rec entries locals (e : C.expr) =
       entries locals x
     | Binary (_, a, b) -> all [ a; b ]
     | If (c, a, b) -> all [ c; a; b ]
-    | Builtin
-        ( ( Size
-          | Reverse
-          | Sorted
-          | Deduplicate
-          | Map_each
-          | Retain
-          | Accumulate
-          | Sequence )
-        , _ ) -> []
-    | Builtin (_, xs) | Invoke (_, xs) -> all xs
+    | Builtin ((Sorted | Map_each | Retain | Accumulate | Sequence), _) -> []
+    | Invoke (_, Some { parameters; _ }, xs) ->
+      List.combine parameters xs
+      |> List.filter (fun ((_, (p : T.t)), _) -> T.shape_now p.shape <> Some Vector)
+      |> List.map snd
+      |> all
+    | Builtin (_, xs) | Invoke (_, _, xs) -> all xs
     | _ -> [])
 ;;
 

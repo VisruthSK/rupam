@@ -405,7 +405,6 @@ let primitive (kind : Primitive_text.kind) text =
 
 let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   match row, args with
-  | Abs, [ a ] -> P.call "abs" [ a ]
   | Sign, [ a ] ->
     P.Call
       ( P.Lambda
@@ -416,7 +415,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
               , P.Binary (Less, P.Name "x", P.Int "0") ) )
       , [ P.Positional a ] )
   | Floor, [ a ] -> as_float (math "floor" a)
-  | Ceiling, [ a ] -> as_float (math "ceil" a)
   | Trunc, [ a ] -> as_float (math "trunc" a)
   | Round, [ a ] -> math2 "copysign" (as_float (P.call "round" [ a ])) a
   | Round_digits, [ a; d ] -> as_float (P.call "round" [ a; d ])
@@ -429,8 +427,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
       ( Is_not
       , P.Call (P.Attribute (P.Name "re", "search"), [ P.Positional b; P.Positional a ])
       , P.Null )
-  | Size, [ a ] -> P.call "len" [ a ]
-  | Reverse, [ a ] -> P.call "list" [ P.call "reversed" [ a ] ]
   | Sorted, [ a ] ->
     P.Call
       ( P.Name "sorted"
@@ -440,8 +436,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
             , P.Lambda ([ "v" ], P.Tuple [ P.Binary (Is, P.Name "v", P.Null); P.Name "v" ])
             )
         ] )
-  | Deduplicate, [ a ] ->
-    P.call "list" [ P.Call (P.Attribute (P.Name "dict", "fromkeys"), [ P.Positional a ]) ]
   | Map_each, [ a; f ] -> P.call "list" [ P.call "map" [ f; a ] ]
   | Retain, [ a; f ] -> P.call "list" [ P.call "filter" [ f; a ] ]
   | Accumulate, [ a; init; f ] ->
@@ -483,8 +477,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
                ] )
          ]
      | _ -> P.call "rp_seq" [ a; b; s ])
-  | Wday, [ a ] -> P.meth a "isoweekday" []
-  | Yday, [ a ] -> P.Attribute (P.meth a "timetuple" [], "tm_yday")
   | Floor_year, [ a ] ->
     P.meth a "replace" [ P.Keyword ("month", P.Int "1"); P.Keyword ("day", P.Int "1") ]
   | Floor_month, [ a ] -> P.meth a "replace" [ P.Keyword ("day", P.Int "1") ]
@@ -645,7 +637,7 @@ and node names (e : C.expr) : P.expr =
       ~integers:(List.for_all (fun (a : C.expr) -> T.scalar a.typ = Int) args)
       row
       (List.map (in_domain names e go) (Host.patterns Python row args))
-  | Invoke (f, args) ->
+  | Invoke (f, _, args) ->
     Polars.filled (List.map (in_domain names e go) args) (Function.native f).python
   | Unary (Not, x) -> P.Unary (Not, go x)
   | Unary (Negate, x) -> P.Unary (Negate, go x)
@@ -692,11 +684,17 @@ and node names (e : C.expr) : P.expr =
     let position = position (Option.get (T.levels a.typ)) in
     P.Binary (operator op, position (go a), position (go b))
   | Binary (op, a, b) -> P.Binary (operator op, go a, in_domain names e go b)
-  | Convert { node = Builtin (((Floor | Ceiling | Trunc | Round) as rounding), [ x ]); _ }
+  | Convert { node = Invoke (f, Some _, args); _ }
+    when integer
+         && (not (Host.checked names))
+         && Host_code.within "float" (Function.native f).python <> None ->
+    Polars.filled
+      (List.map go args)
+      (Option.get (Host_code.within "float" (Function.native f).python))
+  | Convert { node = Builtin (((Floor | Trunc | Round) as rounding), [ x ]); _ }
     when integer && not (Host.checked names) ->
     (match rounding with
      | Floor -> math "floor" (go x)
-     | Ceiling -> math "ceil" (go x)
      | Trunc -> math "trunc" (go x)
      | _ -> P.call "round" [ go x ])
   | Convert x when integer ->

@@ -220,6 +220,8 @@ let rec expanded : type t. t facts -> t C.tree -> t C.tree =
   | Apply ({ node = Variable helper; _ }, args) -> known helper args
   | Call { helper; args; _ } -> known helper args
   | Use { used; given; instance = None } -> known used given
+  | Invoke (_, Some { parameters; meaning }, args) ->
+    expanded t (C.replace (List.combine (List.map fst parameters) args) meaning)
   | Column _ | Variable _ | Constant _ -> e
   | _ -> C.map (expanded t) e
 ;;
@@ -271,8 +273,7 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
     | Binary (Add, a, b) -> Interval.add (operand a) (operand b)
     | Binary (Mul, a, b) -> Interval.mul (operand a) (operand b)
     | Binary (Mod, a, b) -> Interval.modulo (operand a) (operand b)
-    | Builtin (Abs, [ a ]) -> Interval.abs (interval t a)
-    | Invoke (f, args) ->
+    | Invoke (f, _, args) ->
       (match Function.range f with
        | Anything -> top
        | At_least_zero -> Interval.above ~integral:false ~closed:true 0.0
@@ -282,8 +283,6 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
          Interval.above ~integral:false ~closed:(not (List.for_all above args)) 0.0)
     | Builtin (Floor, [ a ]) ->
       Interval.rounded ~low:Float.floor ~high:Float.floor (interval t a)
-    | Builtin (Ceiling, [ a ]) ->
-      Interval.rounded ~low:Float.ceil ~high:Float.ceil (interval t a)
     | Builtin (Trunc, [ a ]) ->
       Interval.rounded ~low:Float.trunc ~high:Float.trunc (interval t a)
     | Builtin (Round, [ a ]) ->
@@ -328,8 +327,11 @@ and strict : type t. t facts -> t C.tree -> subject list =
   | Binary (_, a, b) -> strict t a @ strict t b
   | Unary (_, a) | Convert a | Nominal a -> strict t a
   | Builtin ((Present | Absent), _) -> []
-  | Builtin (_, args) | Invoke (_, args) -> List.concat_map (strict t) args
+  | Builtin (_, args) | Invoke (_, _, args) -> List.concat_map (strict t) args
   | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict t v) bound @ strict t body
+  | If (_, a, b) ->
+    let either = Subjects.of_list (strict t b) in
+    List.filter (fun subject -> Subjects.mem subject either) (strict t a)
   | _ -> []
 
 and mark_present : 't. 't facts -> subject list -> 't facts =
@@ -682,7 +684,7 @@ let obligation (type t) (e : t C.tree) =
   match (C.inlined e).node with
   | Binary ((Div | Mod), dividend, divisor) -> [ Divisor { dividend; divisor } ]
   | Binary (Power, a, b) -> [ Power (a, b) ]
-  | Invoke (f, x :: _) ->
+  | Invoke (f, _, x :: _) ->
     List.map (fun domain -> Domain (x, domain)) (Option.to_list (Function.domain f))
   | _ -> []
 ;;

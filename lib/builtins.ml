@@ -13,6 +13,7 @@ type context =
   ; locals : (C.id * C.expr) list
   ; reduced : bool ref
   ; defined : (string * Scope.defined) list
+  ; library : (string * Scope.helper) list
   ; constant : C.expr -> C.constant option
   ; promised : Prelude.row -> C.expr -> bool
   }
@@ -348,14 +349,20 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
      | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
      | _ -> e)
   | Library f, values ->
-    let params, result = Function.signature f in
+    let definition = List.assoc_opt (Function.name f) ctx.library in
+    let params, result =
+      match Function.signature f, definition with
+      | Some signature, _ -> signature
+      | None, Some h -> Helper.declared ctx.level h
+      | None, None -> invalid_arg ("Builtins.apply: the library defines no " ^ n)
+    in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
     scalar_row
       ctx
       span
       ~reads_missing:false
-      (fun xs -> C.Invoke (f, xs))
+      (fun xs -> C.Invoke (f, Option.map Helper.meaning definition, xs))
       params
       result
       values

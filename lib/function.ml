@@ -19,8 +19,7 @@ type native =
 
 type t =
   { name : string
-  ; takes : Types.base list
-  ; gives : Types.base
+  ; signature : (Types.base list * Types.base) option
   ; domain : domain option
   ; range : range
   ; overflows : bool
@@ -46,11 +45,21 @@ let external_
   if not (List.for_all given (List.concat_map holes [ r; tidypolars; polars; python ]))
   then invalid_arg ("Function.external_: " ^ name ^ " has no such argument");
   { name
-  ; takes
-  ; gives
+  ; signature = Some (takes, gives)
   ; domain
   ; range
   ; overflows
+  ; vectorised_in_r
+  ; native = { r; tidypolars; polars; python }
+  }
+;;
+
+let defined ?(vectorised_in_r = false) name ~r ?(tidypolars = r) ~polars ~python () =
+  { name
+  ; signature = None
+  ; domain = None
+  ; range = Anything
+  ; overflows = false
   ; vectorised_in_r
   ; native = { r; tidypolars; polars; python }
   }
@@ -130,6 +139,8 @@ let field name takes =
     ()
 ;;
 
+let vector name ~r ~python = defined name ~r ~polars:python ~python ()
+
 let white_space =
   let b = Buffer.create 32 in
   List.iter
@@ -175,6 +186,43 @@ let all =
       ~python:"endswith"
       ~before:""
       ~after:"$"
+  ; defined
+      "abs"
+      ~vectorised_in_r:true
+      ~r:(call "abs" [ x ])
+      ~polars:(meth x "abs" [])
+      ~python:(call "abs" [ x ])
+      ()
+  ; defined
+      "ceiling"
+      ~vectorised_in_r:true
+      ~r:(call "ceiling" [ x ])
+      ~polars:(meth x "ceil" [])
+      ~python:(call "float" [ call ~from:"math" "ceil" [ x ] ])
+      ()
+  ; vector "length" ~r:(double (call "length" [ x ])) ~python:(call "len" [ x ])
+  ; vector "rev" ~r:(call "rev" [ x ]) ~python:(call "list" [ call "reversed" [ x ] ])
+  ; vector
+      "unique"
+      ~r:(call "unique" [ x ])
+      ~python:(call "list" [ call ~from:"dict" "fromkeys" [ x ] ])
+  ; defined
+      "wday"
+      ~r:
+        (double
+           (call_with
+              ~from:"lubridate"
+              "wday"
+              [ Positional x; Named ("week_start", Whole 1) ]))
+      ~polars:(int64 (meth (Attribute (x, "dt")) "weekday" []))
+      ~python:(meth x "isoweekday" [])
+      ()
+  ; defined
+      "yday"
+      ~r:(double (call ~from:"lubridate" "yday" [ x ]))
+      ~polars:(int64 (meth (Attribute (x, "dt")) "ordinal_day" []))
+      ~python:(Attribute (meth x "timetuple" [], "tm_yday"))
+      ()
   ; field "year" Date
   ; field "month" Date
   ; field "day" Date
@@ -186,7 +234,13 @@ let all =
 
 let named wanted = List.find (fun f -> f.name = wanted) all
 let name f = f.name
-let signature f = List.map Types.single f.takes, Types.single f.gives
+
+let signature f =
+  Option.map
+    (fun (takes, gives) -> List.map Types.single takes, Types.single gives)
+    f.signature
+;;
+
 let domain f = f.domain
 let range f = f.range
 let overflows f = f.overflows

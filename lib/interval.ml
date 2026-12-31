@@ -377,22 +377,6 @@ let negate t =
     (mirrored t.low)
 ;;
 
-let abs t =
-  match t.low, t.high with
-  | Some l, _ when l.value >= 0.0 -> t
-  | _, Some h when h.value <= 0.0 -> negate t
-  | low, high ->
-    let mirrored = Option.map (fun b -> { b with value = -.b.value }) low in
-    make
-      ~integral:t.integral
-      ~nonzero:t.nonzero
-      ~whole:t.whole
-      ~modulus:(if t.modulus = 1 then 1 else gcd t.modulus (2 * t.residue))
-      ~residue:t.residue
-      (Some { value = 0.0; closed = true })
-      (looser_high mirrored high)
-;;
-
 let low_end t = Option.value t.low ~default:{ value = neg_infinity; closed = false }
 let high_end t = Option.value t.high ~default:{ value = infinity; closed = false }
 
