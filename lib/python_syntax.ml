@@ -134,7 +134,7 @@ let float f =
   else shortest ^ ".0"
 ;;
 
-let quote s = Yojson.Basic.to_string (`String s)
+let quote = Display.host_literal
 
 let rec expr d indent level e =
   let p = precedence e in

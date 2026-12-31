@@ -76,7 +76,8 @@ type t =
 exception Error of t
 
 let fail ?span ?(related = []) code message =
-  raise (Error { code; span; message; related })
+  let related = List.map (fun (span, note) -> span, Display.revealed note) related in
+  raise (Error { code; span; message = Display.revealed message; related })
 ;;
 
 let needs_constant span ~what ~written =

@@ -5,6 +5,15 @@
 - Source files are UTF-8 with the extension `.rp`. A byte that is not valid
   UTF-8 is a syntax error at that byte, in a file and in the REPL. A byte
   order mark at the start is ignored.
+- Source holds no character that hides what a program does. Direction controls
+  (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), control
+  characters other than tab and line ends, U+00AD, U+200B, U+2028, U+2029,
+  U+2060, U+FEFF and tag characters are a syntax error everywhere, comments
+  included. A string writes one as `\u{hex}`. U+200C and U+200D, which Persian,
+  several Indic scripts and emoji need, are allowed in strings and comments.
+- Curly quotes, `−`, `–`, spaces other than the ordinary one and full-width
+  punctuation are a syntax error outside strings and comments; the error names
+  the character and the plain one to write.
 - `#` starts a comment that runs to the end of the line.
 - Spaces and indentation separate tokens and are otherwise insignificant.
 - Identifiers are Unicode XID with `_`. Types, constructors and type
@@ -82,6 +91,10 @@
 - `\` is the only escape character. A string accepts `\\`, `\"`, `\'`, `\n`,
   `\t`, `\r`, `\{`, `\}` and `\u{hex}`, a Unicode scalar value of one to six
   hex digits; any other escape is a syntax error.
+- Text is never normalized or changed. Where the REPL, the console, an error or
+  a printed value shows text, the hidden characters above appear as `\u{hex}`.
+  Written files keep the text exactly, and a compiled script writes such a
+  character as an escape.
 - `"""` strings span lines and strip common indentation.
 - `p"..."` is a path ([Reading and writing](tables.md#reading-and-writing)).
   It interpolates like a string, separates directories with `/`, and is

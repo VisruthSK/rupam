@@ -52,6 +52,34 @@ let literal kind context (lexbuf : Lexing.lexbuf) =
 let slice (lexbuf : Lexing.lexbuf) (first : Lexing.position) (last : Lexing.position) =
   Bytes.sub_string lexbuf.lex_buffer first.pos_cnum (last.pos_cnum - first.pos_cnum)
 
+let advanced (p : Lexing.position) offset = { p with pos_cnum = p.pos_cnum + offset }
+
+let reject (start : Lexing.position) offset u message =
+  let first = advanced start offset in
+  let last = advanced first (Uchar.utf_8_byte_length u) in
+  Diagnostic.fail ~span:(first, last) Syntax_error (Unicode.described u ^ message)
+
+let visible ~fix start text =
+  match Unicode.first Unicode.hidden text with
+  | None -> text
+  | Some (offset, u) ->
+    reject start offset u (" does not show. " ^ fix u)
+
+let escape_it u = Printf.sprintf "Write \\u{%x}" (Uchar.to_int u)
+let delete_it _ = "Delete it"
+
+let name start text =
+  if Identifier.valid text then text
+  else (
+    let refused u = Unicode.hidden u || Option.is_some (Unicode.plain u) in
+    match Unicode.first refused text with
+    | Some (offset, u) ->
+      (match Unicode.plain u with
+       | Some " " -> reject start offset u " is not an ordinary space. Write a space"
+       | Some plain -> reject start offset u (" is not part of the language. Write " ^ plain)
+       | None -> reject start offset u " does not show. Delete it")
+    | None -> Diagnostic.fail Syntax_error "Invalid Unicode identifier")
+
 let flush s finish =
   if Buffer.length s.chars > 0 then (
     Queue.add (PIECE (Buffer.contents s.chars), s.since, finish) s.parts;
@@ -132,9 +160,9 @@ let start = ['a'-'z' 'A'-'Z' '_' '\128'-'\255']
 let id = start (start | digit)*
 rule token context = parse
  | [' ' '\t']+ { token context lexbuf }
- | '#' ([^'\n' '\r']* as text) { COMMENT text }
+ | '#' ([^'\n' '\r']* as text) { COMMENT (visible ~fix:delete_it (advanced lexbuf.lex_start_p 1) text) }
  | "\r\n" | '\n' | '\r' { Lexing.new_line lexbuf; END }
- | id as s { if Identifier.valid s then word s else Diagnostic.fail Syntax_error "Invalid Unicode identifier" }
+ | id as s { word (name lexbuf.lex_start_p s) }
  | '`' { spanning (quoted (Buffer.create 16)) lexbuf }
  | number as n { INT (digits n) }
  | number ('.' number exponent? | exponent) as n { FLOAT (digits n) }
@@ -142,7 +170,7 @@ rule token context = parse
  | 'p' '"' { string (literal Path context lexbuf) lexbuf }
  | 'd' '"' ([^'"' '\n']* as s) '"' { DATE s }
  | 't' '"' ([^'"' '\n']* as s) '"' { TIME s }
- | 'r' '"' ([^'"' '\n']* as s) '"' { REGEX s }
+ | 'r' '"' ([^'"' '\n']* as s) '"' { REGEX (visible ~fix:delete_it (advanced lexbuf.lex_start_p 2) s) }
  | '|' { BAR } | '?' { QUESTION } | '@' { AT }
  | '[' { LB } | ']' { RB } | '{' { LC } | '}' { RC }
  | '(' { LP } | ')' { RP } | ',' { COMMA } | '.' { DOT } | ';' { SEMI }
@@ -150,7 +178,7 @@ rule token context = parse
  | (['=' '<'] as low) ".." { RANGE (edge (Some low), edge None) }
  | ".." (['=' '<'] as high) { RANGE (edge None, edge (Some high)) }
  | ".." { DOTDOT } | "->" { TYPEARROW }
- | '!' (id as name) { TAP name }
+ | '!' (id as tap) { TAP (name (advanced lexbuf.lex_start_p 1) tap) }
  | "~=" | "\xe2\x89\x88" { APPROX } | "==" { EQUAL } | "!=" { NE } | ">=" { GE } | "<=" { LE } | '=' { EQ }
  | '>' { GT } | '<' { LT } | "=>" { ARROW } | "|>" { PIPE }
  | "??" { FALLBACK } | "match?" { MATCH_PRESENT }
@@ -229,7 +257,10 @@ and string s = parse
    { match s.context.enclosing with
      | Some span -> unclosed span
      | None -> Diagnostic.fail Syntax_error "This string is not closed before the end of the line" }
- | [^ '"' '\\' '{' '}' '\n' '\r']+ as text { add s text; string s lexbuf }
+ | [^ '"' '\\' '{' '}' '\n' '\r']+ as text
+   { let fix = match s.kind with Text -> escape_it | Path -> delete_it in
+     add s (visible ~fix lexbuf.lex_start_p text);
+     string s lexbuf }
 and hole_format opening = parse
  | [^ '"' '\n' '\r' '{' '}']* as spec { hole_end opening lexbuf; spec }
 and hole_end opening = parse
@@ -238,7 +269,9 @@ and hole_end opening = parse
 and quoted buffer = parse
  | "``" { Buffer.add_char buffer '`'; quoted buffer lexbuf }
  | '`' { QUOTED (Buffer.contents buffer) }
- | [^'`' '\n' '\r']+ as s { Buffer.add_string buffer s; quoted buffer lexbuf }
+ | [^'`' '\n' '\r']+ as s
+   { Buffer.add_string buffer (visible ~fix:delete_it lexbuf.lex_start_p s);
+     quoted buffer lexbuf }
  | eof | '\n' | '\r' { Diagnostic.fail Syntax_error "Unterminated quoted identifier" }
 {
 let first_invalid source =

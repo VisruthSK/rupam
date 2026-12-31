@@ -125,7 +125,7 @@ let rec precedence = function
   | _ -> 16
 ;;
 
-let quote s = Yojson.Basic.to_string (`String s)
+let quote = Display.host_literal
 
 let reserved =
   [ "if"
