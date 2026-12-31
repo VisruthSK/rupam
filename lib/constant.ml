@@ -45,7 +45,7 @@ let exact (row : Prelude.row) =
 
 let takes_list (row : Prelude.row) =
   match row with
-  | Present | Absent | Sorted -> true
+  | Present | Absent -> true
   | _ -> false
 ;;
 
@@ -174,7 +174,7 @@ let evaluate ~callee known e =
               (List.init length (fun _ -> []))
           in
           List (List.map (fun row -> failing e (fun () -> f row)) rows)
-        | _ -> failing e (fun () -> raise (Value.Failed Unequal_lengths)))
+        | lengths -> Diagnostic.unequal_lengths e.span lengths)
     in
     let scalars f values =
       if List.exists is_list values then raise Not_constant else f values
@@ -310,7 +310,9 @@ let evaluate ~callee known e =
     | Builtin (Sorted, [ x ]) -> builtin Prelude.Sorted [ here x ]
     | Builtin (Sequence, _) -> unknown ()
     | Builtin (row, xs) when exact row ->
-      if takes_list row then builtin row (every xs) else each xs (scalars (builtin row))
+      if takes_list row && not (is_vector e.typ)
+      then builtin row (every xs)
+      else each xs (scalars (builtin row))
     | Invoke (f, Some { parameters; meaning }, xs) when Function.exact f ->
       let result values =
         if List.mem Value.Missing values

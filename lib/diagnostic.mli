@@ -76,6 +76,7 @@ exception Error of t
 
 val fail : ?span:span -> ?related:(span * string) list -> code -> string -> 'a
 val needs_constant : span -> what:string -> written:string -> 'a
+val unequal_lengths : span -> int list -> 'a
 val of_exn : exn -> t
 val locate : span -> (unit -> 'a) -> 'a
 val name : code -> string

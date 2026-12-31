@@ -160,6 +160,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | branching-helper-over-vector | A helper that branches, over a vector | `size(x) := if (x < 0) -x else x; size([1, -2])` | `[1, 2]`: the body uses only scalar operations, so the function lifts element by element | active |
 | condition-over-vector | A condition over a vector | `x := [1.0, 5.0]; if (x > 2.0) x else 0.0` | `[0.0, 5.0]`: the condition chooses at each element and evaluates only the chosen branch there | active |
+| constant-lengths-differ | Constant vectors of different lengths | `v + rev(w)` where `v` has three items and `w` two | type error: both lengths are known | active |
 | converting-helper-as-value | A scalar helper that converts its argument, as a value | `half(x) := x / 2; map([1, 2], half)` | `[0.5, 1.0]`: only a helper that reduces its argument cannot be passed as a value | active |
 | fallback-over-vector | A fallback over a vector | `coalesce([1, None], 0)` | `[1, 0]`, with no missing item left: `coalesce` and `??` lift over a vector | active |
 | group-match-with-column-arms | Group match with column arms | `match sum(x) { 0.0 => 0.0, total => x / total }` for each `g` in `mutate` | one arm for each group, whose column keeps a value for each row | active |
@@ -452,6 +453,7 @@ results are compared. A pending case is specified but not yet implemented.
 | constant-parameter-helper-as-value | A helper with a constant parameter as a value | `apply(has, "abc", r"b")` | `needs-constant`: write `fn(x) has(x, r"b")` | active |
 | constant-parameter-signature | The signature of a constant parameter | `has(x, p) := str_detect(x, p)` | `(String, constant Regex) -> Bool` | active |
 | constant-parameter | A constant parameter | `has(x, p) := str_detect(x, p)` called with a regex and with plain text | each call checks its pattern; the results match the same `str_detect` calls written inline | active |
+| constant-presence-by-item | Presence over a constant vector | `v := [-3, None]; some(v)` | one Bool for each item | active |
 | constant-through-two-helpers | A constant passed through two helpers | `starts_a(x, p) := has(x, p)` | the inner requirement becomes the outer one: `(String, constant Regex) -> Bool` | active |
 | constants-through-bindings | Constants through bindings | `part := "DD"; format := "YYYY-MM-{part}"; unit := "month"`, then `parse_date("2026-07-04", format)` and `floor_date(d"2026-07-04", unit)` | `(d"2026-07-04", d"2026-07-01")`: a name bound to a constant, and a string interpolating constants, are constants | active |
 | invalid-constant-to-helper | An invalid constant given to a helper | `day("2026-07-04", "YYYY-mm-DD")` where `day(x, f) := parse_date(x, f)` | the diagnostic that `parse_date` reports for that format, at the argument | active |

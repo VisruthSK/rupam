@@ -7,8 +7,8 @@ expected = '''`needs-constant`'''
 [run]
 source = '''
 t := Table([{x = 1}, {x = 2}])
-n := pull(t, x)
-floor_date(d"2026-07-04", if (n[1] > 1) "year" else "month")
+n := length(pull(t, x))
+floor_date(d"2026-07-04", if (n > 1) "year" else "month")
 '''
 
 [expect]

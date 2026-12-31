@@ -92,6 +92,16 @@ let needs_constant span ~what ~written =
        written)
 ;;
 
+let unequal_lengths span lengths =
+  fail
+    ~span
+    Type_mismatch
+    (Printf.sprintf
+       "Vectors of lengths %s do not combine element by element; Rupam never recycles \
+        the shorter one"
+       (String.concat " and " (List.map string_of_int lengths)))
+;;
+
 let of_exn = function
   | Error d -> d
   | Sys_error message -> { code = Unreadable_input; span = None; message; related = [] }

@@ -10,4 +10,4 @@ floor_date(d"2026-07-04", if (TRUE) "year" else "month")
 '''
 
 [expect]
-value = '''2026-01-01'''
+value = '''d"2026-01-01"'''

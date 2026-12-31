@@ -93,14 +93,7 @@ let each span typ bound body =
      List.sort_uniq compare (List.filter_map (fun (_, x) -> static_length x) bound)
    with
    | [] | [ _ ] -> ()
-   | lengths ->
-     fail
-       span
-       Type_mismatch
-       (Printf.sprintf
-          "Vectors of lengths %s do not combine element by element; Rupam never recycles \
-           the shorter one"
-          (String.concat " and " (List.map string_of_int lengths))));
+   | lengths -> Diagnostic.unequal_lengths span lengths);
   make span typ (C.Each (bound, body))
 ;;
 

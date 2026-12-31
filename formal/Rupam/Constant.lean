@@ -8,27 +8,27 @@ inductive Known (α : Type) where
   | unknown
 
 def Known.ofOutcome : Outcome α → Known α
-  | .ok value => .value value
+  | .ok a => .value a
   | .error _ => .fails
 
 def Known.map (f : α → β) : Known α → Known β
-  | .value value => .value (f value)
+  | .value a => .value (f a)
   | .fails => .fails
   | .unknown => .unknown
 
 def Known.both (f : α → β → Outcome γ) : Known α → Known β → Known γ
-  | .value left, .value right => .ofOutcome (f left right)
+  | .value a, .value b => .ofOutcome (f a b)
   | .fails, _ | _, .fails => .fails
   | _, _ => .unknown
 
 def Known.bind (known : Known α) (next : α → Known β) : Known β :=
   match known with
-  | .value value => next value
+  | .value a => next a
   | .fails => .fails
   | .unknown => .unknown
 
 def Known.Describes : Known α → Outcome α → Prop
-  | .value value, outcome => outcome = .ok value
+  | .value a, outcome => outcome = .ok a
   | .fails, outcome => ∃ failure, outcome = .error failure
   | .unknown, _ => True
 

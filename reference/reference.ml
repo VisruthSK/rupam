@@ -96,6 +96,7 @@ let compare_rows keys i j =
 
 let builtin (e : C.expr) call (row : Prelude.row) args =
   match row, args with
+  | Parse (Stored_value _, _), [ Missing ] -> Missing
   | Parse ((Stored_value mapping as expected), invalid), [ value ] ->
     let same (_, (stored : C.constant)) =
       match value, stored with

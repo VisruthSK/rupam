@@ -781,8 +781,9 @@ if (length(letters) > 2) letters[3] else "none"
 
 The second line is `wrong-arguments` at `letters[3]`, and the third is `"none"`.
 A function body reports nothing until a call gives it constants, and then the
-error is at the call. A failing expression inside a table verb is not certain to
-fail, because the table can have no rows.
+error is at the call. Vectors of different constant
+lengths are a type error, as under [lifting](#shapes-and-lifting). A failing expression
+inside a table verb is not certain to fail, because the table can have no rows.
 
 Generated programs keep the expression as written: `24 * 7` stays `24 * 7`. A
 constant's value is printed only where the target needs it, as with a
