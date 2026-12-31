@@ -1,17 +1,15 @@
 status = "active"
-title = "Matching an undeclared enum"
+title = "Text as a pattern on an enum"
 section = "types.md#variants-and-enums"
-program = '''`match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3, None => 0 }`'''
-expected = '''exhaustive without `_`'''
+program = '''`match island { "Biscoe" => 1, _ => 2 }`'''
+expected = '''`type-mismatch` statically, saying to write `Biscoe`'''
 
 [run]
 source = '''
-p := Table([{id = 1, island = "Biscoe"}, {id = 2, island = None}, {id = 3, island = "Torgersen"}]) |> mutate(island := as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"]))
-q := p |> mutate(n := match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3, None => 0 })
+type Island = | Torgersen | Biscoe | Dream
+p := Table([{id = 1, island = "Biscoe"}, {id = 2, island = None}, {id = 3, island = "Torgersen"}]) |> mutate(island := as_enum(island, Island))
+q := p |> mutate(n := match island { "Biscoe" => 1, _ => 2 })
 '''
 
 [expect]
-value = '''id,island,n
-1,Biscoe,1
-2,None,0
-3,Torgersen,3'''
+diagnostic = "type-mismatch"

@@ -1,14 +1,15 @@
 status = "active"
 title = "A number that no range covers"
 section = "types.md#variants-and-enums"
-program = '''the same match where a row holds -1'''
-expected = '''`parse-failure` in checked execution'''
+program = '''`match age { 0..17 => Child, 18.. => Adult }` on an Int column'''
+expected = '''`nonexhaustive-match` statically'''
 
 [run]
 source = '''
+type Age = | Child | Adult
 t := Table([{age = 40}, {age = -1}])
-r := t |> mutate(group := as_enum(match age { 0..17 => "Child", 18.. => "Adult" }))
+r := t |> mutate(group := match age { 0..17 => Child, 18.. => Adult })
 '''
 
 [expect]
-diagnostic = "parse-failure"
+diagnostic = "nonexhaustive-match"

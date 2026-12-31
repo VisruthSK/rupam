@@ -152,14 +152,16 @@ let windowed ctx span name kind ~missing args =
         input, Some default
     in
     let parts = T.parts ~at:span ~allowed:T.collection input.typ in
-    let presence =
+    let presence, listing =
       match default with
-      | None -> T.known_presence true
-      | Some d -> T.join_presence ctx.level [ parts.presence; d.typ.presence ]
+      | None -> T.known_presence true, parts.order
+      | Some d ->
+        ( T.join_presence ctx.level [ parts.presence; d.typ.presence ]
+        , followed span ctx.level [ parts; d.typ ] )
     in
     make
       span
-      { parts with presence }
+      { parts with presence; order = listing }
       (Window (Shift { positions; input; default }, order))
   | Row_number, _ -> fail span Wrong_arguments "row_number takes no column"
   | (Lag | Lead), _ -> fail span Wrong_arguments (name ^ " takes one column")
@@ -169,7 +171,10 @@ let fallback level span (v : C.expr) (alternative : C.expr) =
   let pv = parts span v.typ
   and pa = parts span alternative.typ in
   let v, alternative, t = common span v alternative in
-  make span (pointwise ~shaped:[ pv ] span level [ pa ] t) (Coalesce (v, alternative))
+  make
+    span
+    (pointwise ~shaped:[ pv ] ~ordered_as:[ pv; pa ] span level [ pa ] t)
+    (Coalesce (v, alternative))
 ;;
 
 let constant_argument : Prelude.row -> (string * string) option = function
@@ -177,7 +182,7 @@ let constant_argument : Prelude.row -> (string * string) option = function
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
   | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
   | Parse (Date_text, _) -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
-  | Parse (Stored_value _, _) -> Some ("parse_enum's enum", "a type, such as enum = Size")
+  | Parse (Stored_value _, _) -> Some ("as_enum's enum", "a type, such as Size")
   | _ -> None
 ;;
 
@@ -395,7 +400,9 @@ and reduction ctx span n r missing (v : C.expr) =
     | _ -> v
   in
   let value = (T.parts v.typ).base in
-  let one_present base = { (T.single base) with presence = reduction_presence ctx pv } in
+  let one_present base =
+    { (T.single base) with presence = reduction_presence ctx pv; order = pv.order }
+  in
   let v, result =
     match r with
     | Fold ((Add | Least | Greatest) as fold) ->
@@ -458,6 +465,7 @@ and scalar_row ctx span ~reads_missing build params result values =
         result.base
     | _ ->
       pointwise
+        ~ordered_as:[ result ]
         span
         ctx.level
         ({ result with shape = T.known_shape Scalar } :: lifted)
@@ -481,7 +489,11 @@ let recoded
     | (Int a | Number a), Float b -> Integer.to_float a = b
     | a, b -> a = b
   in
-  let result = T.single (Enum enumeration) in
+  let result =
+    { (T.single (Enum enumeration)) with
+      order = T.known_order (T.declared_order enumeration)
+    }
+  in
   let parsed =
     scalar_row
       ctx
@@ -495,12 +507,7 @@ let recoded
   (match ctx.constant value, invalid with
    | Some given, Fails
      when mapping <> [] && not (List.exists (fun level -> same level given) mapping) ->
-     fail
-       value.span
-       Parse_failure
-       (match enumeration.name with
-        | Some name -> "This is not a stored value of " ^ name
-        | None -> "This is not one of the values that become levels")
+     fail value.span Parse_failure ("This is not a stored value of " ^ enumeration.name)
    | _ -> ());
   parsed
 ;;

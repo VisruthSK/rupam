@@ -750,6 +750,12 @@ module Make (Tables : TABLES) = struct
       Tables.leveled levels value)
   ;;
 
+  let relists name (e : C.expr) =
+    match e.node with
+    | Convert x -> T.levels e.typ <> None && C.is_column name x
+    | _ -> false
+  ;;
+
   let is_sequence (e : C.expr) =
     match e.node with
     | Sequence _ -> true
@@ -813,6 +819,8 @@ module Make (Tables : TABLES) = struct
     | Builtin (row, args) ->
       let args = List.map written (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
+    | Convert x when T.levels e.typ <> None ->
+      if Tables.orders_text then R.call "as.character" [ go x ] else go x
     | Invoke (f, args) ->
       filled (List.map written args) (Tables.template (Function.native f))
     | Convert x ->
@@ -1502,7 +1510,8 @@ module Make (Tables : TABLES) = struct
                    ( R.Name "mutate"
                    , List.map (fun n -> R.Named (n, double (R.Column n))) counts ))))
       | Mutate { name; value; _ }
-        when R.unlocated (expression Unchecked names value) = R.Column name ->
+        when R.unlocated (expression Unchecked names value) = R.Column name
+             || (Tables.orders_text && relists name value) ->
         input |> settled [ name, value ]
       | Mutate { name; value; _ } ->
         R.pipe input (located (step Unchecked names s.step)) |> settled [ name, value ]

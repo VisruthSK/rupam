@@ -1,0 +1,16 @@
+status = "active"
+title = "Two orders in ??"
+section = "types.md#variants-and-enums"
+program = '''`size ?? other` where `other` is reordered'''
+expected = '''`type-mismatch` showing both orders and the `enum_reorder` that settles them'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+t := Table([{id = 1, size = Low}, {id = 2, size = None}])
+u := t |> mutate(other := enum_reorder(size, levels = [High, Mid, Low]))
+r := u |> mutate(x := size ?? other)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

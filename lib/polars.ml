@@ -254,6 +254,8 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Invoke (f, args) -> filled (List.map go args) (Function.native f).polars
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
+    | Convert x when T.levels e.typ <> None ->
+      P.meth (go x) "cast" [ P.Positional (dtype e.typ) ]
     | Convert x when checked && T.scalar x.typ = Float && T.scalar e.typ = Int ->
       P.meth
         (go x)

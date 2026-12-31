@@ -1,13 +1,13 @@
 status = "active"
-title = "parse_enum needs an enum"
+title = "as_enum needs an enum"
 section = "stdlib.md#parsing"
-program = '''`parse_enum("1", enum = Int)`'''
+program = '''`as_enum("1", Int)`'''
 expected = '''`type-mismatch`'''
 
 [run]
 source = '''
 type Size = | Low | Mid | High
-parse_enum("1", enum = Int)
+as_enum("1", Int)
 '''
 
 [expect]

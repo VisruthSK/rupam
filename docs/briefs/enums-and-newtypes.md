@@ -3,6 +3,14 @@
 **Status:** Building. The author settled the [decisions](#decisions) on
 24 December 2026. For `0.0.0-alpha.3`, roadmap items 1, 3 and 15.
 
+
+**Changed on 30 December 2026.** The author removed undeclared enums. Every enum
+is declared with `type`, `as_enum(x, E)` replaces `parse_enum(x, enum = E)`, and
+renaming is an ordinary `match` that returns constructors. Decision 4 and
+[Renaming arms and undeclared enums](#renaming-arms-and-undeclared-enums) below
+are history where they say otherwise. [Types](../spec/types.md#variants-and-enums)
+has the rules.
+
 ## Objective
 
 Declared enums and newtypes work in expressions, columns, files and joins on

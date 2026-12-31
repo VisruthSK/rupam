@@ -294,6 +294,17 @@ let combine env span typ node =
      | None -> make span typ node)
 ;;
 
+let rec relisted env (onto : Ground.t) (x : C.expr) =
+  match Ground.payload onto, x.typ.base with
+  | (Enum { levels; _ } as base), Enum held when held.levels <> levels ->
+    let typ = { x.typ with base } in
+    (match x.node with
+     | Construct _ | Absent -> C.retype typ x
+     | List xs -> C.remake ~typ x (List (List.map (relisted env onto) xs))
+     | _ -> combine env x.span typ (Convert x))
+  | _ -> x
+;;
+
 let unwrapped (x : C.expr) =
   C.remake ~typ:{ x.typ with base = Ground.scalar x.typ } x (Nominal x)
 ;;
@@ -543,6 +554,7 @@ let rec expr ctx (e : D.expr) : C.expr =
   if holds_table typ then table_in_cell e.span;
   let here = make e.span typ in
   let combined node = combine ctx.env e.span typ node in
+  let listed = relisted ctx.env typ in
   match e.node with
   | Variable id ->
     (match List.assoc_opt id.stamp ctx.bound with
@@ -556,12 +568,12 @@ let rec expr ctx (e : D.expr) : C.expr =
   | Embedded (Transform (Table t)) -> here (C.table (elementwise (table ctx t)))
   | Embedded (Transform (Lookup t)) -> here (C.lookup (table ctx t))
   | Embedded (Transform (Pull t)) -> here (C.pull (table ctx t))
-  | Convert x when T.repr x.typ.base = T.repr e.typ.base -> go x
+  | Convert x when T.repr x.typ.base = T.repr e.typ.base -> relisted ctx.env typ (go x)
   | Convert x -> combined (Convert (go x))
   | Nominal x -> here (Nominal (go x))
   | Binary (op, a, b) ->
     let a = go a in
-    combined (Binary (op, a, go b))
+    combined (Binary (op, a, relisted ctx.env a.typ (go b)))
   | Unary (op, x) -> combined (Unary (op, go x))
   | Builtin (Size, [ x ]) ->
     let x = go x in
@@ -578,15 +590,15 @@ let rec expr ctx (e : D.expr) : C.expr =
   | Invoke (f, xs) -> combined (Invoke (f, List.map go xs))
   | Member (x, set) ->
     let x = go x in
-    combined (Member (x, go set))
+    combined (Member (x, relisted ctx.env x.typ (go set)))
   | Text pieces -> combined (Text (List.map (piece go) pieces))
   | If (c, a, b) ->
     let c = go c in
     let a = go a in
-    combined (If (c, a, go b))
+    combined (If (c, listed a, listed (go b)))
   | Coalesce (a, b) ->
     let a = go a in
-    combined (Coalesce (a, go b))
+    combined (Coalesce (listed a, listed (go b)))
   | Match (subject, arms) -> match_ ctx e.span typ (go subject) arms
   | Use { instance = Some body; _ } -> go body
   | Use { used; given; instance = None } ->
@@ -617,12 +629,18 @@ let rec expr ctx (e : D.expr) : C.expr =
     here (Reduce (r, decision d, x))
   | Window (w, order) ->
     let w = window go w in
+    let w =
+      match w with
+      | C.Shift ({ default = Some d; _ } as shift) ->
+        C.Shift { shift with default = Some (listed d) }
+      | w -> w
+    in
     here (Window (w, List.map (fun (x, direction) -> go x, direction) order))
   | Require x -> here (Require (go x))
   | Lambda (ids, body) -> here (Lambda (ids, go body))
   | Construct (tag, xs) -> here (Construct (tag, List.map go xs))
   | Tuple xs -> here (Tuple (List.map go xs))
-  | List xs -> here (List (List.map go xs))
+  | List xs -> here (List (List.map (fun x -> listed (go x)) xs))
   | Record fields -> here (Record (List.map (fun (n, x) -> n, go x) fields))
   | Field (x, name) -> here (Field (go x, name))
   | Sequence (a, b) ->
@@ -740,6 +758,8 @@ and call ctx span typ (h : helper) args =
          in
          C.Call { helper = h.id; args; inline })
 
+and arm_value ctx typ body = relisted ctx.env typ (expr ctx body)
+
 and match_ ctx span typ subject arms =
   let arms = if Ground.never_optional subject.typ then without_missing arms else arms in
   let subjects =
@@ -756,15 +776,17 @@ and match_ ctx span typ subject arms =
     List.for_all (fun (arm : D.arm) -> not (takes_apart subject arm.pattern)) arms
   in
   if columnar || (in_stage && whole && not vector)
-  then decide ~make span subject (opened_arms ctx subject arms) typ
+  then decide ~make span subject (opened_arms ctx typ subject arms) typ
   else if is_list typ && vector
   then vector_match ctx span typ subject subjects arms
-  else make span typ (C.Match (subject, C.map_arms (expr ctx) arms))
+  else make span typ (C.Match (subject, C.map_arms (arm_value ctx typ) arms))
 
-and opened_arms ctx subject arms =
+and opened_arms ctx typ subject arms =
   List.map
     (fun (arm : D.arm) ->
-       C.map_arms (expr (within ctx (pattern_values subject arm.pattern))) [ arm ])
+       C.map_arms
+         (arm_value (within ctx (pattern_values subject arm.pattern)) typ)
+         [ arm ])
     arms
   |> List.concat
 
@@ -794,7 +816,7 @@ and vector_match ctx span typ subject subjects arms =
     | _ -> snd (List.hd named)
   in
   let chosen =
-    decide ~make:(combine ctx.env) span subject (opened_arms ctx subject arms) typ
+    decide ~make:(combine ctx.env) span subject (opened_arms ctx typ subject arms) typ
   in
   List.fold_right
     (fun (id, x) (body : C.expr) -> make span typ (C.Let (id, x, body)))

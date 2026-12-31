@@ -1,0 +1,14 @@
+status = "active"
+title = "as_enum with a list of levels"
+section = "types.md#variants-and-enums"
+program = '''`as_enum(island, levels = ["Biscoe", "new york"])`'''
+expected = '''`wrong-arguments`, showing the `type` line to write'''
+
+[run]
+source = '''
+island := "Biscoe"
+as_enum(island, levels = ["Biscoe", "new york"])
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

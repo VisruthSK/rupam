@@ -158,6 +158,7 @@ let rec equal_values a b =
   match a, b with
   | Tuple a, Tuple b | List a, List b -> List.equal equal_values a b
   | Variant (m, a), Variant (n, b) -> String.equal m n && List.equal equal_values a b
+  | Level (_, a), Level (_, b) -> String.equal a b
   | Record a, Record b ->
     List.compare_lengths a b = 0
     && List.for_all
@@ -765,6 +766,9 @@ let rec eval env ?rows (e : C.expr) =
        if Float.abs f > Integer.to_float Integer.max
        then fail e Conversion_range "Int() was given a value outside the Int range"
        else Int (Integer.of_int (Float.to_int f))
+     | Level (_, tag), _ ->
+       let listing = Option.get (Ground.levels e.typ) in
+       Level (Option.get (List.find_index (String.equal tag) listing), tag)
      | v, _ -> v)
   | Nominal x -> here x
   | Lift (bound, body) ->

@@ -155,6 +155,27 @@ let private_ (t : C.table) e =
 let everything (t : C.table) = { t with restricted = C.names t }
 let add = C.add_stage
 
+(* One physical listing of levels per column, so that rows from two tables combine. *)
+let relisted span (t : C.table) name onto =
+  let held = typ t name in
+  let settled =
+    match T.enum_order held, T.enum_order { held with order = (onto : T.t).order } with
+    | None, _ -> true
+    | Some a, Some b -> a.listing = b.listing
+    | Some _, None -> false
+  in
+  if settled
+  then t
+  else (
+    let column = make span (T.column held) (Column name) in
+    let held = { held with order = onto.order } in
+    let value = C.remake ~typ:(T.column held) column (Convert column) in
+    let t = add span (Mutate { name; value; by = [] }) t in
+    { t with
+      schema = List.map (fun (n, old) -> n, if n = name then held else old) t.schema
+    })
+;;
+
 let renamed changes n =
   match List.find_opt (fun (_, old) -> old = n) changes with
   | Some (fresh, _) -> fresh
@@ -1269,7 +1290,7 @@ let stated_levels context (t : C.table) (key : T.t) (x : Syntax.expr) =
   match T.scalar key with
   | Enum _ as base ->
     let level (x : Syntax.expr) =
-      let value = Terms.beside_enum base (context.expression ~rows:Possibly_empty t x) in
+      let value = context.expression ~rows:Possibly_empty t x in
       match value.node with
       | Construct (tag, []) when T.scalar value.typ = base -> tag
       | _ -> fail x.span Pivot_shape ("A level here is a value of " ^ T.display_base base)
@@ -1289,7 +1310,7 @@ let pivot_wider context span (t : C.table) g =
   let declared =
     match T.scalar key with
     | String -> None
-    | Enum { levels; _ } -> Some (List.map fst levels)
+    | Enum _ -> Option.map (fun (o : T.order) -> o.listing) (T.enum_order key)
     | _ -> fail span Pivot_shape "names_from must be a String or enum column"
   in
   let stated = Option.map (stated_levels context t key) (get g Levels) in
@@ -1346,6 +1367,7 @@ let pivot_wider context span (t : C.table) g =
       then fail x.span Scalar_required "values_fill is a single value, such as 0";
       let stored = make span (T.column value) (Column values_from) in
       let widened, fill, base = Terms.common x.span stored given in
+      Terms.tied x.span value given.typ;
       let t =
         if widened == stored
         then t
@@ -1391,7 +1413,8 @@ let pivot_longer context span (t : C.table) g =
       (T.scalar (List.hd types))
       types
   in
-  let element = T.single element in
+  let order = Terms.followed span 1 types in
+  let element = { (T.single element) with order } in
   let value = if List.exists T.is_optional types then T.optional element else element in
   let ids = List.filter (fun n -> not (List.mem n columns)) (C.names t) in
   let schema =
@@ -1405,6 +1428,7 @@ let pivot_longer context span (t : C.table) g =
   let promotes =
     element.base = Float && List.exists (fun typ -> T.repr (T.scalar typ) = Int) types
   in
+  let t = List.fold_left (fun t name -> relisted span t name element) t columns in
   let t = add span (Pivot_longer { ids; columns; names_to; values_to; promotes }) t in
   reshaped t ids schema ~hidden
 ;;
@@ -1508,10 +1532,13 @@ let every_level span policy t (_, (x : Syntax.expr)) domain =
   | Name _, C.Observed [ name ] ->
     let held = typ t name in
     (match T.scalar held with
-     | Enum { levels; _ } ->
+     | Enum _ ->
        let present = T.present { held with shape = T.known_shape Scalar } in
-       let level (tag, _) = make span present (C.Construct (tag, [])) in
-       let levels = List.map level levels in
+       let level tag = make span present (C.Construct (tag, [])) in
+       let levels =
+         let order = Option.get (T.enum_order held) in
+         List.map level order.listing
+       in
        let holds, values =
          if T.is_optional held && policy = Some C.Keep
          then T.optional present, levels @ [ make span (T.optional present) C.Absent ]
@@ -1596,7 +1623,7 @@ let complete context span (t : C.table) g =
       | Supplied { name; holds; values : C.expr } ->
         let stored = column values.span t name in
         (match T.unify_base (T.scalar stored) (T.scalar holds) with
-         | () -> ()
+         | () -> Terms.tied values.span stored holds
          | exception T.Mismatch ->
            fail
              values.span
@@ -1625,6 +1652,7 @@ let complete context span (t : C.table) g =
          then fail x.span Scalar_required "A fill is a single value, such as 0";
          let stored = make x.span (T.column (typ t name)) (Column name) in
          let widened, value, base = Terms.common x.span stored value in
+         Terms.tied x.span stored.typ value.typ;
          let t =
            if widened == stored
            then t
@@ -1703,13 +1731,22 @@ let bind_rows context span (t : C.table) g =
         (T.scalar (List.hd types))
         types
     in
-    let typ = T.single element in
+    let typ = { (T.single element) with order = Terms.followed span 1 types } in
     ( name
     , if List.mem None found || List.exists T.is_optional types
       then T.optional typ
       else typ )
   in
   let schema = List.map shared names in
+  let tables =
+    List.map
+      (fun (t : C.table) ->
+         List.fold_left
+           (fun t name -> relisted span t name (List.assoc name schema))
+           t
+           (C.names t))
+      tables
+  in
   { C.source = Bind_rows tables
   ; stages_rev = []
   ; schema
@@ -1804,7 +1841,15 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
             | [ _ ] -> "The join keys have different types"
             | _ -> "The join key " ^ key ^ " has a different type in each table"))
     on;
-  let right_key = column span right in
+  let right =
+    List.fold_left
+      (fun right key -> relisted span right key (column span left key))
+      right
+      on
+  in
+  let right_key key =
+    { (column span right key) with order = (column span left key).order }
+  in
   let left, right = join_key_policy context span g left right on in
   let relationship =
     match declared, kind with
