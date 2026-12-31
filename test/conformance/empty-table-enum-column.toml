@@ -1,0 +1,18 @@
+status = "active"
+title = "Empty table with enum and newtype columns"
+section = "types.md#records-and-rows"
+program = '''`t: Table<{size: Size, seat: Seat}> := Table([])`'''
+expected = '''no rows, and both columns keep their types when rows are bound to it'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+type Seat = new Int
+t: Table<{size: Size, seat: Seat}> := Table([])
+one := Table([{size = Mid, seat = Seat(4)}])
+result := bind_rows(t, one) |> mutate(small := size < High)
+'''
+
+[expect]
+value = '''size,seat,small
+Mid,4,TRUE'''
