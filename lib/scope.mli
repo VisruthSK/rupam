@@ -26,6 +26,7 @@ type defined =
 
 type template =
   { params : string list
+  ; pack : string option
   ; tables : string list
   ; gives_table : bool
   ; body : Syntax.expr
@@ -99,6 +100,8 @@ val empty
   -> unit
   -> env
 
+val alias : string -> string
+val unaliased : string -> string
 val fresh_id : env -> string -> Draft.id
 val fail : Diagnostic.span -> Diagnostic.code -> string -> 'a
 val bind : env -> string -> binding -> env

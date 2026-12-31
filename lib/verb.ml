@@ -4,9 +4,7 @@ type t =
   | Filter
   | Mutate
   | Select
-  | Rename
   | Summarize
-  | Count
   | Arrange
   | Slice_head
   | Slice_min
@@ -208,8 +206,6 @@ let declaration = function
       "mutate"
       "name := value, ..., by = key"
       grouped
-  | Rename ->
-    declare ~cases:[ "rename-columns" ] ~labels:Column_names "rename" "new := old" []
   | Summarize ->
     declare
       ~cases:
@@ -261,7 +257,6 @@ let declaration = function
       "slice_sample"
       "n = rows to draw, seed = whole number, by = key"
       (Option Size :: Option Seed :: grouped)
-  | Count -> declare ~cases:[ "count-rows" ] "count" "columns to count rows by" policies
   | Distinct ->
     declare
       ~cases:[ "distinct-keeps-one-missing-row"; "distinct-keeps-only-columns" ]
@@ -353,14 +348,12 @@ let all =
   [ Filter
   ; Select
   ; Mutate
-  ; Rename
   ; Summarize
   ; Arrange
   ; Slice_head
   ; Slice_min
   ; Slice_max
   ; Slice_sample
-  ; Count
   ; Distinct
   ; Assert_key
   ]

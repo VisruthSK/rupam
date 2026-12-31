@@ -1,0 +1,16 @@
+status = "active"
+title = "A pack takes the policy of its call"
+section = "syntax.md#ranges-and-indexing"
+program = '''`tally(t, ...keys) := t |> summarize(rows := n(), by = keys)`; `s |> tally(g, group_missing = skip)`'''
+expected = '''the row whose key is missing is left out'''
+
+[run]
+source = '''
+s := Table([{g = "a"}, {g = None}, {g = "a"}])
+tally(t, ...keys) := t |> summarize(rows := n(), by = keys)
+t := s |> tally(g, group_missing = skip)
+'''
+
+[expect]
+value = '''g,rows
+"a",2'''

@@ -1,0 +1,14 @@
+status = "active"
+title = "Three dots outside select"
+section = "tables.md#verbs"
+program = '''`t |> filter(...)`'''
+expected = '''`unsupported-feature`: a bare `...` belongs to `select`'''
+
+[run]
+source = '''
+t := Table([{a = 1, b = 2, c = 3}])
+r := t |> filter(...)
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

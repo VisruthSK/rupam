@@ -131,7 +131,8 @@ binding       = ident [ type_params ] "(" params ")"
                 [ ":" type ] ":=" expr
               | pattern [ ":" type ] ":=" expr ;
 
-param         = pattern [ ":" type ] [ "=" expr ] ;
+param         = pattern [ ":" type ] [ "=" expr ]
+              | "..." ident [ ":" type ] ;
 
 expr          = "fn" "(" params ")" expr
               | "if" "(" expr ")" expr "else" expr
@@ -163,7 +164,8 @@ power         = postfix [ "^" negation ] ;
 postfix       = primary { "(" [ args ] ")" | "." ident | "[" index "]" } ;
 args          = arg { "," arg } [ "," ] ;
 arg           = type_arg_name "=" type
-              | arg_name ( "=" | ":=" ) expr | arg_name "=" record_type | expr | "_" ;
+              | arg_name ( "=" | ":=" ) expr | arg_name "=" record_type | expr | "_"
+              | "..." ident ;
 type_arg_name = "schema" ;
 record_type   = "{" field_type { "," field_type } [ "," ] "}" ;
 arg_name      = bare_ident | quoted_ident ;
@@ -309,6 +311,13 @@ A bound is included unless a `<` next to the dots excludes it:
   down: `5..1` is empty, and `1..5 |> rev()` is `[5, 4, 3, 2, 1]`.
   `1..n-1` is `1..(n-1)`.
 - Open ranges (`a..`, `a<..`, `..b`, `..<b`) appear only in patterns, indexing and refinements.
+- `...keys` in the parameters of a function is a pack: the arguments that the
+  other parameters leave. In the body, `keys` is the vector of them, and
+  `...keys` among the arguments of a call passes each of them on. For now a
+  pack holds columns, some of them named with `:=`, and only a function that transforms a table takes one, at
+  the end and without a type. The policies `missing =` and `group_missing =` of
+  a call to such a function hold for its body. Any other use of `...keys` is an
+  `unsupported-feature` error.
 - `..` is only for ranges. The rest of a row type, a record pattern or a list
   pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`. Writing `..`
   there is a `syntax-error` whose message shows the form with `...`.

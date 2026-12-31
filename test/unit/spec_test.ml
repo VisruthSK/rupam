@@ -10,14 +10,19 @@ let undocumented file names =
 ;;
 
 let%expect_test "every built verb and builtin is in the specification" =
-  let library = (Rupam.Elaborate.environment ~directory:"." ~strict:true ()).library in
+  let verbs, functions =
+    List.partition_map
+      (function
+        | name, Rupam.Scope.Table_function { gives_table = true; _ } -> Left name
+        | name, _ -> Right name)
+      (Rupam.Elaborate.environment ~directory:"." ~strict:true ()).library
+  in
   List.iter
     print_endline
-    (undocumented "../../docs/spec/tables.md" Rupam.Verb.names
+    (undocumented "../../docs/spec/tables.md" (Rupam.Verb.names @ verbs)
      @ undocumented
          "../../docs/spec/stdlib.md"
-         (List.sort_uniq compare (List.map fst Rupam.Prelude.all @ List.map fst library))
-    );
+         (List.sort_uniq compare (List.map fst Rupam.Prelude.all @ functions)));
   [%expect
     {|
     parse_bool_or_none

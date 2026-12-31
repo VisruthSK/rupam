@@ -28,6 +28,7 @@ type defined =
 
 type template =
   { params : string list
+  ; pack : string option
   ; tables : string list
   ; gives_table : bool
   ; body : Syntax.expr
@@ -136,6 +137,14 @@ let empty ?(inputs = offline) ~library ~defined ~directory ~strict () =
   ; binding = None
   ; pending_rev = []
   }
+;;
+
+let alias n = "\xc2\xb7" ^ n
+
+let unaliased n =
+  if String.starts_with ~prefix:(alias "") n
+  then String.sub n 2 (String.length n - 2)
+  else n
 ;;
 
 let fresh_id env name =
@@ -262,11 +271,14 @@ let describe = function
     in
     Some (if facts = [] then shape else shape ^ " where " ^ String.concat ", " facts)
   | Helper h -> Some (String.concat "; " (signature h :: needs h))
-  | Table_function { params; tables; gives_table; _ } ->
+  | Table_function { params; pack; tables; gives_table; _ } ->
     let kind p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
     Some
       ("("
-       ^ String.concat ", " (List.map kind params)
+       ^ String.concat
+           ", "
+           (List.map kind params
+            @ Option.to_list (Option.map (fun p -> "..." ^ p ^ ": columns") pack))
        ^ ") -> "
        ^ if tables = [] then "column" else if gives_table then "Table" else "value")
   | Constructor { scheme; _ } -> Some (T.display scheme.body)
