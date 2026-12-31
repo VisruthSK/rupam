@@ -482,8 +482,11 @@ module Make (Tables : Dplyr.TABLES) = struct
         (match invalid with
          | Fails -> Dplyr.parsed_value ~checked:(Host.checked names) Date_text text day
          | Is_missing -> day)
-    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
-      let levels = Host.stored e in
+    | Builtin (Parse ((Stored_value [] as expected), _), [ x ]) ->
+      let missing = R.call "as.character" [ R.Name "NA" ] in
+      Dplyr.parsed_value ~checked:(Host.checked names) expected (go x) missing
+    | Builtin (Parse ((Stored_value mapping as expected), invalid), [ x ]) ->
+      let levels = Host.stored e.span mapping in
       let checked = Host.checked names in
       let value = go x in
       if invalid = Fails && (not checked) && Host.stored_as_named levels
@@ -494,7 +497,7 @@ module Make (Tables : Dplyr.TABLES) = struct
           R.Index (level_names (List.map fst levels), R.call "match" [ value; stored ])
         in
         match invalid with
-        | Fails -> Dplyr.parsed_value ~checked Stored_value value named
+        | Fails -> Dplyr.parsed_value ~checked expected value named
         | Is_missing -> named)
     | Builtin (Sorted, [ x ]) when T.levels x.typ <> None ->
       let levels = Option.get (T.levels x.typ) in
@@ -701,9 +704,22 @@ module Make (Tables : Dplyr.TABLES) = struct
         | Ranking { ties; _ } -> checks, Dplyr.ranking ~vector:true ties input decision x
         | Running { average; _ } ->
           let skips = T.is_optional input.typ && C.decided decision <> Keep in
+          let total =
+            if C.decided decision = Keep
+            then
+              R.call
+                "rp_int"
+                [ Dplyr.running
+                    ~vector:true
+                    ~average:false
+                    ~skips:false
+                    (R.call "abs" [ x ])
+                ]
+            else R.call "rp_int_sum" [ x ]
+          in
           let checks =
             if checked && Host.integer input
-            then checks @ [ "rp_total", R.call "rp_int_sum" [ x ] ]
+            then checks @ [ "rp_total", total ]
             else checks
           in
           let result = Dplyr.running ~vector:true ~average ~skips x in
