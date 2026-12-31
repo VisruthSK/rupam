@@ -196,9 +196,11 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
        | Is_missing -> parse_primitive kind text
        | Fails when checked -> parse_primitive kind text
        | Fails -> read_primitive kind text)
-    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+    | Builtin (Parse (Stored_value [], _), _) ->
+      P.Call (pl "lit", [ P.Positional P.Null; P.Keyword ("dtype", dtype e.typ) ])
+    | Builtin (Parse (Stored_value mapping, invalid), [ x ]) ->
       let total = invalid = Fails && not checked in
-      let levels = Host.stored e in
+      let levels = Host.stored e.span mapping in
       if Host.stored_as_named levels
       then
         P.meth

@@ -397,7 +397,7 @@ let builtin e call (row : Prelude.row) args =
   | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
-  | Parse (Stored_value, invalid), [ value ] ->
+  | Parse ((Stored_value mapping as expected), invalid), [ value ] ->
     let same (_, (stored : C.constant)) =
       match value, stored with
       | Int a, (Int b | Number b) -> a = b
@@ -409,11 +409,13 @@ let builtin e call (row : Prelude.row) args =
       | Time a, Time b -> a = b
       | _ -> false
     in
-    let levels = Host.stored e in
-    (match List.find_index same levels, invalid with
-     | Some i, _ -> Level (i, fst (List.nth levels i))
+    let position tag =
+      Option.get (List.find_index (String.equal tag) (Option.get (Ground.levels e.typ)))
+    in
+    (match List.find_opt same (Host.stored e.span mapping), invalid with
+     | Some (tag, _), _ -> Level (position tag, tag)
      | None, Is_missing -> Missing
-     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected Stored_value))
+     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected expected))
   | Parse (parsed, invalid), s :: format ->
     let text = text s in
     let value =
