@@ -541,6 +541,7 @@ results are compared. A pending case is specified but not yet implemented.
 | across-reads-entry-stage | Across reads the entry stage | `mutate(across([score_a, score_b], fn(x) x + score_a))` | both results read `score_a` as it was before the call | active |
 | across-row-empty-table | Across a row of an empty table | `filter(quiz1 > 100) \|> mutate(m := across_row([quiz1, quiz2], median))` | no rows | active |
 | across-row-enum-column | An enum column cannot be reduced across a row yet | `t \|> mutate(m := across_row([a, b], n_distinct))` over enum columns | a check-time error | active |
+| across-row-equal-floats | The mean of a row of equal floats | `across_row([a, b, c], mean)` over `0.1, 0.1, 0.1`, with and without missing values | exactly `0.1`, which a sum in one pass misses by one digit | active |
 | across-row-every-reduction | Every reduction on the columns of a row | `across_row([a, b, c], fn(x) sum(x))` and every other reduction | each reduction of the values of the row; `n()` counts the selected columns | active |
 | across-row-function | Across a row with a function | `across_row(starts_with("quiz"), fn(x) max(x) - min(x))` | the function reads the values of one row, also through a helper | active |
 | across-row-in-filter | Across a row in filter | `filter(across_row(starts_with("quiz"), min) >= 7)` | it is an ordinary column expression | active |
