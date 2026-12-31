@@ -3,6 +3,7 @@ import hashlib
 import json
 import pathlib
 import subprocess
+import tempfile
 import time
 import tomllib
 
@@ -29,23 +30,20 @@ def fixtures():
 
 def compiled(job):
     name, source, target = job
-    path = pathlib.Path("test") / f"study_{name}_{target}.rp"
-    path.write_text(source)
-    result = run(
-        "../_build/default/bin/rupam_cli.exe",
-        "compile",
-        "-t",
-        target,
-        path.name,
-        cwd="test",
-    )
-    path.unlink()
-    text = result.stdout.replace(path.stem, "study")
+    with tempfile.TemporaryDirectory() as folder:
+        root = pathlib.Path(folder)
+        (root / ".here").touch()
+        (root / "conformance").symlink_to(pathlib.Path("test/conformance").resolve())
+        (root / "study.rp").write_text(source)
+        rupam = str(pathlib.Path("_build/default/bin/rupam_cli.exe").resolve())
+        run(rupam, "lock", "-t", target, "study.rp", cwd=root)
+        result = run(rupam, "compile", "-t", target, "study.rp", cwd=root)
+        text = result.stdout.replace(folder, "")
     return name, target, result.returncode, hashlib.sha256(text.encode()).hexdigest()
 
 
 commits = run(
-    "git", "log", "--first-parent", "-32", "--format=%H", "HEAD"
+    "git", "log", "--first-parent", "-24", "--format=%H", "HEAD"
 ).stdout.split()[::-1]
 previous = None
 report = pathlib.Path("profile/stable.jsonl")
