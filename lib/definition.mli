@@ -11,11 +11,13 @@ type r =
   { package : string option
   ; name : string
   ; without_values : without_values
+  ; across_rows : string option
   }
 
 type polars =
   { aggregate : string
   ; options : (string * int) list
+  ; across_rows : string option
   }
 
 type python =

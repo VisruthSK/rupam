@@ -1,0 +1,21 @@
+status = "active"
+title = "Across a row of an empty table"
+section = "tables.md#selectors-and-across"
+program = '''`filter(quiz1 > 100) |> mutate(m := across_row([quiz1, quiz2], median))`'''
+expected = '''no rows'''
+
+[run]
+source = '''
+g := read_csv("conformance/data/gradebook.csv")
+result := g |>
+  filter(quiz1 > 100) |>
+  mutate(
+    middle := across_row([quiz1, quiz2], median),
+    kinds := across_row([quiz1, quiz2], n_distinct),
+    average := across_row([quiz1, quiz2], mean)
+  ) |>
+  select(name, middle, kinds, average)
+'''
+
+[expect]
+value = '''name,middle,kinds,average'''

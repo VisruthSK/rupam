@@ -23,7 +23,7 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 | `filter(p, q, ...)` | rows selected by every predicate (`p and q and ...`) and the missing policy |
 | `select(a, b, new := old)` | selected columns, in order, renamed as given |
 | `select(a, ..., new := old)` | the same, with every other column where `...` stands; a renamed column stays where it was |
-| `rename(new := old)` | table with columns renamed in place; the library defines it as `rename(t, ...names) := t \|> select(..., ...names)` |
+| `rename(new := old)` | table with columns renamed in place; the library defines it as `rename(t, ...names) := t \|> select(..., ...names)`, and a column without a new name is an error |
 | `arrange(a, desc(b))` | rows sorted lexicographically; establishes order |
 | `slice_head(n = 5)` | first rows, requiring total order |
 | `slice_min(x, n = 5)`, `slice_max(x, n = 5)` | extreme rows with explicit tie semantics |
@@ -173,6 +173,24 @@ arguments see the new columns; selectors are not re-evaluated between generated
 expressions. Accidental output-name collisions are errors. Expansion uses the
 verb's grouping and missing policies and the function's inferred lifting.
 No callback is needed per row.
+
+`across_row(selector, f)` reduces the selected columns of each row to one
+value: `mutate(average := across_row(starts_with("quiz"), mean))`. It is an
+expression, so it may appear anywhere a verb takes a column expression.
+
+- `f` takes one column, as in `across`: a function's name or
+  `fn(x) max(x) - min(x)`. It is checked as a `summarize` over a table with
+  one row for each selected column, in selection order. It must therefore
+  reduce to one value, and the missing policies of its reductions apply to the
+  values of one row. `first` and `last` follow the selection order.
+- `f` sees only the values of its row. It cannot name another column of the
+  table. A window function in it is `unsupported-feature`.
+- The selected columns need one common type; `Int` and `Float` combine as
+  `Float`. A selection with no column is `invalid-selector`. An enum column is
+  `unsupported-feature` for now.
+- `n()` in `f` is the number of selected columns, missing values included.
+- Implicit selections exclude the verb's grouping columns, as for `across`.
+  The rows of the table are unaffected: their number, order and keys stay.
 
 ## Keys and joins
 

@@ -1,0 +1,41 @@
+status = "active"
+title = "Every reduction on a row with its missing values"
+section = "tables.md#selectors-and-across"
+program = '''`across_row([a, b, c], fn(x) sum(x, missing = keep))` and every other reduction'''
+expected = '''a missing value makes most results missing; `first`, `last` and `n_distinct` read it as a value'''
+
+[run]
+source = '''
+t := Table([
+  {id = 1, a = 2, b = None, c = 2, p = TRUE, q = None},
+  {id = 2, a = None, b = None, c = None, p = None, q = None},
+  {id = 3, a = 8, b = 2, c = 5, p = FALSE, q = FALSE},
+  {id = 4, a = None, b = 7, c = None, p = None, q = FALSE}
+])
+result := t |>
+  mutate(
+    sum_ := across_row([a, b, c], fn(x) sum(x, missing = keep)),
+    prod_ := across_row([a, b, c], fn(x) prod(x, missing = keep)),
+    mean_ := across_row([a, b, c], fn(x) mean(x, missing = keep)),
+    median_ := across_row([a, b, c], fn(x) median(x, missing = keep)),
+    var_ := across_row([a, b, c], fn(x) var(x, missing = keep)),
+    sd_ := across_row([a, b, c], fn(x) sd(x, missing = keep)),
+    min_ := across_row([a, b, c], fn(x) min(x, missing = keep)),
+    max_ := across_row([a, b, c], fn(x) max(x, missing = keep)),
+    first_ := across_row([a, b, c], fn(x) first(x, missing = keep)),
+    last_ := across_row([a, b, c], fn(x) last(x, missing = keep)),
+    n_distinct_ := across_row([a, b, c], fn(x) n_distinct(x, missing = keep)),
+    any_ := across_row([p, q], fn(x) any(x, missing = keep)),
+    all_ := across_row([p, q], fn(x) all(x, missing = keep)),
+    count_ := across_row([a, b, c], fn(x) n()),
+    ratio_ := across_row([a, b, c], fn(x) sum(x, missing = keep) / n())
+  ) |>
+  select(-a, -b, -c, -p, -q)
+'''
+
+[expect]
+value = '''id,sum_,prod_,mean_,median_,var_,sd_,min_,max_,first_,last_,n_distinct_,any_,all_,count_,ratio_
+1,None,None,None,None,None,None,None,None,2,2,2,TRUE,None,3,None
+2,None,None,None,None,None,None,None,None,None,None,1,None,None,3,None
+3,15,80.0,5.0,5.0,9.0,3.0,2,8,8,5,3,FALSE,FALSE,3,5.0
+4,None,None,None,None,None,None,None,None,None,None,2,None,FALSE,3,None'''

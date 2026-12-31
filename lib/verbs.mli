@@ -5,6 +5,7 @@ type rows =
 type context =
   { expression :
       ?missing:Draft.policy
+      -> ?hidden:string list
       -> ?earlier:(string * Draft.expr) list
       -> rows:rows
       -> Draft.table
@@ -23,6 +24,20 @@ val column_name : Syntax.expr -> string
 val storable : Diagnostic.span -> Draft.expr -> Types.t
 
 type arguments = (Syntax.argument option * Syntax.expr) list
+
+type application =
+  { called : string option
+  ; apply : Syntax.expr -> Syntax.expr
+  }
+
+val application : ?taking:string -> Syntax.expr -> application
+
+val row_columns
+  :  context
+  -> hidden:string list
+  -> Draft.table
+  -> Syntax.expr
+  -> string list
 
 val assign
   :  context

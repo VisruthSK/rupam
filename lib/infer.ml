@@ -16,6 +16,7 @@ type ctx =
   { env : env
   ; level : int
   ; columns : T.row option
+  ; selected : (Syntax.expr -> string list) option
   ; facts : Types.t Fact.t
   ; stage : Rows.t
   ; whole : whole option
@@ -52,6 +53,7 @@ let context ?parameters ?(facts = Fact.draft) env =
   { env
   ; level = 1
   ; columns = None
+  ; selected = None
   ; stage = Rows.none
   ; whole = None
   ; facts = known_facts env facts
@@ -1202,6 +1204,7 @@ and call ctx span (f : Syntax.expr) args =
      | None, (None, rows) :: rest when n = "Table" -> rows_table ctx span rows rest
      | None, (None, t) :: rest when n = "lookup" -> lookup_row ctx span t rest
      | None, (None, t) :: rest when n = "pull" -> pulled_column ctx span t rest
+     | None, _ when n = "across_row" -> across_row ctx span args
      | None, [ (None, t) ] when Source.column_names n && lookup ctx.env n = None ->
        column_names ctx span t
      | None, _ when Source.column_names n && lookup ctx.env n = None ->
@@ -1286,6 +1289,65 @@ and rows_table ctx span (rows : Syntax.expr) rest =
       rows.span
       Unsupported_feature
       "Table takes the records themselves, [{a = 1}, {a = 2}], not a vector by name"
+
+and across_row ctx span args =
+  match args, ctx.selected with
+  | [ (None, selectors); (None, f) ], Some selected ->
+    let column name : Syntax.expr =
+      { form = Name (Column, name); span = selectors.span }
+    in
+    let values = List.map (fun name -> expr ctx (column name)) (selected selectors) in
+    let of_one_row (x : C.expr) = C.retype (T.element x.typ) x in
+    let shared = list ctx selectors.span (List.map of_one_row values) in
+    let value = T.element shared.typ in
+    (match T.repr value.base with
+     | Enum _ ->
+       fail selectors.span Unsupported_feature "across_row does not take enum columns yet"
+     | _ -> ());
+    let values =
+      List.map
+        (fun (x : C.expr) ->
+           match T.repr value.base, T.repr x.typ.base with
+           | Float, Int -> to_float x
+           | _ -> x)
+        values
+    in
+    let facts = known_facts ctx.env Fact.draft in
+    let body =
+      expr
+        { ctx with
+          columns = Some (T.closed [ C.row_value, T.column value ])
+        ; selected = None
+        ; stage = Rows.fresh ()
+        ; whole = None
+        ; facts = Fact.with_rows ~nonempty:true facts
+        ; reduced = ref false
+        ; empty = T.known_presence false
+        ; enclosing = T.known_presence false
+        }
+        ((Verbs.application ~taking:"across_row takes" f).apply (column C.row_value))
+    in
+    if T.shape_now body.typ.shape <> Some Scalar
+    then
+      fail
+        f.span
+        Scalar_required
+        "across_row needs one value for each row, so its function must reduce, as mean \
+         and fn(x) max(x) - min(x) do";
+    let row = (List.hd values).typ in
+    let typ = { row with base = body.typ.base; presence = body.typ.presence } in
+    make span typ (Rowwise { values; body })
+  | [ (None, _); (None, _) ], None ->
+    fail
+      span
+      Column_required
+      "across_row reads the columns of a table, so it belongs in a verb such as mutate"
+  | _ ->
+    fail
+      span
+      Wrong_arguments
+      "across_row takes the columns and one function, as in \
+       across_row(starts_with(\"quiz\"), mean)"
 
 and empty_table span (rows : Syntax.expr) (t : T.t) =
   let fields =
@@ -1526,6 +1588,13 @@ and expand ctx span n (template : template) args =
       span
       Wrong_arguments
       (Printf.sprintf "%s takes at least %s" n (Display.count fixed "argument"));
+  if n = "rename" && not (List.mem_assoc n ctx.env.names)
+  then
+    List.iter
+      (function
+        | None, (x : Syntax.expr) -> fail x.span Wrong_arguments "rename takes new := old"
+        | Some _, _ -> ())
+      packed;
   if template.pack <> None && given_group <> [] && packed = []
   then fail span Group_missing_without_by "group_missing needs a column to group by";
   let expansion = Template.expand ctx.env template syntax packed in
@@ -1961,7 +2030,7 @@ and builtins ctx : Builtins.context =
 
 and stage_context ctx : Verbs.context =
   { expression =
-      (fun ?missing ?(earlier = []) ~rows (table : C.table) x ->
+      (fun ?missing ?(hidden = []) ?(earlier = []) ~rows (table : C.table) x ->
         let empty =
           T.known_presence
             (match (rows : Verbs.rows) with
@@ -1979,6 +2048,7 @@ and stage_context ctx : Verbs.context =
           { ctx with
             env
           ; columns = Some (Draft.row table)
+          ; selected = Some (Verbs.row_columns (stage_context ctx) ~hidden table)
           ; stage
           ; whole = None
           ; facts =
