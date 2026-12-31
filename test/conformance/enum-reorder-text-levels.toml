@@ -1,0 +1,14 @@
+status = "active"
+title = "Reordering with levels written as text"
+section = "types.md#variants-and-enums"
+program = '''`enum_reorder(size, levels = ["High", "Low"])`'''
+expected = '''`type-mismatch`, saying to write `High`'''
+
+[run]
+source = '''
+type Size = | Low | High
+enum_reorder(Low, levels = ["High", "Low"])
+'''
+
+[expect]
+diagnostic = "type-mismatch"

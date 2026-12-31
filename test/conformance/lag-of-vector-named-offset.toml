@@ -1,0 +1,16 @@
+status = "active"
+title = "Lag of a vector by a named constant"
+section = "stdlib.md#transforms"
+program = '''`lag(xs, n = none)` and `lag(xs, n = two)`, where `none := 0` and `two := 2`'''
+expected = '''the names stand for 0 and 2'''
+
+[run]
+source = '''
+xs := [1, 2, 3]
+none := 0
+two := 2
+(lag(xs, n = none), lead(xs, n = none), lag(xs, n = two), lead(xs, n = two))
+'''
+
+[expect]
+value = '''([1, 2, 3], [1, 2, 3], [None, None, 1], [3, None, None])'''

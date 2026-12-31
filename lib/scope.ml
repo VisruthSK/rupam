@@ -29,6 +29,7 @@ type defined =
 type template =
   { params : string list
   ; tables : string list
+  ; gives_table : bool
   ; body : Syntax.expr
   ; closure : env
   }
@@ -59,7 +60,7 @@ and binding =
 
 and env =
   { names : (string * binding) list
-  ; library : (string * helper) list
+  ; library : (string * binding) list
   ; defined : (string * defined) list
   ; inputs : inputs
   ; types : (string * T.scheme) list
@@ -232,6 +233,12 @@ let needs (h : helper) =
       missing
 ;;
 
+let library_helper (env : env) name =
+  match List.assoc_opt name env.library with
+  | Some (Helper h) -> Some h
+  | Some _ | None -> None
+;;
+
 let describe = function
   | Value { scheme; _ } -> Some (T.display scheme.body)
   | Table_value { table; _ } ->
@@ -255,13 +262,13 @@ let describe = function
     in
     Some (if facts = [] then shape else shape ^ " where " ^ String.concat ", " facts)
   | Helper h -> Some (String.concat "; " (signature h :: needs h))
-  | Table_function { params; tables; _ } ->
+  | Table_function { params; tables; gives_table; _ } ->
     let kind p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
     Some
       ("("
        ^ String.concat ", " (List.map kind params)
        ^ ") -> "
-       ^ if tables = [] then "column" else "Table")
+       ^ if tables = [] then "column" else if gives_table then "Table" else "value")
   | Constructor { scheme; _ } -> Some (T.display scheme.body)
   | Wrapper wrapped ->
     Some
@@ -319,7 +326,7 @@ let rec origin : 't 'e. env -> ('t, 'e) C.relation -> string =
       (C.join_name j.kind)
       (origin env j.left)
       (origin env j.right)
-      j.key
+      (String.concat ", " j.on)
   | Rows _ -> "a table written in the source"
   | Bind_rows tables -> "rows of " ^ String.concat " and " (List.map (origin env) tables)
 ;;

@@ -2,7 +2,7 @@ abs(x) := if (x < 0) -x else x
 ceiling(x) := -floor(-x)
 trunc(x) := if (x < 0) ceiling(x) else floor(x)
 round(x) := if (x - floor(x) < ceiling(x) - x) floor(x) else if (x - floor(x) > ceiling(x) - x) ceiling(x) else if (floor(x) % 2.0 == 0.0) floor(x) else ceiling(x)
-sign(x) := if (x > 0) 1 else if (x < 0) -1 else 0
+sign(x): Int := if (x > 0) 1 else if (x < 0) -1 else 0
 length(x): Int := reduce(x, 0, fn(count, value) count + 1)
 rev(x) := 1..length(x) |> map(fn(place) x[length(x) + 1 - place])
 
@@ -55,6 +55,7 @@ median(x) := {
 
 mad(x) := 1.4826 * median(abs(x - median(x)))
 years(n) := months(n * 12)
+n_col(t) := length(col_names(t))
 percent_rank(x) := (rank(x, ties = min) - 1) / nonzero(sum(some(x)) - 1)
 
 center(x) := {

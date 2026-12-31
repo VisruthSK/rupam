@@ -1,0 +1,13 @@
+status = "active"
+title = "Reordering text"
+section = "types.md#variants-and-enums"
+program = '''`enum_reorder` on a String'''
+expected = '''`type-mismatch`'''
+
+[run]
+source = '''
+enum_reorder("a", levels = ["a"])
+'''
+
+[expect]
+diagnostic = "type-mismatch"

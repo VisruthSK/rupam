@@ -1,0 +1,14 @@
+status = "active"
+title = "parse_enum is as_enum"
+section = "types.md#variants-and-enums"
+program = '''`parse_enum("Low", enum = Size)`'''
+expected = '''`unknown-name`, giving the call to `as_enum`'''
+
+[run]
+source = '''
+type Size = | Low | High
+parse_enum("Low", enum = Size)
+'''
+
+[expect]
+diagnostic = "unknown-name"

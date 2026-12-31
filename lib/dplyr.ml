@@ -434,7 +434,7 @@ module type TABLES = sig
   val join
     :  R.expr
     -> R.expr
-    -> key:string
+    -> on:string list
     -> kind:C.join_kind
     -> relationship:C.relationship option
     -> columns:string list
@@ -637,22 +637,31 @@ let ranking ?(vector = false) (ties : C.ties) (input : C.expr) decision x =
 
 let running ?(vector = false) ~average ~skips x =
   let missing = R.call "is.na" [ x ] in
-  let zeroed =
-    R.qualified "dplyr" "coalesce" [ R.Positional x; R.Positional (R.Number "0") ]
+  let filled value =
+    if skips
+    then R.qualified "dplyr" "coalesce" [ R.Positional x; R.Positional value ]
+    else x
   in
-  let total = R.call "cumsum" [ (if skips then zeroed else x) ] in
+  let total = R.call "cumsum" [ filled (R.Number "0") ] in
   let value =
     if not average
     then total
-    else
-      R.Binary
-        ( Divide
-        , total
-        , if skips
-          then R.call "cumsum" [ R.call "as.numeric" [ R.Not missing ] ]
-          else if vector
-          then R.call "seq_along" [ x ]
-          else R.call "row_number" [] )
+    else (
+      let infinite = R.Number "Inf" in
+      let count =
+        if skips
+        then R.call "cumsum" [ R.call "as.numeric" [ R.Not missing ] ]
+        else if vector
+        then R.call "seq_along" [ x ]
+        else R.call "row_number" []
+      in
+      R.call
+        "pmin"
+        [ R.call
+            "pmax"
+            [ R.Binary (Divide, total, count); R.call "cummin" [ filled infinite ] ]
+        ; R.call "cummax" [ filled (R.Negate infinite) ]
+        ])
   in
   if skips then if_else missing R.Na_real value else value
 ;;
@@ -675,7 +684,7 @@ module Make (Tables : TABLES) = struct
   let ordering = function
     | [ ((x : C.expr), _) ] as order when native_order order ->
       (match x.node with
-       | Column n -> R.Name n
+       | Column n -> R.Column n
        | _ -> invalid_arg "The checker allows only columns in order_by")
     | order -> Tables.order_by (order_columns order)
   ;;
@@ -748,6 +757,12 @@ module Make (Tables : TABLES) = struct
       Tables.leveled levels value)
   ;;
 
+  let relists name (e : C.expr) =
+    match e.node with
+    | Convert x -> T.levels e.typ <> None && C.is_column name x
+    | _ -> false
+  ;;
+
   let is_sequence (e : C.expr) =
     match e.node with
     | Sequence _ -> true
@@ -768,7 +783,7 @@ module Make (Tables : TABLES) = struct
     let go = expression checking names in
     let written = written checking names in
     match e.node with
-    | Column n -> R.Name n
+    | Column n -> R.Column n
     | Variable { stamp = 0; name } -> R.Name name
     | Variable id ->
       let value = R.Dollar (R.Name ".env", Host.name names id) in
@@ -811,6 +826,8 @@ module Make (Tables : TABLES) = struct
     | Builtin (row, args) ->
       let args = List.map written (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
+    | Convert x when T.levels e.typ <> None ->
+      if Tables.orders_text then R.call "as.character" [ go x ] else go x
     | Invoke (f, _, args) ->
       filled (List.map written args) (Tables.template (Function.native f))
     | Convert x ->
@@ -1049,7 +1066,7 @@ module Make (Tables : TABLES) = struct
     | Rename changes ->
       R.Call
         ( R.Name "rename"
-        , List.map (fun (fresh, old) -> R.Named (fresh, R.Name old)) changes )
+        , List.map (fun (fresh, old) -> R.Named (fresh, R.Column old)) changes )
     | Summarize _ -> invalid_arg "A summary lowers through Tables.summarise"
     | Arrange keys ->
       R.call
@@ -1082,7 +1099,7 @@ module Make (Tables : TABLES) = struct
     let grouped =
       if by = []
       then input
-      else R.pipe input (R.call "group_by" (List.map (fun n -> R.Name n) by))
+      else R.pipe input (R.call "group_by" (List.map (fun n -> R.Column n) by))
     in
     let rec flag name = if List.mem name by then flag (name ^ "_") else name in
     check (R.pipe grouped (summarise [ R.Named (flag "c", condition) ])) failure
@@ -1123,8 +1140,8 @@ module Make (Tables : TABLES) = struct
     flagged
       input
       (List.fold_left
-         (fun a c -> R.Binary (Either, a, R.call "is.na" [ R.Name c ]))
-         (R.call "is.na" [ R.Name (List.hd columns) ])
+         (fun a c -> R.Binary (Either, a, R.call "is.na" [ R.Column c ]))
+         (R.call "is.na" [ R.Column (List.hd columns) ])
          (List.tl columns)
        |> any_of)
       failure
@@ -1178,7 +1195,7 @@ module Make (Tables : TABLES) = struct
     | Assert_total columns ->
       [ repeated input columns (R.call "rp_order_tied" [ R.strings columns ]) ]
     | Pivot_wider { ids; names_from; levels; _ } ->
-      let key = R.Name names_from in
+      let key = R.Column names_from in
       [ flagged
           input
           (any_of
@@ -1449,7 +1466,7 @@ module Make (Tables : TABLES) = struct
         when not Tables.nests_ordered_windows ->
         let order =
           match ordering order with
-          | R.Name order -> order
+          | R.Column order -> order
           | _ -> invalid_arg "An order is a column in Polars"
         in
         let keeps = T.is_optional x.typ && C.decided decision = Keep in
@@ -1498,9 +1515,10 @@ module Make (Tables : TABLES) = struct
              (located
                 (R.Call
                    ( R.Name "mutate"
-                   , List.map (fun n -> R.Named (n, double (R.Name n))) counts ))))
+                   , List.map (fun n -> R.Named (n, double (R.Column n))) counts ))))
       | Mutate { name; value; _ }
-        when R.unlocated (expression Unchecked names value) = R.Name name ->
+        when R.unlocated (expression Unchecked names value) = R.Column name
+             || (Tables.orders_text && relists name value) ->
         input |> settled [ name, value ]
       | Mutate { name; value; _ } ->
         R.pipe input (located (step Unchecked names s.step)) |> settled [ name, value ]
@@ -1585,7 +1603,7 @@ module Make (Tables : TABLES) = struct
       | Bound id ->
         let name = R.Name (Host.name names id) in
         name, [], if gathering then [ name ] else []
-      | Join { left; right; key; kind; relationship; covered } ->
+      | Join { left; right; on; kind; relationship; covered } ->
         let left_table, left_checks, left_sources = render ~scalar names left
         and right_table, right_checks, right_sources = render ~scalar names right in
         let unmatched rows other =
@@ -1596,14 +1614,16 @@ module Make (Tables : TABLES) = struct
                   "anti_join"
                   [ R.Positional rows
                   ; R.Positional other
-                  ; R.Named ("by", R.String key)
+                  ; R.Named ("by", R.strings on)
                   ; R.Named ("na_matches", R.String "never")
                   ])
                (summarise
                   [ R.Named
                       ("c", R.Binary (Greater, R.qualified "dplyr" "n" [], R.Number "0"))
                   ]))
-            (R.call "rp_unmatched" [ R.String key; R.String (C.join_name kind) ])
+            (R.call
+               "rp_unmatched"
+               [ R.String (String.concat ", " on); R.String (C.join_name kind) ])
         in
         let coverage =
           if covered && gathering
@@ -1624,13 +1644,13 @@ module Make (Tables : TABLES) = struct
                    "semi_join"
                    [ R.Positional rows
                    ; R.Positional other
-                   ; R.Named ("by", R.String key)
+                   ; R.Named ("by", R.strings on)
                    ; R.Named ("na_matches", R.String "never")
                    ])
-                [ key ]
+                on
                 (R.call
                    "rp_repeated_matches"
-                   [ R.String key; R.String (C.relationship_name r) ])
+                   [ R.String (String.concat ", " on); R.String (C.relationship_name r) ])
             in
             (match r with
              | One_to_one ->
@@ -1647,9 +1667,9 @@ module Make (Tables : TABLES) = struct
           @
           match kind with
           | Semi | Anti -> []
-          | _ -> List.filter (( <> ) key) (C.names right)
+          | _ -> List.filter (fun n -> not (List.mem n on)) (C.names right)
         in
-        ( Tables.join left_table right_table ~key ~kind ~relationship ~columns
+        ( Tables.join left_table right_table ~on ~kind ~relationship ~columns
         , left_checks @ right_checks @ coverage @ cardinality
         , left_sources @ right_sources )
       | Rows columns ->
@@ -1812,7 +1832,7 @@ let complete ~rows ~bind_rows ~settle input grid ~fill ~everywhere =
   let fresh = if everywhere then absent else filling (fun f -> f.masked) fill absent in
   of_rows input (bind_rows [ R.Name rows_name; fresh ])
   |> filling
-       (fun f -> R.call "coalesce" [ R.Name f.filled; f.masked ])
+       (fun f -> R.call "coalesce" [ R.Column f.filled; f.masked ])
        (if everywhere then fill else [])
 ;;
 
@@ -1821,7 +1841,7 @@ module Tibbles = struct
     let place =
       R.Call
         ( R.Name "order"
-        , List.map (fun (n, _) -> R.Positional (R.Name n)) order
+        , List.map (fun (n, _) -> R.Positional (R.Column n)) order
           @ [ R.Named
                 ( "decreasing"
                 , R.call "c" (List.map (fun (_, d) -> R.Logical (d = C.Descending)) order)
@@ -1877,7 +1897,7 @@ module Tibbles = struct
           "read_parquet"
           [ path
           ; R.Named
-              ("col_select", R.call "c" (List.map (fun (n, _) -> R.Name n) f.columns))
+              ("col_select", R.call "c" (List.map (fun (n, _) -> R.Column n) f.columns))
           ; R.Named ("as_data_frame", R.Logical false)
           ]
       | Csv | Tsv ->
@@ -1898,7 +1918,7 @@ module Tibbles = struct
           ]
     in
     let conversion (n, t) =
-      let column = R.Name n in
+      let column = R.Column n in
       match T.scalar t with
       | Int -> Some (R.Named (n, double column))
       | Float -> Some (R.Named (n, if_else (R.call "is.nan" [ column ]) R.Na column))
@@ -1924,7 +1944,7 @@ module Tibbles = struct
         collected
         (R.Call
            ( R.Name "mutate"
-           , List.map (fun (n, _) -> R.Named (n, read_time (R.Name n))) times ))
+           , List.map (fun (n, _) -> R.Named (n, read_time (R.Column n))) times ))
   ;;
 
   let write table ~path ~ints =
@@ -1938,7 +1958,8 @@ module Tibbles = struct
              ( R.Name "mutate"
              , List.map
                  (fun n ->
-                    R.Named (n, R.call "cast" [ R.Name n; R.qualified "arrow" "int64" [] ]))
+                    R.Named
+                      (n, R.call "cast" [ R.Column n; R.qualified "arrow" "int64" [] ]))
                  ints ))
     in
     R.pipe written (R.qualified "arrow" "write_parquet" [ R.Positional path ])
@@ -2016,12 +2037,12 @@ module Tibbles = struct
     R.pipe input (R.qualified "dplyr" "reframe" (R.Named (name, result) :: by_columns by))
   ;;
 
-  let join left right ~key ~kind ~relationship ~columns:_ =
+  let join left right ~on ~kind ~relationship ~columns:_ =
     R.Call
       ( R.Name (C.join_name kind ^ "_join")
       , [ R.Positional left
         ; R.Positional right
-        ; R.Named ("by", R.String key)
+        ; R.Named ("by", R.strings on)
         ; R.Named ("na_matches", R.String "never")
         ]
         @
@@ -2066,10 +2087,13 @@ module Tibbles = struct
 
   (* tidyr evaluates a domain among the table's columns. *)
   let native verb input (grid : grid) options =
-    let holds name = R.Not (R.call "is.na" [ R.Name name ]) in
+    let holds name = R.Not (R.call "is.na" [ R.Column name ]) in
     let nesting names =
       let nested =
-        R.qualified "tidyr" "nesting" (List.map (fun n -> R.Positional (R.Name n)) names)
+        R.qualified
+          "tidyr"
+          "nesting"
+          (List.map (fun n -> R.Positional (R.Column n)) names)
       in
       R.Positional
         (if grid.present
@@ -2078,8 +2102,8 @@ module Tibbles = struct
     in
     let domain = function
       | Observed [ name ] when grid.present ->
-        R.Named (name, R.Index (R.Name name, holds name))
-      | Observed [ name ] -> R.Positional (R.Name name)
+        R.Named (name, R.Index (R.Column name, holds name))
+      | Observed [ name ] -> R.Positional (R.Column name)
       | Observed names -> nesting names
       | Observed_levels name -> nesting [ name ]
       | Supplied column -> R.Named (column.name, held column)
@@ -2093,7 +2117,7 @@ module Tibbles = struct
     else
       R.pipe
         (combined
-           (R.pipe input (R.call "group_by" (List.map (fun n -> R.Name n) grid.within))))
+           (R.pipe input (R.call "group_by" (List.map (fun n -> R.Column n) grid.within))))
         (R.call "ungroup" [])
   ;;
 
@@ -2110,7 +2134,7 @@ module Tibbles = struct
              (R.qualified
                 "tidyr"
                 "drop_na"
-                (List.map (fun n -> R.Positional (R.Name n)) grid.within))
+                (List.map (fun n -> R.Positional (R.Column n)) grid.within))
          else input)
         grid
         []
@@ -2144,7 +2168,7 @@ module Tibbles = struct
                   ( key
                   , R.Call
                       ( R.Name "factor"
-                      , [ R.Positional (R.Name key)
+                      , [ R.Positional (R.Column key)
                         ; R.Named ("levels", R.strings levels)
                         ] ) )
               ] )))
@@ -2188,7 +2212,7 @@ module Tidypolars = struct
         (List.map (fun (n, d) -> if d = C.Descending then "desc_" ^ n else n) order)
   ;;
 
-  let order_by order = R.Name (order_column order)
+  let order_by order = R.Column (order_column order)
   let order_name order = Some (order_column order)
   let nests_ordered_windows = false
 
@@ -2246,7 +2270,13 @@ module Tidypolars = struct
     let x = R.Call (pl "col", [ R.Positional (R.String column) ]) in
     let total = meth x "cum_sum" [] in
     let value =
-      if average then R.Binary (Divide, total, meth x "cum_count" []) else total
+      if average
+      then
+        meth
+          (R.Binary (Divide, total, meth x "cum_count" []))
+          "clip"
+          [ R.Positional (meth x "cum_min" []); R.Positional (meth x "cum_max" []) ]
+      else total
     in
     let value =
       if keeps
@@ -2427,7 +2457,7 @@ module Tidypolars = struct
 
   let template (native : Function.native) = native.tidypolars
 
-  let join left right ~key ~kind ~relationship:_ ~columns =
+  let join left right ~on ~kind ~relationship:_ ~columns =
     let probe, build, (kind : C.join_kind) =
       match (kind : C.join_kind) with
       | Right -> right, left, Left
@@ -2439,7 +2469,7 @@ module Tidypolars = struct
         (frame probe)
         "join"
         ([ R.Positional (frame build)
-         ; R.Named ("on", R.String key)
+         ; R.Named ("on", R.strings on)
          ; R.Named ("how", R.String (C.join_name kind))
          ; R.Named
              ( "maintain_order"

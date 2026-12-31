@@ -705,6 +705,7 @@ and node names (e : C.expr) : P.expr =
     P.call
       (if Host.checked names && T.scalar x.typ = Float then "rp_whole" else "int")
       [ go x ]
+  | Convert x when T.levels e.typ <> None -> go x
   | Convert x -> as_float (go x)
   | Nominal x -> go x
   | Lift (bound, body) ->
@@ -799,6 +800,22 @@ and node names (e : C.expr) : P.expr =
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
+  | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+    let fill =
+      P.Binary
+        ( Multiply
+        , P.List [ Option.fold ~none:P.Null ~some:go default ]
+        , P.Int (string_of_int (abs positions)) )
+    in
+    if positions = 0
+    then go input
+    else if positions > 0
+    then
+      P.Slice
+        (P.Binary (Add, fill, go input), None, Some (P.Int (string_of_int (-positions))))
+    else
+      P.Slice
+        (P.Binary (Add, go input, fill), Some (P.Int (string_of_int (-positions))), None)
   | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
     when C.shape e = Scalar ->
     let input, values =
@@ -1027,6 +1044,8 @@ let script_output =
 |}
 ;;
 
+let helpers = lazy (Preamble.helpers (Adapters.python ^ Adapters.polars))
+
 let script ?(printing = Host.Native) root items =
   let names = Host.printing printing (names root) in
   let body = statements names items in
@@ -1041,9 +1060,7 @@ let script ?(printing = Host.Native) root items =
     | Define _ | Variant _ | Write _ -> false
   in
   let body = if List.exists shows items then script_output :: body else body in
-  let adapters = Adapters.python ^ Adapters.polars in
-  let code = fst (P.program body) in
-  P.program (P.Verbatim (Preamble.used adapters code) :: body)
+  P.program (P.Verbatim (Preamble.used (Lazy.force helpers) (P.used_names body)) :: body)
 ;;
 
 let result names (t : C.table) ~path =

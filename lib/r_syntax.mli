@@ -31,6 +31,7 @@ type expr =
   | Na_character
   | Not_a_number
   | Name of string
+  | Column of string
   | Namespaced of string * string
   | Call of expr * argument list
   | Binary of operator * expr * expr
@@ -60,4 +61,5 @@ val number : float -> string
 val pipe : expr -> expr -> expr
 val unlocated : expr -> expr
 val program : statement list -> string * Document.location list
+val used_names : statement list -> string list
 val render : expr -> string

@@ -156,8 +156,8 @@ Windows.
    needs a total order; vectors and records in table cells, designed for nested
    JSON from web APIs, with `nest` and `unnest`, while a table in a cell stays
    an error; selectors in `pivot_longer`, then reductions across the columns of
-   a row. `cross_join` comes when joins are next changed. No function for a
-   table's column names is planned, so `header` and `ncols` stay pending.
+   a row. `cross_join` comes when joins are next changed. `col_names(t)` and
+   `n_col(t)` give a table's column names and their count.
 3. **The data analysts actually have**: `DateTime` with zones
    (`datetimes-different-zones`, `joining-different-key-types`,
    `newtype-needs-unwrapping`), stored as a UTC instant with the zone name in
@@ -243,7 +243,7 @@ Windows.
     without `rp_show` and `rp_equal`. A helper whose code depends on the type
     it is called with, such as `render(x) := "<{x}>"`, stays inlined: a target
     program never gets one function for each type.
-15. **The remaining parsers**: `parse_datetime` and `parse_enum`, each an
+15. **The remaining parsers**: `parse_datetime` and `as_enum`, each an
     error on invalid text with an `_or_none` alias, as the other parsers are
     now.
 16. **A console that stays responsive**

@@ -6,7 +6,7 @@ let run source =
     let env, items =
       Elaborate.program
         (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
-        (Frontend.parse (Lexing.from_string source))
+        (Frontend.read source)
     in
     let values, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
     List.iter
@@ -58,7 +58,7 @@ let explain source =
   match
     Elaborate.program
       (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
-      (Frontend.parse (Lexing.from_string source))
+      (Frontend.read source)
   with
   | _ -> print_endline "accepted"
   | exception exn -> print_endline (Diagnostic.render (Diagnostic.of_exn exn))
@@ -66,7 +66,7 @@ let explain source =
 
 let elaborations source =
   let env = Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true () in
-  ignore (Elaborate.program env (Frontend.parse (Lexing.from_string source)));
+  ignore (Elaborate.program env (Frontend.read source));
   !(env.elaborated)
 ;;
 
@@ -131,7 +131,7 @@ let%expect_test "records are row polymorphic" =
   run "station(note) := note.station\nstation({station = \"MRS\", n = 3})";
   [%expect
     {|
-    station : ({station: a, ..b}) -> a
+    station : ({station: a, ...b}) -> a
     "MRS" : String
     |}]
 ;;
@@ -532,7 +532,7 @@ let%expect_test "schemes stay the same size along a chain of helpers" =
     let env =
       Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ()
     in
-    let env, _ = Elaborate.program env (Frontend.parse (Lexing.from_string source)) in
+    let env, _ = Elaborate.program env (Frontend.read source) in
     match Scope.lookup env name with
     | Some (Helper h) -> List.length h.scheme.indices
     | _ -> failwith (name ^ " is not a helper")
@@ -558,6 +558,40 @@ let%expect_test "schemes stay the same size along a chain of helpers" =
     h(x) := x + 1.0, then h(x) + 1.0: 6 6 6 6
     h(x, y) := x + y, then h(x, y) + 1.0: 13 13 13 13
     h(x) := x - mean(x), then h(x) * 2.0: 8 8 8 8
+    |}]
+;;
+
+let%expect_test "former enum calls show the declaration to write" =
+  List.iter
+    explain
+    [ "island := \"x\"\n\
+       as_enum(island, levels = [\"Biscoe\", \"new york\"], ordered = TRUE)"
+    ; "as_enum(2, levels = [2, -1])"
+    ; "code := \"s\"\nas_enum(match code { \"s\" => \"Small\", _ => \"Large\" })"
+    ; "type Size = | Low\nname := \"Low\"\nparse_enum(name, enum = Size, invalid = none)"
+    ; "type Size = | Low = \"l\" | High\nLow == \"l\""
+    ; "type Size = | Low | High\nLow in [\"Hihg\"]"
+    ; "type A = | Yes | No\ntype B = | Yes\nmatch A.Yes { \"Yes\" => 1, _ => 2 }"
+    ; "as_enum(\"x\")"
+    ];
+  [%expect
+    {|
+    2:1  wrong-arguments
+      An enum is declared with type. Write type Island = | Biscoe | NewYork = "new york" deriving (comparable) and then as_enum(..., Island)
+    1:1  wrong-arguments
+      An enum is declared with type. Write type Level = | Level2 = 2 | LevelMinus1 = -1 and then as_enum(..., Level)
+    2:1  wrong-arguments
+      A match renames levels without as_enum. Declare type Code = | Small | Large and give its constructors in the arms
+    3:1  unknown-name
+      parse_enum is now as_enum_or_none. Write as_enum_or_none(name, Size)
+    2:8  type-mismatch
+      Text is not a value of Size. Write Low in place of "l"
+    2:9  type-mismatch
+      "Hihg" is not a value of Size. Its values are Low, High
+    3:1  type-mismatch
+      Text is not a value of A. Write A.Yes in place of "Yes"
+    1:1  wrong-arguments
+      as_enum takes a value and an enum declared with type, as in as_enum(x, Size)
     |}]
 ;;
 

@@ -316,7 +316,7 @@ let meet a b =
       make ~integral ~nonzero low high)
 ;;
 
-let join a b =
+let join_values a b =
   let integral = a.integral && b.integral in
   let modulus =
     if a.modulus = 1 || b.modulus = 1
@@ -332,6 +332,8 @@ let join a b =
     (looser_low a.low b.low)
     (looser_high a.high b.high)
 ;;
+
+let join a b = if is_empty a then b else if is_empty b then a else join_values a b
 
 let low_within a b =
   match a, b with

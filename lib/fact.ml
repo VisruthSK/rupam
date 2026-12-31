@@ -329,6 +329,7 @@ let forgetting id t =
 
 let rec interval : type t. t facts -> t C.tree -> Interval.t =
   fun t e ->
+  Work.record Ranges_derived;
   let integral = integral t e in
   let top = Interval.top ~integral in
   let known = Option.bind (subject_of t e) (interval_of t) |> Option.value ~default:top in

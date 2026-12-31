@@ -1,0 +1,19 @@
+status = "active"
+title = "Merging the levels of an enum"
+section = "types.md#variants-and-enums"
+program = '''`match size { Small | Medium => Regular, Large => Big }` from one enum to another'''
+expected = '''each row gets the merged level'''
+
+[run]
+source = '''
+type Size = | Small | Medium | Large
+type Cup = | Regular | Big
+s := Table([{size = Large}, {size = Small}, {size = Medium}])
+r := s |> mutate(cup := match size { Small | Medium => Regular, Large => Big }) |> arrange(cup, size)
+'''
+
+[expect]
+value = '''size,cup
+Small,Regular
+Medium,Regular
+Large,Big'''

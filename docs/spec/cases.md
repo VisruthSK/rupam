@@ -10,7 +10,10 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| curly-quotes-outside-text | Curly quotes | `x := “a”` | `syntax-error` that names the character and the plain quote | active |
 | date-literal-ends-line | Date literal at the end of a line | a line that ends in a date literal, followed by another item | two items; the date literal ends the first | active |
+| hidden-character-in-comment | Hidden character in a comment | a comment that holds U+2066 | `syntax-error` at the character | active |
+| hidden-character-in-string | Hidden character in a string | a string that holds U+202E as it is | `syntax-error` at the character, which says to write it as an escape | active |
 | semicolons-end-items | Semicolons end items | `a := 1; b := a + 1; b` on one line | `2`: `;` ends an item | active |
 
 ### [Literals](syntax.md#literals)
@@ -19,11 +22,18 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | backslash-in-path | Backslash in a path | `read_csv(p"conformance\data\sales.csv")` | `syntax-error` with a mechanical fix rewriting the path to `p"conformance/data/sales.csv"` | pending |
 | date-interpolated-with-picture | Date interpolated with a picture | `"{day::DD/MM/YYYY}"` for years 2026 and 1 | `"04/07/2026"` and `"03/02/0001"`: a date picture pads the year to four digits | active |
-| digit-separators-and-rest-patterns | Digit separators and rest patterns | `1_00_000`, `1.234_56 == 1.23456`, `1e1_0`; `not x > 0`; `[..rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
+| digit-separators-and-rest-patterns | Digit separators and rest patterns | `1_00_000`, `1.234_56 == 1.23456`, `1e1_0`; `not x > 0`; `[...rest]` | valid literals, Boolean negation of comparison, valid rest-only pattern | active |
 | escaped-braces | Escaped braces | `"a\{b\}"` | the string `a{b}`, with no interpolation | active |
+| hidden-character-escaped | Escaped hidden characters are shown escaped | `"a\u{202e}b\u{ad}\u{e0041}"` | the text prints with the same escapes on every target | active |
+| joiners-in-text | Joiners in text | a string with U+200D between two emoji | accepted, and printed as written | active |
 | path-interpolation-constant | Path interpolation computed statically | `name := "sales"; read_csv(p"conformance/data/{name}.csv")` | the sales table: the interpolated piece is known statically, so the input is resolved and locked | active |
 | path-literal | Path literal | `read_csv(p"conformance/data/sales.csv")` | the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path` | active |
 | regex-literal-checked-statically | Regex literal validated statically | `select(matches(r"[z-a]"))` | `syntax-error`: the class range runs backwards | active |
+| slot-echo-comparison | Comparison at the end of an echoed slot | `"{a == b=}"` and `"{a=}"` | a last `=` echoes the expression; `==`, `<=` and `>=` belong to it | active |
+| slot-nested-string | String inside a string slot | `"{str_length("x")}"` and a string slot inside a string slot | a slot holds any expression, including another string | active |
+| slot-unclosed | Unclosed string slot | `"{a"` | `bad-interpolation` at the opening brace | active |
+| slot-unfinished-expression | Unfinished expression in a string slot | `"{a <=}"` | `bad-interpolation` inside the slot, never an unfinished program | active |
+| text-names-runtime-helper | Text that names a runtime helper | `"call rp_int_sum"` | the text; the generated script defines no helper it does not call | active |
 | time-literal-checked-statically | Time literal validated statically | `t"24:00"`, `t"9:30"` | `syntax-error`: a time is `hh:mm` or `hh:mm:ss` from `00:00` to `23:59:59` | active |
 | time-literal | Time literal | `t"09:30"` | a value of type `Time` | active |
 | unicode-escape | Unicode escape | `"caf\u{e9}"` | the string `café` | active |
@@ -54,6 +64,8 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | empty-and-reversed-ranges | Empty and reversed ranges | `1..0`; `1..5 \|> rev()`; `1:3` outside a selector | empty vector; `[5, 4, 3, 2, 1]`; `r-range` with fix `1..3` | active |
 | range-spellings | Range spellings | `1..3`, `1<..3`, `1..<3`, `1<..<3` and the marked spellings `1=..=3`, `1=..3` | `[1, 2, 3]`, `[2, 3]`, `[1, 2]`, `[2]`; marked spellings are the same ranges | active |
+| three-dots-for-the-rest | Three dots for the rest | `label(r: {name: String, ...rest}) := r.name`; `match r { {name, ...} => name }` | a row type and a record pattern take the rest with `...` | active |
+| two-dots-only-for-ranges | Two dots are only for ranges | `label(r: {name: String, ..rest}) := r.name` | `syntax-error` that shows `...rest` | active |
 
 ### [Patterns](syntax.md#patterns)
 
@@ -62,7 +74,7 @@ results are compared. A pending case is specified but not yet implemented.
 | match-several-subjects | Match on several subjects | `match x, y { 0, _ => A, _, 0 => B, _, _ => C }` | exhaustive; selects per row | active |
 | optional-match | Optional match | `match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]` | `["A", None, "B"]`, type `String?` | active |
 | range-match-produces-enum | Range match produces an enum | `match bmi { ..<18.5 => Under, 18.5..<25.0 => Healthy, 25.0.. => Over }` on a column | enum column; exhaustive without `_` | active |
-| record-pattern-in-binding | Record pattern in a binding | `{name, ..} := {name = "Ada", age = 36}` | `"Ada"`: a binding takes any irrefutable pattern | pending |
+| record-pattern-in-binding | Record pattern in a binding | `{name, ...} := {name = "Ada", age = 36}` | `"Ada"`: a binding takes any irrefutable pattern | pending |
 
 ### [Settings](syntax.md#settings)
 
@@ -80,6 +92,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | helper-instantiated-at-two-types | Helper instantiated at two types | `inc(x) := x + 1; (inc(2), inc(2.5))` | `(3, 3.5) : (Int, Float)` | active |
+| library-function-keeps-type | A library function kept under a name | `size := abs`, then `map` of `size` over Floats and over Ints | `size` keeps the type of `abs`, so both calls are accepted | active |
 | scalar-helper-on-scalar | Scalar helper on a scalar | `square(x) := x * x; square(3)` | `9 : Int` | active |
 
 ### [Inference core](types.md#inference-core)
@@ -202,6 +215,7 @@ results are compared. A pending case is specified but not yet implemented.
 | overflow-behind-comparison | Overflow behind a comparison in a new column | `mutate(big := x * x > 1.0)`, where a row holds `1e300` | `arithmetic-overflow`: the comparison hides no infinite value | active |
 | product-over-vector | A product over a vector | `prod([2, 3, -4])` | `-24.0`, a `Float` even for `Int` input | active |
 | product-overflow | A product too large for a Float | `prod([1e200, 1e200])` | `arithmetic-overflow`: a nonfinite result fails | active |
+| sign-is-an-int | The sign of a number is an Int | `[sign(1.5), 0.5]`, also with `sign` kept under a name | the vector holds Floats, as `[1, 0.5]` does | active |
 | structural-equality | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
 | unselected-group-overflow | Overflow in a group no row asks for | a grouped `if (b < 10) sum(b) else 0`, where the sum overflows only in the group whose rows all take the other branch | the values, with no error; without `by`, some row asks for the sum and it is `arithmetic-overflow` | active |
 
@@ -222,6 +236,8 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | abs-bounds-follow-the-definition | Bounds of abs follow its definition | `filter(x >= -3 and x <= 2, x % 2 == 1)`, then `match abs(x) { 0..3 => ... }` and `9 / abs(x)` | the match covers every value; the divisor is not zero | active |
+| abs-of-negative-range | abs of a range below zero | `filter(x < -1)`, then `match abs(x) { 1<.. => ... }` for a Float | the match covers every value: `abs(x)` is above 1, and the branch for `x >= 0` cannot run | active |
+| abs-of-nonzero-is-positive | abs of a value that is not zero | `filter(x != 0)`, then `match abs(x) { 0<.. => ... }` for a Float | the match covers every value: `abs(x)` is above 0 | active |
 | bound-variable-carries-requirement | Bound variable carries a requirement | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` | active |
 | bounds-through-arithmetic | Bounds through arithmetic | `filter(x >= 1 and x <= 3) \|> mutate(r := 10 - x)` | bounds from the filter flow through arithmetic: `x in 1..3`, `r in 7..9` | active |
 | call-inside-domain | Call inside the domain | `inverse(x) := 1.0 / x`; `inverse(4.0)` | a call inside the domain is accepted: `0.25` | active |
@@ -241,6 +257,8 @@ results are compared. A pending case is specified but not yet implemented.
 | guarded-log | Guarded log | `if (x > 0.0) log(x) else None` | type-checks; `log` receives only positive values | active |
 | helper-negation-refines-column | A helper that negates its parameter refines the column | `filter(falls(x))` with `falls(x) := -x <= 0.0`, then `match x { 0.0.. => 1 }` | accepted: the filter bounds `x` as `filter(-x <= 0.0)` does, so the range covers it | active |
 | helper-predicate-refines | Helper predicate refines | `big(v) := v >= 2`; `filter(big(x))` | the helper's proposition refines `x` exactly as `filter(x >= 2)` does | active |
+| if-filter-reads-one-branch | An if with one branch that reads a column | `filter(if (y > 0) x > 1 else y < 9, missing = skip)`, then `filter(x > 3)` | `optional-condition`: the other branch does not prove `x` present | active |
+| if-in-filter-proves-present | An if whose branches both read a column | `filter(if (y > 0) x > 1 else x < 9, missing = skip)`, then `filter(x > 3)` | `x` is present after the first filter, so the second needs no missing policy | active |
 | interval-parameter | Interval parameter | `p(x: Float in 0..1) := x`; `p(0.5)`, `p(1.5)`, `p(mean(probs))` where `probs` has contract bounds [0, 1] | 0.5; `refinement-required` naming (1, 1.5]; checks | pending |
 | interval-shown-as-written | Interval shown as written | `Float in 0<..<1` written as a parameter and displayed by `:type` | displayed as written | pending |
 | log-of-nonpositive | Log of a nonpositive | `log(0.0)` | `refinement-required`: the operand is known not to be positive | active |
@@ -305,6 +323,8 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| as-enum-listed-levels | as_enum with a list of levels | `as_enum(island, levels = ["Biscoe", "new york"])` | `wrong-arguments`, showing the `type` line to write | active |
+| as-enum-of-a-match | as_enum of a match | `as_enum(match code { "s" => "Small", _ => "Large" })` | `wrong-arguments`, showing the `type` line and a match that gives constructors | active |
 | constructor-shared-by-types | A constructor that two types declare | `A.Yes` and `B.Yes` in expressions and patterns, with `No` declared once | each names its own type; `No` needs no type | active |
 | constructor-shared-needs-type | A shared constructor needs its type | `Yes` written bare when `A` and `B` both declare it | `ambiguous-name`, listing `A.Yes` and `B.Yes`; context never chooses | active |
 | deriving-needs-enum | deriving on a variant with fields | `type Reading = \| Measured(value: Float) \| Offline deriving (comparable)` | `wrong-arguments`: only an enum or a newtype derives an order | active |
@@ -321,30 +341,51 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-column-slices | The extreme rows of an ordered enum column | `slice_max` on an enum column by group, then `slice_min` on a computed enum, with `deriving (comparable)` | the listed order of the levels; tied rows are kept | active |
 | enum-column-sorts | Enum column sorts by declaration | `arrange(size)` and `arrange(desc(size))` on an enum column | declaration order, not the order of the names; missing values last | active |
 | enum-column-text | Enum column as text | an enum column interpolated in text and converted with `Int` | the constructor name; the stored value | active |
-| enum-from-data-lone | Undeclared enums outside a table | `as_enum` on vectors and single values | the same levels and order as in a column | active |
-| enum-from-data-numbers | Enum from integers and Bool | `as_enum(code, levels = [2, 1])` and `as_factor(b, levels = [TRUE, FALSE])` | the levels are the text of the values, in the listed order; `Int` gives the value back | active |
-| enum-from-data-ordered | as_enum with an order | `as_enum(match size {...}, ordered = TRUE)`, then `max`, `>=` and `slice_max` | the order of the arms | active |
-| enum-from-data-outside-levels | A value outside the levels | `as_enum(island, levels = ["Biscoe"])` where a row holds Dream | `parse-failure` in checked execution | active |
-| enum-from-data-repeated-level | A level listed twice | `as_enum(x, levels = ["a", "a"])` | `duplicate-name` statically | active |
-| enum-from-data-same-levels | Undeclared enums with equal levels | `bind_rows` of two columns made by `as_enum` with the same levels | one type, because the lists of levels are equal | active |
-| enum-from-data-unordered | as_enum gives an unordered enum | `size > "Low"` after `as_enum(size, levels = ["Low", "Mid", "High"])` | `type-mismatch`, saying to give `as_enum` `ordered = TRUE` | active |
-| enum-from-data | Enum from data | `as_enum(island, levels = ["Torgersen", "Biscoe", "Dream"])` over values Biscoe, Torgersen and `None` | levels in the listed order; `None` kept last in the sort; the absent level Dream is allowed | active |
-| enum-level-text-compares | Level text beside comparisons | `size < "Low"`, `size == "High"` and `size in ["High", "Low"]` on levels High, Mid, Low | the listed order; text names a level | active |
+| enum-from-data-lone | Enums outside a table | `as_enum` on vectors and single values | the same levels and order as in a column | active |
+| enum-from-data-numbers | Enum from integers and Bool | `as_enum(code, Code)` and `as_factor(b, Flag)` | the constructors that store the values, in the declared order; `Int` gives the value back | active |
+| enum-from-data-ordered | A match gives an ordered enum | `match size {...}` with the constructors of an ordered enum, then `max`, `>=` and `slice_max` | the declared order | active |
+| enum-from-data-same-levels | Tables that share an enum | `bind_rows` of two columns made by `as_enum` with one type | one type, so the tables bind | active |
+| enum-from-data | Enum from data | `as_enum(island, Island)` over values Biscoe, Torgersen and `None` | levels in the declared order; `None` kept last in the sort; the absent level Dream is allowed | active |
+| enum-level-match | Matching an enum from data | `match island { Biscoe => 1, Dream => 2, Torgersen => 3, None => 0 }` | exhaustive without `_` | active |
+| enum-level-text-compares | Text beside an enum in a comparison | `size in ["High", "Low"]` on an enum | `type-mismatch` statically, naming the constructor to write | active |
 | enum-level-text-declared | Text beside a declared enum | `filter(size == "High")` where `size` is a `Size` | `type-mismatch`: a declared enum keeps its constructors | active |
-| enum-level-text-filter | Filtering one level | `filter(island == "Biscoe")` with `island` made by `as_enum` | the rows with that level | active |
-| enum-level-text-match-misspelled | A misspelled level in a match | `match size { "High" => 1, "Mdi" => 2, "Low" => 3 }` | `type-mismatch` statically | active |
-| enum-level-text-match | Matching an undeclared enum | `match island { "Biscoe" => 1, "Dream" => 2, "Torgersen" => 3, None => 0 }` | exhaustive without `_` | active |
-| enum-level-text-unknown | Text that is not a level | `filter(size == "Hihg")` on an enum made by `as_enum` | `type-mismatch` statically, listing the levels | active |
-| enum-level-text-variable | A String variable beside an enum | `filter(size == wanted)` with `wanted := "High"` | `type-mismatch`: only a text literal names a level | active |
+| enum-level-text-filter | Text beside an enum in a filter | `filter(island == "Biscoe")` with `island` made by `as_enum` | `type-mismatch` statically, saying to write `Biscoe` | active |
+| enum-level-text-match | Text as a pattern on an enum | `match island { "Biscoe" => 1, _ => 2 }` | `type-mismatch` statically, saying to write `Biscoe` | active |
+| enum-level-text-unknown | Text that is no level | `filter(size == "Hihg")` on an enum | `type-mismatch` statically, listing the constructors | active |
+| enum-level-text-variable | A String variable beside an enum | `filter(size == wanted)` with `wanted := "High"` | `type-mismatch` | active |
+| enum-merges-levels | Merging the levels of an enum | `match size { Small \| Medium => Regular, Large => Big }` from one enum to another | each row gets the merged level | active |
 | enum-order-beside-quoted-names | An ordered enum beside quoted names | helpers named `` `match` ``, `sorted` and `index` beside `sort` and `max` on an ordered enum | the helpers do not replace the host functions that order the levels | active |
 | enum-order-missing-and-helpers | An ordered enum with missing values and helpers | `sort`, `max`, `rank` and `<` on an ordered enum with `None`, with no values, in a helper that calls another, and in a helper passed to `reduce` or `map` | `None` sorts last and stays `None` in a comparison; the largest of no values is `None` | active |
 | enum-order | An ordered enum | `<`, `max`, `min` and `sort` on `type Size = \| Low \| Mid \| High deriving (comparable)`, directly and through helpers | the listed order, not the order of the names; missing values sort last | active |
-| enum-renames-and-levels | Arms and levels together | `as_enum(match code { ... }, levels = [...])` | `wrong-arguments`: the arms already give the order | active |
-| enum-renames-levels | Renaming levels with match arms | `as_enum(match code { "s" \| "small" => "Small", "m" => "Medium", "l" => "Large" })` | Small < Medium < Large; arms with one result share a level | active |
-| enum-renames-ranges-uncovered | A number that no range covers | the same match where a row holds -1 | `parse-failure` in checked execution | active |
-| enum-renames-ranges | Levels from ranges | `as_enum(match age { 0..17 => "Child", 18.. => "Adult" })` on an optional column | levels in arm order; `None` stays `None` | active |
-| enum-renames-uncovered | A value that no arm covers | `as_enum(match code { "s" => "Small", "l" => "Large" })` where a row holds m | `parse-failure` in checked execution | active |
-| enum-reorder | Reordering an enum | `enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid` | the levels are listed High, Mid, Low, and the type stays the same; the second call is a static error that names the missing level | pending |
+| enum-renames-levels | Renaming levels with a match | `match code { "s" \| "small" => Small, "m" => Medium, _ => Large }` | the constructors in their declared order; arms with one result share a level | active |
+| enum-renames-ranges-uncovered | A number that no range covers | `match age { 0..17 => Child, 18.. => Adult }` on an Int column | `nonexhaustive-match` statically | active |
+| enum-renames-ranges | Levels from ranges | `match age { 0..17 => Child, _ => Adult, None => None }` on an optional column | levels in declared order; `None` stays `None` | active |
+| enum-renames-uncovered | A renaming match without a catch-all | `match code { "s" => Small, "l" => Large }` on text | `nonexhaustive-match` statically | active |
+| enum-reorder-compares | Comparing in the new order | `size < Low`, `max(size)` and `slice_max` after a reorder to High, Mid, Low | High < Mid < Low | active |
+| enum-reorder-equality-helper | Equality in a helper across two orders | `same(a, b) := a == b` called with two orders | orders do not matter to equality | active |
+| enum-reorder-equality-then-choice | A helper that compares and combines one order | `first(x, y) := if (x == y) x else y` called with records in one order | the helper is accepted, and its result keeps the order | active |
+| enum-reorder-equality-then-tie | A helper that compares and combines | `first(x, y) := if (x == y) x else y` called with records in two orders | `type-mismatch`: `==` accepts two orders and `if` does not | active |
+| enum-reorder-equality | Equality across two orders | `size == other`, `in` and `match` where `other` is reordered | orders do not matter to equality | active |
+| enum-reorder-helper-any-order | A helper takes any order | `small(x: Size) := x < Mid` on a declared and a reordered column | each call compares in the order of its argument | active |
+| enum-reorder-join-two-keys | Joining on two keys, one a reordered enum | `left_join(prices, by = [shop, size == cup])`, where `cup` lists the levels in another order | the rows match on both keys, and `size` keeps the order of the left table | active |
+| enum-reorder-join | Joining a reordered enum | `left_join` of a `Size` key with its reordered enum | the rows match, and the left table keeps its order | active |
+| enum-reorder-list-equality-helper | Equality of records in a helper across two orders | `same({x = a}, {x = b})` and `same({x = [a]}, {x = [b]})`, where `same(x, y) := x == y` and `a` and `b` have different orders | orders do not matter to equality | active |
+| enum-reorder-list-equality | Equality of lists and records across two orders | `==` and `!=` on lists, records and records of lists, where `a` and `b` have different orders | orders do not matter to equality at any depth | active |
+| enum-reorder-missing-level | Reordering without a level | `enum_reorder(size, levels = [High, Low])` | `nonexhaustive-match`, naming Mid | active |
+| enum-reorder-not-an-enum | Reordering text | `enum_reorder` on a String | `type-mismatch` | active |
+| enum-reorder-repeated-level | Reordering with a repeated level | `enum_reorder(size, levels = [High, Mid, Low, High])` | `duplicate-name` statically | active |
+| enum-reorder-text-levels | Reordering with levels written as text | `enum_reorder(size, levels = ["High", "Low"])` | `type-mismatch`, saying to write `High` | active |
+| enum-reorder-twice | Reordering twice | two calls of `enum_reorder` | the last order | active |
+| enum-reorder-two-orders-bind | Two orders in bind_rows | `bind_rows(t, s)` where `s` is reordered | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-coalesce | Two orders in ?? | `size ?? other` where `other` is reordered | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-helper | Two orders in a helper | `later(a, b) := if (a < b) b else a` called with two orders | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-if | Two orders in an if | `if (id > 1) size else other` where `other` is reordered | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-less | Two orders beside < | `size < other` where `other` is reordered | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-list | Two orders in a list | `[a, b]` where `a` and `b` have different orders | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-two-orders-longer | Two orders in pivot_longer | `pivot_longer` of `size` and its reordered copy | `type-mismatch` showing both orders and the `enum_reorder` that settles them | active |
+| enum-reorder-unordered-choices | Two listings of an unordered enum | `if`, `??` and `match` over a column and its reordered copy | no error; the first listing sorts | active |
+| enum-reorder-unordered | Reordering an unordered enum | `enum_reorder(size, levels = [High, Mid, Low])` on an enum without an order, then `arrange` and `bind_rows` | the new listing sorts; the type is unchanged, so the tables bind and the first listing is kept | active |
+| enum-reorder | Sorting before and after a reorder | `arrange(size)`, `enum_reorder(size, levels = [High, Mid, Low])`, `arrange(size)` | the declared order first, then the new one | active |
 | enum-stored-values-differ | Repeated stored values | `type Smoker = \| Never = 0 \| Current = 0` | `duplicate-name`: two constructors store one value | active |
 | enum-stored-values-one-type | Stored values of one type | `type Smoker = \| Never = 0 \| Current` | type error: `Current` stores its name, and `Never` stores an Int | active |
 | enum-stored-values | Stored values of an enum | `type Smoker = \| Never = 0 \| Current = 1`, converted with `Int` and inserted in text | `Int` gives the stored value; text and printing use the constructor name | active |
@@ -357,7 +398,9 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-unordered-slice-max | The largest rows of an unordered enum column | `slice_max(size, n = 1)` on `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
 | enum-unordered-slice-min | The smallest rows by a computed unordered enum | `slice_min(grade, n = 1)`, where `mutate` computed `grade` from `type Size = \| Low \| Mid \| High` | `type-mismatch`, saying to declare it with `deriving (comparable)` | active |
 | enum-unordered-sort | Sorting a vector of an unordered enum | `sort([High, None, Low, Mid])` and a helper that sorts, on `type Size = \| Low \| Mid \| High` | the listed order of the levels | active |
+| equality-helper-types | A comparing helper keeps one type | `same({a = 1}, {a = "a"})` where `same(x, y) := x == y` | `type-mismatch` | active |
 | field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
+| parse-enum-renamed | parse_enum is as_enum | `parse_enum("Low", enum = Size)` | `unknown-name`, giving the call to `as_enum` | active |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 
 ### [Newtypes](types.md#newtypes)
@@ -526,18 +569,27 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | anti-join | Anti join | `anti_join` with a missing key | left rows without a match, including the row whose key is missing | active |
+| col-names-after-verbs | Column names after verbs | `col_names(t \|> mutate(z := x + y) \|> select(-x))` | the names in column order | active |
+| col-names-as-selector | Column names as a selector | `select(t, col_names(t))` | `invalid-selector`: a computed name does not select | active |
+| col-names-as-value | Column names function as a value | `f := col_names` | `not-a-value` | active |
+| col-names-in-helper | Column names in a helper that takes any table | `last_name(t) := col_names(t)[n_col(t)]`, called on two tables | the names of the table at each call | active |
+| col-names-no-columns | Column names of a table without columns | `col_names(t \|> select(-k, -x, -y))` | an empty vector | active |
+| col-names-own-binding | Own function named col_names | `col_names(x) := x + 1` | the program's own function is called | active |
+| column-names-other-spelling | Other spelling of col_names | `column_names(t)` | the same as `col_names(t)` | active |
 | full-join-differently-named-keys | Full join with differently named keys | full join with left key `customer_id` and right key `id`, right-only required keys 0, 3 and 2 | right-only keys are coalesced into `customer_id`; unmatched non-key columns are `None` | active |
 | full-join | Full join | `full_join` with a missing key and unmatched rows on both sides | every row of both tables; the key coalesced; a missing key never matches | active |
 | inner-join-coverage-both-sides | Inner join coverage of both sides | `inner_join` with `unmatched = error` where every left row matches but a right row does not | join-keys: an inner join needs coverage of both sides | active |
 | inner-join-coverage-inputs | Inner join coverage on the inputs | `inner_join` with `unmatched = error` where each side has a key the other lacks | join-keys: coverage is checked on the inputs, not on the matched rows | active |
 | inner-join | Inner join | `inner_join` with a missing key and unmatched rows | only matched rows; a missing key never matches | active |
 | join-duplicated-non-key | Join with a duplicated non-key column | join with a duplicated non-key column | type error | active |
+| join-key-named-twice | Join key named twice | `left_join(l, r, by = [a, a])` | `join-keys` | active |
 | join-non-key-needs-relationship | Join on a non-key needs a relationship | `left_join` on a non-key without `relationship` | type error | active |
 | join-numeric-key-types | Join keys of different numeric types | `Int` key joined to a `Float` key | `join-keys`: keys are never promoted | active |
 | join-optional-key-without-policy | Join on an optional key without a policy | `left_join` on an optional key with no `missing =` | `missing-policy-required` | active |
 | join-rejects-missing-keys | Join that rejects missing keys | `left_join` with `missing = error` over a missing key | `missing-under-error` | active |
 | join-takes-no-keep-policy | Join takes no keep policy | `left_join` with `missing = keep` | `wrong-arguments`: a missing key never matches | active |
 | join-under-file-default | Join under a file default | `set missing = skip`, then `inner_join` on an optional key | the join takes the lexical default | active |
+| join-without-keys | Join on no columns | `left_join(l, r, by = [])` | `join-keys` | active |
 | left-join-coverage | Coverage of a left join | left join with unmatched left order, `unmatched = error` | coverage error; unrelated unused right rows alone do not fail | active |
 | left-join-missing-keys | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
@@ -547,6 +599,10 @@ results are compared. A pending case is specified but not yet implemented.
 | lookup-on-non-key | Lookup by a column that is not a key | `lookup(customers, name = "Ada")`, where nothing shows that `name` is a key | `not-a-key` | active |
 | lookup-row-bounds-range | A looked-up row bounds a range | a helper that looks up a row and sums `1..row.size`, over a size of 3 | 6: the row stays bound inside the helper | active |
 | many-to-one-relationship-violated | Many-to-one relationship violated | `left_join(r, by = d, relationship = many_to_one)` where a matched right key repeats | the run fails with `join-relationship` before output | active |
+| n-col-as-value | Column count function as a value | `f := n_col` | `not-a-value` | active |
+| n-col-in-verb | Column count inside a verb | `add_width(t) := t \|> mutate(width := n_col(t))` | the count before the verb | active |
+| n-col-of-number | Column count of a number | `n_col(5)` | an error: it takes a table | active |
+| n-col-through-helpers | Column count through two helpers | `width(t) := n_col(t)` and `twice(t) := width(t) * 2` | a helper may call another that takes any table | active |
 | one-to-one-relationship-duplicates | One-to-one relationship with duplicates | `relationship = one_to_one` with duplicate matching keys | cardinality error before output | active |
 | optional-and-required-keys | Optional and required keys of one type | required `customer_id` joined to optional `customer_id` with `missing = skip` | compatible keys; a missing key never matches | active |
 | relationship-constrains-matches-only | Relationship constrains matches only | `full_join(r, by = d, relationship = one_to_many)` where an unmatched left key repeats | accepted: the relationship constrains matching rows only | active |
@@ -555,6 +611,20 @@ results are compared. A pending case is specified but not yet implemented.
 | right-join-key-type | Right join key type | `right_join` of an optional left key with a required right key, then `filter` on the key | the key takes the right key's type, so it is required and the filter needs no missing policy | active |
 | right-join | Right join | `right_join` with an unmatched right row | every right row kept; left columns optional | active |
 | semi-join | Semi join | `semi_join` with a missing key | left rows with a match, left columns only | active |
+| two-keys-anti | Anti join on two columns | `anti_join(l, r, by = [a, b])` | the rows without a match on both | active |
+| two-keys-full | Full join on two columns | `full_join(l, r, by = [a, b], relationship = one_to_one)` | rows match when both columns are equal, and one column may repeat | active |
+| two-keys-missing-error | Missing component of a join key is an error | `left_join(l, r, by = [a, b], missing = error, relationship = one_to_one)` | `missing-under-error` when the program runs | active |
+| two-keys-missing-needs-policy | Optional component of a join key without a policy | `left_join(l, r, by = [a, b], relationship = one_to_one)` | `missing-policy-required` | active |
+| two-keys-missing | Missing component of a join key | `left_join(l, r, by = [a, b], missing = skip, relationship = one_to_one)` | a key with a missing component matches nothing | active |
+| two-keys-not-proved | Uniqueness of more columns than the join uses | `left_join(l, totals, by = a)` after `summarize(..., by = [a, b])` | `join-relationship`: `a` alone may repeat | active |
+| two-keys-one-proved | Uniqueness of one of two join keys | `left_join(l, totals, by = [a, b])` where `a` alone is unique | no `relationship` is needed | active |
+| two-keys-proved | Two columns proved unique | `left_join(l, totals, by = [a, b])` after `summarize(..., by = [a, b])` | no `relationship` is needed | active |
+| two-keys-renamed | Join on two columns, one with another name | `inner_join(l, r, by = [a, (b == code)], relationship = one_to_one)` | the left names are kept | active |
+| two-keys-repeated | Repeated combination of join keys | `left_join(l, twice, by = [a, b], relationship = many_to_one)` | `join-relationship`: the right table has the matching combination twice | active |
+| two-keys-signed-zero | Signed zeros in a repeated combination of join keys | `left_join(l, r, by = [a, x], relationship = many_to_one)` | `join-relationship`: `0.0` and `-0.0` are one key | active |
+| two-keys-swapped | Join on two columns whose names are swapped | `left_join(l, r, by = [(a == b), (b == a)], relationship = one_to_one)` | each left column is compared with the right column of the other name | active |
+| two-keys-types | Second join key with another type | `left_join(l, r, by = [a, (b == w)])` | `join-keys` | active |
+| two-keys-unmatched | Rows with no match on two columns | `left_join(l, r, by = [a, b], relationship = one_to_one, unmatched = error)` | `join-keys`: `a` alone matches, but not both | active |
 
 ### [Reshaping and combining](tables.md#reshaping-and-combining)
 
@@ -693,6 +763,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | constant-column-in-expressions | Constant column inside larger expressions | the spread of a constant column inside a sum, `center(x)`, `scale(x)` and two helpers that use `mean(x)` and `sd(x)`, by group and over a whole table | `0.0` from `var` and `center`, `1.0` from the sum, and `None` from every division by the spread | active |
+| constant-column-prefix-means | Prefix means of constant columns | `cummean(x, order_by = o)` by group over `0.1` six times and `0.7` six times, each stored out of order and starting with a missing value, under `skip` and `keep`, and `cummean(o)` in one group | the repeated value at every present row under `skip`, `None` at the missing row, and `None` throughout under `keep` | active |
 | constant-column-standardized | Standardize a constant column by group | `scale(x)` and `standardize(x)` by group, with three copies of `0.1` in one group and six of `0.7` in another | `None` for every row of the constant groups | active |
 | constant-table-standardized | Standardize a constant table | `scale(x)` and `standardize(x)` over a table that holds only `0.1` three times, and one that holds only `0.7` six times | `None` for every row | active |
 | constant-vector-standardized | Standardize a constant vector | `standardize` and `scale` of `0.1` three times and of `0.7` six times, as vectors | no element has a value | active |
@@ -704,12 +775,20 @@ results are compared. A pending case is specified but not yet implemented.
 | cumulative-total-of-no-rows | A grouped running total of no rows | `mutate(total := cumsum(count, order_by = [count, desc(group), id]), by = group)` after a filter that keeps no row | a table with no rows | active |
 | lag-by-optional-column | Lag ordered by a column that can be missing | `lag(id, order_by = value)` where one `value` is missing | the row with a missing `value` comes last | active |
 | lag-in-expression | Lag inside an expression | `value - lag(value, order_by = month)` per patient, and `lag` in a `filter` | the change since the previous row; `None` for the first | active |
+| lag-in-helper-over-vector | A helper that lags a vector | `change(x) := x - lag(x)` on `[1, 4, 9]` | `[None, 3, 5]` | active |
 | lag-in-helper | Lag in a helper | `change(x, when) := x - lag(x, order_by = when)` used per patient | the helper reads its columns in the given order | active |
+| lag-of-empty-vector | Lag and lead of an empty vector | `lag` and `lead` of a vector with no values | an empty vector | active |
 | lag-of-lag | Lag of a lag | `lag(lag(id, order_by = month), order_by = month)` per patient | the id two rows earlier; `None` for the first two | active |
+| lag-of-vector-default | Lag and lead of a vector with a default | `lag([1, 2, 3], default = 0)` and other defaults | the default fills only positions outside the vector | active |
+| lag-of-vector-missing | Lag and lead of a vector with missing values | `lag([1, None, 3])`, and with `default = 0` | missing values keep their place in the order and are not filled | active |
+| lag-of-vector-named-offset | Lag of a vector by a named constant | `lag(xs, n = none)` and `lag(xs, n = two)`, where `none := 0` and `two := 2` | the names stand for 0 and 2 | active |
+| lag-of-vector | Lag and lead of a vector | `lag` and `lead` of `[1, 2, 3]`, with `n` of 0, 1 and past the end | shifted by the vector's own order, with `None` where nothing is left | active |
 | lead-offset-and-default | Lead, offset and default | `lead(value, n = 2, default = 0, order_by = desc(month))` per patient | descending order; rows past the end take the default, missing values stay missing | active |
 | percent-rank-missing-policy | Percent rank under a missing policy | `percent_rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks and counts the present rows, keep leaves the whole column missing | active |
 | percent-rank-ties | Percent rank with ties and a singleton group | `percent_rank(x)` by group, where one group has tied values and another has one row | ties share the lowest rank, from 0 to 1; `None` in the group of one | active |
 | percent-rank-vector | Percent rank of a vector | `percent_rank([30, 10, 20])` and `percent_rank([5])` | positions in input order; `None` for a single value | active |
+| prefix-mean-of-opposite-extremes | Prefix mean of opposite extremes | `cummean(x, order_by = o)` over `1e308` and `-1e308` | `1e308` and `0.0`: no prefix overflows | active |
+| prefix-mean-overflow | Overflow of a prefix mean | `cummean(x, order_by = o)` over `1e308` twice and `-1e308` | arithmetic-overflow: the second prefix adds up to more than a Float holds, though its mean would not | active |
 | rank-text-by-bytes | Rank text by its bytes | `rank(s)` on `["b", "B", "é", "a"]` | uppercase first, accented letters last | active |
 | rank-tie-methods | Rank with each way to break ties | `rank(x)` with `ties = average`, `min`, `max` and `dense` on `[3, 1, 3, 7]` | average is Float, the rest are Int | active |
 | rank-under-missing-policy | Rank under a missing policy | `rank(x, missing = skip)` and `missing = keep` where one `x` is missing | skip ranks the present rows, keep leaves the whole column missing | active |
@@ -741,17 +820,17 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| as-enum-column | An enum column from stored values | `as_enum` and `as_enum_or_none` on String and Int columns | enum columns; unknown values are `None` on request | active |
+| as-enum-needs-enum | as_enum needs an enum | `as_enum("1", Int)` | `type-mismatch` | active |
+| as-enum-stored-types | Enums stored as Float and Bool | `as_enum` on Float and Bool columns, and in a definition | the declared stored value gives its constructor | active |
+| as-enum-unknown-constant | A constant that no level stores | `as_enum("Huge", Size)` | `parse-failure` statically, on every target | active |
+| as-enum-unknown-value | Unknown value given to as_enum | `as_enum(name, Size)` where a row holds `tiny` | `parse-failure` in the session | active |
+| as-enum | Enums from stored values | `as_enum(x, E)` on stored values, and `as_enum_or_none` | the stored value gives its constructor; an unknown value is an error, or `None` on request | active |
 | date-parsing | Date parsing | `parse_date("04/07/2026", "DD/MM/YYYY")`, `parse_date_or_none("2026-07-04x", "YYYY-MM-DD")` | `d"2026-07-04"`, `None` | active |
 | invalid-constant-date | Text that is not a date is a static error | `parse_date("2026-02-30", "YYYY-MM-DD")` | `parse-failure` statically, on every target | active |
 | invalid-constant-number | Invalid constant number text | `parse_int("12.5")` | parse-failure statically | active |
 | invalid-number-in-column | Invalid number text in a column | `parse_int(whole_text)` where a row holds `x` | parse-failure when the session evaluates it | active |
 | number-and-bool-parsers | Number and Bool parsers | `parse_int`, `parse_float` and `parse_bool` on constants, and their `_or_none` aliases on text that does not parse | the values; `None` for a fraction, a space, a value outside the Int range, an infinite value and lowercase `true` | active |
-| parse-enum-column | Parsing an enum column | `parse_enum` and `parse_enum_or_none` on String and Int columns | enum columns; unknown values are `None` on request | active |
-| parse-enum-needs-enum | parse_enum needs an enum | `parse_enum("1", enum = Int)` | `type-mismatch` | active |
-| parse-enum-stored-types | Enums stored as Float and Bool | `parse_enum` on Float and Bool columns, and in a definition | the declared stored value gives its constructor | active |
-| parse-enum-unknown-constant | A constant that no level stores | `parse_enum("Huge", enum = Size)` | `parse-failure` statically, on every target | active |
-| parse-enum-unknown-value | Unknown value given to parse_enum | `parse_enum(name, enum = Size)` where a row holds `tiny` | `parse-failure` in the session | active |
-| parse-enum | Parsing enums | `parse_enum(x, enum = E)` on stored values, and `parse_enum_or_none` | the stored value gives its constructor; an unknown value is an error, or `None` on request | active |
 | parse-number-columns | Parsing number and Bool columns | the `_or_none` parsers over text columns with invalid text and a missing value | invalid text and missing text are both missing in the result | active |
 | parse-or-none | Invalid text becomes None only on request | `parse_date(x, "YYYY-MM-DD", invalid = none)` and `parse_date_or_none(x, "YYYY-MM-DD")` over valid and invalid text, one handled with `match` | the date where the text is valid, and `None` or the fallback where it is not | active |
 | valid-numbers-in-column | Valid number text in a column | `parse_int`, `parse_float` and `parse_bool` over rows that all parse | the values, and missing text stays missing | active |
@@ -800,6 +879,7 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| constant-vector-prefix-means | Prefix means of constant vectors | `cummean` of `0.1` three times, and of `0.7` six times with a missing item under `skip` | the repeated value for every present item | active |
 | map-and-reduce | Map and reduce | `map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)` | `[2,4,6]`; 6; ordinary host higher-order lowering permitted | active |
 | rev-and-unique-keep-missing | rev and unique keep missing values | `rev(["a", None])`; `unique(["a", None, "a", None, "b"])` | `[None, "a"]`; `["a", None, "b"]`: `None` is one value among the others | active |
 | unique-of-nested-values | unique and n_distinct of vectors, records and tuples | `unique([[1], [1], [2]])`; `n_distinct([{a = 1}, {a = 1}])` | `[[1], [2]]` and `1`: values are compared whole, whatever they hold | active |

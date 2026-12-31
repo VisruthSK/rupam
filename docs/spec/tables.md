@@ -221,16 +221,28 @@ order. The elements are optional when the column is. A vector has positions, so
 `pull` requires total order, as `slice_head` does. A restricted column is a
 `restricted-output` error.
 
+`col_names(t)` returns the column names of a table as a vector of text, in
+column order. `column_names(t)` is another spelling, formatted as `col_names`.
+`n_col(t)` returns how many columns there are. The checker knows both from the
+table's type, so the target program holds the constant and reads no data for
+it. In a helper that takes any table, the names are those of the table at each
+call. `col_names` never selects columns: a computed name in a selector is an
+error. Neither function can be passed as a value.
+
 - Join keys compare identical underlying nominal types (or identical primitive
   types); optionality and refinements may differ. No numeric key promotion.
 
 ```text
 orders |> left_join(customers, by = customer_id)
 orders |> left_join(customers, by = (customer_id == id), unmatched = error)
+students |> left_join(gradebook, by = [name, (years == age)], relationship = one_to_one)
 ```
 
 - `by` is required: a name, a left/right equality, or a vector of these.
-  Equalities here specify names, not ordinary numeric comparisons.
+  Equalities here specify names, not ordinary numeric comparisons. Rows match
+  when every key component is equal. A side whose known key uses only some of
+  the components is known to be unique on all of them. An empty vector, or a
+  column named twice on one side, is a `join-keys` error.
 - A join must have evidence for its cardinality or state `relationship =`.
   Known right-key uniqueness suffices for left, inner and filtering joins;
   known left-key uniqueness suffices for right joins; full joins need both

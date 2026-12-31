@@ -1,0 +1,17 @@
+status = "active"
+title = "Enums from stored values"
+section = "stdlib.md#parsing"
+program = '''`as_enum(x, E)` on stored values, and `as_enum_or_none`'''
+expected = '''the stored value gives its constructor; an unknown value is an error, or `None` on request'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+type Smoker = | Never = 0 | Current = 9
+codes := [0, 9, 5]
+names := ["Mid", "mid"]
+(as_enum("High", Size), as_enum([9, 0], Smoker), as_enum_or_none(codes, Smoker), as_enum(names, Size, invalid = none), as_enum("High", Size) > Mid)
+'''
+
+[expect]
+value = '''(High, [Current, Never], [Never, Current, None], [Mid, None], TRUE)'''

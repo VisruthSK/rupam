@@ -39,7 +39,7 @@ let rec annotation = function
     ^ String.concat
         ", "
         (List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ annotation t) fs
-         @ Option.to_list (Option.map (fun n -> ".." ^ Identifier.quote n) tail))
+         @ Option.to_list (Option.map (fun n -> "..." ^ Identifier.quote n) tail))
     ^ "}"
   | Named (n, []) -> Identifier.quote n
   | Named (n, ts) -> Identifier.quote n ^ "<" ^ comma annotation ts ^ ">"
@@ -321,13 +321,9 @@ let printer pool =
       (List.map
          (function
            | Syntax.Text_piece s -> text s
-           | Hole { source; spec = format; _ } ->
-             "{" ^ source ^ Option.fold ~none:"" ~some:(fun f -> "::" ^ f) format ^ "}"
-           | Slot { value; format; echo } ->
-             "{"
-             ^ Option.fold ~none:(expr value) ~some:Fun.id echo
-             ^ Option.fold ~none:"" ~some:(fun f -> "::" ^ f) format
-             ^ "}")
+           | Placeholder { name; _ } -> "{" ^ name ^ "}"
+           | Slot { format; written; _ } ->
+             "{" ^ written ^ Option.fold ~none:"" ~some:(fun f -> "::" ^ f) format ^ "}")
          pieces)
   in
   let declaration = function

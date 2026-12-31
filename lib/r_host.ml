@@ -446,7 +446,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     match List.filter (fun (_, typ) -> T.levels typ <> None) t.schema with
     | [] -> table
     | columns ->
-      let text (name, _) = R.Named (name, R.call "as.character" [ R.Name name ]) in
+      let text (name, _) = R.Named (name, R.call "as.character" [ R.Column name ]) in
       R.pipe table (R.Call (R.Name "mutate", List.map text columns))
   ;;
 
@@ -687,6 +687,14 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~span:e.span
         Dialect_capability
         ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
+    | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+      R.qualified
+        "dplyr"
+        (if positions < 0 then "lead" else "lag")
+        ([ R.Positional (go input)
+         ; R.Named ("n", R.Number (string_of_int (abs positions)))
+         ]
+         @ Option.to_list (Option.map (fun d -> R.Named ("default", go d)) default))
     | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
       when C.shape e = Scalar ->
       let checked = Host.checked names in
@@ -715,8 +723,14 @@ module Make (Tables : Dplyr.TABLES) = struct
             else R.call "rp_int_sum" [ x ]
           in
           let checks =
-            if checked && Host.integer input
+            if not checked
+            then checks
+            else if Host.integer input
             then checks @ [ "rp_total", total ]
+            else if average
+            then (
+              let sum = Dplyr.running ~vector:true ~average:false ~skips x in
+              checks @ [ "rp_total", R.call "rp_finite" [ sum ] ])
             else checks
           in
           let result = Dplyr.running ~vector:true ~average ~skips x in
@@ -892,6 +906,9 @@ module Make (Tables : Dplyr.TABLES) = struct
          Location.here_suffix)
   ;;
 
+  let plain = lazy (Preamble.helpers Adapters.r)
+  let tabular = lazy (Preamble.helpers (Adapters.r ^ Tables.adapters))
+
   let script ?(printing = Host.Native) root items =
     let names = Host.printing printing (names root) in
     let body = statements names items in
@@ -903,9 +920,8 @@ module Make (Tables : Dplyr.TABLES) = struct
       | true, Here -> here_root :: body
       | _ -> body
     in
-    let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
-    let code = fst (R.program body) in
-    let setup = [ R.Verbatim (Preamble.used adapters code) ] in
+    let helpers = Lazy.force (if C.tabular items then tabular else plain) in
+    let setup = [ R.Verbatim (Preamble.used helpers (R.used_names body)) ] in
     let setup =
       if C.texts_ordered items then setup @ [ R.Verbatim byte_order ] else setup
     in

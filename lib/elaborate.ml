@@ -195,7 +195,7 @@ let helper env name (params : Syntax.parameter list) body =
 ;;
 
 let function_ env name params body =
-  if Template.defines body
+  if Template.defines env params body
   then bind env name (Table_function (Template.define env params body)), []
   else helper env name params body
 ;;
@@ -363,7 +363,7 @@ let variant env name params (constructors : Syntax.variant list) constraints =
   let t =
     T.single
       (if enumerated
-       then Enum { name = Some name; levels = levels name constructors; ordered }
+       then Enum { name; levels = levels name constructors; ordered }
        else Variant (name, List.map snd ps))
   in
   let env =
@@ -556,17 +556,18 @@ let library =
     match i.declaration with
     | Let (name, Some params, body) ->
       let body = unplaced body in
-      let h =
-        match lookup (fst (helper env name params body)) name with
-        | Some (Helper h) -> { h with shared = false }
-        | _ -> invalid_arg "Elaborate.library: a helper binds its name"
-      in
-      (match Prelude.find name with
-       | Some (Reduction _) ->
+      let bound = lookup (fst (function_ env name params body)) name in
+      (match bound, Prelude.find name with
+       | Some (Helper h), Some (Reduction _) ->
+         let h = { h with shared = false } in
          { env with defined = (name, defined env params body h) :: env.defined }
-       | Some (Library _) | None -> { env with library = (name, h) :: env.library }
-       | Some (Row _ | Coalesce) ->
-         invalid_arg ("Elaborate.library: " ^ name ^ " is built in"))
+       | Some (Helper h), (Some (Library _) | None) ->
+         { env with library = (name, Helper { h with shared = false }) :: env.library }
+       | Some (Table_function _ as f), None ->
+         { env with library = (name, f) :: env.library }
+       | _, Some (Row _ | Coalesce) ->
+         invalid_arg ("Elaborate.library: " ^ name ^ " is built in")
+       | _ -> invalid_arg "Elaborate.library: a function binds its name")
     | _ -> invalid_arg "Elaborate.library: the library defines functions"
   in
   lazy
@@ -615,5 +616,10 @@ let builtins () =
          | _ when List.mem_assoc n library -> None
          | b -> Some (n, T.display (Signature.builtin 1 b)))
       Prelude.all
-  @ List.map (fun (n, h) -> n, Scope.signature h) library
+  @ List.filter_map
+      (fun (n, b) ->
+         match b with
+         | Helper h -> Some (n, Scope.signature h)
+         | _ -> Option.map (fun shown -> n, shown) (Scope.describe b))
+      library
 ;;

@@ -156,19 +156,19 @@ and arm =
 
 and piece =
   | Text_piece of string
-  | Hole of hole
+  | Placeholder of placeholder
   | Slot of slot
 
-and hole =
+and placeholder =
   { at : span
-  ; source : string
-  ; spec : string option
+  ; name : string
   }
 
 and slot =
   { value : expr
   ; format : string option
   ; echo : string option
+  ; written : string
   }
 
 and form =
