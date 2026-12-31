@@ -1,0 +1,15 @@
+status = "active"
+title = "Across a row inside a reduction"
+section = "tables.md#selectors-and-across"
+program = '''`summarize(total := sum(across_row(starts_with("quiz"), sum)))`'''
+expected = '''the row is reduced first, then the column'''
+
+[run]
+source = '''
+g := read_csv("conformance/data/gradebook.csv")
+result := g |> summarize(total := sum(across_row(starts_with("quiz"), sum)))
+'''
+
+[expect]
+value = '''total
+94'''

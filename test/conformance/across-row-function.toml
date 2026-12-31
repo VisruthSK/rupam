@@ -1,0 +1,25 @@
+status = "active"
+title = "Across a row with a function"
+section = "tables.md#selectors-and-across"
+program = '''`across_row(starts_with("quiz"), fn(x) max(x) - min(x))`'''
+expected = '''the function reads the values of one row, also through a helper'''
+
+[run]
+source = '''
+g := read_csv("conformance/data/gradebook.csv")
+spread(x) := max(x) - min(x)
+centred(x) := sum((x - mean(x)) * (x - mean(x)))
+result := g |>
+  mutate(
+    direct := across_row(starts_with("quiz"), fn(x) max(x) - min(x)),
+    helper := across_row([quiz1, quiz2, quiz3, quiz4], spread),
+    nested := across_row([quiz1, quiz2, quiz3, quiz4], centred)
+  ) |>
+  select(name, direct, helper, nested)
+'''
+
+[expect]
+value = '''name,direct,helper,nested
+"Bob",2,2,2.75
+"Alice",2,2,2.75
+"Eve",2,2,2.0'''

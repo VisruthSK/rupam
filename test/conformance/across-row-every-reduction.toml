@@ -1,0 +1,39 @@
+status = "active"
+title = "Every reduction on the columns of a row"
+section = "tables.md#selectors-and-across"
+program = '''`across_row([a, b, c], fn(x) sum(x))` and every other reduction'''
+expected = '''each reduction of the values of the row; `n()` counts the selected columns'''
+
+[run]
+source = '''
+t := Table([
+  {id = 1, a = 1, b = 3, c = 5, p = TRUE, q = FALSE},
+  {id = 2, a = 8, b = 2, c = 5, p = FALSE, q = FALSE},
+  {id = 3, a = 5, b = 5, c = 5, p = TRUE, q = TRUE}
+])
+result := t |>
+  mutate(
+    sum_ := across_row([a, b, c], fn(x) sum(x)),
+    prod_ := across_row([a, b, c], fn(x) prod(x)),
+    mean_ := across_row([a, b, c], fn(x) mean(x)),
+    median_ := across_row([a, b, c], fn(x) median(x)),
+    var_ := across_row([a, b, c], fn(x) var(x)),
+    sd_ := across_row([a, b, c], fn(x) sd(x)),
+    min_ := across_row([a, b, c], fn(x) min(x)),
+    max_ := across_row([a, b, c], fn(x) max(x)),
+    first_ := across_row([a, b, c], fn(x) first(x)),
+    last_ := across_row([a, b, c], fn(x) last(x)),
+    n_distinct_ := across_row([a, b, c], fn(x) n_distinct(x)),
+    any_ := across_row([p, q], fn(x) any(x)),
+    all_ := across_row([p, q], fn(x) all(x)),
+    count_ := across_row([a, b, c], fn(x) n()),
+    ratio_ := across_row([a, b, c], fn(x) sum(x) / n())
+  ) |>
+  select(-a, -b, -c, -p, -q)
+'''
+
+[expect]
+value = '''id,sum_,prod_,mean_,median_,var_,sd_,min_,max_,first_,last_,n_distinct_,any_,all_,count_,ratio_
+1,9,15.0,3.0,3.0,4.0,2.0,1,5,1,5,3,TRUE,FALSE,3,3.0
+2,15,80.0,5.0,5.0,9.0,3.0,2,8,8,5,3,FALSE,FALSE,3,5.0
+3,15,125.0,5.0,5.0,0.0,0.0,5,5,5,5,1,TRUE,TRUE,3,5.0'''

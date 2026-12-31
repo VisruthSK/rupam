@@ -1,0 +1,20 @@
+status = "active"
+title = "Across a row in a helper of any table"
+section = "tables.md#selectors-and-across"
+program = '''`averaged(t) := t |> mutate(m := across_row(where(is_number), mean))`'''
+expected = '''the selection uses the columns of each table'''
+
+[run]
+source = '''
+g := read_csv("conformance/data/gradebook.csv")
+averaged(t) := t |> mutate(m := across_row(where(is_number), mean))
+one := g |> select(name, quiz1, quiz2) |> averaged()
+two := g |> select(name, midterm, final) |> averaged()
+result := one |> left_join(two |> select(name, exams := m), by = name, relationship = one_to_one) |> select(name, m, exams)
+'''
+
+[expect]
+value = '''name,m,exams
+"Bob",8.5,82.0
+"Alice",7.0,86.5
+"Eve",8.0,80.5'''
