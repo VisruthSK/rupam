@@ -1,0 +1,15 @@
+status = "active"
+title = "Pivot level of another type"
+section = "tables.md#reshaping-and-combining"
+program = '''`levels = ["Height"]` for an enum'''
+expected = '''`pivot-shape` statically'''
+
+[run]
+source = '''
+type Measure = | Height | Weight
+s := Table([{id = 1, k = Height, v = 10}])
+t := s |> pivot_wider(names_from = k, values_from = v, levels = ["Height"])
+'''
+
+[expect]
+diagnostic = "pivot-shape"

@@ -10,7 +10,9 @@ rows; these properties are inferred, not separate user-visible containers.
 
 `Table([{id = 1, site = "A"}, {id = 2, site = "B"}])` constructs a table
 from a vector of records, with inferred common field types. An empty vector
-requires a row-type annotation. Field names must be unique. Construction
+requires a row-type annotation on the binding,
+`t: Table<{id: Int, site: String}> := Table([])`, and gives a table with those
+columns and no rows. Field names must be unique. Construction
 produces an unordered table; it establishes a schema, not key uniqueness.
 
 ## Verbs
@@ -147,7 +149,8 @@ join. The compiler uses alignment facts internally for expression evaluation.
 
 ## Selectors and across
 
-Names, ranges (`region:cost`), exclusions (`-cost`), `starts_with(s)`,
+Names, ranges (`region:cost`), exclusions (`-cost`, or `-[cost, price]` for
+several columns), `starts_with(s)`,
 `ends_with(s)`, `contains(s)`, `matches(r"...")` and `where(is_number)` resolve
 against the schema statically. Positive selections preserve the stated
 order; predicate selections preserve schema order. An initial exclusion
@@ -323,6 +326,10 @@ orders |> left_join(customers, by = (customer_id == id), unmatched = error)
   policy; `keep` includes missing as a distinct level and uses exact
   grouping equivalence for completion (not join matching). `skip` excludes
   missing values from generated domains, not from the retained source.
+  With `keep`, an enum column that can be missing supplies its declared values
+  and `None`, whether or not a row is missing, so the combinations do not
+  depend on the data. A required enum column supplies no `None`, and other
+  optional columns supply missing only where a row has it.
   Both verbs support local `by =` and return unordered tables. `complete`
   keeps the input's column order.
 - Inferred-schema provenance survives transformations, including joins and

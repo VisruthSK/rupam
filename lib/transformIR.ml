@@ -71,7 +71,7 @@ and ('t, 'e) axis =
       }
 
 and ('t, 'e) cross =
-  { among : string list
+  { among : (string * 't) list
   ; within : string list
   ; domains : ('t, 'e) axis list
   ; present : bool
@@ -211,7 +211,7 @@ let grid_expressions g =
 ;;
 
 let convert_grid ~typ f { among; within; domains; present } =
-  { among
+  { among = List.map (fun (name, t) -> name, typ t) among
   ; within
   ; present
   ; domains =

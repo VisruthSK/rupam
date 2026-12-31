@@ -1,0 +1,19 @@
+status = "active"
+title = "Enum levels inside groups"
+section = "tables.md#reshaping-and-combining"
+program = '''`complete(size, by = g)`'''
+expected = '''every group has every level'''
+
+[run]
+source = '''
+type Size = | Low | High
+s := Table([{g = 1, size = High, n = 1}, {g = 2, size = Low, n = 2}])
+t := s |> complete(size, by = g, fill = {n = 0}) |> arrange(g, size)
+'''
+
+[expect]
+value = '''g,size,n
+1,Low,0
+1,High,1
+2,Low,2
+2,High,0'''
