@@ -329,8 +329,22 @@ two primitives for one, so it saves a single primitive.
 
 ### Choices for the author
 
-Open. Each gap has two or three forms, shown on a function from the library. The names in the
-code are proposals too.
+The author answered on 2026-12-30:
+
+- **1 to 3:** accepted. These are the parameter pack, written `...keys`, `characters(s)` and
+  `assert(condition, message)`. `assert` stays simple for now. It should be able to grow into
+  richer checks, also about types, without breaking programs.
+- **4 to 11:** the recommendations are accepted.
+- **7 and the rest:** the primitives that they leave are not the end point.
+  [The primitives that remain](#the-primitives-that-remain) says what each would need.
+- **12:** `seq` takes a range: `seq(0.0..0.3, by = 0.1)`. `..` includes the end when a step reaches
+  it up to `1e-10` steps, `..<` leaves it out, and a negative `by` starts at the upper end.
+  `seq(from, to, by)` goes. A definition reads the ends through a parameter of the type `Range`,
+  as `steps.from`, `steps.to`, `steps.open_from` and `steps.open_to`.
+  `seq(0.0..<0.3, by = -0.1)` is `[0.2, 0.1, 0.0]`.
+- **10:** replaced by a column read by position.
+
+Each gap below has two or three forms, shown on a function from the library.
 
 #### 1. Verbs that take any number of names, and pass on the policy
 
@@ -574,6 +588,92 @@ Blocks `coalesce`.
 - **A. Follow R,** which adds a tolerance of `1e-10` steps before rounding down.
 - **B. Follow the exact arithmetic,** and change the generated R.
 - **Recommendation: A.** Someone who writes `seq(0.0, 0.3, 0.1)` expects 0.3.
+
+### The primitives that remain
+
+The author asked on 2026-12-30 what the language would need to define the rest, and answered the
+same day. None of the code below has run.
+
+#### A. A column read by position: `lag`, `lead` and `cumsum`
+
+`x[1]` and `x[end]` on a column are accepted. If the position may also depend on the row, and a
+range of positions gives a vector, the windows need no primitive:
+
+```text
+lag(x, n) := if (row_number() > n) x[row_number() - n] else None
+lead(x, n) := if (row_number() + n <= n()) x[row_number() + n] else None
+cumsum(x) := sum(x[1..row_number()])
+```
+
+- **Checker:** `x[...]` on a column reads other rows, so it needs the order that `lag` needs now.
+- **Core:** the one shift accepted for `lag` and `lead` becomes one indexed read.
+- **Generated code:** unchanged for these functions, which keep their native names. A user's own
+  `x[row_number() - 1]` needs native code too: `gather` in Polars and `x[i]` in R.
+- **Cost:** the reference evaluator takes time that grows with the square of the rows.
+- **Accepted.** `row_number()` needs a total order, which `lag` and `lead` take. It also lets a user
+  write a window that the library lacks, such as `mean(x[row_number() - 2..row_number()])`.
+- **Vectors:** `lag` and `lead` also take a plain vector, shifted by its own order, as `cumsum` does.
+  There the position is the element's own.
+- **`rank` stays built in.** A definition that reads `x[1..n()]` would need an order, and `rank`
+  needs none today.
+- **Later:** a function such as `sum`, whose result does not depend on the order, could discharge
+  that requirement. This may be too hard, so it is only noted here.
+
+#### B. Building a vector from another: `map` and `keep`
+
+- **No `for`.** Rupam is a functional language, so `map` is the core operation, with `reduce`. It
+  stays a primitive.
+- **`keep` on `map`:** accepted, with `flatten`, a new function that joins the vectors in a vector:
+
+```text
+keep(xs, f) := xs
+  |> map(fn(x) if (f(x)) [x] else [])
+  |> flatten()
+```
+
+- **Style:** a definition is written as a pipeline wherever a value goes through steps.
+
+#### C. Every other column: `rename`
+
+```text
+rename(t, ...names) := t |> select(.., ...names)
+```
+
+- **Accepted:** `..` in `select` stands for every other column.
+- **Accepted:** with `..`, a column renamed by `:=` stays where it was, so this is the same function
+  as today's `rename`, also for a renamed key. A `select` without `..` keeps the written order.
+
+#### D. A table for each column: `pivot_longer`
+
+```text
+pivot_longer(t, cols, names_to, values_to) :=
+  bind_rows(map(cols, fn(column)
+    t |> select(-cols, names_to := name(column), values_to := column)))
+```
+
+- **Accepted, last.** One table for each column, stacked.
+- **Checker:** a vector of tables of one type, `name(column)`, and an output whose name is a
+  parameter.
+- **Core:** a `bind_rows` over a vector of tables whose length is known when checking.
+
+#### E. What stays built in
+
+- **`sum`, `prod`, `min` and `max`:** they are one form in Core, and it is the one the proofs are
+  about.
+- **`slice_sample`:** a definition would need a `random` primitive in its place.
+- **`assert_key`:** revisit it with the larger form of `assert`.
+
+#### F. The rest
+
+| Primitive | Why nothing defines it |
+|---|---|
+| `reduce` | The one way to repeat a step |
+| `str_to_lower`, `str_to_upper` | Unicode's tables of case are data that the language does not hold |
+| `str_detect` | A regex has no parts to read. The plain-text pattern can be a definition once `characters` exists |
+| `absolute` | It reads where the project is |
+| `days`, `months` | They are the constructors of their types |
+| `filter`, `mutate`, `select`, `arrange`, `summarize`, `left_join`, `bind_rows` | The base that the other verbs are written in |
+| `pull`, `lookup` | The two ways out of a table |
 
 ### Row functions
 
