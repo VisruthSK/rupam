@@ -1,0 +1,14 @@
+status = "active"
+title = "A misspelled level in a match"
+section = "types.md#variants-and-enums"
+program = '''`match size { "High" => 1, "Mdi" => 2, "Low" => 3 }`'''
+expected = '''`type-mismatch` statically'''
+
+[run]
+source = '''
+s := Table([{id = 1, size = "Low"}, {id = 2, size = "High"}]) |> mutate(size := as_enum(size, levels = ["High", "Mid", "Low"]))
+r := s |> mutate(n := match size { "High" => 1, "Mdi" => 2, "Low" => 3 })
+'''
+
+[expect]
+diagnostic = "type-mismatch"

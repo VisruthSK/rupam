@@ -118,7 +118,7 @@ let violation items =
     | Construct (tag, arguments) ->
       let declared =
         match Ground.payload e.typ with
-        | Variant (name, _) | Enum { name; _ } ->
+        | Variant (name, _) | Enum { name = Some name; _ } ->
           Option.bind (List.assoc_opt name scope.constructors) (List.assoc_opt tag)
         | _ -> None
       in

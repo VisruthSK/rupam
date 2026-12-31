@@ -1,6 +1,7 @@
 # Core names only primitives
 
-**Status:** approved by the author on 2026-12-25, and not built yet. It continues
+**Status:** approved by the author on 2026-12-25. The
+[first of its pull requests](#progress) is built. It continues
 [A self-defining statistical language](self-defining-language.md).
 
 ## Core before and after
@@ -158,6 +159,16 @@ after. Matching lines on
 50, `python_host` 40, `polars` 29, `dplyr` 27, `signature` 22, `builtins` 16, `fact` 13,
 `r_host` 12, `checks` 5, `host` 3. The search is by word, so a few are unrelated uses of
 `Var` or `Sequence`.
+
+## Progress
+
+1. **Built.** `Invoke` holds 17 externals: `sqrt`, `exp`, the three logarithms, six text
+   functions and six date and time fields. `Template.t` is called `Host_code.t` in the code,
+   because `lib/template.ml` already holds table functions. It needed one hole the plan did
+   not have: r-tidypolars writes `str_starts` and `str_ends` as a regex, so `Matching`
+   prints a regex for an argument's exact text. The matches on these 17 names fell from 117
+   in 11 files to none. `lib` and `reference` grew by 345 lines, of which the form,
+   its printers and the table are 323. The later pull requests reuse them.
 
 ## Settled decisions
 

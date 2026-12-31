@@ -42,6 +42,15 @@ let missing typ =
   | _ -> R.Na
 ;;
 
+let empty typ =
+  match T.scalar typ with
+  | Int | Float -> R.call "numeric" []
+  | String | Path | Regex -> R.call "character" []
+  | Date -> R.call "as.Date" [ R.call "character" [] ]
+  | Time -> clock (R.call "numeric" [])
+  | _ -> R.call "logical" []
+;;
+
 let operator : Syntax.binary -> R.operator = function
   | Add -> Add
   | Sub -> Subtract
@@ -184,15 +193,29 @@ let format_number v spec =
           ])
 ;;
 
-let regex_literal s =
-  String.concat
-    ""
-    (List.map
-       (fun c ->
-          if String.contains "\\^$.|?*+()[]{}" c
-          then "\\" ^ String.make 1 c
-          else String.make 1 c)
-       (List.of_seq (String.to_seq s)))
+let rec filled args : Host_code.t -> R.expr =
+  let native ({ from; name } : Host_code.name) =
+    match from with
+    | None -> R.Name name
+    | Some from -> R.Namespaced (from, name)
+  in
+  let given : Host_code.argument -> R.argument = function
+    | Positional x -> R.Positional (filled args x)
+    | Named (n, x) -> R.Named (n, filled args x)
+  in
+  function
+  | Argument i -> List.nth args i
+  | Matching ({ argument; refusal; _ } as matching) ->
+    (match R.unlocated (List.nth args argument) with
+     | R.String s -> R.String (Host_code.regex matching s)
+     | _ -> Diagnostic.fail Dialect_capability refusal)
+  | Text s -> R.String s
+  | Whole i -> R.Number (string_of_int i)
+  | Name n -> native n
+  | Call (f, given_args) -> R.Call (native f, List.map given given_args)
+  | Method (x, name, given_args) ->
+    R.Call (R.Dollar (filled args x, name), List.map given given_args)
+  | Attribute (x, name) -> R.Dollar (filled args x, name)
 ;;
 
 let parse_date s picture =
@@ -247,11 +270,7 @@ let parse_primitive ~inline (kind : Primitive_text.kind) text =
 let dates (row : Prelude.row) args =
   match row, args with
   | Wday, [ a ] -> Some (double (weekday a))
-  | (Year_of | Month_of | Day_of | Yday), _ ->
-    Some (double (lubridate (Prelude.row_name row) args))
-  | Hour_of, [ a ] -> Some (double (lubridate "hour" [ a ]))
-  | Minute_of, [ a ] -> Some (double (lubridate "minute" [ a ]))
-  | Second_of, [ a ] -> Some (double (lubridate "second" [ a ]))
+  | Yday, _ -> Some (double (lubridate "yday" args))
   | Floor_year, [ a ] ->
     Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
@@ -295,14 +314,7 @@ let scalars (row : Prelude.row) args =
     (match row, args with
      | Round_digits, [ x; d ] -> Some (R.call "round" [ x; R.call "as.integer" [ d ] ])
      | _ when Prelude.arithmetic row -> Some (R.call (Prelude.row_name row) args)
-     | Length, [ x ] ->
-       Some
-         (double
-            (R.Call
-               (R.Name "nchar", [ R.Positional x; R.Named ("type", R.String "chars") ])))
-     | Starts, [ x; p ] -> Some (R.call "startsWith" [ x; p ])
-     | Ends, [ x; p ] -> Some (R.call "endsWith" [ x; p ])
-     | (Lower | Upper | Trim | Detect), _ ->
+     | Detect, _ ->
        Some
          (R.qualified
             "stringr"
@@ -422,6 +434,7 @@ module type TABLES = sig
   val rows : column list -> R.expr
   val bind_rows : R.expr list -> R.expr
   val builtin : Prelude.row -> R.expr list -> R.expr option
+  val template : Function.native -> Host_code.t
   val order_by : (string * C.direction) list -> R.expr
   val order_name : (string * C.direction) list -> string option
   val nests_ordered_windows : bool
@@ -691,7 +704,7 @@ module Make (Tables : TABLES) = struct
   let rec leveled_already names (e : C.expr) =
     match e.node with
     | Column _ -> true
-    | Builtin (Parse (Stored_value, _), _) -> not Tables.orders_text
+    | Builtin (Parse (Stored_value (_ :: _), _), _) -> not Tables.orders_text
     | If (_, a, b) | Coalesce (a, b) -> leveled_already names a && leveled_already names b
     | Require x | Window (Shift { input = x; _ }, _) -> leveled_already names x
     | Reduce (((First | Last) as r), decision, x) when C.shape x = Columnar ->
@@ -782,11 +795,12 @@ module Make (Tables : TABLES) = struct
         (match invalid with
          | Fails -> parsed checking Date_text text day
          | Is_missing -> day)
-    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+    | Builtin (Parse (Stored_value [], _), _) -> missing_text
+    | Builtin (Parse (Stored_value mapping, invalid), [ x ]) ->
       Tables.named
         ~ordered:(Option.fold (T.scale e.typ) ~none:false ~some:(fun s -> s.T.ordered))
         ~total:(invalid = Fails && not (Host.checked names))
-        (List.map (fun (tag, value) -> tag, constant value) (Host.stored e))
+        (List.map (fun (tag, value) -> tag, constant value) (Host.stored e.span mapping))
         (go x)
     | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
       primitive
@@ -799,6 +813,8 @@ module Make (Tables : TABLES) = struct
     | Builtin (row, args) ->
       let args = List.map written (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
+    | Invoke (f, args) ->
+      filled (List.map written args) (Tables.template (Function.native f))
     | Convert x ->
       (match T.scalar x.typ, T.scalar e.typ with
        | Bool, _ -> double (go x)
@@ -1485,6 +1501,9 @@ module Make (Tables : TABLES) = struct
                 (R.Call
                    ( R.Name "mutate"
                    , List.map (fun n -> R.Named (n, double (R.Name n))) counts ))))
+      | Mutate { name; value; _ }
+        when R.unlocated (expression Unchecked names value) = R.Name name ->
+        input |> settled [ name, value ]
       | Mutate { name; value; _ } ->
         R.pipe input (located (step Unchecked names s.step)) |> settled [ name, value ]
       | Sample { n; seed; by } ->
@@ -1639,7 +1658,10 @@ module Make (Tables : TABLES) = struct
         let column (c : C.literal_column) =
           { name = c.column
           ; levels = T.scale c.holds
-          ; values = R.call "c" (List.map scalar c.cells)
+          ; values =
+              (match c.cells with
+               | [] -> empty c.holds
+               | cells -> R.call "c" (List.map scalar cells))
           }
         in
         Tables.rows (List.map column columns), [], []
@@ -1964,6 +1986,7 @@ module Tibbles = struct
   ;;
 
   let builtin _ _ = None
+  let template (native : Function.native) = native.r
   let add_months = add_months
   let add_days = add_days
   let summarise input ~by measures = R.pipe input (summarise (measures @ by_columns by))
@@ -2402,23 +2425,14 @@ module Tidypolars = struct
   ;;
 
   let builtin (row : Prelude.row) args =
-    let detect x pattern =
-      R.qualified "stringr" "str_detect" [ R.Positional x; R.Positional pattern ]
-    in
     match row, args with
-    | (Starts | Ends), [ x; p ] ->
-      (match row, R.unlocated p with
-       | Starts, R.String s -> Some (detect x (R.String ("^" ^ regex_literal s)))
-       | _, R.String s -> Some (detect x (R.String (regex_literal s ^ "$")))
-       | _ ->
-         Diagnostic.fail
-           Dialect_capability
-           "r-tidypolars matches a prefix or suffix only when it is a literal string")
     | Round_digits, [ x; digits ] -> Some (R.call "round" [ x; digits ])
     | Pmin, [ a; b ] -> Some (if_else (R.Binary (Less_equal, a, b)) a b)
     | Pmax, [ a; b ] -> Some (if_else (R.Binary (Greater_equal, a, b)) a b)
     | _ -> None
   ;;
+
+  let template (native : Function.native) = native.tidypolars
 
   let join left right ~key ~kind ~relationship:_ ~columns =
     let probe, build, (kind : C.join_kind) =

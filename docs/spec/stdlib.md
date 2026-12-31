@@ -210,6 +210,9 @@ capability error even with `invalid = none`.
 
 ## Vectors
 
+`n_col(t)` returns the number of columns of a table
+([Tables](tables.md#keys-and-joins)).
+
 `length(xs)` returns Int; `rev`, `sort` and `unique` return vectors of the
 input element type (`unique` retains first occurrences); `sort` uses the
 common ordering with missing last. `map(xs, f)` maps a pure unary function;

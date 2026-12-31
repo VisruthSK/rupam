@@ -61,16 +61,13 @@ let file names path =
 
 let uses_root names = !(names.rooted_files)
 
-let stored (e : C.expr) =
-  match T.payload e.typ with
-  | Enum { levels; _ } ->
-    let constant literal : C.constant =
-      match Terms.constant e.span literal with
-      | Number i -> Int i
-      | value -> value
-    in
-    List.map (fun (tag, literal) -> tag, constant literal) levels
-  | _ -> invalid_arg "Only an enum has stored values"
+let stored span mapping =
+  let constant literal : C.constant =
+    match Terms.constant span literal with
+    | Number i -> Int i
+    | value -> value
+  in
+  List.map (fun (tag, literal) -> tag, constant literal) mapping
 ;;
 
 let stored_as_named = List.for_all (fun (tag, (value : C.constant)) -> value = Text tag)
@@ -228,7 +225,7 @@ let risky =
   C.exists (fun e ->
     match e.node with
     | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e
-    | Builtin ((Exp | Log | Log2 | Log10 | Sqrt), _) -> true
+    | Invoke _ -> float e
     | Reduce (Fold (Add | Multiply), _, _) -> float e
     | Reduce ((Defined _ | Var), _, _) -> true
     | Window (Running _, _) -> float e

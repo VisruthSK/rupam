@@ -11,12 +11,14 @@ let readers =
   ]
 ;;
 
-let names =
+let tables =
   List.map (fun (n, (_, doc)) -> n, doc) readers
   @ [ "load", "(contract table) -> Table; reads a table declared in a contract" ]
 ;;
 
-let mem n = List.mem_assoc n names
+let mem n = List.mem_assoc n tables
+let column_names n = n = "col_names"
+let names = tables @ [ "col_names", "(Table) -> [String]; the column names, in order" ]
 
 let supported span name : Input.physical -> T.t = function
   | Supported t -> T.single t
@@ -162,13 +164,13 @@ let nominal span columns (t : C.table) =
   List.fold_left
     (fun (t : C.table) (name, (typ : T.t)) ->
        match T.repr typ.base with
-       | Enum _ ->
+       | Enum { levels; _ } ->
          let text = Terms.make span (T.column (physical typ)) (Column name) in
          let value =
            Terms.make
              span
              (T.column typ)
-             (Builtin (Parse (Stored_value, Fails), [ text ]))
+             (Builtin (Parse (Stored_value levels, Fails), [ text ]))
          in
          { (C.add_stage span (Mutate { name; value; by = [] }) t) with
            schema = List.map (fun (n, held) -> n, if n = name then typ else held) t.schema
