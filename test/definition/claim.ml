@@ -296,7 +296,10 @@ let planted =
   ; row_by_row "ceiling" "rounds down" "floor(x)"
   ; row_by_row "trunc" "rounds up" "ceiling(x)"
   ; row_by_row "round" "rounds halves up" "floor(x + 0.5)"
-  ; row_by_row "sign" "gives zero a sign" "if (x < 0) -1 else 1"
+  ; row_by_row
+      "sign"
+      "gives zero a sign"
+      "if (coalesce(x > 0, FALSE)) 1 else if (coalesce(x <= 0, FALSE)) -1 else None"
   ; row_by_row ~kind:Date "wday" "starts the week on Sunday" "wday(x) % 7 + 1"
   ; row_by_row ~kind:Date "yday" "counts from the month" "day(x)"
   ; row_by_row ~kind:Date "day" "counts from the year" "yday(x)"
