@@ -77,8 +77,8 @@ let reduction_bound (reduction : Prelude.reduction) =
     fun xs ->
       let product = List.fold_left (fun p x -> p *. Float.abs x) 1. xs in
       2. *. size xs *. unit_roundoff *. product
-  | Median -> exact_if_constant (of_magnitude 1.)
-  | Var ->
+  | Defined { name = "median"; _ } -> exact_if_constant (of_magnitude 1.)
+  | Defined { name = "var"; _ } ->
     exact_if_constant (fun xs ->
       4. *. size xs *. unit_roundoff *. sum_of (fun x -> x *. x) xs)
   | Defined { name = "mean"; _ } -> exact_if_constant (of_magnitude 2.)
@@ -136,17 +136,35 @@ let helper name parameters =
   | "standardize", [ _ ] ->
     reads_group (exact_if_constant (of_ratio ~error:(of_magnitude 4.)))
   | ("rescale" | "percent_rank"), [ _ ] -> reads_group (fun _ -> 8. *. unit_roundoff)
-  | ("positive" | "nonnegative" | "nonzero"), [ _ ] -> row_by_row (name ^ "(x)")
+  | ( ( "positive"
+      | "nonnegative"
+      | "nonzero"
+      | "abs"
+      | "ceiling"
+      | "trunc"
+      | "round"
+      | "sign"
+      | "wday"
+      | "yday"
+      | "day"
+      | "month"
+      | "year" )
+    , [ _ ] ) -> row_by_row (name ^ "(x)")
   | "ratio", [ _; _ ] -> row_by_row (name ^ "(x, reversed)")
   | "years", [ _ ] -> row_by_row "d\"2024-02-29\" + years(x)"
   | _ -> invalid_arg ("Claim.helper: state how to call and compare " ^ name)
+;;
+
+let takes_a_column = function
+  | "length" | "rev" | "unique" | "n_col" -> false
+  | _ -> true
 ;;
 
 let definitions =
   List.filter_map
     (fun (item : Syntax.item) ->
        match item.declaration with
-       | Let (name, Some parameters, _) -> Some (name, parameters)
+       | Let (name, Some parameters, _) when takes_a_column name -> Some (name, parameters)
        | _ -> None)
     (Frontend.read ~file:"library.rp" Standard.source)
 ;;
@@ -154,7 +172,9 @@ let definitions =
 let helpers =
   List.filter_map
     (fun (name, parameters) ->
-       if Prelude.find name = None then Some (helper name parameters) else None)
+       match Prelude.find name with
+       | Some (Reduction _) -> None
+       | Some (Row _ | Library _ | Coalesce) | None -> Some (helper name parameters))
     definitions
 ;;
 
@@ -215,7 +235,10 @@ let planted =
          (source name Skip)
          (Printf.sprintf factor (Printf.sprintf "ratio(%s - 1, %s)" present present)))
   in
-  let window ?right name error wrong = plant ?right (named windows name) error wrong in
+  let window ?kind ?right name error wrong =
+    plant ?kind ?right (named windows name) error wrong
+  in
+  let row_by_row ?kind name = window ?kind ~right:(name ^ "(x)") name in
   let shifted name = Printf.sprintf "%s(x%s)" name in_order in
   let running name = (call ~order:in_order name (Some Skip)).source in
   let ranked ties = (call ~order:(", ties = " ^ ties) "rank" (Some Skip)).source in
@@ -266,9 +289,19 @@ let planted =
       "mad"
       "leaves out the constant"
       "median(abs(x - median(x, missing = skip)), missing = skip)"
-  ; window ~right:"positive(x)" "positive" "keeps zero" "nonnegative(x)"
-  ; window ~right:"nonnegative(x)" "nonnegative" "drops zero" "positive(x)"
-  ; window ~right:"nonzero(x)" "nonzero" "drops negatives" "positive(x)"
+  ; row_by_row "positive" "keeps zero" "nonnegative(x)"
+  ; row_by_row "nonnegative" "drops zero" "positive(x)"
+  ; row_by_row "nonzero" "drops negatives" "positive(x)"
+  ; row_by_row "abs" "keeps the sign" "x"
+  ; row_by_row "ceiling" "rounds down" "floor(x)"
+  ; row_by_row "trunc" "rounds up" "ceiling(x)"
+  ; row_by_row "round" "rounds halves up" "floor(x + 0.5)"
+  ; row_by_row "sign" "gives zero a sign" "if (x < 0) -1 else 1"
+  ; row_by_row ~kind:Date "wday" "starts the week on Sunday" "wday(x) % 7 + 1"
+  ; row_by_row ~kind:Date "yday" "counts from the month" "day(x)"
+  ; row_by_row ~kind:Date "day" "counts from the year" "yday(x)"
+  ; row_by_row ~kind:Date "month" "counts from zero" "month(x) - 1"
+  ; row_by_row ~kind:Date "year" "is a year late" "year(x) + 1"
   ; window ~right:"ratio(x, reversed)" "ratio" "swaps its arguments" "ratio(reversed, x)"
   ; plant
       ~kind:Int

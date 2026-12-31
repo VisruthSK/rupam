@@ -1,0 +1,16 @@
+status = "active"
+title = "abs of a range below zero"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`filter(x < -1)`, then `match abs(x) { 1<.. => ... }` for a Float'''
+expected = '''the match covers every value: `abs(x)` is above 1, and the branch for `x >= 0` cannot run'''
+
+[run]
+source = '''
+t := Table([{x = -1.5}, {x = -1.0}, {x = 2.0}])
+  |> filter(x < -1)
+  |> mutate(size := match abs(x) { 1<.. => abs(x) })
+'''
+
+[expect]
+value = '''x,size
+-1.5,1.5'''

@@ -36,11 +36,24 @@ let%expect_test "the types derived from the library's definitions" =
     (scope ()).library;
   [%expect
     {|
-    mad : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
+    abs : (Number) -> Number
+    ceiling : (Float) -> Float
+    trunc : (Float) -> Float
+    round : (Float) -> Float
+    sign : (Number) -> Int
+    length : ([a]) -> Int
+    rev : ([a]) -> [a]
+    unique : ([a]) -> [a]
+    wday : (Date) -> Int
+    yday : (Date) -> Int
+    day : (Date) -> Int
+    month : (Date) -> Int
+    year : (Date) -> Int
     positive : (Number) -> Number?
     nonnegative : (Number) -> Number?
     nonzero : (Number) -> Number?
     ratio : (Number, Number) -> Float?
+    mad : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     years : (Int) -> Period
     n_col : (t: Table) -> value
     percent_rank : (Column<Comparable>) -> Float?; reduces x per group (rank, sum); needs missing = when x can be missing
@@ -219,7 +232,9 @@ let%expect_test "a count of present values divides their sum without a check" =
 
 let%expect_test "the reference evaluator gives every external function a meaning" =
   List.iter
-    (fun f -> if not (Reference.defines f) then print_endline (Function.name f))
+    (fun f ->
+       if Function.signature f <> None && not (Reference.defines f)
+       then print_endline (Function.name f))
     Function.all;
   [%expect {||}]
 ;;

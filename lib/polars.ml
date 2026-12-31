@@ -110,8 +110,6 @@ let parse_primitive (kind : Primitive_text.kind) text =
       P.Null
 ;;
 
-let dt x name = cast (P.meth (P.Attribute (x, "dt")) name []) "Int64"
-
 let truncate x every =
   P.meth (P.Attribute (x, "dt")) "truncate" [ P.Positional (P.Str every) ]
 ;;
@@ -139,29 +137,29 @@ let rec filled args : Host_code.t -> P.expr =
   | Method (x, name, given_args) ->
     P.meth (filled args x) name (List.map given given_args)
   | Attribute (x, name) -> P.Attribute (filled args x, name)
+  | Operation (op, a, b) ->
+    let op : P.operator =
+      match op with
+      | Greater -> Greater
+      | Greater_equal -> Greater_equal
+      | Less -> Less
+      | Subtract -> Subtract
+    in
+    P.Binary (op, filled args a, filled args b)
+  | Applied (parameter, body, x) ->
+    P.Call (P.Lambda ([ parameter ], filled args body), [ P.Positional (filled args x) ])
 ;;
 
 let builtin (row : Prelude.row) args =
   let on x name = P.meth x name [] in
   let text x name args = P.meth (P.Attribute (x, "str")) name (positional args) in
   match row, args with
-  | Wday, [ x ] -> dt x "weekday"
-  | Yday, [ x ] -> dt x "ordinal_day"
   | Floor_year, [ x ] -> truncate x "1y"
   | Floor_month, [ x ] -> truncate x "1mo"
   | Floor_week, [ x ] -> truncate x "1w"
   | Days, [ n ] -> P.Call (pl "duration", [ P.Keyword ("days", n) ])
   | Months, [ n ] -> n
-  | (Abs | Floor), [ x ] -> on x (Prelude.row_name row)
-  | Sign, [ x ] -> cast (on x "sign") "Int64"
-  | Ceiling, [ x ] -> on x "ceil"
-  | Trunc, [ x ] ->
-    choose (P.Binary (Greater_equal, x, P.Int "0")) (on x "floor") (on x "ceil")
-  | Round, [ x ] ->
-    P.meth
-      x
-      "round"
-      [ P.Positional (P.Int "0"); P.Keyword ("mode", P.Str "half_to_even") ]
+  | Floor, [ x ] -> on x "floor"
   | Round_digits, [ x; d ] ->
     P.meth x "round" [ P.Positional d; P.Keyword ("mode", P.Str "half_to_even") ]
   | Pmin, [ a; b ] -> extreme Less_equal a b
@@ -252,7 +250,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
           "Polars rounds a whole column to one number of digits";
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
-    | Invoke (f, args) -> filled (List.map go args) (Function.native f).polars
+    | Invoke (f, _, args) -> filled (List.map go args) (Function.native f).polars
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x when T.levels e.typ <> None ->
       P.meth (go x) "cast" [ P.Positional (dtype e.typ) ]
@@ -450,6 +448,7 @@ and reduce
     match exact with
     | Within_range -> P.meth (aggregate source) "clip" (positional [ least; greatest ])
     | From_least -> aggregate (P.Binary (Subtract, source, least))
+    | As_given -> aggregate source
   in
   let value =
     match (r : Prelude.reduction) with
@@ -464,9 +463,6 @@ and reduce
           x
           aggregate
           (List.map (fun (name, n) -> P.Keyword (name, P.Int (string_of_int n))) options))
-    | Median -> P.meth source "median" []
-    | Var ->
-      exactly From_least (fun x -> P.meth x "var" [ P.Keyword ("ddof", P.Int "1") ])
     | Fold Multiply ->
       choose
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))

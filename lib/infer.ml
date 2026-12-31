@@ -631,6 +631,12 @@ and name ctx span reference n =
            | Some (what, written) -> Diagnostic.needs_constant span ~what ~written
            | None ->
              make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 }))
+        | Some (Library f) when Scope.library_helper ctx.env n <> None ->
+          let h = Option.get (Scope.library_helper ctx.env n) in
+          let params, result = Helper.declared ctx.level h in
+          make
+            (T.single (Arrow (params, result)))
+            (Variable { name = Function.name f; stamp = 0 })
         | Some b ->
           make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 })
         | None
@@ -1896,6 +1902,7 @@ and builtins ctx : Builtins.context =
   ; locals = ctx.locals
   ; reduced = ctx.reduced
   ; defined = ctx.env.defined
+  ; library = Scope.library_helper ctx.env
   ; constant = constant_value ctx
   ; promised = promised ctx
   }

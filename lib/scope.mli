@@ -106,6 +106,7 @@ val lookup : env -> string -> binding option
 val helper : env -> Draft.id -> helper option
 val constant_role : helper -> parameter -> Prelude.row option
 val signature : helper -> string
+val library_helper : env -> string -> helper option
 val parameter_types : helper -> Types.t list
 val bindings : env -> (string * binding * string) list
 val describe : binding -> string option
