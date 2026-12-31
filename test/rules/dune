@@ -1,0 +1,11 @@
+(executable
+ (name rules)
+ (libraries toml))
+
+(rule
+ (deps
+  (glob_files ../conformance/*.toml))
+ (action
+  (with-stdout-to
+   r-dplyr.inc
+   (run ./rules.exe r-dplyr ../conformance))))

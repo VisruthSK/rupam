@@ -403,46 +403,45 @@ let script_rows schema path =
         (Array.map (fun row -> List.map2 parquet_cell types (Array.to_list row)) rows) )
 ;;
 
-let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
-  match
-    let env, items =
-      Elaborate.program
-        (Elaborate.environment ~inputs ~directory:root ~strict:true ())
-        (Frontend.read source)
+type reading =
+  | Printed
+  | Rows of (string * Ground.t) list
+
+type script =
+  { text : string
+  ; inferred : string option
+  ; reading : reading
+  }
+
+let script ~directory ~root ~result (target : Target.t) source =
+  let env, items =
+    Elaborate.program
+      (Elaborate.environment ~inputs ~directory ~strict:true ())
+      (Frontend.read source)
+  in
+  let module B = (val Backend.of_target target) in
+  let compiled program inferred reading =
+    let text, _ =
+      B.script ~printing:(Rupam { digits = Display.default_digits }) root program
     in
-    let module B = (val Backend.of_target target) in
-    let run program =
-      Runtime.output
-        (Runtime.resolve Project.standalone target.language)
-        target.language
-        (fst
-           (B.script
-              ~printing:(Rupam { digits = Display.default_digits })
-              (Resolved root)
-              program))
-    in
-    let printed program typ =
-      let lines = String.split_on_char '\n' (run program) in
-      typ, List.find_opt (fun line -> line <> "") (List.rev_map String.trim lines)
-    in
-    match List.rev items with
-    | Program.Define (id, e) :: _ ->
-      let span = e.span in
-      let subject : Syntax.expr = { form = Name (Bare, id.name); span } in
-      let _, show = Elaborate.item env { declaration = Evaluate subject; span } in
-      let typ = Some (Ground.display e.typ) in
-      (match show with
-       | [ Show ({ node = Embedded (Transform (Table t)); _ } as visible) ] ->
-         let path = Filename.temp_file "rupam-script-result-" ".parquet" in
-         Fun.protect
-           ~finally:(fun () -> Sys.remove path)
-           (fun () ->
-              ignore (run (items @ [ Write (visible, Location.from_cwd path) ]));
-              typ, Some (script_rows t.schema path))
-       | _ -> printed (items @ show) typ)
-    | (Show e | Write (e, _)) :: _ -> printed items (Some (Ground.display e.typ))
-    | Variant _ :: _ | [] -> printed items None
-  with
+    { text; inferred; reading }
+  in
+  match List.rev items with
+  | Program.Define (id, e) :: _ ->
+    let span = e.span in
+    let subject : Syntax.expr = { form = Name (Bare, id.name); span } in
+    let _, show = Elaborate.item env { declaration = Evaluate subject; span } in
+    let typ = Some (Ground.display e.typ) in
+    (match show with
+     | [ Show ({ node = Embedded (Transform (Table t)); _ } as visible) ] ->
+       compiled (items @ [ Write (visible, result) ]) typ (Rows t.schema)
+     | _ -> compiled (items @ show) typ Printed)
+  | (Show e | Write (e, _)) :: _ -> compiled items (Some (Ground.display e.typ)) Printed
+  | Variant _ :: _ | [] -> compiled items None Printed
+;;
+
+let ran run =
+  match run () with
   | typ, value ->
     { typ
     ; value
@@ -460,6 +459,37 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
     ; refinements = None
     ; validations = None
     }
+;;
+
+let result_of { inferred = typ; reading; _ } ~printed ~result =
+  match reading with
+  | Rows schema -> typ, Some (script_rows schema result)
+  | Printed ->
+    let lines = String.split_on_char '\n' printed in
+    typ, List.find_opt (fun line -> line <> "") (List.rev_map String.trim lines)
+;;
+
+let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
+  ran (fun () ->
+    let result = Filename.temp_file "rupam-script-result-" ".parquet" in
+    Fun.protect
+      ~finally:(fun () -> Sys.remove result)
+      (fun () ->
+         let script =
+           script
+             ~directory:root
+             ~root:(Resolved root)
+             ~result:(Location.from_cwd result)
+             target
+             source
+         in
+         let printed =
+           Runtime.output
+             (Runtime.resolve Project.standalone target.language)
+             target.language
+             script.text
+         in
+         result_of script ~printed ~result))
 ;;
 
 let rec check ?session fixture =
@@ -553,16 +583,18 @@ let concurrently limit f xs =
     | None -> invalid_arg "concurrently: an item was not run")
 ;;
 
-let on_compiled target fixture =
+let judge_compiled ~run fixture =
   match fixture.expect with
   | { value = Some _; diagnostic = None; _ } ->
     judge
-      ~run:(on_script target)
+      ~run
       { fixture with
         expect = { fixture.expect with refinements = None; validations = None }
       }
   | _ -> Unspecified
 ;;
+
+let on_compiled target = judge_compiled ~run:(on_script target)
 
 let load_library () =
   ignore (Elaborate.environment ~directory:"." ~strict:true () : Scope.env)
@@ -587,6 +619,43 @@ let on_targets target fixtures =
 ;;
 
 let on_target target fixture = snd (List.hd (on_targets target [ fixture ]))
+
+let recorded_script ~directory target id source =
+  let result = Filename.concat directory (id ^ ".parquet") in
+  ( script
+      ~directory:(Sys.getcwd ())
+      ~root:Here
+      ~result:(Location.slashed result)
+      target
+      source
+  , result )
+;;
+
+let emit ~directory target fixture =
+  let write text =
+    Out_channel.with_open_bin
+      (Filename.concat directory (fixture.id ^ ".R"))
+      (fun channel -> output_string channel text)
+  in
+  match fixture.source with
+  | None -> write ""
+  | Some source ->
+    (match recorded_script ~directory target fixture.id source with
+     | script, _ -> write script.text
+     | exception Diagnostic.Error _ -> write "")
+;;
+
+let on_recorded ~directory target fixture =
+  judge_compiled fixture ~run:(fun source ->
+    ran (fun () ->
+      let script, result = recorded_script ~directory target fixture.id source in
+      let printed =
+        In_channel.with_open_bin
+          (Filename.concat directory (fixture.id ^ ".out"))
+          In_channel.input_all
+      in
+      result_of script ~printed ~result))
+;;
 
 let quote text =
   let escape = function

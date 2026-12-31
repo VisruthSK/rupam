@@ -1,0 +1,12 @@
+(rule
+ (alias default)
+ (action (progn)))
+
+(rule
+ (deps environment.R (universe))
+ (action
+  (with-stdout-to
+   environment.txt
+   (run %{bin:Rscript} --vanilla environment.R))))
+
+(dynamic_include ../rules/r-dplyr.inc)

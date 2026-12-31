@@ -101,8 +101,17 @@ jobs:
           echo "RUPAM_LLD=$(cygpath -m "$(command -v ld.lld)")" >> "$GITHUB_ENV"
           cygpath -w "$PWD/scripts/lld" >> "$GITHUB_PATH"
           echo "FLEXLINKFLAGS=-link -fuse-ld=lld" >> "$GITHUB_ENV"
+      - name: Restore the results of generated programs
+        if: env.RUN_COMPILER == 'true' && github.event_name == 'pull_request' && !matrix.fresh
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            _build/.db
+            _build/default/test/scripts
+          key: generated-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: generated-${{ runner.os }}-${{ runner.arch }}-
       - if: env.RUN_COMPILER == 'true'
-        run: dune build @all
+        run: dune build
 
       - if: env.RUN_COMPILER == 'true'
         uses: astral-sh/setup-uv@v10.4.2
@@ -145,3 +154,17 @@ jobs:
         run: uv run --locked dune runtest
       - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
         run: uv run --locked dune build @integration
+      - name: Count the generated programs that ran
+        if: env.RUN_COMPILER == 'true'
+        run: |
+          cd _build/default/test/scripts
+          ran=$(find . -name '*.out' -newer "$GITHUB_WORKSPACE/dune-project" | wc -l)
+          echo "$ran of $(find . -name '*.out' | wc -l) generated programs ran"
+      - name: Save the results of generated programs
+        if: env.RUN_COMPILER == 'true' && github.event_name != 'merge_group' && !matrix.fresh
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            _build/.db
+            _build/default/test/scripts
+          key: generated-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}

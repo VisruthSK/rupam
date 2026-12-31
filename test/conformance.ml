@@ -7,10 +7,24 @@ let usage problem =
     (problem
      ^ "\n\
         usage: conformance [--pending | --triage | --b2t2 | --targets | --target \
-        NAME...] [ID...]\n"
+        NAME...] [ID...]\n\
+       \       conformance --emit DIRECTORY --target NAME ID...\n\
+       \       conformance --recorded DIRECTORY --target NAME ID...\n"
      ^ "NAME is one of "
      ^ String.concat ", " (List.map fst Target.targets));
   exit 2
+;;
+
+type scripts =
+  | Run_here
+  | Emit of string
+  | Recorded of string
+
+let scripts, arguments =
+  match List.tl (Array.to_list Sys.argv) with
+  | "--emit" :: directory :: rest -> Emit directory, rest
+  | "--recorded" :: directory :: rest -> Recorded directory, rest
+  | arguments -> Run_here, arguments
 ;;
 
 let chosen_targets, chosen_ids =
@@ -27,7 +41,7 @@ let chosen_targets, chosen_ids =
     | id :: rest -> chosen (targets, id :: ids) rest
     | [] -> List.rev targets, List.rev ids
   in
-  chosen ([], []) (List.tl (Array.to_list Sys.argv))
+  chosen ([], []) arguments
 ;;
 
 let targets = if chosen_targets = [] then Target.all else chosen_targets
@@ -88,6 +102,13 @@ let reference fixtures =
     results
 ;;
 
+let run_on target fixtures =
+  match scripts with
+  | Recorded directory ->
+    List.map (fun f -> f, Fixture.on_recorded ~directory target f) fixtures
+  | Run_here | Emit _ -> Fixture.on_targets target fixtures
+;;
+
 let on_targets fixtures =
   let runs =
     List.concat_map
@@ -104,7 +125,7 @@ let on_targets fixtures =
   let results =
     List.concat_map
       (fun target ->
-         Fixture.on_targets
+         run_on
            target
            (List.filter_map (fun (t, f) -> if t = target then Some f else None) runs)
          |> List.map (fun (f, result) -> target, f, result))
@@ -212,15 +233,22 @@ let () =
         ids
   in
   let failures =
-    if Array.mem "--triage" Sys.argv
-    then triage selected
-    else if Array.mem "--b2t2" Sys.argv
-    then messages (b2t2 fixtures)
-    else if on_requested_targets
-    then messages (on_targets selected)
-    else if chosen_ids <> []
-    then messages (reference selected)
-    else declared fixtures @ messages (reference fixtures)
+    match scripts with
+    | Emit directory ->
+      List.iter
+        (fun target -> List.iter (Fixture.emit ~directory target) selected)
+        targets;
+      []
+    | Run_here | Recorded _ ->
+      if Array.mem "--triage" Sys.argv
+      then triage selected
+      else if Array.mem "--b2t2" Sys.argv
+      then messages (b2t2 fixtures)
+      else if on_requested_targets
+      then messages (on_targets selected)
+      else if chosen_ids <> []
+      then messages (reference selected)
+      else declared fixtures @ messages (reference fixtures)
   in
   List.iter prerr_endline failures;
   if failures <> [] then exit 1

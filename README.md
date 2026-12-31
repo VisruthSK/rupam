@@ -108,7 +108,7 @@ validation steps, fidelity notes) and a source map back to the `.rp` file.
 ## Development
 
 ```sh
-dune build @all @runtest      # parser, inference, evaluator, elaboration
+dune build @default @runtest      # parser, inference, evaluator, elaboration
 dune fmt                      # ocamlformat 0.29.0, Jane Street profile
 uv run python -m unittest discover -s test   # runs the generated R and Python
 ```
