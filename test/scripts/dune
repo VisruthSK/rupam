@@ -1,6 +1,6 @@
-(rule
- (alias default)
- (action (progn)))
+(alias
+ (name default)
+ (deps))
 
 (rule
  (deps environment.R (universe))

@@ -1,3 +1,20 @@
+(alias
+ (name default)
+ (deps
+  (alias all)
+  (alias_rec case/all)
+  (alias_rec cli/all)
+  (alias_rec compiler/all)
+  (alias_rec conformance/all)
+  (alias_rec definition/all)
+  (alias_rec differential/all)
+  (alias_rec fixture/all)
+  (alias_rec integration/all)
+  (alias_rec property/all)
+  (alias_rec rules/all)
+  (alias_rec terminal/all)
+  (alias_rec unit/all)))
+
 (test
  (name canonical)
  (modules canonical)
