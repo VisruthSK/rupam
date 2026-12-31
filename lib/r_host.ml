@@ -449,7 +449,7 @@ module Make (Tables : Dplyr.TABLES) = struct
     match List.filter (fun (_, typ) -> T.levels typ <> None) t.schema with
     | [] -> table
     | columns ->
-      let text (name, _) = R.Named (name, R.call "as.character" [ R.Name name ]) in
+      let text (name, _) = R.Named (name, R.call "as.character" [ R.Column name ]) in
       R.pipe table (R.Call (R.Name "mutate", List.map text columns))
   ;;
 
@@ -909,6 +909,9 @@ module Make (Tables : Dplyr.TABLES) = struct
          Location.here_suffix)
   ;;
 
+  let plain = lazy (Preamble.helpers Adapters.r)
+  let tabular = lazy (Preamble.helpers (Adapters.r ^ Tables.adapters))
+
   let script ?(printing = Host.Native) root items =
     let names = Host.printing printing (names root) in
     let body = statements names items in
@@ -920,9 +923,8 @@ module Make (Tables : Dplyr.TABLES) = struct
       | true, Here -> here_root :: body
       | _ -> body
     in
-    let adapters = Adapters.r ^ if C.tabular items then Tables.adapters else "" in
-    let code = fst (R.program body) in
-    let setup = [ R.Verbatim (Preamble.used adapters code) ] in
+    let helpers = Lazy.force (if C.tabular items then tabular else plain) in
+    let setup = [ R.Verbatim (Preamble.used helpers (R.used_names body)) ] in
     let setup =
       if C.texts_ordered items then setup @ [ R.Verbatim byte_order ] else setup
     in

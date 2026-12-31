@@ -958,7 +958,9 @@ and invalid_text (b : Prelude.builtin) args : Prelude.builtin * _ =
 and convert ctx span n (target : Prelude.conversion) args =
   match target, args with
   | To_string, [ (None, value) ] ->
-    let text = interpolate ctx span [ Slot { value; format = None; echo = None } ] in
+    let text =
+      interpolate ctx span [ Slot { value; format = None; echo = None; written = "" } ]
+    in
     (match text.node with
      | Text [ Shown (({ node = Nominal _; typ; _ } as inner), None) ]
        when T.repr typ.base = String -> C.respan span inner
@@ -1644,13 +1646,13 @@ and path ctx pieces =
     (List.map
        (function
          | Syntax.Text_piece s -> s
-         | Hole _ -> invalid_arg "Infer.path: the frontend parses every hole"
+         | Placeholder _ -> invalid_arg "Infer.path: the frontend rejects placeholders"
          | Slot { value; format = Some _; _ } ->
            fail
              value.span
              Unsupported_feature
              "A path piece takes no format spec; compute the text before the path"
-         | Slot { value; echo; format = None } ->
+         | Slot { value; echo; format = None; _ } ->
            let e = expr ctx value in
            (match constant_value ctx e with
             | Some c -> Option.value echo ~default:"" ^ C.constant_text c
@@ -1689,9 +1691,9 @@ and constant_value ctx (e : C.expr) : C.constant option =
 
 and interpolate ctx span pieces =
   let piece = function
-    | Hole _ -> invalid_arg "Infer.interpolate: the frontend parses every hole"
+    | Placeholder _ -> invalid_arg "Infer.interpolate: the frontend rejects placeholders"
     | Text_piece s -> [ C.Fixed s ], []
-    | Slot { value; format; echo } ->
+    | Slot { value; format; echo; _ } ->
       let v = unwrapped (expr ctx value) in
       let p = parts ~allowed:row_shapes v.span v.typ in
       let number = Option.map (fun f -> C.Number_format f) format in

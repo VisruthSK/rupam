@@ -1,0 +1,13 @@
+status = "active"
+title = "Joiners in text"
+section = "syntax.md#literals"
+program = '''a string with U+200D between two emoji'''
+expected = '''accepted, and printed as written'''
+
+[run]
+source = '''
+"👩‍🔬"
+'''
+
+[expect]
+value = '''"👩‍🔬"'''

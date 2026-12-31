@@ -179,19 +179,19 @@ and arm =
 
 and piece =
   | Text_piece of string
-  | Hole of hole
+  | Placeholder of placeholder
   | Slot of slot
 
-and hole =
+and placeholder =
   { at : span
-  ; source : string
-  ; spec : string option
+  ; name : string
   }
 
 and slot =
   { value : expr
   ; format : string option
   ; echo : string option
+  ; written : string
   }
 
 and form =
@@ -289,7 +289,7 @@ let binary_symbol = function
 
 let piece f = function
   | Slot s -> Slot { s with value = f s.value }
-  | (Text_piece _ | Hole _) as piece -> piece
+  | (Text_piece _ | Placeholder _) as piece -> piece
 ;;
 
 let map f x =

@@ -1,0 +1,11 @@
+status = "active"
+title = "Hidden character in a string"
+section = "syntax.md#lexical-rules"
+program = '''a string that holds U+202E as it is'''
+expected = '''`syntax-error` at the character, which says to write it as an escape'''
+
+[run]
+source = "x := \"a\u202eb\"\n"
+
+[expect]
+diagnostic = "syntax-error"
