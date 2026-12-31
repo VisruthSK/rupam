@@ -1,0 +1,25 @@
+status = "active"
+title = "The mean of a row of equal floats"
+section = "tables.md#selectors-and-across"
+program = '''`across_row([a, b, c], mean)` over `0.1, 0.1, 0.1`, with and without missing values'''
+expected = '''exactly `0.1`, which a sum in one pass misses by one digit'''
+
+[run]
+source = '''
+t := Table([
+  {id = 1, a = 0.1, b = 0.1, c = 0.1, d = None},
+  {id = 2, a = 0.7, b = 0.7, c = 0.7, d = 0.7}
+])
+result := t |>
+  mutate(
+    required := across_row([a, b, c], mean),
+    skipped := across_row([a, b, c, d], fn(x) mean(x, missing = skip)),
+    kept := across_row([a, b, c, d], fn(x) mean(x, missing = keep))
+  ) |>
+  select(id, required, skipped, kept)
+'''
+
+[expect]
+value = '''id,required,skipped,kept
+1,0.1,0.1,None
+2,0.7,0.7,0.7'''

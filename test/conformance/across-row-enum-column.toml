@@ -1,0 +1,17 @@
+status = "active"
+title = "An enum column cannot be reduced across a row yet"
+section = "tables.md#selectors-and-across"
+program = '''`t |> mutate(m := across_row([a, b], n_distinct))` over enum columns'''
+expected = '''a check-time error'''
+
+[run]
+source = '''
+type Level =
+  | Low
+  | High
+t := Table([{a = Low, b = High}])
+t |> mutate(m := across_row([a, b], n_distinct))
+'''
+
+[expect]
+diagnostic = "unsupported-feature"
