@@ -70,4 +70,5 @@ val unlocated : expr -> expr
 val float : float -> string
 val expr : Document.t -> int -> int -> expr -> unit
 val program : statement list -> string * Document.location list
+val used_names : statement list -> string list
 val render : expr -> string

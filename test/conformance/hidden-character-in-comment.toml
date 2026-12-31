@@ -1,0 +1,11 @@
+status = "active"
+title = "Hidden character in a comment"
+section = "syntax.md#lexical-rules"
+program = '''a comment that holds U+2066'''
+expected = '''`syntax-error` at the character'''
+
+[run]
+source = "# a\u2066b\nx := 1\n"
+
+[expect]
+diagnostic = "syntax-error"

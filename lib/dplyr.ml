@@ -216,6 +216,17 @@ let rec filled args : Host_code.t -> R.expr =
   | Method (x, name, given_args) ->
     R.Call (R.Dollar (filled args x, name), List.map given given_args)
   | Attribute (x, name) -> R.Dollar (filled args x, name)
+  | Operation (op, a, b) ->
+    let op : R.operator =
+      match op with
+      | Greater -> Greater
+      | Greater_equal -> Greater_equal
+      | Less -> Less
+      | Subtract -> Subtract
+    in
+    R.Binary (op, filled args a, filled args b)
+  | Applied (parameter, body, x) ->
+    R.Call (R.Function ([ parameter ], filled args body), [ R.Positional (filled args x) ])
 ;;
 
 let parse_date s picture =
@@ -269,8 +280,6 @@ let parse_primitive ~inline (kind : Primitive_text.kind) text =
 
 let dates (row : Prelude.row) args =
   match row, args with
-  | Wday, [ a ] -> Some (double (weekday a))
-  | Yday, _ -> Some (double (lubridate "yday" args))
   | Floor_year, [ a ] ->
     Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
   | Floor_month, [ a ] ->
@@ -401,6 +410,8 @@ module type TABLES = sig
   val range : R.expr -> R.expr -> R.expr
   val places : R.expr
   val time_extreme : R.expr -> R.expr
+  val across_row : Dialect.reduction -> R.expr list -> R.expr
+  val rows_keep_missing : Prelude.reduction -> bool
   val exactly : Definition.exact -> (R.expr -> R.expr) -> R.expr -> R.expr
   val captured_date : R.expr -> R.expr
   val choose_dates : scalar:bool -> R.expr -> R.expr -> R.expr -> R.expr
@@ -542,7 +553,7 @@ let reduction
   let present = over_present x in
   let missing =
     match (r : Prelude.reduction) with
-    | Defined _ | Median | Var | Distinct | Count -> R.Na_real
+    | Defined _ | Distinct | Count -> R.Na_real
     | Fold _ | First | Last -> missing input.typ
   in
   let unless_empty value =
@@ -552,7 +563,7 @@ let reduction
   in
   let value =
     match r with
-    | Defined { exact; r = { package; name; without_values }; _ } ->
+    | Defined { exact; r = { package; name; without_values; _ }; _ } ->
       let value =
         exact_with
           (match package with
@@ -563,8 +574,6 @@ let reduction
       (match without_values with
        | Not_a_number -> unless_empty value
        | Missing -> value)
-    | Median -> present (R.Namespaced ("stats", "median"))
-    | Var -> exact_with (R.Namespaced ("stats", "var")) From_least
     | Fold Add when Host.integer input ->
       unless_empty
         (match checking with
@@ -677,7 +686,7 @@ module Make (Tables : TABLES) = struct
   let ordering = function
     | [ ((x : C.expr), _) ] as order when native_order order ->
       (match x.node with
-       | Column n -> R.Name n
+       | Column n -> R.Column n
        | _ -> invalid_arg "The checker allows only columns in order_by")
     | order -> Tables.order_by (order_columns order)
   ;;
@@ -750,6 +759,12 @@ module Make (Tables : TABLES) = struct
       Tables.leveled levels value)
   ;;
 
+  let relists name (e : C.expr) =
+    match e.node with
+    | Convert x -> T.levels e.typ <> None && C.is_column name x
+    | _ -> false
+  ;;
+
   let is_sequence (e : C.expr) =
     match e.node with
     | Sequence _ -> true
@@ -770,7 +785,7 @@ module Make (Tables : TABLES) = struct
     let go = expression checking names in
     let written = written checking names in
     match e.node with
-    | Column n -> R.Name n
+    | Column n -> R.Column n
     | Variable { stamp = 0; name } -> R.Name name
     | Variable id ->
       let value = R.Dollar (R.Name ".env", Host.name names id) in
@@ -813,7 +828,9 @@ module Make (Tables : TABLES) = struct
     | Builtin (row, args) ->
       let args = List.map written (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
-    | Invoke (f, args) ->
+    | Convert x when T.levels e.typ <> None ->
+      if Tables.orders_text then R.call "as.character" [ go x ] else go x
+    | Invoke (f, _, args) ->
       filled (List.map written args) (Tables.template (Function.native f))
     | Convert x ->
       (match T.scalar x.typ, T.scalar e.typ with
@@ -921,6 +938,14 @@ module Make (Tables : TABLES) = struct
         checking
         plan
         (expression checking names plan.input)
+    | Rowwise { values; body } ->
+      (match Dialect.rowwise values body with
+       | Expression x -> go x
+       | Reduction (r, decision, item) ->
+         reduce_row
+           checking
+           (Dialect.reduction ~checked:(Host.checked names) r decision item)
+           (List.map go values))
     | Let (id, v, body) -> R.Block ([ Host.name names id, go v ], branch body)
     | Lift (bound, body) -> branch (Dialect.lifted bound body)
     | Member (x, { node = List items; _ }) ->
@@ -964,6 +989,57 @@ module Make (Tables : TABLES) = struct
         ~span:e.span
         Unsupported_feature
         "This expression has no dplyr lowering"
+
+  and reduce_row checking ({ reduction = r; input; policy; _ } as plan) values =
+    let optional = T.is_optional input.typ in
+    let values =
+      if optional && plan.require_present
+      then List.map (complete checking) values
+      else values
+    in
+    let is_missing x = R.call "is.na" [ x ] in
+    let first_present values =
+      R.qualified "dplyr" "coalesce" (List.map (fun x -> R.Positional x) values)
+    in
+    let joined op = function
+      | first :: rest -> List.fold_left (fun a b -> R.Binary (op, a, b)) first rest
+      | [] -> invalid_arg "A row has at least one value"
+    in
+    let filled fallback =
+      if optional && plan.drop_missing
+      then List.map (fun x -> first_present [ x; R.Logical fallback ]) values
+      else values
+    in
+    let absent = missing in
+    let known value =
+      let nothing =
+        if policy = Keep
+        then joined Either (List.map is_missing values)
+        else is_missing (first_present values)
+      in
+      let empty =
+        match r with
+        | Defined _ | Distinct | Count -> R.Na_real
+        | Fold _ | First | Last -> absent input.typ
+      in
+      if (not optional) || (policy = Keep && Tables.rows_keep_missing r)
+      then value
+      else (
+        match T.scalar input.typ with
+        | Date | Time -> Tables.choose_dates ~scalar:false nothing empty value
+        | _ -> if_else nothing empty value)
+    in
+    match r with
+    | Fold Either -> joined Either (filled false)
+    | Fold Both -> joined Both (filled true)
+    | First when not plan.drop_missing -> List.hd values
+    | Last when not plan.drop_missing -> List.hd (List.rev values)
+    | First -> first_present values
+    | Last -> first_present (List.rev values)
+    | Fold Add when Host.integer input ->
+      int_range checking (known (Tables.across_row plan values))
+    | Distinct -> double (Tables.across_row plan values)
+    | _ -> known (Tables.across_row plan values)
 
   and text checking names pieces =
     let go = written checking names in
@@ -1051,7 +1127,7 @@ module Make (Tables : TABLES) = struct
     | Rename changes ->
       R.Call
         ( R.Name "rename"
-        , List.map (fun (fresh, old) -> R.Named (fresh, R.Name old)) changes )
+        , List.map (fun (fresh, old) -> R.Named (fresh, R.Column old)) changes )
     | Summarize _ -> invalid_arg "A summary lowers through Tables.summarise"
     | Arrange keys ->
       R.call
@@ -1084,7 +1160,7 @@ module Make (Tables : TABLES) = struct
     let grouped =
       if by = []
       then input
-      else R.pipe input (R.call "group_by" (List.map (fun n -> R.Name n) by))
+      else R.pipe input (R.call "group_by" (List.map (fun n -> R.Column n) by))
     in
     let rec flag name = if List.mem name by then flag (name ^ "_") else name in
     check (R.pipe grouped (summarise [ R.Named (flag "c", condition) ])) failure
@@ -1125,8 +1201,8 @@ module Make (Tables : TABLES) = struct
     flagged
       input
       (List.fold_left
-         (fun a c -> R.Binary (Either, a, R.call "is.na" [ R.Name c ]))
-         (R.call "is.na" [ R.Name (List.hd columns) ])
+         (fun a c -> R.Binary (Either, a, R.call "is.na" [ R.Column c ]))
+         (R.call "is.na" [ R.Column (List.hd columns) ])
          (List.tl columns)
        |> any_of)
       failure
@@ -1180,7 +1256,7 @@ module Make (Tables : TABLES) = struct
     | Assert_total columns ->
       [ repeated input columns (R.call "rp_order_tied" [ R.strings columns ]) ]
     | Pivot_wider { ids; names_from; levels; _ } ->
-      let key = R.Name names_from in
+      let key = R.Column names_from in
       [ flagged
           input
           (any_of
@@ -1451,7 +1527,7 @@ module Make (Tables : TABLES) = struct
         when not Tables.nests_ordered_windows ->
         let order =
           match ordering order with
-          | R.Name order -> order
+          | R.Column order -> order
           | _ -> invalid_arg "An order is a column in Polars"
         in
         let keeps = T.is_optional x.typ && C.decided decision = Keep in
@@ -1500,9 +1576,10 @@ module Make (Tables : TABLES) = struct
              (located
                 (R.Call
                    ( R.Name "mutate"
-                   , List.map (fun n -> R.Named (n, double (R.Name n))) counts ))))
+                   , List.map (fun n -> R.Named (n, double (R.Column n))) counts ))))
       | Mutate { name; value; _ }
-        when R.unlocated (expression Unchecked names value) = R.Name name ->
+        when R.unlocated (expression Unchecked names value) = R.Column name
+             || (Tables.orders_text && relists name value) ->
         input |> settled [ name, value ]
       | Mutate { name; value; _ } ->
         R.pipe input (located (step Unchecked names s.step)) |> settled [ name, value ]
@@ -1816,7 +1893,7 @@ let complete ~rows ~bind_rows ~settle input grid ~fill ~everywhere =
   let fresh = if everywhere then absent else filling (fun f -> f.masked) fill absent in
   of_rows input (bind_rows [ R.Name rows_name; fresh ])
   |> filling
-       (fun f -> R.call "coalesce" [ R.Name f.filled; f.masked ])
+       (fun f -> R.call "coalesce" [ R.Column f.filled; f.masked ])
        (if everywhere then fill else [])
 ;;
 
@@ -1825,7 +1902,7 @@ module Tibbles = struct
     let place =
       R.Call
         ( R.Name "order"
-        , List.map (fun (n, _) -> R.Positional (R.Name n)) order
+        , List.map (fun (n, _) -> R.Positional (R.Column n)) order
           @ [ R.Named
                 ( "decreasing"
                 , R.call "c" (List.map (fun (_, d) -> R.Logical (d = C.Descending)) order)
@@ -1881,7 +1958,7 @@ module Tibbles = struct
           "read_parquet"
           [ path
           ; R.Named
-              ("col_select", R.call "c" (List.map (fun (n, _) -> R.Name n) f.columns))
+              ("col_select", R.call "c" (List.map (fun (n, _) -> R.Column n) f.columns))
           ; R.Named ("as_data_frame", R.Logical false)
           ]
       | Csv | Tsv ->
@@ -1902,7 +1979,7 @@ module Tibbles = struct
           ]
     in
     let conversion (n, t) =
-      let column = R.Name n in
+      let column = R.Column n in
       match T.scalar t with
       | Int -> Some (R.Named (n, double column))
       | Float -> Some (R.Named (n, if_else (R.call "is.nan" [ column ]) R.Na column))
@@ -1928,7 +2005,7 @@ module Tibbles = struct
         collected
         (R.Call
            ( R.Name "mutate"
-           , List.map (fun (n, _) -> R.Named (n, read_time (R.Name n))) times ))
+           , List.map (fun (n, _) -> R.Named (n, read_time (R.Column n))) times ))
   ;;
 
   let write table ~path ~ints =
@@ -1942,7 +2019,8 @@ module Tibbles = struct
              ( R.Name "mutate"
              , List.map
                  (fun n ->
-                    R.Named (n, R.call "cast" [ R.Name n; R.qualified "arrow" "int64" [] ]))
+                    R.Named
+                      (n, R.call "cast" [ R.Column n; R.qualified "arrow" "int64" [] ]))
                  ints ))
     in
     R.pipe written (R.qualified "arrow" "write_parquet" [ R.Positional path ])
@@ -1953,6 +2031,43 @@ module Tibbles = struct
   let range = R_range.range
   let places = range (R.Number "1") (R.qualified "dplyr" "n" [])
   let time_extreme = clock
+
+  let rows_keep_missing : Prelude.reduction -> bool = function
+    | Fold (Add | Least | Greatest) | Defined { r = { across_rows = Some _; _ }; _ } ->
+      true
+    | _ -> false
+  ;;
+
+  let across_row ({ reduction = r; input; policy; _ } as plan : Dialect.reduction) values =
+    let columns = R.call "cbind" values in
+    let dropping =
+      if T.is_optional input.typ && policy <> Keep
+      then [ R.Named ("na.rm", R.Logical true) ]
+      else []
+    in
+    let over name x = R.Call (R.Name name, R.Positional x :: dropping) in
+    let extreme name =
+      let value =
+        R.Call (R.Name name, List.map (fun x -> R.Positional x) values @ dropping)
+      in
+      match T.scalar input.typ with
+      | Time -> clock value
+      | _ -> value
+    in
+    match r with
+    | Fold Add -> over "rowSums" columns
+    | Defined { exact = Within_range; r = { across_rows = Some name; _ }; _ }
+      when not (Host.integer input) ->
+      let raised = R.call "pmax" [ over name columns; extreme "pmin" ] in
+      R.call "pmin" [ raised; extreme "pmax" ]
+    | Defined { r = { across_rows = Some name; _ }; _ } -> over name columns
+    | Fold Least -> extreme "pmin"
+    | Fold Greatest -> extreme "pmax"
+    | _ ->
+      let value = reduction ~choose Unchecked plan (R.Name "x") in
+      R.call "apply" [ columns; R.Number "1"; R.Function ([ "x" ], value) ]
+  ;;
+
   let exactly = natively
   let captured_date = Fun.id
 
@@ -2070,10 +2185,13 @@ module Tibbles = struct
 
   (* tidyr evaluates a domain among the table's columns. *)
   let native verb input (grid : grid) options =
-    let holds name = R.Not (R.call "is.na" [ R.Name name ]) in
+    let holds name = R.Not (R.call "is.na" [ R.Column name ]) in
     let nesting names =
       let nested =
-        R.qualified "tidyr" "nesting" (List.map (fun n -> R.Positional (R.Name n)) names)
+        R.qualified
+          "tidyr"
+          "nesting"
+          (List.map (fun n -> R.Positional (R.Column n)) names)
       in
       R.Positional
         (if grid.present
@@ -2082,8 +2200,8 @@ module Tibbles = struct
     in
     let domain = function
       | Observed [ name ] when grid.present ->
-        R.Named (name, R.Index (R.Name name, holds name))
-      | Observed [ name ] -> R.Positional (R.Name name)
+        R.Named (name, R.Index (R.Column name, holds name))
+      | Observed [ name ] -> R.Positional (R.Column name)
       | Observed names -> nesting names
       | Observed_levels name -> nesting [ name ]
       | Supplied column -> R.Named (column.name, held column)
@@ -2097,7 +2215,7 @@ module Tibbles = struct
     else
       R.pipe
         (combined
-           (R.pipe input (R.call "group_by" (List.map (fun n -> R.Name n) grid.within))))
+           (R.pipe input (R.call "group_by" (List.map (fun n -> R.Column n) grid.within))))
         (R.call "ungroup" [])
   ;;
 
@@ -2114,7 +2232,7 @@ module Tibbles = struct
              (R.qualified
                 "tidyr"
                 "drop_na"
-                (List.map (fun n -> R.Positional (R.Name n)) grid.within))
+                (List.map (fun n -> R.Positional (R.Column n)) grid.within))
          else input)
         grid
         []
@@ -2148,7 +2266,7 @@ module Tibbles = struct
                   ( key
                   , R.Call
                       ( R.Name "factor"
-                      , [ R.Positional (R.Name key)
+                      , [ R.Positional (R.Column key)
                         ; R.Named ("levels", R.strings levels)
                         ] ) )
               ] )))
@@ -2192,7 +2310,7 @@ module Tidypolars = struct
         (List.map (fun (n, d) -> if d = C.Descending then "desc_" ^ n else n) order)
   ;;
 
-  let order_by order = R.Name (order_column order)
+  let order_by order = R.Column (order_column order)
   let order_name order = Some (order_column order)
   let nests_ordered_windows = false
 
@@ -2370,6 +2488,17 @@ module Tidypolars = struct
   let choose = if_else
   let distinct = n_distinct
   let product x = R.call "rp_product" [ x ]
+  let rows_keep_missing _ = false
+
+  let across_row ({ reduction = r; drop_missing; _ } : Dialect.reduction) values =
+    let name =
+      match r with
+      | Distinct when not drop_missing -> "rp_row_n_distinct_or_missing"
+      | _ -> "rp_row_" ^ Prelude.reduction_name r
+    in
+    R.call name values
+  ;;
+
   let range first last = R.call "rp_range" [ first; last ]
   let places = R.call "row_number" []
 
@@ -2385,6 +2514,7 @@ module Tidypolars = struct
       let greatest = over_present x (R.Name "max") in
       if_else (R.Binary (Equal, greatest, least)) least (aggregate x)
     | From_least -> aggregate (R.Binary (Subtract, x, least))
+    | As_given -> aggregate x
   ;;
 
   let choose_dates ~scalar:_ c a b =

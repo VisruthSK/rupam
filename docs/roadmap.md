@@ -243,7 +243,7 @@ Windows.
     without `rp_show` and `rp_equal`. A helper whose code depends on the type
     it is called with, such as `render(x) := "<{x}>"`, stays inlined: a target
     program never gets one function for each type.
-15. **The remaining parsers**: `parse_datetime` and `parse_enum`, each an
+15. **The remaining parsers**: `parse_datetime` and `as_enum`, each an
     error on invalid text with an `_or_none` alias, as the other parsers are
     now.
 16. **A console that stays responsive**

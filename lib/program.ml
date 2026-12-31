@@ -98,6 +98,9 @@ let violation items =
         Option.value (Ground.vector_element value.typ) ~default:value.typ
       in
       within (List.map (fun (id, value) -> id, item value) named) body
+    | Rowwise { values; body } ->
+      List.iter (walk scope) values;
+      walk { scope with columns = Some [ row_value ] } body
     | Lambda (ids, body) ->
       let parameters =
         match Ground.payload e.typ with
@@ -118,7 +121,7 @@ let violation items =
     | Construct (tag, arguments) ->
       let declared =
         match Ground.payload e.typ with
-        | Variant (name, _) | Enum { name = Some name; _ } ->
+        | Variant (name, _) | Enum { name; _ } ->
           Option.bind (List.assoc_opt name scope.constructors) (List.assoc_opt tag)
         | _ -> None
       in

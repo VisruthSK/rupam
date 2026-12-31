@@ -1,1 +1,7 @@
-val token : Lexing.lexbuf -> Parser.token
+type t
+type positioned = Parser.token * Lexing.position * Lexing.position
+
+val create : ?file:string -> string -> t
+val next : t -> positioned
+val span : t -> Syntax.span
+val text : t -> Syntax.span -> string

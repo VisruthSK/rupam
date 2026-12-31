@@ -1,0 +1,13 @@
+status = "active"
+title = "Curly quotes"
+section = "syntax.md#lexical-rules"
+program = '''`x := “a”`'''
+expected = '''`syntax-error` that names the character and the plain quote'''
+
+[run]
+source = '''
+x := “a”
+'''
+
+[expect]
+diagnostic = "syntax-error"

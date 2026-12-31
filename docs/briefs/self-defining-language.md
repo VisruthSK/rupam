@@ -61,6 +61,39 @@ random data, and each mapping states its numerical limit. A definition with no
 native operation gets fixtures whose expected values are worked out
 independently.
 
+### Native code beside the definition
+
+The author settled this on 2026-12-31, for 0.4.0. A package author writes plain
+Rupam and no OCaml. An optional line under a definition gives the native code for
+one target, for example `native r = stats::plogis(x)`. The standard library
+should be able to move to the same form later. The exact syntax is open, and none
+of it is built in alpha.3.
+
+Until then the table in `lib/function.ml` holds only data that such a line could
+say. These entries need more than one expression for each target:
+
+- **`str_starts`, `str_ends` and `str_detect`** build a pattern from a literal
+  argument. A line would need a way to say "this argument, escaped, with `^`
+  before it", or two lines, one for a literal and one for any other value.
+- **`unique`** hashes its elements in Python, which vectors and records do not
+  allow. It needs one line for elements that can be hashed and one for the rest.
+- **`round`, `trunc` and `ceiling`** have a second Python form without `float(...)`
+  for a result that is turned into an `Int` at once. Leaving it out would only
+  make the code longer.
+- **The mark that an R function takes a whole vector.** A line could say it, or R
+  code could treat every function from `base` as one that does.
+- **What an external promises:** its domain, its range and whether it can
+  overflow. A definition has these from its body.
+
+### Verbs keep their name
+
+The author settled this on 2026-12-31. A verb that is defined in Rupam and has
+native code keeps its name in Core, with its definition and its arguments, as a
+function does. The checker and the reference evaluator use the definition, and
+the printers use the native code. The form is general: a package's function on
+tables with a native line will fit it. A function on tables without native code is
+still put in place where it is called, as `count` and `rename` are.
+
 ## A total Core
 
 The portable Core could be total by construction: every accepted pure

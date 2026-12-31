@@ -1,0 +1,14 @@
+status = "active"
+title = "A row whose sum leaves the Int range"
+section = "tables.md#selectors-and-across"
+program = '''`across_row([a, b], sum)` over 9007199254740991 and 1'''
+expected = '''`arithmetic-overflow`'''
+
+[run]
+source = '''
+t := Table([{a = 9007199254740991, b = 1}])
+t |> mutate(m := across_row([a, b], sum))
+'''
+
+[expect]
+diagnostic = "arithmetic-overflow"

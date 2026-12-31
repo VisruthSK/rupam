@@ -1,0 +1,15 @@
+status = "active"
+title = "An if with one branch that reads a column"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`filter(if (y > 0) x > 1 else y < 9, missing = skip)`, then `filter(x > 3)`'''
+expected = '''`optional-condition`: the other branch does not prove `x` present'''
+
+[run]
+source = '''
+t := Table([{x = 4.0, y = 1}, {x = None, y = 1}, {x = 3.0, y = -1}, {x = 0.5, y = 2}])
+  |> filter(if (y > 0) x > 1 else y < 9, missing = skip)
+  |> filter(x > 3)
+'''
+
+[expect]
+diagnostic = "optional-condition"

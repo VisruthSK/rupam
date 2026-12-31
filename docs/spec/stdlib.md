@@ -112,7 +112,7 @@ failures, not arithmetic overflow.
 ## Parsing
 
 `parse_int`, `parse_float`, `parse_bool`, `parse_date(s, format)`,
-`parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T`.
+`parse_datetime(s, format, zone)` and `as_enum(s, E)` return `T`.
 Text that is not a value of that type is a `parse-failure` error. It is a
 static error when the text is a [constant](types.md#constants),
 and a dynamic error otherwise. Missing input stays missing.
@@ -224,6 +224,7 @@ reachable endpoints, has nonzero step and compatible numeric inputs;
 inconsistent step direction yields an empty vector. `x in set` uses exact compatible
 relational equivalence on present values; missing operands follow ordinary
 optional comparison semantics (a present match determines TRUE, otherwise
-unknown if a candidate is missing). `assert_key`, `desc`, `across`, selectors,
+unknown if a candidate is missing). `assert_key`, `desc`, `across`,
+`across_row`, selectors,
 `Table`, `expand` and `complete` are contextual operations defined in
 [Tables](tables.md). Seeding and random effects are in [Dialects](dialects.md).

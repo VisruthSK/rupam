@@ -1,0 +1,14 @@
+status = "active"
+title = "Across a row of text and numbers"
+section = "tables.md#selectors-and-across"
+program = '''`across_row([name, quiz1], max)`'''
+expected = '''`type-mismatch`'''
+
+[run]
+source = '''
+g := read_csv("conformance/data/gradebook.csv")
+g |> mutate(m := across_row([name, quiz1], max))
+'''
+
+[expect]
+diagnostic = "type-mismatch"

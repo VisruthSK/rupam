@@ -9,11 +9,7 @@ let row level (row : Prelude.row) =
   and date = T.single Date in
   let arrow args result = T.single (Arrow (args, result)) in
   match row with
-  | Abs ->
-    let a = number () in
-    [ a ], a
-  | Sign -> [ number () ], int
-  | Floor | Ceiling | Trunc | Round -> [ float ], float
+  | Floor -> [ float ], float
   | Round_digits -> [ float; int ], float
   | Pmin | Pmax ->
     let a = number () in
@@ -21,7 +17,6 @@ let row level (row : Prelude.row) =
   | Present | Absent -> [ T.optional (T.fresh_element level) ], bool
   | Detect -> [ string; T.single Regex ], bool
   | Absolute -> [ T.single Path ], string
-  | Wday | Yday -> [ date ], int
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration
   | Months -> [ int ], T.single Period
@@ -38,10 +33,6 @@ let row level (row : Prelude.row) =
     , (match invalid with
        | Fails -> value
        | Is_missing -> T.optional value) )
-  | Size -> [ T.vector (T.fresh_element level) ], int
-  | Reverse | Deduplicate ->
-    let a = T.vector (T.fresh_element level) in
-    [ a ], a
   | Sorted ->
     let a = T.fresh_element level in
     let a = T.vector { a with base = T.fresh_base ~kind:Sortable level } in
@@ -72,7 +63,7 @@ let reduction level : Prelude.reduction -> T.t list * T.t = function
   | Fold ((Add | Least | Greatest) as fold) ->
     let a = T.optional (T.fresh ~kind:(folded fold) level) in
     [ a ], a
-  | Fold Multiply | Defined _ | Median | Var ->
+  | Fold Multiply | Defined _ ->
     [ T.optional (T.fresh ~kind:Number level) ], T.optional (T.single Float)
   | Fold (Either | Both) ->
     let a = T.optional (T.single Bool) in
@@ -89,7 +80,10 @@ let builtin level : Prelude.builtin -> T.t =
   function
   | Row r -> arrow (row level r)
   | Reduction r -> arrow (reduction level r)
-  | Library f -> arrow (Function.signature f)
+  | Library f ->
+    (match Function.signature f with
+     | Some signature -> arrow signature
+     | None -> invalid_arg ("Signature.builtin: " ^ Function.name f ^ " has a definition"))
   | Coalesce ->
     let a = T.fresh_element level in
     arrow ([ T.optional a; a ], a)

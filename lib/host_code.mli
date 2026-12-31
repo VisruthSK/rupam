@@ -3,6 +3,12 @@ type name =
   ; name : string
   }
 
+type operator =
+  | Greater
+  | Greater_equal
+  | Less
+  | Subtract
+
 type t =
   | Argument of int
   | Matching of matching
@@ -12,6 +18,8 @@ type t =
   | Call of name * argument list
   | Method of t * string * argument list
   | Attribute of t * string
+  | Operation of operator * t * t
+  | Applied of string * t * t
 
 and argument =
   | Positional of t
@@ -29,5 +37,6 @@ val name : from:string -> string -> t
 val call : ?from:string -> string -> t list -> t
 val call_with : ?from:string -> string -> argument list -> t
 val meth : t -> string -> t list -> t
+val within : string -> t -> t option
 val holes : t -> int list
 val regex : matching -> string -> string

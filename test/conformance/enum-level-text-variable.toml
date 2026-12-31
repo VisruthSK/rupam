@@ -2,11 +2,12 @@ status = "active"
 title = "A String variable beside an enum"
 section = "types.md#variants-and-enums"
 program = '''`filter(size == wanted)` with `wanted := "High"`'''
-expected = '''`type-mismatch`: only a text literal names a level'''
+expected = '''`type-mismatch`'''
 
 [run]
 source = '''
-s := Table([{id = 1, size = "Low"}, {id = 2, size = "High"}]) |> mutate(size := as_enum(size, levels = ["High", "Mid", "Low"]))
+type Size = | High | Mid | Low
+s := Table([{id = 1, size = Low}, {id = 2, size = High}])
 wanted := "High"
 r := s |> filter(size == wanted)
 '''

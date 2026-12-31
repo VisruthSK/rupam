@@ -535,7 +535,10 @@ Sources:
   nonzero facts, inferred from the body and instantiated at the arguments.
   `adult(age) := age >= 18` used in `filter(adult(age))` refines `age`
   exactly as `filter(age >= 18)` does. `and`, `or` and `not` combine
-  propositions: a disjunction keeps only what both alternatives establish.
+  propositions: a disjunction keeps only what both alternatives establish. An
+  `if` proves present only what both of its branches need:
+  `filter(if (y > 0) x > 1 else x < 9, missing = skip)` proves `x` present.
+  A branch that known facts rule out adds nothing to the range of an `if`.
   Facts about non-column arguments are not retained;
 - validated contract assertions that entail the property;
 - `positive(x)`, `nonnegative(x)` and `nonzero(x)` return the refined value
@@ -661,38 +664,35 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
   `ordered = TRUE` only for an ordered enum. Polars has one kind, `pl.Enum`, for
   both. Files hold stored values, mapped when a file is read or written. An enum
   without a mapping is written to Parquet as a dictionary.
-- `as_enum(x, levels = [...])` (alias `as_factor`) converts a String, Int or
-  Bool column to an enum with the listed levels, in that order; `None` stays
-  `None`. It is a `match` with one arm per level. The levels must cover every
-  present value, and checked execution reports one that they do not. A listed
-  level may be absent from the data. The result is unordered unless
-  `ordered = TRUE` is given.
-- `as_enum` also takes a `match` in place of `levels`, to rename levels as it
-  converts: `as_enum(match code { "s" | "small" => "Small", "l" => "Large" })`.
-  Each arm gives a level as a text literal. The levels are in the order of the
-  arms, and arms with the same result share a level. A value that no arm covers
-  is an error in checked execution, so the `match` needs no `_`, and `None`
-  stays `None` unless an arm covers it. Writing `levels` as well is an error.
-- `enum_reorder(x, levels = [...])` lists the levels of an enum in the order of
-  `levels` and keeps its type. It is a total `match`: a missing, repeated or
+- Every enum is declared with `type`. `as_enum(x, E)` (alias `as_factor`)
+  converts stored values to the enum `E`: `as_enum(island, Island)`. The
+  declaration must cover every present value, and checked execution reports one
+  that it does not. `None` stays `None`, and a level may be absent from the data.
+  With `invalid = none`, or as `as_enum_or_none(x, E)`, a value outside the
+  declaration becomes `None`.
+- Text that is no constructor name is a stored value, as in
+  `type City = | NewYork = "new york" | Boston`.
+- Renaming or merging levels is an ordinary `match` that returns constructors:
+  `match code { "s" | "small" => Small, _ => Large }`.
+- Text beside an enum is a static error in a comparison, `in`, a pattern and the
+  `levels` of `enum_reorder`. The error names the constructor to write.
+- `enum_reorder(x, levels = [High, Low])` lists the levels of an enum in the order
+  of `levels` and keeps its type. It is a total `match`: a missing, repeated or
   unknown level is a static error.
 - Two listings of one unordered enum mix freely: `==`, `match`, joins and
   `bind_rows` accept them, and a join or `bind_rows` keeps the listing of its
   left or first table.
 - Reordering an ordered enum changes what `<` means for that column, so the
-  checker tracks the order. `==`, `match` and joins accept two different orders,
-  and a join keeps the left table's. `<`, `max`, `min` and `bind_rows` across two
-  different orders are static errors that show both.
-- `as_enum` returns an undeclared enum, whose type is its list of levels and
-  whether it is ordered.
-- The levels of an undeclared enum add no names to the program. A text literal
-  names one beside `==`, `!=`, `<`, `<=`, `>`, `>=` and `in`, as in
-  `island == "Biscoe"`, and as a pattern in `match`, which needs no `_` when
-  every level has an arm. Text that is not a level is a static error. Only a
-  literal is read this way: a String variable beside an enum is a type error,
-  and so is text beside a declared enum. Levels made from Int and Bool values
-  are named by their text, as in `code == "1"`. Tables share an enum by
-  declaring it and using `parse_enum`.
+  checker tracks the order. Combining two different orders of one ordered enum
+  is a static error: in `if`, `??` and `coalesce`, a list, the arms of a
+  `match`, `pivot_longer`, `bind_rows`, a fill, `<`, `max` and `min`, and in a
+  helper that does any of these. The error shows both orders, where each was
+  set, and the `enum_reorder` call that settles them. `==`, `!=`, `in`, the
+  subject of a `match` and join keys accept two orders, at any depth in lists and
+  records and in helpers, and a join keeps the left table's.
+- An order is not written in an annotation: `x: Size` accepts any order. A type
+  is displayed with its order, as in `Size(High < Mid < Low)`, only when that
+  differs from the declared one.
 - Variants with fields are not yet stored in columns, which is an
   `unsupported-column-type` error.
 - Exhaustiveness is decided by Maranget's usefulness algorithm. `Bool`,

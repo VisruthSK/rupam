@@ -1,0 +1,16 @@
+status = "active"
+title = "Two orders in a helper"
+section = "types.md#variants-and-enums"
+program = '''`later(a, b) := if (a < b) b else a` called with two orders'''
+expected = '''`type-mismatch` showing both orders and the `enum_reorder` that settles them'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+later(a, b) := if (a < b) b else a
+t := Table([{id = 1, size = Low}, {id = 2, size = High}, {id = 3, size = Mid}])
+r := t |> mutate(x := later(size, enum_reorder(size, levels = [High, Mid, Low])))
+'''
+
+[expect]
+diagnostic = "type-mismatch"

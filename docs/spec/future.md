@@ -254,10 +254,8 @@ across columns within each row, giving a present `Bool` per row:
 a predicate selector such as `where(is_number)`, resolved against the schema
 at that stage.
 
-Reductions across selected columns within each observation (questionnaire
-scores, composite indicators, row-level missingness), with an explicit axis
-that fits shape inference and missing policies, preserves the observation
-domain and needs no persistent rowwise grouping. Precedents: dplyr
+`across_row` already reduces the columns of a row to one value; see
+[Selectors and across](tables.md#selectors-and-across). Precedents: dplyr
 `c_across`, `if_any`, `if_all`; Polars horizontal reductions.
 
 ## Symbolic sizes

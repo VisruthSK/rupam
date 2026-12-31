@@ -158,6 +158,7 @@ let rec equal_values a b =
   match a, b with
   | Tuple a, Tuple b | List a, List b -> List.equal equal_values a b
   | Variant (m, a), Variant (n, b) -> String.equal m n && List.equal equal_values a b
+  | Level (_, a), Level (_, b) -> String.equal a b
   | Record a, Record b ->
     List.compare_lengths a b = 0
     && List.for_all
@@ -334,9 +335,6 @@ let meanings =
   and two f = function
     | [ v; p ] -> Bool (f (text p) (text v))
     | _ -> invalid_arg "Expected two texts"
-  and date f = function
-    | [ Date d ] -> whole (f (Calendar.ymd d))
-    | _ -> invalid_arg "Expected a date"
   and time f = function
     | [ Time t ] -> whole (f t)
     | _ -> invalid_arg "Expected a time"
@@ -352,9 +350,6 @@ let meanings =
   ; "str_trim", one (fun s -> Text (trim_white s))
   ; "str_starts", two (fun prefix s -> String.starts_with ~prefix s)
   ; "str_ends", two (fun suffix s -> String.ends_with ~suffix s)
-  ; "year", date (fun (y, _, _) -> y)
-  ; "month", date (fun (_, m, _) -> m)
-  ; "day", date (fun (_, _, d) -> d)
   ; "hour", time Time_of_day.hour
   ; "minute", time Time_of_day.minute
   ; "second", time Time_of_day.second
@@ -383,32 +378,13 @@ let builtin e call (row : Prelude.row) args =
   match row, args with
   | Present, [ v ] -> Bool (v <> Missing)
   | Absent, [ v ] -> Bool (v = Missing)
-  | Size, [ List xs ] -> Int (Integer.of_int (List.length xs))
-  | Reverse, [ List xs ] -> List (List.rev xs)
   | Sorted, [ List xs ] -> List (List.stable_sort missing_last xs)
-  | Deduplicate, [ List xs ] ->
-    let seen = Hashtbl.create 16 in
-    List
-      (List.filter
-         (fun x ->
-            let fresh = not (Hashtbl.mem seen x) in
-            Hashtbl.replace seen x ();
-            fresh)
-         xs)
   | Map_each, [ List xs; f ] -> List (List.map (fun x -> call f [ x ]) xs)
   | Retain, [ List xs; f ] -> List (List.filter (fun x -> call f [ x ] = Bool true) xs)
   | Accumulate, [ List xs; init; f ] ->
     List.fold_left (fun acc x -> call f [ acc; x ]) init xs
   | _, args when List.mem Missing args -> Missing
-  | Abs, [ Int i ] -> Int (Integer.abs i)
-  | Abs, [ v ] -> Float (Float.abs (number v))
-  | Sign, [ v ] ->
-    let x = number v in
-    Int (Integer.of_int (if x > 0. then 1 else if x < 0. then -1 else 0))
   | Floor, [ v ] -> Float (floor (number v))
-  | Ceiling, [ v ] -> Float (ceil (number v))
-  | Trunc, [ v ] -> Float (Float.trunc (number v))
-  | Round, [ v ] -> Float (round_even (number v))
   | Round_digits, [ v; d ] ->
     let scale = 10. ** number d in
     Float (round_even (number v *. scale) /. scale)
@@ -416,8 +392,6 @@ let builtin e call (row : Prelude.row) args =
   | Pmax, [ a; b ] -> if compare_values a b >= 0 then a else b
   | Detect, [ v; Regex pattern ] -> Bool (Regex.search pattern (text v))
   | Sequence, [ first; last; step ] -> sequence e first last step
-  | Wday, [ Date d ] -> Int (Integer.of_int (Calendar.weekday d))
-  | Yday, [ Date d ] -> Int (Integer.of_int (Calendar.year_day d))
   | Floor_year, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
     Date (Option.get (Calendar.of_ymd (y, 1, 1)))
@@ -481,8 +455,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
   then Missing
   else (
     let xs = List.filter (( <> ) Missing) (Array.to_list values) in
-    let floats = List.map number in
-    let n = List.length xs in
     match reduction, xs with
     | Count, _ -> Int (Integer.of_int (Array.length values))
     | (First | Last), _ ->
@@ -501,7 +473,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
       then Missing
       else Bool (f = Both)
     | _, [] -> Missing
-    | Var, [ _ ] -> Missing
     | Fold Add, Int _ :: _ ->
       checked e (fun () -> Int (Integer.sum (List.map integer xs)))
     | Fold f, x :: rest ->
@@ -514,19 +485,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
         | Either | Both -> invalid_arg "Reference.aggregate: any and all are above"
       in
       checked e (fun () -> List.fold_left combine x rest)
-    | Median, _ ->
-      let sorted = Array.of_list (List.sort compare (floats xs)) in
-      Float
-        (if n mod 2 = 1
-         then sorted.(n / 2)
-         else (sorted.((n / 2) - 1) +. sorted.(n / 2)) /. 2.)
-    | Var, _ ->
-      let from_mean values =
-        let m = mean values in
-        List.map (fun x -> x -. m) values
-      in
-      let squares = List.map (fun d -> d *. d) (from_mean (from_mean (floats xs))) in
-      Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
     | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
 ;;
 
@@ -722,6 +680,10 @@ let rec eval env ?rows (e : C.expr) =
           if source >= 0 && source < Array.length sorted
           then value input sorted.(source)
           else Option.fold ~none:Missing ~some:here default))
+  | Rowwise { values; body } ->
+    let xs = Array.of_list (List.map here values) in
+    let frame = { columns = [ C.row_value, xs ]; rows = Array.length xs } in
+    eval env ~rows:{ frame; group = Array.init frame.rows Fun.id; row = 0 } body
   | Reduce ((Defined _ as r), decision, x) ->
     let values =
       match rows with
@@ -743,7 +705,15 @@ let rec eval env ?rows (e : C.expr) =
         | List xs -> aggregate e r policy (Array.of_list xs)
         | _ -> invalid_arg "A reduction outside a table"))
   | Builtin (row, xs) -> builtin e (apply e) row (List.map here xs)
-  | Invoke (f, xs) -> invoke e f (List.map here xs)
+  | Invoke (f, None, xs) -> invoke e f (List.map here xs)
+  | Invoke (_, Some { parameters; meaning }, xs) ->
+    let given = List.map here xs in
+    if List.mem Missing given
+    then Missing
+    else
+      eval
+        (List.map2 (fun ((id : C.id), _) v -> id.stamp, v) parameters given)
+        (C.rewrite (fun (inner : C.expr) -> C.respan e.span inner) meaning)
   | Unary (op, x) ->
     (match op, here x with
      | _, Missing -> Missing
@@ -765,6 +735,9 @@ let rec eval env ?rows (e : C.expr) =
        if Float.abs f > Integer.to_float Integer.max
        then fail e Conversion_range "Int() was given a value outside the Int range"
        else Int (Integer.of_int (Float.to_int f))
+     | Level (_, tag), _ ->
+       let listing = Option.get (Ground.levels e.typ) in
+       Level (Option.get (List.find_index (String.equal tag) listing), tag)
      | v, _ -> v)
   | Nominal x -> here x
   | Lift (bound, body) ->

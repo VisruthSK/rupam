@@ -1,5 +1,19 @@
-status = "pending"
-title = "Reordering an enum"
+status = "active"
+title = "Sorting before and after a reorder"
 section = "types.md#variants-and-enums"
-program = '''`enum_reorder(size, levels = [High, Mid, Low])`, then the same call without `Mid`'''
-expected = '''the levels are listed High, Mid, Low, and the type stays the same; the second call is a static error that names the missing level'''
+program = '''`arrange(size)`, `enum_reorder(size, levels = [High, Mid, Low])`, `arrange(size)`'''
+expected = '''the declared order first, then the new one'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+t := Table([{id = 1, size = Low}, {id = 2, size = High}, {id = 3, size = Mid}])
+a := t |> arrange(size) |> mutate(before := row_number(order_by = [size]))
+r := a |> mutate(size := enum_reorder(size, levels = [High, Mid, Low])) |> arrange(size)
+'''
+
+[expect]
+value = '''id,size,before
+2,High,3
+3,Mid,2
+1,Low,1'''

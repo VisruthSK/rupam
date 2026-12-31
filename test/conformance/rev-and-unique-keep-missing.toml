@@ -1,0 +1,13 @@
+status = "active"
+title = "rev and unique keep missing values"
+section = "stdlib.md#vectors"
+program = '''`rev(["a", None])`; `unique(["a", None, "a", None, "b"])`'''
+expected = '''`[None, "a"]`; `["a", None, "b"]`: `None` is one value among the others'''
+
+[run]
+source = '''
+(rev(["a", None]), unique(["a", None, "a", None, "b"]), length([1, None]))
+'''
+
+[expect]
+value = '''([None, "a"], ["a", None, "b"], 2)'''

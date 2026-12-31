@@ -97,6 +97,23 @@ def rp_real(x):
     return x
 
 
+rp_hidden = {
+    *range(0x20),
+    *range(0x7F, 0xA0),
+    0xAD,
+    0x061C,
+    0x200B,
+    0x200E,
+    0x200F,
+    *range(0x2028, 0x202F),
+    0x2060,
+    *range(0x2066, 0x206A),
+    0xFEFF,
+    0xE0001,
+    *range(0xE0020, 0xE0080),
+}
+
+
 def rp_escape(c):
     escapes = {
         "\\": "\\\\",
@@ -107,7 +124,7 @@ def rp_escape(c):
     }
     if c in escapes:
         return escapes[c]
-    if ord(c) < 0x20 or ord(c) == 0x7F:
+    if ord(c) in rp_hidden:
         return f"\\u{{{ord(c):x}}}"
     return c
 
@@ -301,7 +318,10 @@ def rp_vreduce(kind, policy, xs):
     if kind in ("first", "last"):
         return (kept[0] if kind == "first" else kept[-1]) if kept else None
     if kind == "n_distinct":
-        return len(dict.fromkeys(kept))
+        try:
+            return len(dict.fromkeys(kept))
+        except TypeError:
+            return sum(value not in kept[:place] for place, value in enumerate(kept))
     if not present or (kind in ("var", "sd") and len(present) < 2):
         return None
     if kind == "int_sum":

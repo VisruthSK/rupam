@@ -73,11 +73,15 @@ and ('t, 'g) form =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * ('t, 'g) expression list
-  | Invoke of Function.t * ('t, 'g) expression list
+  | Invoke of Function.t * ('t, 'g) definition option * ('t, 'g) expression list
   | Absolute_path of string
   | Reduce of Prelude.reduction * 't decision * ('t, 'g) expression
   | Window of ('t, 'g) windowed * (('t, 'g) expression * direction) list
   | Count
+  | Rowwise of
+      { values : ('t, 'g) expression list
+      ; body : ('t, 'g) expression
+      }
   | Unary of Syntax.unary * ('t, 'g) expression
   | Binary of Syntax.binary * ('t, 'g) expression * ('t, 'g) expression
   | Convert of ('t, 'g) expression
@@ -109,6 +113,11 @@ and ('t, 'g) form =
   | Foreign of string * string * ('t, 'g) expression list
   | Text of ('t, 'g) part list
   | Embedded of 'g
+
+and ('t, 'g) definition =
+  { parameters : (id * 't) list
+  ; meaning : ('t, 'g) expression
+  }
 
 and ('t, 'g) windowed =
   | Shift of
@@ -167,16 +176,19 @@ and ('t, 'g) part =
   | Shown of ('t, 'g) expression * format option
 [@@deriving sexp_of]
 
+let row_value = ".value"
+
 let parts (type t g) (node : (t, g) form) : (t, g) expression list =
   match node with
   | Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _ ->
     []
   | Builtin (_, xs)
-  | Invoke (_, xs)
+  | Invoke (_, _, xs)
   | Construct (_, xs)
   | Foreign (_, _, xs)
   | Tuple xs
-  | List xs -> xs
+  | List xs
+  | Rowwise { values = xs; _ } -> xs
   | Reduce (_, _, x)
   | Unary (_, x)
   | Convert x
@@ -294,6 +306,7 @@ let conversion_fits (from : Ground.t) (onto : Ground.t) =
   match Ground.payload from, Ground.payload onto with
   | Parameter _, _ | _, Parameter _ -> true
   | (Int | Float | Bool), (Int | Float) -> true
+  | Enum _, Enum _ -> Ground.agree from onto
   | a, b -> a = b
 ;;
 
@@ -351,22 +364,38 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
            (declared (Signature.row 0 row))
            (List.map (fun x -> x.typ) args)
            typ)
-    | Invoke (f, args) ->
+    | Invoke (f, definition, args) ->
+      let types =
+        match definition, Function.signature f with
+        | Some { parameters; meaning }, _ -> Some (List.map snd parameters, meaning.typ)
+        | None, signature -> Option.map declared signature
+      in
       rule
         "a library function takes and gives its declared types"
-        (Ground.fits
-           (declared (Function.signature f))
-           (List.map (fun x -> x.typ) args)
-           typ)
+        (Option.fold types ~none:false ~some:(fun types ->
+           Ground.fits types (List.map (fun x -> x.typ) args) typ))
     | Reduce (Count, _, _) -> rule "a count is an Int" (Ground.holds Int typ)
     | Reduce (reduction, _, x) ->
       rule
         "a reduction takes and gives its declared types"
-        (Ground.fits (declared (Signature.reduction 0 reduction)) [ x.typ ] typ)
+        (Ground.fits
+           (declared (Signature.reduction 0 reduction))
+           [ Ground.position x.typ ]
+           typ)
+    | Rowwise { values; body } ->
+      rule
+        "a row's values share one type and its function gives the result's type"
+        (Ground.agree body.typ typ
+         && List.for_all
+              (fun (x : (Ground.t, g) expression) ->
+                 Ground.agree x.typ (List.hd values).typ)
+              values)
     | Window (window, order) ->
       rule "a window takes and gives its declared types" (window_fits typ order window)
     | Convert x ->
-      rule "a conversion is between numbers or from Bool" (conversion_fits x.typ typ)
+      rule
+        "a conversion is between numbers, from Bool or between two orders of an enum"
+        (conversion_fits x.typ typ)
     | Nominal x ->
       rule
         "a newtype is wrapped around or taken off a value of its base type"
@@ -411,8 +440,12 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
               && Ground.agree arm.body.typ typ
               && Option.fold arm.guard ~none:true ~some:(fun g -> bool g.typ))
            arms)
-    | Let (_, _, body) | Sequence (_, body) | Lift (_, body) | Each (_, body) ->
+    | Let (_, _, body) | Sequence (_, body) | Lift (_, body) ->
       rule "a body has the result's type" (Ground.agree body.typ typ)
+    | Each (_, body) ->
+      rule
+        "a body over a vector has the type of its elements"
+        (Ground.agree body.typ (Ground.position typ))
     | Call { inline; _ } ->
       rule "an inlined call has the result's type" (Ground.agree inline.typ typ)
     | List xs ->
@@ -737,8 +770,9 @@ module Traversal (Grammar : GRAMMAR) = struct
     | (Constant _ | Absent | Absolute_path _ | Variable _ | Column _ | Count | Embedded _)
       as node -> node
     | Builtin (r, xs) -> Builtin (r, List.map f xs)
-    | Invoke (g, xs) -> Invoke (g, List.map f xs)
+    | Invoke (g, definition, xs) -> Invoke (g, definition, List.map f xs)
     | Reduce (r, d, x) -> Reduce (r, d, f x)
+    | Rowwise { values; body } -> Rowwise { values = List.map f values; body = f body }
     | Window (window, order) ->
       Window
         ( (match window with
@@ -912,6 +946,7 @@ module Traversal (Grammar : GRAMMAR) = struct
       let arm i (a : _ branch) = all (Matched i) (Option.to_list a.guard @ [ a.body ]) in
       (Same_rows, subject) :: List.concat (List.mapi arm arms)
     | Reduce _ | Window _ -> all Whole_group (children_of e)
+    | Rowwise { values; _ } -> all Same_rows values
     | _ -> all Same_rows (children_of e)
   ;;
 
@@ -951,6 +986,7 @@ module Traversal (Grammar : GRAMMAR) = struct
          match e.node with
          | Binary ((Add | Sub | Mul), _, _) -> Ground.scalar e.typ = Int
          | Call { inline; _ } -> integer_arithmetic inline
+         | Rowwise { body; _ } -> integer_arithmetic body
          | _ -> false)
       e
   ;;
@@ -965,6 +1001,7 @@ module Traversal (Grammar : GRAMMAR) = struct
          | Builtin (Sorted, [ x ])
          | Window (Ranking { input = x; _ }, _) -> ranked x
          | Call { inline; _ } -> orders_enums inline
+         | Rowwise { body; _ } -> orders_enums body
          | _ -> false)
       e
   ;;
@@ -983,14 +1020,17 @@ module Traversal (Grammar : GRAMMAR) = struct
     | _ -> None
   ;;
 
-  let orders_text =
-    exists (fun (e : Ground.t tree) ->
-      match e.node with
-      | Binary ((Less | Less_equal | Greater | Greater_equal), x, _)
-      | Reduce (Fold (Least | Greatest), _, x) ->
-        Ground.scalar x.typ = String && Ground.levels x.typ = None
-      | Match (_, arms) ->
-        List.exists (fun (arm : _ branch) -> bounds_text arm.pattern) arms
-      | _ -> false)
+  let rec orders_text e =
+    exists
+      (fun (e : Ground.t tree) ->
+         match e.node with
+         | Rowwise { body; _ } -> orders_text body
+         | Binary ((Less | Less_equal | Greater | Greater_equal), x, _)
+         | Reduce (Fold (Least | Greatest), _, x) ->
+           Ground.scalar x.typ = String && Ground.levels x.typ = None
+         | Match (_, arms) ->
+           List.exists (fun (arm : _ branch) -> bounds_text arm.pattern) arms
+         | _ -> false)
+      e
   ;;
 end

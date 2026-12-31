@@ -20,12 +20,7 @@ type conversion =
   | To_time
 
 type row =
-  | Abs
-  | Sign
   | Floor
-  | Ceiling
-  | Trunc
-  | Round
   | Round_digits
   | Pmin
   | Pmax
@@ -33,16 +28,11 @@ type row =
   | Absent
   | Detect
   | Absolute
-  | Size
-  | Reverse
   | Sorted
-  | Deduplicate
   | Map_each
   | Retain
   | Accumulate
   | Sequence
-  | Wday
-  | Yday
   | Floor_year
   | Floor_month
   | Floor_week
@@ -63,8 +53,6 @@ type combine =
 type reduction =
   | Fold of combine
   | Defined of Definition.t
-  | Median
-  | Var
   | Distinct
   | First
   | Last
@@ -85,11 +73,13 @@ let parsers =
     ; "parse_int", Primitive_text Int
     ; "parse_float", Primitive_text Float
     ; "parse_bool", Primitive_text Bool
-    ; "parse_enum", Stored_value []
     ]
 ;;
 
-let enum_makers = [ "as_enum"; "as_factor" ]
+let enum_makers = [ "as_enum", Fails; "as_enum_or_none", Is_missing; "as_factor", Fails ]
+let enum_maker name = List.assoc_opt name enum_makers
+let former_enum_makers = [ "parse_enum"; "parse_enum_or_none" ]
+let enum_reorder = "enum_reorder"
 
 let conversion = function
   | "Int" -> Some To_int
@@ -108,12 +98,7 @@ let expected = function
 ;;
 
 let rows =
-  [ "abs", Abs
-  ; "sign", Sign
-  ; "floor", Floor
-  ; "ceiling", Ceiling
-  ; "trunc", Trunc
-  ; "round", Round
+  [ "floor", Floor
   ; "round", Round_digits
   ; "pmin", Pmin
   ; "pmax", Pmax
@@ -121,16 +106,11 @@ let rows =
   ; "none", Absent
   ; "str_detect", Detect
   ; "absolute", Absolute
-  ; "length", Size
-  ; "rev", Reverse
   ; "sort", Sorted
-  ; "unique", Deduplicate
   ; "map", Map_each
   ; "keep", Retain
   ; "reduce", Accumulate
   ; "seq", Sequence
-  ; "wday", Wday
-  ; "yday", Yday
   ; "floor_date", Floor_month
   ; "days", Days
   ; "months", Months
@@ -141,7 +121,7 @@ let rows =
 let row_name row = fst (List.find (fun (_, r) -> r = row) rows)
 
 let arithmetic = function
-  | Abs | Sign | Floor | Ceiling | Trunc | Round | Round_digits -> true
+  | Floor | Round_digits -> true
   | _ -> false
 ;;
 
@@ -149,8 +129,6 @@ let reduction_name = function
   | Fold Add -> "sum"
   | Fold Multiply -> "prod"
   | Defined d -> d.name
-  | Median -> "median"
-  | Var -> "var"
   | Fold Least -> "min"
   | Fold Greatest -> "max"
   | Fold Either -> "any"
@@ -165,17 +143,17 @@ let reductions = List.map (fun r -> reduction_name r, r) all_of_reduction
 
 let reads_missing = function
   | Fold (Either | Both) | Distinct | First | Last -> true
-  | Fold (Add | Multiply | Least | Greatest) | Defined _ | Median | Var | Count -> false
+  | Fold (Add | Multiply | Least | Greatest) | Defined _ | Count -> false
 ;;
 
 let positional = function
   | First | Last -> true
-  | Fold _ | Defined _ | Median | Var | Distinct | Count -> false
+  | Fold _ | Defined _ | Distinct | Count -> false
 ;;
 
 let scalar =
-  (("coalesce", Coalesce) :: List.map (fun (n, r) -> n, Row r) rows)
-  @ List.map (fun f -> Function.name f, Library f) Function.all
+  (("coalesce", Coalesce) :: List.map (fun f -> Function.name f, Library f) Function.all)
+  @ List.map (fun (n, r) -> n, Row r) rows
 ;;
 
 let all = scalar @ List.map (fun (n, r) -> n, Reduction r) reductions
