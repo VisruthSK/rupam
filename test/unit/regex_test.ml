@@ -33,6 +33,15 @@ let%expect_test "matching follows the spec's dialect" =
     ; "^[a\\-z]+$", "a-z"
     ; "^[é-ü]$", "ö"
     ; "^(a*)*b$", "aaaa"
+    ; "\\bcat\\b", "a cat"
+    ; "\\bcat\\b", "cat_"
+    ; "\\bcat\\b", "écat"
+    ; "\\Bcat", "concat"
+    ; "\\Bcat", "a cat"
+    ; "\\B", "aéa"
+    ; "\\B", ""
+    ; "^\\b*$", ""
+    ; "\\\"a", "\"a"
     ];
   [%expect
     {|
@@ -52,6 +61,15 @@ let%expect_test "matching follows the spec's dialect" =
     ^[a\-z]+$              a-z        true
     ^[é-ü]$              ö         true
     ^(a*)*b$               aaaa       false
+    \bcat\b                a cat      true
+    \bcat\b                cat_       false
+    \bcat\b                écat      true
+    \Bcat                  concat     true
+    \Bcat                  a cat      false
+    \B                     aéa       false
+    \B                                true
+    ^\b*$                             true
+    \"a                    "a         true
     |}]
 ;;
 
@@ -68,7 +86,10 @@ let%expect_test "invalid patterns name the problem" =
     ; "(a)\\1", ""
     ; "(?=a)", ""
     ; "(?<=a)b", ""
-    ; "\\b", ""
+    ; "[a\\b]", ""
+    ; "(?i)a", ""
+    ; "(?i:a)", ""
+    ; "(?s)a", ""
     ; "a\\", ""
     ];
   [%expect
@@ -84,7 +105,10 @@ let%expect_test "invalid patterns name the problem" =
     (a)\1                             invalid: backreferences are not supported
     (?=a)                             invalid: a group starts with (, (?: or (?<name>; lookaround is not supported
     (?<=a)b                           invalid: a group starts with (, (?: or (?<name>; lookaround is not supported
-    \b                                invalid: \b is not an escape
+    [a\b]                             invalid: \b stands between characters, so a character class cannot hold it. Write it outside the [...]
+    (?i)a                             invalid: (?i) asks to ignore case, and a pattern always compares case. Lower the text first, as in str_detect(str_to_lower(x), r"...")
+    (?i:a)                            invalid: (?i) asks to ignore case, and a pattern always compares case. Lower the text first, as in str_detect(str_to_lower(x), r"...")
+    (?s)a                             invalid: a group starts with (, (?: or (?<name>; lookaround is not supported
     a\                                invalid: the pattern ends too early
     |}]
 ;;
@@ -158,6 +182,7 @@ let%expect_test "lowering spells the dialect out for ICU, Rust and Python" =
     ; "[-.]\\(\\$"
     ; "é|\\t"
     ; "(^|$)*"
+    ; "\\ba\\B"
     ];
   [%expect
     {|
@@ -174,5 +199,6 @@ let%expect_test "lowering spells the dialect out for ICU, Rust and Python" =
     [-.]\(\$                 [\--\.]\(\$                  [\--\.]\(\$
     é|\t                    é|\t                        é|\t
     (^|$)*                   (?:^|\z)*                    (?:^|\Z)*
+    \ba\B                    (?:(?<=[0-9A-Z_a-z])(?![0-9A-Z_a-z])|(?<![0-9A-Z_a-z])(?=[0-9A-Z_a-z]))a(?:(?<=[0-9A-Z_a-z])(?=[0-9A-Z_a-z])|(?<![0-9A-Z_a-z])(?![0-9A-Z_a-z])) (?a:\b)a(?a:\B)
     |}]
 ;;

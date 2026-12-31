@@ -537,6 +537,8 @@ Tried whenever there is room, with no milestone depending on them:
   part 4).
 - Dune package management once its Windows support is stable.
 - `repeat` ([Future](spec/future.md)).
+- Unicode letters and digits in patterns, with one meaning on every target
+  ([brief](briefs/unicode-patterns.md)).
 - Test coverage with `bisect_ppx`.
 - Human and AI comparative evaluation: analysts and agents doing the same
   analyses in Rupam, R and Python ([pull request 6](https://github.com/VisruthSK/rupam/pull/6) starts this).

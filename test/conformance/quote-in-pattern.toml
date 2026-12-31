@@ -1,0 +1,13 @@
+status = "active"
+title = "A quote in a pattern"
+section = "stdlib.md#regex"
+program = '''`str_detect("say \"hi\"", r"\"\w+\"$")`'''
+expected = '''`TRUE`: `\"` is a quote and does not end the pattern'''
+
+[run]
+source = '''
+str_detect("say \"hi\"", r"\"\w+\"$")
+'''
+
+[expect]
+value = '''TRUE'''
