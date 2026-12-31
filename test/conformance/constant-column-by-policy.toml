@@ -1,0 +1,22 @@
+status = "active"
+title = "Constant columns under each missing policy"
+section = "stdlib.md#reductions"
+program = '''`var(x)` and `sd(x)` under `skip` and `keep`, for a constant group with a missing value, a group with only missing values, one row, a constant group and an empty table'''
+expected = '''`0.0` for constant groups with two present values, `None` otherwise and for a missing value under `keep`'''
+
+[run]
+source = '''
+values := Table([{g = "a", x = 0.1}, {g = "a", x = None}, {g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "b", x = None}, {g = "b", x = None}, {g = "c", x = 0.7}, {g = "d", x = 0.7}, {g = "d", x = 0.7}, {g = "d", x = 0.7}, {g = "d", x = 0.7}, {g = "d", x = 0.7}, {g = "d", x = 0.7}])
+groups := values |> summarize(vs := var(x, missing = skip), ss := 1e20 * sd(x, missing = skip), vk := var(x, missing = keep), sk := 1e20 * sd(x, missing = keep), by = g) |> arrange(g)
+nothing := values |> filter(g == "z") |> summarize(vs := var(x, missing = skip), ss := 1e20 * sd(x, missing = skip), vk := var(x, missing = keep), sk := 1e20 * sd(x, missing = keep)) |> mutate(g := "none") |> select(g, vs, ss, vk, sk)
+result := bind_rows(groups, nothing)
+'''
+
+[expect]
+type = '''Table<{g: String, vs: Float?, ss: Float?, vk: Float?, sk: Float?}>'''
+value = '''g,vs,ss,vk,sk
+"a",0.0,0.0,None,None
+"b",None,None,None,None
+"c",None,None,None,None
+"d",0.0,0.0,0.0,0.0
+"none",None,None,None,None'''

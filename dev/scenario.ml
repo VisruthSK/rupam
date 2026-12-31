@@ -59,6 +59,8 @@ let summarized typ =
   | Tuple _
   | Record _
   | Table _
+  | Enum _
+  | Newtype _
   | Arrow _
   | Nested _
   | Parameter _ -> false

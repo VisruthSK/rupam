@@ -123,22 +123,46 @@ let width text =
   count 0 0
 ;;
 
-let escaped ~braces text =
+let rewritten write text =
   let b = Buffer.create (String.length text) in
-  String.iter
-    (function
-      | ('{' | '}') as c when not braces -> Buffer.add_char b c
-      | ('\\' | '"' | '{' | '}') as c ->
-        Buffer.add_char b '\\';
-        Buffer.add_char b c
-      | '\n' -> Buffer.add_string b "\\n"
-      | '\t' -> Buffer.add_string b "\\t"
-      | '\r' -> Buffer.add_string b "\\r"
-      | c when Char.code c < 0x20 || Char.code c = 0x7f ->
-        Buffer.add_string b (Printf.sprintf "\\u{%x}" (Char.code c))
-      | c -> Buffer.add_char b c)
-    text;
+  Unicode.fold (fun () _ u -> write b u) () text;
   Buffer.contents b
+;;
+
+let code_point b u = Printf.bprintf b "\\u{%x}" (Uchar.to_int u)
+
+let revealed =
+  rewritten (fun b u ->
+    if Unicode.hidden u && Uchar.to_int u <> 0x0A
+    then code_point b u
+    else Buffer.add_utf_8_uchar b u)
+;;
+
+let escaped ~braces =
+  rewritten (fun b u ->
+    match Uchar.to_int u with
+    | 0x0A -> Buffer.add_string b "\\n"
+    | 0x09 -> Buffer.add_string b "\\t"
+    | 0x0D -> Buffer.add_string b "\\r"
+    | (0x7B | 0x7D) when not braces -> Buffer.add_utf_8_uchar b u
+    | 0x5C | 0x22 | 0x7B | 0x7D ->
+      Buffer.add_char b '\\';
+      Buffer.add_utf_8_uchar b u
+    | _ when Unicode.hidden u -> code_point b u
+    | _ -> Buffer.add_utf_8_uchar b u)
+;;
+
+let cell text = String.concat "\\n" (String.split_on_char '\n' (revealed text))
+
+let host_literal text =
+  Yojson.Basic.to_string (`String text)
+  |> rewritten (fun b u ->
+    let code = Uchar.to_int u in
+    if not (Unicode.hidden u)
+    then Buffer.add_utf_8_uchar b u
+    else if code > 0xFFFF
+    then Printf.bprintf b "\\U%08x" code
+    else Printf.bprintf b "\\u%04x" code)
 ;;
 
 let source = escaped ~braces:true

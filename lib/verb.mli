@@ -9,6 +9,7 @@ type t =
   | Slice_head
   | Slice_min
   | Slice_max
+  | Slice_sample
   | Distinct
   | Assert_key
   | Pivot_longer
@@ -31,18 +32,20 @@ type _ option_ =
   | Missing : Program.policy option_
   | Group_missing : Program.policy option_
   | By : string list option_
-  | Join_by : (string * string) option_
+  | Join_by : (string * string) list option_
   | Relationship : Program.relationship option_
   | Unmatched : bool option_
   | N : int option_
+  | Size : Syntax.expr option_
+  | Seed : Syntax.expr option_
   | Ties : ties option_
   | Order_by : (string * Program.direction) list option_
-  | Cols : string list option_
+  | Cols : Syntax.expr list option_
   | Names_to : string option_
   | Values_to : string option_
   | Names_from : string option_
   | Values_from : string option_
-  | Levels : string list option_
+  | Levels : Syntax.expr option_
   | Id_cols : string list option_
   | Values_fn : Syntax.expr option_
   | Values_fill : Syntax.expr option_

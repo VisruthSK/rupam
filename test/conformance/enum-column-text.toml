@@ -1,0 +1,18 @@
+status = "active"
+title = "Enum column as text"
+section = "types.md#variants-and-enums"
+program = '''an enum column interpolated in text and converted with `Int`'''
+expected = '''the constructor name; the stored value'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+type Smoker = | Never = 0 | Current = 9
+s := Table([{id = 1, size = High, smoker = Current}, {id = 2, size = Low, smoker = Never}])
+t := s |> mutate(label := "{size}/{smoker}", code := Int(smoker))
+'''
+
+[expect]
+value = '''id,size,smoker,label,code
+1,High,Current,"High/Current",9
+2,Low,Never,"Low/Never",0'''

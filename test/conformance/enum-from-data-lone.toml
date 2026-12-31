@@ -1,0 +1,17 @@
+status = "active"
+title = "Enums outside a table"
+section = "types.md#variants-and-enums"
+program = '''`as_enum` on vectors and single values'''
+expected = '''the same levels and order as in a column'''
+
+[run]
+source = '''
+type Size = | High | Mid | Low
+type Island = | NewYork = "new york" | Dream = "dream" deriving (comparable)
+sizes := as_enum(["Low", "High", "Mid"], Size)
+islands := as_enum(["dream", "new york", "dream"], Island)
+(sort(sizes), max(islands), islands == Dream, as_factor("Low", Size))
+'''
+
+[expect]
+value = '''([High, Mid, Low], Dream, [TRUE, FALSE, TRUE], Low)'''

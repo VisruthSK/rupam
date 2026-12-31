@@ -66,7 +66,7 @@ and ('t, 'e) axis =
       }
 
 and ('t, 'e) cross =
-  { among : string list
+  { among : (string * 't) list
   ; within : string list
   ; domains : ('t, 'e) axis list
   ; present : bool
@@ -89,7 +89,7 @@ and 't file =
 and ('t, 'e) pairing =
   { left : ('t, 'e) relation
   ; right : ('t, 'e) relation
-  ; key : string
+  ; on : string list
   ; kind : join_kind
   ; relationship : relationship option
   ; covered : bool
@@ -120,6 +120,11 @@ and ('t, 'e) operation =
       }
   | Arrange of ('e * direction) list
   | Take of int
+  | Sample of
+      { n : 'e
+      ; seed : 'e
+      ; by : string list
+      }
   | Distinct of string list
   | Pivot_longer of
       { ids : string list
@@ -155,6 +160,7 @@ and ('t, 'e) operation =
 type ('t, 'e) query =
   | Table of ('t, 'e) relation
   | Lookup of ('t, 'e) relation
+  | Pull of ('t, 'e) relation
 
 type totality =
   | Unordered

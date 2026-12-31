@@ -1,0 +1,15 @@
+status = "active"
+title = "A helper that adds its argument to another helper's result"
+section = "types.md#inference-core"
+program = '''`h0(x) := x + 1.0; h1(x) := h0(x) + x`, called on one Float and passed to `map`'''
+expected = '''as when the body of `h0` is written inside `h1`'''
+
+[run]
+source = '''
+h0(x) := x + 1.0
+h1(x) := h0(x) + x
+r := (h1(2.5), map([0.5, 10.5], h1))
+'''
+
+[expect]
+value = "(6.0, [2.0, 22.0])"

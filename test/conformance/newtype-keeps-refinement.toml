@@ -1,0 +1,16 @@
+status = "active"
+title = "A newtype keeps its refinement"
+section = "types.md#newtypes"
+program = '''`log(Float(price))` with `type Price = new Float > 0`'''
+expected = '''accepted: unwrapping gives the refinement back'''
+
+[run]
+source = '''
+type Price = new Float > 0
+size(price: Price) := log(Float(price))
+size(Price(1))
+'''
+
+[expect]
+type = "Float"
+value = "0.0"

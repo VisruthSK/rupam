@@ -1,0 +1,16 @@
+status = "active"
+title = "A helper that calls two helpers, one of which calls the other"
+section = "types.md#inference-core"
+program = '''`h2(x) := h1(x) * h0(x)`, where `h1(x) := h0(x) + x` and `h0(x) := x + 1.0`'''
+expected = '''as when the bodies are written inside `h2`, for one value and for a column'''
+
+[run]
+source = '''
+h0(x) := x + 1.0
+h1(x) := h0(x) + x
+h2(x) := h1(x) * h0(x)
+r := (h2(2.5), map([0.5, 1.0], h2))
+'''
+
+[expect]
+value = "(21.0, [3.0, 6.0])"

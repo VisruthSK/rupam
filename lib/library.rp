@@ -1,11 +1,61 @@
-mean(x) := sum(x) / sum(some(x))
-sd(x) := sqrt(var(x))
-mad(x) := 1.4826 * median(abs(x - median(x)))
+abs(x) := if (x < 0) -x else x
+ceiling(x) := -floor(-x)
+trunc(x) := if (x < 0) ceiling(x) else floor(x)
+round(x) := if (x - floor(x) < ceiling(x) - x) floor(x) else if (x - floor(x) > ceiling(x) - x) ceiling(x) else if (floor(x) % 2.0 == 0.0) floor(x) else ceiling(x)
+sign(x): Int := if (x > 0) 1 else if (x < 0) -1 else 0
+length(x): Int := reduce(x, 0, fn(count, value) count + 1)
+rev(x) := 1..length(x) |> map(fn(place) x[length(x) + 1 - place])
+
+unique(x) := 1..length(x) |>
+  keep(
+    fn(place) not reduce(
+      x[1..place - 1],
+      FALSE,
+      fn(seen, value) seen or coalesce(value == x[place], none(value) and none(x[place]))
+    )
+  ) |>
+  map(fn(place) x[place])
+
+wday(date) := (date - d"2001-01-01") % 7 + 1
+yday(date) := date - floor_date(date, "year") + 1
+day(date) := date - floor_date(date, "month") + 1
+
+month(date) := Int(
+  floor((floor_date(date, "month") - floor_date(date, "year") + 2) / 30.44)
+) + 1
+
+year(date) := Int(floor((floor_date(date, "year") - d"0001-01-01" + 3) / 365.2425)) + 1
 positive(x) := if (coalesce(x > 0, FALSE)) x else None
 nonnegative(x) := if (coalesce(x >= 0, FALSE)) x else None
 nonzero(x) := if (coalesce(x != 0, FALSE)) x else None
 ratio(a, b) := if (coalesce(b != 0, FALSE)) a / b else None
+
+mean(x) := {
+  count := sum(some(x))
+  middle := sum(x) / count
+  middle + sum(Float(x) - middle) / count
+}
+
+var(x) := {
+  near := x - mean(x)
+  far := near - mean(near)
+  sum(far * far) / nonzero(sum(some(x)) - 1)
+}
+
+sd(x) := sqrt(var(x))
+
+median(x) := {
+  count := sum(some(x))
+  place := rank(x, ties = min)
+  least := min(x)
+  low := max(if (coalesce(2 * place <= count + 1, FALSE)) x else least)
+  high := max(if (coalesce(2 * place <= count + 2, FALSE)) x else least)
+  (low + high) / 2
+}
+
+mad(x) := 1.4826 * median(abs(x - median(x)))
 years(n) := months(n * 12)
+n_col(t) := length(col_names(t))
 percent_rank(x) := (rank(x, ties = min) - 1) / nonzero(sum(some(x)) - 1)
 
 center(x) := {

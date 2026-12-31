@@ -1,0 +1,14 @@
+status = "active"
+title = "Unclosed string slot"
+section = "syntax.md#literals"
+program = '''`"{a"`'''
+expected = '''`bad-interpolation` at the opening brace'''
+
+[run]
+source = '''
+a := 1
+s := "{a"
+'''
+
+[expect]
+diagnostic = "bad-interpolation"

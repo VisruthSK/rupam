@@ -5,6 +5,7 @@ type rows =
 type context =
   { expression :
       ?missing:Draft.policy
+      -> ?hidden:string list
       -> ?earlier:(string * Draft.expr) list
       -> rows:rows
       -> Draft.table
@@ -14,11 +15,39 @@ type context =
   ; table : Syntax.expr -> Draft.table
   ; missing : Draft.policy option
   ; group_missing : Draft.policy option
+  ; scalar : Syntax.expr -> Draft.expr
   ; constant : Syntax.expr -> Draft.constant option
   ; levels : Draft.table -> string -> string list
   }
 
+val storable : Diagnostic.span -> Draft.expr -> Types.t
+
 type arguments = (Syntax.argument option * Syntax.expr) list
+
+type application =
+  { called : string option
+  ; apply : Syntax.expr -> Syntax.expr
+  }
+
+val application : ?taking:string -> Syntax.expr -> application
+
+val row_columns
+  :  context
+  -> hidden:string list
+  -> Draft.table
+  -> Syntax.expr
+  -> string list
+
+val assign
+  :  context
+  -> Diagnostic.span
+  -> Draft.table
+  -> by:string list
+  -> string
+  -> Draft.expr
+  -> Draft.table
+
+val pull : context -> Diagnostic.span -> Draft.table -> Syntax.expr -> Draft.table
 
 val apply
   :  context

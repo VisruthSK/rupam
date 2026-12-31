@@ -76,7 +76,8 @@ type t =
 exception Error of t
 
 let fail ?span ?(related = []) code message =
-  raise (Error { code; span; message; related })
+  let related = List.map (fun (span, note) -> span, Display.revealed note) related in
+  raise (Error { code; span; message = Display.revealed message; related })
 ;;
 
 let needs_constant span ~what ~written =
@@ -304,7 +305,8 @@ let explanation = function
     "The data file is missing, has an unsupported extension, or cannot be read by this \
      reader."
   | Unsupported_column_type ->
-    "The file has a column whose physical type Rupam cannot read yet."
+    "A column has a type that a table cannot store: a file's physical type that Rupam \
+     cannot read yet, a `Regex`, or a table."
   | Validation_failed ->
     "More rows failed a check of `validate` than `stop_above =` allows."
   | Contract_failure -> "The data-dict contract could not be loaded or validated."

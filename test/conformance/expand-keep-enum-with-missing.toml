@@ -1,0 +1,19 @@
+status = "active"
+title = "Keep over an enum with a missing row"
+section = "tables.md#reshaping-and-combining"
+program = '''`expand(size, missing = keep)` where a row has no size'''
+expected = '''every level and `None`'''
+
+[run]
+source = '''
+type Size = | Low | High
+s := Table([{size = Some(High), n = 1}, {size = None, n = 2}])
+t := s |> expand(size, missing = keep) |> arrange(size)
+'''
+
+[expect]
+type = '''Table<{size: Size?}>'''
+value = '''size
+Low
+High
+None'''

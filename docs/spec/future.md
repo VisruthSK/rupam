@@ -254,10 +254,8 @@ across columns within each row, giving a present `Bool` per row:
 a predicate selector such as `where(is_number)`, resolved against the schema
 at that stage.
 
-Reductions across selected columns within each observation (questionnaire
-scores, composite indicators, row-level missingness), with an explicit axis
-that fits shape inference and missing policies, preserves the observation
-domain and needs no persistent rowwise grouping. Precedents: dplyr
+`across_row` already reduces the columns of a row to one value; see
+[Selectors and across](tables.md#selectors-and-across). Precedents: dplyr
 `c_across`, `if_any`, `if_all`; Polars horizontal reductions.
 
 ## Symbolic sizes
@@ -281,16 +279,6 @@ compatibility, temporal types, cardinality guarantees and evidence. Direction,
 tolerance, ambiguity and coverage are explicit; established facts such as
 non-overlapping intervals inform cardinality. Precedents: Polars non-equi and
 as-of joins; dplyr inequality, rolling and overlap joins.
-
-## Data-discovered enums
-
-`as_enum(x)` (alias `as_factor`) converts a String, Int or Bool column to an
-enum whose levels are its distinct present values in ascending order; `None`
-stays `None`. Levels are discovered from the snapshot as pivot levels are:
-provisional while exploring, committed by `:lock`, and a changed level set
-requires relocking. More than 50 levels is the warning `many-levels`. This
-needs enum columns on every target (R factors, Polars `Enum`, Arrow
-dictionaries) and session-level discovery, so it follows the MVP.
 
 ## Help search
 

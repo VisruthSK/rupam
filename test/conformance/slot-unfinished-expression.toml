@@ -1,0 +1,14 @@
+status = "active"
+title = "Unfinished expression in a string slot"
+section = "syntax.md#literals"
+program = '''`"{a <=}"`'''
+expected = '''`bad-interpolation` inside the slot, never an unfinished program'''
+
+[run]
+source = '''
+a := 1
+s := "{a <=}"
+'''
+
+[expect]
+diagnostic = "bad-interpolation"

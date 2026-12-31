@@ -1,0 +1,13 @@
+status = "active"
+title = "Repeated stored values"
+section = "types.md#variants-and-enums"
+program = '''`type Smoker = | Never = 0 | Current = 0`'''
+expected = '''`duplicate-name`: two constructors store one value'''
+
+[run]
+source = '''
+type Smoker = | Never = 0 | Current = 0
+'''
+
+[expect]
+diagnostic = "duplicate-name"

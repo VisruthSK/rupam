@@ -1,0 +1,14 @@
+status = "active"
+title = "Sample more rows than there are"
+section = "tables.md#order"
+program = '''`slice_sample(n = 9, seed = 1)` on 4 rows, and `n = 0`'''
+expected = '''every row once, and no rows'''
+
+[run]
+source = '''
+visits := Table([{id = 1, ward = "a"}, {id = 2, ward = "a"}, {id = 3, ward = "a"}, {id = 4, ward = "b"}])
+(visits |> slice_sample(n = 9, seed = 1) |> arrange(id) |> summarize(ids := sum(id), rows := n()) |> assert_key(ids) |> lookup(ids = 10), visits |> slice_sample(n = 0, seed = 1) |> summarize(rows := n()) |> assert_key(rows) |> lookup(rows = 0))
+'''
+
+[expect]
+value = '''({ids = 10, rows = 4}, {rows = 0})'''

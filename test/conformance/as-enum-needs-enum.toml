@@ -1,0 +1,14 @@
+status = "active"
+title = "as_enum needs an enum"
+section = "stdlib.md#parsing"
+program = '''`as_enum("1", Int)`'''
+expected = '''`type-mismatch`'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+as_enum("1", Int)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

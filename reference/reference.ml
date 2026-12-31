@@ -19,6 +19,8 @@ type value =
   | List of value list
   | Record of (string * value) list
   | Variant of string * value list
+  | Level of int * string
+  | Wrapped of string * value
   | Closure of C.id list * C.expr * env
   | Primitive of string
   | Frame of frame
@@ -56,13 +58,38 @@ let rec written float = function
     "{"
     ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ written float v) fs)
     ^ "}"
-  | Variant (n, []) -> n
+  | Variant (n, []) | Level (_, n) -> n
   | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
+  | Wrapped (n, v) -> n ^ "(" ^ written float v ^ ")"
   | Closure _ | Primitive _ -> "<function>"
   | Frame f -> Printf.sprintf "<table of %d rows>" f.rows
 ;;
 
-let display = written (Display.digits Display.default_digits)
+let rec wrapped (typ : T.t) v =
+  match T.vector_element typ, typ.base, v with
+  | _, _, Missing -> Missing
+  | Some element, _, List vs -> List (List.map (wrapped element) vs)
+  | Some _, _, v -> v
+  | None, Nested typ, v -> wrapped typ v
+  | None, Newtype { name; _ }, v -> Wrapped (name, v)
+  | None, Tuple types, Tuple vs -> Tuple (List.map2 wrapped types vs)
+  | None, Record row, Record fields ->
+    let field (n, v) =
+      n, Option.fold (List.assoc_opt n row.fields) ~none:v ~some:(fun t -> wrapped t v)
+    in
+    Record (List.map field fields)
+  | None, _, v -> v
+;;
+
+let rec bare = function
+  | Wrapped (_, v) -> v
+  | Tuple vs -> Tuple (List.map bare vs)
+  | List vs -> List (List.map bare vs)
+  | Record fields -> Record (List.map (fun (n, v) -> n, bare v) fields)
+  | v -> v
+;;
+
+let display typ v = written (Display.digits Display.default_digits) (wrapped typ v)
 
 let rows = function
   | Frame f ->
@@ -131,6 +158,7 @@ let rec equal_values a b =
   match a, b with
   | Tuple a, Tuple b | List a, List b -> List.equal equal_values a b
   | Variant (m, a), Variant (n, b) -> String.equal m n && List.equal equal_values a b
+  | Level (_, a), Level (_, b) -> String.equal a b
   | Record a, Record b ->
     List.compare_lengths a b = 0
     && List.for_all
@@ -296,71 +324,74 @@ let trim_white text =
   uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
 ;;
 
+let meanings =
+  let whole i = Int (Integer.of_int i) in
+  let real f = function
+    | [ v ] -> Float (f (number v))
+    | _ -> invalid_arg "Expected one number"
+  and one f = function
+    | [ v ] -> f (text v)
+    | _ -> invalid_arg "Expected one text"
+  and two f = function
+    | [ v; p ] -> Bool (f (text p) (text v))
+    | _ -> invalid_arg "Expected two texts"
+  and time f = function
+    | [ Time t ] -> whole (f t)
+    | _ -> invalid_arg "Expected a time"
+  in
+  [ "sqrt", real sqrt
+  ; "exp", real exp
+  ; "log", real log
+  ; "log2", real Float.log2
+  ; "log10", real log10
+  ; "str_length", one (fun s -> whole (Display.width s))
+  ; "str_to_lower", one (fun s -> Text (final_sigma s))
+  ; "str_to_upper", one (fun s -> Text (map_case Uucp.Case.Map.to_upper s))
+  ; "str_trim", one (fun s -> Text (trim_white s))
+  ; "str_starts", two (fun prefix s -> String.starts_with ~prefix s)
+  ; "str_ends", two (fun suffix s -> String.ends_with ~suffix s)
+  ; "hour", time Time_of_day.hour
+  ; "minute", time Time_of_day.minute
+  ; "second", time Time_of_day.second
+  ]
+;;
+
+let defines f = List.mem_assoc (Function.name f) meanings
+
+let invoke e f args =
+  if List.mem Missing args
+  then Missing
+  else (
+    let inside : Fact.domain -> bool =
+      let v () = number (List.hd args) in
+      function
+      | Nonzero -> v () <> 0.
+      | Nonnegative -> v () >= 0.
+      | Positive -> v () > 0.
+    in
+    match Function.domain f with
+    | Some domain when not (inside domain) -> outside_domain e (Fact.Domain (e, domain))
+    | _ -> checked e (fun () -> (List.assoc (Function.name f) meanings) args))
+;;
+
 let builtin e call (row : Prelude.row) args =
   match row, args with
   | Present, [ v ] -> Bool (v <> Missing)
   | Absent, [ v ] -> Bool (v = Missing)
-  | Size, [ List xs ] -> Int (Integer.of_int (List.length xs))
-  | Reverse, [ List xs ] -> List (List.rev xs)
   | Sorted, [ List xs ] -> List (List.stable_sort missing_last xs)
-  | Deduplicate, [ List xs ] ->
-    let seen = Hashtbl.create 16 in
-    List
-      (List.filter
-         (fun x ->
-            let fresh = not (Hashtbl.mem seen x) in
-            Hashtbl.replace seen x ();
-            fresh)
-         xs)
   | Map_each, [ List xs; f ] -> List (List.map (fun x -> call f [ x ]) xs)
   | Retain, [ List xs; f ] -> List (List.filter (fun x -> call f [ x ] = Bool true) xs)
   | Accumulate, [ List xs; init; f ] ->
     List.fold_left (fun acc x -> call f [ acc; x ]) init xs
   | _, args when List.mem Missing args -> Missing
-  | Abs, [ Int i ] -> Int (Integer.abs i)
-  | Abs, [ v ] -> Float (Float.abs (number v))
-  | Sign, [ v ] ->
-    let x = number v in
-    Int (Integer.of_int (if x > 0. then 1 else if x < 0. then -1 else 0))
-  | Sqrt, [ v ] when number v < 0. -> outside_domain e (Fact.Domain (e, Nonnegative))
-  | (Log | Log2 | Log10), [ v ] when number v <= 0. ->
-    outside_domain e (Fact.Domain (e, Positive))
-  | Sqrt, [ v ] -> checked e (fun () -> Float (sqrt (number v)))
-  | Exp, [ v ] -> checked e (fun () -> Float (exp (number v)))
-  | Log, [ v ] -> checked e (fun () -> Float (log (number v)))
-  | Log2, [ v ] -> checked e (fun () -> Float (Float.log2 (number v)))
-  | Log10, [ v ] -> checked e (fun () -> Float (log10 (number v)))
   | Floor, [ v ] -> Float (floor (number v))
-  | Ceiling, [ v ] -> Float (ceil (number v))
-  | Trunc, [ v ] -> Float (Float.trunc (number v))
-  | Round, [ v ] -> Float (round_even (number v))
   | Round_digits, [ v; d ] ->
     let scale = 10. ** number d in
     Float (round_even (number v *. scale) /. scale)
   | Pmin, [ a; b ] -> if compare_values a b <= 0 then a else b
   | Pmax, [ a; b ] -> if compare_values a b >= 0 then a else b
-  | Length, [ v ] -> Int (Integer.of_int (Display.width (text v)))
-  | Lower, [ v ] -> Text (final_sigma (text v))
-  | Upper, [ v ] -> Text (map_case Uucp.Case.Map.to_upper (text v))
-  | Trim, [ v ] -> Text (trim_white (text v))
-  | Starts, [ v; p ] -> Bool (String.starts_with ~prefix:(text p) (text v))
-  | Ends, [ v; p ] -> Bool (String.ends_with ~suffix:(text p) (text v))
   | Detect, [ v; Regex pattern ] -> Bool (Regex.search pattern (text v))
   | Sequence, [ first; last; step ] -> sequence e first last step
-  | Year_of, [ Date d ] ->
-    let y, _, _ = Calendar.ymd d in
-    Int (Integer.of_int y)
-  | Month_of, [ Date d ] ->
-    let _, m, _ = Calendar.ymd d in
-    Int (Integer.of_int m)
-  | Day_of, [ Date d ] ->
-    let _, _, day = Calendar.ymd d in
-    Int (Integer.of_int day)
-  | Wday, [ Date d ] -> Int (Integer.of_int (Calendar.weekday d))
-  | Yday, [ Date d ] -> Int (Integer.of_int (Calendar.year_day d))
-  | Hour_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.hour t))
-  | Minute_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.minute t))
-  | Second_of, [ Time t ] -> Int (Integer.of_int (Time_of_day.second t))
   | Floor_year, [ Date d ] ->
     let y, _, _ = Calendar.ymd d in
     Date (Option.get (Calendar.of_ymd (y, 1, 1)))
@@ -370,6 +401,25 @@ let builtin e call (row : Prelude.row) args =
   | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
+  | Parse ((Stored_value mapping as expected), invalid), [ value ] ->
+    let same (_, (stored : C.constant)) =
+      match value, stored with
+      | Int a, (Int b | Number b) -> a = b
+      | Float a, Float b -> a = b
+      | Float a, (Int b | Number b) -> a = Integer.to_float b
+      | Text a, Text b -> a = b
+      | Bool a, Bool b -> a = b
+      | Date a, Date b -> a = b
+      | Time a, Time b -> a = b
+      | _ -> false
+    in
+    let position tag =
+      Option.get (List.find_index (String.equal tag) (Option.get (Ground.levels e.typ)))
+    in
+    (match List.find_opt same (Host.stored e.span mapping), invalid with
+     | Some (tag, _), _ -> Level (position tag, tag)
+     | None, Is_missing -> Missing
+     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected expected))
   | Parse (parsed, invalid), s :: format ->
     let text = text s in
     let value =
@@ -391,6 +441,12 @@ let builtin e call (row : Prelude.row) args =
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
+let mean xs =
+  let per_value total = total /. float_of_int (List.length xs) in
+  let middle = per_value (List.fold_left ( +. ) 0. xs) in
+  middle +. per_value (List.fold_left (fun total x -> total +. (x -. middle)) 0. xs)
+;;
+
 let aggregate e (reduction : Prelude.reduction) policy values =
   if policy = C.Fail && Array.mem Missing values
   then fail e Missing_under_error "A reduction met a missing value and missing = error"
@@ -399,8 +455,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
   then Missing
   else (
     let xs = List.filter (( <> ) Missing) (Array.to_list values) in
-    let floats = List.map number in
-    let n = List.length xs in
     match reduction, xs with
     | Count, _ -> Int (Integer.of_int (Array.length values))
     | (First | Last), _ ->
@@ -419,7 +473,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
       then Missing
       else Bool (f = Both)
     | _, [] -> Missing
-    | Var, [ _ ] -> Missing
     | Fold Add, Int _ :: _ ->
       checked e (fun () -> Int (Integer.sum (List.map integer xs)))
     | Fold f, x :: rest ->
@@ -432,17 +485,7 @@ let aggregate e (reduction : Prelude.reduction) policy values =
         | Either | Both -> invalid_arg "Reference.aggregate: any and all are above"
       in
       checked e (fun () -> List.fold_left combine x rest)
-    | Median, _ ->
-      let sorted = Array.of_list (List.sort compare (floats xs)) in
-      Float
-        (if n mod 2 = 1
-         then sorted.(n / 2)
-         else (sorted.((n / 2) - 1) +. sorted.(n / 2)) /. 2.)
-    | Var, _ ->
-      let m = List.fold_left ( +. ) 0. (floats xs) /. float_of_int n in
-      let squares = List.map (fun x -> (x -. m) *. (x -. m)) (floats xs) in
-      Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
-    | (Mean | Sd), _ -> invalid_arg "Reference.aggregate: defined in Rupam")
+    | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
 ;;
 
 let rec matches env (p : C.pattern) v =
@@ -464,8 +507,11 @@ let rec matches env (p : C.pattern) v =
     let below = Option.fold ~none:true ~some:(within (-1)) high in
     if above && below then Some env else None
   | Between _, _ -> None
-  | Tag (n, ps), Variant (m, vs) when n = m -> all env ps vs
+  | Unwrapped p, v -> matches env p v
+  | Tag (n, ps), Variant (m, vs) when n = m -> all env ps (List.map bare vs)
   | Tag _, _ -> None
+  | Level tag, Level (_, name) when tag = name -> Some env
+  | Level _, _ -> None
   | Elements ps, Tuple vs -> all env ps vs
   | Elements _, _ -> None
   | Fields fs, Record values ->
@@ -569,6 +615,19 @@ let rec eval env ?rows (e : C.expr) =
     let column = C.remake ~typ:(T.beside e.typ input.typ) input (Column "x") in
     let window = C.map (fun _ -> column) (C.retype (T.beside e.typ e.typ) e) in
     List (List.init frame.rows (fun row -> eval env ~rows:{ frame; group; row } window))
+  | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
+    let xs =
+      match here input with
+      | List xs -> Array.of_list xs
+      | _ -> invalid_arg "A vector transform needs a vector"
+    in
+    let length = Array.length xs in
+    List
+      (List.init length (fun place ->
+         let source = place - positions in
+         if source >= 0 && source < length
+         then xs.(source)
+         else Option.fold ~none:Missing ~some:here default))
   | Window (window, order) ->
     (match rows with
      | None -> invalid_arg "A window outside a table"
@@ -614,20 +673,23 @@ let rec eval env ?rows (e : C.expr) =
           let read = List.filteri (fun i _ -> i <= place) xs in
           absent_under e decision ~mine ~read (fun () ->
             let total = aggregate e (Fold Add) Skip (Array.of_list read) in
-            let present = List.length (List.filter (( <> ) Missing) read) in
-            if average then Float (number total /. float_of_int present) else total)
+            let present = List.filter (( <> ) Missing) read in
+            if average then Float (mean (List.map number present)) else total)
         | Shift { positions; input; default } ->
           let source = place - positions in
           if source >= 0 && source < Array.length sorted
           then value input sorted.(source)
           else Option.fold ~none:Missing ~some:here default))
-  | Reduce (((Mean | Sd) as r), decision, x) ->
+  | Rowwise { values; body } ->
+    let xs = Array.of_list (List.map here values) in
+    let frame = { columns = [ C.row_value, xs ]; rows = Array.length xs } in
+    eval env ~rows:{ frame; group = Array.init frame.rows Fun.id; row = 0 } body
+  | Reduce ((Defined _ as r), decision, x) ->
     let values =
       match rows with
-      | Some ({ group; _ } as at) ->
-        List
-          (List.map (fun row -> eval env ~rows:{ at with row } x) (Array.to_list group))
-      | None -> here x
+      | Some at when Ground.vector_element x.typ = None ->
+        List (Array.to_list (each_row env at x))
+      | Some _ | None -> here x
     in
     let id, body = definition (r, C.decided decision) in
     eval
@@ -636,17 +698,22 @@ let rec eval env ?rows (e : C.expr) =
   | Reduce (r, decision, x) ->
     let policy = C.decided decision in
     (match rows with
-     | Some ({ group; _ } as at) ->
-       aggregate
-         e
-         r
-         policy
-         (Array.map (fun row -> eval env ~rows:{ at with row } x) group)
-     | None ->
+     | Some at when Ground.vector_element x.typ = None ->
+       aggregate e r policy (each_row env at x)
+     | Some _ | None ->
        (match here x with
         | List xs -> aggregate e r policy (Array.of_list xs)
         | _ -> invalid_arg "A reduction outside a table"))
   | Builtin (row, xs) -> builtin e (apply e) row (List.map here xs)
+  | Invoke (f, None, xs) -> invoke e f (List.map here xs)
+  | Invoke (_, Some { parameters; meaning }, xs) ->
+    let given = List.map here xs in
+    if List.mem Missing given
+    then Missing
+    else
+      eval
+        (List.map2 (fun ((id : C.id), _) v -> id.stamp, v) parameters given)
+        (C.rewrite (fun (inner : C.expr) -> C.respan e.span inner) meaning)
   | Unary (op, x) ->
     (match op, here x with
      | _, Missing -> Missing
@@ -668,7 +735,11 @@ let rec eval env ?rows (e : C.expr) =
        if Float.abs f > Integer.to_float Integer.max
        then fail e Conversion_range "Int() was given a value outside the Int range"
        else Int (Integer.of_int (Float.to_int f))
+     | Level (_, tag), _ ->
+       let listing = Option.get (Ground.levels e.typ) in
+       Level (Option.get (List.find_index (String.equal tag) listing), tag)
      | v, _ -> v)
+  | Nominal x -> here x
   | Lift (bound, body) ->
     let values = List.map (fun (id, x) -> id.C.stamp, here x) bound in
     if List.exists (fun (_, v) -> v = Missing) values
@@ -719,7 +790,11 @@ let rec eval env ?rows (e : C.expr) =
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
   | Call { helper; args; _ } ->
     apply e (here (C.remake e (Variable helper))) (List.map here args)
-  | Construct (n, xs) -> Variant (n, List.map here xs)
+  | Construct (n, []) when Ground.levels e.typ <> None ->
+    let levels = Option.get (Ground.levels e.typ) in
+    Level (Option.get (List.find_index (String.equal n) levels), n)
+  | Construct (n, xs) ->
+    Variant (n, List.map (fun (x : C.expr) -> wrapped x.typ (here x)) xs)
   | Let (id, v, body) -> eval ((id.stamp, here v) :: env) ?rows body
   | Tuple xs -> Tuple (List.map here xs)
   | List xs -> List (List.map here xs)
@@ -761,7 +836,7 @@ let rec eval env ?rows (e : C.expr) =
      | Missing, _ -> Missing
      | v, List items -> Bool (List.exists (equal_values v) items)
      | _ -> invalid_arg "Expected a list")
-  | Foreign (_, "sqrt", [ x ]) -> builtin e (apply e) Sqrt [ here x ]
+  | Foreign (_, "sqrt", [ x ]) -> invoke e (Function.named "sqrt") [ here x ]
   | Foreign (m, f, _) ->
     fail e Dialect_capability (m ^ "." ^ f ^ " has no reference semantics")
   | Text pieces ->
@@ -795,7 +870,12 @@ let rec eval env ?rows (e : C.expr) =
     if frame.rows = 0
     then Missing
     else Record (List.map (fun (n, cells) -> n, cells.(0)) frame.columns)
+  | Embedded (Transform (Pull t)) ->
+    List (Array.to_list (snd (List.hd (table env t).columns)))
   | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
+
+and each_row env ({ group; _ } as at) x =
+  Array.map (fun row -> eval env ~rows:{ at with row } x) group
 
 and apply e f args =
   match f with
@@ -804,6 +884,7 @@ and apply e f args =
   | Primitive name ->
     (match Prelude.find name with
      | Some (Row row) -> builtin e (apply e) row args
+     | Some (Library f) -> invoke e f args
      | Some Coalesce ->
        (match args with
         | [ Missing; b ] -> b
@@ -917,18 +998,23 @@ and read (file : Ground.t C.file) =
 and join env (j : C.join) =
   let left = table env j.left
   and right = table env j.right in
-  let key frame = List.assoc j.key frame.columns in
+  let key frame =
+    let columns = List.map (fun n -> List.assoc n frame.columns) j.on in
+    Array.init frame.rows (fun row -> List.map (fun column -> column.(row)) columns)
+  in
   let lk = key left
   and rk = key right in
-  let normal = function
-    | Float f when f = 0. -> Float 0.
-    | v -> v
+  let missing = List.mem Missing in
+  let normal =
+    List.map (function
+      | Float f when f = 0. -> Float 0.
+      | v -> v)
   in
   let counts keys =
     let counts = Hashtbl.create (Array.length keys) in
     Array.iter
       (fun v ->
-         if v <> Missing
+         if not (missing v)
          then (
            let v = normal v in
            Hashtbl.replace
@@ -940,7 +1026,7 @@ and join env (j : C.join) =
   in
   let left_counts = counts lk
   and right_counts = counts rk in
-  let matched other v = v <> Missing && Hashtbl.mem other (normal v) in
+  let matched other v = (not (missing v)) && Hashtbl.mem other (normal v) in
   let uncovered keys other = Array.exists (fun v -> not (matched other v)) keys in
   if
     j.covered
@@ -952,7 +1038,8 @@ and join env (j : C.join) =
   then
     Diagnostic.fail
       Join_keys
-      ("A join with unmatched = error found rows with no match on " ^ j.key);
+      ("A join with unmatched = error found rows with no match on "
+       ^ String.concat ", " j.on);
   (match j.relationship with
    | None | Some Many_to_many -> ()
    | Some r ->
@@ -971,17 +1058,15 @@ and join env (j : C.join) =
        Diagnostic.fail
          Join_relationship
          ("Rows match more than once on "
-          ^ j.key
+          ^ String.concat ", " j.on
           ^ ", which relationship = "
           ^ C.relationship_name r
           ^ " does not allow"));
   let index = Hashtbl.create right.rows in
   for k = right.rows - 1 downto 0 do
-    if rk.(k) <> Missing then Hashtbl.add index (normal rk.(k)) k
+    if not (missing rk.(k)) then Hashtbl.add index (normal rk.(k)) k
   done;
-  let matches i =
-    if lk.(i) = Missing then [] else Hashtbl.find_all index (normal lk.(i))
-  in
+  let matches i = if missing lk.(i) then [] else Hashtbl.find_all index (normal lk.(i)) in
   let pairs =
     List.concat_map
       (fun i ->
@@ -1013,13 +1098,13 @@ and join env (j : C.join) =
   let columns =
     List.map
       (fun (n, _) ->
-         if n = j.key
+         if List.mem n j.on
          then
            ( n
            , Array.map
                (function
-                 | Some i, _ -> lk.(i)
-                 | None, Some k -> rk.(k)
+                 | Some i, _ -> (List.assoc n left.columns).(i)
+                 | None, Some k -> (List.assoc n right.columns).(k)
                  | None, None -> Missing)
                pairs )
          else n, pick left fst n)
@@ -1029,7 +1114,7 @@ and join env (j : C.join) =
     | Semi | Anti -> []
     | _ ->
       List.filter_map
-        (fun (n, _) -> if n = j.key then None else Some (n, pick right snd n))
+        (fun (n, _) -> if List.mem n j.on then None else Some (n, pick right snd n))
         j.right.schema
   in
   { rows = Array.length pairs; columns }
@@ -1121,6 +1206,29 @@ and stage env frame (step : C.step) =
     let order = Array.copy all in
     Array.stable_sort (compare_rows keys) order;
     subset order
+  | Sample { n; seed; by } ->
+    let whole x =
+      match eval env x with
+      | Int i -> Integer.to_int i
+      | _ -> invalid_arg "Reference.stage: a sample takes whole numbers"
+    in
+    let keys = List.map (fun (_, cells) -> Array.get cells, C.Ascending) frame.columns in
+    let shuffled = Array.copy all in
+    Array.stable_sort (compare_rows keys) shuffled;
+    let state = Random.State.make [| whole seed |] in
+    for last = frame.rows - 1 downto 1 do
+      let chosen = Random.State.int state (last + 1) in
+      let row = shuffled.(last) in
+      shuffled.(last) <- shuffled.(chosen);
+      shuffled.(chosen) <- row
+    done;
+    let n = whole n in
+    let first group =
+      let drawn = Array.to_seq shuffled |> Seq.filter (fun row -> Array.mem row group) in
+      List.of_seq (Seq.take n drawn)
+    in
+    let groups = if by = [] then [ all ] else List.map snd (groups by) in
+    subset (Array.of_list (List.concat_map first groups))
   | Take n -> subset (Array.sub all 0 (min n frame.rows))
   | Distinct names ->
     let selected =
@@ -1229,16 +1337,21 @@ and stage env frame (step : C.step) =
     let groups = groups ids in
     let names = List.assoc names_from frame.columns
     and values = List.assoc values_from frame.columns in
+    let named i =
+      match names.(i) with
+      | Text name | Level (_, name) -> Some name
+      | _ -> None
+    in
     let cell group level =
-      match List.filter (fun i -> names.(i) = Text level) (Array.to_list group) with
+      match List.filter (fun i -> named i = Some level) (Array.to_list group) with
       | [] -> absent
       | [ i ] -> values.(i)
       | _ -> Diagnostic.fail Duplicate_pivot_cell "Two rows produce the same pivot cell"
     in
     Array.iter
       (fun i ->
-         match names.(i) with
-         | Text l when List.mem l levels -> ()
+         match named i with
+         | Some l when List.mem l levels -> ()
          | _ -> Diagnostic.fail Pivot_shape "A pivot key is not one of the levels")
       all;
     { rows = List.length groups

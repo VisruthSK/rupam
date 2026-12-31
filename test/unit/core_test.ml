@@ -6,18 +6,20 @@ let run source =
     let env, items =
       Elaborate.program
         (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
-        (Frontend.parse (Lexing.from_string source))
+        (Frontend.read source)
     in
     let values, shown = Reference.run ~root:(Sys.getcwd ()) [] items in
     List.iter
       (fun (name, binding, description) ->
          match (binding : Scope.binding) with
-         | Value { id; _ } ->
+         | Value { id; scheme } ->
            Printf.printf
              "%s : %s = %s\n"
              name
              description
-             (Reference.display (List.assoc id.stamp values))
+             (Reference.display
+                (Ground.of_solved scheme.body)
+                (List.assoc id.stamp values))
          | Helper _ | Table_function _ -> Printf.printf "%s : %s\n" name description
          | Table_value { id; _ } ->
            (match Reference.rows (List.assoc id.stamp values) with
@@ -31,7 +33,7 @@ let run source =
       (Scope.bindings env);
     List.iter
       (fun ((e : Program.expr), v) ->
-         Printf.printf "%s : %s\n" (Reference.display v) (Ground.display e.typ))
+         Printf.printf "%s : %s\n" (Reference.display e.typ v) (Ground.display e.typ))
       shown
   with
   | () -> ()
@@ -56,7 +58,7 @@ let explain source =
   match
     Elaborate.program
       (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ())
-      (Frontend.parse (Lexing.from_string source))
+      (Frontend.read source)
   with
   | _ -> print_endline "accepted"
   | exception exn -> print_endline (Diagnostic.render (Diagnostic.of_exn exn))
@@ -64,7 +66,7 @@ let explain source =
 
 let elaborations source =
   let env = Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true () in
-  ignore (Elaborate.program env (Frontend.parse (Lexing.from_string source)));
+  ignore (Elaborate.program env (Frontend.read source));
   !(env.elaborated)
 ;;
 
@@ -129,7 +131,7 @@ let%expect_test "records are row polymorphic" =
   run "station(note) := note.station\nstation({station = \"MRS\", n = 3})";
   [%expect
     {|
-    station : ({station: a, ..b}) -> a
+    station : ({station: a, ...b}) -> a
     "MRS" : String
     |}]
 ;;
@@ -530,7 +532,7 @@ let%expect_test "schemes stay the same size along a chain of helpers" =
     let env =
       Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:true ()
     in
-    let env, _ = Elaborate.program env (Frontend.parse (Lexing.from_string source)) in
+    let env, _ = Elaborate.program env (Frontend.read source) in
     match Scope.lookup env name with
     | Some (Helper h) -> List.length h.scheme.indices
     | _ -> failwith (name ^ " is not a helper")
@@ -556,6 +558,40 @@ let%expect_test "schemes stay the same size along a chain of helpers" =
     h(x) := x + 1.0, then h(x) + 1.0: 6 6 6 6
     h(x, y) := x + y, then h(x, y) + 1.0: 13 13 13 13
     h(x) := x - mean(x), then h(x) * 2.0: 8 8 8 8
+    |}]
+;;
+
+let%expect_test "former enum calls show the declaration to write" =
+  List.iter
+    explain
+    [ "island := \"x\"\n\
+       as_enum(island, levels = [\"Biscoe\", \"new york\"], ordered = TRUE)"
+    ; "as_enum(2, levels = [2, -1])"
+    ; "code := \"s\"\nas_enum(match code { \"s\" => \"Small\", _ => \"Large\" })"
+    ; "type Size = | Low\nname := \"Low\"\nparse_enum(name, enum = Size, invalid = none)"
+    ; "type Size = | Low = \"l\" | High\nLow == \"l\""
+    ; "type Size = | Low | High\nLow in [\"Hihg\"]"
+    ; "type A = | Yes | No\ntype B = | Yes\nmatch A.Yes { \"Yes\" => 1, _ => 2 }"
+    ; "as_enum(\"x\")"
+    ];
+  [%expect
+    {|
+    2:1  wrong-arguments
+      An enum is declared with type. Write type Island = | Biscoe | NewYork = "new york" deriving (comparable) and then as_enum(..., Island)
+    1:1  wrong-arguments
+      An enum is declared with type. Write type Level = | Level2 = 2 | LevelMinus1 = -1 and then as_enum(..., Level)
+    2:1  wrong-arguments
+      A match renames levels without as_enum. Declare type Code = | Small | Large and give its constructors in the arms
+    3:1  unknown-name
+      parse_enum is now as_enum_or_none. Write as_enum_or_none(name, Size)
+    2:8  type-mismatch
+      Text is not a value of Size. Write Low in place of "l"
+    2:9  type-mismatch
+      "Hihg" is not a value of Size. Its values are Low, High
+    3:1  type-mismatch
+      Text is not a value of A. Write A.Yes in place of "Yes"
+    1:1  wrong-arguments
+      as_enum takes a value and an enum declared with type, as in as_enum(x, Size)
     |}]
 ;;
 
@@ -617,4 +653,59 @@ let%expect_test "verb options are read against each verb's declaration" =
 let%expect_test "an absolute path is text" =
   explain {|absolute(p"data/../sales.csv") == "sales.csv"|};
   [%expect {| accepted |}]
+;;
+
+let%expect_test "statistics of equal values are exact" =
+  let values name count =
+    List.init count (fun i -> Printf.sprintf "{g = %S, i = %d, x = %s}" name i name)
+  in
+  run
+    (Printf.sprintf
+       {|t := Table([%s])
+grouped := t |> summarize(m := mean(x) == max(x), v := var(x) == 0.0, s := sd(x) == 0.0, by = g)
+window := t |> mutate(m := mean(x) == x, c := center(x) == 0.0, s := sd(x) == 0.0, a := some(scale(x)), z := some(standardize(x)), by = g) |> distinct(g, m, c, s, a, z, missing = keep)
+running := t |> mutate(m := cummean(x, order_by = i) == x, by = g) |> distinct(g, m, missing = keep)
+whole := t |> filter(g == "0.1") |> summarize(m := mean(x) == 0.1, v := var(x) == 0.0, s := sd(x) == 0.0)
+vector := mean([0.1, 0.1, 0.1]) == 0.1
+spread := sd([0.7, 0.7, 0.7, 0.7, 0.7, 0.7]) == 0.0
+skipped := sd([0.1, None, 0.1, 0.1], missing = skip) == 0.0
+none := standardize([0.1, 0.1, 0.1])
+small := sd([0.1, 0.10000000000000002]) == 0.0
+large := sd([1000000000000001.0, 1000000000000002.0, 1000000000000004.0]) == sd([1.0, 2.0, 4.0])|}
+       (String.concat ", " (values "0.1" 3 @ values "0.7" 6)));
+  [%expect
+    {|
+    t:
+      g,i,x
+      "0.1",0,0.1
+      "0.1",1,0.1
+      "0.1",2,0.1
+      "0.7",0,0.7
+      "0.7",1,0.7
+      "0.7",2,0.7
+      "0.7",3,0.7
+      "0.7",4,0.7
+      "0.7",5,0.7
+    grouped:
+      g,m,v,s
+      "0.1",TRUE,TRUE,TRUE
+      "0.7",TRUE,TRUE,TRUE
+    window:
+      g,m,c,s,a,z
+      "0.1",TRUE,TRUE,TRUE,FALSE,FALSE
+      "0.7",TRUE,TRUE,TRUE,FALSE,FALSE
+    running:
+      g,m
+      "0.1",TRUE
+      "0.7",TRUE
+    whole:
+      m,v,s
+      TRUE,TRUE,TRUE
+    vector : Bool? = TRUE
+    spread : Bool? = TRUE
+    skipped : Bool? = TRUE
+    none : [Float?] = [None, None, None]
+    small : Bool? = FALSE
+    large : Bool? = TRUE
+    |}]
 ;;

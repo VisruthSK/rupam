@@ -1,0 +1,14 @@
+status = "active"
+title = "Excluded vector with an unknown column"
+section = "tables.md#selectors-and-across"
+program = '''`select(-[x, w])`'''
+expected = '''`unknown-column`'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2, z = 3}])
+result := t |> select(-[x, w])
+'''
+
+[expect]
+diagnostic = "unknown-column"

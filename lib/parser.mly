@@ -24,17 +24,22 @@ let compare start finish op (a : expr) (b : expr) =
   | (Binary ((Equal | Not_equal | Approx), _, _) | Member _) when bare start a ->
     reject "Equality and membership do not chain"
   | _ -> at start finish (Binary (op, a, b))
+let keyword start finish expected found =
+  if found <> expected then Diagnostic.fail ~span:(start, finish) Syntax_error ("Expected " ^ expected ^ ", found " ^ found)
 let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
+let two_dots start finish rest =
+  Diagnostic.fail ~span:(start, finish) Syntax_error ("`..` is only for ranges. Write `..." ^ rest ^ "`")
 let plain = { closed = true; marked = false }
 let open_end start finish edge =
   if edge <> plain then Diagnostic.fail ~span:(start, finish) Syntax_error "An open range has no bound on its open side"
 %}
-%token DOTDOT TYPEARROW IMPORT TYPE MATCH BAR QUESTION AT
+%token DOTDOT ELLIPSIS TYPEARROW IMPORT TYPE MATCH BAR QUESTION AT
 %token SET FALLBACK MATCH_PRESENT LAST
 %token <Syntax.edge * Syntax.edge> RANGE
 %token BIND CONTRACT AS FN IF ELSE
 %token <string> NAME QUOTED INT FLOAT STRING TAP DATE TIME REGEX COMMENT TYPE_ARG
-%token <Syntax.piece list> TEMPLATE PATH
+%token TEMPLATE PATH_TEMPLATE TEMPLATE_END SLOT COLONS
+%token <string> PATH PIECE FORMAT ECHO SLOT_END
 %token TRUE FALSE NONE
 %token IN LB RB LC RC
 %token WALRUS LP RP COMMA EQ DOT PIPE DOLLAR CARET ARROW END SEMI EOF
@@ -70,12 +75,17 @@ items: /* empty */ { [] } | items separator { $1 } | items decl separator { { de
 separator: END {} | SEMI {};
 decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | TYPE ident type_params EQ annotation { Alias ($2,$3,$5) }
- | TYPE ident type_params EQ variants { Type ($2,$3,List.rev $5) }
+ | TYPE ident type_params EQ variants deriving { Type ($2,$3,List.rev $5,$6) }
+ | TYPE ident type_params EQ NAME annotation deriving {
+     keyword $startpos($5) $endpos($5) "new" $5;
+     if $3 <> [] then Diagnostic.fail ~span:($startpos($3), $endpos($3)) Syntax_error "A newtype takes no type parameters";
+     Newtype ($2,$6,$7) }
  | IMPORT CONTRACT STRING AS ident { Contract ($3,$5) }
  | SET ident EQ ident { Setting ($2,$4) }
  | binder ident return_type gets expr { Let ($2,None,result_annotation $3 $5) }
  | binder ident LP params RP return_type gets expr { Let ($2,Some (List.map (fun (name,annotation) -> { name; annotation }) $4),result_annotation $6 $8) }
  | expr { Evaluate $1 };
+deriving: /* empty */ { [] } | NAME LP names trailing RP { keyword $startpos($1) $endpos($1) "deriving" $1; List.rev $3 };
 type_params: /* empty */ { [] } | LT names trailing GT { List.rev $2 };
 annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named ($1,List.rev $3) }
  | annotation QUESTION { Optional $1 }
@@ -91,21 +101,29 @@ annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named (
  | LB annotation RB { Alist $2 }
  | LC RC { Arow ([],None) }
  | LC typed_fields trailing RC { Arow (List.rev $2,None) }
- | LC DOTDOT ident RC { Arow ([],Some $3) }
- | LC typed_fields COMMA DOTDOT ident RC { Arow (List.rev $2,Some $5) };
+ | LC ELLIPSIS ident RC { Arow ([],Some $3) }
+ | LC typed_fields COMMA ELLIPSIS ident RC { Arow (List.rev $2,Some $5) }
+ | LC DOTDOT ident RC { two_dots $startpos($2) $endpos($3) $3 }
+ | LC typed_fields COMMA DOTDOT ident RC { two_dots $startpos($4) $endpos($5) $5 };
 annotations: annotation %prec GENERIC { [$1] } | annotations COMMA annotation %prec GENERIC { $3 :: $1 };
 variants: BAR variant { [$2] } | variants BAR variant { $3 :: $1 };
-variant: ident { $1,[] } | ident LP typed_fields trailing RP { $1,List.rev $3 };
+variant: ident { { constructor = $1; fields = []; stored = None } }
+ | ident LP typed_fields trailing RP { { constructor = $1; fields = List.rev $3; stored = None } }
+ | ident EQ stored { { constructor = $1; fields = []; stored = Some $3 } };
+stored: signed { $1 } | STRING { Text $1 } | TRUE { Bool true } | FALSE { Bool false };
 typed_fields: ident COLON annotation { [$1,$3] } | typed_fields COMMA ident COLON annotation { ($3,$5) :: $1 };
 arms: arm { [$1] } | arms COMMA arm { $3 :: $1 };
 arm: patterns ARROW expr { { pattern = product (List.rev $1); guard = None; body = $3 } }
  | patterns IF expr ARROW expr { { pattern = product (List.rev $1); guard = Some $3; body = $5 } };
 pattern: alternative { $1 } | pattern BAR alternative { alternatives $1 $3 };
-alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]=$1.[0] then Tag ($1,[]) else Bind $1 }
+alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]=$1.[0] then Tag ({ owner = None; tag = $1 },[]) else Bind $1 }
+ | ident DOT ident { Tag ({ owner = Some $1; tag = $3 },[]) }
+ | ident DOT ident LP patterns trailing RP { Tag ({ owner = Some $1; tag = $3 },List.rev $5) }
  | ident AT alternative { Pas ($1,$3) }
- | ident LP patterns trailing RP { Tag ($1,List.rev $3) }
+ | ident LP patterns trailing RP { Tag ({ owner = None; tag = $1 },List.rev $3) }
  | LC names trailing RC { Precord (List.rev $2) }
- | LC names COMMA DOTDOT RC { Precord (List.rev $2) }
+ | LC names COMMA ELLIPSIS RC { Precord (List.rev $2) }
+ | LC names COMMA DOTDOT RC { two_dots $startpos($4) $endpos($4) "" }
  | literal { Pliteral $1 }
  | MINUS bound { Pliteral (negative $2) }
  | range { Prange $1 }
@@ -152,7 +170,9 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
  | LP expr COMMA values trailing RP { at $startpos $endpos (Tuple ($2 :: List.rev $4)) }
  | ident { at $startpos $endpos (Name (Bare,$1)) } | DOLLAR ident { at $startpos $endpos (Name (Column,$2)) }
  | CARET ident { at $startpos $endpos (Name (Lexical,$2)) } | literal { at $startpos $endpos (Literal $1) }
- | TEMPLATE { at $startpos $endpos (Interpolate $1) } | PATH { at $startpos $endpos (Path $1) }
+ | TEMPLATE pieces TEMPLATE_END { at $startpos $endpos (Interpolate (List.rev $2)) }
+ | PATH { at $startpos $endpos (Path (if $1 = "" then [] else [Text_piece $1])) }
+ | PATH_TEMPLATE pieces TEMPLATE_END { at $startpos $endpos (Path (List.rev $2)) }
  | LP expr RP { $2 } | expr DOT ident { at $startpos $endpos (Field ($1,$3)) }
  | expr LP args RP {
      let callee = match $1.form with
@@ -207,4 +227,9 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
  | expr OR expr { at $startpos $endpos (Binary (Or,$1,$3)) }
  | expr COLON expr { at $startpos $endpos (Range ($1,$3)) }
 ;
+pieces: /* empty */ { [] } | pieces PIECE { Text_piece $2 :: $1 } | pieces slot { $2 :: $1 };
+slot: SLOT expr FORMAT SLOT_END { Slot { value = $2; format = Some $3; echo = None; written = $4 } }
+ | SLOT expr ECHO SLOT_END { Slot { value = $2; format = None; echo = Some $3; written = $4 } }
+ | SLOT expr SLOT_END { Slot { value = $2; format = None; echo = None; written = $3 } }
+ | SLOT FN SLOT_END { Placeholder { at = $startpos($2), $endpos($2); name = Identifier.spelling Fn } };
 ident: NAME { $1 } | QUOTED { $1 };

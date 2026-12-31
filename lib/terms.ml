@@ -46,32 +46,80 @@ let shape_failure span (earlier : T.use) (later : T.use) =
        ^ " elsewhere; a materialised vector does not line up with a table's rows")
 ;;
 
-let mismatch span unify display expected actual =
-  try unify expected actual with
-  | T.Mismatch ->
-    fail
-      span
-      Type_mismatch
-      (Printf.sprintf "Expected %s, found %s" (display expected) (display actual))
-  | T.Shapes (earlier, later) -> shape_failure span earlier later
+let order_failure span (earlier : T.order) (later : T.order) =
+  let shown ({ listing; _ } : T.order) = List.map Identifier.quote listing in
+  let written order = String.concat " < " (shown order) in
+  let origin (order : T.order) =
+    match order.reordered with
+    | Some at -> [ at, written order ^ " is set here" ]
+    | None -> []
+  in
+  Diagnostic.fail
+    ~span
+    ~related:(origin earlier @ origin later)
+    Type_mismatch
+    (Printf.sprintf
+       "These values list the levels of %s in two orders, %s and %s. Give the second the \
+        order of the first with enum_reorder(..., levels = [%s])"
+       earlier.enum
+       (written earlier)
+       (written later)
+       (String.concat ", " (shown earlier)))
 ;;
 
-let expect span = mismatch span (T.unify ~at:span) T.display
-let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base
+let mismatch span unify display base expected actual =
+  try unify expected actual with
+  | T.Mismatch ->
+    let unordered one other =
+      if T.needs_order (base one) then T.unordered_enum (base other) else None
+    in
+    let message =
+      match unordered expected actual, unordered actual expected with
+      | Some enumeration, _ | None, Some enumeration ->
+        Printf.sprintf
+          "%s has no order. Declare it with deriving (comparable) to order it as its \
+           levels are listed"
+          enumeration.name
+      | None, None ->
+        Printf.sprintf "Expected %s, found %s" (display expected) (display actual)
+    in
+    fail span Type_mismatch message
+  | T.Shapes (earlier, later) -> shape_failure span earlier later
+  | T.Orders (earlier, later) -> order_failure span earlier later
+;;
+
+let table_in_cell span =
+  fail
+    span
+    Unsupported_column_type
+    "A cell cannot hold a table. Keep its rows in a table of their own and join them by \
+     a key"
+;;
+
+let expect span = mismatch span (T.unify ~at:span) T.display (fun (t : T.t) -> t.base)
+let expect_base span = mismatch span (T.unify_base ~at:span) T.display_base Fun.id
+let expect_alike span = mismatch span (T.unify_alike ~at:span) T.display_base Fun.id
 
 let constrain span f =
   try f () with
   | T.Shapes (earlier, later) -> shape_failure span earlier later
+  | T.Orders (earlier, later) -> order_failure span earlier later
   | T.Mismatch -> fail span Type_mismatch "These values do not have compatible types"
 ;;
 
 let parts ?allowed span t = constrain span (fun () -> T.parts ?allowed t)
+let followed span level from = constrain span (fun () -> T.follow_orders level from)
+let tied span a b = constrain span (fun () -> T.tie_orders a b)
 
-let pointwise ?(shaped = []) span level (operands : T.t list) base : T.t =
+let pointwise ?(shaped = []) ?(ordered_as = []) span level (operands : T.t list) base
+  : T.t
+  =
   { shape =
       constrain span (fun () ->
         T.join_shapes level (List.map (fun (t : T.t) -> t.shape) (shaped @ operands)))
   ; presence = T.join_presence level (List.map (fun (t : T.t) -> t.presence) operands)
+  ; order =
+      (if ordered_as = [] then T.fresh_order level else followed span level ordered_as)
   ; base
   }
 ;;
@@ -89,40 +137,43 @@ let rec entries locals (e : C.expr) =
            ~none:[]
            ~some:(fun (_, v) -> entries locals v)
            (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
-    | Convert x | Unary (_, x) | Use { instance = Some x; _ } -> entries locals x
+    | Convert x | Nominal x | Unary (_, x) | Use { instance = Some x; _ } ->
+      entries locals x
     | Binary (_, a, b) -> all [ a; b ]
     | If (c, a, b) -> all [ c; a; b ]
-    | Builtin
-        ( ( Size
-          | Reverse
-          | Sorted
-          | Deduplicate
-          | Map_each
-          | Retain
-          | Accumulate
-          | Sequence )
-        , _ ) -> []
-    | Builtin (_, xs) -> all xs
+    | Builtin ((Sorted | Map_each | Retain | Accumulate | Sequence), _) -> []
+    | Invoke (_, Some { parameters; _ }, xs) ->
+      List.combine parameters xs
+      |> List.filter (fun ((_, (p : T.t)), _) -> T.shape_now p.shape <> Some Vector)
+      |> List.map snd
+      |> all
+    | Builtin (_, xs) | Invoke (_, _, xs) -> all xs
     | _ -> [])
 ;;
 
 (* The presence of [e] when it differs from its type's, because a reduction in it
    reads one of the variables in [read]. *)
-let rec found_beside locals read level (e : C.expr) =
-  let go = found_beside locals read level in
+let rec found_beside defined locals read level (e : C.expr) =
+  let go = found_beside defined locals read level in
+  let by_one_value : Prelude.reduction -> bool = function
+    | Fold _ | First | Last -> true
+    | Defined d -> (List.assoc d.name defined).of_one_value
+    | Distinct | Count -> false
+  in
   if T.presence_now e.typ.presence = Some false
   then None
   else (
     match e.node with
-    | Reduce ((Fold _ | Mean | Median | First | Last), _, x)
-      when List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
+    | Reduce (r, _, x)
+      when by_one_value r
+           && List.exists (fun stamp -> List.mem stamp read) (entries locals x) ->
       Some x.typ.presence
     | Variable id ->
       Option.bind
         (List.find_opt (fun ((l : C.id), _) -> l.stamp = id.stamp) locals)
         (fun (_, v) -> go v)
-    | Convert x | Unary (_, x) | Use { instance = Some x; _ } -> go x
-    | Let (id, v, body) -> found_beside ((id, v) :: locals) read level body
+    | Convert x | Nominal x | Unary (_, x) | Use { instance = Some x; _ } -> go x
+    | Let (id, v, body) -> found_beside defined ((id, v) :: locals) read level body
     | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->
       (match go a, go b with
        | None, None -> None
@@ -134,14 +185,15 @@ let rec found_beside locals read level (e : C.expr) =
 
 (* An entry of [x] shows that [x] is not empty, so [median(x)] has a value
    beside it. *)
-let beside locals level operands =
+let beside defined locals level operands =
   match List.concat_map (fun (e, _) -> entries locals e) operands with
   | [] -> List.map snd operands
   | read ->
     List.map
       (fun (e, (t : T.t)) ->
          { t with
-           presence = Option.value (found_beside locals read level e) ~default:t.presence
+           presence =
+             Option.value (found_beside defined locals read level e) ~default:t.presence
          })
       operands
 ;;
@@ -260,6 +312,91 @@ let policy (x : Syntax.expr) =
 let with_base (x : C.expr) base = { (T.parts x.typ) with base }
 let converted (x : C.expr) base = C.remake ~typ:(with_base x base) x (Convert x)
 
+let wrapped (x : C.expr) (newtype : T.newtype) =
+  C.remake ~typ:(with_base x (Newtype newtype)) x (Nominal x)
+;;
+
+let unwrapped (x : C.expr) =
+  match T.repr (T.parts x.typ).base, x.node with
+  | Newtype _, Nominal inner -> C.respan x.span inner
+  | Newtype { holds; _ }, _ -> C.remake ~typ:(with_base x holds) x (Nominal x)
+  | _ -> x
+;;
+
+let arity (scheme : T.scheme) =
+  match scheme.body.base with
+  | Arrow (fields, _) -> List.length fields
+  | _ -> 0
+;;
+
+let constructor (env : Scope.env) span ({ owner; tag } : Syntax.constructor) =
+  match owner with
+  | None ->
+    (match lookup env tag with
+     | Some (Shared_constructor owners) ->
+       fail
+         span
+         Ambiguous_name
+         (Printf.sprintf
+            "%s declare %s. Write %s"
+            (String.concat " and " owners)
+            tag
+            (String.concat
+               " or "
+               (List.map
+                  (fun owner -> Identifier.quote owner ^ "." ^ Identifier.quote tag)
+                  owners)))
+     | found -> found)
+  | Some owner ->
+    (match List.assoc_opt owner env.variants with
+     | None -> fail span Unknown_constructor (owner ^ " is not a type with constructors")
+     | Some tags ->
+       (match List.assoc_opt tag tags with
+        | Some scheme -> Some (Constructor { scheme; arity = arity scheme })
+        | None ->
+          fail
+            span
+            Unknown_constructor
+            (Printf.sprintf
+               "%s has no constructor %s. It declares %s"
+               owner
+               tag
+               (String.concat ", " (List.map fst tags)))))
+;;
+
+let ordered (x : C.expr) =
+  match T.repr (T.parts x.typ).base with
+  | Newtype { name; holds; comparable = false; _ } ->
+    fail
+      x.span
+      Type_mismatch
+      (Printf.sprintf
+         "%s has no order. Declare it with deriving (comparable), or order by %s(...)"
+         name
+         (T.display_base holds))
+  | _ -> x
+;;
+
+let deconstruct newtype names (value : Syntax.expr) =
+  match names with
+  | [ name ] ->
+    let here form = { value with form } in
+    ( name
+    , here
+        (Syntax.Match
+           ( value
+           , [ { pattern = Tag ({ owner = None; tag = newtype }, [ Bind name ])
+               ; guard = None
+               ; body = here (Name (Bare, name))
+               }
+             ] )) )
+  | _ ->
+    fail
+      value.span
+      Wrong_arguments
+      (newtype ^ "(...) := takes the wrapped value apart, so it names one value")
+;;
+
 let to_float (x : C.expr) =
   let p = T.parts x.typ in
   match T.repr p.base, x.node with
@@ -291,7 +428,7 @@ let widened (x : C.expr) base =
 
 let number span base = expect_base span (T.fresh_base ~kind:Number max_int) base
 
-let common ?allowed span (a : C.expr) (b : C.expr) =
+let common ?allowed ?(alike = false) span (a : C.expr) (b : C.expr) =
   let ea = (T.parts ?allowed a.typ).base
   and eb = (T.parts ?allowed b.typ).base in
   let settled = not (undetermined a || undetermined b) in
@@ -312,8 +449,43 @@ let common ?allowed span (a : C.expr) (b : C.expr) =
     when settled && T.has_width ea && T.has_width eb && not (T.same_width ea eb) ->
     widen ()
   | _ ->
-    expect_base span ea eb;
+    (if alike then expect_alike else expect_base) span ea eb;
     a, b, ea
+;;
+
+let text_is_not_a_level (env : Scope.env) span ({ name; levels; _ } : T.enumeration) text =
+  let written tag =
+    match lookup env tag with
+    | Some (Shared_constructor _) -> Identifier.quote name ^ "." ^ Identifier.quote tag
+    | _ -> Identifier.quote tag
+  in
+  let named =
+    List.find_opt (fun (tag, stored) -> tag = text || stored = Syntax.Text text) levels
+  in
+  fail
+    span
+    Type_mismatch
+    (match named with
+     | Some (tag, _) ->
+       Printf.sprintf
+         "Text is not a value of %s. Write %s in place of %s"
+         name
+         (written tag)
+         (Display.quote text)
+     | None ->
+       Printf.sprintf
+         "%s is not a value of %s. Its values are %s"
+         (Display.quote text)
+         name
+         (String.concat ", " (List.map (fun (tag, _) -> written tag) levels)))
+;;
+
+let rec text_beside_enum env base (x : C.expr) =
+  match T.repr base, x.node with
+  | Enum enumeration, Constant (Text text) ->
+    text_is_not_a_level env x.span enumeration text
+  | Enum _, List values -> List.iter (text_beside_enum env base) values
+  | _ -> ()
 ;;
 
 (* One value on its own type's terms: it cannot be a whole vector. *)
@@ -321,8 +493,20 @@ let single_valued (t : T.t) =
   T.shape_now t.shape = Some Scalar
   &&
   match T.repr t.base with
-  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period -> true
-  | Var { contents = Unbound { kind; _ } } -> kind <> Any && kind <> Comparable
+  | Int
+  | Float
+  | Bool
+  | String
+  | Path
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Enum _
+  | Newtype _ -> true
+  | Var { contents = Unbound { kind; _ } } ->
+    not (List.mem kind [ T.Any; Sortable; Comparable ])
   | _ -> false
 ;;
 

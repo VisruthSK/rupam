@@ -14,6 +14,7 @@ val primitive_value
   -> R_syntax.expr
   -> R_syntax.expr
 
+val filled : R_syntax.expr list -> Host_code.t -> R_syntax.expr
 val parse_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
 val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
@@ -60,9 +61,16 @@ val vector_reduction
 val integer_columns : Program.table -> string list
 val file_path : Host.names -> string -> R_syntax.expr
 
+type column =
+  { name : string
+  ; levels : Ground.scale option
+  ; values : R_syntax.expr
+  }
+
 type domain =
   | Observed of string list
-  | Supplied of string * R_syntax.expr
+  | Observed_levels of string
+  | Supplied of column
   | Computed of string * R_syntax.expr
 
 (** The combinations [expand] and [complete] span. [present] leaves out missing
@@ -78,6 +86,7 @@ type grid =
 (** A value for new cells, written to run among a table's columns or outside. *)
 type filling =
   { filled : string
+  ; among : Ground.scale option
   ; masked : R_syntax.expr
   ; plain : R_syntax.expr
   }
@@ -93,7 +102,18 @@ module type TABLES = sig
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
   val product : R_syntax.expr -> R_syntax.expr
+  val range : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+  val places : R_syntax.expr
   val time_extreme : R_syntax.expr -> R_syntax.expr
+  val across_row : Dialect.reduction -> R_syntax.expr list -> R_syntax.expr
+  val rows_keep_missing : Prelude.reduction -> bool
+
+  val exactly
+    :  Definition.exact
+    -> (R_syntax.expr -> R_syntax.expr)
+    -> R_syntax.expr
+    -> R_syntax.expr
+
   val captured_date : R_syntax.expr -> R_syntax.expr
 
   val choose_dates
@@ -103,6 +123,17 @@ module type TABLES = sig
     -> R_syntax.expr
     -> R_syntax.expr
 
+  val orders_text : bool
+
+  val named
+    :  ordered:bool
+    -> total:bool
+    -> (string * R_syntax.expr) list
+    -> R_syntax.expr
+    -> R_syntax.expr
+
+  val leveled : Ground.scale -> R_syntax.expr -> R_syntax.expr
+  val settle : (string * Ground.scale) list -> R_syntax.expr -> R_syntax.expr
   val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
@@ -124,18 +155,27 @@ module type TABLES = sig
   val join
     :  R_syntax.expr
     -> R_syntax.expr
-    -> key:string
+    -> on:string list
     -> kind:Program.join_kind
     -> relationship:Program.relationship option
     -> columns:string list
     -> R_syntax.expr
 
-  val rows : R_syntax.argument list -> R_syntax.expr
+  val rows : column list -> R_syntax.expr
   val bind_rows : R_syntax.expr list -> R_syntax.expr
   val builtin : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
+  val template : Function.native -> Host_code.t
   val order_by : (string * Program.direction) list -> R_syntax.expr
   val order_name : (string * Program.direction) list -> string option
   val nests_ordered_windows : bool
+
+  val sample
+    :  R_syntax.expr
+    -> by:string list
+    -> n:R_syntax.expr
+    -> seed:R_syntax.expr
+    -> R_syntax.expr
+
   val drop : R_syntax.expr -> string list -> R_syntax.expr
 
   val with_orders
@@ -175,6 +215,12 @@ end
 
 module Make (_ : TABLES) : sig
   val table
+    :  scalar:(Program.expr -> R_syntax.expr)
+    -> Host.names
+    -> Program.table
+    -> R_syntax.expr
+
+  val tibble
     :  scalar:(Program.expr -> R_syntax.expr)
     -> Host.names
     -> Program.table

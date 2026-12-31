@@ -18,16 +18,16 @@ type helper =
   ; shared : bool
   }
 
-(* The result of a reduction that library.rp defines: [present] when one present
-   value is enough for it to have one. *)
 type defined =
   { base : Types.base
-  ; present : bool
+  ; of_one_value : bool
+  ; counts_truth : bool
   }
 
 type template =
   { params : string list
   ; tables : string list
+  ; gives_table : bool
   ; body : Syntax.expr
   ; closure : env
   }
@@ -47,6 +47,8 @@ and binding =
       { scheme : Types.scheme
       ; arity : int
       }
+  | Shared_constructor of string list
+  | Wrapper of Types.newtype
   | Inline of
       { value : Draft.expr
       ; rows : Rows.t
@@ -56,7 +58,7 @@ and binding =
 
 and env =
   { names : (string * binding) list
-  ; library : (string * helper) list
+  ; library : (string * binding) list
   ; defined : (string * defined) list
   ; inputs : inputs
   ; types : (string * Types.scheme) list
@@ -90,7 +92,7 @@ val offline : inputs
 
 val empty
   :  ?inputs:inputs
-  -> library:(string * helper) list
+  -> library:(string * binding) list
   -> defined:(string * defined) list
   -> directory:string
   -> strict:bool
@@ -104,6 +106,7 @@ val lookup : env -> string -> binding option
 val helper : env -> Draft.id -> helper option
 val constant_role : helper -> parameter -> Prelude.row option
 val signature : helper -> string
+val library_helper : env -> string -> helper option
 val parameter_types : helper -> Types.t list
 val bindings : env -> (string * binding * string) list
 val describe : binding -> string option

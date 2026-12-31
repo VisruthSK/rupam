@@ -4,7 +4,21 @@ rp_quote <- function(text) {
   text <- gsub("\n", "\\n", text, fixed = TRUE)
   text <- gsub("\t", "\\t", text, fixed = TRUE)
   text <- gsub("\r", "\\r", text, fixed = TRUE)
-  for (code in c(1:8, 11:12, 14:31, 127)) {
+  hidden <- c(
+    1:31,
+    127:159,
+    173,
+    1564,
+    8203,
+    8206:8207,
+    8232:8238,
+    8288,
+    8294:8297,
+    65279,
+    917505,
+    917536:917631
+  )
+  for (code in intersect(unlist(lapply(enc2utf8(text), utf8ToInt)), hidden)) {
     text <- gsub(intToUtf8(code), sprintf("\\u{%x}", code), text, fixed = TRUE)
   }
   paste0("\"", text, "\"")
@@ -73,6 +87,7 @@ rp_format <- function(v, shape, digits = 17) {
       int = format(v, scientific = FALSE),
       float = rp_float(v, digits),
       bool = if (isTRUE(v)) "TRUE" else "FALSE",
+      enum = v,
       string = rp_quote(v),
       date = paste0(
         'd"',
@@ -99,6 +114,7 @@ rp_format <- function(v, shape, digits = 17) {
     } else {
       rp_format(v, shape[[2]], digits)
     },
+    newtype = paste0(shape[[2]], "(", rp_format(v, shape[[3]], digits), ")"),
     tuple = paste0(
       "(",
       paste(

@@ -55,6 +55,46 @@ let selected ((decider : C.expr), (selection : C.selection)) =
   | Not_true -> bool decider (Unary (Not, present false))
 ;;
 
+let map f c =
+  let condition =
+    match c.condition with
+    | Int_range x -> Int_range (f x)
+    | Int_sum x -> Int_sum (f x)
+    | Finite x -> Finite (f x)
+    | Date_range x -> Date_range (f x)
+    | Whole_range x -> Whole_range (f x)
+    | Parsed { text; value; expected } ->
+      Parsed { text = f text; value = f value; expected }
+    | Condition_present x -> Condition_present (f x)
+    | Values_present x -> Values_present (f x)
+    | In_domain obligation -> In_domain (Fact.map_obligation f obligation)
+  in
+  { condition; rows = List.map f c.rows; groups = List.map (List.map f) c.groups }
+;;
+
+let absolute (x : C.expr) =
+  let typ = { x.typ with shape = Some Scalar; optional = Some false } in
+  let id : C.id = { name = "x"; stamp = -1 } in
+  let given = C.remake ~typ x (Variable id) in
+  let negative =
+    C.remake
+      ~typ:{ typ with base = Bool }
+      x
+      (Binary (Less, given, C.remake ~typ x (Constant (Int Integer.zero))))
+  in
+  let meaning =
+    C.remake ~typ x (If (negative, C.remake ~typ x (Unary (Negate, given)), given))
+  in
+  C.remake
+    x
+    (Invoke (Function.named "abs", Some { parameters = [ id, typ ]; meaning }, [ x ]))
+;;
+
+let magnitudes (x : C.expr) =
+  let absolute = absolute x in
+  C.remake ~typ:{ x.typ with base = T.Float } absolute (Convert absolute)
+;;
+
 let at rows scope = { scope with within_rows = scope.within_rows @ rows }
 
 (* A reduction reads whole groups, wherever the rows that asked for it are. *)
@@ -83,6 +123,28 @@ let has_rows (like : C.expr) =
   let count = C.remake ~typ:(T.beside like.typ typ) like C.Count
   and zero = C.remake ~typ like (Constant (Int Integer.zero)) in
   C.remake ~typ:(T.beside like.typ (T.single T.Bool)) like (Binary (Greater, count, zero))
+;;
+
+let magnitude ~skips values =
+  let size (x : C.expr) =
+    let size = absolute x in
+    if skips && T.is_optional x.typ
+    then
+      C.remake
+        ~typ:(T.present x.typ)
+        x
+        (Coalesce (size, C.remake ~typ:(T.present x.typ) x (Constant (Int Integer.zero))))
+    else size
+  in
+  match List.map size values with
+  | first :: rest ->
+    List.fold_left
+      (fun (total : C.expr) (x : C.expr) ->
+         let typ = if T.is_optional x.typ then x.typ else total.typ in
+         C.remake ~typ total (Binary (Add, total, x)))
+      first
+      rest
+  | [] -> invalid_arg "A row has at least one value"
 ;;
 
 let conditions ~each_row ~stops e =
@@ -119,15 +181,14 @@ let conditions ~each_row ~stops e =
           absorbed scope x;
           note scope (Whole_range x);
           false
-        | Convert x | Unary (Negate, x) -> through scope x
-        | Builtin ((Abs | Floor | Ceiling | Trunc | Round), [ x ]) -> through scope x
-        | Builtin ((Sqrt | Log | Log2 | Log10), [ x ]) ->
-          absorbed scope x;
-          in_domain scope e;
-          false
-        | Builtin (Exp, [ x ]) ->
-          absorbed scope x;
-          true
+        | Convert x | Nominal x | Unary (Negate, x) -> through scope x
+        | Builtin (Floor, [ x ]) -> through scope x
+        | Invoke (_, Some _, xs) ->
+          List.fold_left (fun found x -> through scope x || found) false xs
+        | Invoke (f, _, _) ->
+          absorb_operands ();
+          if Option.is_some (Function.domain f) then in_domain scope e;
+          Function.overflows f
         | Builtin (Parse (Date_text, Fails), [ s; _ ]) ->
           absorbed scope s;
           note scope (Parsed { text = s; value = e; expected = Date_text });
@@ -137,7 +198,8 @@ let conditions ~each_row ~stops e =
           absorbed scope s;
           note scope (Date_range e);
           false
-        | Builtin (Parse ((Primitive_text _ as expected), Fails), [ s ]) ->
+        | Builtin (Parse (((Primitive_text _ | Stored_value _) as expected), Fails), [ s ])
+          ->
           absorbed scope s;
           note scope (Parsed { text = s; value = e; expected });
           false
@@ -185,21 +247,57 @@ let conditions ~each_row ~stops e =
                (if missing_wins then at [ none_absent x ] inside else inside)
                (Int_sum x);
              false
-           | Fold (Add | Multiply) | Mean | Median | Var | Sd -> true
+           | Defined { exact = Within_range; _ } when Host.integer x -> false
+           | Defined { exact = Within_range; _ } ->
+             let typ = { x.typ with shape = Some Scalar } in
+             note inside (Finite (C.remake ~typ e (Reduce (Fold Add, Decided Skip, x))));
+             false
+           | Fold (Add | Multiply) | Defined { exact = From_least | As_given; _ } -> true
            | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
              false)
-        | Window ((Ranking { input; decision; _ } | Running { input; decision; _ }), _) ->
+        | Rowwise { values; body } ->
+          (match Dialect.rowwise values body with
+           | Expression x -> through scope x
+           | Reduction (r, decision, item) ->
+             List.iter (absorbed scope) values;
+             if C.decided decision = Fail
+             then
+               values
+               |> List.filter (fun (x : C.expr) -> T.is_optional x.typ)
+               |> List.iter (fun x -> note scope (Condition_present x));
+             (match r with
+              | Fold Add when Host.integer item ->
+                note
+                  scope
+                  (Int_range (magnitude ~skips:(C.decided decision <> Keep) values));
+                false
+              | Defined { exact = Within_range; _ } when Host.integer item -> false
+              | Defined { exact = Within_range; _ } ->
+                let sum = C.remake body (Reduce (Fold Add, Decided Skip, item)) in
+                note scope (Finite (C.remake e (Rowwise { values; body = sum })));
+                false
+              | Fold (Add | Multiply) | Defined { exact = From_least | As_given; _ } ->
+                true
+              | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct
+                -> false))
+        | Window
+            ( ((Ranking { input; decision; _ } | Running { input; decision; _ }) as window)
+            , order ) ->
           let inside = whole scope in
           ignore (through inside input);
           if C.decided decision = Fail && T.is_optional input.typ
           then note inside (Values_present input);
-          (match e.node with
-           | Window (Running _, _) when Host.integer input -> note inside (Int_sum input)
-           | Window (Running _, _) ->
-             let typ = { input.typ with shape = Some Scalar } in
+          (match window with
+           | Running _ when Host.integer input ->
+             let input = magnitudes input in
+             let total = C.Running { average = false; input; decision } in
              note
-               inside
-               (Finite (C.remake ~typ e (Reduce (Fold Add, Decided Skip, input))))
+               scope
+               (Int_range
+                  (C.remake ~typ:{ e.typ with base = T.Float } e (Window (total, order))))
+           | Running _ ->
+             let total = C.Running { average = false; input; decision } in
+             note scope (Finite (C.remake e (Window (total, order))))
            | _ -> ());
           false
         | _ ->

@@ -1,0 +1,20 @@
+status = "active"
+title = "Joining on two keys, one a reordered enum"
+section = "types.md#variants-and-enums"
+program = '''`left_join(prices, by = [shop, size == cup])`, where `cup` lists the levels in another order'''
+expected = '''the rows match on both keys, and `size` keeps the order of the left table'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+sales := Table([{shop = "a", size = High}, {shop = "a", size = Low}, {shop = "b", size = Low}, {shop = "b", size = Mid}])
+prices := Table([{shop = "a", cup = Low, price = 1}, {shop = "a", cup = High, price = 3}, {shop = "b", cup = Low, price = 2}]) |> mutate(cup := enum_reorder(cup, levels = [High, Mid, Low]))
+r := sales |> left_join(prices, by = [shop, size == cup], relationship = many_to_one) |> mutate(small := size < Mid) |> arrange(size, shop)
+'''
+
+[expect]
+value = '''shop,size,price,small
+"a",Low,1,TRUE
+"b",Low,2,TRUE
+"b",Mid,None,FALSE
+"a",High,3,FALSE'''

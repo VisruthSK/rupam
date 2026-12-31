@@ -1,0 +1,17 @@
+status = "active"
+title = "Anti join on two columns"
+section = "tables.md#keys-and-joins"
+program = '''`anti_join(l, r, by = [a, b])`'''
+expected = '''the rows without a match on both'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = "y", v = 20}, {a = 2, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 2, b = "y", w = 200}])
+result := anti_join(l, r, by = [a, b]) |> arrange(v)
+'''
+
+[expect]
+value = '''a,b,v
+1,"y",20
+2,"x",30'''

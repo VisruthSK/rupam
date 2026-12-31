@@ -1,0 +1,14 @@
+status = "active"
+title = "A constant that no level stores"
+section = "stdlib.md#parsing"
+program = '''`as_enum("Huge", Size)`'''
+expected = '''`parse-failure` statically, on every target'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+as_enum("Huge", Size)
+'''
+
+[expect]
+diagnostic = "parse-failure"

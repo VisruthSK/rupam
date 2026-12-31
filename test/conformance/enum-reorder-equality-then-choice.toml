@@ -1,0 +1,17 @@
+status = "active"
+title = "A helper that compares and combines one order"
+section = "types.md#variants-and-enums"
+program = '''`first(x, y) := if (x == y) x else y` called with records in one order'''
+expected = '''the helper is accepted, and its result keeps the order'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+a := enum_reorder(Low, levels = [High, Mid, Low])
+b := enum_reorder(Low, levels = [Mid, High, Low])
+first(x, y) := if (x == y) x else y
+first({x = a}, {x = a}).x < enum_reorder(High, levels = [High, Mid, Low])
+'''
+
+[expect]
+value = '''FALSE'''

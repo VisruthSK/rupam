@@ -1,0 +1,15 @@
+status = "active"
+title = "Excluded vector of columns"
+section = "tables.md#selectors-and-across"
+program = '''`select(-[x, z])`'''
+expected = '''the same as `select(-x, -z)`'''
+
+[run]
+source = '''
+t := Table([{k = "a", x = 1, y = 2, z = 3}])
+result := t |> select(-[x, z])
+'''
+
+[expect]
+value = '''k,y
+"a",2'''

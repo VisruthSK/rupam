@@ -20,7 +20,7 @@ is conservative: inference removes optionality when definedness is proved.
 | `sum(x)` | `Int?` for integer or Boolean input, `Float?` for float input; `None` over no present values |
 | `prod(x)` | `Float?`; `None` over no present values |
 | `mean(x)`, `median(x)` | `Float?`; `None` over no present values |
-| `var(x)`, `sd(x)` | `Float?`, sample statistics (divisor `n - 1`); `None` under two present values |
+| `var(x)`, `sd(x)` | `Float?`, sample statistics (divisor `n - 1`); `None` under two present values, and exactly `0.0` for equal values |
 | `min(x)`, `max(x)` | `T?` for comparable `T`; `None` over no present values |
 | `quantile(x, p, method = type7)` | `Float?`; R's quantile conventions |
 | `mad(x)`, `iqr(x)` | `Float?`, robust spread |
@@ -79,8 +79,8 @@ in size by at most one, larger buckets first. Distinct values establish the
 rank order directly; only ties require meaningful observation order, not
 arbitrary physical row positions. Positional transforms accept
 operation-local `order_by =` for columns (see [Tables](tables.md#order)).
-On vectors, `rank` returns ranks in input order and `cumsum` and `cummean`
-use the vector's own order.
+On vectors, `rank` returns ranks in input order, and `cumsum`, `cummean`, `lag`
+and `lead` use the vector's own order.
 
 For centering, scaling, ranking and rescaling, `skip` computes using present
 observations, preserving missing positions; `keep` produces missing
@@ -112,7 +112,7 @@ failures, not arithmetic overflow.
 ## Parsing
 
 `parse_int`, `parse_float`, `parse_bool`, `parse_date(s, format)`,
-`parse_datetime(s, format, zone)` and `parse_enum(s, enum = E)` return `T`.
+`parse_datetime(s, format, zone)` and `as_enum(s, E)` return `T`.
 Text that is not a value of that type is a `parse-failure` error. It is a
 static error when the text is a [constant](types.md#constants),
 and a dynamic error otherwise. Missing input stays missing.
@@ -210,6 +210,9 @@ capability error even with `invalid = none`.
 
 ## Vectors
 
+`n_col(t)` returns the number of columns of a table
+([Tables](tables.md#keys-and-joins)).
+
 `length(xs)` returns Int; `rev`, `sort` and `unique` return vectors of the
 input element type (`unique` retains first occurrences); `sort` uses the
 common ordering with missing last. `map(xs, f)` maps a pure unary function;
@@ -221,6 +224,7 @@ reachable endpoints, has nonzero step and compatible numeric inputs;
 inconsistent step direction yields an empty vector. `x in set` uses exact compatible
 relational equivalence on present values; missing operands follow ordinary
 optional comparison semantics (a present match determines TRUE, otherwise
-unknown if a candidate is missing). `assert_key`, `desc`, `across`, selectors,
+unknown if a candidate is missing). `assert_key`, `desc`, `across`,
+`across_row`, selectors,
 `Table`, `expand` and `complete` are contextual operations defined in
 [Tables](tables.md). Seeding and random effects are in [Dialects](dialects.md).

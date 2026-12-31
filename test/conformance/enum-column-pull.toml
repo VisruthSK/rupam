@@ -1,0 +1,18 @@
+status = "active"
+title = "Pull an enum column"
+section = "types.md#variants-and-enums"
+program = '''`pull(size)` on an enum column with a missing value, then `sort`, `max`, `==` and `match` on the vector'''
+expected = '''a vector of enum values that keeps the listed order; missing values stay `None`'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+s := Table([{id = 1, size = Mid}, {id = 2, size = High}, {id = 3, size = None}, {id = 4, size = Low}])
+sizes := s |> arrange(id) |> pull(size)
+bigger(a, b) := if (a < b) b else a
+known := s |> filter(some(size)) |> arrange(id) |> mutate(size := size ?? Low) |> pull(size)
+(sizes, sort(sizes), max(sizes, missing = skip), known[1] == Mid, match known[2] { High => 1, Low => 2, Mid => 3 }, reduce(known, Low, bigger))
+'''
+
+[expect]
+value = '''([Mid, High, None, Low], [Low, Mid, High, None], High, TRUE, 1, High)'''

@@ -13,6 +13,7 @@ type context =
   ; locals : (C.id * C.expr) list
   ; reduced : bool ref
   ; defined : (string * Scope.defined) list
+  ; library : string -> Scope.helper option
   ; constant : C.expr -> C.constant option
   ; promised : Prelude.row -> C.expr -> bool
   }
@@ -53,8 +54,8 @@ let window n = List.assoc_opt n windows
 let ordering ctx (x : Syntax.expr) =
   let key : Syntax.expr -> C.expr * C.direction = function
     | { form = Call ({ form = Name (Bare, "desc"); _ }, [ (None, x) ]); _ } ->
-      ctx.expr x, Descending
-    | x -> ctx.expr x, Ascending
+      Terms.ordered (ctx.expr x), Descending
+    | x -> Terms.ordered (ctx.expr x), Ascending
   in
   match x.form with
   | List keys -> List.map key keys
@@ -126,12 +127,9 @@ let windowed ctx span name kind ~missing args =
     then fail span Column_required "row_number() numbers the rows of a table";
     make span (T.column (T.single Int)) (Window (Position, order))
   | (Lag | Lead), [ x ] ->
-    let input = ctx.expr x in
-    let column (v : C.expr) =
-      try T.parts ~at:span ~allowed:[ T.Column ] v.typ with
-      | T.Shapes _ | T.Mismatch ->
-        fail span Column_required (name ^ " shifts the rows of a column")
-    in
+    let input, _ = read x in
+    if order <> []
+    then Terms.constrain span (fun () -> T.restrict ~at:span [ T.Column ] input.typ.shape);
     let n =
       match option "n" with
       | None -> 1
@@ -148,22 +146,23 @@ let windowed ctx span name kind ~missing args =
       | None -> input, None
       | Some d ->
         let default = ctx.expr d in
-        ignore (column input);
         let input, default, _ = common span input default in
         (try ignore (T.parts ~at:d.span ~allowed:[ T.Scalar ] default.typ) with
          | T.Shapes _ | T.Mismatch ->
            fail d.span Scalar_required ("default = in " ^ name ^ " is one value"));
         input, Some default
     in
-    let parts = column input in
-    let presence =
+    let parts = T.parts ~at:span ~allowed:T.collection input.typ in
+    let presence, listing =
       match default with
-      | None -> T.known_presence true
-      | Some d -> T.join_presence ctx.level [ parts.presence; d.typ.presence ]
+      | None -> T.known_presence true, parts.order
+      | Some d ->
+        ( T.join_presence ctx.level [ parts.presence; d.typ.presence ]
+        , followed span ctx.level [ parts; d.typ ] )
     in
     make
       span
-      { parts with shape = T.known_shape Column; presence }
+      { parts with presence; order = listing }
       (Window (Shift { positions; input; default }, order))
   | Row_number, _ -> fail span Wrong_arguments "row_number takes no column"
   | (Lag | Lead), _ -> fail span Wrong_arguments (name ^ " takes one column")
@@ -173,7 +172,10 @@ let fallback level span (v : C.expr) (alternative : C.expr) =
   let pv = parts span v.typ
   and pa = parts span alternative.typ in
   let v, alternative, t = common span v alternative in
-  make span (pointwise ~shaped:[ pv ] span level [ pa ] t) (Coalesce (v, alternative))
+  make
+    span
+    (pointwise ~shaped:[ pv ] ~ordered_as:[ pv; pa ] span level [ pa ] t)
+    (Coalesce (v, alternative))
 ;;
 
 let constant_argument : Prelude.row -> (string * string) option = function
@@ -181,6 +183,7 @@ let constant_argument : Prelude.row -> (string * string) option = function
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
   | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
   | Parse (Date_text, _) -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | Parse (Stored_value _, _) -> Some ("as_enum's enum", "a type, such as Size")
   | _ -> None
 ;;
 
@@ -285,6 +288,12 @@ let settle ctx =
 ;;
 
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
+  let b =
+    match b, values with
+    | Library f, [ _; _ ] when Function.name f = Prelude.row_name Round_digits ->
+      Prelude.Row Round_digits
+    | _ -> b
+  in
   let element (xs : C.expr) =
     Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)
   in
@@ -310,7 +319,6 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
   | Row row, values ->
     let row, values =
       match row, values with
-      | Round, [ _; _ ] -> Prelude.Round_digits, values
       | Parse (Primitive_text kind, Fails), [ x ] ->
         (match ctx.constant x with
          | Some (Text text) -> parsed_primitive x.span kind text
@@ -325,10 +333,45 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
-    let e = scalar_row ctx span row params result values in
+    if row = Sorted then List.iter (fun v -> ignore (ordered v)) values;
+    let values =
+      match row, values with
+      | (Pmin | Pmax), [ a; b ] ->
+        let a, b, _ = common span a b in
+        [ a; b ]
+      | _ -> values
+    in
+    let e =
+      scalar_row
+        ctx
+        span
+        ~reads_missing:(row = Present || row = Absent)
+        (fun xs -> C.Builtin (row, xs))
+        params
+        result
+        values
+    in
     (match row, values with
      | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
      | _ -> e)
+  | Library f, values ->
+    let definition = ctx.library (Function.name f) in
+    let params, result =
+      match Function.signature f, definition with
+      | Some signature, _ -> signature
+      | None, Some h -> Helper.declared ctx.level h
+      | None, None -> invalid_arg ("Builtins.apply: the library defines no " ^ n)
+    in
+    if List.length params <> List.length values
+    then fail span Wrong_arguments ("Wrong arguments to " ^ n);
+    scalar_row
+      ctx
+      span
+      ~reads_missing:false
+      (fun xs -> C.Invoke (f, Option.map Helper.meaning definition, xs))
+      params
+      result
+      values
   | Reduction Count, [] ->
     if not ctx.in_table then fail span Column_required "n() counts the rows of a table";
     make span (T.single Int) Count
@@ -352,9 +395,15 @@ and reduction ctx span n r missing (v : C.expr) =
     else None
   in
   let policy = Requirement.reduction ?result ctx.ledger span r missing v in
+  let counts_truth =
+    match r with
+    | Fold Add -> true
+    | Defined d -> (List.assoc d.name ctx.defined).counts_truth
+    | _ -> false
+  in
   let v =
-    match r, T.repr pv.base with
-    | (Fold Add | Mean), Bool ->
+    match T.repr pv.base with
+    | Bool when counts_truth ->
       let constant i = make span (T.single Int) (Constant (Int i)) in
       make
         span
@@ -363,33 +412,27 @@ and reduction ctx span n r missing (v : C.expr) =
     | _ -> v
   in
   let value = (T.parts v.typ).base in
-  let one_present base = { (T.single base) with presence = reduction_presence ctx pv } in
+  let one_present base =
+    { (T.single base) with presence = reduction_presence ctx pv; order = pv.order }
+  in
   let v, result =
     match r with
     | Fold ((Add | Least | Greatest) as fold) ->
       expect_base span (T.fresh_base ~kind:(Signature.folded fold) ctx.level) value;
       v, one_present value
-    | Mean | Sd ->
-      let { Scope.base; present } = List.assoc (Prelude.reduction_name r) ctx.defined in
-      to_float v, if present then one_present base else T.optional (T.single base)
+    | Defined d ->
+      let { Scope.base; of_one_value; _ } = List.assoc d.name ctx.defined in
+      to_float v, if of_one_value then one_present base else T.optional (T.single base)
     | Fold (Either | Both) ->
       expect_base span T.Bool value;
       v, { (T.single T.Bool) with presence = Option.value result ~default:pv.presence }
-    | Fold Multiply | Median -> to_float v, one_present T.Float
-    | Var -> to_float v, T.optional (T.single Float)
+    | Fold Multiply -> to_float v, one_present T.Float
     | Distinct | Count -> v, T.single Int
     | First | Last -> v, one_present value
   in
   make span result (Reduce (r, policy, v))
 
-and scalar_row ctx span row params result values =
-  let values =
-    match row, values with
-    | (Pmin | Pmax), [ a; b ] ->
-      let a, b, _ = common span a b in
-      [ a; b ]
-    | _ -> values
-  in
+and scalar_row ctx span ~reads_missing build params result values =
   let operands =
     List.map2
       (fun param (v : C.expr) ->
@@ -414,18 +457,18 @@ and scalar_row ctx span row params result values =
     List.filter_map (fun (v, pv) -> Option.map (fun pv -> v, pv) pv) operands
     |> fun operands ->
     if (not ctx.in_table) && !(ctx.reduced)
-    then beside ctx.locals ctx.level operands
+    then beside ctx.defined ctx.locals ctx.level operands
     else List.map snd operands
   in
   let typ : T.t =
-    match lifted, T.shape_now result.shape, row with
-    | [], _, _ -> result
-    | _, Some Vector, _ ->
+    match lifted, T.shape_now result.shape with
+    | [], _ -> result
+    | _, Some Vector ->
       let held = pointwise span ctx.level lifted (Nested result) in
       if T.shape_now held.shape = Some Scalar && T.presence_now held.presence = Some false
       then result
       else held
-    | _, _, (Present | Absent) ->
+    | _ when reads_missing ->
       pointwise
         span
         ctx.level
@@ -433,10 +476,49 @@ and scalar_row ctx span row params result values =
         result.base
     | _ ->
       pointwise
+        ~ordered_as:[ result ]
         span
         ctx.level
         ({ result with shape = T.known_shape Scalar } :: lifted)
         result.base
   in
-  make span typ (Builtin (row, List.map fst operands))
+  make span typ (build (List.map fst operands))
+;;
+
+let recoded
+      ctx
+      span
+      ~taking
+      ~mapping
+      (invalid : Prelude.invalid)
+      (enumeration : T.enumeration)
+      (value : C.expr)
+  =
+  let same (_, literal) (given : C.constant) =
+    match given, constant span literal with
+    | (Int a | Number a), (Int b | Number b) -> a = b
+    | (Int a | Number a), Float b -> Integer.to_float a = b
+    | a, b -> a = b
+  in
+  let result =
+    { (T.single (Enum enumeration)) with
+      order = T.known_order (T.declared_order enumeration)
+    }
+  in
+  let parsed =
+    scalar_row
+      ctx
+      span
+      ~reads_missing:false
+      (fun xs -> C.Builtin (Parse (Stored_value mapping, invalid), xs))
+      [ T.single taking ]
+      (if invalid = Is_missing then T.optional result else result)
+      [ value ]
+  in
+  (match ctx.constant value, invalid with
+   | Some given, Fails
+     when mapping <> [] && not (List.exists (fun level -> same level given) mapping) ->
+     fail value.span Parse_failure ("This is not a stored value of " ^ enumeration.name)
+   | _ -> ());
+  parsed
 ;;

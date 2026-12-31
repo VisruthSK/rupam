@@ -59,13 +59,19 @@ and ('t, 'g) form =
   | Variable of id
   | Column of string
   | Builtin of Prelude.row * ('t, 'g) expression list
+  | Invoke of Function.t * ('t, 'g) definition option * ('t, 'g) expression list
   | Absolute_path of string
   | Reduce of Prelude.reduction * 't decision * ('t, 'g) expression
   | Window of ('t, 'g) windowed * (('t, 'g) expression * direction) list
   | Count
+  | Rowwise of
+      { values : ('t, 'g) expression list
+      ; body : ('t, 'g) expression
+      }
   | Unary of Syntax.unary * ('t, 'g) expression
   | Binary of Syntax.binary * ('t, 'g) expression * ('t, 'g) expression
   | Convert of ('t, 'g) expression
+  | Nominal of ('t, 'g) expression
   | Lift :
       (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
       -> (Ground.t, 'g) form
@@ -93,6 +99,11 @@ and ('t, 'g) form =
   | Foreign of string * string * ('t, 'g) expression list
   | Text of ('t, 'g) part list
   | Embedded of 'g
+
+and ('t, 'g) definition =
+  { parameters : (id * 't) list
+  ; meaning : ('t, 'g) expression
+  }
 
 and ('t, 'g) windowed =
   | Shift of
@@ -139,6 +150,8 @@ and pattern =
   | Present of pattern
   | Between of (constant * bool) option * (constant * bool) option
   | Tag of string * pattern list
+  | Level of string
+  | Unwrapped of pattern
   | Elements of pattern list
   | Fields of (string * id) list
   | Either of pattern list
@@ -154,6 +167,7 @@ val policy_name : policy -> string
 val policies : (string * policy) list
 val decided : Ground.t decision -> policy
 val constant_text : constant -> string
+val row_value : string
 val sexp_of_id : id -> Sexplib0.Sexp.t
 val sexp_of_policy : policy -> Sexplib0.Sexp.t
 val sexp_of_direction : direction -> Sexplib0.Sexp.t
@@ -213,6 +227,7 @@ module type TRAVERSAL = sig
   val exists : ('t tree -> bool) -> 't tree -> bool
   val columns : 't tree -> string list
   val reads_rows : 't tree -> bool
+  val is_column : string -> 't tree -> bool
   val reduces : 't tree -> bool
   val inlined : 't tree -> 't tree
   val map : ('t tree -> 't tree) -> 't tree -> 't tree
@@ -239,6 +254,7 @@ module type TRAVERSAL = sig
     -> ('t, 't grammar) computed_domain option
 
   val integer_arithmetic : Ground.t tree -> bool
+  val orders_enums : Ground.t tree -> bool
   val called : id list -> Ground.t tree -> id option
   val orders_text : Ground.t tree -> bool
 end

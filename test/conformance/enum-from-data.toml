@@ -1,5 +1,18 @@
-status = "pending"
+status = "active"
 title = "Enum from data"
 section = "types.md#variants-and-enums"
-program = '''`as_enum(island)` over values Torgersen, Biscoe, Dream, `None`'''
-expected = '''enum levels Biscoe, Dream, Torgersen; `None` kept; provisional until `:lock`'''
+program = '''`as_enum(island, Island)` over values Biscoe, Torgersen and `None`'''
+expected = '''levels in the declared order; `None` kept last in the sort; the absent level Dream is allowed'''
+
+[run]
+source = '''
+type Island = | Torgersen | Biscoe | Dream
+p := Table([{id = 1, island = "Biscoe"}, {id = 2, island = None}, {id = 3, island = "Torgersen"}]) |> mutate(island := as_enum(island, Island))
+q := p |> arrange(island)
+'''
+
+[expect]
+value = '''id,island
+3,Torgersen
+1,Biscoe
+2,None'''

@@ -1,0 +1,17 @@
+status = "active"
+title = "Constant column with missing values"
+section = "stdlib.md#reductions"
+program = '''`mean(x)` and `sd(x)` by group, with `0.1` three times and a missing value in one group and `0.7` six times and a missing value in another, under `skip` and `keep`'''
+expected = '''the repeated value and `0.0` under `skip`, `None` under `keep`'''
+
+[run]
+source = '''
+values := Table([{g = "a", x = 0.1}, {g = "a", x = None}, {g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = None}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}])
+result := values |> summarize(m := mean(x, missing = skip), s := sd(x, missing = skip), mk := mean(x, missing = keep), sk := sd(x, missing = keep), by = g) |> arrange(g)
+'''
+
+[expect]
+type = '''Table<{g: String, m: Float?, s: Float?, mk: Float?, sk: Float?}>'''
+value = '''g,m,s,mk,sk
+"a",0.1,0.0,None,None
+"b",0.7,0.0,None,None'''

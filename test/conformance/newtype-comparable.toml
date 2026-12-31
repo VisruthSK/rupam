@@ -1,0 +1,17 @@
+status = "active"
+title = "A comparable newtype"
+section = "types.md#newtypes"
+program = '''`<`, `max` and `arrange(desc(...))` with `deriving (comparable)`'''
+expected = '''the order of the wrapped values'''
+
+[run]
+source = '''
+type Usd = new Float deriving (comparable)
+c := read_csv("conformance/data/bmi.csv", schema = {bmi: Usd})
+t := c |> filter(bmi < Usd(30)) |> mutate(top := max(bmi)) |> arrange(desc(bmi))
+'''
+
+[expect]
+value = '''bmi,top
+22.0,22.0
+17.0,22.0'''

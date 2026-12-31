@@ -30,6 +30,7 @@ let sexp_of_tree sexp_of_typ =
 
 let table t = Embedded (Transform (Table t))
 let lookup t = Embedded (Transform (Lookup t))
+let pull t = Embedded (Transform (Pull t))
 
 let table_of e =
   match e.node with

@@ -268,7 +268,15 @@ let submission t name =
 ;;
 
 let cell_literal typ value =
-  let lit value = node (Syntax.Literal value) in
+  let lit value =
+    let plain = node (Syntax.Literal value) in
+    match Ground.payload typ, value with
+    | _, Absent -> plain
+    | Enum { name; _ }, Text tag ->
+      node (Syntax.Field (node (Syntax.Name (Bare, name)), tag))
+    | Newtype { name; _ }, _ -> call name [ arg plain ]
+    | _ -> plain
+  in
   match Ground.scalar typ, value with
   | _, Arrow_result.Missing -> lit Absent
   | Bool, Bool b -> lit (Bool b)

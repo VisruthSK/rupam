@@ -8,7 +8,7 @@ order properties, and refinements. Bindings generalise over unsolved type and
 shape variables and their constraints; each use instantiates them independently:
 
 ```text
-station(note) := note.station      # ({station: a, ..r}) -> a
+station(note) := note.station      # ({station: a, ...r}) -> a
 ```
 
 ## Inference core
@@ -218,7 +218,8 @@ There is no null, NA, NaN or infinity.
 | Constraint | Types |
 | --- | --- |
 | `Number` | `Int`, `Float` |
-| `Comparable` | numbers, `String`, `Bool`, dates and times of compatible types, enums (declaration order), vectors of comparables (lexicographic), newtypes deriving `comparable` |
+| `Comparable` | numbers, `String`, `Bool`, dates and times of compatible types, enums deriving `comparable` (listed order), vectors of comparables (lexicographic), newtypes deriving `comparable` |
+| `Sortable` | every `Comparable` type, and unordered enums (listed order); only `sort` asks for it |
 | `equatable` | `Int`, `Float`, `Bool`, `String`, dates and times, enums, and vectors, records and variants with equatable components; eligible newtypes |
 | `showable` | primitive values, tables and composites of showable values; not functions |
 
@@ -280,6 +281,12 @@ from observation order. Vectors have an intrinsic position order.
     reads the whole group's input. It is demanded if any row of that group
     selects the operand, and only a demanded reduction may fail. A target
     program may compute one that is not demanded, because nothing reads it.
+  - A running total inside an operand, `cumsum` or `cummean`, also reads its
+    whole group's input, including rows that select another operand. Each row
+    demands only its own prefix, so it fails only where a row that selects the
+    operand has a prefix that leaves the range. In
+    `if (used) cumsum(x) else 0`, an overflow at a row where `used` is false
+    is not an error.
   - A guard refines the values it tests at the selected rows. It never refines
     the input of a reduction, which spans rows the guard did not select.
   - Nested guarded choices compose.
@@ -477,6 +484,9 @@ Sources:
   powers, `sqrt` and `exp` are nonnegative; `abs` of a nonzero value is
   positive. `sqrt` of a positive finite value is positive. Infer stronger facts
   only when valid for the actual representation;
+- a count of present values beside a reduction of them. In
+  `sum(x) / sum(some(x))` the count is zero only when no value is present, and
+  then the sum is `None` and nothing is divided;
 - interval arithmetic on a table's columns: a column carries an interval and
   a nonzero fact, `filter` adds them, and `mutate` computes them for the new
   column from `+`, `-`, `*`, negation, `abs`, rounding, and conversion between
@@ -525,7 +535,10 @@ Sources:
   nonzero facts, inferred from the body and instantiated at the arguments.
   `adult(age) := age >= 18` used in `filter(adult(age))` refines `age`
   exactly as `filter(age >= 18)` does. `and`, `or` and `not` combine
-  propositions: a disjunction keeps only what both alternatives establish.
+  propositions: a disjunction keeps only what both alternatives establish. An
+  `if` proves present only what both of its branches need:
+  `filter(if (y > 0) x > 1 else x < 9, missing = skip)` proves `x` present.
+  A branch that known facts rule out adds nothing to the range of an `if`.
   Facts about non-column arguments are not retained;
 - validated contract assertions that entail the property;
 - `positive(x)`, `nonnegative(x)` and `nonzero(x)` return the refined value
@@ -558,6 +571,9 @@ identify static, contractual and snapshot-specific evidence separately.
 Overflow obligations follow the same proof lifecycle (see
 [Dialects](dialects.md)); safe helpers do not turn overflow into missing data.
 
+When different rows or groups of one step fail for different reasons, which of
+those errors is reported is not specified.
+
 ### Conversions
 
 `T(x)` converts, wraps or unwraps explicitly. Conversion preserves value;
@@ -570,8 +586,14 @@ rounding. Optional lifting preserves missing positions.
 | `Float` known to be whole | `Int` | same value, checked Int range |
 | `Bool` | `Int`, `Float` | `FALSE` is 0, `TRUE` is 1 |
 | any `showable` type | `String` | rupam display format |
+| enum | the type of its stored values, unless `String` | stored value |
 | newtype | its base type | unwrapped value |
 | base type | newtype | wrapped value |
+
+`String(x)` and interpolation write an enum as its constructor name and a
+newtype as its base value: `Current` and `5`, not `1` and `PatientId(5)`. A
+format specification applies to the base value. Printing keeps the wrapper, so
+the REPL shows `PatientId(5)`. Table cells show the base value.
 
 The rupam display format writes `Int` in decimal, `Float` as the shortest
 decimal that reads back to the same value, with `.0` on whole values and an
@@ -609,7 +631,7 @@ needs a type annotation unless its use already makes it a number.
 ## Records and rows
 
 Records are immutable and structurally typed. A row type
-`{revenue: Float, ..r}` contains `revenue` and any other fields. Table rows
+`{revenue: Float, ...r}` contains `revenue` and any other fields. Table rows
 are records. Field order is not part of a record or table type.
 
 ## Variants and enums
@@ -622,11 +644,57 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
 - A type parameter stands for any element type, optional ones included:
   `type Box<a> = | Boxed(value: a)` makes `Boxed(Some(1.5))` a `Box<Float?>`,
   and `Boxed(Some(v))` and `Boxed(None)` are patterns over it.
-- A variant whose constructors have no fields is an enum. Enums are ordered
-  by declaration. Their identity is nominal and stored values are distinct
-  values of a single primitive type, normally constructor-name strings;
-  explicit stored-value mappings follow Syntax.
-- Variants may be stored in columns.
+- A variant whose constructors have no fields is an enum. Its identity is
+  nominal and stored values are distinct values of a single primitive type,
+  normally constructor-name strings; explicit stored-value mappings follow
+  Syntax.
+- An enum is unordered unless it is declared with `deriving (comparable)`, as in
+  `type Size = | Low | Mid | High deriving (comparable)`. Unordered means that
+  no level is bigger than another, so `<`, `max`, `min`, `rank`, `slice_max` and
+  `slice_min` are static errors that say how to declare an order. It does not
+  mean that the levels have no sequence: `arrange`, `sort` and `order_by =`
+  follow the listed order of the levels for both kinds. `arrange(String(size))`
+  sorts by name.
+- A constructor that one type declares is written bare. A constructor that
+  several types declare is written with its type, `A.Yes`, in expressions and
+  patterns; writing it bare is an error that lists the choices. Context never
+  chooses between them.
+- A column of enums holds constructor names, in the target's categorical type
+  with every level in listed order. In R that is a `factor`, with
+  `ordered = TRUE` only for an ordered enum. Polars has one kind, `pl.Enum`, for
+  both. Files hold stored values, mapped when a file is read or written. An enum
+  without a mapping is written to Parquet as a dictionary.
+- Every enum is declared with `type`. `as_enum(x, E)` (alias `as_factor`)
+  converts stored values to the enum `E`: `as_enum(island, Island)`. The
+  declaration must cover every present value, and checked execution reports one
+  that it does not. `None` stays `None`, and a level may be absent from the data.
+  With `invalid = none`, or as `as_enum_or_none(x, E)`, a value outside the
+  declaration becomes `None`.
+- Text that is no constructor name is a stored value, as in
+  `type City = | NewYork = "new york" | Boston`.
+- Renaming or merging levels is an ordinary `match` that returns constructors:
+  `match code { "s" | "small" => Small, _ => Large }`.
+- Text beside an enum is a static error in a comparison, `in`, a pattern and the
+  `levels` of `enum_reorder`. The error names the constructor to write.
+- `enum_reorder(x, levels = [High, Low])` lists the levels of an enum in the order
+  of `levels` and keeps its type. It is a total `match`: a missing, repeated or
+  unknown level is a static error.
+- Two listings of one unordered enum mix freely: `==`, `match`, joins and
+  `bind_rows` accept them, and a join or `bind_rows` keeps the listing of its
+  left or first table.
+- Reordering an ordered enum changes what `<` means for that column, so the
+  checker tracks the order. Combining two different orders of one ordered enum
+  is a static error: in `if`, `??` and `coalesce`, a list, the arms of a
+  `match`, `pivot_longer`, `bind_rows`, a fill, `<`, `max` and `min`, and in a
+  helper that does any of these. The error shows both orders, where each was
+  set, and the `enum_reorder` call that settles them. `==`, `!=`, `in`, the
+  subject of a `match` and join keys accept two orders, at any depth in lists and
+  records and in helpers, and a join keeps the left table's.
+- An order is not written in an annotation: `x: Size` accepts any order. A type
+  is displayed with its order, as in `Size(High < Mid < Low)`, only when that
+  differs from the declared one.
+- Variants with fields are not yet stored in columns, which is an
+  `unsupported-column-type` error.
 - Exhaustiveness is decided by Maranget's usefulness algorithm. `Bool`,
   `T?`, vectors by length and declared variants have finite heads.
   Numeric patterns are exhaustive when their ranges cover every value. Other
@@ -640,8 +708,11 @@ type PatientId = new Int
 type Usd = new Float deriving (comparable)
 ```
 
+- A newtype wraps one required `Int`, `Float`, `Bool`, `String`, `Date` or
+  `Time`, optionally refined, as in `type Price = new Float > 0`. Wrapping a
+  value has to establish the refinement, and unwrapping one gives it back.
 - A newtype is distinct from its base type and from other newtypes, with the
-  same representation.
+  same representation. Generated code contains only the base value.
 - `PatientId(5)` constructs; `PatientId(n) := id` deconstructs.
 - A newtype is `equatable` if its base is. Ordering requires `deriving (comparable)` and a comparable base.
   Nominal values do not derive `number`; arithmetic and mathematical

@@ -1,0 +1,14 @@
+status = "active"
+title = "Across a row with no matching column"
+section = "tables.md#selectors-and-across"
+program = '''`across_row(starts_with("exam"), mean)`'''
+expected = '''`invalid-selector`'''
+
+[run]
+source = '''
+g := read_csv("conformance/data/gradebook.csv")
+g |> mutate(m := across_row(starts_with("exam"), mean))
+'''
+
+[expect]
+diagnostic = "invalid-selector"

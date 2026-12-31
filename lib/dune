@@ -2,7 +2,7 @@
 
 (menhir
  (modules parser)
- (flags --unused-token COMMENT))
+ (flags --strict --unused-token COMMENT --unused-token COLONS))
 
 (library
  (name rupam)

@@ -1,0 +1,15 @@
+status = "active"
+title = "Table in a cell through a helper"
+section = "tables.md#verbs"
+program = '''a helper `keep_as(value) := Table([{key = "a", value = value}])` given a table'''
+expected = '''`unsupported-column-type`, as without the helper'''
+
+[run]
+source = '''
+sites := Table([{site = "A", size = 3}])
+keep_as(value) := Table([{key = "a", value = value}])
+result := keep_as(sites)
+'''
+
+[expect]
+diagnostic = "unsupported-column-type"

@@ -1,0 +1,14 @@
+status = "active"
+title = "The sign of a number is an Int"
+section = "types.md#numbers"
+program = '''`[sign(1.5), 0.5]`, also with `sign` kept under a name'''
+expected = '''the vector holds Floats, as `[1, 0.5]` does'''
+
+[run]
+source = '''
+direction := sign
+([sign(1.5), 0.5], [direction(-1.5), 0.5])
+'''
+
+[expect]
+value = '''([1.0, 0.5], [-1.0, 0.5])'''

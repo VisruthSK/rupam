@@ -1,0 +1,18 @@
+status = "active"
+title = "A hand-written mean of a vector with no present item"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`sum(xs) / sum(some(xs))` over `[1.0, 2.0]` and over a vector whose items are all missing'''
+expected = '''`1.5` and `None`: the count is zero only where the sum is `None`, so nothing is divided'''
+
+[run]
+source = '''
+own(x) := {
+  count := sum(some(x), missing = skip)
+  sum(x, missing = skip) / count
+}
+gone: [Float?] := [None, None]
+(own([1.0, 2.0]), own(gone))
+'''
+
+[expect]
+value = '''(1.5, None)'''

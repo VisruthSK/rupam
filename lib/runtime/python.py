@@ -97,6 +97,23 @@ def rp_real(x):
     return x
 
 
+rp_hidden = {
+    *range(0x20),
+    *range(0x7F, 0xA0),
+    0xAD,
+    0x061C,
+    0x200B,
+    0x200E,
+    0x200F,
+    *range(0x2028, 0x202F),
+    0x2060,
+    *range(0x2066, 0x206A),
+    0xFEFF,
+    0xE0001,
+    *range(0xE0020, 0xE0080),
+}
+
+
 def rp_escape(c):
     escapes = {
         "\\": "\\\\",
@@ -107,7 +124,7 @@ def rp_escape(c):
     }
     if c in escapes:
         return escapes[c]
-    if ord(c) < 0x20 or ord(c) == 0x7F:
+    if ord(c) in rp_hidden:
         return f"\\u{{{ord(c):x}}}"
     return c
 
@@ -178,6 +195,8 @@ def rp_format(v, shape, digits=17):
         return "TRUE" if v else "FALSE"
     if shape == "string":
         return rp_quote(v)
+    if shape == "enum":
+        return v
     if shape == "date":
         return 'd"' + v.isoformat() + '"'
     if shape == "time":
@@ -197,6 +216,8 @@ def rp_format(v, shape, digits=17):
         return "[" + ", ".join(rp_format(x, shape[1], digits) for x in v) + "]"
     if kind == "option":
         return "None" if v is None else rp_format(v, shape[1], digits)
+    if kind == "newtype":
+        return f"{shape[1]}({rp_format(v, shape[2], digits)})"
     if kind == "tuple":
         return (
             "(" + ", ".join(rp_format(x, s, digits) for x, s in zip(v, shape[1:])) + ")"
@@ -257,17 +278,23 @@ def rp_present_vector(xs):
     return xs
 
 
-def rp_prefix_input(xs, required, integer):
-    if required:
+def rp_prefix_input(xs, policy, integer):
+    if policy == "error":
         rp_present_vector(xs)
+    read = xs[: xs.index(None)] if policy == "keep" and None in xs else xs
     if integer:
-        rp_int(sum(abs(x) for x in xs if x is not None))
+        rp_int(sum(abs(x) for x in read if x is not None))
     else:
         total = 0.0
-        for x in xs:
+        for x in read:
             if x is not None:
                 total = rp_real(total + x)
     return xs
+
+
+def rp_mean(xs):
+    middle = sum(xs) / len(xs)
+    return middle + sum(x - middle for x in xs) / len(xs)
 
 
 def rp_vreduce(kind, policy, xs):
@@ -291,7 +318,10 @@ def rp_vreduce(kind, policy, xs):
     if kind in ("first", "last"):
         return (kept[0] if kind == "first" else kept[-1]) if kept else None
     if kind == "n_distinct":
-        return len(dict.fromkeys(kept))
+        try:
+            return len(dict.fromkeys(kept))
+        except TypeError:
+            return sum(value not in kept[:place] for place, value in enumerate(kept))
     if not present or (kind in ("var", "sd") and len(present) < 2):
         return None
     if kind == "int_sum":
@@ -304,13 +334,15 @@ def rp_vreduce(kind, policy, xs):
     if kind in ("min", "max"):
         return min(present) if kind == "min" else max(present)
     floats = [float(v) for v in present]
-    mean = sum(floats) / len(floats)
     if kind == "mean":
-        return rp_real(mean)
+        return rp_real(rp_mean(floats))
     if kind == "median":
         s = sorted(floats)
         n = len(s)
         return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
-    variance = sum((v - mean) * (v - mean) for v in floats) / (len(floats) - 1)
+    for _ in range(2):
+        mean = rp_mean(floats)
+        floats = [v - mean for v in floats]
+    variance = sum(v * v for v in floats) / (len(floats) - 1)
     rp_real(variance)
     return variance if kind == "var" else math.sqrt(variance)

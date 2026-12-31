@@ -1,0 +1,15 @@
+status = "active"
+title = "A shared constructor needs its type"
+section = "types.md#variants-and-enums"
+program = '''`Yes` written bare when `A` and `B` both declare it'''
+expected = '''`ambiguous-name`, listing `A.Yes` and `B.Yes`; context never chooses'''
+
+[run]
+source = '''
+type A = | Yes | No
+type B = | Yes | Unsure
+answer := Yes
+'''
+
+[expect]
+diagnostic = "ambiguous-name"

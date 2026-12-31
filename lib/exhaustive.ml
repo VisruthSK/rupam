@@ -4,12 +4,26 @@ module C = Program
 open Scope
 
 let uncovered ?within env level subject (arms : Syntax.arm list) =
-  let heads t =
+  let anywhere fields = List.map (fun t -> t, None) fields in
+  let some = `Constructor { owner = None; tag = "Some" } in
+  let declared owner tag =
+    match lookup env tag with
+    | Some (Shared_constructor _) -> `Constructor { owner = Some owner; tag }
+    | _ -> `Constructor { owner = None; tag }
+  in
+  let heads (t, within) =
     match T.option_value t, T.repr t.T.base with
-    | Some inner, _ -> [ `Constant Syntax.Absent, []; `Constructor "Some", [ inner ] ]
+    | Some inner, _ -> [ `Constant Syntax.Absent, []; some, anywhere [ inner ] ]
     | None, Bool ->
       [ `Constant (Syntax.Bool true), []; `Constant (Syntax.Bool false), [] ]
-    | None, Tuple fields -> [ `Product, fields ]
+    | None, Tuple fields -> [ `Product, anywhere fields ]
+    | None, Newtype wrapped ->
+      let within = if Option.is_some within then within else wrapped.within in
+      [ ( `Constructor { owner = None; tag = wrapped.name }
+        , [ T.single wrapped.holds, within ] )
+      ]
+    | None, Enum { name; levels; _ } ->
+      List.map (fun (tag, _) -> declared name tag, []) levels
     | None, Variant (name, _) ->
       List.assoc name env.variants
       |> List.map (fun (tag, scheme) ->
@@ -19,7 +33,7 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
           | result -> [], result
         in
         T.unify t result;
-        `Constructor tag, fields)
+        declared name tag, anywhere fields)
     | _ -> []
   in
   let rec catchall = function
@@ -36,9 +50,8 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
         | row -> [ row ])
       rows
   in
-  let covers t rows =
+  let covers (t, known) rows =
     let integral = T.scalar t = Int in
-    let known = if t == subject then within else None in
     let limit = Integer.to_float Integer.max in
     let bound side value =
       match Option.bind known side with
@@ -107,9 +120,10 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
     | p :: ps when catchall p -> Some (List.init arity (fun _ -> Wildcard) @ ps)
     | p :: ps ->
       (match head, p with
-       | `Constructor n, Tag (m, vs) when n = m -> Some (vs @ ps)
-       | `Constructor "Some", Pliteral l when l <> Syntax.Absent -> Some (p :: ps)
-       | `Constructor "Some", (Prange _ | Ptuple _) -> Some (p :: ps)
+       | `Constructor n, Tag (m, vs) when n.tag = m.tag -> Some (vs @ ps)
+       | `Constructor { tag = "Some"; _ }, Pliteral l when l <> Syntax.Absent ->
+         Some (p :: ps)
+       | `Constructor { tag = "Some"; _ }, (Prange _ | Ptuple _) -> Some (p :: ps)
        | `Constant l, Pliteral m when l = m -> Some ps
        | `Product, Ptuple vs -> Some (vs @ ps)
        | _ -> None)
@@ -160,7 +174,9 @@ let uncovered ?within env level subject (arms : Syntax.arm list) =
   in
   let unguarded = List.filter (fun (arm : Syntax.arm) -> arm.guard = None) arms in
   match
-    missing [ subject ] (List.map (fun (arm : Syntax.arm) -> [ arm.pattern ]) unguarded)
+    missing
+      [ subject, within ]
+      (List.map (fun (arm : Syntax.arm) -> [ arm.pattern ]) unguarded)
   with
   | Some [ p ] -> Some p
   | _ -> None

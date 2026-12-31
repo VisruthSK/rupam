@@ -2,6 +2,7 @@ module S = Solve
 
 type kind =
   | Any
+  | Sortable
   | Comparable
   | Number
   | Date_or_duration
@@ -22,11 +23,20 @@ type use = S.use =
 type index = S.index
 type shape_var = index
 type presence_var = index
+type order_var = index
+
+type order = S.order =
+  { enum : string
+  ; listing : string list
+  ; ordered : bool
+  ; reordered : span option
+  }
 
 type t =
   { base : base
   ; shape : shape_var
   ; presence : presence_var
+  ; order : order_var
   }
 
 and base =
@@ -44,9 +54,24 @@ and base =
   | Record of row
   | Table of row
   | Variant of string * t list
+  | Enum of enumeration
+  | Newtype of newtype
   | Arrow of t list * t
   | Nested of t
   | Var of var ref
+
+and enumeration =
+  { name : string
+  ; levels : (string * Syntax.literal) list
+  ; ordered : bool
+  }
+
+and newtype =
+  { name : string
+  ; holds : base
+  ; comparable : bool
+  ; within : Interval.t option
+  }
 
 and row =
   { fields : (string * t) list
@@ -59,6 +84,7 @@ and var =
       ; kind : kind
       ; width : index option
       ; stamp : int
+      ; alike : var ref list
       }
   | Link of base
 
@@ -70,6 +96,7 @@ type scheme =
 
 exception Mismatch = S.Mismatch
 exception Shapes = S.Shapes
+exception Orders = S.Orders
 
 let every = S.every
 let collection = [ Vector; Column ]
@@ -82,6 +109,8 @@ let fresh_shape = S.fresh_shape
 let known_shape = S.known_shape
 let fresh_presence = S.fresh_presence
 let known_presence = S.known_presence
+let fresh_order = S.fresh_order
+let known_order = S.known_order
 let restrict = S.restrict
 let set_presence = S.set_presence
 let merge_shapes = S.merge
@@ -96,6 +125,14 @@ let join fresh level from =
 
 let join_shapes = join (fun level -> fresh_shape level)
 let join_presence = join fresh_presence
+
+let follow_orders level from =
+  let into = S.fresh_order level in
+  S.follow into (List.map (fun t -> t.order) from);
+  into
+;;
+
+let tie_orders a b = S.merge a.order b.order
 
 let rec repr = function
   | Var { contents = Link b } -> repr b
@@ -113,14 +150,58 @@ let rec repr = function
   | b -> b
 ;;
 
+let same_enum (a : enumeration) (b : enumeration) = a.name = b.name
+
+let declared_order ({ name; levels; ordered } : enumeration) =
+  { enum = name; listing = List.map fst levels; ordered; reordered = None }
+;;
+
+let order_now t = S.order_now t.order
+
+let enum_order t =
+  match repr t.base with
+  | Enum enumeration ->
+    Some (Option.value (order_now t) ~default:(declared_order enumeration))
+  | _ -> None
+;;
+
+let listed ({ listing; _ } : order) (enumeration : enumeration) =
+  { enumeration with
+    levels = List.map (fun level -> level, List.assoc level enumeration.levels) listing
+  }
+;;
+
+let ordered_levels ({ levels; ordered; _ } : enumeration) =
+  String.concat
+    (if ordered then " < " else ", ")
+    (List.map (fun (level, _) -> Identifier.quote level) levels)
+;;
+
+let stored_base ({ levels; _ } : enumeration) =
+  match snd (List.hd levels) with
+  | Int _ -> Int
+  | Float _ -> Float
+  | Bool _ -> Bool
+  | Date _ -> Date
+  | Time _ -> Time
+  | Text _ | Regex _ | Absent -> String
+;;
+
+let representation b =
+  match repr b with
+  | Newtype { holds; _ } -> holds
+  | Enum _ -> String
+  | b -> b
+;;
+
 let variable ?width kind level =
-  Var (ref (Unbound { level; kind; width; stamp = S.stamp () }))
+  Var (ref (Unbound { level; kind; width; stamp = S.stamp (); alike = [] }))
 ;;
 
 let fresh_base ?(kind = Any) level =
   match kind with
   | Number -> variable ~width:(S.fresh_width level) kind level
-  | Any | Comparable | Date_or_duration | Date_or_period -> variable kind level
+  | Any | Sortable | Comparable | Date_or_duration | Date_or_period -> variable kind level
 ;;
 
 let width b =
@@ -147,21 +228,32 @@ let same_width a b =
   | _ -> false
 ;;
 
-let single base = { base; shape = known_shape Scalar; presence = known_presence false }
+let single base =
+  { base
+  ; shape = known_shape Scalar
+  ; presence = known_presence false
+  ; order = S.fresh_order max_int
+  }
+;;
 
 let fresh ?(kind = Any) level =
   match kind with
-  | Comparable | Number | Date_or_duration | Date_or_period ->
+  | Sortable | Comparable | Number | Date_or_duration | Date_or_period ->
     single (fresh_base ~kind level)
   | Any ->
     { base = fresh_base level
     ; shape = fresh_shape level
     ; presence = fresh_presence level
+    ; order = S.fresh_order level
     }
 ;;
 
 let fresh_element level =
-  { base = fresh_base level; shape = known_shape Scalar; presence = fresh_presence level }
+  { base = fresh_base level
+  ; shape = known_shape Scalar
+  ; presence = fresh_presence level
+  ; order = S.fresh_order level
+  }
 ;;
 
 let present t =
@@ -172,15 +264,13 @@ let present t =
 
 let optional t =
   match shape_now t.shape with
-  | Some Vector ->
-    { base = Nested t; shape = known_shape Scalar; presence = known_presence true }
+  | Some Vector -> { (single (Nested t)) with presence = known_presence true }
   | _ -> { t with presence = known_presence true }
 ;;
 
 let vector t =
   match shape_now t.shape with
-  | Some (Vector | Column) ->
-    { base = Nested t; shape = known_shape Vector; presence = known_presence false }
+  | Some (Vector | Column) -> { (single (Nested t)) with shape = known_shape Vector }
   | _ -> { t with shape = known_shape Vector }
 ;;
 
@@ -206,13 +296,14 @@ let element t =
 
 let scalar t = repr t.base
 
-let rec iter_all ?(widths = ignore) ~types ~shapes ~presences t =
+let rec iter_all ?(widths = ignore) ?(orders = fun _ _ -> ()) ~types ~shapes ~presences t =
   shapes (S.root t.shape);
   presences (S.root t.presence);
-  iter_base ~widths ~types ~shapes ~presences t.base
+  orders t.base (S.root t.order);
+  iter_base ~widths ~types ~shapes ~presences ~orders t.base
 
-and iter_base ?(widths = ignore) ~types ~shapes ~presences b =
-  let go = iter_all ~widths ~types ~shapes ~presences in
+and iter_base ?(widths = ignore) ?(orders = fun _ _ -> ()) ~types ~shapes ~presences b =
+  let go = iter_all ~widths ~types ~shapes ~presences ~orders in
   match repr b with
   | Var ({ contents = Unbound { width; _ } } as v) ->
     types v;
@@ -222,9 +313,20 @@ and iter_base ?(widths = ignore) ~types ~shapes ~presences b =
   | Tuple ts | Variant (_, ts) -> List.iter go ts
   | Record row | Table row ->
     List.iter (fun (_, t) -> go t) row.fields;
-    Option.iter (iter_base ~widths ~types ~shapes ~presences) row.rest
+    Option.iter (iter_base ~widths ~types ~shapes ~presences ~orders) row.rest
   | Arrow (args, result) -> List.iter go (result :: args)
-  | Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period -> ()
+  | Int
+  | Float
+  | Bool
+  | String
+  | Path
+  | Date
+  | Time
+  | Regex
+  | Duration
+  | Period
+  | Enum _
+  | Newtype _ -> ()
 ;;
 
 let rec resolve t = { t with base = resolve_base t.base }
@@ -237,8 +339,19 @@ and resolve_base b =
   | Record row -> Record (resolve_row row)
   | Table row -> Table (resolve_row row)
   | Arrow (args, result) -> Arrow (List.map resolve args, resolve result)
-  | (Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period | Var _)
-    as b -> b
+  | ( Int
+    | Float
+    | Bool
+    | String
+    | Path
+    | Date
+    | Time
+    | Regex
+    | Duration
+    | Period
+    | Enum _
+    | Newtype _
+    | Var _ ) as b -> b
 
 and resolve_row row =
   let rec flatten fields = function
@@ -253,6 +366,12 @@ and resolve_row row =
   { fields = List.map (fun (n, t) -> n, resolve t) fields
   ; rest = Option.map resolve_base rest
   }
+;;
+
+let may_list_levels b =
+  match repr b with
+  | Enum _ | Var { contents = Unbound { kind = Any | Sortable | Comparable; _ } } -> true
+  | _ -> false
 ;;
 
 let indices t =
@@ -272,10 +391,14 @@ let default ?(numbers = true) t =
     iter_all t ~shapes:ignore ~presences:ignore ~types:(fun v ->
       match !v with
       | Unbound { width = Some width; _ } -> S.set_width width Exact
-      | Unbound { kind = Comparable; _ } -> v := Link Int
+      | Unbound { kind = Sortable | Comparable; _ } -> v := Link Int
       | _ -> ());
   let shapes, presences = indices t in
-  S.default ~shapes ~presences
+  S.default ~shapes ~presences;
+  iter_all t ~types:ignore ~shapes:ignore ~presences:ignore ~orders:(fun base order ->
+    match repr base with
+    | Enum enumeration -> S.default_order order (declared_order enumeration)
+    | _ -> ())
 ;;
 
 let default_numbers t =
@@ -284,16 +407,33 @@ let default_numbers t =
   | _ -> default t
 ;;
 
+let still_alike v =
+  match !v with
+  | Unbound { alike; _ } ->
+    List.filter
+      (fun w ->
+         w != v
+         &&
+         match !w with
+         | Unbound _ -> true
+         | Link _ -> false)
+      alike
+  | Link _ -> []
+;;
+
 let printer ?(constant = []) () =
   let marks = ref constant in
   let names = ref [] in
   let name v kind =
-    match List.assq_opt v !names with
-    | Some (_, n) -> n
+    let alike = v :: still_alike v in
+    match List.find_opt (fun (w, _) -> List.memq w alike) !names with
+    | Some (_, (_, n)) -> n
     | None ->
       let same = List.length (List.filter (fun (_, (k, _)) -> k = kind) !names) in
       let n =
         match kind, same with
+        | Sortable, 0 -> "Sortable"
+        | Sortable, n -> "Sortable" ^ string_of_int (n + 1)
         | Comparable, 0 -> "Comparable"
         | Comparable, n -> "Comparable" ^ string_of_int (n + 1)
         | Number, _ -> "Number"
@@ -308,7 +448,16 @@ let printer ?(constant = []) () =
       n
   in
   let rec render ((columns, visible) as context) t =
-    let base = render_base context t.base in
+    let base =
+      match repr t.base, order_now t with
+      | Enum ({ name; _ } as enumeration), Some order
+        when order.ordered
+             && order <> { (declared_order enumeration) with reordered = order.reordered }
+        ->
+        let levels = ordered_levels (listed order enumeration) in
+        name ^ "(" ^ levels ^ ")"
+      | _ -> render_base context t.base
+    in
     let inner = if S.possibly_missing ~visible t.presence then base ^ "?" else base in
     match shape_now t.shape with
     | Some Vector -> "[" ^ inner ^ "]"
@@ -335,7 +484,7 @@ let printer ?(constant = []) () =
     | Tuple ts -> "(" ^ String.concat ", " (List.map show ts) ^ ")"
     | Record row -> render_row (columns, visible) row
     | Table row -> "Table<" ^ render_row (columns, visible) row ^ ">"
-    | Variant (n, []) -> n
+    | Variant (n, []) | Newtype { name = n; _ } | Enum { name = n; _ } -> n
     | Variant (n, ts) -> n ^ "<" ^ String.concat ", " (List.map show ts) ^ ">"
     | Arrow (args, result) ->
       let collections = fst (indices result) in
@@ -359,7 +508,7 @@ let printer ?(constant = []) () =
       List.map (fun (n, t) -> Identifier.quote n ^ ": " ^ render context t) row.fields
     in
     let rest =
-      Option.to_list (Option.map (fun b -> ".." ^ render_base context b) row.rest)
+      Option.to_list (Option.map (fun b -> "..." ^ render_base context b) row.rest)
     in
     "{" ^ String.concat ", " (fields @ rest) ^ "}"
   in
@@ -375,17 +524,89 @@ let numeric t =
   | _ -> false
 ;;
 
+let join_alike v w =
+  let together =
+    List.fold_left
+      (fun found v -> if List.memq v found then found else v :: found)
+      []
+      ((v :: still_alike v) @ (w :: still_alike w))
+  in
+  let level_of v =
+    match !v with
+    | Unbound { level; _ } -> level
+    | Link _ -> max_int
+  in
+  let level = List.fold_left (fun level v -> min level (level_of v)) max_int together in
+  List.iter
+    (fun v ->
+       match !v with
+       | Unbound u -> v := Unbound { u with level; alike = together }
+       | Link _ -> ())
+    together
+;;
+
+let rec reordered level b =
+  let whole t = { t with base = reordered level t.base; order = S.fresh_order level } in
+  match repr b with
+  | Var ({ contents = Unbound { kind = Any; level; _ } } as v) ->
+    let w =
+      ref (Unbound { level; kind = Any; width = None; stamp = S.stamp (); alike = [] })
+    in
+    join_alike v w;
+    Var w
+  | Nested t -> Nested (whole t)
+  | Tuple ts -> Tuple (List.map whole ts)
+  | Variant (n, ts) -> Variant (n, List.map whole ts)
+  | Arrow (args, result) -> Arrow (List.map whole args, whole result)
+  | Record row -> Record (reordered_row level row)
+  | Table row -> Table (reordered_row level row)
+  | ( Int
+    | Float
+    | Bool
+    | String
+    | Path
+    | Date
+    | Time
+    | Regex
+    | Duration
+    | Period
+    | Enum _
+    | Newtype _
+    | Var _ ) as b -> b
+
+and reordered_row level { fields; rest } =
+  { fields =
+      List.map
+        (fun (n, t) ->
+           n, { t with base = reordered level t.base; order = S.fresh_order level })
+        fields
+  ; rest = Option.map (reordered level) rest
+  }
+;;
+
 let occurs_and_adjust var level b =
+  let alike =
+    match b with
+    | Var _ -> []
+    | _ -> still_alike var
+  in
   iter_base
     b
     ~types:(fun v ->
-      if v == var then raise Mismatch;
+      if v == var || List.memq v alike then raise Mismatch;
       match !v with
-      | Unbound u when u.level > level -> v := Unbound { u with level }
+      | Unbound u when u.level > level ->
+        List.iter
+          (fun v ->
+             match !v with
+             | Unbound u -> v := Unbound { u with level }
+             | Link _ -> ())
+          (v :: still_alike v)
       | _ -> ())
     ~widths:(S.lower_level level)
     ~shapes:(S.lower_level level)
     ~presences:(S.lower_level level)
+    ~orders:(fun _ -> S.lower_level level)
 ;;
 
 type meeting =
@@ -395,12 +616,14 @@ type meeting =
 let meet a b =
   match a, b with
   | Any, k | k, Any -> Narrowed k
+  | Sortable, ((Sortable | Comparable | Number) as k)
+  | ((Comparable | Number) as k), Sortable -> Narrowed k
   | Comparable, Comparable -> Narrowed Comparable
   | Comparable, Number | Number, Comparable | Number, Number -> Narrowed Number
   | Date_or_duration, Date_or_duration -> Narrowed Date_or_duration
   | Date_or_period, Date_or_period -> Narrowed Date_or_period
-  | Comparable, (Date_or_duration | Date_or_period)
-  | (Date_or_duration | Date_or_period), Comparable
+  | (Sortable | Comparable), (Date_or_duration | Date_or_period)
+  | (Date_or_duration | Date_or_period), (Sortable | Comparable)
   | Date_or_duration, Date_or_period
   | Date_or_period, Date_or_duration -> Only_date
   | Number, (Date_or_duration | Date_or_period)
@@ -410,22 +633,40 @@ let meet a b =
 let admits kind t =
   match kind, t with
   | Any, _
-  | Comparable, (String | Date | Time)
+  | Sortable, (Bool | String | Date | Time | Enum _)
+  | Comparable, (Bool | String | Date | Time)
   | Date_or_duration, (Date | Duration)
   | Date_or_period, (Date | Period) -> true
-  | (Comparable | Number), t -> numeric t
+  | (Sortable | Comparable), Newtype { comparable; _ } -> comparable
+  | Comparable, Enum { ordered; _ } -> ordered
+  | (Sortable | Comparable | Number), t -> numeric t
   | (Date_or_duration | Date_or_period), _ -> false
 ;;
 
-let rec unify ?at a b =
+let rec unordered_enum base =
+  match repr base with
+  | Enum ({ ordered = false; _ } as enumeration) -> Some enumeration
+  | Nested t -> unordered_enum t.base
+  | _ -> None
+;;
+
+let rec needs_order base =
+  match repr base with
+  | Var { contents = Unbound { kind = Comparable; _ } } -> true
+  | Nested t -> needs_order t.base
+  | _ -> false
+;;
+
+let rec unify ?at ?(alike = false) a b =
   let restrict = restrict ?at in
   let values a b =
     S.merge a.presence b.presence;
-    unify_base ?at a.base b.base
+    if not alike then S.merge a.order b.order;
+    unify_base ?at ~alike a.base b.base
   in
   let holds single collection =
     set_presence single.presence false;
-    unify_base ?at single.base (Nested collection)
+    unify_base ?at ~alike single.base (Nested collection)
   in
   let towards free known k =
     if k = Vector && not (allows free.shape Vector)
@@ -449,15 +690,21 @@ let rec unify ?at a b =
     | Some _, Some Scalar -> holds b a
     | Some _, Some _ -> raise Mismatch)
 
-and unify_base ?at a b =
-  let unify = unify ?at in
+and unify_base ?at ?(alike = false) a b =
+  let unify = unify ?at ~alike in
   match repr a, repr b with
   | Var x, Var y when x == y -> ()
+  | ( Var ({ contents = Unbound { kind = Any; _ } } as v)
+    , Var ({ contents = Unbound { kind = Any; _ } } as w) )
+    when alike -> join_alike v w
   | Var ({ contents = Unbound { level; kind; width; _ } } as v), t
   | t, Var ({ contents = Unbound { level; kind; width; _ } } as v) ->
     let link () =
+      let others = still_alike v in
       occurs_and_adjust v level t;
-      v := Link t
+      let t = if alike then reordered level t else t in
+      v := Link t;
+      settle_alike ?at others t
     in
     (match t with
      | Var ({ contents = Unbound u } as w) ->
@@ -492,6 +739,8 @@ and unify_base ?at a b =
   | Regex, Regex
   | Duration, Duration
   | Period, Period -> ()
+  | Newtype m, Newtype n when m.name = n.name -> ()
+  | Enum m, Enum n when same_enum m n -> ()
   | Nested x, Nested y -> unify x y
   | Tuple xs, Tuple ys when List.length xs = List.length ys -> List.iter2 unify xs ys
   | Variant (m, xs), Variant (n, ys) when m = n && List.length xs = List.length ys ->
@@ -499,12 +748,18 @@ and unify_base ?at a b =
   | Arrow (xs, x), Arrow (ys, y) when List.length xs = List.length ys ->
     List.iter2 unify xs ys;
     unify x y
-  | Record r, Record s | Table r, Table s -> unify_rows ?at r s
+  | Record r, Record s | Table r, Table s -> unify_rows ?at ~alike r s
   | _ -> raise Mismatch
 
-and unify_rows ?at r s =
-  let unify = unify ?at
-  and unify_base = unify_base ?at in
+and settle_alike ?at others t =
+  match repr t with
+  | Var ({ contents = Unbound { kind = Any; _ } } as w) -> List.iter (join_alike w) others
+  | Var w -> List.iter (fun v -> unify_base ?at (Var v) t) (others @ still_alike w)
+  | _ -> List.iter (fun v -> unify_base ?at ~alike:true (Var v) t) others
+
+and unify_rows ?at ~alike r s =
+  let unify = unify ?at ~alike
+  and unify_base = unify_base ?at ~alike in
   let r = resolve_row r
   and s = resolve_row s in
   let missing xs ys = List.filter (fun (n, _) -> not (List.mem_assoc n ys)) xs in
@@ -533,6 +788,10 @@ and unify_rows ?at r s =
     unify_base b (open_row only_r (Some rest))
 ;;
 
+let unify_alike ?at a b = unify_base ?at ~alike:true a b
+let unify ?at a b = unify ?at a b
+let unify_base ?at a b = unify_base ?at a b
+
 let parts ?at ?(allowed = every) t =
   if shape_now t.shape = Some Vector && not (List.mem Vector allowed)
   then single (Nested t)
@@ -551,7 +810,8 @@ let generic level t =
       | _ -> ())
     ~shapes:(fun i -> if S.above level i then found := true)
     ~widths:(fun i -> if S.above level i then found := true)
-    ~presences:(fun i -> if S.above level i then found := true);
+    ~presences:(fun i -> if S.above level i then found := true)
+    ~orders:(fun _ i -> if S.above level i then found := true);
   !found
 ;;
 
@@ -569,8 +829,18 @@ let generalize_over level t others =
          | _ -> ())
        ~shapes:(fun i -> indices := i :: !indices)
        ~widths:(fun i -> indices := i :: !indices)
-       ~presences:(fun i -> indices := i :: !indices))
+       ~presences:(fun i -> indices := i :: !indices)
+       ~orders:(fun base i -> if may_list_levels base then indices := i :: !indices))
     (t :: others);
+  List.iter
+    (fun v ->
+       List.iter
+         (fun w ->
+            match !w with
+            | Unbound { stamp; _ } when not (Hashtbl.mem seen stamp) -> w := Link (Var v)
+            | Unbound _ | Link _ -> ())
+         (still_alike v))
+    !quantified;
   { quantified = List.rev !quantified
   ; indices = S.reachable level (List.rev !indices)
   ; body = t
@@ -599,8 +869,26 @@ let instantiation level { quantified; indices; _ } =
              (variable ?width:(Option.map index width) kind level)
          | Link _ -> ())
       quantified;
+    let copied v =
+      match !v with
+      | Unbound { stamp; _ } ->
+        (match Hashtbl.find_opt type_vars stamp with
+         | Some (Var w) -> Some w
+         | _ -> None)
+      | Link _ -> None
+    in
+    List.iter
+      (fun v ->
+         Option.iter
+           (fun w -> List.iter (join_alike w) (List.filter_map copied (still_alike v)))
+           (copied v))
+      quantified;
     let rec copy t =
-      { base = copy_base t.base; shape = index t.shape; presence = index t.presence }
+      { base = copy_base t.base
+      ; shape = index t.shape
+      ; presence = index t.presence
+      ; order = (if may_list_levels t.base then index t.order else S.fresh_order level)
+      }
     and copy_base b =
       match repr b with
       | Var { contents = Unbound { stamp; _ } } ->
@@ -612,8 +900,18 @@ let instantiation level { quantified; indices; _ } =
       | Record row -> Record (copy_row row)
       | Table row -> Table (copy_row row)
       | Arrow (args, result) -> Arrow (List.map copy args, copy result)
-      | (Int | Float | Bool | String | Path | Date | Time | Regex | Duration | Period) as
-        b -> b
+      | ( Int
+        | Float
+        | Bool
+        | String
+        | Path
+        | Date
+        | Time
+        | Regex
+        | Duration
+        | Period
+        | Enum _
+        | Newtype _ ) as b -> b
     and copy_row { fields; rest } =
       { fields = List.map (fun (n, t) -> n, copy t) fields
       ; rest = Option.map copy_base rest

@@ -31,17 +31,31 @@ let show source =
 
 let%expect_test "the types derived from the library's definitions" =
   List.iter
-    (fun (name, (h : Scope.helper)) ->
-       Option.iter (Printf.printf "%s : %s\n" name) (Scope.describe (Helper h)))
+    (fun (name, binding) ->
+       Option.iter (Printf.printf "%s : %s\n" name) (Scope.describe binding))
     (scope ()).library;
   [%expect
     {|
-    mad : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
+    abs : (Number) -> Number
+    ceiling : (Float) -> Float
+    trunc : (Float) -> Float
+    round : (Float) -> Float
+    sign : (Number) -> Int
+    length : ([a]) -> Int
+    rev : ([a]) -> [a]
+    unique : ([a]) -> [a]
+    wday : (Date) -> Int
+    yday : (Date) -> Int
+    day : (Date) -> Int
+    month : (Date) -> Int
+    year : (Date) -> Int
     positive : (Number) -> Number?
     nonnegative : (Number) -> Number?
     nonzero : (Number) -> Number?
     ratio : (Number, Number) -> Float?
+    mad : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     years : (Int) -> Period
+    n_col : (t: Table) -> value
     percent_rank : (Column<Comparable>) -> Float?; reduces x per group (rank, sum); needs missing = when x can be missing
     center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
     scale : (Column<Number>) -> Float?; reduces x per group (sd); needs missing = when x can be missing
@@ -116,7 +130,7 @@ facts := d |> mutate(a := abs(i), b := abs_of(i), c := pmin(i, 2), e := pmin_of(
     groups : Table<{g: String, a: Float, b: Float}>
     all : Table<{a: Float?, b: Float?}>
     skipped : Table<{g: String, a: Float?, b: Float?}>
-    facts : Table<{a: Int, b: Int, c: Int, e: Int}> where a in 0.., b in 0.., b whole, e in ..2, e whole
+    facts : Table<{a: Int, b: Int, c: Int, e: Int}> where a in 0.., b in 0.., e in ..2
     |}]
 ;;
 
@@ -146,4 +160,81 @@ lost := mad_of([1.0, 2.0, 4.0])|};
     mad_of : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     lost : Float?
     |}]
+;;
+
+let%expect_test "a reduction reads Bool when its definition does" =
+  show
+    {|share := d |> summarize(a := mean(x > 1.5), by = g)
+vector := mean([TRUE, FALSE])|};
+  show {|spread := sd([TRUE, FALSE])|};
+  [%expect
+    {|
+    share : Table<{g: String, a: Float}>
+    vector : Float?
+    type-mismatch: Expected Float, found Bool
+    |}]
+;;
+
+let domain_checks source =
+  let program = Printf.sprintf "d := read_csv(\"%s\")\n%s" data source in
+  let _, items = Elaborate.program (scope ()) (Frontend.read program) in
+  List.iter
+    (fun target ->
+       let module B = (val Backend.of_target target) in
+       let code = B.statements (Host.checking (B.names Here)) items in
+       Printf.printf
+         "%s: %d\n"
+         (Target.name target)
+         (List.length (Astring.String.cuts ~sep:"outside that" code) - 1))
+    Target.all
+;;
+
+let%expect_test "a count of present values divides their sum without a check" =
+  let own =
+    {|own(x) := {
+  count := sum(some(x))
+  middle := sum(x) / count
+  middle + sum(Float(x) - middle) / count
+}|}
+  in
+  let show uses = domain_checks (own ^ "\n" ^ uses) in
+  show "a := d |> summarize(a := own(x), b := own(i), by = g)";
+  show "b := d |> summarize(a := own(m, missing = skip), by = g)";
+  show "xs := [1.0, 2.0]\nc := own(xs)";
+  [%expect
+    {|
+    r-tidypolars: 0
+    r-dplyr: 0
+    python-polars: 0
+    r-tidypolars: 0
+    r-dplyr: 0
+    python-polars: 0
+    r-tidypolars: 0
+    r-dplyr: 0
+    python-polars: 0
+    |}];
+  show "d2 := d |> summarize(a := sum(x) / sum(some(m)), by = g)";
+  show "e := d |> summarize(a := 1.0 / sum(some(x)), by = g)";
+  show "f := d |> summarize(a := sum(coalesce(m, 0.0)) / sum(some(m)), by = g)";
+  [%expect
+    {|
+    r-tidypolars: 1
+    r-dplyr: 1
+    python-polars: 1
+    r-tidypolars: 1
+    r-dplyr: 1
+    python-polars: 1
+    r-tidypolars: 1
+    r-dplyr: 1
+    python-polars: 1
+    |}]
+;;
+
+let%expect_test "the reference evaluator gives every external function a meaning" =
+  List.iter
+    (fun f ->
+       if Function.signature f <> None && not (Reference.defines f)
+       then print_endline (Function.name f))
+    Function.all;
+  [%expect {||}]
 ;;

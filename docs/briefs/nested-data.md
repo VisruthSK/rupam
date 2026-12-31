@@ -214,8 +214,8 @@ Decided: A for an array, and for lines `scan_ndjson` in r-tidypolars and
 
 Decided: the parser is `yyjsonr`. It is less well known than `jsonlite`, but on
 this file it is about 80 times faster and uses a third of the memory. On 26
-December 2026, three parsers read a 17 MB array of 80,000 nested records on a busy laptop, so
-only the comparison counts:
+December 2026, three parsers read a 17 MB array of 80,000 nested records on a
+busy laptop, so only the comparison counts:
 
 | Parser | Time | Peak R memory | Known by |
 | --- | --- | --- | --- |

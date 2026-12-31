@@ -1,0 +1,14 @@
+status = "active"
+title = "Across a row that can be missing"
+section = "tables.md#selectors-and-across"
+program = '''`across_row([a, b], sum)`'''
+expected = '''`missing-policy-required`'''
+
+[run]
+source = '''
+w := read_csv("conformance/data/across_row.csv")
+w |> mutate(total := across_row([a, b], sum))
+'''
+
+[expect]
+diagnostic = "missing-policy-required"

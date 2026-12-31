@@ -16,6 +16,7 @@ type ctx =
   { env : env
   ; level : int
   ; columns : T.row option
+  ; selected : (Syntax.expr -> string list) option
   ; facts : Types.t Fact.t
   ; stage : Rows.t
   ; whole : whole option
@@ -52,6 +53,7 @@ let context ?parameters ?(facts = Fact.draft) env =
   { env
   ; level = 1
   ; columns = None
+  ; selected = None
   ; stage = Rows.none
   ; whole = None
   ; facts = known_facts env facts
@@ -97,6 +99,10 @@ let scope ctx = ctx.empty
 let close ctx e = Requirement.close ctx.ledger e
 let surely_present t = T.presence_now t.T.presence = Some false
 
+let holds_stored_names { T.levels; _ } =
+  List.for_all (fun (tag, literal) -> literal = Text tag) levels
+;;
+
 let table_value span (t : C.table) =
   make span (T.single (Table (T.closed t.schema))) (C.table t)
 ;;
@@ -141,7 +147,7 @@ let single (x : C.expr) =
 (* A table's columns share their rows, which [ctx.empty] already accounts for. *)
 let beside_reductions ctx operands =
   if ctx.columns = None && !(ctx.reduced)
-  then beside ctx.locals ctx.level operands
+  then beside ctx.env.defined ctx.locals ctx.level operands
   else List.map snd operands
 ;;
 
@@ -167,6 +173,7 @@ let none level =
   { T.base = T.fresh_base level
   ; shape = T.fresh_shape ~allowed:row_shapes level
   ; presence = T.known_presence true
+  ; order = T.fresh_order level
   }
 ;;
 
@@ -293,6 +300,16 @@ and node ctx (x : Syntax.expr) : C.expr =
   | Name (reference, n) -> name ctx span reference n
   | Type_literal _ ->
     fail span Wrong_arguments "A record type is written only as a reader's schema ="
+  | Annotated
+      ( { form =
+            Call
+              ( { form = Name (Bare, "Table"); _ }
+              , [ (None, ({ form = List []; _ } as rows)) ] )
+        ; _
+        }
+      , a )
+    when lookup ctx.env "Table" = None ->
+    empty_table span rows (annotation ctx.env [] ctx.level a)
   | Annotated (inner, a) ->
     let v = here inner in
     let t = annotation ctx.env [] ctx.level a in
@@ -309,6 +326,9 @@ and node ctx (x : Syntax.expr) : C.expr =
     when match lookup ctx.env m with
          | Some (Module _) -> true
          | _ -> false -> foreign ctx span m f args
+  | Call ({ form = Field ({ form = Name (Bare, owner); _ }, tag); _ }, args)
+    when declares_constructors ctx owner ->
+    constructed ctx span { owner = Some owner; tag } args
   | Call (f, args) -> call ctx span f args
   | Pipe (v, { form = Call (f, args); _ }) -> call ctx span f ((None, v) :: args)
   | Pipe (v, f) -> call ctx span f [ None, v ]
@@ -319,7 +339,7 @@ and node ctx (x : Syntax.expr) : C.expr =
   | Binary (Or, a, b) ->
     let a = here a in
     binary ctx span Or a (expr (refine_operand ctx a false) b)
-  | Binary (op, a, b) -> binary ctx span op (here a) (here b)
+  | Binary (op, a, b) -> compared ctx span op (here a) (here b)
   | Chain (first, links) ->
     chain ctx span (here first) (List.map (fun (op, x) -> op, here x) links)
   | If (c, a, b) ->
@@ -329,7 +349,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     let a, b, t =
       common span (expr (refine ctx c true) a) (expr (refine ctx c false) b)
     in
-    let typ = pointwise span ctx.level [ pc; parts span a.typ; parts span b.typ ] t in
+    let branches = [ parts span a.typ; parts span b.typ ] in
+    let typ = pointwise ~ordered_as:branches span ctx.level (pc :: branches) t in
     close_scope ctx span typ.shape ~inside:[ c; a; b ];
     demand ctx ~reason:Condition c pc.presence;
     make typ (If (c, a, b))
@@ -337,7 +358,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     let v = here v
     and set = here set in
     let pv = parts ~allowed:row_shapes span v.typ in
-    expect span (T.vector (T.single pv.base)) set.typ;
+    text_beside_enum ctx.env pv.base set;
+    expect_alike span (Nested (T.vector (T.single pv.base))) (Nested set.typ);
     (match ctx.columns, (C.inlined set).node with
      | None, _ | Some _, List _ -> ()
      | Some _, _ -> fail set.span Wrong_arguments "%in% needs a list of values");
@@ -356,6 +378,8 @@ and node ctx (x : Syntax.expr) : C.expr =
     make
       (T.single (Record (T.closed (List.map (fun (n, (v : C.expr)) -> n, v.typ) fields))))
       (Record fields)
+  | Field ({ form = Name (Bare, owner); _ }, tag) when declares_constructors ctx owner ->
+    constructed ctx span { owner = Some owner; tag } []
   | Field (v, n) ->
     let v = here v in
     let t = T.fresh ctx.level in
@@ -376,27 +400,7 @@ and node ctx (x : Syntax.expr) : C.expr =
   | Lambda (params, body) ->
     lambda ctx span params body (List.map (fun _ -> T.fresh ctx.level) params)
   | Match (subject, arms) -> match_ ctx span (here subject) arms
-  | Match_present (subject, arms) ->
-    let subject = here subject in
-    (match T.presence_now subject.typ.presence, subject.typ with
-     | Some false, _ -> match_ ctx span subject arms
-     | Some true, _ -> match_ ctx span subject (present_arms span arms)
-     | None, typ ->
-       let view = C.retype (T.present typ) subject in
-       let present = match_ ctx span view arms in
-       let presence = typ.presence in
-       let none = make { present.typ with presence } Absent in
-       let arms =
-         match present.node with
-         | Match (_, arms) ->
-           List.map (fun (a : C.arm) -> { a with pattern = Present a.pattern }) arms
-         | _ -> assert false
-       in
-       make
-         { present.typ with
-           presence = T.join_presence ctx.level [ presence; present.typ.presence ]
-         }
-         (Match (subject, { pattern = Missing; guard = None; body = none } :: arms)))
+  | Match_present (subject, arms) -> match_present ctx span (here subject) arms
   | Fallback (a, b) -> Builtins.fallback ctx.level span (here a) (here b)
   | Sequence r ->
     let a = bound ctx Add (here r.first) r.first_edge.closed in
@@ -418,6 +422,13 @@ and node ctx (x : Syntax.expr) : C.expr =
       "Formulas (y ~ x) are reserved for the model and graphics libraries"
 
 and local ctx span n v_syntax body =
+  match lookup ctx.env n, v_syntax.form with
+  | Some (Wrapper _), Lambda (names, value) ->
+    let name, value = deconstruct n names value in
+    bound_locally ctx span name value body
+  | _ -> bound_locally ctx span n v_syntax body
+
+and bound_locally ctx span n v_syntax body =
   let assumed =
     match v_syntax.form with
     | Annotated (_, a) -> requirement ctx.env [] ctx.level a
@@ -517,7 +528,50 @@ and list ctx span (xs : C.expr list) =
     let presence =
       T.join_presence ctx.level (List.map (fun (p : T.t) -> p.presence) ps)
     in
-    make span (T.vector { T.shape; presence; base = value }) (List xs)
+    let order = followed span ctx.level ps in
+    make span (T.vector { T.shape; presence; base = value; order }) (List xs)
+
+and match_present ctx span (subject : C.expr) arms =
+  match T.presence_now subject.typ.presence, subject.typ with
+  | Some false, _ -> match_ ctx span subject arms
+  | Some true, _ -> match_ ctx span subject (present_arms span arms)
+  | None, typ ->
+    let view = C.retype (T.present typ) subject in
+    let present = match_ ctx span view arms in
+    let presence = typ.presence in
+    let none = make span { present.typ with presence } Absent in
+    let arms =
+      match present.node with
+      | Match (_, arms) ->
+        List.map (fun (a : C.arm) -> { a with pattern = Present a.pattern }) arms
+      | _ -> assert false
+    in
+    make
+      span
+      { present.typ with
+        presence = T.join_presence ctx.level [ presence; present.typ.presence ]
+      }
+      (Match (subject, { pattern = Missing; guard = None; body = none } :: arms))
+
+and declares_constructors ctx owner =
+  List.mem_assoc owner ctx.env.variants
+  &&
+  match lookup ctx.env owner with
+  | Some (Constructor _ | Shared_constructor _) | None -> true
+  | Some _ -> false
+
+and constructed ctx span named args =
+  match constructor ctx.env span named with
+  | Some (Constructor { scheme; arity }) ->
+    let values = List.map (fun (_, a) -> expr ctx a) args in
+    if List.length values <> arity
+    then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" named.tag arity);
+    (match T.instantiate ctx.level scheme with
+     | { base = Arrow (params, result); _ } ->
+       List.iter2 (fun p (v : C.expr) -> expect v.span p v.typ) params values;
+       make span result (Construct (named.tag, values))
+     | t -> make span t (Construct (named.tag, [])))
+  | _ -> fail span Unknown_constructor ("Unknown constructor " ^ named.tag)
 
 and name ctx span reference n =
   let make = make span in
@@ -541,6 +595,13 @@ and name ctx span reference n =
     | Some (Helper h) -> Some (passed ctx span n h)
     | Some (Constructor { scheme; arity = 0 }) ->
       Some (make (T.instantiate ctx.level scheme) (Construct (n, [])))
+    | Some (Shared_constructor _) ->
+      Some (constructed ctx span { owner = None; tag = n } [])
+    | Some (Wrapper _) ->
+      fail
+        span
+        Not_a_value
+        (Printf.sprintf "%s wraps one value. As a function, write fn(x) %s(x)" n n)
     | Some (Table_function _ | Constructor _ | Contract _ | Module _) | None -> None
   in
   let known = Option.fold ~none:[] ~some:T.known ctx.columns in
@@ -572,17 +633,28 @@ and name ctx span reference n =
            | Some (what, written) -> Diagnostic.needs_constant span ~what ~written
            | None ->
              make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 }))
+        | Some (Library f) when Scope.library_helper ctx.env n <> None ->
+          let h = Option.get (Scope.library_helper ctx.env n) in
+          let params, result = Helper.declared ctx.level h in
+          make
+            (T.single (Arrow (params, result)))
+            (Variable { name = Function.name f; stamp = 0 })
         | Some b ->
           make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 })
-        | None when List.mem_assoc n ctx.env.library ->
-          passed ctx span n (Helper.at span (List.assoc n ctx.env.library))
-        | None when List.mem_assoc n ctx.env.names ->
-          fail
-            span
-            Not_a_value
-            (n
-             ^ " reads its table's columns, so it can be called but not passed as a value"
-            )
+        | None
+          when List.mem_assoc n ctx.env.names
+               || List.mem_assoc n ctx.env.library
+               || Source.column_names n ->
+          (match List.assoc_opt n ctx.env.library with
+           | Some (Helper h) when not (List.mem_assoc n ctx.env.names) ->
+             passed ctx span n (Helper.at span h)
+           | _ ->
+             fail
+               span
+               Not_a_value
+               (n
+                ^ " reads its table's columns, so it can be called but not passed as a \
+                   value"))
         | None when List.mem_assoc n Syntax.taps ->
           fail
             span
@@ -594,6 +666,7 @@ and name ctx span reference n =
             List.map fst ctx.env.names
             @ Verb.names
             @ List.map fst Prelude.all
+            @ (Prelude.enum_reorder :: List.map fst Prelude.enum_makers)
             @ List.map fst ctx.env.library
           in
           (match closest n (columns @ names) with
@@ -737,6 +810,15 @@ and unary ctx span op (v : C.expr) =
   in
   make span (pointwise span ctx.level [ p ] value) (Unary (op, v))
 
+and compared ctx span op (a : C.expr) (b : C.expr) =
+  match op with
+  | Equal | Not_equal | Less | Greater | Less_equal | Greater_equal ->
+    let base (x : C.expr) = (parts x.span x.typ).base in
+    text_beside_enum ctx.env (base b) a;
+    text_beside_enum ctx.env (base a) b;
+    binary ctx span op a b
+  | _ -> binary ctx span op a b
+
 and binary ctx span op (a : C.expr) (b : C.expr) =
   let level = ctx.level in
   let allowed =
@@ -778,7 +860,8 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
       number pb.base;
       common ~allowed span a b
     | _ ->
-      let a, b, t = common ~allowed span a b in
+      let alike = op = Equal || op = Not_equal in
+      let a, b, t = common ~allowed ~alike span a b in
       ( a
       , b
       , (match op with
@@ -787,6 +870,7 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
            T.Bool
          | Equal | Not_equal -> T.Bool
          | Less | Greater | Less_equal | Greater_equal ->
+           tied span (parts a.span a.typ) (parts b.span b.typ);
            expect_base span (T.fresh_base ~kind:Comparable level) t;
            T.Bool
          | Add | Sub | Mul | Mod | Div | Power | Approx -> assert false) )
@@ -882,11 +966,46 @@ and invalid_text (b : Prelude.builtin) args : Prelude.builtin * _ =
 and convert ctx span n (target : Prelude.conversion) args =
   match target, args with
   | To_string, [ (None, value) ] ->
-    interpolate ctx span [ Slot { value; format = None; echo = None } ]
-  | (To_int | To_float), [ (None, value) ] ->
+    let text =
+      interpolate ctx span [ Slot { value; format = None; echo = None; written = "" } ]
+    in
+    (match text.node with
+     | Text [ Shown (({ node = Nominal _; typ; _ } as inner), None) ]
+       when T.repr typ.base = String -> C.respan span inner
+     | _ -> text)
+  | (To_int | To_float | To_bool | To_date | To_time), [ (None, value) ] ->
     let x = expr ctx value in
     let result (converted : C.expr) = C.respan span converted in
     (match target, T.repr (parts x.span x.typ).base with
+     | _, Newtype { holds; _ } when T.display_base holds = n -> result (unwrapped x)
+     | _, Enum enumeration -> stored ctx span n x enumeration
+     | _, (Newtype { holds; _ } as nominal) ->
+       fail
+         x.span
+         Type_mismatch
+         (Printf.sprintf
+            "%s() cannot convert %s, which wraps %s. Write %s(...) first"
+            n
+            (T.display_base nominal)
+            (T.display_base holds)
+            (T.display_base holds))
+     | (To_bool | To_date | To_time), Var _ ->
+       fail
+         x.span
+         Type_mismatch
+         (Printf.sprintf
+            "%s() unwraps a newtype over %s; give this value a type annotation"
+            n
+            n)
+     | (To_bool | To_date | To_time), other ->
+       fail
+         x.span
+         Type_mismatch
+         (Printf.sprintf
+            "%s() unwraps a newtype over %s, and this value is %s"
+            n
+            n
+            (T.display_base other))
      | To_float, (Float | Int | Var _) -> result (to_float x)
      | To_float, Bool -> result (converted x T.Float)
      | _, Int -> result x
@@ -914,6 +1033,123 @@ and convert ctx span n (target : Prelude.conversion) args =
          Type_mismatch
          (Printf.sprintf "%s() cannot convert %s" n (T.display_base other)))
   | _ -> fail span Wrong_arguments (n ^ " takes 1 argument")
+
+and stored ctx span target (x : C.expr) (enumeration : T.enumeration) =
+  let holds = T.display_base (T.stored_base enumeration) in
+  if holds <> target
+  then
+    fail
+      x.span
+      Type_mismatch
+      (Printf.sprintf
+         "%s stores %s values, so %s() does not apply"
+         (T.display_base (Enum enumeration))
+         holds
+         target);
+  stored_values ctx span x enumeration
+
+and stored_values ctx span x { name; levels; _ } =
+  let arm (tag, value) : Syntax.arm =
+    { pattern = Tag ({ owner = Some name; tag }, [])
+    ; guard = None
+    ; body = { form = Literal value; span }
+    }
+  in
+  match_present ctx span x (List.map arm levels)
+
+and as_enum ctx span n invalid args =
+  let row, args = invalid_text (Row (Parse (Stored_value [], invalid))) args in
+  match row, args with
+  | ( Row (Parse (_, invalid))
+    , [ (None, value); (None, { form = Name (_, name); span = at }) ] ) ->
+    let named =
+      Diagnostic.locate at (fun () ->
+        Terms.annotation ctx.env [] ctx.level (Named (name, [])))
+    in
+    (match T.repr named.base with
+     | Enum enumeration ->
+       Builtins.recoded
+         (builtins ctx)
+         span
+         ~taking:(T.stored_base enumeration)
+         ~mapping:enumeration.levels
+         invalid
+         enumeration
+         (expr ctx value)
+     | _ -> fail at Type_mismatch (name ^ " is not an enum"))
+  | _ -> fail span Wrong_arguments (Enum_declaration.advice ~called:n args)
+
+and enum_reorder ctx span n args =
+  let at, levels, value =
+    match args with
+    | [ (None, value)
+      ; (Some (Configures (Plain "levels")), { form = List levels; span })
+      ]
+    | [ (Some (Configures (Plain "levels")), { form = List levels; span })
+      ; (None, value)
+      ] -> span, levels, value
+    | _ ->
+      fail span Wrong_arguments (n ^ " takes one enum and levels = [..], listed in order")
+  in
+  let x = expr ctx value in
+  match T.repr (parts x.span x.typ).base with
+  | Enum source as base ->
+    let level (l : Syntax.expr) =
+      let given = expr ctx l in
+      text_beside_enum ctx.env base given;
+      match given.node with
+      | Construct (tag, []) ->
+        expect_base l.span base given.typ.base;
+        tag
+      | _ ->
+        fail l.span Type_mismatch ("A level here is a value of " ^ T.display_base base)
+    in
+    let listing = List.map level levels in
+    distinct_levels at listing;
+    List.iter
+      (fun (name, _) ->
+         if not (List.mem name listing)
+         then
+           fail
+             at
+             Nonexhaustive_match
+             (Printf.sprintf "levels leaves out %s. List every level once" name))
+      source.levels;
+    let order =
+      T.known_order { (T.declared_order source) with listing; reordered = Some at }
+    in
+    make span { x.typ with order } (Convert x)
+  | base ->
+    fail
+      x.span
+      Type_mismatch
+      ("enum_reorder takes an enum, and this value is " ^ T.display_base base)
+
+and distinct_levels span names =
+  if names = [] then fail span Wrong_arguments "An enum needs at least one level";
+  let rec repeated = function
+    | [] -> None
+    | name :: rest -> if List.mem name rest then Some name else repeated rest
+  in
+  Option.iter
+    (fun name -> fail span Duplicate_name ("The level " ^ name ^ " is listed twice"))
+    (repeated names)
+
+and wrap ctx span (newtype : T.newtype) args =
+  match args with
+  | [ (None, value) ] ->
+    let x = expr ctx value in
+    let p = parts x.span x.typ in
+    let x =
+      if newtype.holds = Float
+      then to_float x
+      else (
+        expect_base x.span newtype.holds p.base;
+        x)
+    in
+    Option.iter (require ctx x.span x) newtype.within;
+    C.respan span (wrapped x newtype)
+  | _ -> fail span Wrong_arguments (newtype.name ^ " wraps 1 value")
 
 and whole ctx (x : C.expr) =
   let known = Fact.interval ctx.facts x in
@@ -953,6 +1189,12 @@ and call ctx span (f : Syntax.expr) args =
        table_value span (Source.table ctx.env span n ~location:(location ctx) args)
      | None, (None, rows) :: rest when n = "Table" -> rows_table ctx span rows rest
      | None, (None, t) :: rest when n = "lookup" -> lookup_row ctx span t rest
+     | None, (None, t) :: rest when n = "pull" -> pulled_column ctx span t rest
+     | None, _ when n = "across_row" -> across_row ctx span args
+     | None, [ (None, t) ] when Source.column_names n && lookup ctx.env n = None ->
+       column_names ctx span t
+     | None, _ when Source.column_names n && lookup ctx.env n = None ->
+       fail span Wrong_arguments (n ^ " takes a table, " ^ n ^ "(t)")
      | None, _ -> named_call ctx span f n args)
   | _ -> apply_syntax ctx span f args
 
@@ -968,7 +1210,8 @@ and rows_table ctx span (rows : Syntax.expr) rest =
     fail
       rows.span
       Wrong_arguments
-      "A table with no records has no columns to infer. Read or filter one instead"
+      "A table with no records has no columns to infer. Give its row type, as in t: \
+       Table<{id: Int}> := Table([])"
   | List items ->
     let items = List.map fields items in
     let names = List.map fst (snd (List.hd items)) in
@@ -994,14 +1237,22 @@ and rows_table ctx span (rows : Syntax.expr) rest =
           rows.span
           Wrong_arguments
           (Printf.sprintf "Every record holds None for %s, so its type is unknown" name);
-      List.iter (fun (c : C.expr) -> ignore (single c)) cells;
+      List.iter
+        (fun (c : C.expr) ->
+           ignore (single c);
+           ignore (Verbs.storable c.span c))
+        cells;
       match (list ctx rows.span cells).node with
       | List cells ->
-        let base = T.scalar (List.hd cells).typ in
+        let first = (List.hd cells).typ in
+        let order =
+          followed rows.span ctx.level (List.map (fun (c : C.expr) -> c.typ) cells)
+        in
+        let single = { (T.single (T.scalar first)) with order } in
         let typ =
           if List.exists (fun (c : C.expr) -> T.is_optional c.typ) cells
-          then T.optional (T.single base)
-          else T.single base
+          then T.optional single
+          else single
         in
         { column = name; holds = typ; cells }
       | _ -> assert false
@@ -1025,10 +1276,103 @@ and rows_table ctx span (rows : Syntax.expr) rest =
       Unsupported_feature
       "Table takes the records themselves, [{a = 1}, {a = 2}], not a vector by name"
 
+and across_row ctx span args =
+  match args, ctx.selected with
+  | [ (None, selectors); (None, f) ], Some selected ->
+    let column name : Syntax.expr =
+      { form = Name (Column, name); span = selectors.span }
+    in
+    let values = List.map (fun name -> expr ctx (column name)) (selected selectors) in
+    let of_one_row (x : C.expr) = C.retype (T.element x.typ) x in
+    let shared = list ctx selectors.span (List.map of_one_row values) in
+    let value = T.element shared.typ in
+    (match T.repr value.base with
+     | Enum _ ->
+       fail selectors.span Unsupported_feature "across_row does not take enum columns yet"
+     | _ -> ());
+    let values =
+      List.map
+        (fun (x : C.expr) ->
+           match T.repr value.base, T.repr x.typ.base with
+           | Float, Int -> to_float x
+           | _ -> x)
+        values
+    in
+    let facts = known_facts ctx.env Fact.draft in
+    let body =
+      expr
+        { ctx with
+          columns = Some (T.closed [ C.row_value, T.column value ])
+        ; selected = None
+        ; stage = Rows.fresh ()
+        ; whole = None
+        ; facts = Fact.with_rows ~nonempty:true facts
+        ; reduced = ref false
+        ; empty = T.known_presence false
+        ; enclosing = T.known_presence false
+        }
+        ((Verbs.application ~taking:"across_row takes" f).apply (column C.row_value))
+    in
+    if T.shape_now body.typ.shape <> Some Scalar
+    then
+      fail
+        f.span
+        Scalar_required
+        "across_row needs one value for each row, so its function must reduce, as mean \
+         and fn(x) max(x) - min(x) do";
+    let row = (List.hd values).typ in
+    let typ = { row with base = body.typ.base; presence = body.typ.presence } in
+    make span typ (Rowwise { values; body })
+  | [ (None, _); (None, _) ], None ->
+    fail
+      span
+      Column_required
+      "across_row reads the columns of a table, so it belongs in a verb such as mutate"
+  | _ ->
+    fail
+      span
+      Wrong_arguments
+      "across_row takes the columns and one function, as in \
+       across_row(starts_with(\"quiz\"), mean)"
+
+and empty_table span (rows : Syntax.expr) (t : T.t) =
+  let fields =
+    match T.repr t.base with
+    | Table row -> T.known row
+    | _ -> fail span Type_mismatch ("Table([]) is a table, not " ^ T.display t)
+  in
+  if fields = []
+  then fail rows.span Wrong_arguments "A table needs a column. Name one in its row type";
+  let column (name, (typ : T.t)) : C.literal_column =
+    let holds = Verbs.storable rows.span (make rows.span typ Absent) in
+    if not (single_valued holds)
+    then
+      fail
+        rows.span
+        Unsupported_column_type
+        (T.display holds ^ " values cannot be stored in a column yet");
+    { column = name; holds; cells = [] }
+  in
+  let columns = List.map column fields in
+  table_value
+    span
+    { source = Rows columns
+    ; stages_rev = []
+    ; schema = List.map (fun (c : C.literal_column) -> c.column, c.holds) columns
+    ; rest = None
+    ; keys = []
+    ; order = None
+    ; restricted = []
+    ; refinements = []
+    ; relations = []
+    }
+
 and lookup_row ctx span t rest =
   let t = table ctx t in
   match rest with
-  | [ (Some (Configures (Plain key) | Defines (Plain key)), value) ] ->
+  | [ ( Some (Configures (Plain key | Quoted key) | Defines (Plain key | Quoted key))
+      , value )
+    ] ->
     let typ =
       match List.assoc_opt key t.schema with
       | Some typ -> typ
@@ -1069,6 +1413,26 @@ and lookup_row ctx span t rest =
   | _ ->
     fail span Wrong_arguments "lookup takes a table and one key, lookup(t, k = value)"
 
+and column_names ctx span t =
+  let t = table ctx t in
+  if t.rest <> None
+  then
+    fail
+      span
+      Unsupported_feature
+      "This table may have more columns than its type names, so col_names cannot list \
+       them";
+  let name n = make span (T.single String) (Constant (Text n)) in
+  make span (T.vector (T.single String)) (List (List.map name (C.names t)))
+
+and pulled_column ctx span t rest =
+  match rest with
+  | [ (None, column) ] ->
+    let t = Verbs.pull (stage_context ctx) span (table ctx t) column in
+    let typ = T.element (snd (List.hd t.schema)) in
+    make span (T.vector typ) (C.pull t)
+  | _ -> fail span Wrong_arguments "pull takes a table and one column, pull(t, column)"
+
 and named_call ctx span f n args =
   let helper (h : helper) =
     let missing, syntax = arguments ctx span n args in
@@ -1077,7 +1441,9 @@ and named_call ctx span f n args =
     helper_call ctx span n h (List.map2 read (Scope.parameter_types h) syntax) ~missing
   in
   match lookup ctx.env n, Prelude.find n, List.assoc_opt n ctx.env.library with
-  | None, None, Some h -> helper (Helper.at span h)
+  | None, None, Some (Helper h) -> helper (Helper.at span h)
+  | None, None, Some (Table_function template) ->
+    expand ctx span n (Template.at span template) args
   | None, None, None when Builtins.window n <> None ->
     let given, args =
       List.partition (fun (label, _) -> label = Some (Configures (Plain "missing"))) args
@@ -1094,6 +1460,11 @@ and named_call ctx span f n args =
     Builtins.windowed (builtins (unguarded ctx)) span n kind ~missing args
   | None, None, None when Prelude.conversion n <> None ->
     convert ctx span n (Option.get (Prelude.conversion n)) args
+  | None, None, None when Prelude.enum_maker n <> None ->
+    obligate ctx span (as_enum ctx span n (Option.get (Prelude.enum_maker n)) args)
+  | None, None, None when List.mem n Prelude.former_enum_makers ->
+    fail span Unknown_name (Enum_declaration.renamed ~called:n args)
+  | None, None, None when n = Prelude.enum_reorder -> enum_reorder ctx span n args
   | None, Some b, _ ->
     let b, args = invalid_text b args in
     let missing, values = arguments ctx span n args in
@@ -1105,20 +1476,14 @@ and named_call ctx span f n args =
     let read =
       match b with
       | Reduction _ -> unguarded ctx
-      | Row _ | Coalesce -> ctx
+      | Row _ | Library _ | Coalesce -> ctx
     in
     obligate ctx span (Builtins.apply (builtins read) span n b ~missing values)
   | Some (Helper h), _, _ -> helper h
   | Some (Table_function template), _, _ -> expand ctx span n template args
-  | Some (Constructor { scheme; arity }), _, _ ->
-    let values = List.map (fun (_, a) -> expr ctx a) args in
-    if List.length values <> arity
-    then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" n arity);
-    (match T.instantiate ctx.level scheme with
-     | { base = Arrow (params, result); _ } ->
-       List.iter2 (fun p (v : C.expr) -> expect v.span p v.typ) params values;
-       make span result (Construct (n, values))
-     | t -> make span t (Construct (n, [])))
+  | Some (Wrapper newtype), _, _ -> wrap ctx span newtype args
+  | Some (Constructor _ | Shared_constructor _), _, _ ->
+    constructed ctx span { owner = None; tag = n } args
   | _ -> apply_syntax ctx span f args
 
 and apply_syntax ctx span f args =
@@ -1185,6 +1550,8 @@ and expand ctx span n (template : template) args =
       (fun env (p, x) -> bind env p (Inline { value = expr ctx x; rows = ctx.stage }))
       { expansion.closure with
         inputs = ctx.env.inputs
+      ; supply = ctx.env.supply
+      ; elaborated = ctx.env.elaborated
       ; binding = ctx.env.binding
       ; pending_rev = ctx.env.pending_rev
       }
@@ -1230,6 +1597,7 @@ and pass
     if T.shape_now pv.shape = Some T.Scalar && not (T.allows pp.shape T.Scalar)
     then on_scalar v.span;
     constrain v.span (fun () -> T.merge_shapes pp.shape pv.shape);
+    tied v.span pp pv;
     let v =
       match T.repr pp.base, T.repr pv.base with
       | Float, Int -> to_float v
@@ -1311,7 +1679,8 @@ and present_arms span arms =
   ; body = { Syntax.form = Literal Absent; span }
   }
   :: List.map
-       (fun (a : Syntax.arm) -> { a with pattern = Tag ("Some", [ a.pattern ]) })
+       (fun (a : Syntax.arm) ->
+          { a with pattern = Tag ({ owner = None; tag = "Some" }, [ a.pattern ]) })
        arms
 
 and foreign ctx span m f args =
@@ -1345,13 +1714,13 @@ and path ctx pieces =
     (List.map
        (function
          | Syntax.Text_piece s -> s
-         | Hole _ -> invalid_arg "Infer.path: the frontend parses every hole"
+         | Placeholder _ -> invalid_arg "Infer.path: the frontend rejects placeholders"
          | Slot { value; format = Some _; _ } ->
            fail
              value.span
              Unsupported_feature
              "A path piece takes no format spec; compute the text before the path"
-         | Slot { value; echo; format = None } ->
+         | Slot { value; echo; format = None; _ } ->
            let e = expr ctx value in
            (match constant_value ctx e with
             | Some c -> Option.value echo ~default:"" ^ C.constant_text c
@@ -1390,16 +1759,16 @@ and constant_value ctx (e : C.expr) : C.constant option =
 
 and interpolate ctx span pieces =
   let piece = function
-    | Hole _ -> invalid_arg "Infer.interpolate: the frontend parses every hole"
+    | Placeholder _ -> invalid_arg "Infer.interpolate: the frontend rejects placeholders"
     | Text_piece s -> [ C.Fixed s ], []
-    | Slot { value; format; echo } ->
-      let v = expr ctx value in
+    | Slot { value; format; echo; _ } ->
+      let v = unwrapped (expr ctx value) in
       let p = parts ~allowed:row_shapes v.span v.typ in
       let number = Option.map (fun f -> C.Number_format f) format in
       let format : C.format option =
         match T.repr p.base, format with
         | (Int | Float), _ -> number
-        | (Var _ | Bool | String | Path | Date | Time | Regex), None -> None
+        | (Var _ | Bool | String | Path | Date | Time | Regex | Enum _), None -> None
         | Var _, Some _ ->
           expect_base span (T.fresh_base ~kind:Number ctx.level) p.base;
           number
@@ -1441,19 +1810,20 @@ and pattern_interval ~integral (p : C.pattern) =
      | Some l, Some h -> Some (Interval.meet l h)
      | _ -> None)
   | Equals c -> Option.map (Interval.point ~integral) (value c)
-  | Named (_, p) | Present p -> pattern_interval ~integral p
+  | Named (_, p) | Present p | Unwrapped p -> pattern_interval ~integral p
   | _ -> None
 
 and pattern_exclusions ~integral (p : C.pattern) =
   match p with
   | Either ps -> List.concat_map (pattern_exclusions ~integral) ps
-  | Named (_, p) | Present p -> pattern_exclusions ~integral p
+  | Named (_, p) | Present p | Unwrapped p -> pattern_exclusions ~integral p
   | _ -> Option.bind (pattern_interval ~integral p) Interval.complement |> Option.to_list
 
-and bound_whole (p : C.pattern) =
+and bound_whole subject (p : C.pattern) =
   match p with
-  | Bind id | Named (id, _) -> Some id
-  | Present p -> bound_whole p
+  | Bind id | Named (id, _) -> Some (id, subject)
+  | Present p -> bound_whole subject p
+  | Unwrapped p -> bound_whole (unwrapped subject) p
   | _ -> None
 
 and restrict_subject facts (subject : C.expr) interval =
@@ -1478,9 +1848,9 @@ and match_ ctx span (subject : C.expr) syntax_arms =
     match T.shape_now t.shape, T.shape_now ps.shape with
     | (Some Scalar | None), _ -> { t with shape = ps.shape }
     | _, Some Scalar -> t
-    | _ -> { T.base = Nested t; shape = ps.shape; presence = T.known_presence false }
+    | _ -> { (T.single (Nested t)) with shape = ps.shape }
   in
-  let integral = T.repr (T.scalar subject.typ) = Int in
+  let integral = T.representation (T.scalar subject.typ) = Int in
   let excluded = ref [] in
   let arms =
     List.map
@@ -1495,12 +1865,12 @@ and match_ ctx span (subject : C.expr) syntax_arms =
                (Option.to_list within @ !excluded)
            in
            let ctx = { ctx with facts = assumed } in
-           match bound_whole p with
-           | Some id ->
+           match bound_whole subject p with
+           | Some (id, value) ->
              { ctx with
                facts =
                  Fact.restrict ctx.facts (Variable id) (Fact.interval ctx.facts subject)
-             ; locals = (id, C.replace ctx.locals subject) :: ctx.locals
+             ; locals = (id, C.replace ctx.locals value) :: ctx.locals
              }
            | None -> ctx
          in
@@ -1534,24 +1904,30 @@ and match_ ctx span (subject : C.expr) syntax_arms =
          { C.pattern = p; guard; body }, pb)
       syntax_arms
   in
-  (match
-     Exhaustive.uncovered
-       ~within:(Fact.interval ctx.facts subject)
-       ctx.env
-       level
-       view
-       syntax_arms
-   with
-   | Some p ->
-     fail
-       span
-       Nonexhaustive_match
-       ("Non-exhaustive match. Missing case " ^ Format.pattern p)
-   | None -> ());
-  make
-    span
-    (pointwise ~shaped:[ ps ] span level (List.map snd arms) result)
-    (Match (subject, List.map fst arms))
+  let uncovered =
+    Exhaustive.uncovered
+      ~within:(Fact.interval ctx.facts subject)
+      ctx.env
+      level
+      view
+      syntax_arms
+  in
+  match uncovered, List.map fst arms with
+  | Some p, _ ->
+    fail
+      span
+      Nonexhaustive_match
+      ("Non-exhaustive match. Missing case " ^ Format.pattern p)
+  | ( None
+    , [ { C.pattern = Unwrapped (Bind id); guard = None; body = { node = Variable v; _ } }
+      ] )
+    when id.stamp = v.stamp -> C.respan span (unwrapped subject)
+  | None, matched ->
+    make
+      span
+      (let bodies = List.map snd arms in
+       pointwise ~shaped:[ ps ] ~ordered_as:bodies span level bodies result)
+      (Match (subject, matched))
 
 and table ctx (x : Syntax.expr) : C.table =
   let e = expr { ctx with columns = None; stage = Rows.none } x in
@@ -1588,13 +1964,14 @@ and builtins ctx : Builtins.context =
   ; locals = ctx.locals
   ; reduced = ctx.reduced
   ; defined = ctx.env.defined
+  ; library = Scope.library_helper ctx.env
   ; constant = constant_value ctx
   ; promised = promised ctx
   }
 
 and stage_context ctx : Verbs.context =
   { expression =
-      (fun ?missing ?(earlier = []) ~rows (table : C.table) x ->
+      (fun ?missing ?(hidden = []) ?(earlier = []) ~rows (table : C.table) x ->
         let empty =
           T.known_presence
             (match (rows : Verbs.rows) with
@@ -1612,6 +1989,7 @@ and stage_context ctx : Verbs.context =
           { ctx with
             env
           ; columns = Some (Draft.row table)
+          ; selected = Some (Verbs.row_columns (stage_context ctx) ~hidden table)
           ; stage
           ; whole = None
           ; facts =
@@ -1627,6 +2005,7 @@ and stage_context ctx : Verbs.context =
   ; table = (fun x -> table ctx x)
   ; missing = ctx.env.missing
   ; group_missing = ctx.env.group_missing
+  ; scalar = (fun x -> expr { ctx with columns = None } x)
   ; constant = (fun x -> constant_value ctx (expr { ctx with columns = None } x))
   ; levels =
       (fun t name ->
@@ -1634,4 +2013,18 @@ and stage_context ctx : Verbs.context =
         | Some t -> ctx.env.inputs.levels ctx.env (Lower.table ctx.env t) name
         | None -> assert false)
   }
+;;
+
+let stored_columns ctx span (t : C.table) =
+  List.fold_left
+    (fun (t : C.table) (name, (typ : T.t)) ->
+       match T.repr (T.present typ).base with
+       | Enum enumeration when not (holds_stored_names enumeration) ->
+         let column = make span (T.column typ) (Column name) in
+         let within = { ctx with columns = Some (Draft.row t) } in
+         let value = stored_values within span column enumeration in
+         Verbs.assign (stage_context ctx) span t ~by:[] name value
+       | _ -> t)
+    t
+    t.schema
 ;;

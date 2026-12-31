@@ -1,0 +1,38 @@
+status = "active"
+title = "Constant column inside larger expressions"
+section = "stdlib.md#transforms"
+program = '''the spread of a constant column inside a sum, `center(x)`, `scale(x)` and two helpers that use `mean(x)` and `sd(x)`, by group and over a whole table'''
+expected = '''`0.0` from `var` and `center`, `1.0` from the sum, and `None` from every division by the spread'''
+
+[run]
+source = '''
+own(x) := (x - mean(x)) / nonzero(sd(x))
+flat(x) := sd(x) == 0.0
+values := Table([{g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "a", x = 0.1}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}, {g = "b", x = 0.7}])
+windowed := values |> mutate(v := var(x), larger := 1.0 + 1e20 * sd(x), middle := center(x), scaled := scale(x), mine := own(x), same := flat(x), by = g)
+tenths := values |> filter(g == "a") |> mutate(v := var(x), larger := 1.0 + 1e20 * sd(x), middle := center(x), scaled := scale(x), mine := own(x), same := flat(x))
+sevenths := values |> filter(g == "b") |> mutate(v := var(x), larger := 1.0 + 1e20 * sd(x), middle := center(x), scaled := scale(x), mine := own(x), same := flat(x))
+result := bind_rows(windowed, tenths, sevenths) |> select(g, v, larger, middle, scaled, mine, same)
+'''
+
+[expect]
+type = '''Table<{g: String, v: Float?, larger: Float?, middle: Float, scaled: Float?, mine: Float?, same: Bool?}>'''
+value = '''g,v,larger,middle,scaled,mine,same
+"a",0.0,1.0,0.0,None,None,TRUE
+"a",0.0,1.0,0.0,None,None,TRUE
+"a",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"a",0.0,1.0,0.0,None,None,TRUE
+"a",0.0,1.0,0.0,None,None,TRUE
+"a",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE
+"b",0.0,1.0,0.0,None,None,TRUE'''

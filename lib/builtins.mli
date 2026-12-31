@@ -8,6 +8,7 @@ type context =
   ; locals : (Draft.id * Draft.expr) list
   ; reduced : bool ref
   ; defined : (string * Scope.defined) list
+  ; library : string -> Scope.helper option
   ; constant : Draft.expr -> Draft.constant option
   ; promised : Prelude.row -> Draft.expr -> bool
   }
@@ -23,6 +24,16 @@ val apply
   -> Prelude.builtin
   -> missing:Draft.policy option
   -> Syntax.expr list
+  -> Draft.expr
+
+val recoded
+  :  context
+  -> Syntax.span
+  -> taking:Types.base
+  -> mapping:(string * Syntax.literal) list
+  -> Prelude.invalid
+  -> Types.enumeration
+  -> Draft.expr
   -> Draft.expr
 
 val fallback : int -> Syntax.span -> Draft.expr -> Draft.expr -> Draft.expr

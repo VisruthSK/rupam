@@ -3,6 +3,9 @@ val digits : int -> float -> string
 val default_digits : int
 val rounded : digits:int -> float -> string
 val bool : bool -> string
+val revealed : string -> string
+val cell : string -> string
+val host_literal : string -> string
 val quote : string -> string
 val source : string -> string
 val literal : string -> string

@@ -1,0 +1,13 @@
+status = "active"
+title = "Text that names a runtime helper"
+section = "syntax.md#literals"
+program = '''`"call rp_int_sum"`'''
+expected = '''the text; the generated script defines no helper it does not call'''
+
+[run]
+source = '''
+"call rp_int_sum"
+'''
+
+[expect]
+value = '''"call rp_int_sum"'''

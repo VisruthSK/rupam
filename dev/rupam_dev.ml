@@ -2,31 +2,34 @@ open Rupam
 open Rupam_native
 open Cmdliner
 
-let source path =
-  let buf = Lexing.from_string (In_channel.with_open_text path In_channel.input_all) in
-  Lexing.set_filename buf path;
-  buf
-;;
+let source path = In_channel.with_open_text path In_channel.input_all
 
-let span buf =
-  Sexplib0.Sexp.to_string (Syntax.sexp_of_span (buf.Lexing.lex_start_p, buf.lex_curr_p))
-;;
-
-let token_lines buf =
+let token_lines ?file text =
+  let source = Lexer.create ?file text in
   let rec loop acc =
-    match Lexer.token buf with
-    | Parser.EOF -> List.rev acc
-    | _ -> loop (Printf.sprintf "%s  %s" (span buf) (Lexing.lexeme buf) :: acc)
+    match Lexer.next source with
+    | Parser.EOF, _, _ -> List.rev acc
+    | _, start, finish ->
+      let span = Syntax.sexp_of_span (start, finish) in
+      loop
+        (Printf.sprintf
+           "%s  %s"
+           (Sexplib0.Sexp.to_string span)
+           (Lexer.text source (start, finish))
+         :: acc)
   in
   loop []
 ;;
 
-let tokens path = List.iter print_endline (token_lines (source path))
+let tokens path = List.iter print_endline (token_lines ~file:path (source path))
 let sexp = Sexplib0.Sexp.to_string_hum
 let syntax_lines items = List.map (fun item -> sexp (Syntax.sexp_of_item item)) items
-let syntax path = List.iter print_endline (syntax_lines (Frontend.parse (source path)))
 
-let elaborate_buffer directory buf =
+let syntax path =
+  List.iter print_endline (syntax_lines (Frontend.read ~file:path (source path)))
+;;
+
+let elaborate_source ?file directory source =
   let project = Project.load directory in
   snd
     (Elaborate.program
@@ -35,10 +38,10 @@ let elaborate_buffer directory buf =
           ~directory
           ~strict:project.strict.value
           ())
-       (Frontend.parse buf))
+       (Frontend.read ?file source))
 ;;
 
-let elaborate path = elaborate_buffer (Filename.dirname path) (source path)
+let elaborate path = elaborate_source ~file:path (Filename.dirname path) (source path)
 let ir_lines items = List.map (fun item -> sexp (Program.sexp_of_item item)) items
 
 let transform_ir binding path =
@@ -102,12 +105,9 @@ let mcp () =
   let open Dev_mcp in
   let directory = Sys.getcwd () in
   let get = List.assoc in
-  let buffer args =
-    let buf = Lexing.from_string (get "source" args) in
-    Lexing.set_filename buf "<mcp>";
-    buf
-  in
-  let items args = elaborate_buffer directory (buffer args) in
+  let file = "<mcp>" in
+  let submitted = get "source" in
+  let items args = elaborate_source ~file directory (submitted args) in
   let lines xs = `String (String.concat "\n" xs) in
   let source_tool name description call =
     { name; description; parameters = [ Text "source" ]; call }
@@ -126,9 +126,9 @@ let mcp () =
     [ source_tool "check" "Check a Rupam program." (fun args ->
         `List (List.filter_map Protocol.item (items args)))
     ; source_tool "tokens" "Inspect the lexer tokens and spans." (fun args ->
-        lines (token_lines (buffer args)))
+        lines (token_lines ~file (submitted args)))
     ; source_tool "syntax" "Inspect the parsed Rupam syntax tree." (fun args ->
-        lines (syntax_lines (Frontend.parse (buffer args))))
+        lines (syntax_lines (Frontend.read ~file (submitted args))))
     ; source_tool "typed" "Inspect inferred types and schemas." (fun args ->
         lines (typed_lines (items args)))
     ; source_tool
@@ -152,7 +152,7 @@ let mcp () =
            let value (e : Program.expr) v =
              `Assoc
                [ "type", `String (Ground.display e.typ)
-               ; "value", `String (Reference.display v)
+               ; "value", `String (Reference.display e.typ v)
                ]
            in
            let bindings =

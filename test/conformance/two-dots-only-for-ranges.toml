@@ -1,0 +1,13 @@
+status = "active"
+title = "Two dots are only for ranges"
+section = "syntax.md#ranges-and-indexing"
+program = '''`label(r: {name: String, ..rest}) := r.name`'''
+expected = '''`syntax-error` that shows `...rest`'''
+
+[run]
+source = '''
+label(r: {name: String, ..rest}) := r.name
+'''
+
+[expect]
+diagnostic = "syntax-error"

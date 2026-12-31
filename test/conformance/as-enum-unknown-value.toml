@@ -1,0 +1,15 @@
+status = "active"
+title = "Unknown value given to as_enum"
+section = "stdlib.md#parsing"
+program = '''`as_enum(name, Size)` where a row holds `tiny`'''
+expected = '''`parse-failure` in the session'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+s := Table([{name = "Mid"}, {name = "tiny"}])
+t := s |> mutate(size := as_enum(name, Size))
+'''
+
+[expect]
+diagnostic = "parse-failure"

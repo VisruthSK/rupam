@@ -1,0 +1,16 @@
+status = "active"
+title = "Second join key with another type"
+section = "tables.md#keys-and-joins"
+program = '''`left_join(l, r, by = [a, (b == w)])`'''
+expected = '''`join-keys`'''
+
+[run]
+source = '''
+l := Table([{a = 1, b = "x", v = 10}, {a = 1, b = "y", v = 20}, {a = 2, b = "x", v = 30}])
+r := Table([{a = 1, b = "x", w = 100}, {a = 2, b = "y", w = 200}])
+numbers := r |> select(-b)
+result := left_join(l, numbers, by = [a, (b == w)], relationship = one_to_one)
+'''
+
+[expect]
+diagnostic = "join-keys"

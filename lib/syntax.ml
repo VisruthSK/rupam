@@ -78,11 +78,17 @@ type binary =
   | Or
 [@@deriving sexp_of]
 
+type constructor =
+  { owner : string option
+  ; tag : string
+  }
+[@@deriving sexp_of]
+
 type pattern =
   | Precord of string list
   | Wildcard
   | Bind of string
-  | Tag of string * pattern list
+  | Tag of constructor * pattern list
   | Ptuple of pattern list
   | Pliteral of literal
   | Prange of range
@@ -126,7 +132,12 @@ and comparison =
   | At_most
 [@@deriving sexp_of]
 
-type variant = string * (string * annotation) list [@@deriving sexp_of]
+type variant =
+  { constructor : string
+  ; fields : (string * annotation) list
+  ; stored : literal option
+  }
+[@@deriving sexp_of]
 
 let type_arguments = [ "schema" ]
 
@@ -138,6 +149,7 @@ let american name =
   | "categorise" -> "categorize"
   | "colour" -> "color"
   | "colours" -> "colors"
+  | "column_names" -> "col_names"
   | name -> name
 ;;
 
@@ -167,19 +179,19 @@ and arm =
 
 and piece =
   | Text_piece of string
-  | Hole of hole
+  | Placeholder of placeholder
   | Slot of slot
 
-and hole =
+and placeholder =
   { at : span
-  ; source : string
-  ; spec : string option
+  ; name : string
   }
 
 and slot =
   { value : expr
   ; format : string option
   ; echo : string option
+  ; written : string
   }
 
 and form =
@@ -226,7 +238,8 @@ let sexp_of_parameter = function
 
 type declaration =
   | Alias of string * string list * annotation
-  | Type of string * string list * variant list
+  | Type of string * string list * variant list * string list
+  | Newtype of string * annotation * string list
   | Import of string * string
   | Contract of string * string
   | Setting of string * string
@@ -276,7 +289,7 @@ let binary_symbol = function
 
 let piece f = function
   | Slot s -> Slot { s with value = f s.value }
-  | (Text_piece _ | Hole _) as piece -> piece
+  | (Text_piece _ | Placeholder _) as piece -> piece
 ;;
 
 let map f x =

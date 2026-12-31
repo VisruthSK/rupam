@@ -99,7 +99,7 @@ let evaluate ?(root = Sys.getcwd ()) source =
   let found = ref [] in
   let report v = found := v :: !found in
   match
-    let declarations = Frontend.parse (Lexing.from_string source) in
+    let declarations = Frontend.read source in
     let scope, items =
       Elaborate.program
         (Elaborate.environment ~inputs ~directory:root ~strict:true ())
@@ -120,13 +120,13 @@ let evaluate ?(root = Sys.getcwd ()) source =
            match Reference.rows v with
            | Some (names, rows) ->
              String.concat "\n" (List.map (String.concat ",") (names :: rows))
-           | None -> Reference.display v
+           | None -> Reference.display e.typ v
          in
          Some (Ground.display e.typ), Option.map render (List.assoc_opt id.stamp env)
        | (Show e | Write (e, _)) :: _ ->
          ( Some (Ground.display e.typ)
          , Option.map
-             (fun (_, v) -> Reference.display v)
+             (fun ((e : Program.expr), v) -> Reference.display e.typ v)
              (List.nth_opt (List.rev shown) 0) )
        | Variant _ :: _ | [] -> None, None)
   with
@@ -149,12 +149,14 @@ let evaluate ?(root = Sys.getcwd ()) source =
     }
 ;;
 
-let cell = function
-  | Arrow_result.Missing -> "None"
+let cell typ (value : Arrow_result.value) =
+  match value with
+  | Missing -> "None"
   | Unsupported -> "?"
   | Bool b -> Display.bool b
   | Int i -> Int64.to_string i
   | Float f -> Display.float f
+  | Text s when Ground.levels typ <> None -> s
   | Text s -> Display.quote s
   | Date d -> Display.date_literal (Calendar.to_iso d)
   | Time t -> Display.time_literal (Time_of_day.to_iso t)
@@ -162,10 +164,10 @@ let cell = function
 
 let rows session name =
   let result = Session.result session (Session.table session name) in
-  let names = List.map fst (Session.table session name).schema in
-  ( names
+  let schema = (Session.table session name).schema in
+  ( List.map fst schema
   , List.init (Session.total result) (fun row ->
-      List.map (fun n -> cell (snd (Session.cell result ~row n))) names) )
+      List.map (fun (n, typ) -> cell typ (snd (Session.cell result ~row n))) schema) )
 ;;
 
 let fits typ (value : Arrow_result.value) =
@@ -197,7 +199,7 @@ let misfit session name =
                    column
                    (row + 1)
                    name
-                   (cell value)
+                   (cell typ value)
                    (Ground.display typ)))
          (Seq.init (Session.total result) Fun.id))
     table.schema
@@ -269,7 +271,7 @@ let ordering source =
   match
     Elaborate.program
       (Elaborate.environment ~inputs ~directory:"." ~strict:true ())
-      (Frontend.parse (Lexing.from_string source))
+      (Frontend.read source)
   with
   | _, items ->
     (match List.rev items with
@@ -289,7 +291,7 @@ let refinements source =
   match
     Elaborate.program
       (Elaborate.environment ~inputs ~directory:"." ~strict:true ())
-      (Frontend.parse (Lexing.from_string source))
+      (Frontend.read source)
   with
   | env, _ ->
     (match List.rev (Scope.bindings env) with
@@ -367,6 +369,7 @@ let same ordering expected actual =
 
 let parquet_cell typ = function
   | None -> "None"
+  | Some text when Ground.levels typ <> None -> text
   | Some text ->
     (match Ground.scalar typ with
      | Bool -> Display.bool (text = "true")
@@ -381,6 +384,8 @@ let parquet_cell typ = function
      | Tuple _
      | Record _
      | Table _
+     | Enum _
+     | Newtype _
      | Arrow _
      | Nested _
      | Parameter _ -> text)
@@ -403,7 +408,7 @@ let on_script ?(root = Sys.getcwd ()) (target : Target.t) source =
     let env, items =
       Elaborate.program
         (Elaborate.environment ~inputs ~directory:root ~strict:true ())
-        (Frontend.parse (Lexing.from_string source))
+        (Frontend.read source)
     in
     let module B = (val Backend.of_target target) in
     let run program =
@@ -559,6 +564,10 @@ let on_compiled target fixture =
   | _ -> Unspecified
 ;;
 
+let load_library () =
+  ignore (Elaborate.environment ~directory:"." ~strict:true () : Scope.env)
+;;
+
 let on_targets target fixtures =
   if Target.runs_sessions target
   then (
@@ -572,7 +581,9 @@ let on_targets target fixtures =
               Session.Dev.reset session;
               fixture, check ~session fixture)
            fixtures))
-  else concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures
+  else (
+    load_library ();
+    concurrently 4 (fun fixture -> fixture, on_compiled target fixture) fixtures)
 ;;
 
 let on_target target fixture = snd (List.hd (on_targets target [ fixture ]))

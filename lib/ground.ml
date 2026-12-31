@@ -26,12 +26,21 @@ and base =
   | Record of row
   | Table of row
   | Variant of string * t list
+  | Enum of T.enumeration
+  | Newtype of newtype
   | Arrow of t list * t
   | Nested of t
   | Parameter of
       { stamp : int
       ; kind : T.kind
       }
+
+and newtype =
+  { name : string
+  ; holds : base
+  ; comparable : bool
+  ; within : Interval.t option
+  }
 
 and row =
   { fields : (string * t) list
@@ -51,7 +60,10 @@ let of_solved ?(parameter = fun _ _ -> ()) ?(rows = Rows.none) =
     | Column -> Column rows
   in
   let rec whole (t : T.t) =
-    { base = base t.base
+    { base =
+        (match T.repr t.base, T.enum_order t with
+         | Enum enumeration, Some order -> Enum (T.listed order enumeration)
+         | _ -> base t.base)
     ; shape = Option.map placed (T.shape_now t.shape)
     ; optional = T.presence_now t.presence
     }
@@ -71,6 +83,9 @@ let of_solved ?(parameter = fun _ _ -> ()) ?(rows = Rows.none) =
     | Record r -> Record (row r)
     | Table r -> Table (row r)
     | Variant (name, ts) -> Variant (name, List.map whole ts)
+    | Enum enumeration -> Enum enumeration
+    | Newtype { name; holds; comparable; within } ->
+      Newtype { name; holds = base holds; comparable; within }
     | Arrow (parameters, result) -> Arrow (List.map whole parameters, whole result)
     | Nested t -> Nested (whole t)
     | Var { contents = Unbound { stamp; kind; _ } } as variable ->
@@ -94,6 +109,10 @@ let to_solver ~parameter =
           T.known_shape (solver_shape shape))
     ; presence =
         Option.fold t.optional ~none:(T.fresh_presence max_int) ~some:T.known_presence
+    ; order =
+        (match t.base with
+         | Enum enumeration -> T.known_order (T.declared_order enumeration)
+         | _ -> T.fresh_order max_int)
     }
   and base : base -> T.base = function
     | Int -> Int
@@ -110,6 +129,9 @@ let to_solver ~parameter =
     | Record r -> Record (row r)
     | Table r -> Table (row r)
     | Variant (name, ts) -> Variant (name, List.map whole ts)
+    | Enum enumeration -> Enum enumeration
+    | Newtype { name; holds; comparable; within } ->
+      Newtype { name; holds = base holds; comparable; within }
     | Arrow (parameters, result) -> Arrow (List.map whole parameters, whole result)
     | Nested t -> Nested (whole t)
     | Parameter { stamp; kind } -> parameter stamp kind
@@ -174,6 +196,7 @@ let option_value t =
 ;;
 
 let element t = if is_vector t then t else { t with shape = Some Scalar }
+let position t = { t with shape = Some Scalar }
 
 let numeric = function
   | Int | Float -> true
@@ -184,22 +207,42 @@ let display t = T.display (solver () t)
 let display_base base = T.display_base (solver () (single base)).base
 let sexp_of_t t = Sexplib0.Sexp.Atom (display t)
 let sexp_of_base base = Sexplib0.Sexp.Atom (display_base base)
-let scalar t = t.base
+
+let scalar t =
+  match t.base with
+  | Newtype { holds; _ } -> holds
+  | Enum _ -> String
+  | base -> base
+;;
 
 let anything =
   { base = Parameter { stamp = 0; kind = Any }; shape = None; optional = None }
 ;;
+
+type scale =
+  { names : string list
+  ; ordered : bool
+  }
 
 let rec payload t =
   match t.base with
   | Nested inner when t.shape = Some Scalar -> payload inner
   | base -> base
 
+and scale t =
+  match payload t with
+  | Enum { levels; ordered; _ } -> Some { names = List.map fst levels; ordered }
+  | _ -> None
+
+and levels t = Option.map (fun scale -> scale.names) (scale t)
+
 and agree a b =
   match payload a, payload b with
   | Parameter _, _ | _, Parameter _ -> true
   | Tuple xs, Tuple ys -> agree_all xs ys
   | Variant (a, xs), Variant (b, ys) -> a = b && agree_all xs ys
+  | Newtype a, Newtype b -> a.name = b.name
+  | Enum a, Enum b -> T.same_enum a b
   | Arrow (xs, x), Arrow (ys, y) -> agree_all xs ys && agree x y
   | Nested x, Nested y -> agree x y
   | Record x, Record y | Table x, Table y ->

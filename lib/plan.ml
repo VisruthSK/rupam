@@ -10,7 +10,7 @@ let explain (t : C.table) =
     | Join j ->
       source j.left
       @ source j.right
-      @ [ Printf.sprintf "%s join on %s" (C.join_name j.kind) j.key ]
+      @ [ Printf.sprintf "%s join on %s" (C.join_name j.kind) (String.concat ", " j.on) ]
     | Rows _ -> [ "build a table from records" ]
     | Bind_rows tables ->
       List.concat_map source tables
@@ -32,6 +32,8 @@ let explain (t : C.table) =
       ^ if by = [] then "" else " by " ^ String.concat ", " by
     | Arrange _ -> "arrange"
     | Take n -> Printf.sprintf "take the first %d rows" n
+    | Sample { by = []; _ } -> "sample rows"
+    | Sample { by; _ } -> "sample rows by " ^ String.concat ", " by
     | Distinct _ -> "distinct rows"
     | Assert_key columns -> "check that " ^ String.concat ", " columns ^ " is a key"
     | Assert_present columns ->

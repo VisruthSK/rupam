@@ -1,0 +1,18 @@
+status = "active"
+title = "Tables that share an enum"
+section = "types.md#variants-and-enums"
+program = '''`bind_rows` of two columns made by `as_enum` with one type'''
+expected = '''one type, so the tables bind'''
+
+[run]
+source = '''
+type Side = | H = "h" | L = "l"
+a := Table([{x = "l"}]) |> mutate(x := as_enum(x, Side))
+b := Table([{x = "h"}]) |> mutate(x := as_enum(x, Side))
+r := bind_rows(a, b) |> arrange(x)
+'''
+
+[expect]
+value = '''x
+H
+L'''

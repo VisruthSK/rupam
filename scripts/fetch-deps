@@ -64,7 +64,7 @@ cp "$src"/common/inline_*.h "$out/include/nanoarrow/common/"
 cp "$src/ipc/flatcc_generated.h" "$out/include/nanoarrow/ipc/"
 cp "$src"/common/{array,array_stream,schema,utils}.c "$src"/ipc/{decoder,reader,codecs,encoder,writer}.c "$out/"
 cp "$flatcc"/src/runtime/{builder,emitter,refmap,verifier}.c "$out/"
-cp -r "$flatcc/include" "$flatcc/LICENSE" "$out/flatcc/"
+cp -R "$flatcc/include" "$flatcc/LICENSE" "$out/flatcc/"
 IFS=. read -r major minor patch <<< "$nanoarrow"
 cat > "$out/include/nanoarrow/nanoarrow_config.h" <<EOF
 #ifndef NANOARROW_CONFIG_H_INCLUDED

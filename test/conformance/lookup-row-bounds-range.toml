@@ -1,4 +1,4 @@
-status = "pending"
+status = "active"
 title = "A looked-up row bounds a range"
 section = "tables.md#keys-and-joins"
 program = '''a helper that looks up a row and sums `1..row.size`, over a size of 3'''

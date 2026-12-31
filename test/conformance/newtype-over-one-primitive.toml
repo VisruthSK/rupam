@@ -1,0 +1,13 @@
+status = "active"
+title = "A newtype wraps one primitive"
+section = "types.md#newtypes"
+program = '''`type Maybe = new Int?`'''
+expected = '''type error'''
+
+[run]
+source = '''
+type Maybe = new Int?
+'''
+
+[expect]
+diagnostic = "wrong-arguments"
