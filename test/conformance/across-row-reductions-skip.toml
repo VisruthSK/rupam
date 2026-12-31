@@ -10,7 +10,7 @@ t := Table([
   {id = 1, a = 2, b = None, c = 2, p = TRUE, q = None},
   {id = 2, a = None, b = None, c = None, p = None, q = None},
   {id = 3, a = 8, b = 2, c = 5, p = FALSE, q = FALSE},
-  {id = 4, a = None, b = 7, c = None, p = None, q = FALSE}
+  {id = 4, a = None, b = 6, c = None, p = None, q = FALSE}
 ])
 result := t |>
   mutate(
@@ -38,4 +38,4 @@ value = '''id,sum_,prod_,mean_,median_,var_,sd_,min_,max_,first_,last_,n_distinc
 1,4,4.0,2.0,2.0,0.0,0.0,2,2,2,2,1,TRUE,TRUE,3,1.3333333333333333
 2,None,None,None,None,None,None,None,None,None,None,0,FALSE,TRUE,3,None
 3,15,80.0,5.0,5.0,9.0,3.0,2,8,8,5,3,FALSE,FALSE,3,5.0
-4,7,7.0,7.0,7.0,None,None,7,7,7,7,1,FALSE,FALSE,3,2.3333333333333335'''
+4,6,6.0,6.0,6.0,None,None,6,6,6,6,1,FALSE,FALSE,3,2.0'''

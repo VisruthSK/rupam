@@ -2037,6 +2037,10 @@ module Tibbles = struct
     in
     match r with
     | Fold Add -> over "rowSums" columns
+    | Defined { exact = Within_range; r = { across_rows = Some name; _ }; _ }
+      when not (Host.integer input) ->
+      let raised = R.call "pmax" [ over name columns; extreme "pmin" ] in
+      R.call "pmin" [ raised; extreme "pmax" ]
     | Defined { r = { across_rows = Some name; _ }; _ } -> over name columns
     | Fold Least -> extreme "pmin"
     | Fold Greatest -> extreme "pmax"
