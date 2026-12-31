@@ -489,7 +489,10 @@ let constant_of ctx (e : C.expr) =
   | Variable id ->
     (match List.assoc_opt id.stamp ctx.known with
      | Some c -> Some c
-     | None -> Scope.Stamps.find_opt id.stamp ctx.env.constants)
+     | None ->
+       Option.bind
+         (Scope.Stamps.find_opt id.stamp ctx.env.constants)
+         (Constant.literal (Ground.solver () e.typ)))
   | _ -> None
 ;;
 

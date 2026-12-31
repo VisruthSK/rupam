@@ -460,7 +460,12 @@ let rec declaration env (d : Syntax.declaration) =
       else env
     in
     let env =
-      match Infer.constant_value ctx draft with
+      let value =
+        match Infer.constant_value ctx draft with
+        | Some c -> Some (Value.constant c)
+        | None -> Constant.evaluate env.constants draft
+      in
+      match value with
       | Some c -> { env with constants = Scope.Stamps.add id.stamp c env.constants }
       | None -> env
     in

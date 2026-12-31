@@ -66,7 +66,7 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
-  ; constants : Draft.constant Stamps.t
+  ; constants : Constant.known
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option

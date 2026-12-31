@@ -1,4 +1,4 @@
-module Stamps : Map.S with type key = int
+module Stamps : module type of Map.Make (Int)
 
 type parameter =
   { name : string
@@ -64,7 +64,7 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
-  ; constants : Draft.constant Stamps.t
+  ; constants : Constant.known
   ; variants : (string * (string * Types.scheme) list) list
   ; missing : Draft.policy option
   ; group_missing : Draft.policy option
