@@ -1,0 +1,13 @@
+status = "active"
+title = "Column count of a number"
+section = "tables.md#keys-and-joins"
+program = '''`n_col(5)`'''
+expected = '''an error: it takes a table'''
+
+[run]
+source = '''
+result := n_col(5)
+'''
+
+[expect]
+diagnostic = "not-a-table"
