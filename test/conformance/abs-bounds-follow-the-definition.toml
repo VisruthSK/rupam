@@ -1,0 +1,17 @@
+status = "active"
+title = "Bounds of abs follow its definition"
+section = "types.md#sign-interval-and-presence-refinements"
+program = '''`filter(x >= -3 and x <= 2, x % 2 == 1)`, then `match abs(x) { 0..3 => ... }` and `9 / abs(x)`'''
+expected = '''the match covers every value; the divisor is not zero'''
+
+[run]
+source = '''
+t := Table([{x = -3}, {x = 1}, {x = 2}, {x = 9}])
+  |> filter(x >= -3 and x <= 2, x % 2 == 1)
+  |> mutate(size := match abs(x) { 0..3 => abs(x) }, share := 9 / abs(x))
+'''
+
+[expect]
+value = '''x,size,share
+-3,3,3.0
+1,1,9.0'''

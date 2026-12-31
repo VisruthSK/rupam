@@ -1,0 +1,15 @@
+status = "active"
+title = "A library function kept under a name"
+section = "types.md#inference"
+program = '''`size := abs`, then `map` of `size` over Floats and over Ints'''
+expected = '''`size` keeps the type of `abs`, so both calls are accepted'''
+
+[run]
+source = '''
+size := abs
+direction := sign
+(map([-1.5, 2.5], size), map([-2, 3], size), map([-1.5, 2.0], direction), direction(-3))
+'''
+
+[expect]
+value = '''([1.5, 2.5], [2, 3], [-1, 1], -1)'''

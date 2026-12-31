@@ -13,6 +13,7 @@ type context =
   ; locals : (C.id * C.expr) list
   ; reduced : bool ref
   ; defined : (string * Scope.defined) list
+  ; library : string -> Scope.helper option
   ; constant : C.expr -> C.constant option
   ; promised : Prelude.row -> C.expr -> bool
   }
@@ -287,6 +288,12 @@ let settle ctx =
 ;;
 
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
+  let b =
+    match b, values with
+    | Library f, [ _; _ ] when Function.name f = Prelude.row_name Round_digits ->
+      Prelude.Row Round_digits
+    | _ -> b
+  in
   let element (xs : C.expr) =
     Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)
   in
@@ -312,7 +319,6 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
   | Row row, values ->
     let row, values =
       match row, values with
-      | Round, [ _; _ ] -> Prelude.Round_digits, values
       | Parse (Primitive_text kind, Fails), [ x ] ->
         (match ctx.constant x with
          | Some (Text text) -> parsed_primitive x.span kind text
@@ -349,14 +355,20 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
      | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
      | _ -> e)
   | Library f, values ->
-    let params, result = Function.signature f in
+    let definition = ctx.library (Function.name f) in
+    let params, result =
+      match Function.signature f, definition with
+      | Some signature, _ -> signature
+      | None, Some h -> Helper.declared ctx.level h
+      | None, None -> invalid_arg ("Builtins.apply: the library defines no " ^ n)
+    in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
     scalar_row
       ctx
       span
       ~reads_missing:false
-      (fun xs -> C.Invoke (f, xs))
+      (fun xs -> C.Invoke (f, Option.map Helper.meaning definition, xs))
       params
       result
       values
@@ -414,8 +426,7 @@ and reduction ctx span n r missing (v : C.expr) =
     | Fold (Either | Both) ->
       expect_base span T.Bool value;
       v, { (T.single T.Bool) with presence = Option.value result ~default:pv.presence }
-    | Fold Multiply | Median -> to_float v, one_present T.Float
-    | Var -> to_float v, T.optional (T.single Float)
+    | Fold Multiply -> to_float v, one_present T.Float
     | Distinct | Count -> v, T.single Int
     | First | Last -> v, one_present value
   in

@@ -1,0 +1,3 @@
+(test
+ (name nested_calls)
+ (libraries rupam rupam_native rupam_work_counting))

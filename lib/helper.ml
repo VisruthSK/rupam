@@ -65,6 +65,24 @@ let freshen env e =
 
 let opened env (h : helper) copy = freshen env (retype copy h.body)
 
+let declared level (h : helper) =
+  let params, result = signature h (T.instantiation level h.scheme) in
+  List.iter
+    (fun (p : T.t) ->
+       if T.shape_now p.shape = None then T.restrict [ T.Scalar ] p.shape;
+       if T.shape_now p.shape = Some Scalar && T.presence_now p.presence = None
+       then T.set_presence p.presence false)
+    params;
+  params, result
+;;
+
+let meaning (h : helper) : (T.t, T.t C.grammar) Core.definition =
+  { parameters =
+      List.map2 (fun (p : parameter) t -> p.id, t) h.parameters (Scope.parameter_types h)
+  ; meaning = h.body
+  }
+;;
+
 let body env (h : helper) copy args =
   opened env h copy
   |> C.replace (List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args)
@@ -92,6 +110,7 @@ let propagates (id : C.id) body =
           | Absent
           | Column _
           | Reduce _
+          | Rowwise _
           | Window _
           | Count
           | If _
