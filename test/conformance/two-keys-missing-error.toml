@@ -2,7 +2,7 @@ status = "active"
 title = "Missing component of a join key is an error"
 section = "tables.md#keys-and-joins"
 program = '''`left_join(l, r, by = [a, b], missing = error, relationship = one_to_one)`'''
-expected = '''`missing-values` when the program runs'''
+expected = '''`missing-under-error` when the program runs'''
 
 [run]
 source = '''
