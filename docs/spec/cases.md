@@ -900,6 +900,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | constant-vector-prefix-means | Prefix means of constant vectors | `cummean` of `0.1` three times, and of `0.7` six times with a missing item under `skip` | the repeated value for every present item | active |
+| first-of-nested-values | first, last and coalesce of vectors in a vector | `first([[1], [2, 3]])`, `last([[1], [2, 3]])`, `coalesce([[1], [2]], [[3], [4]])` | `[1]`, `[2, 3]` and `[[1], [2]]`; `first` of no vectors is `None` | active |
 | map-and-reduce | Map and reduce | `map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)` | `[2,4,6]`; 6; ordinary host higher-order lowering permitted | active |
 | rev-and-unique-keep-missing | rev and unique keep missing values | `rev(["a", None])`; `unique(["a", None, "a", None, "b"])` | `[None, "a"]`; `["a", None, "b"]`: `None` is one value among the others | active |
 | unique-of-nested-values | unique and n_distinct of vectors, records and tuples | `unique([[1], [1], [2]])`; `n_distinct([{a = 1}, {a = 1}])` | `[[1], [2]]` and `1`: values are compared whole, whatever they hold | active |
