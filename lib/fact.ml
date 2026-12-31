@@ -36,6 +36,16 @@ type number =
   | Generic
   | Other
 
+type operands =
+  | Literals
+  | Whole_operands
+  | Unknown_operands
+
+type bound =
+  { numeric : bool
+  ; holds : operands
+  }
+
 type 't facts =
   { intervals : Interval.t Intervals.t
   ; relations : relation list
@@ -45,6 +55,7 @@ type 't facts =
   ; within : 't -> Interval.t option
   ; known : C.id -> Interval.t option
   ; values : C.id -> 't C.tree option
+  ; bound : (int * bound) list
   ; nonempty : bool
   }
 
@@ -57,6 +68,7 @@ let empty ~number ~within =
   ; helpers = (fun _ -> None)
   ; known = (fun _ -> None)
   ; values = (fun _ -> None)
+  ; bound = []
   ; number
   ; within
   ; nonempty = false
@@ -177,11 +189,36 @@ let numeric t typ =
   | Generic | Other -> false
 ;;
 
+let uses (id : C.id) body =
+  let count = ref 0 in
+  let counted (x : _ C.tree) =
+    (match x.node with
+     | Variable v when v.stamp = id.stamp -> incr count
+     | _ -> ());
+    false
+  in
+  ignore (C.exists counted body);
+  !count
+;;
+
+let applied parameters args (body : _ C.tree) =
+  let plain (x : _ C.tree) =
+    match (C.inlined x).node with
+    | Column _ | Variable _ | Constant _ | Absent -> true
+    | _ -> false
+  in
+  let placed, shared =
+    List.partition
+      (fun (id, x) -> plain x || uses id body <= 1)
+      (List.combine parameters args)
+  in
+  let body = if placed = [] then body else C.replace placed body in
+  List.fold_right (fun (id, x) body -> C.remake body (C.Let (id, x, body))) shared body
+;;
+
 let same_type_operands (e : _ C.tree) =
   match (C.inlined e).node with
-  | Unary (Negate, a) | Let (_, _, a) -> [ a ]
-  | Invoke (_, Some { parameters; meaning }, args) ->
-    [ C.replace (List.combine (List.map fst parameters) args) meaning ]
+  | Unary (Negate, a) -> [ a ]
   | Binary ((Add | Sub | Mul | Mod), a, b)
   | Builtin ((Pmin | Pmax), [ a; b ])
   | If (_, a, b)
@@ -190,15 +227,22 @@ let same_type_operands (e : _ C.tree) =
   | _ -> []
 ;;
 
+let bound t (id : C.id) = List.assoc_opt id.stamp t.bound
+
 let rec number : type t. t facts -> t C.tree -> bool =
   fun t e ->
   numeric t e.typ
   ||
-  let operands = same_type_operands e in
-  operands <> [] && List.for_all (number t) operands
-;;
+  match (C.inlined e).node with
+  | Variable id -> Option.fold (bound t id) ~none:false ~some:(fun b -> b.numeric)
+  | Let (id, value, body) -> number (binding t id value) body
+  | Invoke (_, Some { parameters; meaning }, args) ->
+    number t (applied (List.map fst parameters) args meaning)
+  | _ ->
+    let operands = same_type_operands e in
+    operands <> [] && List.for_all (number t) operands
 
-let rec subject_of : type t. t facts -> t C.tree -> subject option =
+and subject_of : type t. t facts -> t C.tree -> subject option =
   fun t e ->
   match (C.inlined e).node with
   | Column n -> Some (Column n)
@@ -206,27 +250,20 @@ let rec subject_of : type t. t facts -> t C.tree -> subject option =
   | Convert x when number t x -> subject_of t x
   | Nominal x -> subject_of t x
   | _ -> None
-;;
 
-type operands =
-  | Literals
-  | Whole_operands
-  | Unknown_operands
-
-let combined kinds =
+and combined kinds =
   if List.mem Unknown_operands kinds
   then Unknown_operands
   else if List.mem Whole_operands kinds
   then Whole_operands
   else Literals
-;;
 
-let holds_whole_values t e =
+and holds_whole_values : type t. t facts -> t C.tree -> bool =
+  fun t e ->
   Option.bind (subject_of t e) (interval_of t)
   |> Option.fold ~none:false ~some:Interval.whole
-;;
 
-let rec operands : type t. t facts -> t C.tree -> operands =
+and operands : type t. t facts -> t C.tree -> operands =
   fun t e ->
   match t.number e.typ with
   | Whole -> Whole_operands
@@ -236,10 +273,20 @@ let rec operands : type t. t facts -> t C.tree -> operands =
     (match (C.inlined e).node with
      | Constant (Int _ | Number _) | Absent -> Literals
      | Convert a -> operands t a
+     | Variable id ->
+       Option.fold (bound t id) ~none:Unknown_operands ~some:(fun b -> b.holds)
+     | Let (id, value, body) -> operands (binding t id value) body
+     | Invoke (_, Some { parameters; meaning }, args) ->
+       operands t (applied (List.map fst parameters) args meaning)
      | _ ->
        (match List.map (operands t) (same_type_operands e) with
         | [] -> Unknown_operands
         | kinds -> combined kinds))
+
+and binding : type t. t facts -> C.id -> t C.tree -> t facts =
+  fun t id value ->
+  let known = { numeric = number t value; holds = operands t value } in
+  { t with bound = (id.stamp, known) :: t.bound }
 ;;
 
 let integral t e = operands t e = Whole_operands
@@ -252,7 +299,7 @@ let rec expanded : type t. t facts -> t C.tree -> t C.tree =
   let known helper args =
     match t.helpers helper with
     | Some (parameters, body) when List.length parameters = List.length args ->
-      expanded t (C.replace (List.combine parameters args) body)
+      applied parameters (List.map (expanded t) args) (expanded t body)
     | _ -> C.map (expanded t) e
   in
   match e.node with
@@ -260,7 +307,7 @@ let rec expanded : type t. t facts -> t C.tree -> t C.tree =
   | Call { helper; args; _ } -> known helper args
   | Use { used; given; instance = None } -> known used given
   | Invoke (_, Some { parameters; meaning }, args) ->
-    expanded t (C.replace (List.combine (List.map fst parameters) args) meaning)
+    applied (List.map fst parameters) (List.map (expanded t) args) (expanded t meaning)
   | Column _ | Variable _ | Constant _ -> e
   | _ -> C.map (expanded t) e
 ;;
@@ -270,6 +317,15 @@ type derived =
   | Single of subject * Interval.t
 
 let relation_limit = 64
+
+let forgetting id t =
+  let other subject = not (same subject (Variable id)) in
+  { t with
+    intervals = Intervals.remove (Variable id) t.intervals
+  ; present = Subjects.remove (Variable id) t.present
+  ; relations = List.filter (fun r -> other r.first && other r.second) t.relations
+  }
+;;
 
 let rec interval : type t. t facts -> t C.tree -> Interval.t =
   fun t e ->
@@ -322,10 +378,6 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
          Interval.above ~integral:false ~closed:(not (List.for_all above args)) 0.0)
     | Builtin (Floor, [ a ]) ->
       Interval.rounded ~low:Float.floor ~high:Float.floor (interval t a)
-    | Builtin (Trunc, [ a ]) ->
-      Interval.rounded ~low:Float.trunc ~high:Float.trunc (interval t a)
-    | Builtin (Round, [ a ]) ->
-      Interval.rounded ~low:Float.floor ~high:Float.ceil (interval t a)
     | Builtin (Round_digits, [ _; digits ])
       when Interval.subset
              (interval t digits)
@@ -354,9 +406,16 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
        | Some i, Some j -> Interval.join i j
        | Some i, None | None, Some i -> i
        | None, None -> top)
+    | Let (id, value, body) -> interval (within t id value) body
     | _ -> top
   in
   Interval.for_values ~integral (Interval.meet known computed)
+
+and within : type t. t facts -> C.id -> t C.tree -> t facts =
+  fun t id value ->
+  let known = interval t value in
+  let inside = binding (forgetting id t) id value in
+  if number t value then learn inside (Variable id) known else inside
 
 and strict : type t. t facts -> t C.tree -> subject list =
   fun t e ->
@@ -368,6 +427,9 @@ and strict : type t. t facts -> t C.tree -> subject list =
   | Builtin ((Present | Absent), _) -> []
   | Builtin (_, args) | Invoke (_, _, args) -> List.concat_map (strict t) args
   | Lift (bound, body) -> List.concat_map (fun (_, v) -> strict t v) bound @ strict t body
+  | Let (id, value, body) ->
+    let read, others = List.partition (same (Variable id)) (strict t body) in
+    if read = [] then others else strict t value @ others
   | If (_, a, b) ->
     let either = Subjects.of_list (strict t b) in
     List.filter (fun subject -> Subjects.mem subject either) (strict t a)
@@ -675,7 +737,10 @@ and assume : type t. t facts -> t C.tree -> bool -> t facts =
          (List.concat_map (fun (_, v) -> strict t v) bound))
       bound
   | Let (id, value, body), _ ->
-    transfer (assume t body truth) ~from:(Variable id) ~onto:value
+    let inside = assume (within t id value) body truth in
+    let read = Subjects.mem (Variable id) inside.present in
+    let t = { (transfer inside ~from:(Variable id) ~onto:value) with bound = t.bound } in
+    forgetting id (if read then mark_present t (strict t value) else t)
   | _ -> if truth then mark_present t (strict t e) else t
 ;;
 
@@ -785,6 +850,7 @@ let rec carries : type t. t facts -> subject -> t C.tree -> bool =
   | Convert x | Nominal x | Unary (_, x) -> carries t subject x
   | Binary ((And | Or), _, _) -> false
   | Binary (_, a, b) -> carries t subject a || carries t subject b
+  | Let (id, value, body) -> carries (beneath t [ id, value ]) subject body
   | Lift (bound, body) -> carries (beneath t bound) subject body
   | Each (bound, body) -> carries (beneath t bound) subject body
   | _ -> false
@@ -793,6 +859,7 @@ let rec carries : type t. t facts -> subject -> t C.tree -> bool =
 let rec flagged : type t. t facts -> t C.tree -> subject option =
   fun t e ->
   match (resolved t e).node with
+  | Let (id, value, body) -> flagged (beneath t [ id, value ]) body
   | Builtin (Present, [ x ]) -> source t x
   | Lift (bound, body) -> flagged (beneath t bound) body
   | Each (bound, body) -> flagged (beneath t bound) body
@@ -803,6 +870,7 @@ let rec ones : type t. t facts -> t C.tree -> subject option =
   fun t e ->
   let is n x = Interval.as_point (interval t x) = Some n in
   match (resolved t e).node with
+  | Let (id, value, body) -> ones (beneath t [ id, value ]) body
   | If (flag, one, zero) when is 1.0 one && is 0.0 zero -> flagged t flag
   | Lift (bound, body) -> ones (beneath t bound) body
   | Each (bound, body) -> ones (beneath t bound) body
@@ -812,13 +880,14 @@ let rec ones : type t. t facts -> t C.tree -> subject option =
 let rec counted : type t. t facts -> t C.tree -> subject option =
   fun t e ->
   match (resolved t e).node with
+  | Let (id, value, body) -> counted (beneath t [ id, value ]) body
   | Lift (bound, body) -> counted (beneath t bound) body
   | Reduce (Fold Add, _, flags) -> ones t flags
   | _ -> None
 ;;
 
 let none_without_values : Prelude.reduction -> bool = function
-  | Fold (Add | Multiply | Least | Greatest) | Median | Var -> true
+  | Fold (Add | Multiply | Least | Greatest) -> true
   | Defined d -> d.none_without_values
   | Fold (Either | Both) | Distinct | First | Last | Count -> false
 ;;
@@ -826,6 +895,7 @@ let none_without_values : Prelude.reduction -> bool = function
 let rec missing_without : type t. t facts -> subject -> t C.tree -> bool =
   fun t subject e ->
   match (resolved t e).node with
+  | Let (id, value, body) -> missing_without (beneath t [ id, value ]) subject body
   | Lift (bound, body) -> missing_without (beneath t bound) subject body
   | Unary (_, x) -> missing_without t subject x
   | Binary ((Add | Sub | Mul | Div | Mod | Power), a, b) ->

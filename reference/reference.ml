@@ -334,9 +334,6 @@ let meanings =
   and two f = function
     | [ v; p ] -> Bool (f (text p) (text v))
     | _ -> invalid_arg "Expected two texts"
-  and date f = function
-    | [ Date d ] -> whole (f (Calendar.ymd d))
-    | _ -> invalid_arg "Expected a date"
   and time f = function
     | [ Time t ] -> whole (f t)
     | _ -> invalid_arg "Expected a time"
@@ -352,9 +349,6 @@ let meanings =
   ; "str_trim", one (fun s -> Text (trim_white s))
   ; "str_starts", two (fun prefix s -> String.starts_with ~prefix s)
   ; "str_ends", two (fun suffix s -> String.ends_with ~suffix s)
-  ; "year", date (fun (y, _, _) -> y)
-  ; "month", date (fun (_, m, _) -> m)
-  ; "day", date (fun (_, _, d) -> d)
   ; "hour", time Time_of_day.hour
   ; "minute", time Time_of_day.minute
   ; "second", time Time_of_day.second
@@ -389,12 +383,7 @@ let builtin e call (row : Prelude.row) args =
   | Accumulate, [ List xs; init; f ] ->
     List.fold_left (fun acc x -> call f [ acc; x ]) init xs
   | _, args when List.mem Missing args -> Missing
-  | Sign, [ v ] ->
-    let x = number v in
-    Int (Integer.of_int (if x > 0. then 1 else if x < 0. then -1 else 0))
   | Floor, [ v ] -> Float (floor (number v))
-  | Trunc, [ v ] -> Float (Float.trunc (number v))
-  | Round, [ v ] -> Float (round_even (number v))
   | Round_digits, [ v; d ] ->
     let scale = 10. ** number d in
     Float (round_even (number v *. scale) /. scale)
@@ -465,8 +454,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
   then Missing
   else (
     let xs = List.filter (( <> ) Missing) (Array.to_list values) in
-    let floats = List.map number in
-    let n = List.length xs in
     match reduction, xs with
     | Count, _ -> Int (Integer.of_int (Array.length values))
     | (First | Last), _ ->
@@ -485,7 +472,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
       then Missing
       else Bool (f = Both)
     | _, [] -> Missing
-    | Var, [ _ ] -> Missing
     | Fold Add, Int _ :: _ ->
       checked e (fun () -> Int (Integer.sum (List.map integer xs)))
     | Fold f, x :: rest ->
@@ -498,19 +484,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
         | Either | Both -> invalid_arg "Reference.aggregate: any and all are above"
       in
       checked e (fun () -> List.fold_left combine x rest)
-    | Median, _ ->
-      let sorted = Array.of_list (List.sort compare (floats xs)) in
-      Float
-        (if n mod 2 = 1
-         then sorted.(n / 2)
-         else (sorted.((n / 2) - 1) +. sorted.(n / 2)) /. 2.)
-    | Var, _ ->
-      let from_mean values =
-        let m = mean values in
-        List.map (fun x -> x -. m) values
-      in
-      let squares = List.map (fun d -> d *. d) (from_mean (from_mean (floats xs))) in
-      Float (List.fold_left ( +. ) 0. squares /. float_of_int (n - 1))
     | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
 ;;
 

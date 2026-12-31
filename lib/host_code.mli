@@ -3,6 +3,12 @@ type name =
   ; name : string
   }
 
+type operator =
+  | Greater
+  | Greater_equal
+  | Less
+  | Subtract
+
 type t =
   | Argument of int
   | Matching of matching
@@ -12,6 +18,8 @@ type t =
   | Call of name * argument list
   | Method of t * string * argument list
   | Attribute of t * string
+  | Operation of operator * t * t
+  | Applied of string * t * t
 
 and argument =
   | Positional of t

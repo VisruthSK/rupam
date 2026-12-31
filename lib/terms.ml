@@ -128,9 +128,9 @@ let rec entries locals (e : C.expr) =
 let rec found_beside defined locals read level (e : C.expr) =
   let go = found_beside defined locals read level in
   let by_one_value : Prelude.reduction -> bool = function
-    | Fold _ | Median | First | Last -> true
+    | Fold _ | First | Last -> true
     | Defined d -> (List.assoc d.name defined).of_one_value
-    | Var | Distinct | Count -> false
+    | Distinct | Count -> false
   in
   if T.presence_now e.typ.presence = Some false
   then None

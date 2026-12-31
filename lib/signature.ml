@@ -9,8 +9,7 @@ let row level (row : Prelude.row) =
   and date = T.single Date in
   let arrow args result = T.single (Arrow (args, result)) in
   match row with
-  | Sign -> [ number () ], int
-  | Floor | Trunc | Round -> [ float ], float
+  | Floor -> [ float ], float
   | Round_digits -> [ float; int ], float
   | Pmin | Pmax ->
     let a = number () in
@@ -64,7 +63,7 @@ let reduction level : Prelude.reduction -> T.t list * T.t = function
   | Fold ((Add | Least | Greatest) as fold) ->
     let a = T.optional (T.fresh ~kind:(folded fold) level) in
     [ a ], a
-  | Fold Multiply | Defined _ | Median | Var ->
+  | Fold Multiply | Defined _ ->
     [ T.optional (T.fresh ~kind:Number level) ], T.optional (T.single Float)
   | Fold (Either | Both) ->
     let a = T.optional (T.single Bool) in

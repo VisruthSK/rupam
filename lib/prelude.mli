@@ -19,10 +19,7 @@ val conversion : string -> conversion option
 val expected : parsed -> string
 
 type row =
-  | Sign
   | Floor
-  | Trunc
-  | Round
   | Round_digits
   | Pmin
   | Pmax
@@ -55,8 +52,6 @@ type combine =
 type reduction =
   | Fold of combine
   | Defined of Definition.t
-  | Median
-  | Var
   | Distinct
   | First
   | Last

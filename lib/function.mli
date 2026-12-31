@@ -26,4 +26,6 @@ val range : t -> range
 val overflows : t -> bool
 val vectorised_in_r : t -> bool
 val native : t -> native
+val whole_in_python : t -> Host_code.t option
+val hashes_in_python : t -> bool
 val sexp_of_t : t -> Sexplib0.Sexp.t

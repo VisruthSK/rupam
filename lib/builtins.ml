@@ -287,6 +287,12 @@ let settle ctx =
 ;;
 
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
+  let b =
+    match b, values with
+    | Library f, [ _; _ ] when Function.name f = Prelude.row_name Round_digits ->
+      Prelude.Row Round_digits
+    | _ -> b
+  in
   let element (xs : C.expr) =
     Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)
   in
@@ -312,7 +318,6 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
   | Row row, values ->
     let row, values =
       match row, values with
-      | Round, [ _; _ ] -> Prelude.Round_digits, values
       | Parse (Primitive_text kind, Fails), [ x ] ->
         (match ctx.constant x with
          | Some (Text text) -> parsed_primitive x.span kind text
@@ -418,8 +423,7 @@ and reduction ctx span n r missing (v : C.expr) =
     | Fold (Either | Both) ->
       expect_base span T.Bool value;
       v, { (T.single T.Bool) with presence = Option.value result ~default:pv.presence }
-    | Fold Multiply | Median -> to_float v, one_present T.Float
-    | Var -> to_float v, T.optional (T.single Float)
+    | Fold Multiply -> to_float v, one_present T.Float
     | Distinct | Count -> v, T.single Int
     | First | Last -> v, one_present value
   in

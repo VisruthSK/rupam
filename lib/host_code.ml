@@ -3,6 +3,12 @@ type name =
   ; name : string
   }
 
+type operator =
+  | Greater
+  | Greater_equal
+  | Less
+  | Subtract
+
 type t =
   | Argument of int
   | Matching of matching
@@ -12,6 +18,8 @@ type t =
   | Call of name * argument list
   | Method of t * string * argument list
   | Attribute of t * string
+  | Operation of operator * t * t
+  | Applied of string * t * t
 
 and argument =
   | Positional of t
@@ -42,6 +50,7 @@ let rec holes = function
   | Call (_, args) -> List.concat_map given args
   | Method (x, _, args) -> holes x @ List.concat_map given args
   | Attribute (x, _) -> holes x
+  | Operation (_, a, b) | Applied (_, a, b) -> holes a @ holes b
 
 and given = function
   | Positional x | Named (_, x) -> holes x

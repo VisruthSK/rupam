@@ -164,7 +164,7 @@ let%expect_test "each form of a solved node takes and gives its declared types" 
     "log of two values"
     amount.typ
     (Invoke (Function.named "log", None, [ amount; amount ]));
-  attempt "sign that changes type" amount.typ (Builtin (Sign, [ count ]));
+  attempt "floor that changes type" count.typ (Builtin (Floor, [ amount ]));
   attempt
     "mean of a Float"
     (Ground.single Float)
@@ -193,7 +193,7 @@ let%expect_test "each form of a solved node takes and gives its declared types" 
     log of a Float: built
     log of a String: refused
     log of two values: refused
-    sign that changes type: refused
+    floor that changes type: refused
     mean of a Float: built
     mean of a String: refused
     sum that changes type: refused

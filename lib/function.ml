@@ -25,6 +25,8 @@ type t =
   ; overflows : bool
   ; vectorised_in_r : bool
   ; native : native
+  ; whole_in_python : Host_code.t option
+  ; hashes_in_python : bool
   }
 
 let external_
@@ -51,10 +53,22 @@ let external_
   ; overflows
   ; vectorised_in_r
   ; native = { r; tidypolars; polars; python }
+  ; whole_in_python = None
+  ; hashes_in_python = false
   }
 ;;
 
-let defined ?(vectorised_in_r = false) name ~r ?(tidypolars = r) ~polars ~python () =
+let defined
+      ?(vectorised_in_r = false)
+      name
+      ~r
+      ?(tidypolars = r)
+      ~polars
+      ~python
+      ?(whole_in_python = within "float" python)
+      ?(hashes_in_python = false)
+      ()
+  =
   { name
   ; signature = None
   ; domain = None
@@ -62,6 +76,8 @@ let defined ?(vectorised_in_r = false) name ~r ?(tidypolars = r) ~polars ~python
   ; overflows = false
   ; vectorised_in_r
   ; native = { r; tidypolars; polars; python }
+  ; whole_in_python
+  ; hashes_in_python
   }
 ;;
 
@@ -128,15 +144,23 @@ let affix name ~r ~polars ~python ~before ~after =
     ~python:(meth x python [ arg 1 ])
 ;;
 
-let field name takes =
-  external_
+let field entry name =
+  entry
     name
-    [ takes ]
-    Int
     ~r:(double (call ~from:"lubridate" name [ x ]))
     ~polars:(int64 (meth (Attribute (x, "dt")) name []))
     ~python:(Attribute (x, name))
-    ()
+;;
+
+let date_field = field (fun name ~r ~polars ~python -> defined name ~r ~polars ~python ())
+
+let time_field =
+  field (fun name ~r ~polars ~python -> external_ name [ Time ] Int ~r ~polars ~python ())
+;;
+
+let by_sign over none under =
+  let when_ = call ~from:"pl" "when" [ Operation (over, x, Whole 0) ] in
+  meth (meth when_ "then" [ none ]) "otherwise" [ under ]
 ;;
 
 let vector name ~r ~python = defined name ~r ~polars:python ~python ()
@@ -200,12 +224,47 @@ let all =
       ~polars:(meth x "ceil" [])
       ~python:(call "float" [ call ~from:"math" "ceil" [ x ] ])
       ()
+  ; defined
+      "trunc"
+      ~vectorised_in_r:true
+      ~r:(call "trunc" [ x ])
+      ~polars:(by_sign Greater_equal (meth x "floor" []) (meth x "ceil" []))
+      ~python:(call "float" [ call ~from:"math" "trunc" [ x ] ])
+      ()
+  ; defined
+      "round"
+      ~vectorised_in_r:true
+      ~r:(call "round" [ x ])
+      ~polars:
+        (Method (x, "round", [ Positional (Whole 0); Named ("mode", Text "half_to_even") ]))
+      ~python:(call ~from:"math" "copysign" [ call "float" [ call "round" [ x ] ]; x ])
+      ~whole_in_python:(Some (call "round" [ x ]))
+      ()
+  ; defined
+      "sign"
+      ~vectorised_in_r:true
+      ~r:(call "sign" [ x ])
+      ~polars:(int64 (meth x "sign" []))
+      ~python:
+        (let given = Name { from = None; name = "x" } in
+         Applied
+           ( "x"
+           , Operation
+               ( Subtract
+               , Operation (Greater, given, Whole 0)
+               , Operation (Less, given, Whole 0) )
+           , x ))
+      ()
   ; vector "length" ~r:(double (call "length" [ x ])) ~python:(call "len" [ x ])
   ; vector "rev" ~r:(call "rev" [ x ]) ~python:(call "list" [ call "reversed" [ x ] ])
-  ; vector
-      "unique"
-      ~r:(call "unique" [ x ])
-      ~python:(call "list" [ call ~from:"dict" "fromkeys" [ x ] ])
+  ; (let python = call "list" [ call ~from:"dict" "fromkeys" [ x ] ] in
+     defined
+       "unique"
+       ~r:(call "unique" [ x ])
+       ~polars:python
+       ~python
+       ~hashes_in_python:true
+       ())
   ; defined
       "wday"
       ~r:
@@ -223,12 +282,12 @@ let all =
       ~polars:(int64 (meth (Attribute (x, "dt")) "ordinal_day" []))
       ~python:(Attribute (meth x "timetuple" [], "tm_yday"))
       ()
-  ; field "year" Date
-  ; field "month" Date
-  ; field "day" Date
-  ; field "hour" Time
-  ; field "minute" Time
-  ; field "second" Time
+  ; date_field "year"
+  ; date_field "month"
+  ; date_field "day"
+  ; time_field "hour"
+  ; time_field "minute"
+  ; time_field "second"
   ]
 ;;
 
@@ -246,4 +305,6 @@ let range f = f.range
 let overflows f = f.overflows
 let vectorised_in_r f = f.vectorised_in_r
 let native f = f.native
+let whole_in_python f = f.whole_in_python
+let hashes_in_python f = f.hashes_in_python
 let sexp_of_t f = Sexplib0.Sexp.Atom f.name

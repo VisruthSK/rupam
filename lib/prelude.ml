@@ -20,10 +20,7 @@ type conversion =
   | To_time
 
 type row =
-  | Sign
   | Floor
-  | Trunc
-  | Round
   | Round_digits
   | Pmin
   | Pmax
@@ -56,8 +53,6 @@ type combine =
 type reduction =
   | Fold of combine
   | Defined of Definition.t
-  | Median
-  | Var
   | Distinct
   | First
   | Last
@@ -101,10 +96,7 @@ let expected = function
 ;;
 
 let rows =
-  [ "sign", Sign
-  ; "floor", Floor
-  ; "trunc", Trunc
-  ; "round", Round
+  [ "floor", Floor
   ; "round", Round_digits
   ; "pmin", Pmin
   ; "pmax", Pmax
@@ -127,7 +119,7 @@ let rows =
 let row_name row = fst (List.find (fun (_, r) -> r = row) rows)
 
 let arithmetic = function
-  | Sign | Floor | Trunc | Round | Round_digits -> true
+  | Floor | Round_digits -> true
   | _ -> false
 ;;
 
@@ -135,8 +127,6 @@ let reduction_name = function
   | Fold Add -> "sum"
   | Fold Multiply -> "prod"
   | Defined d -> d.name
-  | Median -> "median"
-  | Var -> "var"
   | Fold Least -> "min"
   | Fold Greatest -> "max"
   | Fold Either -> "any"
@@ -151,17 +141,17 @@ let reductions = List.map (fun r -> reduction_name r, r) all_of_reduction
 
 let reads_missing = function
   | Fold (Either | Both) | Distinct | First | Last -> true
-  | Fold (Add | Multiply | Least | Greatest) | Defined _ | Median | Var | Count -> false
+  | Fold (Add | Multiply | Least | Greatest) | Defined _ | Count -> false
 ;;
 
 let positional = function
   | First | Last -> true
-  | Fold _ | Defined _ | Median | Var | Distinct | Count -> false
+  | Fold _ | Defined _ | Distinct | Count -> false
 ;;
 
 let scalar =
-  (("coalesce", Coalesce) :: List.map (fun (n, r) -> n, Row r) rows)
-  @ List.map (fun f -> Function.name f, Library f) Function.all
+  (("coalesce", Coalesce) :: List.map (fun f -> Function.name f, Library f) Function.all)
+  @ List.map (fun (n, r) -> n, Row r) rows
 ;;
 
 let all = scalar @ List.map (fun (n, r) -> n, Reduction r) reductions

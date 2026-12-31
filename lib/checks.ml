@@ -158,7 +158,7 @@ let conditions ~each_row ~stops e =
           note scope (Whole_range x);
           false
         | Convert x | Nominal x | Unary (Negate, x) -> through scope x
-        | Builtin ((Floor | Trunc | Round), [ x ]) -> through scope x
+        | Builtin (Floor, [ x ]) -> through scope x
         | Invoke (_, Some _, xs) ->
           List.fold_left (fun found x -> through scope x || found) false xs
         | Invoke (f, _, _) ->
@@ -228,8 +228,7 @@ let conditions ~each_row ~stops e =
              let typ = { x.typ with shape = Some Scalar } in
              note inside (Finite (C.remake ~typ e (Reduce (Fold Add, Decided Skip, x))));
              false
-           | Fold (Add | Multiply) | Defined { exact = From_least; _ } | Median | Var ->
-             true
+           | Fold (Add | Multiply) | Defined { exact = From_least | As_given; _ } -> true
            | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
              false)
         | Window

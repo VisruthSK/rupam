@@ -216,6 +216,17 @@ let rec filled args : Host_code.t -> R.expr =
   | Method (x, name, given_args) ->
     R.Call (R.Dollar (filled args x, name), List.map given given_args)
   | Attribute (x, name) -> R.Dollar (filled args x, name)
+  | Operation (op, a, b) ->
+    let op : R.operator =
+      match op with
+      | Greater -> Greater
+      | Greater_equal -> Greater_equal
+      | Less -> Less
+      | Subtract -> Subtract
+    in
+    R.Binary (op, filled args a, filled args b)
+  | Applied (parameter, body, x) ->
+    R.Call (R.Function ([ parameter ], filled args body), [ R.Positional (filled args x) ])
 ;;
 
 let parse_date s picture =
@@ -540,7 +551,7 @@ let reduction
   let present = over_present x in
   let missing =
     match (r : Prelude.reduction) with
-    | Defined _ | Median | Var | Distinct | Count -> R.Na_real
+    | Defined _ | Distinct | Count -> R.Na_real
     | Fold _ | First | Last -> missing input.typ
   in
   let unless_empty value =
@@ -561,8 +572,6 @@ let reduction
       (match without_values with
        | Not_a_number -> unless_empty value
        | Missing -> value)
-    | Median -> present (R.Namespaced ("stats", "median"))
-    | Var -> exact_with (R.Namespaced ("stats", "var")) From_least
     | Fold Add when Host.integer input ->
       unless_empty
         (match checking with
@@ -2366,6 +2375,7 @@ module Tidypolars = struct
       let greatest = over_present x (R.Name "max") in
       if_else (R.Binary (Equal, greatest, least)) least (aggregate x)
     | From_least -> aggregate (R.Binary (Subtract, x, least))
+    | As_given -> aggregate x
   ;;
 
   let choose_dates ~scalar:_ c a b =

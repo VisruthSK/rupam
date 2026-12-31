@@ -137,6 +137,17 @@ let rec filled args : Host_code.t -> P.expr =
   | Method (x, name, given_args) ->
     P.meth (filled args x) name (List.map given given_args)
   | Attribute (x, name) -> P.Attribute (filled args x, name)
+  | Operation (op, a, b) ->
+    let op : P.operator =
+      match op with
+      | Greater -> Greater
+      | Greater_equal -> Greater_equal
+      | Less -> Less
+      | Subtract -> Subtract
+    in
+    P.Binary (op, filled args a, filled args b)
+  | Applied (parameter, body, x) ->
+    P.Call (P.Lambda ([ parameter ], filled args body), [ P.Positional (filled args x) ])
 ;;
 
 let builtin (row : Prelude.row) args =
@@ -149,14 +160,6 @@ let builtin (row : Prelude.row) args =
   | Days, [ n ] -> P.Call (pl "duration", [ P.Keyword ("days", n) ])
   | Months, [ n ] -> n
   | Floor, [ x ] -> on x "floor"
-  | Sign, [ x ] -> cast (on x "sign") "Int64"
-  | Trunc, [ x ] ->
-    choose (P.Binary (Greater_equal, x, P.Int "0")) (on x "floor") (on x "ceil")
-  | Round, [ x ] ->
-    P.meth
-      x
-      "round"
-      [ P.Positional (P.Int "0"); P.Keyword ("mode", P.Str "half_to_even") ]
   | Round_digits, [ x; d ] ->
     P.meth x "round" [ P.Positional d; P.Keyword ("mode", P.Str "half_to_even") ]
   | Pmin, [ a; b ] -> extreme Less_equal a b
@@ -437,6 +440,7 @@ and reduce
     match exact with
     | Within_range -> P.meth (aggregate source) "clip" (positional [ least; greatest ])
     | From_least -> aggregate (P.Binary (Subtract, source, least))
+    | As_given -> aggregate source
   in
   let value =
     match (r : Prelude.reduction) with
@@ -451,9 +455,6 @@ and reduce
           x
           aggregate
           (List.map (fun (name, n) -> P.Keyword (name, P.Int (string_of_int n))) options))
-    | Median -> P.meth source "median" []
-    | Var ->
-      exactly From_least (fun x -> P.meth x "var" [ P.Keyword ("ddof", P.Int "1") ])
     | Fold Multiply ->
       choose
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))

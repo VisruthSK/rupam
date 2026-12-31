@@ -227,7 +227,7 @@ let risky =
     | Binary ((Add | Sub | Mul | Div | Power), _, _) -> float e
     | Invoke (_, None, _) -> float e
     | Reduce (Fold (Add | Multiply), _, _) -> float e
-    | Reduce ((Defined _ | Var), _, _) -> true
+    | Reduce (Defined { exact; _ }, _, _) -> exact <> As_given
     | Window (Running _, _) -> float e
     | _ -> false)
 ;;

@@ -38,16 +38,22 @@ let%expect_test "the types derived from the library's definitions" =
     {|
     abs : (Number) -> Number
     ceiling : (Float) -> Float
+    trunc : (Float) -> Float
+    round : (Float) -> Float
+    sign : (Number) -> Number
     length : ([a]) -> Int
     rev : ([a]) -> [a]
     unique : ([a]) -> [a]
     wday : (Date) -> Int
     yday : (Date) -> Int
-    mad : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
+    day : (Date) -> Int
+    month : (Date) -> Int
+    year : (Date) -> Int
     positive : (Number) -> Number?
     nonnegative : (Number) -> Number?
     nonzero : (Number) -> Number?
     ratio : (Number, Number) -> Float?
+    mad : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     years : (Int) -> Period
     percent_rank : (Column<Comparable>) -> Float?; reduces x per group (rank, sum); needs missing = when x can be missing
     center : (Column<Number>) -> Column<Float>; reduces x per group (mean); needs missing = when x can be missing
