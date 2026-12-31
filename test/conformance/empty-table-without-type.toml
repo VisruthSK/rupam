@@ -1,0 +1,13 @@
+status = "active"
+title = "Empty table without a row type"
+section = "types.md#records-and-rows"
+program = '''`Table([])`'''
+expected = '''`wrong-arguments`: nothing gives its columns'''
+
+[run]
+source = '''
+t := Table([])
+'''
+
+[expect]
+diagnostic = "wrong-arguments"
