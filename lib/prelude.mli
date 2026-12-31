@@ -1,7 +1,7 @@
 type parsed =
   | Date_text
   | Primitive_text of Primitive_text.kind
-  | Stored_value
+  | Stored_value of (string * Syntax.literal) list
 
 type invalid =
   | Fails
@@ -92,6 +92,7 @@ type builtin =
   | Reduction of reduction
   | Coalesce
 
+val enum_makers : string list
 val reads_missing : reduction -> bool
 val positional : reduction -> bool
 val all : (string * builtin) list
