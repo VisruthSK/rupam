@@ -117,7 +117,7 @@ facts := d |> mutate(a := abs(i), b := abs_of(i), c := pmin(i, 2), e := pmin_of(
     groups : Table<{g: String, a: Float, b: Float}>
     all : Table<{a: Float?, b: Float?}>
     skipped : Table<{g: String, a: Float?, b: Float?}>
-    facts : Table<{a: Int, b: Int, c: Int, e: Int}> where a in 0.., b in 0.., b whole, e in ..2, e whole
+    facts : Table<{a: Int, b: Int, c: Int, e: Int}> where a in 0.., b in 0.., e in ..2
     |}]
 ;;
 
@@ -215,4 +215,11 @@ let%expect_test "a count of present values divides their sum without a check" =
     r-dplyr: 1
     python-polars: 1
     |}]
+;;
+
+let%expect_test "the reference evaluator gives every external function a meaning" =
+  List.iter
+    (fun f -> if not (Reference.defines f) then print_endline (Function.name f))
+    Function.all;
+  [%expect {||}]
 ;;

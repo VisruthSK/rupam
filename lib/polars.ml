@@ -73,6 +73,7 @@ let parse_date text format =
 ;;
 
 let int_max = P.Int (Integer.to_string Integer.max)
+let int_min = P.Unary (Negate, int_max)
 let within_int x = P.Binary (Less_equal, P.meth x "abs" [], int_max)
 
 let read_primitive (kind : Primitive_text.kind) text =
@@ -115,12 +116,35 @@ let truncate x every =
   P.meth (P.Attribute (x, "dt")) "truncate" [ P.Positional (P.Str every) ]
 ;;
 
+let rec filled args : Host_code.t -> P.expr =
+  let native ({ from; name } : Host_code.name) =
+    match from with
+    | None -> P.Name name
+    | Some from -> P.Attribute (P.Name from, name)
+  in
+  let given : Host_code.argument -> P.argument = function
+    | Positional x -> P.Positional (filled args x)
+    | Named (n, x) -> P.Keyword (n, filled args x)
+  in
+  function
+  | Argument i -> List.nth args i
+  | Matching ({ argument; refusal; _ } as matching) ->
+    (match P.unlocated (List.nth args argument) with
+     | P.Str s -> P.Str (Host_code.regex matching s)
+     | _ -> Diagnostic.fail Dialect_capability refusal)
+  | Text s -> P.Str s
+  | Whole i -> P.Int (string_of_int i)
+  | Name n -> native n
+  | Call (f, given_args) -> P.Call (native f, List.map given given_args)
+  | Method (x, name, given_args) ->
+    P.meth (filled args x) name (List.map given given_args)
+  | Attribute (x, name) -> P.Attribute (filled args x, name)
+;;
+
 let builtin (row : Prelude.row) args =
   let on x name = P.meth x name [] in
   let text x name args = P.meth (P.Attribute (x, "str")) name (positional args) in
   match row, args with
-  | (Year_of | Month_of | Day_of | Hour_of | Minute_of | Second_of), [ x ] ->
-    dt x (Prelude.row_name row)
   | Wday, [ x ] -> dt x "weekday"
   | Yday, [ x ] -> dt x "ordinal_day"
   | Floor_year, [ x ] -> truncate x "1y"
@@ -128,9 +152,8 @@ let builtin (row : Prelude.row) args =
   | Floor_week, [ x ] -> truncate x "1w"
   | Days, [ n ] -> P.Call (pl "duration", [ P.Keyword ("days", n) ])
   | Months, [ n ] -> n
-  | (Abs | Sqrt | Exp | Log | Log10 | Floor), [ x ] -> on x (Prelude.row_name row)
+  | (Abs | Floor), [ x ] -> on x (Prelude.row_name row)
   | Sign, [ x ] -> cast (on x "sign") "Int64"
-  | Log2, [ x ] -> P.meth x "log" [ P.Positional (P.Int "2") ]
   | Ceiling, [ x ] -> on x "ceil"
   | Trunc, [ x ] ->
     choose (P.Binary (Greater_equal, x, P.Int "0")) (on x "floor") (on x "ceil")
@@ -145,12 +168,6 @@ let builtin (row : Prelude.row) args =
   | Pmax, [ a; b ] -> extreme Greater_equal a b
   | Present, [ x ] -> on x "is_not_null"
   | Absent, [ x ] -> on x "is_null"
-  | Length, [ x ] -> cast (text x "len_chars" []) "Int64"
-  | Lower, [ x ] -> text x "to_lowercase" []
-  | Upper, [ x ] -> text x "to_uppercase" []
-  | Trim, [ x ] -> text x "strip_chars" []
-  | Starts, [ x; p ] -> text x "starts_with" [ p ]
-  | Ends, [ x; p ] -> text x "ends_with" [ p ]
   | Detect, [ x; p ] -> text x "contains" [ p ]
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
@@ -235,7 +252,13 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
           "Polars rounds a whole column to one number of digits";
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
+    | Invoke (f, args) -> filled (List.map go args) (Function.native f).polars
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
+    | Convert x when checked && T.scalar x.typ = Float && T.scalar e.typ = Int ->
+      P.meth
+        (go x)
+        "cast"
+        [ P.Positional (pl "Int64"); P.Keyword ("strict", P.Bool false) ]
     | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
     | Nominal x -> go x
@@ -481,12 +504,15 @@ let flag ~scalar (c : Checks.t) =
   let go = expression ~checked:true ~scalar in
   let on x name = P.meth x name [] in
   let beyond x = P.Binary (Greater, x, int_max) in
+  let outside_int x =
+    P.Unary (Invert, P.meth x "is_between" (positional [ int_min; int_max ]))
+  in
   let failing name = P.Name name in
   let broken, failure =
     match c.condition with
     | Int_range { node = Binary (op, a, b); _ } ->
-      beyond (on (P.Binary (operator op, wide (go a), go b)) "abs"), failing "rp_overflow"
-    | Int_range x -> beyond (on (go x) "abs"), failing "rp_overflow"
+      outside_int (P.Binary (operator op, wide (go a), go b)), failing "rp_overflow"
+    | Int_range x -> outside_int (go x), failing "rp_overflow"
     | Int_sum x -> beyond (on (on (wide (go x)) "abs") "sum"), failing "rp_overflow"
     | Finite x ->
       let x = go x in
@@ -499,7 +525,7 @@ let flag ~scalar (c : Checks.t) =
               "is_between"
               (positional [ P.Int "1"; P.Int "9999" ]) )
       , failing "rp_date_range_error" )
-    | Whole_range x -> beyond (on (go x) "abs"), failing "rp_beyond_int"
+    | Whole_range x -> outside_int (go x), failing "rp_beyond_int"
     | Parsed { text; value; expected } ->
       ( P.Binary (Both, on (go text) "is_not_null", on (go value) "is_null")
       , P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ]) )
