@@ -29,4 +29,10 @@ theorem rowwise_combines (values : List (Row d → α)) (first : List α → Out
       fun row => (do combine (← rowwise values first row) (← rowwise values second row)) :=
   rfl
 
+theorem rowwise_counts (values : List (Row d → α)) (body : List α → Nat → Outcome β) :
+    rowwise values (fun read => body read read.length) =
+      rowwise values (fun read => body read values.length) := by
+  funext row
+  simp only [rowwise, rowValues, List.length_map]
+
 end Rupam

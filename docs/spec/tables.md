@@ -10,7 +10,9 @@ rows; these properties are inferred, not separate user-visible containers.
 
 `Table([{id = 1, site = "A"}, {id = 2, site = "B"}])` constructs a table
 from a vector of records, with inferred common field types. An empty vector
-requires a row-type annotation. Field names must be unique. Construction
+requires a row-type annotation on the binding,
+`t: Table<{id: Int, site: String}> := Table([])`, and gives a table with those
+columns and no rows. Field names must be unique. Construction
 produces an unordered table; it establishes a schema, not key uniqueness.
 
 ## Verbs

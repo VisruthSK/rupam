@@ -10,11 +10,13 @@ type r =
   { package : string option
   ; name : string
   ; without_values : without_values
+  ; across_rows : string option
   }
 
 type polars =
   { aggregate : string
   ; options : (string * int) list
+  ; across_rows : string option
   }
 
 type python =
@@ -33,8 +35,13 @@ type t =
 let mean =
   { name = "mean"
   ; exact = Within_range
-  ; r = { package = None; name = "mean"; without_values = Not_a_number }
-  ; polars = { aggregate = "mean"; options = [] }
+  ; r =
+      { package = None
+      ; name = "mean"
+      ; without_values = Not_a_number
+      ; across_rows = Some "rowMeans"
+      }
+  ; polars = { aggregate = "mean"; options = []; across_rows = Some "mean_horizontal" }
   ; python = { statistic = "fmean"; fewest_values = 1 }
   }
 ;;
@@ -42,8 +49,13 @@ let mean =
 let sd =
   { name = "sd"
   ; exact = From_least
-  ; r = { package = Some "stats"; name = "sd"; without_values = Missing }
-  ; polars = { aggregate = "std"; options = [ "ddof", 1 ] }
+  ; r =
+      { package = Some "stats"
+      ; name = "sd"
+      ; without_values = Missing
+      ; across_rows = None
+      }
+  ; polars = { aggregate = "std"; options = [ "ddof", 1 ]; across_rows = None }
   ; python = { statistic = "stdev"; fewest_values = 2 }
   }
 ;;

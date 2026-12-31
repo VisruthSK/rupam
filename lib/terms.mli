@@ -52,6 +52,8 @@ val common
   -> Draft.expr
   -> Draft.expr * Draft.expr * Types.base
 
+val level_of_text : Syntax.span -> Types.enumeration -> string -> string
+val beside_enum : Types.base -> Draft.expr -> Draft.expr
 val single_valued : Types.t -> bool
 val vector_operator : Syntax.binary -> bool
 

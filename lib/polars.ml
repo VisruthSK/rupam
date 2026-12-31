@@ -73,6 +73,7 @@ let parse_date text format =
 ;;
 
 let int_max = P.Int (Integer.to_string Integer.max)
+let int_min = P.Unary (Negate, int_max)
 let within_int x = P.Binary (Less_equal, P.meth x "abs" [], int_max)
 
 let read_primitive (kind : Primitive_text.kind) text =
@@ -196,9 +197,11 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
        | Is_missing -> parse_primitive kind text
        | Fails when checked -> parse_primitive kind text
        | Fails -> read_primitive kind text)
-    | Builtin (Parse (Stored_value, invalid), [ x ]) ->
+    | Builtin (Parse (Stored_value [], _), _) ->
+      P.Call (pl "lit", [ P.Positional P.Null; P.Keyword ("dtype", dtype e.typ) ])
+    | Builtin (Parse (Stored_value mapping, invalid), [ x ]) ->
       let total = invalid = Fails && not checked in
-      let levels = Host.stored e in
+      let levels = Host.stored e.span mapping in
       if Host.stored_as_named levels
       then
         P.meth
@@ -234,6 +237,11 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
       builtin Round_digits [ go x; scalar digits ]
     | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
+    | Convert x when checked && T.scalar x.typ = Float && T.scalar e.typ = Int ->
+      P.meth
+        (go x)
+        "cast"
+        [ P.Positional (pl "Int64"); P.Keyword ("strict", P.Bool false) ]
     | Convert x when T.scalar e.typ = Int -> cast (go x) "Int64"
     | Convert x -> cast (go x) "Float64"
     | Nominal x -> go x
@@ -435,7 +443,7 @@ and reduce ({ reduction = r; drop_missing; _ } as plan : Dialect.reduction) sour
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))
         (P.meth source "sum" [])
         P.Null
-    | Defined { exact; polars = { aggregate; options }; _ } ->
+    | Defined { exact; polars = { aggregate; options; _ }; _ } ->
       exactly exact (fun x ->
         P.meth
           x
@@ -470,9 +478,8 @@ and reduce_row
       values
   =
   let optional = T.is_optional input.typ in
-  let across name options =
-    P.Call (pl (name ^ "_horizontal"), positional values @ options)
-  in
+  let native name options = P.Call (pl name, positional values @ options) in
+  let across name = native (name ^ "_horizontal") in
   let keeping = [ P.Keyword ("ignore_nulls", P.Bool false) ] in
   let keeps = optional && policy = Keep in
   let first_present values = P.Call (pl "coalesce", positional values) in
@@ -501,11 +508,12 @@ and reduce_row
   match r with
   | Fold Add when keeps -> across "sum" keeping
   | Fold Add -> unless_absent (across "sum" [])
-  | Defined { exact = Within_range; polars = { aggregate; _ }; _ } ->
-    let value = across aggregate (if keeps then keeping else []) in
-    if exact
-    then value
-    else P.meth value "clip" (positional [ across "min" []; across "max" [] ])
+  | Defined { exact = range; polars = { across_rows = Some name; _ }; _ } ->
+    let value = native name (if keeps then keeping else []) in
+    (match range with
+     | Within_range when not exact ->
+       P.meth value "clip" (positional [ across "min" []; across "max" [] ])
+     | Within_range | From_least -> value)
   | Fold Least -> unless_missing (across "min" [])
   | Fold Greatest -> unless_missing (across "max" [])
   | Fold Either -> P.Call (pl "any_horizontal", positional (filled false))
@@ -514,7 +522,7 @@ and reduce_row
   | Last when not plan.drop_missing -> List.hd (List.rev values)
   | First -> first_present values
   | Last -> first_present (List.rev values)
-  | Fold Multiply | Defined { exact = From_least; _ } | Median | Var | Distinct | Count ->
+  | Fold Multiply | Defined _ | Median | Var | Distinct | Count ->
     let items = P.Call (pl "concat_list", positional values) in
     let value = reduce plan (P.Call (pl "element", [])) in
     P.meth
@@ -548,12 +556,15 @@ let flag ~scalar (c : Checks.t) =
   let go = expression ~checked:true ~scalar in
   let on x name = P.meth x name [] in
   let beyond x = P.Binary (Greater, x, int_max) in
+  let outside_int x =
+    P.Unary (Invert, P.meth x "is_between" (positional [ int_min; int_max ]))
+  in
   let failing name = P.Name name in
   let broken, failure =
     match c.condition with
     | Int_range { node = Binary (op, a, b); _ } ->
-      beyond (on (P.Binary (operator op, wide (go a), go b)) "abs"), failing "rp_overflow"
-    | Int_range x -> beyond (on (go x) "abs"), failing "rp_overflow"
+      outside_int (P.Binary (operator op, wide (go a), go b)), failing "rp_overflow"
+    | Int_range x -> outside_int (go x), failing "rp_overflow"
     | Int_sum x -> beyond (on (on (wide (go x)) "abs") "sum"), failing "rp_overflow"
     | Finite x ->
       let x = go x in
@@ -566,7 +577,7 @@ let flag ~scalar (c : Checks.t) =
               "is_between"
               (positional [ P.Int "1"; P.Int "9999" ]) )
       , failing "rp_date_range_error" )
-    | Whole_range x -> beyond (on (go x) "abs"), failing "rp_beyond_int"
+    | Whole_range x -> outside_int (go x), failing "rp_beyond_int"
     | Parsed { text; value; expected } ->
       ( P.Binary (Both, on (go text) "is_not_null", on (go value) "is_null")
       , P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ]) )
