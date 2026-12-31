@@ -353,13 +353,13 @@ called as `count1([region, year])`. It cannot be called as `count(region, year)`
 `missing = skip` in the call has no effect. A helper over columns does take the policy of its
 call.
 
-**A. A parameter that gathers the rest,** written with two dots, as the rest of a vector or a
-record is. The grammar takes `..keys` as the last parameter: an open range such as `..5` ends
-in a number, not a name.
+**A. A parameter that gathers the rest,** written with three dots, as the rest of a row type or a
+pattern is. `..` is only for ranges. A bare `...` is followed by a comma or a closing bracket and
+a pack by its name, so the grammar tells them apart.
 
 ```text
-count(t, ..keys) := t |> summarize(n := n(), by = keys)
-distinct(t, ..keys) := t |> summarize(by = keys)
+count(t, ...keys) := t |> summarize(n := n(), by = keys)
+distinct(t, ...keys) := t |> summarize(by = keys)
 
 sales |> count(region, year, missing = skip)
 ```
@@ -636,12 +636,12 @@ keep(xs, f) := xs
 #### C. Every other column: `rename`
 
 ```text
-rename(t, ...names) := t |> select(.., ...names)
+rename(t, ...names) := t |> select(..., ...names)
 ```
 
-- **Accepted:** `..` in `select` stands for every other column.
-- **Accepted:** with `..`, a column renamed by `:=` stays where it was, so this is the same function
-  as today's `rename`, also for a renamed key. A `select` without `..` keeps the written order.
+- **Accepted:** `...` in `select` stands for every other column.
+- **Accepted:** with `...`, a column renamed by `:=` stays where it was, so this is the same function
+  as today's `rename`, also for a renamed key. A `select` without `...` keeps the written order.
 
 #### D. A table for each column: `pivot_longer`
 
@@ -695,8 +695,8 @@ pivot_longer(t, cols, names_to, values_to) :=
 | `none(x)` | Now, tested | `match x { None => TRUE, _ => FALSE }` |
 | `coalesce(x, y)` | Blocked, tested | `match x { None => y, v => v }`. The built-in evaluates `y` only where `x` is missing; a definition evaluates it always, so a fallback that fails stops the run |
 | `length(x)` | Now, tested | `reduce(x, 0, fn(n, v) n + 1)` |
-| `rev(x)` | Now, tested | `map(1..length(x), fn(k) x[length(x) + 1 - k])` |
-| `unique(x)` | Now, tested | keep each position whose value is not in `x[1..k - 1]` |
+| `rev(x)` | Now, tested | `1..length(x) \|> map(fn(k) x[length(x) + 1 - k])` |
+| `unique(x)` | Now, tested | keep each position whose value is not among those before it, where `None` equals `None` |
 | `sort(x)` | Blocked, tested | for each `k`, the greatest value whose rank is at most `k`. Gives `Float?` where the built-in gives `Float` |
 | `seq(from, to, by)` | Now, tested | `map(0..Int(floor((to - from) / by)), fn(k) from + k * by)` |
 | `map(x, f)` | Blocked | `reduce`, adding `f(v)` each time |
