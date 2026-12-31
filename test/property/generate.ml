@@ -278,6 +278,7 @@ let policy optional =
   else G.oneof_weighted [ 4, G.return None; 1, G.return (Some Skip) ]
 ;;
 
+let kept policy c = if policy = Some Skip then { c with optional = false } else c
 let keys columns = List.filter (fun c -> c.scalar <> Float) columns
 
 let subset xs =
@@ -481,7 +482,7 @@ let step state =
           let* policy = policy (List.exists (fun c -> c.optional) chosen) in
           G.return
             ( Distinct (List.map (fun c -> c.name) chosen, policy)
-            , { state with columns = chosen } ) )
+            , { state with columns = List.map (kept policy) chosen } ) )
       ; ( 1
         , let* chosen = subset groups in
           let chosen = List.filteri (fun i _ -> i < 2) chosen in
@@ -492,7 +493,9 @@ let step state =
             G.return
               ( Count (List.map (fun c -> c.name) chosen, policy)
               , { state with
-                  columns = chosen @ [ { name = "n"; scalar = Int; optional = false } ]
+                  columns =
+                    List.map (kept policy) chosen
+                    @ [ { name = "n"; scalar = Int; optional = false } ]
                 } ) )
       ; ( 3
         , let* by =
@@ -519,7 +522,7 @@ let step state =
                 (List.combine names measures, List.map (fun c -> c.name) by, policy)
             , { state with
                 columns =
-                  by
+                  List.map (kept policy) by
                   @ List.map2
                       (fun name (e : expr) ->
                          { name; scalar = e.result; optional = e.nullable })
@@ -937,7 +940,6 @@ let step state =
               (List.map (fun c -> G.map (fun e -> c.name, e) (literal c.scalar)) filled)
           in
           let* everywhere = G.bool in
-          let present c = if policy = Some Skip then { c with optional = false } else c in
           let step : Generated.combining =
             { domains =
                 List.map
@@ -963,7 +965,7 @@ let step state =
                    else { c with optional = true })
                 columns
             else
-              List.map present read
+              List.map (kept policy) read
               @ List.map
                   (fun (c, _) -> { c with optional = false })
                   (Option.to_list supplied)
