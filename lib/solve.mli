@@ -16,7 +16,7 @@ exception Mismatch
 exception Shapes of use * use
 
 type order =
-  { enum : string option
+  { enum : string
   ; listing : string list
   ; ordered : bool
   ; reordered : span option

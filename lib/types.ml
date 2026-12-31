@@ -26,7 +26,7 @@ type presence_var = index
 type order_var = index
 
 type order = S.order =
-  { enum : string option
+  { enum : string
   ; listing : string list
   ; ordered : bool
   ; reordered : span option
@@ -61,7 +61,7 @@ and base =
   | Var of var ref
 
 and enumeration =
-  { name : string option
+  { name : string
   ; levels : (string * Syntax.literal) list
   ; ordered : bool
   }
@@ -150,13 +150,7 @@ let rec repr = function
   | b -> b
 ;;
 
-let same_enum (a : enumeration) (b : enumeration) =
-  match a.name, b.name with
-  | Some a, Some b -> a = b
-  | None, None ->
-    a.ordered = b.ordered && List.sort compare a.levels = List.sort compare b.levels
-  | _ -> false
-;;
+let same_enum (a : enumeration) (b : enumeration) = a.name = b.name
 
 let declared_order ({ name; levels; ordered } : enumeration) =
   { enum = name; listing = List.map fst levels; ordered; reordered = None }
@@ -177,13 +171,10 @@ let listed ({ listing; _ } : order) (enumeration : enumeration) =
   }
 ;;
 
-let quoted_level level = "\"" ^ level ^ "\""
-
-let ordered_levels ({ name; levels; ordered } : enumeration) =
-  let shown = if name = None then quoted_level else Identifier.quote in
+let ordered_levels ({ levels; ordered; _ } : enumeration) =
   String.concat
     (if ordered then " < " else ", ")
-    (List.map (fun (level, _) -> shown level) levels)
+    (List.map (fun (level, _) -> Identifier.quote level) levels)
 ;;
 
 let stored_base ({ levels; _ } : enumeration) =
@@ -464,9 +455,7 @@ let printer ?(constant = []) () =
              && order <> { (declared_order enumeration) with reordered = order.reordered }
         ->
         let levels = ordered_levels (listed order enumeration) in
-        (match name with
-         | Some name -> name ^ "(" ^ levels ^ ")"
-         | None -> "Enum<" ^ levels ^ ">")
+        name ^ "(" ^ levels ^ ")"
       | _ -> render_base context t.base
     in
     let inner = if S.possibly_missing ~visible t.presence then base ^ "?" else base in
@@ -495,9 +484,7 @@ let printer ?(constant = []) () =
     | Tuple ts -> "(" ^ String.concat ", " (List.map show ts) ^ ")"
     | Record row -> render_row (columns, visible) row
     | Table row -> "Table<" ^ render_row (columns, visible) row ^ ">"
-    | Variant (n, []) | Newtype { name = n; _ } | Enum { name = Some n; _ } -> n
-    | Enum ({ name = None; _ } as enumeration) ->
-      "Enum<" ^ ordered_levels enumeration ^ ">"
+    | Variant (n, []) | Newtype { name = n; _ } | Enum { name = n; _ } -> n
     | Variant (n, ts) -> n ^ "<" ^ String.concat ", " (List.map show ts) ^ ">"
     | Arrow (args, result) ->
       let collections = fst (indices result) in

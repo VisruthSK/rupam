@@ -47,11 +47,7 @@ let shape_failure span (earlier : T.use) (later : T.use) =
 ;;
 
 let order_failure span (earlier : T.order) (later : T.order) =
-  let shown ({ enum; listing; _ } : T.order) =
-    List.map
-      (if enum = None then fun level -> "\"" ^ level ^ "\"" else Identifier.quote)
-      listing
-  in
+  let shown ({ listing; _ } : T.order) = List.map Identifier.quote listing in
   let written order = String.concat " < " (shown order) in
   let origin (order : T.order) =
     match order.reordered with
@@ -65,7 +61,7 @@ let order_failure span (earlier : T.order) (later : T.order) =
     (Printf.sprintf
        "These values list the levels of %s in two orders, %s and %s. Give the second the \
         order of the first with enum_reorder(..., levels = [%s])"
-       (Option.value earlier.enum ~default:"one enum")
+       earlier.enum
        (written earlier)
        (written later)
        (String.concat ", " (shown earlier)))
@@ -81,11 +77,9 @@ let mismatch span unify display base expected actual =
       match unordered expected actual, unordered actual expected with
       | Some enumeration, _ | None, Some enumeration ->
         Printf.sprintf
-          "%s has no order. %s to order it as its levels are listed"
-          (T.display_base (Enum enumeration))
-          (if enumeration.name = None
-           then "Give as_enum ordered = TRUE"
-           else "Declare it with deriving (comparable)")
+          "%s has no order. Declare it with deriving (comparable) to order it as its \
+           levels are listed"
+          enumeration.name
       | None, None ->
         Printf.sprintf "Expected %s, found %s" (display expected) (display actual)
     in
@@ -463,35 +457,39 @@ let common ?allowed ?(alike = false) span (a : C.expr) (b : C.expr) =
     a, b, ea
 ;;
 
-let level_of_text span (enumeration : T.enumeration) text =
-  if List.mem_assoc text enumeration.levels
-  then text
-  else
-    fail
-      span
-      Type_mismatch
-      (Printf.sprintf
-         "\"%s\" is not a level here. The levels are %s"
-         text
-         (T.ordered_levels enumeration))
+let text_is_not_a_level (env : Scope.env) span ({ name; levels; _ } : T.enumeration) text =
+  let written tag =
+    match lookup env tag with
+    | Some (Shared_constructor _) -> Identifier.quote name ^ "." ^ Identifier.quote tag
+    | _ -> Identifier.quote tag
+  in
+  let named =
+    List.find_opt (fun (tag, stored) -> tag = text || stored = Syntax.Text text) levels
+  in
+  fail
+    span
+    Type_mismatch
+    (match named with
+     | Some (tag, _) ->
+       Printf.sprintf
+         "Text is not a value of %s. Write %s in place of %s"
+         name
+         (written tag)
+         (Display.quote text)
+     | None ->
+       Printf.sprintf
+         "%s is not a value of %s. Its values are %s"
+         (Display.quote text)
+         name
+         (String.concat ", " (List.map (fun (tag, _) -> written tag) levels)))
 ;;
 
-let rec beside_enum base (x : C.expr) =
+let rec text_beside_enum env base (x : C.expr) =
   match T.repr base, x.node with
-  | Enum ({ name = None; _ } as enumeration), Constant (Text text) ->
-    let level = level_of_text x.span enumeration text in
-    make x.span { x.typ with base } (Construct (level, []))
-  | Enum { name = None; _ }, List (_ :: _ as values) ->
-    let values = List.map (beside_enum base) values in
-    let leveled (v : C.expr) =
-      match T.repr v.typ.base with
-      | Enum _ -> true
-      | _ -> false
-    in
-    if List.for_all leveled values
-    then make x.span { x.typ with base } (List values)
-    else x
-  | _ -> x
+  | Enum enumeration, Constant (Text text) ->
+    text_is_not_a_level env x.span enumeration text
+  | Enum _, List values -> List.iter (text_beside_enum env base) values
+  | _ -> ()
 ;;
 
 (* One value on its own type's terms: it cannot be a whole vector. *)

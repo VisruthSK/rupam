@@ -186,7 +186,7 @@ let constant_argument : Prelude.row -> (string * string) option = function
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
   | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
   | Parse (Date_text, _) -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
-  | Parse (Stored_value _, _) -> Some ("parse_enum's enum", "a type, such as enum = Size")
+  | Parse (Stored_value _, _) -> Some ("as_enum's enum", "a type, such as Size")
   | _ -> None
 ;;
 
@@ -489,12 +489,7 @@ let recoded
   (match ctx.constant value, invalid with
    | Some given, Fails
      when mapping <> [] && not (List.exists (fun level -> same level given) mapping) ->
-     fail
-       value.span
-       Parse_failure
-       (match enumeration.name with
-        | Some name -> "This is not a stored value of " ^ name
-        | None -> "This is not one of the values that become levels")
+     fail value.span Parse_failure ("This is not a stored value of " ^ enumeration.name)
    | _ -> ());
   parsed
 ;;

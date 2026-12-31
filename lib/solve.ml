@@ -15,7 +15,7 @@ type width =
   | Binary64
 
 type order =
-  { enum : string option
+  { enum : string
   ; listing : string list
   ; ordered : bool
   ; reordered : span option

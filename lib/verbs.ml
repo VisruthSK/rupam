@@ -1272,7 +1272,7 @@ let stated_levels context (t : C.table) (key : T.t) (x : Syntax.expr) =
   match T.scalar key with
   | Enum _ as base ->
     let level (x : Syntax.expr) =
-      let value = Terms.beside_enum base (context.expression ~rows:Possibly_empty t x) in
+      let value = context.expression ~rows:Possibly_empty t x in
       match value.node with
       | Construct (tag, []) when T.scalar value.typ = base -> tag
       | _ -> fail x.span Pivot_shape ("A level here is a value of " ^ T.display_base base)
@@ -1514,14 +1514,12 @@ let every_level span policy t (_, (x : Syntax.expr)) domain =
   | Name _, C.Observed [ name ] ->
     let held = typ t name in
     (match T.scalar held with
-     | Enum { levels; _ } ->
+     | Enum _ ->
        let present = T.present { held with shape = T.known_shape Scalar } in
-       let level (tag, _) = make span present (C.Construct (tag, [])) in
+       let level tag = make span present (C.Construct (tag, [])) in
        let levels =
          let order = Option.get (T.enum_order held) in
-         List.map
-           level
-           (T.listed order { name = None; levels; ordered = order.ordered }).levels
+         List.map level order.listing
        in
        let holds, values =
          if T.is_optional held && policy = Some C.Keep

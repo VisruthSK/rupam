@@ -43,7 +43,7 @@ Each `values` declaration supplies a nominal enum with stable identity from
 the contract and column. Stored values, not display labels, are the
 representation. Declaration order defines comparison. Valid constructor
 identifiers may be used directly; other values use backtick-quoted constructor
-names (or `parse_enum` on the stored value). A constructor that several enums
+names (or `as_enum` on the stored value). A constructor that several enums
 declare is [written with its type](types.md#variants-and-enums). Equal label
 lists do not establish shared enum identity.
 

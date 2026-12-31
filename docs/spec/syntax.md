@@ -193,7 +193,7 @@ type_arg      = type | string ;
 
 - `T?` and `Option<T>` denote the same type; `rupam fmt` writes `T?`.
   Nested options flatten. `Float? > 0` refines present values.
-- In contextual type arguments (`schema =`, `types =`, `parse_enum(enum = ...)`),
+- In contextual type arguments (`schema =`, `types =`, `as_enum(x, E)`),
   parse a type rather than a value expression. A type alias, generic or not,
   is accepted wherever the type it names is: `type Visit = {id: Int, age: Int?}`
   makes `schema = Visit` mean `schema = {id: Int, age: Int?}`, and

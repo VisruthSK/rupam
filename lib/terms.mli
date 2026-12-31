@@ -57,8 +57,11 @@ val common
   -> Draft.expr
   -> Draft.expr * Draft.expr * Types.base
 
-val level_of_text : Syntax.span -> Types.enumeration -> string -> string
-val beside_enum : Types.base -> Draft.expr -> Draft.expr
+val text_is_not_a_level : Scope.env -> Syntax.span -> Types.enumeration -> string -> 'a
+
+(** Reject text where a value of the enum belongs, naming the constructor to write. *)
+val text_beside_enum : Scope.env -> Types.base -> Draft.expr -> unit
+
 val single_valued : Types.t -> bool
 val vector_operator : Syntax.binary -> bool
 

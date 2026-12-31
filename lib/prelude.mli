@@ -92,7 +92,9 @@ type builtin =
   | Reduction of reduction
   | Coalesce
 
-val enum_makers : string list
+val enum_makers : (string * invalid) list
+val enum_maker : string -> invalid option
+val former_enum_makers : string list
 val enum_reorder : string
 val reads_missing : reduction -> bool
 val positional : reduction -> bool

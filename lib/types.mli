@@ -24,7 +24,7 @@ type presence_var
 type order_var
 
 type order =
-  { enum : string option
+  { enum : string
   ; listing : string list
   ; ordered : bool
   ; reordered : span option
@@ -59,7 +59,7 @@ and base =
   | Var of var ref
 
 and enumeration =
-  { name : string option
+  { name : string
   ; levels : (string * Syntax.literal) list
   ; ordered : bool
   }
