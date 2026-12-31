@@ -121,11 +121,6 @@ let level_at levels position =
 ;;
 
 let math name a = P.Call (P.Attribute (P.Name "math", name), [ P.Positional a ])
-
-let math2 name a b =
-  P.Call (P.Attribute (P.Name "math", name), [ P.Positional a; P.Positional b ])
-;;
-
 let as_float e = P.call "float" [ e ]
 let is_none e = P.Binary (Is, e, P.Null)
 
@@ -263,9 +258,38 @@ let add_months ~checked date months =
       (P.meth (P.Attribute (date, "dt")) "offset_by" [ P.Positional text ]))
 ;;
 
+let rec hashable (t : T.t) =
+  T.vector_element t = None
+  &&
+  match t.base with
+  | Record _ | Variant _ | Table _ -> false
+  | Nested inner -> hashable inner
+  | Tuple parts -> List.for_all hashable parts
+  | Newtype { holds; _ } -> hashable (T.single holds)
+  | _ -> true
+;;
+
+let distinct ~element values =
+  if hashable element
+  then P.Call (P.Attribute (P.Name "dict", "fromkeys"), [ P.Positional values ])
+  else (
+    let kept = P.Name "kept"
+    and value = P.Name "value" in
+    let step =
+      P.If (P.Binary (In, value, kept), kept, P.Binary (Add, kept, P.List [ value ]))
+    in
+    P.Call
+      ( P.Attribute (P.Name "functools", "reduce")
+      , [ P.Positional (P.Lambda ([ "kept"; "value" ], step))
+        ; P.Positional values
+        ; P.Positional (P.List [])
+        ] ))
+;;
+
 let vector_reduction (plan : Dialect.reduction) input =
   let typ = plan.input.typ in
-  let optional = T.is_optional (Option.value (T.vector_element typ) ~default:typ) in
+  let element = Option.value (T.vector_element typ) ~default:typ in
+  let optional = T.is_optional element in
   let reduce xs =
     let values = P.Name "rp_values" in
     let kept =
@@ -312,9 +336,7 @@ let vector_reduction (plan : Dialect.reduction) input =
            P.call
              "min"
              [ P.call "max" [ value; P.call "min" [ values ] ]; P.call "max" [ values ] ]
-         | From_least -> value)
-    | Median -> nonempty (statistics "median")
-    | Var -> with_values 2 (statistics "variance")
+         | From_least | As_given -> value)
     | Fold Multiply ->
       nonempty
         (as_float (P.Call (P.Attribute (P.Name "math", "prod"), [ P.Positional values ])))
@@ -328,10 +350,7 @@ let vector_reduction (plan : Dialect.reduction) input =
         ( P.Binary (In, decisive, bound)
         , decisive
         , P.If (P.Binary (In, P.Null, values), P.Null, P.Bool (f = Both)) )
-    | Distinct ->
-      P.call
-        "len"
-        [ P.Call (P.Attribute (P.Name "dict", "fromkeys"), [ P.Positional kept ]) ]
+    | Distinct -> P.call "len" [ distinct ~element kept ]
     | First -> nonempty (P.Subscript (values, P.Int "0"))
     | Last -> nonempty (P.Subscript (values, P.Int "-1"))
     | Count -> P.call "len" [ kept ]
@@ -405,20 +424,7 @@ let primitive (kind : Primitive_text.kind) text =
 
 let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   match row, args with
-  | Abs, [ a ] -> P.call "abs" [ a ]
-  | Sign, [ a ] ->
-    P.Call
-      ( P.Lambda
-          ( [ "x" ]
-          , P.Binary
-              ( Subtract
-              , P.Binary (Greater, P.Name "x", P.Int "0")
-              , P.Binary (Less, P.Name "x", P.Int "0") ) )
-      , [ P.Positional a ] )
   | Floor, [ a ] -> as_float (math "floor" a)
-  | Ceiling, [ a ] -> as_float (math "ceil" a)
-  | Trunc, [ a ] -> as_float (math "trunc" a)
-  | Round, [ a ] -> math2 "copysign" (as_float (P.call "round" [ a ])) a
   | Round_digits, [ a; d ] -> as_float (P.call "round" [ a; d ])
   | Pmin, [ a; b ] -> P.call "min" [ a; b ]
   | Pmax, [ a; b ] -> P.call "max" [ a; b ]
@@ -429,8 +435,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
       ( Is_not
       , P.Call (P.Attribute (P.Name "re", "search"), [ P.Positional b; P.Positional a ])
       , P.Null )
-  | Size, [ a ] -> P.call "len" [ a ]
-  | Reverse, [ a ] -> P.call "list" [ P.call "reversed" [ a ] ]
   | Sorted, [ a ] ->
     P.Call
       ( P.Name "sorted"
@@ -440,8 +444,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
             , P.Lambda ([ "v" ], P.Tuple [ P.Binary (Is, P.Name "v", P.Null); P.Name "v" ])
             )
         ] )
-  | Deduplicate, [ a ] ->
-    P.call "list" [ P.Call (P.Attribute (P.Name "dict", "fromkeys"), [ P.Positional a ]) ]
   | Map_each, [ a; f ] -> P.call "list" [ P.call "map" [ f; a ] ]
   | Retain, [ a; f ] -> P.call "list" [ P.call "filter" [ f; a ] ]
   | Accumulate, [ a; init; f ] ->
@@ -483,8 +485,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
                ] )
          ]
      | _ -> P.call "rp_seq" [ a; b; s ])
-  | Wday, [ a ] -> P.meth a "isoweekday" []
-  | Yday, [ a ] -> P.Attribute (P.meth a "timetuple" [], "tm_yday")
   | Floor_year, [ a ] ->
     P.meth a "replace" [ P.Keyword ("month", P.Int "1"); P.Keyword ("day", P.Int "1") ]
   | Floor_month, [ a ] -> P.meth a "replace" [ P.Keyword ("day", P.Int "1") ]
@@ -645,7 +645,11 @@ and node names (e : C.expr) : P.expr =
       ~integers:(List.for_all (fun (a : C.expr) -> T.scalar a.typ = Int) args)
       row
       (List.map (in_domain names e go) (Host.patterns Python row args))
-  | Invoke (f, args) ->
+  | Invoke (f, _, [ x ])
+    when Function.hashes_in_python f
+         && not (Option.fold (T.vector_element x.typ) ~none:true ~some:hashable) ->
+    distinct ~element:(Option.get (T.vector_element x.typ)) (go x)
+  | Invoke (f, _, args) ->
     Polars.filled (List.map (in_domain names e go) args) (Function.native f).python
   | Unary (Not, x) -> P.Unary (Not, go x)
   | Unary (Negate, x) -> P.Unary (Negate, go x)
@@ -692,13 +696,11 @@ and node names (e : C.expr) : P.expr =
     let position = position (Option.get (T.levels a.typ)) in
     P.Binary (operator op, position (go a), position (go b))
   | Binary (op, a, b) -> P.Binary (operator op, go a, in_domain names e go b)
-  | Convert { node = Builtin (((Floor | Ceiling | Trunc | Round) as rounding), [ x ]); _ }
-    when integer && not (Host.checked names) ->
-    (match rounding with
-     | Floor -> math "floor" (go x)
-     | Ceiling -> math "ceil" (go x)
-     | Trunc -> math "trunc" (go x)
-     | _ -> P.call "round" [ go x ])
+  | Convert { node = Invoke (f, Some _, args); _ }
+    when integer && (not (Host.checked names)) && Function.whole_in_python f <> None ->
+    Polars.filled (List.map go args) (Option.get (Function.whole_in_python f))
+  | Convert { node = Builtin (Floor, [ x ]); _ } when integer && not (Host.checked names)
+    -> math "floor" (go x)
   | Convert x when integer ->
     P.call
       (if Host.checked names && T.scalar x.typ = Float then "rp_whole" else "int")

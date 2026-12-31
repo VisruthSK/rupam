@@ -1,0 +1,14 @@
+status = "active"
+title = "The parts of a Date at the ends of years and months"
+section = "stdlib.md#dates-and-times"
+program = '''`year`, `month` and `day` at the first and last dates, and around leap days'''
+expected = '''the calendar's own parts'''
+
+[run]
+source = '''
+dates := [d"0001-01-01", d"1900-02-28", d"1900-03-01", d"2000-02-29", d"2023-12-31", d"2024-01-01", d"9999-12-31"]
+(map(dates, year), map(dates, month), map(dates, day))
+'''
+
+[expect]
+value = '''([1, 1900, 1900, 2000, 2023, 2024, 9999], [1, 2, 3, 2, 12, 1, 12], [1, 28, 1, 29, 31, 1, 31])'''

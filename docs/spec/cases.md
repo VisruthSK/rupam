@@ -92,6 +92,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | helper-instantiated-at-two-types | Helper instantiated at two types | `inc(x) := x + 1; (inc(2), inc(2.5))` | `(3, 3.5) : (Int, Float)` | active |
+| library-function-keeps-type | A library function kept under a name | `size := abs`, then `map` of `size` over Floats and over Ints | `size` keeps the type of `abs`, so both calls are accepted | active |
 | scalar-helper-on-scalar | Scalar helper on a scalar | `square(x) := x * x; square(3)` | `9 : Int` | active |
 
 ### [Inference core](types.md#inference-core)
@@ -214,6 +215,7 @@ results are compared. A pending case is specified but not yet implemented.
 | overflow-behind-comparison | Overflow behind a comparison in a new column | `mutate(big := x * x > 1.0)`, where a row holds `1e300` | `arithmetic-overflow`: the comparison hides no infinite value | active |
 | product-over-vector | A product over a vector | `prod([2, 3, -4])` | `-24.0`, a `Float` even for `Int` input | active |
 | product-overflow | A product too large for a Float | `prod([1e200, 1e200])` | `arithmetic-overflow`: a nonfinite result fails | active |
+| sign-is-an-int | The sign of a number is an Int | `[sign(1.5), 0.5]`, also with `sign` kept under a name | the vector holds Floats, as `[1, 0.5]` does | active |
 | structural-equality | Equality compares vectors, tuples, records and variants by value | `==` and `!=` over equal and unequal vectors, tuples, records with reordered fields, and variants; a tuple searched for with `in` | one Bool per comparison; record fields compare by name | active |
 | unselected-group-overflow | Overflow in a group no row asks for | a grouped `if (b < 10) sum(b) else 0`, where the sum overflows only in the group whose rows all take the other branch | the values, with no error; without `by`, some row asks for the sum and it is `arithmetic-overflow` | active |
 
@@ -233,6 +235,9 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| abs-bounds-follow-the-definition | Bounds of abs follow its definition | `filter(x >= -3 and x <= 2, x % 2 == 1)`, then `match abs(x) { 0..3 => ... }` and `9 / abs(x)` | the match covers every value; the divisor is not zero | active |
+| abs-of-negative-range | abs of a range below zero | `filter(x < -1)`, then `match abs(x) { 1<.. => ... }` for a Float | the match covers every value: `abs(x)` is above 1, and the branch for `x >= 0` cannot run | active |
+| abs-of-nonzero-is-positive | abs of a value that is not zero | `filter(x != 0)`, then `match abs(x) { 0<.. => ... }` for a Float | the match covers every value: `abs(x)` is above 0 | active |
 | bound-variable-carries-requirement | Bound variable carries a requirement | `match v { n => log(n) }` called with `-1.0` | the bound variable carries the subject's requirement to the call: `refinement-required` | active |
 | bounds-through-arithmetic | Bounds through arithmetic | `filter(x >= 1 and x <= 3) \|> mutate(r := 10 - x)` | bounds from the filter flow through arithmetic: `x in 1..3`, `r in 7..9` | active |
 | call-inside-domain | Call inside the domain | `inverse(x) := 1.0 / x`; `inverse(4.0)` | a call inside the domain is accepted: `0.25` | active |
@@ -252,6 +257,8 @@ results are compared. A pending case is specified but not yet implemented.
 | guarded-log | Guarded log | `if (x > 0.0) log(x) else None` | type-checks; `log` receives only positive values | active |
 | helper-negation-refines-column | A helper that negates its parameter refines the column | `filter(falls(x))` with `falls(x) := -x <= 0.0`, then `match x { 0.0.. => 1 }` | accepted: the filter bounds `x` as `filter(-x <= 0.0)` does, so the range covers it | active |
 | helper-predicate-refines | Helper predicate refines | `big(v) := v >= 2`; `filter(big(x))` | the helper's proposition refines `x` exactly as `filter(x >= 2)` does | active |
+| if-filter-reads-one-branch | An if with one branch that reads a column | `filter(if (y > 0) x > 1 else y < 9, missing = skip)`, then `filter(x > 3)` | `optional-condition`: the other branch does not prove `x` present | active |
+| if-in-filter-proves-present | An if whose branches both read a column | `filter(if (y > 0) x > 1 else x < 9, missing = skip)`, then `filter(x > 3)` | `x` is present after the first filter, so the second needs no missing policy | active |
 | interval-parameter | Interval parameter | `p(x: Float in 0..1) := x`; `p(0.5)`, `p(1.5)`, `p(mean(probs))` where `probs` has contract bounds [0, 1] | 0.5; `refinement-required` naming (1, 1.5]; checks | pending |
 | interval-shown-as-written | Interval shown as written | `Float in 0<..<1` written as a parameter and displayed by `:type` | displayed as written | pending |
 | log-of-nonpositive | Log of a nonpositive | `log(0.0)` | `refinement-required`: the operand is known not to be positive | active |
@@ -803,6 +810,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | parallel-min-and-max | Parallel minimum and maximum | `mutate(lo := pmin(a, b), hi := pmax(a, b))` with `b : Int?` | element-wise and lifted over presence: missing where `b` is missing, with no missing policy | active |
 | powers-and-their-domain | Powers and their domain | `2 ^ (-3)`, `(-2) ^ 3.0`, `0 ^ 0`, `(-2) ^ 0.5`, `0 ^ (-1)` | `0.125`, `-8.0`, `1.0`, domain type error, domain type error | active |
+| round-to-even | Rounding, truncating and the sign | `round`, `trunc` and `sign` on ties, negative and zero values | a tie goes to the even neighbour, `trunc` goes toward zero, and `sign` is an Int | active |
 | rounding-column-to-digits | Rounding a column to digits | `mutate(x := round(x / 3, 2))` over a column | each value rounded to two decimals on every dialect | active |
 | rounding-half-to-even | Rounding half to even | `round(2.5)`, `round(-0.5)` | `2.0`, `-0.0` | active |
 | safe-helpers-require-nothing | Safe helpers have no requirement | `fine(x) := ratio(1.0, x)`; `fine(0.0)` | safe helpers have no domain requirement: `None` | active |
@@ -857,6 +865,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | calendar-arithmetic | Calendar arithmetic | `d"2024-02-29" + years(1)`, `d"2026-03-31" - months(1)`, `d"2026-03-01" - days(1)` | `d"2025-02-28"`, `d"2026-02-28"`, `d"2026-02-28"` | active |
+| calendar-year-boundaries | The parts of a Date at the ends of years and months | `year`, `month` and `day` at the first and last dates, and around leap days | the calendar's own parts | active |
 | conditional-between-dates | Conditional between dates | `mutate(due := if (flag) d"2009-11-13" else d"2027-01-23")` | a conditional between Date values: `due : Date`, chosen row by row | active |
 | date-column-missing-values | Date column with missing values | date column with a missing value: `mutate(later := when + months(1), gap := when - d"2026-01-01")` | per-row clamped dates and day counts; missing stays `None` | active |
 | date-differences-and-comparison | Date differences and comparison | `d"2026-03-10" - d"2026-01-01"`; `d"2026-01-01" < d"2026-02-01"` | `68`; `TRUE` | active |
@@ -872,6 +881,8 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | constant-vector-prefix-means | Prefix means of constant vectors | `cummean` of `0.1` three times, and of `0.7` six times with a missing item under `skip` | the repeated value for every present item | active |
 | map-and-reduce | Map and reduce | `map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)` | `[2,4,6]`; 6; ordinary host higher-order lowering permitted | active |
+| rev-and-unique-keep-missing | rev and unique keep missing values | `rev(["a", None])`; `unique(["a", None, "a", None, "b"])` | `[None, "a"]`; `["a", None, "b"]`: `None` is one value among the others | active |
+| unique-of-nested-values | unique and n_distinct of vectors, records and tuples | `unique([[1], [1], [2]])`; `n_distinct([{a = 1}, {a = 1}])` | `[[1], [2]]` and `1`: values are compared whole, whatever they hold | active |
 
 ## Contracts
 

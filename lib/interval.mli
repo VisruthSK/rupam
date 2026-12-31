@@ -26,7 +26,6 @@ val meet : t -> t -> t
 val join : t -> t -> t
 val subset : t -> of_:t -> bool
 val negate : t -> t
-val abs : t -> t
 val add : t -> t -> t
 val sub : t -> t -> t
 val mul : t -> t -> t

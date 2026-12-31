@@ -19,12 +19,7 @@ val conversion : string -> conversion option
 val expected : parsed -> string
 
 type row =
-  | Abs
-  | Sign
   | Floor
-  | Ceiling
-  | Trunc
-  | Round
   | Round_digits
   | Pmin
   | Pmax
@@ -32,16 +27,11 @@ type row =
   | Absent
   | Detect
   | Absolute
-  | Size
-  | Reverse
   | Sorted
-  | Deduplicate
   | Map_each
   | Retain
   | Accumulate
   | Sequence
-  | Wday
-  | Yday
   | Floor_year
   | Floor_month
   | Floor_week
@@ -62,8 +52,6 @@ type combine =
 type reduction =
   | Fold of combine
   | Defined of Definition.t
-  | Median
-  | Var
   | Distinct
   | First
   | Last
