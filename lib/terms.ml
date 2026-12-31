@@ -151,7 +151,7 @@ let rec entries locals (e : C.expr) =
           | Accumulate
           | Sequence )
         , _ ) -> []
-    | Builtin (_, xs) -> all xs
+    | Builtin (_, xs) | Invoke (_, xs) -> all xs
     | _ -> [])
 ;;
 
