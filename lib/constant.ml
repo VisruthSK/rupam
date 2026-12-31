@@ -85,6 +85,14 @@ let within (outer : Syntax.span) (inner : Syntax.span) =
 
 let is_vector (typ : T.t) = T.shape_now typ.shape = Some Vector
 
+let by_item (subject : C.expr) =
+  is_vector subject.typ
+  ||
+  match subject.node with
+  | Tuple xs -> List.exists (fun (x : C.expr) -> is_vector x.typ) xs
+  | _ -> false
+;;
+
 let evaluate ~callee known e =
   let steps = ref 0 in
   let spend n =
@@ -193,12 +201,14 @@ let evaluate ~callee known e =
     | Use { instance = Some x; _ } ->
       at_call ~outside:(fun span -> not (within e.span span)) e (fun () -> here x)
     | Use { used; given; instance = None } ->
-      let given = every given in
       (match callee used with
-       | None -> raise Not_constant
+       | None ->
+         ignore (every given);
+         raise Not_constant
        | Some { parameters; body } ->
-         let known = bind known parameters given in
-         promoted e.typ (at_call e (fun () -> eval known body)))
+         each given (fun values ->
+           let known = bind known parameters values in
+           promoted e.typ (at_call e (fun () -> eval known body))))
     | Apply ({ node = Lambda (ids, body); _ }, xs) when List.compare_lengths ids xs = 0 ->
       eval (bind known ids (every xs)) body
     | Let (id, v, body) ->
@@ -247,7 +257,7 @@ let evaluate ~callee known e =
          spend (List.length items);
          Bool (List.exists (Value.equal_values v) items)
        | _ -> raise Not_constant)
-    | Match (x, arms) ->
+    | Match (x, arms) when not (by_item x) ->
       let v = here x in
       let taken (arm : C.arm) =
         Option.bind (Value.matches [] arm.pattern v) (fun bound ->
@@ -262,7 +272,6 @@ let evaluate ~callee known e =
              | Bool false -> None
              | _ -> raise Not_constant))
       in
-      if is_vector x.typ then raise Not_constant;
       (match List.find_map taken arms with
        | Some (known, body) -> eval known body
        | None -> failing e (fun () -> raise (Value.Failed Unmatched)))
@@ -352,7 +361,10 @@ let evaluate ~callee known e =
     | Binary (((And | Or) as op), a, b) when not (is_vector e.typ) ->
       (match op, here a with
        | And, (Bool false as v) | Or, (Bool true as v) -> v
-       | _, v -> Value.binary op v (here b))
+       | _, v ->
+         let other = here b in
+         if is_list v || is_list other then raise Not_constant;
+         Value.binary op v other)
     | Binary (Power, _, _) -> unknown ()
     | Binary (op, a, b) ->
       each [ a; b ] (fun values ->

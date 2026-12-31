@@ -1,13 +1,13 @@
 status = "active"
 title = "A branch on data is not a constant"
 section = "types.md#constants"
-program = '''a `floor_date` unit from `if` on a value read from a table'''
+program = '''a `floor_date` unit from `if` on the number of rows of a table'''
 expected = '''`needs-constant`'''
 
 [run]
 source = '''
 t := Table([{x = 1}, {x = 2}])
-n := length(pull(t, x))
+n := length(t |> arrange(x) |> pull(x))
 floor_date(d"2026-07-04", if (n > 1) "year" else "month")
 '''
 

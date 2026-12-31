@@ -436,7 +436,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | branch-is-constant | A branch is a constant | `floor_date(d"2026-07-04", if (TRUE) "year" else "month")` | the branch that is taken is the unit | active |
-| branch-on-data-not-constant | A branch on data is not a constant | a `floor_date` unit from `if` on a value read from a table | `needs-constant` | active |
+| branch-on-data-not-constant | A branch on data is not a constant | a `floor_date` unit from `if` on the number of rows of a table | `needs-constant` | active |
 | computed-constant | A computed constant | a `floor_date` unit from a `match` on a record field and a comparison | the value of the `match` | active |
 | constant-branch-not-taken | A failing branch that is not taken | `if (length(letters) > 2) letters[3] else "none"` on a vector of two | `"none"` | active |
 | constant-builtin-as-value | A builtin that needs a constant is not a function value | `map([p"a.csv"], absolute)` | `needs-constant`: passed as a function, `absolute` would take its path as a parameter | active |
@@ -448,6 +448,7 @@ results are compared. A pending case is specified but not yet implemented.
 | constant-from-library-function | A library call with constant arguments is a constant | a `floor_date` unit chosen with `length` | the call decides the unit | active |
 | constant-from-own-function | A call with constant arguments is a constant | `floor_date(d"2026-07-04", unit(1))` with `unit(x) := "month"` | the result of the function is the unit | active |
 | constant-function-body-not-called | A failing function that is not called | `third(x) := ["a", "b"][3]`, never called | the program checks | active |
+| constant-helper-by-item | A helper over a constant vector | `both([TRUE, FALSE], TRUE)` with `both(x, y) := x and y` | one Bool for each item | active |
 | constant-index-outside | A constant index outside its vector | `levels[3]` on a vector of two | a static `wrong-arguments` error | active |
 | constant-parameter-given-data | A constant parameter given data | `has(name, other)` where `other` is a column | `needs-constant` at the argument | active |
 | constant-parameter-helper-as-value | A helper with a constant parameter as a value | `apply(has, "abc", r"b")` | `needs-constant`: write `fn(x) has(x, r"b")` | active |

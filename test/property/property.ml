@@ -752,6 +752,7 @@ let vector_values =
   let logical =
     [ "not v"
     ; "v and TRUE"
+    ; "v and not v"
     ; "v or FALSE"
     ; "coalesce(v, FALSE)"
     ; "match v { TRUE => 1, FALSE => 2, None => 3 }"
@@ -767,7 +768,12 @@ let vector_values =
   let* operation =
     G.oneof_list ((if scalar = Generated.Bool then logical else numeric) @ either)
   in
-  G.return (Printf.sprintf "{\n  v := [%s]\n  %s\n}" (String.concat ", " items) operation)
+  let items = String.concat ", " items in
+  let* through_helper = G.bool in
+  G.return
+    (if through_helper
+     then Printf.sprintf "{\n  change(v) := %s\n  change([%s])\n}" operation items
+     else Printf.sprintf "{\n  v := [%s]\n  %s\n}" items operation)
 ;;
 
 let values =
@@ -869,7 +875,8 @@ let constant_values body =
   | exception Diagnostic.Error d ->
     let depends_on_data =
       Printf.sprintf
-        "on := length(pull(Table([{a = 1}]), a)) == 1\nx := if (on) %s else %s"
+        "on := length(Table([{a = 1}]) |> arrange(a) |> pull(a)) == 1\n\
+         x := if (on) %s else %s"
         body
         body
     in
