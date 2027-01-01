@@ -1,5 +1,14 @@
 module Stamps : Map.S with type key = int
 
+type pack_columns =
+  | Any_columns
+  | Named_columns
+
+type pack =
+  { name : string
+  ; columns : pack_columns
+  }
+
 type parameter =
   { name : string
   ; id : Draft.id
@@ -26,7 +35,7 @@ type defined =
 
 type template =
   { params : string list
-  ; pack : string option
+  ; pack : pack option
   ; tables : string list
   ; gives_table : bool
   ; body : Syntax.expr

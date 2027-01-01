@@ -204,8 +204,8 @@ let function_ env name params body =
         body.span
         Unsupported_feature
         (Printf.sprintf
-           "`...%s` needs a function that transforms a table, such as `f(t, ...%s) := t \
-            |> count(...%s)`"
+           "`...%s` is a pack of columns, but this function does not transform a table. \
+            Use it in one that does, such as `f(t, ...%s) := t |> count(...%s)`"
            p.name
            p.name
            p.name)

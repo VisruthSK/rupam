@@ -6,7 +6,7 @@ let parameters ps body =
     let var = {body with form=Name (Bare,p.name)} in
     {body with form=Local (p.name,{body with form=Annotated (var,annotation)},body)}) ps body
 let unpacked = List.map (fun (p : parameter) ->
-  if p.pack then Diagnostic.fail Unsupported_feature "Only a table function defined by name takes a pack" else p.name)
+  if p.pack then Diagnostic.fail Unsupported_feature ("`..." ^ p.name ^ "` is a pack, but this function has no name, and only a table function with a name takes one. Define it with `f(t, ..." ^ p.name ^ ") := ...`") else p.name)
 let result_annotation t body = match t with None -> body | Some a -> {body with form=Annotated (body,a)}
 let negative = function Int s -> Int ("-" ^ s) | Float s -> Float ("-" ^ s) | l -> l
 let alternatives a b = match a with Palt ps -> Palt (ps @ [b]) | a -> Palt [a; b]

@@ -74,15 +74,19 @@ let define env (params : Syntax.parameter list) (body : Syntax.expr) : Scope.tem
       { body with form = Local (p.name, { body with form = Annotated (var, a) }, body) }
   in
   let packs, params = List.partition (fun (p : Syntax.parameter) -> p.pack) params in
-  let pack =
+  let pack : Scope.pack option =
     match packs with
     | [] -> None
-    | [ { name; annotation = None; _ } ] -> Some name
+    | [ { name; annotation = None; _ } ] -> Some { name; columns = Any_columns }
+    | [ { name; annotation = Some (Arow ([], Some _)); _ } ] ->
+      Some { name; columns = Named_columns }
     | _ ->
       Diagnostic.fail
         ~span:body.span
         Unsupported_feature
-        "A table function takes one pack, of columns, without a type"
+        "This function has more than one pack, or a pack whose type is not one of \
+         columns. Write one pack: `...keys` for any columns, or `...names: {...new}` for \
+         columns with new names"
   in
   let names = List.map (fun (p : Syntax.parameter) -> p.name) params in
   let body = List.fold_right annotate params body in
@@ -116,9 +120,11 @@ let rec substitute names pack (x : Syntax.expr) =
           ~span:x.span
           Wrong_arguments
           (Printf.sprintf
-             "`%s` takes columns, so `%s :=` has no place here"
+             "`%s` is a new name, but this function uses the columns in `%s` as they \
+              are. Write `%s`"
+             (Syntax.label_name (Syntax.argument_label label))
              n
-             (Syntax.label_name (Syntax.argument_label label)))
+             (Format.expression x))
     in
     { x with form = List (List.map column (Option.get (packed n))) }
   | Call (f, args) -> { x with form = Call (go f, List.concat_map spread args) }
@@ -150,6 +156,10 @@ let expand (caller : Scope.env) (template : Scope.template) named rest =
         (fun env (alias, binding) -> Scope.bind env alias binding)
         template.closure
         !aliases
-  ; body = substitute deferred (Option.map (fun p -> p, rest) template.pack) template.body
+  ; body =
+      substitute
+        deferred
+        (Option.map (fun (p : Scope.pack) -> p.name, rest) template.pack)
+        template.body
   }
 ;;

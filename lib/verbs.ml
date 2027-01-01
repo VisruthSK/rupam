@@ -678,7 +678,12 @@ let select context span (t : C.table) (arguments : arguments) =
     match List.filter every_other included with
     | [] -> false
     | [ _ ] -> true
-    | _ -> fail span Wrong_arguments "select takes `...` once"
+    | _ ->
+      fail
+        span
+        Wrong_arguments
+        "`...` is written twice, but it already stands for every other column. Leave one \
+         out"
   in
   let mentioned, renamed =
     List.partition_map

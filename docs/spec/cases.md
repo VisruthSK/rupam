@@ -63,8 +63,11 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | empty-and-reversed-ranges | Empty and reversed ranges | `1..0`; `1..5 \|> rev()`; `1:3` outside a selector | empty vector; `[5, 4, 3, 2, 1]`; `r-range` with fix `1..3` | active |
+| named-pack-needs-names | A pack of named columns without a name | `relabel(t, ...names: {...new}) := t \|> select(...names)`; `t \|> relabel(id := b, a)` | `wrong-arguments`, which shows `new_name := a` | active |
 | pack-of-columns | A pack of columns | `tally(t, ...keys) := t \|> count(...keys)`; `region := 1`; `s \|> tally(region, product)` | each argument after the table is a column, passed on by `...keys`; a value named like a column is not read | active |
+| pack-of-named-columns | A pack of named columns | `relabel(t, ...names: {...new}) := t \|> select(...names)`; `t \|> relabel(id := b, total := a)` | the columns `id` and `total` | active |
 | pack-outside-table-function | A pack outside a table function | `f := fn(...xs) 1` | `unsupported-feature` | active |
+| pack-takes-both-columns | A pack without a type takes both kinds of column | `pick(t, ...columns) := t \|> select(...columns)`; `t \|> pick(id := b, a)` | the columns `id` and `a` | active |
 | pack-takes-call-policy | A pack takes the policy of its call | `tally(t, ...keys) := t \|> summarize(rows := n(), by = keys)`; `s \|> tally(g, group_missing = skip)` | the row whose key is missing is left out | active |
 | range-spellings | Range spellings | `1..3`, `1<..3`, `1..<3`, `1<..<3` and the marked spellings `1=..=3`, `1=..3` | `[1, 2, 3]`, `[2, 3]`, `[1, 2]`, `[2]`; marked spellings are the same ranges | active |
 | three-dots-for-the-rest | Three dots for the rest | `label(r: {name: String, ...rest}) := r.name`; `match r { {name, ...} => name }` | a row type and a record pattern take the rest with `...` | active |
@@ -907,6 +910,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | constant-vector-prefix-means | Prefix means of constant vectors | `cummean` of `0.1` three times, and of `0.7` six times with a missing item under `skip` | the repeated value for every present item | active |
+| first-of-nested-values | first, last and coalesce of vectors in a vector | `first([[1], [2, 3]])`, `last([[1], [2, 3]])`, `coalesce([[1], [2]], [[3], [4]])` | `[1]`, `[2, 3]` and `[[1], [2]]`; `first` of no vectors is `None` | active |
 | map-and-reduce | Map and reduce | `map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)` | `[2,4,6]`; 6; ordinary host higher-order lowering permitted | active |
 | rev-and-unique-keep-missing | rev and unique keep missing values | `rev(["a", None])`; `unique(["a", None, "a", None, "b"])` | `[None, "a"]`; `["a", None, "b"]`: `None` is one value among the others | active |
 | unique-of-nested-values | unique and n_distinct of vectors, records and tuples | `unique([[1], [1], [2]])`; `n_distinct([{a = 1}, {a = 1}])` | `[[1], [2]]` and `1`: values are compared whole, whatever they hold | active |

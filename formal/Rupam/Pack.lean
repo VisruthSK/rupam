@@ -39,4 +39,37 @@ theorem collect_passed_on (front pack : List α) :
     | cons head tail ih => simp [splice, ih]
   rw [spliced, collect_call]
 
+-- `...names: {...new}` takes arguments that each have a name.
+def named : List (Option β × α) → Option (List (β × α))
+  | [] => some []
+  | (none, _) :: _ => none
+  | (some name, value) :: others => (named others).map ((name, value) :: ·)
+
+theorem named_iff {arguments : List (Option β × α)} {pack : List (β × α)} :
+    named arguments = some pack ↔
+      arguments = pack.map fun (name, value) => (some name, value) := by
+  induction arguments generalizing pack with
+  | nil => cases pack <;> simp [named]
+  | cons first others ih =>
+    obtain ⟨name, value⟩ := first
+    cases name with
+    | none => cases pack <;> simp [named]
+    | some name =>
+      cases pack with
+      | nil => simp [named]
+      | cons head tail =>
+        simp only [named, Option.map_eq_some_iff, ih, List.cons.injEq, List.map_cons,
+          Prod.ext_iff, Option.some.injEq]
+        constructor
+        · rintro ⟨rest, eq, ⟨rfl, rfl⟩, rfl⟩
+          exact ⟨⟨rfl, rfl⟩, eq⟩
+        · rintro ⟨⟨rfl, rfl⟩, eq⟩
+          exact ⟨tail, eq, ⟨rfl, rfl⟩, rfl⟩
+
+theorem named_refuses {arguments : List (Option β × α)} {value : α}
+    (unnamed : (none, value) ∈ arguments) : named arguments = none := by
+  cases given : named arguments with
+  | none => rfl
+  | some pack => simp [named_iff.mp given] at unnamed
+
 end Rupam

@@ -401,14 +401,17 @@ and node ctx (x : Syntax.expr) : C.expr =
     fail
       span
       Unsupported_feature
-      "`...` stands for every other column, among the arguments of `select`"
+      "`...` is every other column of a table, but only `select` takes it. Name the \
+       columns here"
   | Spread name ->
     fail
       span
       Unsupported_feature
       (Printf.sprintf
-         "`...%s` passes on the pack `...%s` of the function around it, to a function \
-          that takes any number of columns"
+         "`...%s` passes on a pack, but it is not the pack of a function around it, or \
+          this call does not take columns. Write it in a call such as `count(...%s)`, in \
+          a function with the parameter `...%s`"
+         name
          name
          name)
   | Lambda (params, body) ->
@@ -1587,16 +1590,38 @@ and expand ctx span n (template : template) args =
     fail
       span
       Wrong_arguments
-      (Printf.sprintf "%s takes at least %s" n (Display.count fixed "argument"));
-  if n = "rename" && not (List.mem_assoc n ctx.env.names)
-  then
-    List.iter
-      (function
-        | None, (x : Syntax.expr) -> fail x.span Wrong_arguments "rename takes new := old"
-        | Some _, _ -> ())
-      packed;
+      (Printf.sprintf
+         "`%s` is given %s, but it takes at least %d before its columns. Give it the \
+          others"
+         n
+         (Display.count (List.length syntax) "argument")
+         fixed);
+  (match template.pack with
+   | Some { columns = Named_columns; _ } ->
+     List.iter
+       (function
+         | None, (x : Syntax.expr) ->
+           fail
+             x.span
+             Wrong_arguments
+             (Printf.sprintf
+                "`%s` has no new name, but `%s` takes only named columns. Write \
+                 `new_name := %s`"
+                (Format.expression x)
+                n
+                (Format.expression x))
+         | Some _, _ -> ())
+       packed
+   | Some { columns = Any_columns; _ } | None -> ());
   if template.pack <> None && given_group <> [] && packed = []
-  then fail span Group_missing_without_by "group_missing needs a column to group by";
+  then
+    fail
+      span
+      Group_missing_without_by
+      (Printf.sprintf
+         "`group_missing` says what happens to missing groups, but `%s` has no column to \
+          group by. Add a column, or leave `group_missing` out"
+         n);
   let expansion = Template.expand ctx.env template syntax packed in
   let missing =
     match expansion.closure.missing with

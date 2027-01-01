@@ -314,8 +314,10 @@ A bound is included unless a `<` next to the dots excludes it:
 - `...keys` in the parameters of a function is a pack: the arguments that the
   other parameters leave. In the body, `keys` is the vector of them, and
   `...keys` among the arguments of a call passes each of them on. For now a
-  pack holds columns, some of them named with `:=`, and only a function that transforms a table takes one, at
-  the end and without a type. The policies `missing =` and `group_missing =` of
+  pack holds columns, and only a function that transforms a table takes one, at
+  the end. Without a type, some of its columns may be named with `:=`. With a
+  record type of any fields, as in `...names: {...new}`, each of them must be,
+  and a column without a new name is a `wrong-arguments` error. The policies `missing =` and `group_missing =` of
   a call to such a function hold for its body. Any other use of `...keys` is an
   `unsupported-feature` error.
 - `..` is only for ranges. The rest of a row type, a record pattern or a list

@@ -2,6 +2,15 @@ module T = Types
 module C = Draft
 module Stamps = Map.Make (Int)
 
+type pack_columns =
+  | Any_columns
+  | Named_columns
+
+type pack =
+  { name : string
+  ; columns : pack_columns
+  }
+
 type parameter =
   { name : string
   ; id : C.id
@@ -28,7 +37,7 @@ type defined =
 
 type template =
   { params : string list
-  ; pack : string option
+  ; pack : pack option
   ; tables : string list
   ; gives_table : bool
   ; body : Syntax.expr
@@ -278,7 +287,16 @@ let describe = function
        ^ String.concat
            ", "
            (List.map kind params
-            @ Option.to_list (Option.map (fun p -> "..." ^ p ^ ": columns") pack))
+            @ Option.to_list
+                (Option.map
+                   (fun (p : pack) ->
+                      "..."
+                      ^ p.name
+                      ^
+                      match p.columns with
+                      | Any_columns -> ": columns"
+                      | Named_columns -> ": named columns")
+                   pack))
        ^ ") -> "
        ^ if tables = [] then "column" else if gives_table then "Table" else "value")
   | Constructor { scheme; _ } -> Some (T.display scheme.body)

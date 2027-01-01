@@ -23,7 +23,7 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 | `filter(p, q, ...)` | rows selected by every predicate (`p and q and ...`) and the missing policy |
 | `select(a, b, new := old)` | selected columns, in order, renamed as given |
 | `select(a, ..., new := old)` | the same, with every other column where `...` stands; a renamed column stays where it was |
-| `rename(new := old)` | table with columns renamed in place; the library defines it as `rename(t, ...names) := t \|> select(..., ...names)`, and a column without a new name is an error |
+| `rename(new := old)` | table with columns renamed in place; the library defines it as `rename(t, ...names: {...new}) := t \|> select(..., ...names)`, and a column without a new name is an error |
 | `arrange(a, desc(b))` | rows sorted lexicographically; establishes order |
 | `slice_head(n = 5)` | first rows, requiring total order |
 | `slice_min(x, n = 5)`, `slice_max(x, n = 5)` | extreme rows with explicit tie semantics |
