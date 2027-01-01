@@ -14,6 +14,7 @@ type condition =
       ; expected : Prelude.parsed
       }
   | Condition_present of Program.expr
+  | Asserted of Program.expr
   | Values_present of Program.expr
   | In_domain of Ground.t Fact.obligation
 

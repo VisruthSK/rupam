@@ -27,9 +27,13 @@ let compare start finish op (a : expr) (b : expr) =
 let keyword start finish expected found =
   if found <> expected then Diagnostic.fail ~span:(start, finish) Syntax_error ("Expected " ^ expected ^ ", found " ^ found)
 let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
-let two_dots start finish rest =
-  Diagnostic.fail ~span:(start, finish) Syntax_error ("`..` is only for ranges. Write `..." ^ rest ^ "`")
 let plain = { closed = true; marked = false }
+let asserted start finish (x : expr) rest = match x.form with
+  | Call ({ form = Name (Bare, "assert"); _ }, [ (None, condition); (None, message) ]) ->
+    at start finish (Assert (condition, message, rest))
+  | Call ({ form = Name (Bare, "assert"); _ }, _) ->
+    Diagnostic.fail ~span:x.span Syntax_error "`assert` takes a condition and a message, but this call gives something else. Write `assert(n > 0, \"n is not positive\")`"
+  | _ -> Diagnostic.fail ~span:x.span Syntax_error "The value of this expression is not used, because it comes before the result of the block. Bind it with `name := ...`, or remove it"
 let open_end start finish edge =
   if edge <> plain then Diagnostic.fail ~span:(start, finish) Syntax_error "An open range has no bound on its open side"
 %}
@@ -44,6 +48,7 @@ let open_end start finish edge =
 %token IN LB RB LC RC
 %token WALRUS LP RP COMMA EQ DOT PIPE DOLLAR CARET ARROW END SEMI EOF
 %token PLUS MINUS TIMES DIV GT LT GE LE NE EQUAL APPROX AND OR NOT COLON MOD TILDE
+%nonassoc NAMED
 %right TYPEARROW
 %nonassoc QUESTION
 %right ELSE ARROW
@@ -102,9 +107,7 @@ annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named (
  | LC RC { Arow ([],None) }
  | LC typed_fields trailing RC { Arow (List.rev $2,None) }
  | LC ELLIPSIS ident RC { Arow ([],Some $3) }
- | LC typed_fields COMMA ELLIPSIS ident RC { Arow (List.rev $2,Some $5) }
- | LC DOTDOT ident RC { two_dots $startpos($2) $endpos($3) $3 }
- | LC typed_fields COMMA DOTDOT ident RC { two_dots $startpos($4) $endpos($5) $5 };
+ | LC typed_fields COMMA ELLIPSIS ident RC { Arow (List.rev $2,Some $5) };
 annotations: annotation %prec GENERIC { [$1] } | annotations COMMA annotation %prec GENERIC { $3 :: $1 };
 variants: BAR variant { [$2] } | variants BAR variant { $3 :: $1 };
 variant: ident { { constructor = $1; fields = []; stored = None } }
@@ -123,7 +126,6 @@ alternative: ident { if $1="_" then Wildcard else if Identifier.capitalized $1 t
  | ident LP patterns trailing RP { Tag ({ owner = None; tag = $1 },List.rev $3) }
  | LC names trailing RC { Precord (List.rev $2) }
  | LC names COMMA ELLIPSIS RC { Precord (List.rev $2) }
- | LC names COMMA DOTDOT RC { two_dots $startpos($4) $endpos($4) "" }
  | literal { Pliteral $1 }
  | MINUS bound { Pliteral (negative $2) }
  | range { Prange $1 }
@@ -154,6 +156,7 @@ field: ident EQ expr { $1,$3 } | ident { $1,at $startpos $endpos (Name (Bare,$1)
 rest: expr { $1 } | expr separator { $1 } | block { $1 };
 block: binder ident gets expr separator rest { at $startpos $endpos (Local ($2,$4,$6)) }
  | SET ident EQ ident separator rest { at $startpos $endpos (Set ($2,$4,$6)) }
+ | expr separator rest { asserted $startpos $endpos $1 $3 }
  | binder ident LP params RP gets expr separator rest
    { at $startpos $endpos (Local ($2,at $startpos($7) $endpos($7) (Lambda (List.map fst $4,parameters $4 $7)),$9)) };
 expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,List.rev $4)) }
@@ -168,7 +171,7 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
  | LC fields COMMA RC { at $startpos $endpos (Record (List.rev $2)) }
  | LC block RC { $2 }
  | LP expr COMMA values trailing RP { at $startpos $endpos (Tuple ($2 :: List.rev $4)) }
- | ident { at $startpos $endpos (Name (Bare,$1)) } | DOLLAR ident { at $startpos $endpos (Name (Column,$2)) }
+ | ident %prec NAMED { at $startpos $endpos (Name (Bare,$1)) } | DOLLAR ident { at $startpos $endpos (Name (Column,$2)) }
  | CARET ident { at $startpos $endpos (Name (Lexical,$2)) } | literal { at $startpos $endpos (Literal $1) }
  | TEMPLATE pieces TEMPLATE_END { at $startpos $endpos (Interpolate (List.rev $2)) }
  | PATH { at $startpos $endpos (Path (if $1 = "" then [] else [Text_piece $1])) }

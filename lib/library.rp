@@ -16,6 +16,37 @@ unique(x) := 1..length(x) |>
   ) |>
   map(fn(place) x[place])
 
+str_length(text): Int := characters(text) |> length()
+
+str_starts(text, start) := {
+  letters := characters(text)
+  wanted := characters(start)
+  1..length(wanted) |>
+    map(fn(place) place <= length(letters) and letters[place] == wanted[place]) |>
+    reduce(TRUE, fn(same, matches) same and matches)
+}
+
+str_ends(text, end_) := {
+  letters := characters(text)
+  wanted := characters(end_)
+  before := length(letters) - length(wanted)
+  1..length(wanted) |>
+    map(fn(place) before >= 0 and letters[before + place] == wanted[place]) |>
+    reduce(TRUE, fn(same, matches) same and matches)
+}
+
+str_trim(text) := {
+  letters := characters(text)
+  solid := 1..length(letters) |>
+    keep(
+      fn(place) letters[place] not in characters(
+        "\t\n\u{b}\u{c}\r \u{85}             \u{2028}\u{2029}  　"
+      )
+    )
+  if (length(solid) == 0) "" else letters[solid[1]..solid[end]] |>
+    reduce("", fn(kept, letter) "{kept}{letter}")
+}
+
 years(n) := months(n * 12)
 
 year(date) := {

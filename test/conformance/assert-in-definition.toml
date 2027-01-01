@@ -1,0 +1,17 @@
+status = "active"
+title = "An assert that holds"
+section = "syntax.md#grammar"
+program = '''`root(x) := { assert(x >= 0.0, "…"); sqrt(x) }`'''
+expected = '''the condition gives `sqrt` its domain'''
+
+[run]
+source = '''
+root(x: Float) := {
+  assert(x >= 0.0, "a root needs a number from 0")
+  sqrt(x)
+}
+(root(4.0), root(2.25))
+'''
+
+[expect]
+value = '''(2.0, 1.5)'''

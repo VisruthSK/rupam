@@ -132,6 +132,7 @@ let rec filled args : Host_code.t -> P.expr =
      | _ -> invalid_arg "Polars.filled: a choice that is not a constant")
   | Text s -> P.Str s
   | Whole i -> P.Int (string_of_int i)
+  | Truth b -> P.Bool b
   | Name n -> native n
   | Call (f, given_args) -> P.Call (native f, List.map given given_args)
   | Method (x, name, given_args) ->
@@ -200,6 +201,7 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
   else (
     match e.node with
     | Column n -> col n
+    | If (_, a, { node = Halt _; _ }) -> go a
     | If (c, a, b) -> choose (go c) (go a) (go b)
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
     | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
@@ -604,6 +606,8 @@ let flag ~scalar (c : Checks.t) =
       ( P.Binary (Both, on (go text) "is_not_null", on (go value) "is_null")
       , P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ]) )
     | Condition_present x -> on (go x) "is_null", failing "rp_condition_missing"
+    | Asserted message ->
+      P.Bool true, P.Lambda ([], P.call "rp_assertion" [ scalar message ])
     | Values_present x -> on (go x) "is_null", failing "rp_value_missing"
     | In_domain o ->
       ( go (Fact.violation o)
@@ -950,7 +954,11 @@ let staged ~checked ~scalar (s : C.stage) =
   let apply () =
     frame_function (fun frame -> chain frame (step ~checked ~scalar s.at s.step))
   in
-  let stops e = not (columnar e) in
+  let stops (e : C.expr) =
+    match e.node with
+    | Halt _ -> false
+    | _ -> not (columnar e)
+  in
   let verified ~by = function
     | [] -> P.call "rp_unchecked" [ apply () ]
     | conditions ->

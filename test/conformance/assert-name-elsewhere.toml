@@ -1,0 +1,14 @@
+status = "active"
+title = "A variable named assert"
+section = "syntax.md#grammar"
+program = '''`assert := 3`'''
+expected = '''`assert` is an ordinary name outside a block'''
+
+[run]
+source = '''
+assert := 3
+b := assert + 1
+'''
+
+[expect]
+value = '''4'''
