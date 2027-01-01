@@ -1,7 +1,7 @@
 {
 open Parser
 let keyword : Identifier.keyword -> token = Identifier.(function
-  | Let -> Diagnostic.fail Syntax_error "Rupam has no `let`. Bind with name := value"
+  | Let -> Diagnostic.fail Syntax_error "`let` cannot start a definition. Write `name := value` without it"
   | Import -> IMPORT | Match -> MATCH | Type -> TYPE | In -> IN | Fn -> FN | If -> IF | Else -> ELSE
   | Set -> SET | End -> LAST | As -> AS | Contract -> CONTRACT
   | And -> AND | Or -> OR | Not -> NOT

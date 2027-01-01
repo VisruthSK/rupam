@@ -88,12 +88,23 @@ let rec static_length (x : C.expr) =
   | _ -> None
 ;;
 
+let rec doing (body : C.expr) =
+  match body.node with
+  | Binary (op, _, _) -> Syntax.binary_verb op
+  | Lift (_, body) | Let (_, _, body) -> doing body
+  | _ -> "combine"
+;;
+
 let each span typ bound body =
-  (match
-     List.sort_uniq compare (List.filter_map (fun (_, x) -> static_length x) bound)
-   with
-   | [] | [ _ ] -> ()
-   | lengths -> Diagnostic.unequal_lengths span lengths);
+  let operands =
+    List.filter_map
+      (fun (_, (x : C.expr)) ->
+         Option.map
+           (fun length : Diagnostic.operand -> { name = None; length; at = x.span })
+           (static_length x))
+      bound
+  in
+  Diagnostic.same_length span ~doing:(doing body) operands;
   make span typ (C.Each (bound, body))
 ;;
 

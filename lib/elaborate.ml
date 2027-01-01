@@ -463,13 +463,7 @@ let rec declaration env (d : Syntax.declaration) =
       else env
     in
     let env =
-      let value =
-        match Scope.evaluate env draft with
-        | Value v -> Some v
-        | Fails d -> raise (Diagnostic.Error d)
-        | Unknown -> Option.map Value.constant (Infer.constant_value ctx draft)
-      in
-      match value with
+      match Infer.known_value ctx draft with
       | Some c -> { env with constants = Scope.Stamps.add id.stamp c env.constants }
       | None -> env
     in

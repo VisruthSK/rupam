@@ -158,6 +158,8 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | branching-helper-over-vector | A helper that branches, over a vector | `size(x) := if (x < 0) -x else x; size([1, -2])` | `[1, 2]`: the body uses only scalar operations, so the function lifts element by element | active |
+| choice-lengths-differ | Choosing between vectors of different lengths | `if ([TRUE, FALSE]) rev([1]) else 0` | type error: both lengths are known | active |
+| coalesce-lengths-differ | Filling a vector from one of another length | `coalesce([None, 2, None], rev([5]))` | type error: both lengths are known | active |
 | condition-over-vector | A condition over a vector | `x := [1.0, 5.0]; if (x > 2.0) x else 0.0` | `[0.0, 5.0]`: the condition chooses at each element and evaluates only the chosen branch there | active |
 | constant-lengths-differ | Constant vectors of different lengths | `v + rev(w)` where `v` has three items and `w` two | type error: both lengths are known | active |
 | converting-helper-as-value | A scalar helper that converts its argument, as a value | `half(x) := x / 2; map([1, 2], half)` | `[0.5, 1.0]`: only a helper that reduces its argument cannot be passed as a value | active |
@@ -167,6 +169,7 @@ results are compared. A pending case is specified but not yet implemented.
 | keep-where-other-present | One vector kept where another is present | `match? y { _ => x }` centred and squared, with and without missing items | only complete pairs are read; no policy is needed when nothing is missing | active |
 | library-function-as-value | A scalar library function as a value | `map([1, 0, -1], positive)` | `[1, None, None]` | active |
 | lifting-over-vectors | Lifting over vectors | `square([1, 2, 3])` and `[1, 2] + [3, 4]` | `([1, 4, 9], [4, 6])`: functions and operators lift over vectors | active |
+| match-lengths-differ | Matching vectors of different lengths | `match [1, 2], [1] { a, b => a + b }` | type error: both lengths are known | active |
 | match-on-group-value | Match on a group's value | `match sum(x) { 0.0 => 0.0, total => max(x) / total }` for each `g` in `summarize` | one arm for each group, as `if` chooses: `[0.6666666666666666, 0.0, 1.0]` | active |
 | match-optional-vector | Match over a vector with missing items | `match` with a `None` arm and `match?`, over `[1, None]` | the `None` arm answers for the missing item; `match?` leaves it missing | active |
 | match-over-vector | Match over a vector | a `match` on ranges, applied to a number and to a vector | chooses at each element | active |
@@ -178,8 +181,9 @@ results are compared. A pending case is specified but not yet implemented.
 | ranges-bounded-by-group-count | Ranges bounded by a group's count | `sum(1..n())`, `mean(2..n())` and `sum(1..3)` for groups of 2 and 1 rows | each group's own range is reduced; `mean(2..1)` is `None`, for an empty range | active |
 | reduction-in-vector-arm | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
 | scalar-helper-over-column | Scalar helper lifted over a column | `mutate(s := square(revenue))` | element-wise; `s : Float` | active |
+| single-item-vector-stays | A vector of one item does not broadcast | `rev([1]) + [1, 2]` | type error: both lengths are known | active |
 | vector-attached-by-position | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
-| vectors-different-lengths | Vectors of different lengths | `[1, 2, 3] + [1, 2]` | type error: lifted vectors differ in length; no recycling | active |
+| vectors-different-lengths | Vectors of different lengths | `[1, 2, 3] + [1, 2]` | type error: the vectors have 3 and 2 items | active |
 
 ### [Optional values](types.md#optional-values)
 
@@ -447,6 +451,7 @@ results are compared. A pending case is specified but not yet implemented.
 | constant-from-own-function | A call with constant arguments is a constant | `floor_date(d"2026-07-04", unit(1))` with `unit(x) := "month"` | the result of the function is the unit | active |
 | constant-function-body-not-called | A failing function that is not called | `third(x) := ["a", "b"][3]`, never called | the program checks | active |
 | constant-helper-by-item | A helper over a constant vector | `both([TRUE, FALSE], TRUE)` with `both(x, y) := x and y` | one Bool for each item | active |
+| constant-helper-whole-vector | A constant helper that reads a whole vector | `above_first([1, 2, 3], [10, 20])` with `above_first(v, x) := x + v[1]` | one Int for each item of `x`; `v` stays whole | active |
 | constant-index-outside | A constant index outside its vector | `levels[3]` on a vector of two | a static `wrong-arguments` error | active |
 | constant-parameter-given-data | A constant parameter given data | `has(name, other)` where `other` is a column | `needs-constant` at the argument | active |
 | constant-parameter-helper-as-value | A helper with a constant parameter as a value | `apply(has, "abc", r"b")` | `needs-constant`: write `fn(x) has(x, r"b")` | active |

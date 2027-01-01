@@ -11,8 +11,13 @@ type outcome =
   | Fails of Diagnostic.t
   | Unknown
 
+type parameter =
+  { id : C.id
+  ; by_item : bool
+  }
+
 type callee =
-  { parameters : C.id list
+  { parameters : parameter list
   ; body : C.expr
   }
 
@@ -41,12 +46,6 @@ let exact (row : Prelude.row) =
   | Round_digits | Map_each | Retain | Accumulate -> false
   | Parse (Stored_value _, _) -> false
   | _ -> true
-;;
-
-let takes_list (row : Prelude.row) =
-  match row with
-  | Present | Absent -> true
-  | _ -> false
 ;;
 
 let is_list : value -> bool = function
@@ -85,15 +84,13 @@ let within (outer : Syntax.span) (inner : Syntax.span) =
 
 let is_vector (typ : T.t) = T.shape_now typ.shape = Some Vector
 
-let by_item (subject : C.expr) =
-  is_vector subject.typ
-  ||
-  match subject.node with
-  | Tuple xs -> List.exists (fun (x : C.expr) -> is_vector x.typ) xs
-  | _ -> false
+let doing (e : C.expr) =
+  match e.node with
+  | Binary (op, _, _) -> Syntax.binary_verb op
+  | _ -> "combine"
 ;;
 
-let evaluate ~callee known e =
+let evaluate ~callee named e =
   let steps = ref 0 in
   let spend n =
     if n > step_limit - !steps then raise Exhausted;
@@ -150,27 +147,53 @@ let evaluate ~callee known e =
       ignore (every (visited e));
       raise Not_constant
     in
-    let each xs f : value =
+    let operand (x : C.expr) items : Diagnostic.operand =
+      let name =
+        match x.node with
+        | Variable id when Stamps.mem id.stamp named -> Some id.name
+        | _ -> None
+      in
+      { name; length = List.length items; at = x.span }
+    in
+    let side_by_side xs =
+      let vector (x : C.expr) =
+        if not (is_vector x.typ)
+        then None
+        else (
+          match here x with
+          | List items -> Some (operand x items)
+          | _ -> None
+          | exception (Not_constant | Diagnostic.Error _) -> None)
+      in
+      Diagnostic.same_length e.span ~doing:"combine" (List.filter_map vector xs);
+      unknown ()
+    in
+    let each ?by_item xs f : value =
+      let by_item = Option.value by_item ~default:(List.map (Fun.const true) xs) in
       let values = every xs in
       if not (is_vector e.typ)
       then failing e (fun () -> f values)
       else (
         let columns =
           List.map2
-            (fun (x : C.expr) (v : value) ->
+            (fun ((x : C.expr), by_item) (v : value) ->
                match v with
-               | List items when is_vector x.typ -> Some items, v
+               | List items when by_item && is_vector x.typ -> Some items, v
                | _ -> None, v)
-            xs
+            (List.combine xs by_item)
             values
         in
-        match
-          List.sort_uniq
-            compare
-            (List.filter_map (fun (items, _) -> Option.map List.length items) columns)
-        with
+        let operands =
+          List.concat
+            (List.map2
+               (fun x (items, _) -> List.map (operand x) (Option.to_list items))
+               xs
+               columns)
+        in
+        Diagnostic.same_length e.span ~doing:(doing e) operands;
+        match operands with
         | [] -> raise Not_constant
-        | [ length ] ->
+        | { length; _ } :: _ ->
           spend (length * List.length xs);
           let rows =
             List.fold_right
@@ -181,8 +204,12 @@ let evaluate ~callee known e =
               columns
               (List.init length (fun _ -> []))
           in
-          List (List.map (fun row -> failing e (fun () -> f row)) rows)
-        | lengths -> Diagnostic.unequal_lengths e.span lengths)
+          List (List.map (fun row -> failing e (fun () -> f row)) rows))
+    in
+    let split by_item xs f =
+      if List.exists2 (fun by_item (x : C.expr) -> by_item && is_vector x.typ) by_item xs
+      then each ~by_item xs f
+      else f (every xs)
     in
     let scalars f values =
       if List.exists is_list values then raise Not_constant else f values
@@ -195,6 +222,9 @@ let evaluate ~callee known e =
     | Absent -> Missing
     | Variable id ->
       (match Stamps.find_opt id.stamp known with
+       | Some (Value.List _)
+         when T.shape_now e.typ.shape = None && T.allows e.typ.shape Scalar ->
+         raise Not_constant
        | Some v -> v
        | None -> raise Not_constant)
     | Nominal x -> here x
@@ -206,9 +236,11 @@ let evaluate ~callee known e =
          ignore (every given);
          raise Not_constant
        | Some { parameters; body } ->
-         each given (fun values ->
-           let known = bind known parameters values in
-           promoted e.typ (at_call e (fun () -> eval known body))))
+         let result values =
+           let known = bind known (List.map (fun p -> p.id) parameters) values in
+           promoted e.typ (at_call e (fun () -> eval known body))
+         in
+         split (List.map (fun p -> p.by_item) parameters) given result)
     | Apply ({ node = Lambda (ids, body); _ }, xs) when List.compare_lengths ids xs = 0 ->
       eval (bind known ids (every xs)) body
     | Let (id, v, body) ->
@@ -257,7 +289,11 @@ let evaluate ~callee known e =
          spend (List.length items);
          Bool (List.exists (Value.equal_values v) items)
        | _ -> raise Not_constant)
-    | Match (x, arms) when not (by_item x) ->
+    | Match ({ node = Tuple xs; _ }, _)
+      when List.exists (fun (x : C.expr) -> is_vector x.typ) xs -> side_by_side xs
+    | If (c, yes, no) when is_vector c.typ -> side_by_side [ c; yes; no ]
+    | Coalesce (x, instead) when is_vector e.typ -> side_by_side [ x; instead ]
+    | Match (x, arms) when not (is_vector x.typ) ->
       let v = here x in
       let taken (arm : C.arm) =
         Option.bind (Value.matches [] arm.pattern v) (fun bound ->
@@ -318,10 +354,9 @@ let evaluate ~callee known e =
        | _ -> raise Not_constant)
     | Builtin (Sorted, [ x ]) -> builtin Prelude.Sorted [ here x ]
     | Builtin (Sequence, _) -> unknown ()
-    | Builtin (row, xs) when exact row ->
-      if takes_list row && not (is_vector e.typ)
-      then builtin row (every xs)
-      else each xs (scalars (builtin row))
+    | Builtin (((Present | Absent) as row), xs) when not (is_vector e.typ) ->
+      builtin row (every xs)
+    | Builtin (row, xs) when exact row -> each xs (scalars (builtin row))
     | Invoke (f, Some { parameters; meaning }, xs) when Function.exact f ->
       let result values =
         if List.mem Value.Missing values
@@ -333,14 +368,10 @@ let evaluate ~callee known e =
           in
           promoted e.typ value)
       in
-      let by_item =
-        List.exists2
-          (fun (_, (parameter : T.t)) (x : C.expr) ->
-             is_vector x.typ && not (is_vector parameter))
-          parameters
-          xs
-      in
-      if by_item then each xs result else result (every xs)
+      split
+        (List.map (fun (_, parameter) -> not (is_vector parameter)) parameters)
+        xs
+        result
     | Invoke (f, None, xs) when Function.exact f && Value.defines f ->
       each xs (scalars (Value.invoke f))
     | If (c, yes, no) when not (is_vector c.typ) ->
@@ -400,7 +431,7 @@ let evaluate ~callee known e =
     | ((Int _ | Float _) as v), (Int | Float | Var _) -> v
     | _ -> raise Not_constant
   in
-  match eval known e with
+  match eval named e with
   | v -> Value v
   | exception (Not_constant | Exhausted) -> Unknown
   | exception Diagnostic.Error d -> Fails d

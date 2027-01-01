@@ -9,8 +9,13 @@ type outcome =
   | Fails of Diagnostic.t (** Checked execution always stops with this diagnostic. *)
   | Unknown
 
+type parameter =
+  { id : Draft.id
+  ; by_item : bool (** A vector given here is taken one item at a time. *)
+  }
+
 type callee =
-  { parameters : Draft.id list
+  { parameters : parameter list
   ; body : Draft.expr
   }
 

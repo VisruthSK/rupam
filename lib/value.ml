@@ -35,7 +35,7 @@ type failure =
       ; last : int
       ; length : int
       }
-  | Unequal_lengths
+  | Unequal_lengths of int list
   | Unmatched
   | Missing_condition
 
@@ -67,8 +67,11 @@ let explain ~integral : failure -> Diagnostic.code * string =
     Wrong_arguments, Printf.sprintf "index %d is outside 1..%d" index length
   | Outside_slice { first; last; length } ->
     Wrong_arguments, Printf.sprintf "slice %d..=%d is outside 1..%d" first last length
-  | Unequal_lengths ->
-    Length_mismatch, "Vectors of different lengths do not combine; no recycling"
+  | Unequal_lengths lengths ->
+    ( Length_mismatch
+    , "cannot combine vectors of different lengths: they have "
+      ^ String.concat " and " (List.map string_of_int lengths)
+      ^ " items" )
   | Unmatched -> Nonexhaustive_match, "No match arm applies"
   | Missing_condition -> Missing_under_error, "A condition is missing and missing = error"
 ;;

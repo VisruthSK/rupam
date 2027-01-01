@@ -379,7 +379,7 @@ let rec eval env ?rows (e : C.expr) =
     in
     (match List.sort_uniq compare (List.map (fun (_, xs) -> List.length xs) vectors) with
      | [] | [ _ ] -> ()
-     | _ -> refuse e Unequal_lengths);
+     | lengths -> refuse e (Unequal_lengths lengths));
     let length = List.length (snd (List.hd vectors)) in
     List
       (List.init length (fun i ->

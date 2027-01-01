@@ -38,7 +38,7 @@ type failure =
       ; last : int
       ; length : int
       }
-  | Unequal_lengths
+  | Unequal_lengths of int list
   | Unmatched
   | Missing_condition
 

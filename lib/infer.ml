@@ -1732,16 +1732,18 @@ and path ctx pieces =
 and constant_value ctx (e : C.expr) : C.constant option =
   match (C.inlined e).node with
   | Constant c -> Some c
-  | _ ->
-    (match Scope.evaluate ctx.env e with
-     | Value v -> Constant.literal e.typ v
-     | Fails d -> raise (Diagnostic.Error d)
-     | Unknown when C.shape e = Columnar -> None
-     | Unknown ->
-       (match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
-        | Int, Some f -> Some (Int (Integer.of_int (Float.to_int f)))
-        | Float, Some f -> Some (Float f)
-        | _ -> None))
+  | _ -> Option.bind (known_value ctx e) (Constant.literal e.typ)
+
+and known_value ctx (e : C.expr) : Constant.value option =
+  match Scope.evaluate ctx.env e with
+  | Value v -> Some v
+  | Fails d -> raise (Diagnostic.Error d)
+  | Unknown when C.shape e = Columnar -> None
+  | Unknown ->
+    (match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
+     | Int, Some f -> Some (Int (Integer.of_int (Float.to_int f)))
+     | Float, Some f -> Some (Float f)
+     | _ -> None)
 
 and interpolate ctx span pieces =
   let piece = function
