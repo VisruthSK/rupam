@@ -940,16 +940,21 @@ and discharge ctx span obligation =
             data can establish it. Filter or branch on the condition first"
            (Fact.requirement_text ctx.facts obligation))
 
-and arguments ctx span callee args =
-  let missing =
-    match List.assoc_opt (Some (Configures (Plain "missing"))) args with
-    | Some p -> Some (policy p)
-    | None -> ctx.missing
+and policy_option span option args =
+  let given, others =
+    List.partition (fun (label, _) -> label = Some (Configures (Plain option))) args
   in
+  match given with
+  | [] -> None, others
+  | [ (_, p) ] -> Some (policy p), others
+  | _ -> fail span Wrong_arguments (option ^ " is given twice")
+
+and arguments ctx span callee args =
+  let given, args = policy_option span "missing" args in
+  let missing = if given = None then ctx.missing else given in
   ( missing
   , List.filter_map
       (function
-        | Some (Configures (Plain "missing")), _ -> None
         | None, a -> Some a
         | Some (Defines label), _ ->
           fail
@@ -1560,9 +1565,7 @@ and constant_passed ctx h p (v : C.expr) =
 
 and expand ctx span n (template : template) args =
   let given_group, args =
-    List.partition
-      (fun (label, _) -> label = Some (Configures (Plain "group_missing")))
-      args
+    if template.pack = None then None, args else policy_option span "group_missing" args
   in
   let fixed = List.length template.params in
   let declares = function
@@ -1613,7 +1616,7 @@ and expand ctx span n (template : template) args =
          | Some _, _ -> ())
        packed
    | Some { columns = Any_columns; _ } | None -> ());
-  if template.pack <> None && given_group <> [] && packed = []
+  if given_group <> None && packed = []
   then
     fail
       span
@@ -1638,9 +1641,8 @@ and expand ctx span n (template : template) args =
       ; missing
       ; group_missing =
           (match expansion.closure.group_missing, given_group with
-           | (Some _ as set), _ -> set
-           | None, (_, p) :: _ -> Some (policy p)
-           | None, [] -> ctx.env.group_missing)
+           | (Some _ as set), _ | None, (Some _ as set) -> set
+           | None, None -> ctx.env.group_missing)
       ; binding = ctx.env.binding
       ; pending_rev = ctx.env.pending_rev
       }
