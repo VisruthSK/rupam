@@ -64,6 +64,11 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| assert-fails-on-row | An assert that one row breaks | an `assert` in a function used in `mutate`, with one bad row | `assertion-failed` | active |
+| assert-in-definition | An assert that holds | `root(x) := { assert(x >= 0.0, "…"); sqrt(x) }` | the condition gives `sqrt` its domain | active |
+| assert-name-elsewhere | A variable named assert | `assert := 3` | `assert` is an ordinary name outside a block | active |
+| assert-on-column | An assert on a column | an `assert` in a function used in `mutate` | each row is checked | active |
+| assert-stops-with-message | An assert that fails | an `assert` whose condition is `FALSE` | `assertion-failed`, with the message | active |
 | constructor-quoted | Constructors with quoted names | `` type Smoker = \| `Never smoked` \| `Smokes daily` `` in expressions and patterns | the names order, print and match like any other constructor | active |
 | formulas-rejected | Formulas are rejected | `f := y ~ x` | `unsupported-feature`, not silent acceptance | active |
 | not-in | Not in | `x not in ys` and `not (x in ys)` over optional `x`, empty `ys` and `ys` containing `None` | identical results | active |
@@ -918,7 +923,9 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| characters-of-a-string | The characters of a String | `characters("né€😀")`; `characters("")` | one String for each Unicode code point; an empty vector | active |
 | literal-prefix-and-suffix | Literal prefix and suffix | `filter(str_starts(name, ".") or str_ends(name, "."))` | the prefix and suffix are literal text, not patterns: only `.hidden` and `end.` match | active |
+| string-ends-and-spaces | The start, the end and the spaces of a String | `str_starts`, `str_ends` and `str_trim` on empty, shorter and equal Strings | every String starts and ends with `""`; none starts or ends with a longer one; only the outer spaces go | active |
 | unicode-case-mapping-and-trimming | Unicode case mapping and trimming | `str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text | full Unicode case mapping, with final sigma, and trimming of Unicode white space only | active |
 
 ### [Regex](stdlib.md#regex)

@@ -32,6 +32,10 @@ def rp_date_range_error():
     ) from None
 
 
+def rp_assertion(message):
+    raise RupamError("assertion-failed", message)
+
+
 def rp_unparsed(expected):
     raise RupamError("parse-failure", f"Text is not {expected}")
 
