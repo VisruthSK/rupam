@@ -1,0 +1,15 @@
+status = "active"
+title = "Renaming a key column with select"
+section = "tables.md#verbs"
+program = '''`select(..., id := b)` on a table with the key `b`'''
+expected = '''the same as `rename(id := b)`: the column stays where it was, and the key and the order follow its new name'''
+
+[run]
+source = '''
+t := Table([{a = 1, b = 2, c = 3}, {a = 4, b = 1, c = 6}]) |> assert_key(b) |> arrange(b)
+r := t |> select(..., id := b) |> slice_head(n = 1)
+'''
+
+[expect]
+value = '''a,id,c
+4,1,6'''

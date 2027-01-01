@@ -1,0 +1,18 @@
+status = "active"
+title = "A pack of columns"
+section = "syntax.md#ranges-and-indexing"
+program = '''`tally(t, ...keys) := t |> count(...keys)`; `region := 1`; `s |> tally(region, product)`'''
+expected = '''each argument after the table is a column, passed on by `...keys`; a value named like a column is not read'''
+
+[run]
+source = '''
+s := Table([{region = "N", product = "a"}, {region = "N", product = "a"}, {region = "S", product = "b"}])
+tally(t, ...keys) := t |> count(...keys)
+region := 1
+t := s |> tally(region, product)
+'''
+
+[expect]
+value = '''region,product,n
+"N","a",2
+"S","b",1'''
