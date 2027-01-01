@@ -67,6 +67,16 @@ let order_failure span (earlier : T.order) (later : T.order) =
        (String.concat ", " (shown earlier)))
 ;;
 
+let both_vectors span op =
+  fail
+    span
+    Type_mismatch
+    (Printf.sprintf
+       "`%s` compares single values, but both sides are vectors. Give a single value on \
+        one side"
+       (binary_symbol op))
+;;
+
 let mismatch span unify display base expected actual =
   try unify expected actual with
   | T.Mismatch ->
@@ -80,10 +90,16 @@ let mismatch span unify display base expected actual =
           "%s has no order. Declare it with deriving (comparable) to order it as its \
            levels are listed"
           enumeration.name
+      | None, None when T.needs_order (base expected) ->
+        Printf.sprintf
+          "This needs values that have an order, such as numbers, strings or dates, but \
+           it has %s"
+          (display actual)
       | None, None ->
         Printf.sprintf "Expected %s, found %s" (display expected) (display actual)
     in
     fail span Type_mismatch message
+  | T.Both_vectors op -> both_vectors span op
   | T.Shapes (earlier, later) -> shape_failure span earlier later
   | T.Orders (earlier, later) -> order_failure span earlier later
 ;;
@@ -102,6 +118,7 @@ let expect_alike span = mismatch span (T.unify_alike ~at:span) T.display_base Fu
 
 let constrain span f =
   try f () with
+  | T.Both_vectors op -> both_vectors span op
   | T.Shapes (earlier, later) -> shape_failure span earlier later
   | T.Orders (earlier, later) -> order_failure span earlier later
   | T.Mismatch -> fail span Type_mismatch "These values do not have compatible types"
@@ -122,6 +139,13 @@ let pointwise ?(shaped = []) ?(ordered_as = []) span level (operands : T.t list)
       (if ordered_as = [] then T.fresh_order level else followed span level ordered_as)
   ; base
   }
+;;
+
+let comparison span level comparison a b : T.t =
+  let shape, presence =
+    constrain span (fun () -> T.compare_shapes comparison level a b)
+  in
+  { shape; presence; order = T.fresh_order level; base = Bool }
 ;;
 
 (* The variables whose entries an expression reads one by one. *)
@@ -513,6 +537,27 @@ let single_valued (t : T.t) =
 let vector_operator : Syntax.binary -> bool = function
   | Add | Sub | Mul | Div | Mod | Power -> true
   | _ -> false
+;;
+
+let comparison_kind : Syntax.binary -> T.comparison option = function
+  | Equal | Not_equal -> Some Whole
+  | (Less | Greater | Less_equal | Greater_equal | Approx) as op -> Some (Item_by_item op)
+  | Add | Sub | Mul | Div | Mod | Power | And | Or -> None
+;;
+
+let composite (t : T.t) =
+  match T.repr t.base with
+  | Tuple _ | Record _ | Variant _ | Nested _ -> true
+  | _ -> false
+;;
+
+let compares_wholes (a : T.t) (b : T.t) =
+  let one_shape (t : T.t) =
+    T.shape_now t.shape <> None || not (T.allows t.shape Vector)
+  in
+  let one_composite (t : T.t) = T.shape_now t.shape = Some Scalar && composite t in
+  (not (single_valued a || single_valued b))
+  && ((one_shape a && one_shape b) || one_composite a || one_composite b)
 ;;
 
 let rec annotation env params level : Syntax.annotation -> T.t = function

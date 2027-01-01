@@ -243,7 +243,12 @@ from observation order. Vectors have an intrinsic position order.
   already matches.
   `==` and `!=` lift when one side is known to be a single number, string,
   Bool, date or time: `[1, 2] == 2` is `[FALSE, TRUE]`. Between two vectors
-  they compare the whole vectors and return one `Bool`. `if` with a vector
+  they compare the whole vectors and return one `Bool`. `<`, `<=`, `>`, `>=` and
+  `~=` take at most one vector: between two they are a type error. In a function
+  whose parameters can be single values or vectors, each call decides, as if the
+  comparison were written there: with `same(x, y) := x == y`, `same([1, 2], 2)`
+  is `[FALSE, TRUE]` and `same([1], [2])` is `FALSE`. The function's type keeps
+  the choice open when it is passed as a value or called from another function. `if` with a vector
   condition chooses at each element; `if` with a scalar condition returns
   either branch whole. `match` and `match?` choose at each element of a vector
   or column subject, and once per group for a group's value such as `sum(x)`.
@@ -263,7 +268,7 @@ from observation order. Vectors have an intrinsic position order.
   they do not introduce another grouping level. Reducing a scalar is an error
   unless it is a one-value-per-row broadcast expression in a table context.
 - Single values broadcast. Vectors of different lengths do not combine; no
-  recycling. A materialised vector is not implicitly aligned with table rows.
+  recycling. A vector of one item is still a vector, so it does not broadcast. A materialised vector is not implicitly aligned with table rows.
 - Columns from different table stages cannot be combined as materialised
   values. A name bound to a column, or to a reduction over one, keeps the rows
   of the stage that bound it, so a stage of another table cannot read it

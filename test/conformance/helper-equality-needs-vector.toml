@@ -1,0 +1,14 @@
+status = "active"
+title = "A sum over equality in a helper"
+section = "types.md#shapes-and-lifting"
+program = '''`matches([1], [2])` with `matches(x, y) := sum(x == y)`'''
+expected = '''type error: two vectors give one Bool, which `sum` cannot take'''
+
+[run]
+source = '''
+matches(x, y) := sum(x == y)
+matches([1], [2])
+'''
+
+[expect]
+diagnostic = "column-required"

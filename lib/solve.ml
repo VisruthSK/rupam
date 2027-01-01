@@ -21,6 +21,10 @@ type order =
   ; reordered : span option
   }
 
+type comparison =
+  | Whole
+  | Item_by_item of Syntax.binary
+
 type value =
   | Shape of shape
   | Presence of bool
@@ -64,8 +68,19 @@ and constraint_ =
       { into : index
       ; from : index list
       }
+  | Compare of compare
+
+and compare =
+  { comparison : comparison
+  ; into : index
+  ; presence : index
+  ; items : index
+  ; left : index
+  ; right : index
+  }
 
 exception Mismatch
+exception Both_vectors of Syntax.binary
 exception Shapes of use * use
 exception Orders of order * order
 
@@ -188,6 +203,8 @@ let members rule =
   match rule.constraint_ with
   | Join { into; from } | Follow { into; from } -> into :: from
   | Select { into; by; column; other } -> [ into; by; column; other ]
+  | Compare { into; presence; items; left; right; _ } ->
+    [ into; presence; items; left; right ]
 ;;
 
 let agree value other =
@@ -208,7 +225,8 @@ let rec settle rule =
     match rule.constraint_ with
     | Join { into; from } -> settle_join rule into from
     | Select { into; by; column; other } -> settle_select rule into by column other
-    | Follow { into; from } -> settle_follow rule into from)
+    | Follow { into; from } -> settle_follow rule into from
+    | Compare compare -> settle_compare rule compare)
 
 and settle_join rule into from =
   let operands = distinct from in
@@ -269,6 +287,47 @@ and settle_follow rule into from =
   | _, Some order -> take order
   | _, None -> ()
 
+and settle_compare rule { comparison; into; presence; items; left; right } =
+  let only allowed because i =
+    narrow i (List.map (fun k -> Shape k) allowed) (uses because)
+  in
+  match shape_now left, shape_now right with
+  | Some Vector, Some Vector ->
+    rule.settled <- true;
+    (match comparison with
+     | Item_by_item op -> raise (Both_vectors op)
+     | Whole ->
+       only [ Scalar ] left into;
+       narrow presence [ Presence false ] [])
+  | _ when not (allows left Vector && allows right Vector) ->
+    rule.settled <- true;
+    merge presence items;
+    attach (Join { into; from = [ left; right ] })
+  | Some Vector, _ -> beside_vector comparison ~only:(fun k -> only k left) into right
+  | _, Some Vector -> beside_vector comparison ~only:(fun k -> only k right) into left
+  | _ ->
+    (match comparison, shape_now into with
+     | _, Some ((Vector | Column) as k) | Item_by_item _, Some (Scalar as k) ->
+       List.iter (only [ Scalar; k ] into) [ left; right ]
+     | Whole, Some Scalar | _, None -> ())
+
+and beside_vector comparison ~only into other =
+  match comparison, shape_now into with
+  | Whole, Some Vector -> only [ Scalar ] other
+  | Whole, Some Scalar -> only [ Vector ] other
+  | Whole, _ | Item_by_item _, _ -> List.iter (only [ Scalar; Vector ]) [ other; into ]
+
+and attach constraint_ =
+  let rule = { constraint_; settled = false; stamp = stamp () } in
+  List.iter
+    (fun i ->
+       let i = root i in
+       match !i with
+       | Free f -> i := Free { f with rules = rule :: f.rules }
+       | Known _ | Linked _ -> ())
+    (members rule);
+  settle rule
+
 and narrow i allowed because =
   let i = root i in
   match !i with
@@ -311,18 +370,6 @@ and merge a b =
     | Linked _, _ | _, Linked _ -> assert false)
 ;;
 
-let attach constraint_ =
-  let rule = { constraint_; settled = false; stamp = stamp () } in
-  List.iter
-    (fun i ->
-       let i = root i in
-       match !i with
-       | Free f -> i := Free { f with rules = rule :: f.rules }
-       | Known _ | Linked _ -> ())
-    (members rule);
-  settle rule
-;;
-
 let restrict ?at allowed s =
   narrow
     s
@@ -342,6 +389,10 @@ let follow into = function
 
 let at_most lower upper = join upper [ upper; lower ]
 let select into ~by ~column ~other = attach (Select { into; by; column; other })
+
+let relate comparison ~into ~presence ~items left right =
+  attach (Compare { comparison; into; presence; items; left; right })
+;;
 
 let lower_level level i =
   match !i with
@@ -375,7 +426,7 @@ let default_order i declared =
            match rule.constraint_ with
            | Follow { into; from } when (not rule.settled) && root into == i ->
              List.find_map order_now from
-           | Follow _ | Join _ | Select _ -> None)
+           | Follow _ | Join _ | Select _ | Compare _ -> None)
         f.rules
     in
     narrow i [ Order (Option.value followed ~default:declared) ] []
@@ -415,13 +466,26 @@ let pending i =
   | Known _ | Linked _ -> []
 ;;
 
+let compares_whole indices =
+  List.exists
+    (fun i ->
+       List.exists
+         (fun rule ->
+            match rule.constraint_ with
+            | Compare { comparison = Whole; _ } -> true
+            | Compare { comparison = Item_by_item _; _ } | Join _ | Select _ | Follow _ ->
+              false)
+         (pending i))
+    (reachable min_int indices)
+;;
+
 let merge_repeated_selection rule =
   match rule.constraint_ with
-  | Join _ | Follow _ -> ()
+  | Join _ | Follow _ | Compare _ -> ()
   | Select { into; by; column; other } ->
     let selects_the_same earlier =
       match earlier.constraint_ with
-      | Join _ | Follow _ -> false
+      | Join _ | Follow _ | Compare _ -> false
       | Select s -> same s.into other && same s.by by && same s.column column
     in
     if List.exists selects_the_same (pending other)
@@ -435,12 +499,12 @@ let sole_lower_bound i =
   let is_bound rule =
     match rule.constraint_ with
     | Join { into; from } -> List.exists (same into) from
-    | Select _ | Follow _ -> false
+    | Select _ | Follow _ | Compare _ -> false
   in
   let below rule =
     match rule.constraint_ with
     | Join { into; from } when same into i -> List.filter (fun j -> not (same i j)) from
-    | Join _ | Select _ | Follow _ -> []
+    | Join _ | Select _ | Follow _ | Compare _ -> []
   in
   match distinct (List.concat_map below rules) with
   | [ lower ] when List.for_all is_bound rules -> Some lower
@@ -507,6 +571,15 @@ let copy level indices =
               ; by = index by
               ; column = index column
               ; other = index other
+              }
+          | Compare { comparison; into; presence; items; left; right } ->
+            Compare
+              { comparison
+              ; into = index into
+              ; presence = index presence
+              ; items = index items
+              ; left = index left
+              ; right = index right
               }))
     (List.rev pending);
   if Hashtbl.length copies = 0 then None else Some index
@@ -532,12 +605,14 @@ let rec missing_from ~visible seen p =
            (not rule.settled)
            &&
            match rule.constraint_ with
-           | Join { into; _ } | Select { into; _ } | Follow { into; _ } -> root into == p)
+           | Join { into; _ } | Select { into; _ } | Follow { into; _ } -> root into == p
+           | Compare { presence; _ } -> root presence == p)
         rules
     in
     let sources rule =
       match rule.constraint_ with
       | Join { from; _ } | Follow { from; _ } -> from
+      | Compare { items; _ } -> [ items ]
       | Select { by; column; other; _ } ->
         if shape_now by = None && allows by Scalar
         then [ column; other ]

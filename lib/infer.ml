@@ -823,9 +823,8 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
   let level = ctx.level in
   let allowed =
     match op with
-    | And | Or -> T.every
-    | _ when vector_operator op || single_valued a.typ || single_valued b.typ -> T.every
-    | _ -> row_shapes
+    | (Equal | Not_equal) when compares_wholes a.typ b.typ -> row_shapes
+    | _ -> T.every
   in
   let pa = parts ~allowed a.span a.typ
   and pb = parts ~allowed b.span b.typ in
@@ -875,13 +874,12 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
            T.Bool
          | Add | Sub | Mul | Mod | Div | Power | Approx -> assert false) )
   in
-  obligate
-    ctx
-    span
-    (make
-       span
-       (pointwise span level (beside_reductions ctx [ a, pa; b, pb ]) value)
-       (Binary (op, a, b)))
+  let typ =
+    match comparison_kind op, beside_reductions ctx [ a, pa; b, pb ] with
+    | Some how, [ pa; pb ] when allowed = T.every -> comparison span level how pa pb
+    | _, sides -> pointwise span level sides value
+  in
+  obligate ctx span (make span typ (Binary (op, a, b)))
 
 and obligate ctx span (e : C.expr) =
   List.iter (discharge ctx span) (Fact.obligation e);

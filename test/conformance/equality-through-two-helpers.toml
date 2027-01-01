@@ -1,0 +1,15 @@
+status = "active"
+title = "Equality in a helper that a helper calls"
+section = "types.md#shapes-and-lifting"
+program = '''`differ([1], [2])` and `differ([1, 2], 2)`, where `differ(x, y) := not same(x, y)`'''
+expected = '''each call of `differ` decides'''
+
+[run]
+source = '''
+same(x, y) := x == y
+differ(x, y) := not same(x, y)
+(differ([1], [2]), differ([1, 2], 2))
+'''
+
+[expect]
+value = '''(TRUE, [TRUE, FALSE])'''

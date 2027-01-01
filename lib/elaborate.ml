@@ -199,7 +199,7 @@ let helper env name (params : Syntax.parameter list) body =
     ; shared
     ; by_item =
         (match T.repr scheme.body.base with
-         | Arrow (_, result) -> T.either_shape result
+         | Arrow (parameters, result) -> T.by_item parameters result
          | _ -> false)
     }
   in

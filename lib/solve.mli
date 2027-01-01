@@ -12,7 +12,13 @@ type use =
 
 type index
 
+(** What a comparison does with two vectors. *)
+type comparison =
+  | Whole (** One answer for the two vectors. *)
+  | Item_by_item of Syntax.binary (** It takes at most one vector. *)
+
 exception Mismatch
+exception Both_vectors of Syntax.binary
 exception Shapes of use * use
 
 type order =
@@ -55,6 +61,21 @@ val merge : index -> index -> unit
 val join : index -> index list -> unit
 val at_most : index -> index -> unit
 val select : index -> by:index -> column:index -> other:index -> unit
+
+(** The shape and presence of a comparison, decided once the shapes of its sides are
+    known. [items] is the presence of a comparison made item by item. *)
+val relate
+  :  comparison
+  -> into:index
+  -> presence:index
+  -> items:index
+  -> index
+  -> index
+  -> unit
+
+(** Whether a comparison that these shapes reach could still be of two whole vectors. *)
+val compares_whole : index list -> bool
+
 val lower_level : int -> index -> unit
 val above : int -> index -> bool
 val default : shapes:index list -> presences:index list -> unit

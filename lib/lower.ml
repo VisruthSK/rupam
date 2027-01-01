@@ -469,6 +469,20 @@ let elementwise (t : C.table) =
   { t with schema = List.map (fun (name, typ) -> name, Ground.element typ) t.schema }
 ;;
 
+let one_value ctx op (x : C.expr) =
+  let typ = solver ctx x.typ in
+  if (not (is_list x.typ)) && composite typ
+  then
+    fail
+      x.span
+      Type_mismatch
+      (Printf.sprintf
+         "`%s` compares the items of a vector with a number, string, Bool, date or time, \
+          but this is %s. Compare one item at a time with map"
+         (Syntax.binary_symbol op)
+         (T.display typ))
+;;
+
 let constant_of ctx (e : C.expr) =
   match e.node with
   | Constant c -> Some c
@@ -560,7 +574,10 @@ let rec expr ctx (e : D.expr) : C.expr =
   | Nominal x -> here (Nominal (go x))
   | Binary (op, a, b) ->
     let a = go a in
-    combined (Binary (op, a, relisted ctx.env a.typ (go b)))
+    let b = relisted ctx.env a.typ (go b) in
+    if comparison_kind op = Some Whole && is_list typ
+    then List.iter (one_value ctx op) [ a; b ];
+    combined (Binary (op, a, b))
   | Unary (op, x) -> combined (Unary (op, go x))
   | Builtin (row, xs) -> combined (Builtin (row, List.map go xs))
   | Invoke (f, definition, xs) ->

@@ -1,0 +1,15 @@
+status = "active"
+title = "Equality of two vectors in a helper"
+section = "types.md#shapes-and-lifting"
+program = '''`same([1], [1, 1])` and `differ([1], [1, 1])`, beside `[1] == [1, 1]`'''
+expected = '''one Bool for the two vectors; a vector of one item does not broadcast'''
+
+[run]
+source = '''
+same(x, y) := x == y
+differ(x, y) := x != y
+(same([1], [1, 1]), differ([1], [1, 1]), [1] == [1, 1], [1] != [1, 1], same([1, 2], [1, 2]))
+'''
+
+[expect]
+value = '''(FALSE, TRUE, FALSE, TRUE, TRUE)'''

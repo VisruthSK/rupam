@@ -63,6 +63,15 @@ val text_is_not_a_level : Scope.env -> Syntax.span -> Types.enumeration -> strin
 val text_beside_enum : Scope.env -> Types.base -> Draft.expr -> unit
 
 val single_valued : Types.t -> bool
+
+(** Whether values of the type are built from others, such as records and lists. *)
+val composite : Types.t -> bool
+
+(** Whether [==] of the two types surely takes each side as one value. *)
+val compares_wholes : Types.t -> Types.t -> bool
+
+val comparison_kind : Syntax.binary -> Types.comparison option
+val comparison : Syntax.span -> int -> Types.comparison -> Types.t -> Types.t -> Types.t
 val vector_operator : Syntax.binary -> bool
 
 val annotation

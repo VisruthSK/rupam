@@ -94,7 +94,12 @@ type scheme =
   ; body : t
   }
 
+type comparison = S.comparison =
+  | Whole
+  | Item_by_item of Syntax.binary
+
 exception Mismatch = S.Mismatch
+exception Both_vectors = S.Both_vectors
 exception Shapes = S.Shapes
 exception Orders = S.Orders
 
@@ -126,7 +131,19 @@ let join fresh level from =
 let join_shapes = join (fun level -> fresh_shape level)
 let join_presence = join fresh_presence
 
+let compare_shapes comparison level (a : t) (b : t) =
+  let into = fresh_shape level
+  and presence = fresh_presence level in
+  let items = join_presence level [ a.presence; b.presence ] in
+  S.relate comparison ~into ~presence ~items a.shape b.shape;
+  into, presence
+;;
+
 let either_shape t = allows t.shape Scalar && allows t.shape Vector
+
+let by_item parameters result =
+  either_shape result && not (S.compares_whole (List.map (fun t -> t.shape) parameters))
+;;
 
 let follow_orders level from =
   let into = S.fresh_order level in

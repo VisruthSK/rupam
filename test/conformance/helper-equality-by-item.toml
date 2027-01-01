@@ -1,0 +1,15 @@
+status = "active"
+title = "Equality in a helper beside a single value"
+section = "types.md#shapes-and-lifting"
+program = '''`same([1, 2], 2)`, `same(2, [1, 2])` and `differ([1, 2], 2)`'''
+expected = '''one Bool for each item, as in place'''
+
+[run]
+source = '''
+same(x, y) := x == y
+differ(x, y) := x != y
+(same([1, 2], 2), same(2, [1, 2]), differ([1, 2], 2), same(1, 2))
+'''
+
+[expect]
+value = '''([FALSE, TRUE], [FALSE, TRUE], [TRUE, FALSE], FALSE)'''
