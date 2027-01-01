@@ -22,13 +22,14 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 | `mutate(name := e, ...)` | adds or replaces columns in order; each binding sees earlier ones |
 | `filter(p, q, ...)` | rows selected by every predicate (`p and q and ...`) and the missing policy |
 | `select(a, b, new := old)` | selected columns, in order, renamed as given |
-| `rename(new := old)` | table with columns renamed in place |
+| `select(a, ..., new := old)` | the same, with every other column where `...` stands; a renamed column stays where it was |
+| `rename(new := old)` | table with columns renamed in place; the library defines it as `rename(t, ...names: {...new}) := t \|> select(..., ...names)`, and a column without a new name is an error |
 | `arrange(a, desc(b))` | rows sorted lexicographically; establishes order |
 | `slice_head(n = 5)` | first rows, requiring total order |
 | `slice_min(x, n = 5)`, `slice_max(x, n = 5)` | extreme rows with explicit tie semantics |
 | `slice_sample(n = 5, seed = 1)` | rows drawn at random without replacement; the seed is required |
 | `summarize(name := e, ..., by = keys)` | one row per nonempty group: keys, then summaries; one row when ungrouped |
-| `count(a, b)` | `summarize(n := n(), by = [a, b])` |
+| `count(a, b)` | `summarize(n := n(), by = [a, b])`; the library defines it as `count(t, ...keys) := t \|> summarize(n := n(), by = keys)` |
 | `distinct(a, b)` | only the selected key columns, one row per distinct combination; optional keys take `missing =` as grouping keys do |
 | `left_join`, `inner_join`, `right_join`, `full_join`, `semi_join`, `anti_join` | joins |
 | `pivot_longer(cols = selector, names_to := k, values_to := v)` | columns to key/value rows |

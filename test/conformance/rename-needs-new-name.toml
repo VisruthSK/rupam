@@ -1,0 +1,14 @@
+status = "active"
+title = "rename without a new name"
+section = "tables.md#verbs"
+program = '''`t |> rename(b)`'''
+expected = '''`wrong-arguments`: every column in `rename` is written `new := old`'''
+
+[run]
+source = '''
+t := Table([{a = 1, b = 2}])
+t |> rename(b)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

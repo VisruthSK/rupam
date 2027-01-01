@@ -397,6 +397,23 @@ and node ctx (x : Syntax.expr) : C.expr =
       | Group_missing _ -> ctx.missing
     in
     expr { ctx with env = with_setting ctx.env setting; missing } body
+  | Others ->
+    fail
+      span
+      Unsupported_feature
+      "`...` is every other column of a table, but only `select` takes it. Name the \
+       columns here"
+  | Spread name ->
+    fail
+      span
+      Unsupported_feature
+      (Printf.sprintf
+         "`...%s` passes on a pack, but it is not the pack of a function around it, or \
+          this call does not take columns. Write it in a call such as `count(...%s)`, in \
+          a function with the parameter `...%s`"
+         name
+         name
+         name)
   | Lambda (params, body) ->
     lambda ctx span params body (List.map (fun _ -> T.fresh ctx.level) params)
   | Match (subject, arms) -> match_ ctx span (here subject) arms
@@ -929,16 +946,21 @@ and discharge ctx span obligation =
             data can establish it. Filter or branch on the condition first"
            (Fact.requirement_text ctx.facts obligation))
 
-and arguments ctx span callee args =
-  let missing =
-    match List.assoc_opt (Some (Configures (Plain "missing"))) args with
-    | Some p -> Some (policy p)
-    | None -> ctx.missing
+and policy_option span option args =
+  let given, others =
+    List.partition (fun (label, _) -> label = Some (Configures (Plain option))) args
   in
+  match given with
+  | [] -> None, others
+  | [ (_, p) ] -> Some (policy p), others
+  | _ -> fail span Wrong_arguments (option ^ " is given twice")
+
+and arguments ctx span callee args =
+  let given, args = policy_option span "missing" args in
+  let missing = if given = None then ctx.missing else given in
   ( missing
   , List.filter_map
       (function
-        | Some (Configures (Plain "missing")), _ -> None
         | None, a -> Some a
         | Some (Defines label), _ ->
           fail
@@ -1556,9 +1578,73 @@ and constant_passed ctx h p (v : C.expr) =
         | None -> invalid_arg "Infer.constant_passed: a row without a constant"))
 
 and expand ctx span n (template : template) args =
-  let given_missing, syntax = arguments ctx span n args in
-  takes span n (List.length template.params) syntax;
-  let expansion = Template.expand ctx.env template syntax in
+  let given_group, args =
+    if template.pack = None then None, args else policy_option span "group_missing" args
+  in
+  let fixed = List.length template.params in
+  let declares = function
+    | Some (Defines _), _ -> template.pack <> None
+    | _ -> false
+  in
+  let given_missing, syntax =
+    arguments ctx span n (List.filter (fun a -> not (declares a)) args)
+  in
+  let packed =
+    let rec after n = function
+      | (None, _) :: rest when n > 0 -> after (n - 1) rest
+      | ((None, _) as a) :: rest -> a :: after n rest
+      | a :: rest when declares a -> a :: after n rest
+      | _ :: rest -> after n rest
+      | [] -> []
+    in
+    after fixed args
+  in
+  let syntax = List.filteri (fun i _ -> template.pack = None || i < fixed) syntax in
+  if template.pack = None
+  then takes span n fixed syntax
+  else if List.length syntax < fixed
+  then
+    fail
+      span
+      Wrong_arguments
+      (Printf.sprintf
+         "`%s` is given %s, but it takes at least %d before its columns. Give it the \
+          others"
+         n
+         (Display.count (List.length syntax) "argument")
+         fixed);
+  (match template.pack with
+   | Some { columns = Named_columns; _ } ->
+     List.iter
+       (function
+         | None, (x : Syntax.expr) ->
+           fail
+             x.span
+             Wrong_arguments
+             (Printf.sprintf
+                "`%s` has no new name, but `%s` takes only named columns. Write \
+                 `new_name := %s`"
+                (Format.expression x)
+                n
+                (Format.expression x))
+         | Some _, _ -> ())
+       packed
+   | Some { columns = Any_columns; _ } | None -> ());
+  if given_group <> None && packed = []
+  then
+    fail
+      span
+      Group_missing_without_by
+      (Printf.sprintf
+         "`group_missing` says what happens to missing groups, but `%s` has no column to \
+          group by. Add a column, or leave `group_missing` out"
+         n);
+  let expansion = Template.expand ctx.env template syntax packed in
+  let missing =
+    match expansion.closure.missing with
+    | Some _ as set -> set
+    | None -> given_missing
+  in
   let env =
     List.fold_left
       (fun env (p, x) -> bind env p (Inline { value = expr ctx x; rows = ctx.stage }))
@@ -1566,15 +1652,15 @@ and expand ctx span n (template : template) args =
         inputs = ctx.env.inputs
       ; supply = ctx.env.supply
       ; elaborated = ctx.env.elaborated
+      ; missing
+      ; group_missing =
+          (match expansion.closure.group_missing, given_group with
+           | (Some _ as set), _ | None, (Some _ as set) -> set
+           | None, None -> ctx.env.group_missing)
       ; binding = ctx.env.binding
       ; pending_rev = ctx.env.pending_rev
       }
       expansion.tables
-  in
-  let missing =
-    match expansion.closure.missing with
-    | Some _ as fixed -> fixed
-    | None -> given_missing
   in
   expr
     { ctx with

@@ -1,0 +1,16 @@
+status = "active"
+title = "A pack without a type takes both kinds of column"
+section = "syntax.md#ranges-and-indexing"
+program = '''`pick(t, ...columns) := t |> select(...columns)`; `t |> pick(id := b, a)`'''
+expected = '''the columns `id` and `a`'''
+
+[run]
+source = '''
+t := Table([{a = 1, b = 2, c = 3}])
+pick(t, ...columns) := t |> select(...columns)
+r := t |> pick(id := b, a)
+'''
+
+[expect]
+value = '''id,a
+2,1'''
