@@ -333,6 +333,13 @@ indirection, and standardise naming, errors and module shapes across the
 compiler, session, readers and backends. Report lines, modules and build time
 before and after.
 
+**Errors and warnings**: every message says what failed, shows the source with
+each contributing part labelled, explains why, and gives a fix where there is
+one, following Rust's guide. The item covers the new printed layout, a rewrite of
+every existing message, and the design for warnings. That design includes
+`warn(condition, message)` beside `assert`: a session reports the warning and goes
+on, and generated scripts leave it out.
+
 ## 0.1.0-beta.1: the session, broadly useful
 
 1. **The Session state machine**, implemented from the alpha.5 model as a typed
@@ -406,7 +413,10 @@ before and after.
    the same result on every target. A program that calls foreign functions
    is target-specific: it must check and run on its declared target, and
    conformance compares it only there.
-6. **Release**: documentation, `rupam env`, realistic examples on every
+6. **Oldest supported dependencies**: for each package Rupam needs in R and
+   Python, find the oldest version on which every case passes, lower the floor
+   to it, and run the oldest combination in CI.
+7. **Release**: documentation, `rupam env`, realistic examples on every
    target, and an audit. Every operation's cost is near-linear in its input
    and output: log-linear at worst in the input, plus the size of the output
    for operations whose output can exceed it, such as `expand`, `complete`
