@@ -63,15 +63,15 @@ let reduction level : Prelude.reduction -> T.t list * T.t = function
   | Fold ((Add | Least | Greatest) as fold) ->
     let a = T.optional (T.fresh ~kind:(folded fold) level) in
     [ a ], a
+  | Defined { exact = Read_at_a_place _; _ } ->
+    let a = T.optional (T.fresh_element level) in
+    [ a ], a
   | Fold Multiply | Defined _ ->
     [ T.optional (T.fresh ~kind:Number level) ], T.optional (T.single Float)
   | Fold (Either | Both) ->
     let a = T.optional (T.single Bool) in
     [ a ], a
   | Distinct -> [ T.optional (T.fresh_element level) ], T.single Int
-  | First | Last ->
-    let a = T.optional (T.fresh_element level) in
-    [ a ], a
   | Count -> [], T.single Int
 ;;
 

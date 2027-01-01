@@ -633,18 +633,30 @@ same day. None of the code below has run.
 range of positions gives a vector, the windows need no primitive:
 
 ```text
-lag(x, n) := if (row_number() > n) x[row_number() - n] else None
-lead(x, n) := if (row_number() + n <= n()) x[row_number() + n] else None
-cumsum(x) := sum(x[1..row_number()])
+lag(x, rows, default) := if (row_number() > rows) x[row_number() - rows] else default
+lead(x, rows, default) := if (row_number() + rows <= n()) x[row_number() + rows] else default
+cumsum(x) := if (some(x)) sum(x[1..row_number()]) else None
+cummean(x) := if (some(x)) mean(x[1..row_number()]) else None
+first(x) := {
+  place := min(if (some(x)) 1..length(x) else None) ?? 1
+  if (length(x) > 0) x[place] else None
+}
 ```
 
 - **Checker:** `x[...]` on a column reads other rows, so it needs the order that `lag` needs now.
-- **Core:** the one shift accepted for `lag` and `lead` becomes one indexed read.
+- **Core:** one indexed read, one reduction over the rows so far, and one node for a window function
+  that the library defines. They replace the shift and the running total.
+- **Missing values:** `x[i]` is plain indexing. It never skips a missing value, and it neither takes
+  nor inherits a missing policy. `first` and `last` do have one. `min` follows the
+  policy of the call, so the place is the first present value under `skip`, and the first value
+  under `keep`.
+- **Ranges:** a column takes only `x[1..row_number()]`.
+- **A position from data,** as in `x[j]`, is an error for now.
 - **Generated code:** unchanged for these functions, which keep their native names. A user's own
-  `x[row_number() - 1]` needs native code too: `gather` in Polars and `x[i]` in R.
+  `x[row_number() - 1]` becomes `lag(x, n = 1)` in R and `x.shift(1)` in Polars.
 - **Cost:** the reference evaluator takes time that grows with the square of the rows.
-- **Accepted.** `row_number()` needs a total order, which `lag` and `lead` take. It also lets a user
-  write a window that the library lacks, such as `mean(x[row_number() - 2..row_number()])`.
+- **Accepted** on 2026-12-30, and its form in Core on 2027-01-01. `row_number()` needs a total order,
+  which `lag` and `lead` take.
 - **Vectors:** `lag` and `lead` also take a plain vector, shifted by its own order, as `cumsum` does.
   There the position is the element's own.
 - **The count:** `n` stays a constant, but a helper may pass its own parameter on, as a constant

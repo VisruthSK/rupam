@@ -473,7 +473,121 @@ and bound_locally ctx span n v_syntax body =
       in
       make span body.typ (Let (id, v, body)))
 
+and position_order (e : C.expr) =
+  match e.node with
+  | Window (Position, order) -> Some order
+  | _ -> None
+
+and row_read ctx span (subject : C.expr) selection =
+  let source : Syntax.expr =
+    let name : Syntax.expr =
+      match subject.node with
+      | Column n -> { form = Name (Bare, n); span = subject.span }
+      | _ -> { form = Name (Bare, "x"); span = subject.span }
+    in
+    { form = Index (name, selection); span }
+  in
+  let written = Format.expression source in
+  let moved (at : C.expr) : (_ * C.expr) option =
+    let step (k : C.expr) =
+      match constant_value ctx k with
+      | Some (Int n | Number n) ->
+        Some (C.remake ~typ:(T.single Int) k (Constant (Int n)))
+      | _ when C.mentions ctx.parameters k && C.shape k = Scalar -> Some k
+      | _ -> None
+    in
+    let back (k : C.expr) : C.expr =
+      match k.node with
+      | Constant (Int n) -> C.remake k (Constant (Int (Integer.neg n)))
+      | _ -> C.remake k (Unary (Negate, k))
+    in
+    let from place k turn =
+      Option.bind (position_order place) (fun order ->
+        Option.map (fun k -> order, turn k) (step k))
+    in
+    match at.node with
+    | Window (Position, order) ->
+      let zero = make span (T.single Int) (Constant (Int Integer.zero)) in
+      Some (order, zero)
+    | Binary (Add, place, k) when position_order place <> None -> from place k Fun.id
+    | Binary (Add, k, place) -> from place k Fun.id
+    | Binary (Sub, place, k) -> from place k back
+    | _ -> None
+  in
+  match selection with
+  | Element { form = Sequence _; _ } | From _ | Upto _ ->
+    fail
+      span
+      Unsupported_feature
+      (Printf.sprintf
+         "%s reads several rows of a column. In a table the only range is \
+          x[1..row_number()], inside sum, mean, min or max. Write \
+          sum(x[1..row_number()])"
+         written)
+  | Element ({ form = Last; _ } as i) ->
+    fail
+      i.span
+      Unsupported_feature
+      (written ^ " reads the last row of a column. Write last(x)")
+  | Element i ->
+    let at = expr ctx i in
+    expect_base i.span T.Int (parts i.span at.typ).base;
+    (match moved at with
+     | Some (order, offset) ->
+       obligate
+         ctx
+         span
+         (make span subject.typ (Window (Read { input = subject; offset }, order)))
+     | None ->
+       let columns = ref [] in
+       C.iter
+         (fun e ->
+            match e.node with
+            | Column n when not (List.mem n !columns) -> columns := n :: !columns
+            | _ -> ())
+         at;
+       fail
+         i.span
+         Unsupported_feature
+         (Printf.sprintf
+            "%s reads a row at a position that %s. In a table a position is \
+             row_number(), with a whole number added or taken away. Write x[row_number() \
+             - 1]"
+            written
+            (match List.rev !columns with
+             | [] -> "is not counted from row_number()"
+             | names -> "comes from the data, in " ^ String.concat " and " names)))
+
+and rows_so_far ctx (args : (Syntax.argument option * Syntax.expr) list) =
+  match args with
+  | (None, { form = Index (subject, Element { form = Sequence r; _ }); _ }) :: rest
+    when ctx.columns <> None ->
+    let starts_at_one =
+      match r.first.form with
+      | Literal (Int "1") -> true
+      | _ -> false
+    in
+    if starts_at_one && r.first_edge.closed && r.last_edge.closed
+    then (
+      match r.last.form with
+      | Call _ ->
+        Option.bind
+          (position_order (expr ctx r.last))
+          (fun order ->
+             let read = expr ctx subject in
+             if C.shape read = Columnar
+             then Some (order, (None, subject) :: rest)
+             else None)
+      | _ -> None)
+    else None
+  | _ -> None
+
 and index ctx span (subject : C.expr) selection =
+  if ctx.columns <> None && C.shape subject = Columnar
+  then row_read ctx span subject selection
+  else vector_index ctx span subject selection
+
+and vector_index ctx span (subject : C.expr) selection =
   let make = make span in
   let here = expr ctx in
   let p = parts subject.span subject.typ in
@@ -1276,6 +1390,18 @@ and rows_table ctx span (rows : Syntax.expr) rest =
       Unsupported_feature
       "Table takes the records themselves, [{a = 1}, {a = 2}], not a vector by name"
 
+and over_rows ctx ~rows typ =
+  { ctx with
+    columns = Some (T.closed [ C.row_value, typ ])
+  ; selected = None
+  ; stage = rows
+  ; whole = None
+  ; facts = Fact.with_rows ~nonempty:true (known_facts ctx.env Fact.draft)
+  ; reduced = ref false
+  ; empty = T.known_presence false
+  ; enclosing = T.known_presence false
+  }
+
 and across_row ctx span args =
   match args, ctx.selected with
   | [ (None, selectors); (None, f) ], Some selected ->
@@ -1298,19 +1424,9 @@ and across_row ctx span args =
            | _ -> x)
         values
     in
-    let facts = known_facts ctx.env Fact.draft in
     let body =
       expr
-        { ctx with
-          columns = Some (T.closed [ C.row_value, T.column value ])
-        ; selected = None
-        ; stage = Rows.fresh ()
-        ; whole = None
-        ; facts = Fact.with_rows ~nonempty:true facts
-        ; reduced = ref false
-        ; empty = T.known_presence false
-        ; enclosing = T.known_presence false
-        }
+        (over_rows ctx ~rows:(Rows.fresh ()) (T.column value))
         ((Verbs.application ~taking:"across_row takes" f).apply (column C.row_value))
     in
     if T.shape_now body.typ.shape <> Some Scalar
@@ -1461,12 +1577,17 @@ and named_call ctx span f n args =
     in
     let kind = Option.get (Builtins.window n) in
     let missing =
-      match kind, given with
-      | (Rank | Cumulative _), (_, p) :: _ -> Some (policy p)
-      | (Rank | Cumulative _), [] -> ctx.missing
-      | (Lag | Lead | Row_number), [] -> None
-      | (Lag | Lead | Row_number), _ :: _ ->
-        fail span Unknown_option (n ^ " takes no argument named missing")
+      let reads_missing =
+        match kind with
+        | Rank -> true
+        | Row_number -> false
+        | Defined f -> Window_function.kind f <> Reads_a_row
+      in
+      match given with
+      | (_, p) :: _ when reads_missing -> Some (policy p)
+      | [] when reads_missing -> ctx.missing
+      | [] -> None
+      | _ :: _ -> fail span Unknown_option (n ^ " takes no argument named missing")
     in
     Builtins.windowed (builtins (unguarded ctx)) span n kind ~missing args
   | None, None, None when Prelude.conversion n <> None ->
@@ -1476,6 +1597,18 @@ and named_call ctx span f n args =
   | None, None, None when List.mem n Prelude.former_enum_makers ->
     fail span Unknown_name (Enum_declaration.renamed ~called:n args)
   | None, None, None when n = Prelude.enum_reorder -> enum_reorder ctx span n args
+  | None, Some (Reduction _), _ when rows_so_far ctx args <> None ->
+    let order, whole = Option.get (rows_so_far ctx args) in
+    let reduced = named_call ctx span f n whole in
+    Builtins.so_far
+      span
+      reduced
+      ~order
+      ~name:n
+      ~written:
+        (match args with
+         | (_, x) :: _ -> Format.expression x
+         | [] -> assert false)
   | None, Some b, _ ->
     let b, args = invalid_text b args in
     let missing, values =
@@ -2044,4 +2177,11 @@ let stored_columns ctx span (t : C.table) =
        | _ -> t)
     t
     t.schema
+;;
+
+let window_body ctx name typ (body : Syntax.expr) =
+  let rows = Rows.fresh () in
+  let value = make body.span typ (Column C.row_value) in
+  let env = bind ctx.env name (Inline { value; rows }) in
+  expr (over_rows { ctx with env } ~rows typ) body
 ;;

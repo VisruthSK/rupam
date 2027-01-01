@@ -38,6 +38,11 @@ type 't obligation =
       ; divisor : 't Grammar.tree
       }
   | Power of 't Grammar.tree * 't Grammar.tree
+  | Row_exists of
+      { read : 't Grammar.tree
+      ; place : 't Grammar.tree
+      ; offset : 't Grammar.tree
+      }
 
 type verdict =
   | Proven

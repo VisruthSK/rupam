@@ -327,8 +327,9 @@ let vector_reduction (plan : Dialect.reduction) input =
     in
     match plan.reduction with
     | Fold Add -> nonempty (P.call "sum" [ values ])
-    | Defined { exact; python = { statistic; fewest_values }; _ } ->
-      let value = statistics statistic in
+    | Defined { python = Item place; _ } -> nonempty (P.Subscript (values, P.Int place))
+    | Defined { exact; python = Statistic { name; fewest_values }; _ } ->
+      let value = statistics name in
       with_values
         fewest_values
         (match exact with
@@ -336,7 +337,7 @@ let vector_reduction (plan : Dialect.reduction) input =
            P.call
              "min"
              [ P.call "max" [ value; P.call "min" [ values ] ]; P.call "max" [ values ] ]
-         | From_least | As_given -> value)
+         | From_least | As_given | Read_at_a_place _ -> value)
     | Fold Multiply ->
       nonempty
         (as_float (P.Call (P.Attribute (P.Name "math", "prod"), [ P.Positional values ])))
@@ -351,8 +352,6 @@ let vector_reduction (plan : Dialect.reduction) input =
         , decisive
         , P.If (P.Binary (In, P.Null, values), P.Null, P.Bool (f = Both)) )
     | Distinct -> P.call "len" [ distinct ~element kept ]
-    | First -> nonempty (P.Subscript (values, P.Int "0"))
-    | Last -> nonempty (P.Subscript (values, P.Int "-1"))
     | Count -> P.call "len" [ kept ]
   in
   if plan.missing_if_any
@@ -802,23 +801,16 @@ and node names (e : C.expr) : P.expr =
       ~span:e.span
       Dialect_capability
       (m ^ "." ^ f ^ " needs the Polars table context")
-  | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
-    let fill =
-      P.Binary
-        ( Multiply
-        , P.List [ Option.fold ~none:P.Null ~some:go default ]
-        , P.Int (string_of_int (abs positions)) )
-    in
-    if positions = 0
-    then go input
-    else if positions > 0
-    then
-      P.Slice
-        (P.Binary (Add, fill, go input), None, Some (P.Int (string_of_int (-positions))))
-    else
-      P.Slice
-        (P.Binary (Add, go input, fill), Some (P.Int (string_of_int (-positions))), None)
-  | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
+  | Window (Called { f; input; args = n :: default; _ }, []) when C.shape e = Scalar ->
+    let n = go n in
+    let outside = Option.fold (List.nth_opt default 0) ~none:P.Null ~some:go in
+    let fill = P.Binary (Multiply, P.List [ outside ], n) in
+    (match P.unlocated n with
+     | P.Int "0" -> go input
+     | _ when f = Window_function.lead ->
+       P.Slice (P.Binary (Add, go input, fill), Some n, None)
+     | _ -> P.Slice (P.Binary (Add, fill, go input), None, Some (P.Unary (Negate, n))))
+  | Window (((Ranking { input; decision; _ } | Called { input; decision; _ }) as w), [])
     when C.shape e = Scalar ->
     let input, values =
       match T.levels input.typ with
@@ -831,7 +823,7 @@ and node names (e : C.expr) : P.expr =
       if Host.checked names
       then (
         match w with
-        | Running _ ->
+        | Called _ ->
           P.call
             "rp_prefix_input"
             [ values

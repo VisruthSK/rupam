@@ -156,7 +156,7 @@ let rec entries locals (e : C.expr) =
 let rec found_beside defined locals read level (e : C.expr) =
   let go = found_beside defined locals read level in
   let by_one_value : Prelude.reduction -> bool = function
-    | Fold _ | First | Last -> true
+    | Fold _ | Defined { exact = Read_at_a_place _; _ } -> true
     | Defined d -> (List.assoc d.name defined).of_one_value
     | Distinct | Count -> false
   in

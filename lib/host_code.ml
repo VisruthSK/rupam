@@ -8,17 +8,21 @@ type operator =
   | Greater_equal
   | Less
   | Subtract
+  | Divide
 
 type t =
   | Argument of int
   | Matching of matching
   | Text of string
   | Whole of int
+  | Null
   | Name of name
   | Call of name * argument list
   | Method of t * string * argument list
   | Attribute of t * string
   | Operation of operator * t * t
+  | Not of t
+  | Opposite of t
   | Applied of string * t * t
 
 and argument =
@@ -46,14 +50,18 @@ let within wrapper = function
 
 let rec holes = function
   | Argument i | Matching { argument = i; _ } -> [ i ]
-  | Text _ | Whole _ | Name _ -> []
+  | Text _ | Whole _ | Null | Name _ -> []
   | Call (_, args) -> List.concat_map given args
   | Method (x, _, args) -> holes x @ List.concat_map given args
-  | Attribute (x, _) -> holes x
+  | Attribute (x, _) | Not x | Opposite x -> holes x
   | Operation (_, a, b) | Applied (_, a, b) -> holes a @ holes b
 
 and given = function
   | Positional x | Named (_, x) -> holes x
+;;
+
+let supplied count =
+  List.filter (fun argument -> List.for_all (fun hole -> hole < count) (given argument))
 ;;
 
 let regex { before; after; _ } text =

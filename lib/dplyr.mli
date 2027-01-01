@@ -55,7 +55,7 @@ val ranking
   -> R_syntax.expr
   -> R_syntax.expr
 
-val running : ?vector:bool -> average:bool -> skips:bool -> R_syntax.expr -> R_syntax.expr
+val vector_window : Program.window -> R_syntax.expr list -> R_syntax.expr
 
 val vector_reduction
   :  checked:bool
@@ -199,11 +199,9 @@ module type TABLES = sig
   val running
     :  R_syntax.expr
     -> name:string
-    -> column:string
+    -> value:R_syntax.expr
     -> order:string
     -> by:string list
-    -> average:bool
-    -> keeps:bool
     -> R_syntax.expr
 
   val expand : R_syntax.expr -> grid -> R_syntax.expr

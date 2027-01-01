@@ -242,7 +242,8 @@ let defined =
             (G.int_range (-90) 90) )
       ]
   in
-  let name = pick (List.map (fun (d : Definition.t) -> d.name) Definition.all) in
+  let statistics = List.filter (fun d -> not (Definition.positional d)) Definition.all in
+  let name = pick (List.map (fun (d : Definition.t) -> d.name) statistics) in
   let policy = pick [ "skip"; "keep" ] in
   let reduce name policy x = call name [ x; "missing = " ^ policy ] in
   let vector =

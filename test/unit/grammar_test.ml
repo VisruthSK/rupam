@@ -179,7 +179,14 @@ let%expect_test "each form of a solved node takes and gives its declared types" 
   attempt
     "lag with another type"
     amount.typ
-    (Window (Shift { positions = 1; input = count; default = None }, []));
+    (Window
+       ( Called
+           { f = Window_function.lag
+           ; input = count
+           ; args = [ count ]
+           ; decision = Decided Keep
+           }
+       , [] ));
   attempt "item of a vector" (Ground.single Int) (Element (items, None));
   attempt "item of another type" (Ground.single String) (Element (items, None));
   attempt "String among Int" (columnar Bool) (Member (name, items));

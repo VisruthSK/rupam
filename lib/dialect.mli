@@ -14,6 +14,17 @@ val reduction
   -> Program.expr
   -> reduction
 
+type window =
+  { native : Window_function.native
+  ; input : Program.expr
+  ; args : Program.expr list
+  ; decision : Ground.t Program.decision
+  }
+
+val window : Program.window -> window option
+val form : window -> Window_function.forms -> Host_code.t
+val accumulates : Program.window -> bool
+val replace_input : Program.expr -> Program.window -> Program.window
 val lifted : (Program.id * Program.expr) list -> Program.expr -> Program.expr
 
 type rowwise =

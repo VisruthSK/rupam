@@ -479,6 +479,18 @@ General partial-order data structures are not needed for these verbs.
   back to the original row domain. The requirement is within each group, so
   uniqueness of `(group keys, order keys)` suffices. Unknown uniqueness is
   checked on the locked data, never resolved arbitrarily.
+- In a verb, `x[row_number() - 1]` is the value of `x` one row earlier and
+  `x[row_number() + 1]` one row later, within each group. The position is
+  `row_number()` with a whole-number constant added or taken away, so it needs the
+  same total order, and `row_number(order_by = a)` supplies one. `x[...]` is plain
+  indexing: it gives a missing value when that row holds one, and it takes no
+  missing policy. A position outside the rows stops checked execution with
+  `refinement-required` unless a condition such as `row_number() > 1` rules it
+  out. A position read from another column is an `unsupported-feature` error.
+- `x[1..row_number()]` is every row up to this one, and the only range that a column
+  takes. `sum`, `mean`, `min` and `max` read it. `skip` leaves missing values out,
+  `keep` is missing from the first missing value on, and `error` fails when `x` has a
+  missing value.
 - `slice_min(x, n = 5, ties = keep)` and `slice_max` keep all rows tied at
   the cutoff; `ties = drop` requires tie-breaking only when a tie crosses the
   cutoff. Use established order or `order_by` to distinguish the selected

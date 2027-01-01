@@ -106,13 +106,12 @@ let positional_reduction e =
           | Reduce (r, _, x) when Prelude.positional r && C.shape x = Columnar ->
             found := Some (e.span, Prelude.reduction_name r);
             true
-          | Window (((Position | Rank | Shift _ | Running _) as window), [])
+          | Window (((Position | Rank | Called _ | Read _ | So_far _) as window), [])
             when C.shape e = Columnar ->
             let name =
               match window with
-              | Position | Rank | Ranking _ -> "row_number"
-              | Running { average; _ } -> if average then "cummean" else "cumsum"
-              | Shift { positions; _ } -> if positions < 0 then "lead" else "lag"
+              | Called { f; _ } -> Window_function.name f
+              | Position | Rank | Ranking _ | Read _ | So_far _ -> "row_number"
             in
             found := Some (e.span, name);
             true
@@ -627,7 +626,7 @@ let with_local_orders ?(by = []) (t : C.table) e =
     (C.exists
        (fun e ->
           (match e.node with
-           | Window ((Position | Shift _ | Running _), (_ :: _ as order)) ->
+           | Window ((Position | Called _ | Read _ | So_far _), (_ :: _ as order)) ->
              orders := (e.span, order) :: !orders
            | _ -> ());
           false)

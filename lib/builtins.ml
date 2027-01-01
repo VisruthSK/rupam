@@ -28,20 +28,13 @@ let reduction_presence ctx (input : T.t) =
 ;;
 
 type window =
-  | Lag
-  | Lead
   | Row_number
   | Rank
-  | Cumulative of { average : bool }
+  | Defined of Window_function.t
 
 let windows =
-  [ "lag", Lag
-  ; "lead", Lead
-  ; "row_number", Row_number
-  ; "rank", Rank
-  ; "cumsum", Cumulative { average = false }
-  ; "cummean", Cumulative { average = true }
-  ]
+  [ "row_number", Row_number; "rank", Rank ]
+  @ List.map (fun f -> Window_function.name f, Defined f) Window_function.all
 ;;
 
 let ties =
@@ -65,9 +58,12 @@ let ordering ctx (x : Syntax.expr) =
 let windowed ctx span name kind ~missing args =
   let accepted =
     match kind with
-    | Lag | Lead -> [ "n"; "default"; "order_by" ]
-    | Row_number | Cumulative _ -> [ "order_by" ]
+    | Row_number -> [ "order_by" ]
     | Rank -> [ "ties" ]
+    | Defined f ->
+      (match Window_function.kind f with
+       | Reads_a_row -> [ "n"; "default"; "order_by" ]
+       | Adds_up _ -> [ "order_by" ])
   in
   let named, given =
     List.partition_map
@@ -107,65 +103,94 @@ let windowed ctx span name kind ~missing args =
       span
       { parts with base = (if ties = Average_ties then T.Float else Int) }
       (Window (Ranking { ties; input; decision }, []))
-  | Cumulative { average }, [ x ] ->
-    let input, parts = read x in
-    if order <> []
-    then Terms.constrain span (fun () -> T.restrict ~at:span [ T.Column ] input.typ.shape);
-    expect_base x.span (T.fresh_base ~kind:Number ctx.level) parts.base;
-    let decision =
-      Requirement.transform ctx.ledger span ~name ~positional:(order = []) missing input
-    in
-    let input = if average then to_float input else input in
-    make
-      span
-      { parts with base = (T.parts input.typ).base }
-      (Window (Running { average; input; decision }, order))
-  | (Rank | Cumulative _), _ ->
-    fail span Wrong_arguments (name ^ " takes one column or vector")
+  | Rank, _ -> fail span Wrong_arguments "rank takes one column or vector"
   | Row_number, [] ->
     if not ctx.in_table
     then fail span Column_required "row_number() numbers the rows of a table";
     make span (T.column (T.single Int)) (Window (Position, order))
-  | (Lag | Lead), [ x ] ->
-    let input, _ = read x in
+  | Row_number, _ -> fail span Wrong_arguments "row_number takes no column"
+  | Defined f, [ x ] ->
+    let input, parts = read x in
     if order <> []
     then Terms.constrain span (fun () -> T.restrict ~at:span [ T.Column ] input.typ.shape);
-    let n =
-      match option "n" with
-      | None -> 1
-      | Some x ->
-        (match ctx.constant (ctx.expr x) with
-         | Some (Int n | Number n) when Integer.compare n Integer.zero >= 0 ->
-           Integer.to_int n
-         | _ ->
-           fail x.span Wrong_arguments ("n = in " ^ name ^ " is a whole number, 0 or more"))
+    let called typ input args decision =
+      make span typ (Window (Called { f; input; args; decision }, order))
     in
-    let positions = if kind = Lag then n else -n in
-    let input, default =
-      match option "default" with
-      | None -> input, None
-      | Some d ->
-        let default = ctx.expr d in
-        let input, default, _ = common span input default in
-        (try ignore (T.parts ~at:d.span ~allowed:[ T.Scalar ] default.typ) with
-         | T.Shapes _ | T.Mismatch ->
-           fail d.span Scalar_required ("default = in " ^ name ^ " is one value"));
-        input, Some default
-    in
-    let parts = T.parts ~at:span ~allowed:T.collection input.typ in
-    let presence, listing =
-      match default with
-      | None -> T.known_presence true, parts.order
-      | Some d ->
-        ( T.join_presence ctx.level [ parts.presence; d.typ.presence ]
-        , followed span ctx.level [ parts; d.typ ] )
-    in
+    (match Window_function.kind f with
+     | Adds_up { average } ->
+       expect_base x.span (T.fresh_base ~kind:Number ctx.level) parts.base;
+       let decision =
+         Requirement.transform
+           ctx.ledger
+           span
+           ~name
+           ~positional:(order = [])
+           missing
+           input
+       in
+       let input = if average then to_float input else input in
+       called { parts with base = (T.parts input.typ).base } input [] decision
+     | Reads_a_row ->
+       let n =
+         match option "n" with
+         | None -> make span (T.single Int) (Constant (Int Integer.one))
+         | Some x ->
+           let n = ctx.expr x in
+           (match ctx.constant n with
+            | Some (Int i | Number i) when Integer.compare i Integer.zero >= 0 ->
+              make x.span (T.single Int) (Constant (Int i))
+            | _ ->
+              fail
+                x.span
+                Wrong_arguments
+                ("n = in " ^ name ^ " is a whole number, 0 or more"))
+       in
+       let input, default =
+         match option "default" with
+         | None -> input, None
+         | Some d ->
+           let default = ctx.expr d in
+           let input, default, _ = common span input default in
+           (try ignore (T.parts ~at:d.span ~allowed:[ T.Scalar ] default.typ) with
+            | T.Shapes _ | T.Mismatch ->
+              fail d.span Scalar_required ("default = in " ^ name ^ " is one value"));
+           input, Some default
+       in
+       let parts = T.parts ~at:span ~allowed:T.collection input.typ in
+       let presence, listing =
+         match default with
+         | None -> T.known_presence true, parts.order
+         | Some d ->
+           ( T.join_presence ctx.level [ parts.presence; d.typ.presence ]
+           , followed span ctx.level [ parts; d.typ ] )
+       in
+       called
+         { parts with presence; order = listing }
+         input
+         (n :: Option.to_list default)
+         (Decided Keep))
+  | Defined _, _ -> fail span Wrong_arguments (name ^ " takes one column or vector")
+;;
+
+let so_far span (reduced : C.expr) ~order ~name ~written =
+  match reduced.node with
+  | Reduce (reduction, decision, input) when Window_function.so_far reduction <> None ->
+    (match reduction with
+     | Fold (Least | Greatest) ->
+       expect_base span (T.fresh_base ~kind:Number 1) (T.parts input.typ).base
+     | _ -> ());
     make
       span
-      { parts with presence; order = listing }
-      (Window (Shift { positions; input; default }, order))
-  | Row_number, _ -> fail span Wrong_arguments "row_number takes no column"
-  | (Lag | Lead), _ -> fail span Wrong_arguments (name ^ " takes one column")
+      (T.column reduced.typ)
+      (Window (So_far { reduction; input; decision }, order))
+  | _ ->
+    fail
+      span
+      Unsupported_feature
+      (Printf.sprintf
+         "%s cannot read the rows so far, %s. sum, mean, min and max can"
+         name
+         written)
 ;;
 
 let fallback level span (v : C.expr) (alternative : C.expr) =
@@ -422,7 +447,8 @@ and reduction ctx span n r missing (v : C.expr) =
   let counts_truth =
     match r with
     | Fold Add -> true
-    | Defined d -> (List.assoc d.name ctx.defined).counts_truth
+    | Defined d when not (Definition.positional d) ->
+      (List.assoc d.name ctx.defined).counts_truth
     | _ -> false
   in
   let v =
@@ -444,6 +470,7 @@ and reduction ctx span n r missing (v : C.expr) =
     | Fold ((Add | Least | Greatest) as fold) ->
       expect_base span (T.fresh_base ~kind:(Signature.folded fold) ctx.level) value;
       v, one_present value
+    | Defined { exact = Read_at_a_place _; _ } -> v, one_present value
     | Defined d ->
       let { Scope.base; of_one_value; _ } = List.assoc d.name ctx.defined in
       to_float v, if of_one_value then one_present base else T.optional (T.single base)
@@ -452,7 +479,6 @@ and reduction ctx span n r missing (v : C.expr) =
       v, { (T.single T.Bool) with presence = Option.value result ~default:pv.presence }
     | Fold Multiply -> to_float v, one_present T.Float
     | Distinct | Count -> v, T.single Int
-    | First | Last -> v, one_present value
   in
   make span result (Reduce (r, policy, v))
 
