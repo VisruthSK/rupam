@@ -217,7 +217,8 @@ capability error even with `invalid = none`.
 input element type (`unique` retains first occurrences); `sort` uses the
 common ordering with missing last. `map(xs, f)` maps a pure unary function;
 `keep(xs, f)` retains elements whose predicate is true, requiring a missing
-policy for optional predicates; `reduce(xs, init, f)` folds left in vector
+policy for optional predicates; `flatten(xs)` joins a vector of vectors into one, in
+order, so that `flatten([[1, 2], [], [3]])` is `[1, 2, 3]`; `reduce(xs, init, f)` folds left in vector
 order, returning `init` on empty input; each accumulator has the inferred
 common type of `init` and `f`'s result. `seq(from, to, by)` is inclusive of
 reachable endpoints, has nonzero step and compatible numeric inputs;

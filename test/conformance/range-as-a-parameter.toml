@@ -1,0 +1,15 @@
+status = "active"
+title = "A range as a parameter"
+section = "syntax.md#ranges-and-indexing"
+program = '''`width(steps: Range) := steps.to - steps.from` and a function that reads whether an end is open, called with `0.5..<2.0`, `1..4` and `1<..4`'''
+expected = '''a range written in the call gives its ends and whether each is open'''
+
+[run]
+source = '''
+width(steps: Range) := steps.to - steps.from
+starts_open(steps: Range) := steps.open_from
+(width(0.5..<2.0), width(1..4), starts_open(1<..4), starts_open(1..4))
+'''
+
+[expect]
+value = '''(1.5, 3, TRUE, FALSE)'''

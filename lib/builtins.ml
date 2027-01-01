@@ -287,6 +287,29 @@ let settle ctx =
     | _ -> e)
 ;;
 
+let functions_last ctx expected values =
+  let settle t (v : C.expr) =
+    try T.unify t v.typ with
+    | T.Mismatch | T.Shapes _ | T.Orders _ -> ()
+  in
+  List.map2
+    (fun t (x : Syntax.expr) ->
+       match x.form with
+       | Lambda _ -> t, x, None
+       | _ ->
+         let v = ctx.expr x in
+         settle t v;
+         t, x, Some v)
+    expected
+    values
+  |> List.map (fun ((t : T.t), (x : Syntax.expr), v) ->
+    match v, x.form, T.repr t.base with
+    | Some v, _, _ -> v
+    | None, Lambda (names, body), Arrow (types, _)
+      when List.length names = List.length types -> ctx.lambda x.span names body types
+    | None, _, _ -> ctx.expr x)
+;;
+
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
   let b =
     match b, values with
@@ -294,19 +317,20 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
       Prelude.Row Round_digits
     | _ -> b
   in
-  let element (xs : C.expr) =
-    Option.value (T.vector_element xs.typ) ~default:(T.fresh_element ctx.level)
-  in
   let values =
-    match b, values with
-    | Row (Map_each | Retain), [ xs; ({ form = Lambda (ps, body); _ } as f) ] ->
-      let xs = ctx.expr xs in
-      [ xs; ctx.lambda f.span ps body [ element xs ] ]
-    | Row Accumulate, [ xs; init; ({ form = Lambda (ps, body); _ } as f) ] ->
-      let xs = ctx.expr xs
-      and init = ctx.expr init in
-      [ xs; init; ctx.lambda f.span ps body [ init.typ; element xs ] ]
-    | _ -> List.map ctx.expr values
+    let expected =
+      match b with
+      | Row row -> fst (Signature.row ctx.level row)
+      | Library f ->
+        Option.fold
+          (ctx.library (Function.name f))
+          ~none:[]
+          ~some:(fun h -> fst (Helper.declared ctx.level h))
+      | Reduction _ | Coalesce -> []
+    in
+    if List.length expected = List.length values
+    then functions_last ctx expected values
+    else List.map ctx.expr values
   in
   match b, values with
   | Prelude.Coalesce, (_ :: _ :: _ as values) ->

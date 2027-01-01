@@ -1,0 +1,14 @@
+status = "active"
+title = "Arguments given by name"
+section = "syntax.md#grammar"
+program = '''`share(part = 1, whole = 4)`, `share(whole = 4, part = 1)` and `share(1, whole = 4)`'''
+expected = '''each name finds its parameter, whatever the order: `0.25` each time'''
+
+[run]
+source = '''
+share(part, whole) := part / whole
+(share(part = 1, whole = 4), share(whole = 4, part = 1), share(1, whole = 4))
+'''
+
+[expect]
+value = '''(0.25, 0.25, 0.25)'''

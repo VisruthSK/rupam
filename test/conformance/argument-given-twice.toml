@@ -1,0 +1,14 @@
+status = "active"
+title = "An argument given twice"
+section = "syntax.md#grammar"
+program = '''`share(1, part = 2)`'''
+expected = '''`wrong-arguments`: `part` already has a value'''
+
+[run]
+source = '''
+share(part, whole) := part / whole
+share(1, part = 2)
+'''
+
+[expect]
+diagnostic = '''wrong-arguments'''

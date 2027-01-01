@@ -30,7 +30,7 @@ type row =
   | Absolute
   | Sorted
   | Map_each
-  | Retain
+  | Flatten
   | Accumulate
   | Sequence
   | Floor_year
@@ -108,7 +108,7 @@ let rows =
   ; "absolute", Absolute
   ; "sort", Sorted
   ; "map", Map_each
-  ; "keep", Retain
+  ; "flatten", Flatten
   ; "reduce", Accumulate
   ; "seq", Sequence
   ; "floor_date", Floor_month
