@@ -137,37 +137,37 @@ jobs:
           working-directory: .github/r
           cache: false
 
+      - if: env.RUN_COMPILER == 'true' && runner.os != 'Windows'
+        run: scripts/dev unit
+      - if: failure() && env.RUN_COMPILER == 'true' && runner.os != 'Windows'
+        run: cat _build/log/*.log
+      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
+        run: uv run --locked dune runtest
+      - if: "!cancelled() && env.RUN_COMPILER == 'true'"
+        run: uv run --locked dune build @integration
       - name: Restore the results of generated programs
-        if: env.RUN_COMPILER == 'true' && github.event_name == 'pull_request' && !matrix.fresh
+        if: "!cancelled() && env.RUN_COMPILER == 'true' && github.event_name == 'pull_request' && !matrix.fresh"
         uses: actions/cache/restore@v6.1.0
         with:
           path: .generated-cache
-          key: generated-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: generated-${{ runner.os }}-${{ runner.arch }}-
-      - name: Run the generated programs that changed
-        if: env.RUN_COMPILER == 'true'
+          key: generated-r-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: generated-r-${{ runner.os }}-${{ runner.arch }}-
+      - name: Run the generated programs
+        if: "!cancelled() && env.RUN_COMPILER == 'true'"
         env:
-          DUNE_CACHE: enabled
+          DUNE_CACHE: ${{ github.event_name == 'pull_request' && !matrix.fresh && 'enabled' || 'enabled-except-user-rules' }}
           DUNE_CACHE_ROOT: ${{ github.workspace }}/.generated-cache
         run: |
           uv run --locked dune build @generated
           ran=$(dune trace cat | grep '"name":"finish"' | grep -cE '"--vanilla","scripts' || true)
           echo "$ran of $(find _build/default/test/scripts -name '*.out' | wc -l) generated programs ran"
       - name: Save the results of generated programs
-        if: env.RUN_COMPILER == 'true' && github.event_name != 'merge_group' && !matrix.fresh
+        if: env.RUN_COMPILER == 'true' && github.event_name == 'pull_request' && !matrix.fresh
         uses: actions/cache/save@v6.1.0
         with:
           path: .generated-cache
-          key: generated-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: generated-r-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - if: env.RUN_COMPILER == 'true' && runner.os != 'Windows'
-        run: scripts/dev check
-      - if: failure() && env.RUN_COMPILER == 'true' && runner.os != 'Windows'
-        run: cat _build/log/*.log
-      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
-        run: uv run --locked dune runtest
-      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
-        run: uv run --locked dune build @integration
       - name: Show where the time of the tests goes
         if: env.RUN_COMPILER == 'true' && runner.os == 'Linux'
         run: |
@@ -175,7 +175,7 @@ jobs:
           import collections, json, re, sys
           runs = [json.loads(line) for line in sys.stdin]
           runs = [r for r in runs if r["cat"] == "process" and r["name"] == "finish"]
-          begin = min(r["ts"] - r["dur"] for r in runs)
+          begin = min(r["ts"] for r in runs)
           groups = collections.defaultdict(list)
           for r in runs:
               program, args = r["args"]["prog"], r["args"]["process_args"]
@@ -186,8 +186,8 @@ jobs:
                   kind = "compiling"
               else:
                   kind = " ".join([name, *[a for a in args if len(a) < 30][:3]])
-              groups[kind].append((r["ts"] - r["dur"] - begin, r["ts"] - begin))
-          print(f"TIMES wall {max(r['ts'] for r in runs) - begin:.0f}s")
+              groups[kind].append((r["ts"] - begin, r["ts"] + r["dur"] - begin))
+          print(f"TIMES wall {max(r['ts'] + r['dur'] for r in runs) - begin:.0f}s")
           total = lambda spans: sum(b - a for a, b in spans)
           for kind, spans in sorted(groups.items(), key=lambda g: -total(g[1]))[:25]:
               first, last = min(a for a, _ in spans), max(b for _, b in spans)

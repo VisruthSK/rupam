@@ -513,7 +513,7 @@ unit() {
 
 integration() {
   choose_jobs "$test_job_mib"
-  with_venv suite integration dune build -j "$jobs" @integration
+  with_venv suite integration dune build -j "$jobs" @integration @generated
 }
 
 check() {
