@@ -1,0 +1,19 @@
+status = "active"
+title = "An assert on a column"
+section = "syntax.md#grammar"
+program = '''an `assert` in a function used in `mutate`'''
+expected = '''each row is checked'''
+
+[run]
+source = '''
+half(n: Int) := {
+  assert(n >= 0, "n is negative")
+  n * 2
+}
+t := Table([{n = 4}, {n = 0}]) |> mutate(h := half(n))
+'''
+
+[expect]
+value = '''n,h
+4,8
+0,0'''

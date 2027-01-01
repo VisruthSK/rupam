@@ -207,6 +207,7 @@ and form =
   | Record of (string * expr) list
   | Local of string * expr * expr
   | Set of string * string * expr
+  | Assert of expr * expr * expr
   | Literal of literal
   | Field of expr * string
   | Call of expr * (argument option * expr) list
@@ -273,6 +274,15 @@ let unary_symbol = function
   | Not -> "not"
 ;;
 
+let binary_verb = function
+  | Add -> "add"
+  | Sub -> "subtract"
+  | Mul -> "multiply"
+  | Div | Mod -> "divide"
+  | Less | Greater | Less_equal | Greater_equal | Equal | Not_equal | Approx -> "compare"
+  | Power | And | Or -> "combine"
+;;
+
 let binary_symbol = function
   | Add -> "+"
   | Sub -> "-"
@@ -311,6 +321,7 @@ let map f x =
     | Record fs -> Record (List.map (fun (n, v) -> n, f v) fs)
     | Local (n, a, b) -> Local (n, f a, f b)
     | Set (setting, value, body) -> Set (setting, value, f body)
+    | Assert (condition, message, body) -> Assert (f condition, f message, f body)
     | Field (a, n) -> Field (f a, n)
     | Call (g, args) -> Call (f g, List.map (fun (n, v) -> n, f v) args)
     | Pipe (a, b) -> Pipe (f a, f b)

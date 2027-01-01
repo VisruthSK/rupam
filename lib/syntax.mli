@@ -184,6 +184,7 @@ and form =
   | Record of (string * expr) list
   | Local of string * expr * expr
   | Set of string * string * expr
+  | Assert of expr * expr * expr
   | Literal of literal
   | Field of expr * string
   | Call of expr * (argument option * expr) list
@@ -229,6 +230,7 @@ type item =
 
 val literal_text : literal -> string
 val unary_symbol : unary -> string
+val binary_verb : binary -> string
 val binary_symbol : binary -> string
 val map : (expr -> expr) -> expr -> expr
 val iter : (expr -> unit) -> expr -> unit

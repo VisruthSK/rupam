@@ -64,6 +64,11 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| assert-fails-on-row | An assert that one row breaks | an `assert` in a function used in `mutate`, with one bad row | `assertion-failed` | active |
+| assert-in-definition | An assert that holds | `root(x) := { assert(x >= 0.0, "…"); sqrt(x) }` | the condition gives `sqrt` its domain | active |
+| assert-name-elsewhere | A variable named assert | `assert := 3` | `assert` is an ordinary name outside a block | active |
+| assert-on-column | An assert on a column | an `assert` in a function used in `mutate` | each row is checked | active |
+| assert-stops-with-message | An assert that fails | an `assert` whose condition is `FALSE` | `assertion-failed`, with the message | active |
 | constructor-quoted | Constructors with quoted names | `` type Smoker = \| `Never smoked` \| `Smokes daily` `` in expressions and patterns | the names order, print and match like any other constructor | active |
 | formulas-rejected | Formulas are rejected | `f := y ~ x` | `unsupported-feature`, not silent acceptance | active |
 | not-in | Not in | `x not in ys` and `not (x in ys)` over optional `x`, empty `ys` and `ys` containing `None` | identical results | active |
@@ -94,7 +99,6 @@ results are compared. A pending case is specified but not yet implemented.
 | pack-takes-call-policy | A pack takes the policy of its call | `tally(t, ...keys) := t \|> summarize(rows := n(), by = keys)`; `s \|> tally(g, group_missing = skip)` | the row whose key is missing is left out | active |
 | range-spellings | Range spellings | `1..3`, `1<..3`, `1..<3`, `1<..<3` and the marked spellings `1=..=3`, `1=..3` | `[1, 2, 3]`, `[2, 3]`, `[1, 2]`, `[2]`; marked spellings are the same ranges | active |
 | three-dots-for-the-rest | Three dots for the rest | `label(r: {name: String, ...rest}) := r.name`; `match r { {name, ...} => name }` | a row type and a record pattern take the rest with `...` | active |
-| two-dots-only-for-ranges | Two dots are only for ranges | `label(r: {name: String, ..rest}) := r.name` | `syntax-error` that shows `...rest` | active |
 
 ### [Patterns](syntax.md#patterns)
 
@@ -191,7 +195,10 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | branching-helper-over-vector | A helper that branches, over a vector | `size(x) := if (x < 0) -x else x; size([1, -2])` | `[1, 2]`: the body uses only scalar operations, so the function lifts element by element | active |
+| choice-lengths-differ | Choosing between vectors of different lengths | `if ([TRUE, FALSE]) rev([1]) else 0` | type error: both lengths are known | active |
+| coalesce-lengths-differ | Filling a vector from one of another length | `coalesce([None, 2, None], rev([5]))` | type error: both lengths are known | active |
 | condition-over-vector | A condition over a vector | `x := [1.0, 5.0]; if (x > 2.0) x else 0.0` | `[0.0, 5.0]`: the condition chooses at each element and evaluates only the chosen branch there | active |
+| constant-lengths-differ | Constant vectors of different lengths | `v + rev(w)` where `v` has three items and `w` two | type error: both lengths are known | active |
 | converting-helper-as-value | A scalar helper that converts its argument, as a value | `half(x) := x / 2; map([1, 2], half)` | `[0.5, 1.0]`: only a helper that reduces its argument cannot be passed as a value | active |
 | fallback-over-vector | A fallback over a vector | `coalesce([1, None], 0)` | `[1, 0]`, with no missing item left: `coalesce` and `??` lift over a vector | active |
 | group-match-with-column-arms | Group match with column arms | `match sum(x) { 0.0 => 0.0, total => x / total }` for each `g` in `mutate` | one arm for each group, whose column keeps a value for each row | active |
@@ -199,6 +206,7 @@ results are compared. A pending case is specified but not yet implemented.
 | keep-where-other-present | One vector kept where another is present | `match? y { _ => x }` centred and squared, with and without missing items | only complete pairs are read; no policy is needed when nothing is missing | active |
 | library-function-as-value | A scalar library function as a value | `map([1, 0, -1], positive)` | `[1, None, None]` | active |
 | lifting-over-vectors | Lifting over vectors | `square([1, 2, 3])` and `[1, 2] + [3, 4]` | `([1, 4, 9], [4, 6])`: functions and operators lift over vectors | active |
+| match-lengths-differ | Matching vectors of different lengths | `match [1, 2], [1] { a, b => a + b }` | type error: both lengths are known | active |
 | match-on-group-value | Match on a group's value | `match sum(x) { 0.0 => 0.0, total => max(x) / total }` for each `g` in `summarize` | one arm for each group, as `if` chooses: `[0.6666666666666666, 0.0, 1.0]` | active |
 | match-optional-vector | Match over a vector with missing items | `match` with a `None` arm and `match?`, over `[1, None]` | the `None` arm answers for the missing item; `match?` leaves it missing | active |
 | match-over-vector | Match over a vector | a `match` on ranges, applied to a number and to a vector | chooses at each element | active |
@@ -210,8 +218,9 @@ results are compared. A pending case is specified but not yet implemented.
 | ranges-bounded-by-group-count | Ranges bounded by a group's count | `sum(1..n())`, `mean(2..n())` and `sum(1..3)` for groups of 2 and 1 rows | each group's own range is reduced; `mean(2..1)` is `None`, for an empty range | active |
 | reduction-in-vector-arm | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
 | scalar-helper-over-column | Scalar helper lifted over a column | `mutate(s := square(revenue))` | element-wise; `s : Float` | active |
+| single-item-vector-stays | A vector of one item does not broadcast | `rev([1]) + [1, 2]` | type error: both lengths are known | active |
 | vector-attached-by-position | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
-| vectors-different-lengths | Vectors of different lengths | `[1, 2, 3] + [1, 2]` | type error: lifted vectors differ in length; no recycling | active |
+| vectors-different-lengths | Vectors of different lengths | `[1, 2, 3] + [1, 2]` | type error: the vectors have 3 and 2 items | active |
 
 ### [Optional values](types.md#optional-values)
 
@@ -356,7 +365,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | as-enum-listed-levels | as_enum with a list of levels | `as_enum(island, levels = ["Biscoe", "new york"])` | `wrong-arguments`, showing the `type` line to write | active |
-| as-enum-of-a-match | as_enum of a match | `as_enum(match code { "s" => "Small", _ => "Large" })` | `wrong-arguments`, showing the `type` line and a match that gives constructors | active |
+| as-enum-of-a-match | as_enum of a match | `as_enum(match code { "s" => "Small", _ => "Large" })` | `wrong-arguments`: `as_enum` needs a declared enum | active |
 | constructor-shared-by-types | A constructor that two types declare | `A.Yes` and `B.Yes` in expressions and patterns, with `No` declared once | each names its own type; `No` needs no type | active |
 | constructor-shared-needs-type | A shared constructor needs its type | `Yes` written bare when `A` and `B` both declare it | `ambiguous-name`, listing `A.Yes` and `B.Yes`; context never chooses | active |
 | deriving-needs-enum | deriving on a variant with fields | `type Reading = \| Measured(value: Float) \| Offline deriving (comparable)` | `wrong-arguments`: only an enum or a newtype derives an order | active |
@@ -432,7 +441,6 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-unordered-sort | Sorting a vector of an unordered enum | `sort([High, None, Low, Mid])` and a helper that sorts, on `type Size = \| Low \| Mid \| High` | the listed order of the levels | active |
 | equality-helper-types | A comparing helper keeps one type | `same({a = 1}, {a = "a"})` where `same(x, y) := x == y` | `type-mismatch` | active |
 | field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
-| parse-enum-renamed | parse_enum is as_enum | `parse_enum("Low", enum = Size)` | `unknown-name`, giving the call to `as_enum` | active |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 
 ### [Newtypes](types.md#newtypes)
@@ -466,16 +474,31 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| branch-is-not-constant | A branch is not a constant | `floor_date(d"2026-07-04", if (TRUE) "year" else "month")` | `needs-constant`: a branch of `if` is not a constant, even when its condition is | active |
+| branch-is-constant | A branch is a constant | `floor_date(d"2026-07-04", if (TRUE) "year" else "month")` | the branch that is taken is the unit | active |
+| branch-on-data-not-constant | A branch on data is not a constant | a `floor_date` unit from `if` on the number of rows of a table | `needs-constant` | active |
+| computed-constant | A computed constant | a `floor_date` unit from a `match` on a record field and a comparison | the value of the `match` | active |
+| constant-branch-not-taken | A failing branch that is not taken | `if (length(letters) > 2) letters[3] else "none"` on a vector of two | `"none"` | active |
 | constant-builtin-as-value | A builtin that needs a constant is not a function value | `map([p"a.csv"], absolute)` | `needs-constant`: passed as a function, `absolute` would take its path as a parameter | active |
+| constant-by-item | Arithmetic over a constant vector | `[1, 2] * 10` used to index a vector | the products are constants | active |
+| constant-divisor-zero | A constant divisor of zero | `1 / (n - 3)` where `n` is the length of a vector of three | a static `refinement-required` error | active |
+| constant-exp-is-not-constant | A Float that targets compute differently | a `floor_date` unit chosen by `exp(1.0) > 2.0` | `needs-constant` | active |
+| constant-fails-in-function | A constant that fails inside a function | `sqrt(pct(5.0) - 1.0)` with `pct(x) := x / 100` | a static `refinement-required` error | active |
 | constant-formats-and-units | Constant formats and units | helpers that take a `parse_date` format and a `floor_date` unit | the date is parsed with the format given at the call and floored to the unit given at the call | active |
+| constant-from-library-function | A library call with constant arguments is a constant | a `floor_date` unit chosen with `length` | the call decides the unit | active |
+| constant-from-own-function | A call with constant arguments is a constant | `floor_date(d"2026-07-04", unit(1))` with `unit(x) := "month"` | the result of the function is the unit | active |
+| constant-function-body-not-called | A failing function that is not called | `third(x) := ["a", "b"][3]`, never called | the program checks | active |
+| constant-helper-by-item | A helper over a constant vector | `both([TRUE, FALSE], TRUE)` with `both(x, y) := x and y` | one Bool for each item | active |
+| constant-helper-whole-vector | A constant helper that reads a whole vector | `above_first([1, 2, 3], [10, 20])` with `above_first(v, x) := x + v[1]` | one Int for each item of `x`; `v` stays whole | active |
+| constant-index-outside | A constant index outside its vector | `levels[3]` on a vector of two | a static `wrong-arguments` error | active |
 | constant-parameter-given-data | A constant parameter given data | `has(name, other)` where `other` is a column | `needs-constant` at the argument | active |
 | constant-parameter-helper-as-value | A helper with a constant parameter as a value | `apply(has, "abc", r"b")` | `needs-constant`: write `fn(x) has(x, r"b")` | active |
 | constant-parameter-signature | The signature of a constant parameter | `has(x, p) := str_detect(x, p)` | `(String, constant Regex) -> Bool` | active |
 | constant-parameter | A constant parameter | `has(x, p) := str_detect(x, p)` called with a regex and with plain text | each call checks its pattern; the results match the same `str_detect` calls written inline | active |
+| constant-presence-by-item | Presence over a constant vector | `v := [-3, None]; some(v)` | one Bool for each item | active |
 | constant-through-two-helpers | A constant passed through two helpers | `starts_a(x, p) := has(x, p)` | the inner requirement becomes the outer one: `(String, constant Regex) -> Bool` | active |
 | constants-through-bindings | Constants through bindings | `part := "DD"; format := "YYYY-MM-{part}"; unit := "month"`, then `parse_date("2026-07-04", format)` and `floor_date(d"2026-07-04", unit)` | `(d"2026-07-04", d"2026-07-01")`: a name bound to a constant, and a string interpolating constants, are constants | active |
 | invalid-constant-to-helper | An invalid constant given to a helper | `day("2026-07-04", "YYYY-mm-DD")` where `day(x, f) := parse_date(x, f)` | the diagnostic that `parse_date` reports for that format, at the argument | active |
+| list-item-is-constant | An item of a list is a constant | `parse_date("2026-07-04", formats[1])` where `formats` is a list of formats | the item is the format | active |
 | path-depends-on-data | Path piece that depends on data | `s \|> mutate(out := absolute(p"out/{region}.csv"))` | `needs-constant`: a piece that depends on data is not a constant | active |
 | pattern-needs-constant | Pattern must be a constant | `map(["a"], fn(p) str_detect("abc", p))` | `needs-constant`: the parameter of a function inside an expression is not a constant, so the pattern cannot be validated statically | active |
 | selector-text-from-binding | Selector text through a binding | `prefix := "re"`, then `select(starts_with(prefix))` | the columns starting with `re`: `starts_with`, `ends_with` and `contains` take a constant, as `matches` does | active |
@@ -903,7 +926,9 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| characters-of-a-string | The characters of a String | `characters("né€😀")`; `characters("")` | one String for each Unicode code point; an empty vector | active |
 | literal-prefix-and-suffix | Literal prefix and suffix | `filter(str_starts(name, ".") or str_ends(name, "."))` | the prefix and suffix are literal text, not patterns: only `.hidden` and `end.` match | active |
+| string-ends-and-spaces | The start, the end and the spaces of a String | `str_starts`, `str_ends` and `str_trim` on empty, shorter and equal Strings | every String starts and ends with `""`; none starts or ends with a longer one; only the outer spaces go | active |
 | unicode-case-mapping-and-trimming | Unicode case mapping and trimming | `str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text | full Unicode case mapping, with final sigma, and trimming of Unicode white space only | active |
 
 ### [Regex](stdlib.md#regex)

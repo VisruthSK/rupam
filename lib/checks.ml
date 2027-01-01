@@ -13,6 +13,7 @@ type condition =
       ; expected : Prelude.parsed
       }
   | Condition_present of C.expr
+  | Asserted of C.expr
   | Values_present of C.expr
   | In_domain of Ground.t Fact.obligation
 
@@ -66,6 +67,7 @@ let map f c =
     | Parsed { text; value; expected } ->
       Parsed { text = f text; value = f value; expected }
     | Condition_present x -> Condition_present (f x)
+    | Asserted message -> Asserted message
     | Values_present x -> Values_present (f x)
     | In_domain obligation -> In_domain (Fact.map_obligation f obligation)
   in
@@ -234,6 +236,9 @@ let conditions ~each_row ~stops e =
         | Require x ->
           absorbed scope x;
           note scope (Condition_present x);
+          false
+        | Halt message ->
+          note scope (Asserted message);
           false
         | Reduce (r, decision, x) ->
           let inside = whole scope in
