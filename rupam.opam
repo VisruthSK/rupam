@@ -7,7 +7,7 @@ license: "GPL-3.0-or-later"
 homepage: "https://github.com/VisruthSK/rupam"
 bug-reports: "https://github.com/VisruthSK/rupam/issues"
 depends: [
-  "dune" {>= "3.17" & != "3.26.0"}
+  "dune" {>= "3.17"}
   "ocaml" {>= "5.4"}
   "menhir" {>= "20180523"}
   "yojson"

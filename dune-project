@@ -10,7 +10,6 @@
  (name rupam)
  (synopsis "A typed language for interactive data analysis")
  (depends
-  (dune (<> 3.26.0))
   (ocaml (>= 5.4))
   menhir
   yojson
