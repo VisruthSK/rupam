@@ -83,6 +83,9 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | empty-and-reversed-ranges | Empty and reversed ranges | `1..0`; `1..5 \|> rev()`; `1:3` outside a selector | empty vector; `[5, 4, 3, 2, 1]`; `r-range` with fix `1..3` | active |
+| group-policy-given-twice | A group policy given twice | `s \|> count(g, group_missing = skip, group_missing = keep)` | `wrong-arguments` | active |
+| group-policy-needs-a-pack | A group policy for a function without a pack | `f(t) := t \|> summarize(n := n(), by = g)`; `s \|> f(group_missing = skip)` | `unknown-option` | active |
+| missing-policy-given-twice | A missing policy given twice | `s \|> count(g, missing = skip, missing = keep)` | `wrong-arguments` | active |
 | named-pack-needs-names | A pack of named columns without a name | `relabel(t, ...names: {...new}) := t \|> select(...names)`; `t \|> relabel(id := b, a)` | `wrong-arguments`, which shows `new_name := a` | active |
 | pack-of-columns | A pack of columns | `tally(t, ...keys) := t \|> count(...keys)`; `region := 1`; `s \|> tally(region, product)` | each argument after the table is a column, passed on by `...keys`; a value named like a column is not read | active |
 | pack-of-named-columns | A pack of named columns | `relabel(t, ...names: {...new}) := t \|> select(...names)`; `t \|> relabel(id := b, total := a)` | the columns `id` and `total` | active |
