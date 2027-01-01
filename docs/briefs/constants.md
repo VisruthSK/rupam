@@ -85,7 +85,8 @@ new rule.
 1. The evaluator for literals, arithmetic, comparisons, `if`, `match`, lists and
    records, replacing `constant_value`. Active cases for the three rejected
    programs above.
-2. Library definitions and the program's own functions, with the step limit.
+2. Library definitions and the program's own functions, with a limit of 100,000
+   steps, which the author approved on 1 January 2027.
 3. Static errors for constants that are certain to fail, with cases for the
    three accepted programs above and for branches that are not taken.
 4. `assert`, once it exists.
@@ -105,4 +106,3 @@ cases and the formal semantics in `formal/`.
 
 - An existing program that stops checking for a reason other than rule 2.
 - A primitive whose targets disagree on an exact result.
-- The step limit, with measurements.
