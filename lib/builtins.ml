@@ -493,6 +493,12 @@ and scalar_row ctx span ~reads_missing build params result values =
     match lifted, T.shape_now result.shape with
     | [], _ -> result
     | _, Some Vector ->
+      List.iter
+        (fun (p : T.t) ->
+           if T.shape_now p.shape = None then T.restrict [ T.Scalar ] p.shape;
+           if T.shape_now p.shape = Some Scalar && T.presence_now p.presence = None
+           then T.set_presence p.presence false)
+        lifted;
       let held = pointwise span ctx.level lifted (Nested result) in
       if T.shape_now held.shape = Some Scalar && T.presence_now held.presence = Some false
       then result

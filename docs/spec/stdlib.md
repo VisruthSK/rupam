@@ -142,9 +142,13 @@ present Bool, including for already nonoptional inputs, and refine presence.
 
 ## Strings
 
-`str_length`, `str_to_lower`, `str_to_upper`, `str_trim`, `str_pad`,
+`characters`, `str_length`, `str_to_lower`, `str_to_upper`, `str_trim`, `str_pad`,
 `str_sub`, `str_starts`, `str_ends`, `str_detect`, `str_extract`,
 `str_extract_all`, `str_replace`, `str_replace_all`, `str_split`.
+`characters(s)` is the vector of the characters of `s`, one String for each
+Unicode code point, and `[]` for `""`. The library defines `str_length`,
+`str_starts`, `str_ends` and `str_trim` on it. It takes a single String: on a
+column it would give a vector in each row, which is an error for now.
 Concatenation is interpolation. Text is valid UTF-8; lengths, substring
 indices and padding count Unicode code points (one-based inclusive
 substrings), not bytes or grapheme clusters. Case and whitespace operations

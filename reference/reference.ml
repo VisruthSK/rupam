@@ -391,6 +391,7 @@ let rec eval env ?rows (e : C.expr) =
     (match decided here e with
      | _, Some side -> here side
      | v, None -> v)
+  | Halt message -> fail e Assertion_failed (text (here message))
   | Require x ->
     (match here x with
      | Missing -> refuse e Missing_condition

@@ -64,8 +64,11 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| argument-given-twice | An argument given twice | `share(1, part = 2)` | `wrong-arguments`: `part` already has a value | active |
-| arguments-given-by-name | Arguments given by name | `share(part = 1, whole = 4)`, `share(whole = 4, part = 1)` and `share(1, whole = 4)` | each name finds its parameter, whatever the order: `0.25` each time | active |
+| assert-fails-on-row | An assert that one row breaks | an `assert` in a function used in `mutate`, with one bad row | `assertion-failed` | active |
+| assert-in-definition | An assert that holds | `root(x) := { assert(x >= 0.0, "…"); sqrt(x) }` | the condition gives `sqrt` its domain | active |
+| assert-name-elsewhere | A variable named assert | `assert := 3` | `assert` is an ordinary name outside a block | active |
+| assert-on-column | An assert on a column | an `assert` in a function used in `mutate` | each row is checked | active |
+| assert-stops-with-message | An assert that fails | an `assert` whose condition is `FALSE` | `assertion-failed`, with the message | active |
 | constructor-quoted | Constructors with quoted names | `` type Smoker = \| `Never smoked` \| `Smokes daily` `` in expressions and patterns | the names order, print and match like any other constructor | active |
 | formulas-rejected | Formulas are rejected | `f := y ~ x` | `unsupported-feature`, not silent acceptance | active |
 | not-in | Not in | `x not in ys` and `not (x in ys)` over optional `x`, empty `ys` and `ys` containing `None` | identical results | active |
@@ -94,7 +97,6 @@ results are compared. A pending case is specified but not yet implemented.
 | pack-outside-table-function | A pack outside a table function | `f := fn(...xs) 1` | `unsupported-feature` | active |
 | pack-takes-both-columns | A pack without a type takes both kinds of column | `pick(t, ...columns) := t \|> select(...columns)`; `t \|> pick(id := b, a)` | the columns `id` and `a` | active |
 | pack-takes-call-policy | A pack takes the policy of its call | `tally(t, ...keys) := t \|> summarize(rows := n(), by = keys)`; `s \|> tally(g, group_missing = skip)` | the row whose key is missing is left out | active |
-| range-as-a-parameter | A range as a parameter | `width(steps: Range) := steps.to - steps.from` and a function that reads whether an end is open, called with `0.5..<2.0`, `1..4` and `1<..4` | a range written in the call gives its ends and whether each is open | active |
 | range-spellings | Range spellings | `1..3`, `1<..3`, `1..<3`, `1<..<3` and the marked spellings `1=..=3`, `1=..3` | `[1, 2, 3]`, `[2, 3]`, `[1, 2]`, `[2]`; marked spellings are the same ranges | active |
 | three-dots-for-the-rest | Three dots for the rest | `label(r: {name: String, ...rest}) := r.name`; `match r { {name, ...} => name }` | a row type and a record pattern take the rest with `...` | active |
 
@@ -921,7 +923,9 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| characters-of-a-string | The characters of a String | `characters("né€😀")`; `characters("")` | one String for each Unicode code point; an empty vector | active |
 | literal-prefix-and-suffix | Literal prefix and suffix | `filter(str_starts(name, ".") or str_ends(name, "."))` | the prefix and suffix are literal text, not patterns: only `.hidden` and `end.` match | active |
+| string-ends-and-spaces | The start, the end and the spaces of a String | `str_starts`, `str_ends` and `str_trim` on empty, shorter and equal Strings | every String starts and ends with `""`; none starts or ends with a longer one; only the outer spaces go | active |
 | unicode-case-mapping-and-trimming | Unicode case mapping and trimming | `str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text | full Unicode case mapping, with final sigma, and trimming of Unicode white space only | active |
 
 ### [Regex](stdlib.md#regex)
@@ -957,7 +961,6 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | constant-vector-prefix-means | Prefix means of constant vectors | `cummean` of `0.1` three times, and of `0.7` six times with a missing item under `skip` | the repeated value for every present item | active |
 | first-of-nested-values | first, last and coalesce of vectors in a vector | `first([[1], [2, 3]])`, `last([[1], [2, 3]])`, `coalesce([[1], [2]], [[3], [4]])` | `[1]`, `[2, 3]` and `[[1], [2]]`; `first` of no vectors is `None` | active |
-| flatten-joins-vectors | Flatten joins vectors | `flatten` of vectors of Int, String, Date, records and vectors, of vectors that are all empty, and of one that holds a missing value | one level of nesting goes and the order stays; nothing is dropped | active |
 | map-and-reduce | Map and reduce | `map([1,2,3], fn(x) x * 2)`; `reduce([1,2,3],0,fn(a,x) a+x)` | `[2,4,6]`; 6; ordinary host higher-order lowering permitted | active |
 | rev-and-unique-keep-missing | rev and unique keep missing values | `rev(["a", None])`; `unique(["a", None, "a", None, "b"])` | `[None, "a"]`; `["a", None, "b"]`: `None` is one value among the others | active |
 | unique-of-nested-values | unique and n_distinct of vectors, records and tuples | `unique([[1], [1], [2]])`; `n_distinct([{a = 1}, {a = 1}])` | `[[1], [2]]` and `1`: values are compared whole, whatever they hold | active |

@@ -326,14 +326,6 @@ let final_sigma text =
   |> of_uchars
 ;;
 
-let trim_white text =
-  let rec drop = function
-    | u :: rest when Uucp.White.is_white_space u -> drop rest
-    | us -> us
-  in
-  uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
-;;
-
 let meanings () =
   let whole i = Int (Integer.of_int i) in
   let real f = function
@@ -342,9 +334,6 @@ let meanings () =
   and one f = function
     | [ v ] -> f (text v)
     | _ -> invalid_arg "Expected one text"
-  and two f = function
-    | [ v; p ] -> Bool (f (text p) (text v))
-    | _ -> invalid_arg "Expected two texts"
   and time f = function
     | [ Time t ] -> whole (f t)
     | _ -> invalid_arg "Expected a time"
@@ -354,12 +343,10 @@ let meanings () =
   ; "log", real log
   ; "log2", real Float.log2
   ; "log10", real log10
-  ; "str_length", one (fun s -> whole (Display.width s))
+  ; ( "characters"
+    , one (fun s -> List (List.map (fun u -> Text (of_uchars [ u ])) (uchars s))) )
   ; "str_to_lower", one (fun s -> Text (final_sigma s))
   ; "str_to_upper", one (fun s -> Text (map_case Uucp.Case.Map.to_upper s))
-  ; "str_trim", one (fun s -> Text (trim_white s))
-  ; "str_starts", two (fun prefix s -> String.starts_with ~prefix s)
-  ; "str_ends", two (fun suffix s -> String.ends_with ~suffix s)
   ; "hour", time Time_of_day.hour
   ; "minute", time Time_of_day.minute
   ; "second", time Time_of_day.second

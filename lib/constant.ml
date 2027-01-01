@@ -381,6 +381,10 @@ let evaluate ~callee named e =
       (match here x with
        | Missing -> here instead
        | v -> v)
+    | Halt message ->
+      (match here message with
+       | Text message -> Diagnostic.fail ~span:e.span Assertion_failed message
+       | _ -> raise Not_constant)
     | Require x when not (is_vector e.typ) ->
       (match here x with
        | Missing -> failing e (fun () -> raise (Value.Failed Missing_condition))

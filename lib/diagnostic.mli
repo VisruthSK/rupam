@@ -26,6 +26,7 @@ type code =
   | Missing_policy_required
   | Missing_under_error
   | Parse_failure
+  | Assertion_failed
   | Conversion_range
   | Empty_rows
   | Int_range

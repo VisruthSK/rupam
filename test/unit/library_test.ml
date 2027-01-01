@@ -45,6 +45,10 @@ let%expect_test "the types derived from the library's definitions" =
     rev : ([a]) -> [a]
     keep : ([a], (a) -> Bool) -> [a?]
     unique : ([a]) -> [a]
+    str_length : (String) -> Int
+    str_starts : (String, String) -> Bool
+    str_ends : (String, String) -> Bool
+    str_trim : (String) -> String
     wday : (Date) -> Int
     yday : (Date) -> Int
     day : (Date) -> Int
