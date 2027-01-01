@@ -255,6 +255,32 @@ def rp_assert_total(columns):
     )
 
 
+def rp_assert_aligned(columns):
+    sizes = [pl.col(column).list.len() for column in columns]
+    apart = pl.any_horizontal(size.ne_missing(sizes[0]) for size in sizes[1:])
+
+    def report(row):
+        broken, *found = row
+        if broken:
+            held = [
+                f"{'a missing vector' if size is None else size} in {column}"
+                for column, size in zip(columns, found)
+            ]
+            raise RupamError(
+                "length-mismatch",
+                f"unnest takes the items of {', '.join(columns)} in pairs, but one row holds "
+                f"{' and '.join(held)}. Make the vectors the same length, or unnest the "
+                "columns in separate steps to combine every item with every other",
+            )
+
+    return rp_asserted(
+        lambda frame: frame.select(
+            apart.any().alias(".apart"), *(size.filter(apart).first() for size in sizes)
+        ),
+        report,
+    )
+
+
 def rp_pivot_keys(apply, ids, key, labels):
     return rp_asserted(
         lambda frame: frame.select(

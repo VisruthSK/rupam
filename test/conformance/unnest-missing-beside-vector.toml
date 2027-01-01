@@ -1,0 +1,14 @@
+status = "active"
+title = "A missing vector beside one that is present"
+section = "tables.md#reshaping-and-combining"
+program = '''`unnest(names, sizes, empty = drop, missing = keep)`'''
+expected = '''`length-mismatch`'''
+
+[run]
+source = '''
+boxes := Table([{id = 1, names = ["a"], sizes = None}, {id = 2, names = ["b"], sizes = [20]}])
+result := boxes |> unnest(names, sizes, empty = drop, missing = keep)
+'''
+
+[expect]
+diagnostic = "length-mismatch"

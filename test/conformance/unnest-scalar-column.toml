@@ -1,0 +1,14 @@
+status = "active"
+title = "Unnest a column without vectors"
+section = "tables.md#reshaping-and-combining"
+program = '''`unnest(id, empty = drop)`'''
+expected = '''`type-mismatch`'''
+
+[run]
+source = '''
+people := Table([{id = 1, tags = ["x", "y"]}, {id = 2, tags = []}, {id = 3, tags = ["z"]}])
+result := people |> unnest(id, empty = drop)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

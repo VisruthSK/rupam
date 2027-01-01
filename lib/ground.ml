@@ -199,6 +199,12 @@ let element t = if is_vector t then t else { t with shape = Some Scalar }
 let position t = { t with shape = Some Scalar }
 let cell t = if is_vector t then single (Nested t) else position t
 
+let held t =
+  match t.base with
+  | Record _ | Nested _ -> true
+  | _ -> false
+;;
+
 let numeric = function
   | Int | Float -> true
   | _ -> false

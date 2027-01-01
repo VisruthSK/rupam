@@ -1322,6 +1322,51 @@ and stage env frame (step : C.step) =
             until no two rows tie"
            (String.concat ", " names));
     frame
+  | Assert_aligned names ->
+    let held name i =
+      match (List.assoc name frame.columns).(i) with
+      | List items -> Some (List.length items)
+      | _ -> None
+    in
+    Array.iter
+      (fun i ->
+         let sizes = List.map (fun name -> name, held name i) names in
+         if List.exists (fun (_, size) -> size <> snd (List.hd sizes)) sizes
+         then (
+           let show = function
+             | name, Some size -> Printf.sprintf "%d in %s" size name
+             | name, None -> "a missing vector in " ^ name
+           in
+           Diagnostic.fail
+             Length_mismatch
+             (Printf.sprintf
+                "unnest takes the items of %s in pairs, but one row holds %s. Make the \
+                 vectors the same length, or unnest the columns in separate steps to \
+                 combine every item with every other"
+                (String.concat ", " names)
+                (String.concat " and " (List.map show sizes)))))
+      all;
+    frame
+  | Unnest { columns; keep_empty } ->
+    let opened (name, _) =
+      let items = function
+        | List [] when not keep_empty -> []
+        | List (_ :: _ as items) -> items
+        | _ -> [ Missing ]
+      in
+      name, Array.map items (List.assoc name frame.columns)
+    in
+    let opened = List.map opened columns in
+    let sizes = Array.map List.length (snd (List.hd opened)) in
+    let spread (name, cells) =
+      let rows =
+        match List.assoc_opt name opened with
+        | Some items -> Array.to_list items
+        | None -> List.init frame.rows (fun i -> List.init sizes.(i) (fun _ -> cells.(i)))
+      in
+      name, Array.of_list (List.concat rows)
+    in
+    { rows = Array.fold_left ( + ) 0 sizes; columns = List.map spread frame.columns }
   | Pivot_longer { ids; columns; names_to; values_to; promotes } ->
     let ids = List.map (fun n -> n, List.assoc n frame.columns) ids in
     let promoted = function

@@ -14,6 +14,7 @@ type t =
   | Assert_key
   | Pivot_longer
   | Pivot_wider
+  | Unnest
   | Validate
   | Expand
   | Complete
@@ -51,6 +52,7 @@ type _ option_ =
   | Values_fill : Syntax.expr option_
   | Fill : (string * Syntax.expr) list option_
   | Explicit : bool option_
+  | Empty : bool option_
   | Warn_above : float option_
   | Stop_above : float option_
 

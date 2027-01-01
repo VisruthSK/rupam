@@ -46,6 +46,12 @@ let explain (t : C.table) =
         (String.concat ", " columns)
     | Assert_total columns ->
       "check that no two rows tie on " ^ String.concat ", " columns
+    | Assert_aligned columns ->
+      "check that "
+      ^ String.concat " and " columns
+      ^ " hold the same number of items in each row"
+    | Unnest { columns; _ } ->
+      "give each item of " ^ String.concat ", " (List.map fst columns) ^ " its own row"
     | Pivot_longer _ -> "pivot longer"
     | Pivot_wider { names_from; levels; discovered = true; _ } ->
       Printf.sprintf

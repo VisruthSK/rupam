@@ -36,6 +36,7 @@ let verb name =
 
 let choices = function
   | "missing" | "group_missing" -> [ "skip"; "keep"; "error" ]
+  | "empty" -> [ "drop"; "keep" ]
   | "relationship" -> [ "one_to_one"; "many_to_one"; "one_to_many"; "many_to_many" ]
   | _ -> []
 ;;

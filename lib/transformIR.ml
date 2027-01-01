@@ -146,6 +146,10 @@ and ('t, 'e) operation =
       ; fill : ('t, 'e) filling option
       ; discovered : bool
       }
+  | Unnest of
+      { columns : (string * 't) list
+      ; keep_empty : bool
+      }
   | Expand of ('t, 'e) cross
   | Complete of
       { grid : ('t, 'e) cross
@@ -156,6 +160,7 @@ and ('t, 'e) operation =
   | Assert_key of string list
   | Assert_present of string list
   | Assert_total of string list
+  | Assert_aligned of string list
   | Assert_cutoff of
       { place : string
       ; count : int
@@ -309,7 +314,12 @@ let operands = function
   | Complete { grid; fill; _ } -> List.map snd fill @ grid_expressions grid
   | Select _ | Rename _ | Take _ | Distinct _ | Pivot_longer _
   | Pivot_wider { fill = None; _ }
-  | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ -> []
+  | Unnest _
+  | Assert_key _
+  | Assert_present _
+  | Assert_total _
+  | Assert_aligned _
+  | Assert_cutoff _ -> []
 ;;
 
 let columns_after step before =
@@ -319,11 +329,13 @@ let columns_after step before =
   | Take _
   | Sample _
   | Distinct _
+  | Unnest _
   | Complete _
   | Validate _
   | Assert_key _
   | Assert_present _
   | Assert_total _
+  | Assert_aligned _
   | Assert_cutoff _ -> Some before
   | Mutate { name; _ } -> Some (name :: before)
   | Select kept -> Some kept
@@ -350,11 +362,12 @@ let change : _ operation -> Rows.change = function
   | Assert_key _
   | Assert_present _
   | Assert_total _
+  | Assert_aligned _
   | Assert_cutoff _ -> Kept
   | Filter _ | Take _ | Sample _ | Distinct _ -> Chosen
   | Arrange _ -> Reordered
   | Summarize _ | Pivot_wider _ -> Collapsed
-  | Pivot_longer _ | Expand _ | Complete _ -> Generated
+  | Pivot_longer _ | Unnest _ | Expand _ | Complete _ -> Generated
 ;;
 
 let rec exists_table f t =
@@ -409,6 +422,8 @@ let convert_step ~typ f = function
   | Sample { n; seed; by } ->
     let n = f n in
     Sample { n; seed = f seed; by }
+  | Unnest { columns; keep_empty } ->
+    Unnest { columns = List.map (fun (name, t) -> name, typ t) columns; keep_empty }
   | Expand grid -> Expand (convert_grid ~typ f grid)
   | Complete { grid; fill; everywhere } ->
     Complete
@@ -424,6 +439,7 @@ let convert_step ~typ f = function
     | Assert_key _
     | Assert_present _
     | Assert_total _
+    | Assert_aligned _
     | Assert_cutoff _ ) as s -> s
 ;;
 

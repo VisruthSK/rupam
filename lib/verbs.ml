@@ -199,9 +199,9 @@ let with_total_order ?(by = []) span verb (entry : C.table) (t : C.table) =
       span
       Unordered_slice
       (verb
-       ^ " needs rows whose order is fully decided, and a column the table was sorted by \
-          is gone, so ties cannot be ruled out. Use it before that column is removed or \
-          replaced, or arrange again")
+       ^ " needs rows whose order is fully decided. After the sort, a step removed or \
+          replaced a column the table was sorted by, or gave several rows to one, so \
+          ties cannot be ruled out. Use it before that step, or arrange again")
 ;;
 
 let private_ (t : C.table) e =
@@ -219,8 +219,15 @@ let key_columns = function
   | Summarize { by = names; _ }
   | Sample { by = names; _ } -> Some names
   | Pivot_longer _ | Pivot_wider _ | Expand _ | Complete _ -> None
-  | Filter _ | Select _ | Rename _ | Arrange _ | Take _ | Validate _ | Assert_present _ ->
-    Some []
+  | Filter _
+  | Select _
+  | Rename _
+  | Arrange _
+  | Take _
+  | Unnest _
+  | Validate _
+  | Assert_present _
+  | Assert_aligned _ -> Some []
 ;;
 
 let not_a_key span (t : C.table) names =
@@ -460,6 +467,11 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
      | Name (_, "new_only") -> false
      | Name (_, "all") -> true
      | _ -> fail x.span Wrong_arguments "explicit is new_only or all")
+  | Empty ->
+    (match x.form with
+     | Name (_, "drop") -> false
+     | Name (_, "keep") -> true
+     | _ -> fail x.span Wrong_arguments "empty is drop or keep")
 ;;
 
 let get : type a. given -> a Verb.option_ -> a option =
@@ -1558,6 +1570,113 @@ let pivot_longer context span (t : C.table) g =
   reshaped t ids schema ~hidden
 ;;
 
+let items span (t : C.table) name =
+  let held = column span t name in
+  match T.repr held.base with
+  | Nested vector -> T.cell { vector with shape = T.known_shape Scalar }
+  | base ->
+    let instead =
+      match base with
+      | Record { fields = (field, _) :: _; _ } ->
+        Printf.sprintf
+          ". A record needs no unnest: read its fields, such as %s.%s"
+          (Identifier.quote name)
+          (Identifier.after_dot field)
+      | _ -> ""
+    in
+    fail
+      span
+      Type_mismatch
+      (Printf.sprintf
+         "unnest gives each item of a vector its own row, but %s holds one %s in each \
+          row%s"
+         name
+         (T.display (T.present held))
+         instead)
+;;
+
+let unnest context span (t : C.table) g =
+  let columns = List.map (fun (x : Syntax.expr) -> resolve t x, x.span) (positional g) in
+  let names = List.map fst columns in
+  if names = []
+  then
+    fail
+      span
+      Wrong_arguments
+      "unnest needs the column whose vectors it opens, as in unnest(tags, empty = drop)";
+  if not (distinct names) then fail span Duplicate_name "unnest names a column twice";
+  let items = List.map (fun (name, at) -> name, items at t name) columns in
+  let shown = String.concat ", " names in
+  let keep_empty =
+    match get g Empty with
+    | Some keep -> keep
+    | None ->
+      fail
+        span
+        Wrong_arguments
+        (Printf.sprintf
+           "A vector in %s may be empty. Say what its row becomes: empty = drop leaves \
+            the row out, empty = keep gives one row where %s is missing"
+           shown
+           shown)
+  in
+  let given = policy context g in
+  let absent = List.filter (fun name -> T.is_optional (typ t name)) names in
+  if absent <> [] && given = None
+  then
+    fail
+      span
+      Missing_policy_required
+      (Printf.sprintf
+         "%s can be missing. Say what to do with those rows: missing = skip leaves them \
+          out, missing = keep gives one row where it stays missing, missing = error \
+          stops the run"
+         (String.concat ", " absent));
+  let secret = List.exists (fun name -> List.mem name t.restricted) names in
+  let t = if absent = [] then t else apply_group_policy span given t absent in
+  let t =
+    match given with
+    | Some (Skip | Fail) ->
+      let present (name, held) =
+        name, if List.mem name absent then T.present held else held
+      in
+      { t with schema = List.map present t.schema }
+    | Some Keep | None -> t
+  in
+  let t =
+    match names with
+    | [ _ ] -> t
+    | _ -> add span (Assert_aligned names) t
+  in
+  let opened (name, held) =
+    match List.assoc_opt name items with
+    | None -> name, held
+    | Some item when keep_empty || (absent <> [] && given = Some Keep) ->
+      let item = T.optional item in
+      held_in_cell span item;
+      name, item
+    | Some item -> name, item
+  in
+  let order =
+    Option.map
+      (fun (order : C.order) -> { order with whole = false })
+      (C.keep_order t Option.some)
+  in
+  let untouched name = not (List.mem name names) in
+  let columns = List.map (fun name -> name, typ t name) names in
+  let t = add span (Unnest { columns; keep_empty }) t in
+  let t =
+    { t with
+      schema = List.map opened t.schema
+    ; keys = []
+    ; order
+    ; refinements = List.filter (fun (name, _) -> untouched name) t.refinements
+    ; relations = List.filter (fun (a, _, b, _) -> untouched a && untouched b) t.relations
+    }
+  in
+  if secret then everything t else t
+;;
+
 let validate context span (t : C.table) g =
   let given = positional g in
   if given = [] then fail span Wrong_arguments "validate needs a condition to check";
@@ -2163,6 +2282,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
     add span (Assert_key columns) { t with schema; keys = columns :: t.keys }
   | Pivot_longer -> pivot_longer context span t g
   | Pivot_wider -> pivot_wider context span t g
+  | Unnest -> unnest context span t g
   | Join kind -> join context span kind t g
   | Bind_rows -> bind_rows context span t g
   | Validate -> validate context span t g

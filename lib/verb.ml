@@ -16,6 +16,7 @@ type t =
   | Assert_key
   | Pivot_longer
   | Pivot_wider
+  | Unnest
   | Validate
   | Expand
   | Complete
@@ -53,6 +54,7 @@ type _ option_ =
   | Values_fill : Syntax.expr option_
   | Fill : (string * Syntax.expr) list option_
   | Explicit : bool option_
+  | Empty : bool option_
   | Warn_above : float option_
   | Stop_above : float option_
 
@@ -91,6 +93,7 @@ let label : type a. a option_ -> string = function
   | Values_fill -> "values_fill"
   | Fill -> "fill"
   | Explicit -> "explicit"
+  | Empty -> "empty"
   | Warn_above -> "warn_above"
   | Stop_above -> "stop_above"
 ;;
@@ -294,6 +297,17 @@ let declaration = function
       ; Option Values_fill
       ; Option Missing
       ]
+  | Unnest ->
+    declare
+      ~cases:
+        [ "unnest-drops-empty"
+        ; "unnest-keeps-empty"
+        ; "unnest-records"
+        ; "unnest-pairs-columns"
+        ]
+      "unnest"
+      "columns of vectors, empty = drop | keep, missing = skip | keep | error"
+      [ Option Empty; Option Missing ]
   | Validate ->
     declare
       ~cases:
@@ -362,7 +376,7 @@ let all =
   ; Assert_key
   ]
   @ List.map (fun k -> Join k) [ Left; Inner; Right; Full; Semi; Anti ]
-  @ [ Bind_rows; Pivot_longer; Pivot_wider; Expand; Complete; Validate ]
+  @ [ Bind_rows; Pivot_longer; Pivot_wider; Unnest; Expand; Complete; Validate ]
 ;;
 
 let outputs = [ Print; Write_parquet ]

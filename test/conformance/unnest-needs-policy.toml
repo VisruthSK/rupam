@@ -1,0 +1,14 @@
+status = "active"
+title = "Unnest vectors that may be missing"
+section = "tables.md#reshaping-and-combining"
+program = '''`unnest(tags, empty = drop)` where `tags` is optional'''
+expected = '''`missing-policy-required`'''
+
+[run]
+source = '''
+people := Table([{id = 1, tags = ["x", "y"]}, {id = 2, tags = None}, {id = 3, tags = []}])
+result := people |> unnest(tags, empty = drop)
+'''
+
+[expect]
+diagnostic = "missing-policy-required"

@@ -99,6 +99,33 @@ rp_validate <- function(counts, conditions) {
   list(counts, report = report)
 }
 
+rp_aligned <- function(data, columns) {
+  sizes <- lapply(columns, function(column) polars::pl$col(column)$list$len())
+  unequal <- lapply(sizes[-1], function(size) size$ne_missing(sizes[[1]]))
+  apart <- do.call(polars::pl$any_horizontal, unequal)
+  found <- lapply(sizes, function(size) size$filter(apart)$first())
+  frame <- polars::as_polars_lf(data)
+  flags <- c(list(apart$any()$alias(".apart")), found)
+  report <- function(row) {
+    if (isTRUE(row[[1]])) {
+      held <- unlist(row[-1])
+      held <- ifelse(is.na(held), "a missing vector", held)
+      rp_fail(
+        "length-mismatch",
+        paste0(
+          "unnest takes the items of ",
+          paste(columns, collapse = ", "),
+          " in pairs, but one row holds ",
+          paste(held, "in", columns, collapse = " and "),
+          ". Make the vectors the same length, or unnest the columns in separate ",
+          "steps to combine every item with every other"
+        )
+      )
+    }
+  }
+  list(do.call(frame$select, flags), report = report)
+}
+
 rp_raise <- function(checks, flags) {
   for (i in seq_along(checks)) {
     if (!is.null(checks[[i]]$report)) {

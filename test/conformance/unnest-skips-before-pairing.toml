@@ -1,0 +1,16 @@
+status = "active"
+title = "Skip a missing vector before pairing"
+section = "tables.md#reshaping-and-combining"
+program = '''`unnest(names, sizes, empty = drop, missing = skip)`'''
+expected = '''the row with a missing vector is left out'''
+
+[run]
+source = '''
+boxes := Table([{id = 1, names = ["a", "b"], sizes = None}, {id = 2, names = ["c"], sizes = [20]}])
+result := boxes |> unnest(names, sizes, empty = drop, missing = skip)
+'''
+
+[expect]
+type = '''Table<{id: Int, names: String, sizes: Int}>'''
+value = '''id,names,sizes
+2,"c",20'''

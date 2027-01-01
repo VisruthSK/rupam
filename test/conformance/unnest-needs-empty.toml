@@ -1,0 +1,14 @@
+status = "active"
+title = "Unnest without saying what an empty vector does"
+section = "tables.md#reshaping-and-combining"
+program = '''`unnest(tags)`'''
+expected = '''`wrong-arguments`, which asks for `empty =`'''
+
+[run]
+source = '''
+people := Table([{id = 1, tags = ["x", "y"]}, {id = 2, tags = []}, {id = 3, tags = ["z"]}])
+result := people |> unnest(tags)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"
