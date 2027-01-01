@@ -1,0 +1,14 @@
+status = "active"
+title = "A constant index outside its vector"
+section = "types.md#constants"
+program = '''`levels[3]` on a vector of two'''
+expected = '''a static `wrong-arguments` error'''
+
+[run]
+source = '''
+letters := ["a", "b"]
+letters[3]
+'''
+
+[expect]
+diagnostic = "wrong-arguments"
