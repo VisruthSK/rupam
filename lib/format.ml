@@ -472,5 +472,5 @@ let file ~source ~(comments : comment list) (items : item list) =
       in
       List.map standalone before @ (item i inside :: weave comments rest)
   in
-  join (weave comments items) ^ "\n"
+  Lexer.keep_operators ~written:source (join (weave comments items) ^ "\n")
 ;;

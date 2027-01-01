@@ -7,7 +7,7 @@ expected = '''`arithmetic-overflow`: the sum is outside the range of Int'''
 [run]
 source = '''
 t := Table([{g = "a", y = 1}, {g = "b", y = 9007199254740991}])
-result := t |> complete(y = [min(y), max(y) + 1], by = g)
+result := t |> complete(y := [min(y), max(y) + 1], by = g)
 '''
 
 [expect]

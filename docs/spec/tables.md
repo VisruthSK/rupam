@@ -318,8 +318,7 @@ students |> left_join(gradebook, by = [name, (years == age)], relationship = one
   resulting type reflects the possible contributing source keys (left only
   for left/inner joins, right only for right joins, either for full joins);
   do not make a required coalesced key optional solely due to unmatched
-  non-key columns. `keep = both` retains the original keys separately and
-  does not coalesce; right key names must not collide (rename first).
+  non-key columns.
 - Columns from an unmatched side become optional; duplicate non-key names
   are errors, including self-joins. Rename explicitly. Semi/anti joins retain
   only the left schema and keys.
@@ -363,15 +362,15 @@ students |> left_join(gradebook, by = [name, (years == age)], relationship = one
   are inferred per column; absent columns become optional. Incompatible
   nominal types are errors. It does not establish order.
 - `expand(a, b)` returns the Cartesian product of distinct values of those
-  columns, or specified domains (`year = 2020..2026`). Known enums supply all
-  declared values. `nesting(a, b)` supplies only observed combinations as one domain
+  columns, or specified domains (`year := 2020..2026`). Known enums supply all
+  declared values. `observed(a, b)` supplies only observed combinations as one domain
   in a product. The result has only domain columns and grouping uniqueness.
   A supplied domain can use reductions on the input columns, such as
-  `year = min(year)..max(year)`. Such a domain must be a range or a
+  `year := min(year)..max(year)`. Such a domain must be a range or a
   list, whose bounds or items are any expressions with one value per group;
   another form is `unsupported-feature`. Evaluate it separately in each `by =` group.
   On empty input, a domain that reads the rows contributes no combinations.
-  An independent domain such as `year = 2020..2026` still supplies those years
+  An independent domain such as `year := 2020..2026` still supplies those years
   when ungrouped. Supplied values cannot be missing and must
   have the column's type. Int vectors widen to Float for a Float column,
   including vectors supplied through bindings. A new name adds a column in `expand`; in

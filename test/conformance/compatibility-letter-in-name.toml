@@ -1,0 +1,13 @@
+status = "active"
+title = "Ligature in a name"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`ﬁn := 1`, with U+FB01'''
+expected = '''`syntax-error` that gives the name `fin`'''
+
+[run]
+source = '''
+ﬁn := 1
+'''
+
+[expect]
+diagnostic = "syntax-error"

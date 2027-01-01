@@ -20,9 +20,12 @@ type context =
   ; enclosing : Syntax.span option
   }
 
+type names = (string, string * bool) Hashtbl.t
+
 type t =
   { lexbuf : Lexing.lexbuf
   ; context : context
+  ; names : names option
   }
 
 type kind = Text | Path
@@ -68,17 +71,71 @@ let visible ~fix start text =
 let escape_it u = Printf.sprintf "Write \\u{%x}" (Uchar.to_int u)
 let delete_it _ = "Delete it"
 
-let name start text =
-  if Identifier.valid text then text
+let power written =
+  let base = Buffer.create 8 and exponent = Buffer.create 4 in
+  Unicode.fold
+    (fun () _ u ->
+       if Unicode.superscript_digit u then Buffer.add_char exponent (Unicode.superscript u)
+       else Buffer.add_utf_8_uchar base u)
+    ()
+    written;
+  Buffer.contents base ^ "^" ^ Buffer.contents exponent
+
+let name start written =
+  if Unicode.ascii written then written
   else (
-    let refused u = Unicode.hidden u || Option.is_some (Unicode.plain u) in
-    match Unicode.first refused text with
-    | Some (offset, u) ->
-      (match Unicode.plain u with
-       | Some " " -> reject start offset u " is not an ordinary space. Write a space"
-       | Some plain -> reject start offset u (" is not part of the language. Write " ^ plain)
-       | None -> reject start offset u " does not show. Delete it")
-    | None -> Diagnostic.fail Syntax_error "Invalid Unicode identifier")
+    let suggestion =
+      match Unicode.plain_name written with
+      | Some plain when plain <> written -> ". Write " ^ plain
+      | Some _ | None -> ""
+    in
+    match Unicode.flaw written with
+    | None -> Unicode.normal written
+    | Some (offset, u, flaw) ->
+      (match flaw, Unicode.plain u with
+       | _, Some " " -> reject start offset u " is not an ordinary space. Write a space"
+       | _, Some plain -> reject start offset u (" is not part of the language. Write " ^ plain)
+       | Hidden, None -> reject start offset u " does not show. Delete it"
+       | Superscript, None when offset > 0 ->
+         reject start offset u (" is not allowed in a name. For a power, write " ^ power written)
+       | (Superscript | Compatibility | Not_in_names), None ->
+         reject start offset u (" is not allowed in a name" ^ suggestion)))
+
+let differing a b =
+  let characters text = List.rev (Unicode.fold (fun seen _ u -> u :: seen) [] text) in
+  let rec first = function
+    | x :: xs, y :: ys -> if Uchar.equal x y then first (xs, ys) else Some (x, y)
+    | _ -> None
+  in
+  first (characters a, characters b)
+
+let look_alike span name other =
+  let characters =
+    match differing name other with
+    | Some (x, y) -> ": " ^ Unicode.described x ^ " and " ^ Unicode.described y
+    | None -> ""
+  in
+  Diagnostic.fail
+    ~span
+    Ambiguous_name
+    (Printf.sprintf
+       "%s and %s look the same but are different names%s. Use one spelling"
+       (Identifier.backtick name)
+       (Identifier.backtick other)
+       characters)
+
+let distinguish names span ~quoted name =
+  let skeleton = Unicode.skeleton name in
+  let known = Hashtbl.find_all names skeleton in
+  Option.iter
+    (fun (other, _) -> look_alike span name other)
+    (List.find_opt
+       (fun (other, other_quoted) ->
+          other <> name
+          && not (quoted && other_quoted)
+          && not (Unicode.ascii name && Unicode.ascii other))
+       known);
+  if not (List.mem (name, quoted) known) then Hashtbl.add names skeleton (name, quoted)
 
 let flush s finish =
   if Buffer.length s.chars > 0 then (
@@ -156,7 +213,18 @@ let finish s (lexbuf : Lexing.lexbuf) =
 let digit = ['0'-'9']
 let number = digit ('_'? digit)*
 let exponent = ['e' 'E'] ['+' '-']? number
-let start = ['a'-'z' 'A'-'Z' '_' '\128'-'\255']
+let rest = ['\x80'-'\xbf']
+let wide =
+  '\xc2' (rest # '\xac')
+  | '\xc3' (rest # '\x97')
+  | ['\xc4'-'\xdf'] rest
+  | "\xe2\x86" (rest # '\x92')
+  | "\xe2\x88" (rest # ['\x88' '\x89' '\xa7' '\xa8'])
+  | "\xe2\x89" (rest # ['\x88' '\xa0' '\xa4' '\xa5'])
+  | '\xe2' (rest # ['\x86' '\x88' '\x89']) rest
+  | (['\xe0'-'\xef'] # '\xe2') rest rest
+  | ['\xf0'-'\xf4'] rest rest rest
+let start = ['a'-'z' 'A'-'Z' '_'] | wide
 let id = start (start | digit)*
 rule token context = parse
  | [' ' '\t']+ { token context lexbuf }
@@ -181,12 +249,14 @@ rule token context = parse
  | (['=' '<'] as low) ".." (['=' '<'] as high) { RANGE (edge (Some low), edge (Some high)) }
  | (['=' '<'] as low) ".." { RANGE (edge (Some low), edge None) }
  | ".." (['=' '<'] as high) { RANGE (edge None, edge (Some high)) }
- | "..." { ELLIPSIS } | ".." { DOTDOT } | "->" { TYPEARROW }
+ | "..." { ELLIPSIS } | ".." { DOTDOT } | "->" | "→" { TYPEARROW }
  | '!' (id as tap) { TAP (name (advanced lexbuf.lex_start_p 1) tap) }
- | "~=" | "\xe2\x89\x88" { APPROX } | "==" { EQUAL } | "!=" { NE } | ">=" { GE } | "<=" { LE } | '=' { EQ }
+ | "∈" { IN } | "¬" { NOT } | "∧" { AND } | "∨" { OR }
+ | "∉" { Queue.add (IN, lexbuf.lex_start_p, lexbuf.lex_curr_p) context.tokens; NOT }
+ | "~=" | "≈" { APPROX } | "==" { EQUAL } | "!=" | "≠" { NE } | ">=" | "≥" { GE } | "<=" | "≤" { LE } | '=' { EQ }
  | '>' { GT } | '<' { LT } | "=>" { ARROW } | "|>" { PIPE }
  | "??" { FALLBACK } | "match?" { MATCH_PRESENT }
- | '+' { PLUS } | '-' { MINUS } | '*' { TIMES } | '/' { DIV } | '%' { MOD }
+ | '+' { PLUS } | '-' { MINUS } | '*' | "×" { TIMES } | '/' { DIV } | '%' { MOD }
  | ":=" { WALRUS } | "::" { COLONS } | ':' { COLON } | '$' { DOLLAR } | '^' { CARET } | '~' { TILDE }
  | eof { EOF } | _ as c { Diagnostic.fail Syntax_error (Printf.sprintf "Unexpected character %C" c) }
 and string s = parse
@@ -316,16 +386,63 @@ let create ?(file = "") source =
     lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_cnum = skipped; pos_bol = skipped });
   { lexbuf
   ; context = { tokens = Queue.create (); enclosing = None }
+  ; names = (if Unicode.ascii source then None else Some (Hashtbl.create 64))
   }
 
-let next { lexbuf; context } =
-  match Queue.take_opt context.tokens with
-  | Some positioned -> positioned
-  | None ->
-    let token = token context lexbuf in
-    let start = lexbuf.lex_start_p in
-    token, start, opened token start lexbuf.lex_curr_p
+let next { lexbuf; context; names } =
+  let ((token, start, finish) as positioned) =
+    match Queue.take_opt context.tokens with
+    | Some positioned -> positioned
+    | None ->
+      let token = token context lexbuf in
+      let start = lexbuf.lex_start_p in
+      token, start, opened token start lexbuf.lex_curr_p
+  in
+  Option.iter
+    (fun names ->
+       match token with
+       | NAME name -> distinguish names (start, finish) ~quoted:false name
+       | QUOTED name -> distinguish names (start, finish) ~quoted:true name
+       | _ -> ())
+    names;
+  positioned
 
 let span { lexbuf; _ } = lexbuf.lex_start_p, lexbuf.lex_curr_p
 let text { lexbuf; _ } (first, last) = slice lexbuf first last
+
+let operators source =
+  let lexer = create source in
+  let rec read previous found =
+    let token, start, finish = next lexer in
+    match token, previous, found with
+    | EOF, _, _ -> List.rev found
+    | IN, NOT, (_, opening, _) :: earlier -> read token (([ NOT; IN ], opening, finish) :: earlier)
+    | (IN | NOT | AND | OR | TIMES | LE | GE | NE | APPROX | TYPEARROW), _, _ ->
+      read token (([ token ], start, finish) :: found)
+    | _ -> read token found
+  in
+  read EOF []
+
+let keep_operators ~written text =
+  if Unicode.ascii written then text
+  else (
+    let original = operators written and printed = operators text in
+    let kinds = List.map (fun (kind, _, _) -> kind) in
+    if kinds original <> kinds printed then text
+    else (
+      let kept = Buffer.create (String.length text) in
+      let copy first last = Buffer.add_string kept (String.sub text first (last - first)) in
+      let respelled copied (_, (first : Lexing.position), (last : Lexing.position)) (_, (start : Lexing.position), (finish : Lexing.position)) =
+        let spelling = String.sub written first.pos_cnum (last.pos_cnum - first.pos_cnum) in
+        if Unicode.ascii spelling then copied
+        else (
+          copy copied start.pos_cnum;
+          Buffer.add_string kept spelling;
+          if spelling = "¬" && finish.pos_cnum < String.length text && text.[finish.pos_cnum] = ' '
+          then finish.pos_cnum + 1
+          else finish.pos_cnum)
+      in
+      let copied = List.fold_left2 respelled 0 original printed in
+      copy copied (String.length text);
+      Buffer.contents kept))
 }

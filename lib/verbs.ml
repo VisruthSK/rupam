@@ -293,17 +293,20 @@ let given span (d : Verb.declaration) (arguments : arguments) =
   let declared = Verb.labels d in
   List.iter
     (function
-      | Some argument, _ ->
+      | Some argument, (x : Syntax.expr) ->
         let name = label_name (argument_label argument) in
         (match argument, Verb.canonical d argument with
          | Configures _, Defines _ ->
            fail
-             span
+             x.span
              Wrong_arguments
              (Printf.sprintf
-                "%s declares a column, so write %s := ...; `=` passes configuration"
+                "`%s` names a column of the result, but `=` sets an option of `%s`. \
+                 Write `%s := %s`"
                 name
-                name)
+                d.name
+                name
+                (Format.expression x))
          | Defines _, Configures _ ->
            fail
              span
@@ -1604,17 +1607,33 @@ let domain context (t : C.table) (label, (x : Syntax.expr)) =
       fail
         x.span
         Wrong_arguments
-        "A domain is a column, nesting(a, b), or name = values, as in year = 2020..2026"
+        (Printf.sprintf
+           "`%s` is not a domain, because it is neither a column nor values with a name. \
+            Write a column, `observed(a, b)`, or `name := values`"
+           (Format.expression x))
   in
   match label, x.form with
-  | None, Call ({ form = Name (Bare, "nesting"); _ }, columns) ->
-    if columns = [] then fail x.span Wrong_arguments "nesting needs a column";
+  | None, Call ({ form = Name (Bare, "observed"); _ }, columns) ->
+    if columns = []
+    then
+      fail
+        x.span
+        Wrong_arguments
+        "`observed()` has no columns, but it stands for the combinations of the columns \
+         in it. Write `observed(a, b)`";
     C.Observed
       (List.map
          (function
            | None, x -> observed x
-           | Some _, (x : Syntax.expr) ->
-             fail x.span Wrong_arguments "nesting takes columns of the table")
+           | Some label, (x : Syntax.expr) ->
+             fail
+               x.span
+               Wrong_arguments
+               (Printf.sprintf
+                  "`%s` is a name, but `observed` takes columns of the table without \
+                   names. Write `observed(%s)`"
+                  (label_name (argument_label label))
+                  (Format.expression x)))
          columns)
   | None, _ -> Observed [ observed x ]
   | Some argument, _ ->
@@ -1634,7 +1653,12 @@ let domain context (t : C.table) (label, (x : Syntax.expr)) =
         fail
           x.span
           Wrong_arguments
-          (Printf.sprintf "%s = needs a vector of values, such as [1, 2] or 1..3" name)
+          (Printf.sprintf
+             "`%s` is one value, but the domain of `%s` is a vector. Write `%s := [%s]`"
+             (Format.expression x)
+             name
+             name
+             (Format.expression x))
     in
     if T.is_optional element
     then fail x.span Wrong_arguments "The values you give a domain cannot be missing";
@@ -2051,7 +2075,41 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   }
 ;;
 
+let as_in_table span (t : C.table) (verb : Verb.t) (arguments : arguments) =
+  let named name = Terms.written_column span (C.names t) name in
+  let rec column (x : Syntax.expr) =
+    match x.form with
+    | Name (((Bare | Column) as reference), name) ->
+      { x with form = Name (reference, named name) }
+    | Tuple xs -> { x with form = Tuple (List.map column xs) }
+    | List xs -> { x with form = List (List.map column xs) }
+    | Unary (Negate, excluded) -> { x with form = Unary (Negate, column excluded) }
+    | Range (first, last) -> { x with form = Range (column first, column last) }
+    | Call (f, arguments) ->
+      { x with form = Call (f, List.map (fun (label, x) -> label, column x) arguments) }
+    | _ -> x
+  in
+  let computes =
+    match verb with
+    | Filter | Mutate | Summarize -> true
+    | _ -> false
+  in
+  List.map
+    (fun (label, (x : Syntax.expr)) ->
+       match label, x.form with
+       | None, Literal (Text name) when not computes ->
+         label, { x with form = Literal (Text (named name)) }
+       | Some (Defines (Plain name | Quoted name)), _
+         when verb = Mutate && named name <> name ->
+         Some (Defines (Quoted (named name))), x
+       | None, Call ({ form = Name (Bare, "across"); _ }, _) -> label, column x
+       | (None | Some (Defines _)), _ when computes -> label, x
+       | _ -> label, column x)
+    arguments
+;;
+
 let apply context span (verb : Verb.t) (t : C.table) arguments =
+  let arguments = as_in_table span t verb arguments in
   let g = given span (Verb.declaration verb) arguments in
   match verb with
   | Filter -> filter context span t g

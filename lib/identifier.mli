@@ -21,6 +21,7 @@ type keyword =
 val keyword : string -> keyword option
 val spelling : keyword -> string
 val valid : string -> bool
+val capitalized : string -> bool
 val quote : string -> string
 val after_dot : string -> string
 val backtick : string -> string

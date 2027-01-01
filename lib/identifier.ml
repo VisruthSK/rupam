@@ -46,19 +46,24 @@ let keywords =
 
 let keyword name = Hashtbl.find_opt keywords name
 
-let valid s =
-  let rec scan i =
-    if i = String.length s
-    then i > 0
-    else (
-      let decoded = String.get_utf_8_uchar s i in
-      let u = Uchar.utf_decode_uchar decoded in
-      Uchar.utf_decode_is_valid decoded
-      && (Uchar.to_int u = 95
-          || (if i = 0 then Uucp.Id.is_xid_start else Uucp.Id.is_xid_continue) u)
-      && scan (i + Uchar.utf_decode_length decoded))
-  in
-  scan 0
+let plain_ascii name =
+  name <> ""
+  && (not (name.[0] >= '0' && name.[0] <= '9'))
+  && String.for_all
+       (function
+         | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true
+         | _ -> false)
+       name
+;;
+
+let valid name =
+  plain_ascii name || ((not (Unicode.ascii name)) && Unicode.valid_name name)
+;;
+
+let capitalized name =
+  if Char.code name.[0] < 0x80
+  then Char.uppercase_ascii name.[0] = name.[0]
+  else Unicode.capital name
 ;;
 
 let backtick name = "`" ^ String.concat "``" (String.split_on_char '`' name) ^ "`"
