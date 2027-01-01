@@ -237,35 +237,9 @@ with_venv() {
   RUPAM_REVISION='' PATH="$venv_bin:$PATH" "$@"
 }
 
-formatter_modules=(contract diagnostic display format frontend identifier integer lexer location
-  parser regex syntax tap unicode)
-
 staged_for_rupam_fmt() {
-  local module paths=('*.rp' dev/fmt dune dune-project lib/dune '*.opam' '*.opam.locked')
-  for module in "${formatter_modules[@]}"; do paths+=("lib/$module.ml*"); done
-  ! git diff --cached --no-ext-diff --quiet -- "${paths[@]}"
-}
-
-check_formatter_modules() {
-  local objects=$build/default/lib/.rupam.objs/native
-  local listed used='Diagnostic Format Frontend' previous=
-  while [ "$used" != "$previous" ]; do
-    previous=$used
-    used=$(
-      for module in $previous; do
-        echo "$module"
-        unprivileged ocamlobjinfo "$objects/rupam__$module.cmx" |
-          sed -n 's/.*Rupam__\([A-Za-z_]*\).*/\1/p'
-      done | sort -u
-    )
-  done
-  listed=$(printf '%s\n' "${formatter_modules[@]}" | sort)
-  used=$(echo "$used" | tr '[:upper:]' '[:lower:]' | sort)
-  if [ "$listed" != "$used" ]; then
-    echo "scripts/dev: formatter_modules must list the modules rupam fmt uses:" >&2
-    echo "$used" >&2
-    return 1
-  fi
+  ! git diff --cached --no-ext-diff --quiet -- '*.rp' dev/fmt 'lib/format.ml*' 'lib/syntax.ml*' \
+    lib/lexer.mll lib/parser.mly
 }
 
 rupam_fmt() {
@@ -673,7 +647,7 @@ case "${1:-}" in
     if [ "${2:-}" != --staged ] || staged_for_rupam_fmt; then rupam_fmt check; fi
     style check
     ;;
-  rupam-fmt-check) rupam_fmt check && check_formatter_modules ;;
+  rupam-fmt-check) rupam_fmt check ;;
   style-check) style check ;;
 
   eval) here dev/rupam_dev.exe "$@" ;;

@@ -336,7 +336,9 @@ before and after.
 **Errors and warnings**: every message says what failed, shows the source with
 each contributing part labelled, explains why, and gives a fix where there is
 one, following Rust's guide. The item covers the new printed layout, a rewrite of
-every existing message and the design for warnings.
+every existing message, and the design for warnings. That design includes
+`warn(condition, message)` beside `assert`: a session reports the warning and goes
+on, and generated scripts leave it out.
 
 ## 0.1.0-beta.1: the session, broadly useful
 
