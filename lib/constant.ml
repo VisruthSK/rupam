@@ -112,9 +112,10 @@ let evaluate ~callee known e =
       ids
       values
   in
-  let promoted typ (v : value) : value =
+  let rec promoted typ (v : value) : value =
     match v, T.repr (T.scalar typ) with
     | Int i, Float -> Float (Integer.to_float i)
+    | List items, Float -> List (List.map (promoted typ) items)
     | v, _ -> v
   in
   let native = ref false in
