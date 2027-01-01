@@ -16,11 +16,18 @@ val primitive_value
 
 val filled : R_syntax.expr list -> Host_code.t -> R_syntax.expr
 val parse_date : R_syntax.expr -> Date_format.t -> R_syntax.expr
-val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+
+val add_months
+  :  length:R_syntax.expr option
+  -> R_syntax.expr
+  -> R_syntax.expr
+  -> R_syntax.expr
+
 val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
 val date_arithmetic
-  :  add_months:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
+  :  add_months:
+       (length:R_syntax.expr option -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> add_days:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> Syntax.binary
   -> Ground.t
@@ -134,7 +141,13 @@ module type TABLES = sig
 
   val leveled : Ground.scale -> R_syntax.expr -> R_syntax.expr
   val settle : (string * Ground.scale) list -> R_syntax.expr -> R_syntax.expr
-  val add_months : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
+
+  val add_months
+    :  length:R_syntax.expr option
+    -> R_syntax.expr
+    -> R_syntax.expr
+    -> R_syntax.expr
+
   val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
   val computed
