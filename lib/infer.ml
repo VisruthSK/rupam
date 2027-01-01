@@ -1284,6 +1284,7 @@ and rows_table ctx span (rows : Syntax.expr) rest =
           then T.optional single
           else single
         in
+        Verbs.held_in_cell rows.span typ;
         { column = name; holds = typ; cells }
       | _ -> assert false
     in

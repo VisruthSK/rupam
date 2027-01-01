@@ -20,6 +20,7 @@ type context =
   ; levels : Draft.table -> string -> string list
   }
 
+val held_in_cell : Diagnostic.span -> Types.t -> unit
 val literal_cell : Draft.expr -> unit
 val storable : Diagnostic.span -> Draft.expr -> Types.t
 
