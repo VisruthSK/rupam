@@ -92,7 +92,9 @@ dune() {
     vendored=1
   fi
   mkdir -p "$build"
-  unprivileged dune "$@" --root "$root" --build-dir "$build" ${diff_command[@]+"${diff_command[@]}"}
+  local build_dir=()
+  [ "$build" = "$root/_build" ] || build_dir=(--build-dir "$build")
+  unprivileged dune "$@" --root "$root" ${build_dir[@]+"${build_dir[@]}"} ${diff_command[@]+"${diff_command[@]}"}
 }
 
 usage() {
