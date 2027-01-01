@@ -1,0 +1,14 @@
+status = "active"
+title = "A failing branch that is not taken"
+section = "types.md#constants"
+program = '''`if (length(letters) > 2) letters[3] else "none"` on a vector of two'''
+expected = '''`"none"`'''
+
+[run]
+source = '''
+letters := ["a", "b"]
+if (length(letters) > 2) letters[3] else "none"
+'''
+
+[expect]
+value = '''"none"'''

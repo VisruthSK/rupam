@@ -61,7 +61,6 @@ type any_option = Option : 'a option_ -> any_option
 type labels =
   | Options_only
   | Column_names
-  | Domains
 
 type declaration =
   { name : string
@@ -311,13 +310,10 @@ let declaration = function
   | Expand ->
     declare
       ~cases:
-        [ "expand-crosses-columns"
-        ; "nesting-keeps-observed-combinations"
-        ; "expand-over-missing"
-        ]
-      ~labels:Domains
+        [ "expand-crosses-columns"; "observed-keeps-combinations"; "expand-over-missing" ]
+      ~labels:Column_names
       "expand"
-      "columns, nesting(a, b), name = values, by = key"
+      "columns, observed(a, b), name := values, by = key"
       grouped
   | Complete ->
     declare
@@ -327,9 +323,10 @@ let declaration = function
         ; "complete-fills-existing-gaps"
         ; "complete-retains-skipped-rows"
         ]
-      ~labels:Domains
+      ~labels:Column_names
       "complete"
-      "columns, name = values, fill = {name = value}, explicit = new_only | all, by = key"
+      "columns, name := values, fill = {name = value}, explicit = new_only | all, by = \
+       key"
       (Option Fill :: Option Explicit :: grouped)
   | Join kind -> join kind
   | Bind_rows ->

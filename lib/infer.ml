@@ -575,7 +575,6 @@ and constructed ctx span named args =
 
 and name ctx span reference n =
   let make = make span in
-  let as_column t = make (T.column t) (C.Column n) in
   let lexical () =
     match lookup ctx.env n with
     | Some (Value { id; scheme }) ->
@@ -605,6 +604,13 @@ and name ctx span reference n =
     | Some (Table_function _ | Constructor _ | Contract _ | Module _) | None -> None
   in
   let known = Option.fold ~none:[] ~some:T.known ctx.columns in
+  let n =
+    match reference with
+    | (Bare | Column) when not (List.mem_assoc n known) ->
+      Terms.written_column span (List.map fst known) n
+    | Bare | Column | Lexical -> n
+  in
+  let as_column t = make (T.column t) (C.Column n) in
   match reference, ctx.columns with
   | Column, Some row -> as_column (column ctx.level span row n)
   | Column, None -> fail span Unknown_column ("No table is in scope for $" ^ n)
@@ -1373,6 +1379,7 @@ and lookup_row ctx span t rest =
   | [ ( Some (Configures (Plain key | Quoted key) | Defines (Plain key | Quoted key))
       , value )
     ] ->
+    let key = Terms.written_column span (C.names t) key in
     let typ =
       match List.assoc_opt key t.schema with
       | Some typ -> typ
@@ -1428,7 +1435,16 @@ and column_names ctx span t =
 and pulled_column ctx span t rest =
   match rest with
   | [ (None, column) ] ->
-    let t = Verbs.pull (stage_context ctx) span (table ctx t) column in
+    let t = table ctx t in
+    let column : Syntax.expr =
+      match column.form with
+      | Name (((Bare | Column) as reference), name) ->
+        { column with
+          form = Name (reference, Terms.written_column column.span (C.names t) name)
+        }
+      | _ -> column
+    in
+    let t = Verbs.pull (stage_context ctx) span t column in
     let typ = T.element (snd (List.hd t.schema)) in
     make span (T.vector typ) (C.pull t)
   | _ -> fail span Wrong_arguments "pull takes a table and one column, pull(t, column)"
@@ -1462,8 +1478,6 @@ and named_call ctx span f n args =
     convert ctx span n (Option.get (Prelude.conversion n)) args
   | None, None, None when Prelude.enum_maker n <> None ->
     obligate ctx span (as_enum ctx span n (Option.get (Prelude.enum_maker n)) args)
-  | None, None, None when List.mem n Prelude.former_enum_makers ->
-    fail span Unknown_name (Enum_declaration.renamed ~called:n args)
   | None, None, None when n = Prelude.enum_reorder -> enum_reorder ctx span n args
   | None, Some b, _ ->
     let b, args = invalid_text b args in
@@ -1734,24 +1748,14 @@ and path ctx pieces =
 and constant_value ctx (e : C.expr) : C.constant option =
   match (C.inlined e).node with
   | Constant c -> Some c
-  | Variable id when Scope.Stamps.mem id.stamp ctx.env.constants ->
-    Some (Scope.Stamps.find id.stamp ctx.env.constants)
-  | Text parts ->
-    let piece = function
-      | C.Fixed s -> Some s
-      | Shown (x, None) -> Option.map C.constant_text (constant_value ctx x)
-      | Shown (_, Some _) -> None
-    in
-    let rec collect acc = function
-      | [] -> Some (Text (String.concat "" (List.rev acc)) : C.constant)
-      | part :: rest ->
-        (match piece part with
-         | Some s -> collect (s :: acc) rest
-         | None -> None)
-    in
-    collect [] parts
-  | _ when C.shape e = Columnar -> None
-  | _ ->
+  | _ -> Option.bind (known_value ctx e) (Constant.literal e.typ)
+
+and known_value ctx (e : C.expr) : Constant.value option =
+  match Scope.evaluate ctx.env e with
+  | Value v -> Some v
+  | Fails d -> raise (Diagnostic.Error d)
+  | Unknown when C.shape e = Columnar -> None
+  | Unknown ->
     (match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
      | Int, Some f -> Some (Int (Integer.of_int (Float.to_int f)))
      | Float, Some f -> Some (Float f)

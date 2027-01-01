@@ -1,0 +1,14 @@
+status = "active"
+title = "A library call with constant arguments is a constant"
+section = "types.md#constants"
+program = '''a `floor_date` unit chosen with `length`'''
+expected = '''the call decides the unit'''
+
+[run]
+source = '''
+units := ["week", "month", "year"]
+floor_date(d"2026-07-04", units[length(units) - 1])
+'''
+
+[expect]
+value = '''d"2026-07-01"'''

@@ -16,6 +16,26 @@ results are compared. A pending case is specified but not yet implemented.
 | hidden-character-in-string | Hidden character in a string | a string that holds U+202E as it is | `syntax-error` at the character, which says to write it as an escape | active |
 | semicolons-end-items | Semicolons end items | `a := 1; b := a + 1; b` on one line | `2`: `;` ends an item | active |
 
+### [Unicode names and operators](syntax.md#unicode-names-and-operators)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| column-in-other-normal-form | Column in another normal form | a file column `café` with U+0301, read as `café` with U+00E9 | the column is found | active |
+| column-matches-twice | A name that matches two columns | file columns `a` with U+200B and `a` with U+2060, read as `a` | `ambiguous-name` that lists both | active |
+| column-with-hidden-character | Column with a hidden character | a file column `amount` that ends in U+200B, read as `amount` | the column is found | active |
+| compatibility-letter-in-name | Ligature in a name | `ﬁn := 1`, with U+FB01 | `syntax-error` that gives the name `fin` | active |
+| greek-beside-latin | Greek letters beside Latin ones | `a`, `α`, `v` and `ν` in one program | `10`: four different names | active |
+| lookalike-names | Names that look the same | `a` in Latin and `а` in Cyrillic | `ambiguous-name` with both characters | active |
+| names-in-normal-form | One name in two normal forms | `café` declared with U+00E9 and read with U+0301, and `µ` read as `μ` | `3`: each pair is one name | active |
+| names-python-folds | Names that Python folds together | `xᵢ := 1` and `xi := 2` | `-1`: they stay two variables on every target | active |
+| not-before-not-in | not before a comparison with not in | `[not 1 not in [1, 2], ¬ 3 ∉ [1, 2]]` | `[TRUE, FALSE]`: `not` applies to the whole comparison | active |
+| superscript-in-name | Superscript in a name | `x² + 1` | `syntax-error` that says to write `x^2` | active |
+| type-in-uncased-script | A type in a script without case | `` type T値 = \| A \| B `` | `T値` is a type | active |
+| unicode-comparisons | Unicode comparison operators | `≤`, `≥`, `≠`, `≈`, `∈` and `∉` | the results of `<=`, `>=`, `!=`, `~=`, `in` and `not in` | active |
+| unicode-function-type | Unicode arrow in a function type | `twice(f: Int → Int, x: Int) := f(f(x))` | the type `Int -> Int` | active |
+| unicode-logic-and-times | Unicode logic and multiplication | `¬ TRUE ∨ 2 × 3 == 6 ∧ TRUE` | `TRUE`, with the precedence of `not`, `or`, `*` and `and` | active |
+| unicode-names | Names in several scripts | `α := 1`, `x₁ := 2`, `値 := 3` and `Δx := 4`, added | `10`: each name works on every target | active |
+
 ### [Literals](syntax.md#literals)
 
 | ID | Case | Program | Expected | Status |
@@ -65,7 +85,6 @@ results are compared. A pending case is specified but not yet implemented.
 | empty-and-reversed-ranges | Empty and reversed ranges | `1..0`; `1..5 \|> rev()`; `1:3` outside a selector | empty vector; `[5, 4, 3, 2, 1]`; `r-range` with fix `1..3` | active |
 | range-spellings | Range spellings | `1..3`, `1<..3`, `1..<3`, `1<..<3` and the marked spellings `1=..=3`, `1=..3` | `[1, 2, 3]`, `[2, 3]`, `[1, 2]`, `[2]`; marked spellings are the same ranges | active |
 | three-dots-for-the-rest | Three dots for the rest | `label(r: {name: String, ...rest}) := r.name`; `match r { {name, ...} => name }` | a row type and a record pattern take the rest with `...` | active |
-| two-dots-only-for-ranges | Two dots are only for ranges | `label(r: {name: String, ..rest}) := r.name` | `syntax-error` that shows `...rest` | active |
 
 ### [Patterns](syntax.md#patterns)
 
@@ -159,7 +178,10 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | branching-helper-over-vector | A helper that branches, over a vector | `size(x) := if (x < 0) -x else x; size([1, -2])` | `[1, 2]`: the body uses only scalar operations, so the function lifts element by element | active |
+| choice-lengths-differ | Choosing between vectors of different lengths | `if ([TRUE, FALSE]) rev([1]) else 0` | type error: both lengths are known | active |
+| coalesce-lengths-differ | Filling a vector from one of another length | `coalesce([None, 2, None], rev([5]))` | type error: both lengths are known | active |
 | condition-over-vector | A condition over a vector | `x := [1.0, 5.0]; if (x > 2.0) x else 0.0` | `[0.0, 5.0]`: the condition chooses at each element and evaluates only the chosen branch there | active |
+| constant-lengths-differ | Constant vectors of different lengths | `v + rev(w)` where `v` has three items and `w` two | type error: both lengths are known | active |
 | converting-helper-as-value | A scalar helper that converts its argument, as a value | `half(x) := x / 2; map([1, 2], half)` | `[0.5, 1.0]`: only a helper that reduces its argument cannot be passed as a value | active |
 | fallback-over-vector | A fallback over a vector | `coalesce([1, None], 0)` | `[1, 0]`, with no missing item left: `coalesce` and `??` lift over a vector | active |
 | group-match-with-column-arms | Group match with column arms | `match sum(x) { 0.0 => 0.0, total => x / total }` for each `g` in `mutate` | one arm for each group, whose column keeps a value for each row | active |
@@ -167,6 +189,7 @@ results are compared. A pending case is specified but not yet implemented.
 | keep-where-other-present | One vector kept where another is present | `match? y { _ => x }` centred and squared, with and without missing items | only complete pairs are read; no policy is needed when nothing is missing | active |
 | library-function-as-value | A scalar library function as a value | `map([1, 0, -1], positive)` | `[1, None, None]` | active |
 | lifting-over-vectors | Lifting over vectors | `square([1, 2, 3])` and `[1, 2] + [3, 4]` | `([1, 4, 9], [4, 6])`: functions and operators lift over vectors | active |
+| match-lengths-differ | Matching vectors of different lengths | `match [1, 2], [1] { a, b => a + b }` | type error: both lengths are known | active |
 | match-on-group-value | Match on a group's value | `match sum(x) { 0.0 => 0.0, total => max(x) / total }` for each `g` in `summarize` | one arm for each group, as `if` chooses: `[0.6666666666666666, 0.0, 1.0]` | active |
 | match-optional-vector | Match over a vector with missing items | `match` with a `None` arm and `match?`, over `[1, None]` | the `None` arm answers for the missing item; `match?` leaves it missing | active |
 | match-over-vector | Match over a vector | a `match` on ranges, applied to a number and to a vector | chooses at each element | active |
@@ -178,8 +201,9 @@ results are compared. A pending case is specified but not yet implemented.
 | ranges-bounded-by-group-count | Ranges bounded by a group's count | `sum(1..n())`, `mean(2..n())` and `sum(1..3)` for groups of 2 and 1 rows | each group's own range is reduced; `mean(2..1)` is `None`, for an empty range | active |
 | reduction-in-vector-arm | Reduction in an arm over a vector | a `match` arm with a guard that subtracts the mean of its subject | the mean reads the whole vector | active |
 | scalar-helper-over-column | Scalar helper lifted over a column | `mutate(s := square(revenue))` | element-wise; `s : Float` | active |
+| single-item-vector-stays | A vector of one item does not broadcast | `rev([1]) + [1, 2]` | type error: both lengths are known | active |
 | vector-attached-by-position | Vector attached by position | mutate using an independently materialised vector of the same length | rejected with `row-domain-mismatch`: equal length does not align a vector with the rows | active |
-| vectors-different-lengths | Vectors of different lengths | `[1, 2, 3] + [1, 2]` | type error: lifted vectors differ in length; no recycling | active |
+| vectors-different-lengths | Vectors of different lengths | `[1, 2, 3] + [1, 2]` | type error: the vectors have 3 and 2 items | active |
 
 ### [Optional values](types.md#optional-values)
 
@@ -324,7 +348,7 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | as-enum-listed-levels | as_enum with a list of levels | `as_enum(island, levels = ["Biscoe", "new york"])` | `wrong-arguments`, showing the `type` line to write | active |
-| as-enum-of-a-match | as_enum of a match | `as_enum(match code { "s" => "Small", _ => "Large" })` | `wrong-arguments`, showing the `type` line and a match that gives constructors | active |
+| as-enum-of-a-match | as_enum of a match | `as_enum(match code { "s" => "Small", _ => "Large" })` | `wrong-arguments`: `as_enum` needs a declared enum | active |
 | constructor-shared-by-types | A constructor that two types declare | `A.Yes` and `B.Yes` in expressions and patterns, with `No` declared once | each names its own type; `No` needs no type | active |
 | constructor-shared-needs-type | A shared constructor needs its type | `Yes` written bare when `A` and `B` both declare it | `ambiguous-name`, listing `A.Yes` and `B.Yes`; context never chooses | active |
 | deriving-needs-enum | deriving on a variant with fields | `type Reading = \| Measured(value: Float) \| Offline deriving (comparable)` | `wrong-arguments`: only an enum or a newtype derives an order | active |
@@ -400,7 +424,6 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-unordered-sort | Sorting a vector of an unordered enum | `sort([High, None, Low, Mid])` and a helper that sorts, on `type Size = \| Low \| Mid \| High` | the listed order of the levels | active |
 | equality-helper-types | A comparing helper keeps one type | `same({a = 1}, {a = "a"})` where `same(x, y) := x == y` | `type-mismatch` | active |
 | field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
-| parse-enum-renamed | parse_enum is as_enum | `parse_enum("Low", enum = Size)` | `unknown-name`, giving the call to `as_enum` | active |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 
 ### [Newtypes](types.md#newtypes)
@@ -434,16 +457,31 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
-| branch-is-not-constant | A branch is not a constant | `floor_date(d"2026-07-04", if (TRUE) "year" else "month")` | `needs-constant`: a branch of `if` is not a constant, even when its condition is | active |
+| branch-is-constant | A branch is a constant | `floor_date(d"2026-07-04", if (TRUE) "year" else "month")` | the branch that is taken is the unit | active |
+| branch-on-data-not-constant | A branch on data is not a constant | a `floor_date` unit from `if` on the number of rows of a table | `needs-constant` | active |
+| computed-constant | A computed constant | a `floor_date` unit from a `match` on a record field and a comparison | the value of the `match` | active |
+| constant-branch-not-taken | A failing branch that is not taken | `if (length(letters) > 2) letters[3] else "none"` on a vector of two | `"none"` | active |
 | constant-builtin-as-value | A builtin that needs a constant is not a function value | `map([p"a.csv"], absolute)` | `needs-constant`: passed as a function, `absolute` would take its path as a parameter | active |
+| constant-by-item | Arithmetic over a constant vector | `[1, 2] * 10` used to index a vector | the products are constants | active |
+| constant-divisor-zero | A constant divisor of zero | `1 / (n - 3)` where `n` is the length of a vector of three | a static `refinement-required` error | active |
+| constant-exp-is-not-constant | A Float that targets compute differently | a `floor_date` unit chosen by `exp(1.0) > 2.0` | `needs-constant` | active |
+| constant-fails-in-function | A constant that fails inside a function | `sqrt(pct(5.0) - 1.0)` with `pct(x) := x / 100` | a static `refinement-required` error | active |
 | constant-formats-and-units | Constant formats and units | helpers that take a `parse_date` format and a `floor_date` unit | the date is parsed with the format given at the call and floored to the unit given at the call | active |
+| constant-from-library-function | A library call with constant arguments is a constant | a `floor_date` unit chosen with `length` | the call decides the unit | active |
+| constant-from-own-function | A call with constant arguments is a constant | `floor_date(d"2026-07-04", unit(1))` with `unit(x) := "month"` | the result of the function is the unit | active |
+| constant-function-body-not-called | A failing function that is not called | `third(x) := ["a", "b"][3]`, never called | the program checks | active |
+| constant-helper-by-item | A helper over a constant vector | `both([TRUE, FALSE], TRUE)` with `both(x, y) := x and y` | one Bool for each item | active |
+| constant-helper-whole-vector | A constant helper that reads a whole vector | `above_first([1, 2, 3], [10, 20])` with `above_first(v, x) := x + v[1]` | one Int for each item of `x`; `v` stays whole | active |
+| constant-index-outside | A constant index outside its vector | `levels[3]` on a vector of two | a static `wrong-arguments` error | active |
 | constant-parameter-given-data | A constant parameter given data | `has(name, other)` where `other` is a column | `needs-constant` at the argument | active |
 | constant-parameter-helper-as-value | A helper with a constant parameter as a value | `apply(has, "abc", r"b")` | `needs-constant`: write `fn(x) has(x, r"b")` | active |
 | constant-parameter-signature | The signature of a constant parameter | `has(x, p) := str_detect(x, p)` | `(String, constant Regex) -> Bool` | active |
 | constant-parameter | A constant parameter | `has(x, p) := str_detect(x, p)` called with a regex and with plain text | each call checks its pattern; the results match the same `str_detect` calls written inline | active |
+| constant-presence-by-item | Presence over a constant vector | `v := [-3, None]; some(v)` | one Bool for each item | active |
 | constant-through-two-helpers | A constant passed through two helpers | `starts_a(x, p) := has(x, p)` | the inner requirement becomes the outer one: `(String, constant Regex) -> Bool` | active |
 | constants-through-bindings | Constants through bindings | `part := "DD"; format := "YYYY-MM-{part}"; unit := "month"`, then `parse_date("2026-07-04", format)` and `floor_date(d"2026-07-04", unit)` | `(d"2026-07-04", d"2026-07-01")`: a name bound to a constant, and a string interpolating constants, are constants | active |
 | invalid-constant-to-helper | An invalid constant given to a helper | `day("2026-07-04", "YYYY-mm-DD")` where `day(x, f) := parse_date(x, f)` | the diagnostic that `parse_date` reports for that format, at the argument | active |
+| list-item-is-constant | An item of a list is a constant | `parse_date("2026-07-04", formats[1])` where `formats` is a list of formats | the item is the format | active |
 | path-depends-on-data | Path piece that depends on data | `s \|> mutate(out := absolute(p"out/{region}.csv"))` | `needs-constant`: a piece that depends on data is not a constant | active |
 | pattern-needs-constant | Pattern must be a constant | `map(["a"], fn(p) str_detect("abc", p))` | `needs-constant`: the parameter of a function inside an expression is not a constant, so the pattern cannot be validated statically | active |
 | selector-text-from-binding | Selector text through a binding | `prefix := "re"`, then `select(starts_with(prefix))` | the columns starting with `re`: `starts_with`, `ends_with` and `contains` take a constant, as `matches` does | active |
@@ -656,26 +694,27 @@ results are compared. A pending case is specified but not yet implemented.
 | complete-enum-levels-in-groups | Enum levels inside groups | `complete(size, by = g)` | every group has every level | active |
 | complete-fills-absent-rows | Complete fills absent rows | complete January and March cases to months `1..3` | February row created with None; fill changes only new cells by default | active |
 | complete-fills-existing-gaps | Complete fills existing gaps on request | `complete(k, fill = {v = 0}, explicit = all)` where a retained cell is None | the retained None becomes 0 and the column is present | active |
-| complete-inside-groups | Complete inside groups with fill | `complete(month = 1..3, by = site, fill = {cases = 0})` | each site has three months, and new cells hold 0 | active |
+| complete-inside-groups | Complete inside groups with fill | `complete(month := 1..3, by = site, fill = {cases = 0})` | each site has three months, and new cells hold 0 | active |
 | complete-keep-enum-with-missing | Complete with keep over an enum with a missing row | `complete(size, fill = {n = 0}, missing = keep)` where a row has no size | the missing row matches `None`, so only the absent level is added | active |
 | complete-keep-enum-without-missing | Complete with keep over an enum without a missing row | `complete(size, fill = {n = 0}, missing = keep)` on an optional enum column where every row has a size | a row for the absent level and one for `None` | active |
 | complete-observed-range | Complete a range within each group | Fill gaps between the first and last year at each site | Only the first site has a gap | active |
 | complete-over-enum-levels | Complete over enum levels | `complete(size, fill = {n = 0}, missing = skip)` on an optional enum column | a row for every level; the row without a size stays | active |
-| complete-retains-skipped-rows | Complete retains rows its domains skip | `complete(m = 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
+| complete-retains-skipped-rows | Complete retains rows its domains skip | `complete(m := 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
 | complete-widens-bound-integers | Complete widens a bound integer vector | Complete Float doses from integer lengths | The domain matches the existing dose and adds the second dose | active |
 | complete-widens-observed-range | Complete widens a range read from Int columns | Complete a Float column from the range of an Int column in each group | The range matches stored doses and adds the absent one | active |
 | computed-domain-form | A domain read from the table is a range or a list | Choose between a range and a list with `if` in each group | `unsupported-feature`: a domain that reads the table is a range or a list | active |
+| domain-declares-its-column | A domain written with = | `expand(site, year = 2020..2021)` | `wrong-arguments`: a domain declares its column, so it takes `:=` | active |
 | duplicate-pivot-cell | Duplicate pivot cell | `pivot_wider` duplicate id/level cell; explicit `values_fn = sum` | error without aggregation; sum with aggregation | active |
 | duplicate-pivot-without-reduction | Duplicate pivot cell without a reduction | the same pivot without `values_fn` | `duplicate-pivot-cell` | active |
 | expand-crosses-columns | Expand crosses the values of columns | `expand(site, month)` on two sites and two months | all four combinations, unique on both columns | active |
 | expand-empty-observed-range | An empty table has no observed range | Expand a range on an empty input | No combinations are generated | active |
 | expand-keep-enum-with-missing | Keep over an enum with a missing row | `expand(size, missing = keep)` where a row has no size | every level and `None` | active |
 | expand-keep-enum-without-missing | Keep over an enum without a missing row | `expand(size, missing = keep)` on an optional enum column where every row has a size | every level and `None`, so the rows do not depend on the data | active |
-| expand-nesting-enum-observed | Nesting an enum keeps observed levels | `expand(nesting(size))` and `expand(nesting(size), missing = skip)` | only the observed levels | active |
-| expand-over-enum-levels | Expand over enum levels | `expand(size, year = 2025..2026)` where no row holds `Mid` | complete Cartesian product, including the unobserved level | active |
+| expand-observed-enum | observed on an enum keeps observed levels | `expand(observed(size))` and `expand(observed(size), missing = skip)` | only the observed levels | active |
+| expand-over-enum-levels | Expand over enum levels | `expand(size, year := 2025..2026)` where no row holds `Mid` | complete Cartesian product, including the unobserved level | active |
 | expand-over-missing | Expand over missing values | `expand(g, m, missing = skip)` where both columns can be missing | missing values leave each domain, and the output is present | active |
-| nesting-keeps-observed-combinations | Nesting keeps observed combinations together | `expand(nesting(site, month), year = [2020, 2021])` | each observed pair with each year | active |
 | observed-domain-overflow | A domain read from a column can overflow | Complete with one more than the largest Int in a group | `arithmetic-overflow`: the sum is outside the range of Int | active |
+| observed-keeps-combinations | observed keeps observed combinations together | `expand(observed(site, month), year := [2020, 2021])` | each observed pair with each year | active |
 | optional-domain-needs-policy | A domain that can be missing needs a policy | `expand(g, m)` where `g` can be missing | `missing-policy-required` | active |
 | pivot-cell-duplicate-at-run | Duplicate pivot cell at run time | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key | the run fails with `duplicate-pivot-cell` | active |
 | pivot-fill-reads-binding | A pivot fill reads a binding | `pivot_wider(..., values_fill = n)` | absent cells hold the binding's value | active |
@@ -692,7 +731,7 @@ results are compared. A pending case is specified but not yet implemented.
 | pivot-wider | Pivot wider | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell | one row per id; the absent cell is `None` | active |
 | records-with-different-fields | Records with different fields | `Table([{a = 1}, {b = 2}])` | `type-mismatch` that lists the first record's fields | active |
 | skipped-group-domain-overflow | A skipped group does not compute its domain | Expand with a domain that would overflow only where the group is missing | The skipped group reports no overflow | active |
-| supplied-domain-reads-binding | A supplied domain reads a binding named like a column | `complete(k = [^k, 1], fill = {v = n})` beside a binding `k` | the binding supplies the value | active |
+| supplied-domain-reads-binding | A supplied domain reads a binding named like a column | `complete(k := [^k, 1], fill = {v = n})` beside a binding `k` | the binding supplies the value | active |
 | table-with-missing-fields | Table from records with missing fields and bindings | records whose fields hold `None`, a date, a binding and a field order of their own | fields match by name, a field that holds `None` is optional | active |
 | unlisted-pivot-level | Unlisted pivot level | `pivot_wider(names_from = k, values_from = v, levels = [a])` where a key is not a level | the run fails with `pivot-shape` | active |
 

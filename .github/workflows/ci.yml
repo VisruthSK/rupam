@@ -87,6 +87,7 @@ jobs:
           path: |
             vendor/duckdb
             vendor/nanoarrow
+            vendor/tzdata/data
           key: vendor-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch-deps') }}
       - if: env.RUN_COMPILER == 'true' && steps.vendor.outputs.cache-hit != 'true'
         run: scripts/fetch-deps

@@ -27,8 +27,6 @@ let compare start finish op (a : expr) (b : expr) =
 let keyword start finish expected found =
   if found <> expected then Diagnostic.fail ~span:(start, finish) Syntax_error ("Expected " ^ expected ^ ", found " ^ found)
 let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
-let two_dots start finish rest =
-  Diagnostic.fail ~span:(start, finish) Syntax_error ("`..` is only for ranges. Write `..." ^ rest ^ "`")
 let plain = { closed = true; marked = false }
 let open_end start finish edge =
   if edge <> plain then Diagnostic.fail ~span:(start, finish) Syntax_error "An open range has no bound on its open side"
@@ -51,7 +49,7 @@ let open_end start finish edge =
 %nonassoc TILDE
 %left OR
 %left AND
-%nonassoc NOT
+%right NOT
 %left GT LT GE LE NE EQUAL APPROX IN
 %nonassoc GENERIC
 %right FALLBACK
@@ -102,9 +100,7 @@ annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named (
  | LC RC { Arow ([],None) }
  | LC typed_fields trailing RC { Arow (List.rev $2,None) }
  | LC ELLIPSIS ident RC { Arow ([],Some $3) }
- | LC typed_fields COMMA ELLIPSIS ident RC { Arow (List.rev $2,Some $5) }
- | LC DOTDOT ident RC { two_dots $startpos($2) $endpos($3) $3 }
- | LC typed_fields COMMA DOTDOT ident RC { two_dots $startpos($4) $endpos($5) $5 };
+ | LC typed_fields COMMA ELLIPSIS ident RC { Arow (List.rev $2,Some $5) };
 annotations: annotation %prec GENERIC { [$1] } | annotations COMMA annotation %prec GENERIC { $3 :: $1 };
 variants: BAR variant { [$2] } | variants BAR variant { $3 :: $1 };
 variant: ident { { constructor = $1; fields = []; stored = None } }
@@ -116,14 +112,13 @@ arms: arm { [$1] } | arms COMMA arm { $3 :: $1 };
 arm: patterns ARROW expr { { pattern = product (List.rev $1); guard = None; body = $3 } }
  | patterns IF expr ARROW expr { { pattern = product (List.rev $1); guard = Some $3; body = $5 } };
 pattern: alternative { $1 } | pattern BAR alternative { alternatives $1 $3 };
-alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]=$1.[0] then Tag ({ owner = None; tag = $1 },[]) else Bind $1 }
+alternative: ident { if $1="_" then Wildcard else if Identifier.capitalized $1 then Tag ({ owner = None; tag = $1 },[]) else Bind $1 }
  | ident DOT ident { Tag ({ owner = Some $1; tag = $3 },[]) }
  | ident DOT ident LP patterns trailing RP { Tag ({ owner = Some $1; tag = $3 },List.rev $5) }
  | ident AT alternative { Pas ($1,$3) }
  | ident LP patterns trailing RP { Tag ({ owner = None; tag = $1 },List.rev $3) }
  | LC names trailing RC { Precord (List.rev $2) }
  | LC names COMMA ELLIPSIS RC { Precord (List.rev $2) }
- | LC names COMMA DOTDOT RC { two_dots $startpos($4) $endpos($4) "" }
  | literal { Pliteral $1 }
  | MINUS bound { Pliteral (negative $2) }
  | range { Prange $1 }

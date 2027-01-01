@@ -7,7 +7,7 @@ expected = '''`unsupported-feature`: a domain that reads the table is a range or
 [run]
 source = '''
 t := Table([{g = "a", y = 1}, {g = "a", y = 3}, {g = "b", y = 5}])
-result := t |> expand(k = if (n() > 1) min(y)..max(y) else [0], by = g)
+result := t |> expand(k := if (n() > 1) min(y)..max(y) else [0], by = g)
 '''
 
 [expect]

@@ -7,7 +7,7 @@ expected = '''the retained None becomes 0 and the column is present'''
 [run]
 source = '''
 t := Table([{k = 1, v = 5}, {k = 2, v = None}])
-result := t |> complete(k = 1..3, fill = {v = 0}, explicit = all)
+result := t |> complete(k := 1..3, fill = {v = 0}, explicit = all)
 '''
 
 [expect]

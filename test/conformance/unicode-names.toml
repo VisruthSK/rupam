@@ -1,0 +1,17 @@
+status = "active"
+title = "Names in several scripts"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`α := 1`, `x₁ := 2`, `値 := 3` and `Δx := 4`, added'''
+expected = '''`10`: each name works on every target'''
+
+[run]
+source = '''
+α := 1
+x₁ := 2
+値 := 3
+Δx := 4
+α + x₁ + 値 + Δx
+'''
+
+[expect]
+value = '''10'''
