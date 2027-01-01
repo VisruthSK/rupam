@@ -60,7 +60,7 @@ let explain ~integral : failure -> Diagnostic.code * string =
   | Outside domain -> outside (Domain (operand, domain))
   | Outside_power -> outside (Power (operand, operand))
   | Zero_step -> Wrong_arguments, "seq needs a nonzero step"
-  | Unparsed parsed -> Parse_failure, "Text is not " ^ Prelude.expected parsed
+  | Unparsed parsed -> Assertion_failed, "Text is not " ^ Prelude.expected parsed
   | Outside_conversion ->
     Conversion_range, "Int() was given a value outside the Int range"
   | Outside_index { index; length } ->
