@@ -113,8 +113,14 @@ for their names. Without an annotation the type is inferred.
 | Annotation | Pack |
 |---|---|
 | `...xs: [Int]` | any number of unnamed arguments of one type |
-| `...keys` | any number of columns |
+| `...keys` | any number of columns, with or without a new name |
+| `...names: {...new}` | any number of columns, each with a new name |
 | `...args: {method: String}` | named options |
+
+**Named columns.** Settled on 2026-12-31. Things with names are a record, so a pack that takes only
+named columns has a record type of any fields. Where a pack goes decides the label of its arguments:
+`:=` where they become columns, `=` where they become options. `rename` in the library is the first
+to use it: `rename(t, ...names: {...new}) := t |> select(..., ...names)`.
 
 **Several packs.** A named argument goes to the pack that accepts it, and is qualified as
 `pack.name` when two do. Unnamed extras go to the one vector pack. A second vector pack is given

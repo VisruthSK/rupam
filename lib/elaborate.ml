@@ -197,7 +197,19 @@ let helper env name (params : Syntax.parameter list) body =
 let function_ env name params body =
   if Template.defines env params body
   then bind env name (Table_function (Template.define env params body)), []
-  else helper env name params body
+  else (
+    match List.find_opt (fun (p : Syntax.parameter) -> p.pack) params with
+    | Some p ->
+      fail
+        body.span
+        Unsupported_feature
+        (Printf.sprintf
+           "`...%s` is a pack of columns, but this function does not transform a table. \
+            Use it in one that does, such as `f(t, ...%s) := t |> count(...%s)`"
+           p.name
+           p.name
+           p.name)
+    | None -> helper env name params body)
 ;;
 
 let piped verb (x : Syntax.expr) =
@@ -428,7 +440,7 @@ let rec declaration env (d : Syntax.declaration) =
     function_
       env
       name
-      (List.map (fun name -> { Syntax.name; annotation = None }) params)
+      (List.map (fun name -> { Syntax.name; annotation = None; pack = false }) params)
       body
   | Let (name, None, ({ form = Local _ | Set _; _ } as block)) ->
     let inner, items = block_items env name block in

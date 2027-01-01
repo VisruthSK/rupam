@@ -1,0 +1,15 @@
+status = "active"
+title = "A group policy for a function without a pack"
+section = "syntax.md#ranges-and-indexing"
+program = '''`f(t) := t |> summarize(n := n(), by = g)`; `s |> f(group_missing = skip)`'''
+expected = '''`unknown-option`'''
+
+[run]
+source = '''
+s := Table([{g = "a"}, {g = None}, {g = "a"}])
+f(t) := t |> summarize(n := n(), by = g)
+r := s |> f(group_missing = skip)
+'''
+
+[expect]
+diagnostic = "unknown-option"

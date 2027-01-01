@@ -1,0 +1,14 @@
+status = "active"
+title = "A group policy given twice"
+section = "syntax.md#ranges-and-indexing"
+program = '''`s |> count(g, group_missing = skip, group_missing = keep)`'''
+expected = '''`wrong-arguments`'''
+
+[run]
+source = '''
+s := Table([{g = "a"}, {g = None}, {g = "a"}])
+r := s |> count(g, group_missing = skip, group_missing = keep)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

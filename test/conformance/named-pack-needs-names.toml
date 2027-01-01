@@ -1,0 +1,15 @@
+status = "active"
+title = "A pack of named columns without a name"
+section = "syntax.md#ranges-and-indexing"
+program = '''`relabel(t, ...names: {...new}) := t |> select(...names)`; `t |> relabel(id := b, a)`'''
+expected = '''`wrong-arguments`, which shows `new_name := a`'''
+
+[run]
+source = '''
+t := Table([{a = 1, b = 2, c = 3}])
+relabel(t, ...names: {...new}) := t |> select(...names)
+t |> relabel(id := b, a)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

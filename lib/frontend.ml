@@ -74,7 +74,10 @@ let declaration = function
     (match desugar x with
      | { form = Lambda (ps, body); _ } ->
        Syntax.Let
-         (n, Some (List.map (fun name -> { Syntax.name; annotation = None }) ps), body)
+         ( n
+         , Some
+             (List.map (fun name -> { Syntax.name; annotation = None; pack = false }) ps)
+         , body )
      | x -> Syntax.Let (n, None, x))
   | Syntax.Let (n, ps, x) -> Syntax.Let (n, ps, desugar x)
   | Evaluate x -> Evaluate (desugar x)

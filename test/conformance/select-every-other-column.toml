@@ -1,0 +1,15 @@
+status = "active"
+title = "Every other column in select"
+section = "tables.md#verbs"
+program = '''`t |> select(c, ..., first := a)`'''
+expected = '''`c` first, then every other column in its place, with `a` under its new name'''
+
+[run]
+source = '''
+t := Table([{a = 1, b = 2, c = 3}])
+r := t |> select(c, ..., first := a)
+'''
+
+[expect]
+value = '''c,first,b
+3,1,2'''
