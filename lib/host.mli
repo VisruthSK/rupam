@@ -68,4 +68,10 @@ val risky : Program.expr -> bool
 val inserted_text : Program.piece list -> Program.piece list
 val printed_constant : digits:int -> Program.expr -> string option
 val nonportable : Program.item list -> string list
+
+val replacement
+  :  Prelude.row
+  -> Program.expr list
+  -> (Program.expr * bool * Replacement.t) option
+
 val patterns : Regex.dialect -> Prelude.row -> Program.expr list -> Program.expr list

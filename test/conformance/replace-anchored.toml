@@ -1,0 +1,17 @@
+status = "active"
+title = "A computed replacement at the start"
+section = "stdlib.md#replacing"
+program = '''`str_replace_all(words, r"^c", fn(d) str_to_upper(d.match))`'''
+expected = '''only the start of each value changes'''
+
+[run]
+source = '''
+w := read_csv("conformance/data/cats.csv")
+t := w |> mutate(changed := str_replace_all(words, r"^c", fn(d) str_to_upper(d.match)))
+'''
+
+[expect]
+value = '''words,changed
+"catcat","Catcat"
+"cat cat","Cat cat"
+"concat","Concat"'''

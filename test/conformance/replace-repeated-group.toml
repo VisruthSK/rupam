@@ -1,0 +1,13 @@
+status = "active"
+title = "A named group inside a repetition"
+section = "stdlib.md#replacing"
+program = '''`r"(?<a>x)+"` with a function'''
+expected = '''`wrong-arguments` that moves the repetition inside the group'''
+
+[run]
+source = '''
+str_replace("xx", r"(?<a>x)+", fn(d) d.a)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

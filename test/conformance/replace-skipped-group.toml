@@ -1,0 +1,13 @@
+status = "active"
+title = "A group that a match skips"
+section = "stdlib.md#replacing"
+program = '''`fn(d) "{d.area ?? "none"}:{d.number}"`'''
+expected = '''`d.area` has type `String?`, so it needs a value'''
+
+[run]
+source = '''
+[str_replace("555-1234", r"(?:(?<area>\d+)-)?(?<number>\d+)", fn(d) "{d.area ?? "none"}:{d.number}"), str_replace("1234", r"(?:(?<area>\d+)-)?(?<number>\d+)", fn(d) "{d.area ?? "none"}:{d.number}")]
+'''
+
+[expect]
+value = '''["555:1234", "none:1234"]'''

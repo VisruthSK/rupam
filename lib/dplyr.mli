@@ -91,6 +91,23 @@ type filling =
   ; plain : R_syntax.expr
   }
 
+val group_number : Replacement.t -> string -> int
+val extracted : R_syntax.expr -> string -> int -> R_syntax.expr
+val all_matches : R_syntax.expr -> Replacement.t -> R_syntax.expr
+val between_matches : R_syntax.expr -> Replacement.t -> R_syntax.expr
+val pasted : ?collapse:string -> R_syntax.expr list -> R_syntax.expr
+val around_match : Replacement.t -> string
+val after_match : Replacement.t -> int
+val replacement_text : dialect:Regex.dialect -> Replacement.t -> string option
+
+val replaced_text
+  :  dialect:Regex.dialect
+  -> every:bool
+  -> R_syntax.expr
+  -> Replacement.t
+  -> string
+  -> R_syntax.expr
+
 module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
@@ -106,6 +123,7 @@ module type TABLES = sig
   val places : R_syntax.expr
   val time_extreme : R_syntax.expr -> R_syntax.expr
   val across_row : Dialect.reduction -> R_syntax.expr list -> R_syntax.expr
+  val replaces_in_polars : bool
   val rows_keep_missing : Prelude.reduction -> bool
 
   val exactly

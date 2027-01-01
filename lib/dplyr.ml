@@ -396,6 +396,73 @@ type filling =
   ; plain : R.expr
   }
 
+let extracted x pattern group =
+  R.qualified
+    "stringr"
+    "str_extract"
+    [ R.Positional x
+    ; R.Positional (R.String pattern)
+    ; R.Named ("group", R.Number (string_of_int group))
+    ]
+;;
+
+let all_matches x (r : Replacement.t) =
+  R.qualified
+    "stringr"
+    "str_match_all"
+    [ R.Positional x; R.Positional (R.String (Replacement.capture r Icu)) ]
+;;
+
+let between_matches x r =
+  R.qualified
+    "stringr"
+    "str_split"
+    [ R.Positional x; R.Positional (R.String (Regex.lower Icu (Replacement.pattern r))) ]
+;;
+
+let pasted ?collapse parts =
+  R.qualified
+    "stringr"
+    "str_c"
+    (List.map (fun part -> R.Positional part) parts
+     @ Option.to_list (Option.map (fun s -> R.Named ("collapse", R.String s)) collapse))
+;;
+
+let group_number r name =
+  1 + Option.get (List.find_index (String.equal name) (Replacement.captured r))
+;;
+
+let around_match r = Replacement.around r Icu ~before:"((?s:.*?))" ~after:"((?s:.*))"
+let after_match r = List.length (Replacement.captured r) + 2
+
+(* stringr reads one digit after a backslash as a group. *)
+let replacement_text ~dialect r =
+  let written backslash = function
+    | Replacement.Fixed s -> String.concat backslash (String.split_on_char '\\' s)
+    | Group name when name = Regex.whole_match -> {|\\0|}
+    | Group name -> Printf.sprintf {|\\%d|} (group_number r name)
+  in
+  let escapes = function
+    | Replacement.Fixed s -> String.contains s '\\'
+    | Group _ -> false
+  in
+  match Replacement.pieces r with
+  | Some pieces
+    when List.length (Replacement.captured r) <= 9
+         && not (dialect = Regex.Rust && List.exists escapes pieces) ->
+    Some (String.concat "" (List.map (written {|\\\\|}) pieces))
+  | _ -> None
+;;
+
+let replaced_text ~dialect ~every x r text =
+  R.qualified
+    "stringr"
+    (if every then "str_replace_all" else "str_replace")
+    (List.map
+       (fun x -> R.Positional x)
+       [ x; R.String (Replacement.capture r dialect); R.String text ])
+;;
+
 module type TABLES = sig
   val adapters : string
   val inline_helpers : bool
@@ -411,6 +478,7 @@ module type TABLES = sig
   val places : R.expr
   val time_extreme : R.expr -> R.expr
   val across_row : Dialect.reduction -> R.expr list -> R.expr
+  val replaces_in_polars : bool
   val rows_keep_missing : Prelude.reduction -> bool
   val exactly : Definition.exact -> (R.expr -> R.expr) -> R.expr -> R.expr
   val captured_date : R.expr -> R.expr
@@ -771,6 +839,85 @@ module Make (Tables : TABLES) = struct
     | _ -> false
   ;;
 
+  let polars_value names (e : C.expr) : Python_syntax.expr =
+    match e.node with
+    | Constant (Text s) -> Str s
+    | Constant (Int i) -> Int (Integer.to_string i)
+    | Constant (Float x) -> Float (Python_syntax.float x)
+    | Constant (Bool b) -> Bool b
+    | Variable id -> Name (Host.name names id)
+    | _ ->
+      Diagnostic.fail
+        ~span:e.span
+        Dialect_capability
+        "r-tidypolars cannot compute this value inside a match. Compute it before the \
+         verb and use its name"
+  ;;
+
+  let read_groups names r =
+    C.rewrite (fun (e : C.expr) ->
+      match e.node with
+      | Variable id
+        when List.exists
+               (fun ((field : C.id), _) -> field.stamp = id.stamp)
+               (Replacement.fields r) -> C.remake e (Column (Host.name names id))
+      | _ -> e)
+  ;;
+
+  let over_groups names r value (e : C.expr) write =
+    let fields = Replacement.fields r in
+    let parameter (id, _) = Host.name names id in
+    let body = write (read_groups names r e) in
+    if fields = []
+    then body
+    else
+      R.Call
+        ( R.Function (List.map parameter fields, body)
+        , List.map (fun (_, group) -> R.Positional (value (group_number r group))) fields
+        )
+  ;;
+
+  let found = R.Name "rp_found"
+  let rows_found = R.call "nrow" [ found ]
+  let found_group i = R.Matrix_column (found, i + 1)
+
+  let replaced ~every names x r write =
+    let body = Replacement.body r in
+    let around = around_match r in
+    if not every
+    then
+      R.qualified
+        "dplyr"
+        "coalesce"
+        [ R.Positional
+            (pasted
+               [ extracted x around 1
+               ; over_groups names r (fun i -> extracted x around (i + 1)) body write
+               ; extracted x around (after_match r)
+               ])
+        ; R.Positional x
+        ]
+    else (
+      let between = R.Name "rp_between" in
+      let changed = over_groups names r found_group body write in
+      let changed =
+        if Replacement.fields r = []
+        then R.call "rep" [ changed; rows_found ]
+        else changed
+      in
+      let joined = pasted ~collapse:"" [ between; R.call "c" [ changed; R.String "" ] ] in
+      let none = R.Binary (Equal, rows_found, R.Number "0") in
+      R.call
+        "as.character"
+        [ R.call
+            "mapply"
+            [ R.Function ([ "rp_between"; "rp_found" ], R.If (none, between, joined))
+            ; between_matches x r
+            ; all_matches x r
+            ]
+        ])
+  ;;
+
   let rec expression checking names (e : C.expr) : R.expr =
     match unsettled names e with
     | Some levels -> Tables.leveled levels (written checking names e)
@@ -825,6 +972,19 @@ module Make (Tables : TABLES) = struct
         kind
         invalid
         (go s)
+    | Builtin ((Replace _ as row), args) ->
+      let x, every, r = Option.get (Host.replacement row args) in
+      (match replacement_text ~dialect:Tables.dialect r with
+       | Some text -> replaced_text ~dialect:Tables.dialect ~every (go x) r text
+       | None when Tables.replaces_in_polars ->
+         let scalar = polars_value names in
+         let checked = Host.checked names in
+         let x = Polars.expression ~checked ~scalar x in
+         Replacement.computed r
+         |> Polars.replaced ~checked ~scalar ~span:e.span ~every x
+         |> Polars_in_r.expr ~span:e.span
+       | None ->
+         replaced ~every names (go x) r (fun body -> expression checking names body))
     | Builtin (row, args) ->
       let args = List.map written (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
@@ -1303,61 +1463,103 @@ module Make (Tables : TABLES) = struct
 
   (* One condition a session verifies, as a flag for each group, and what a failure
      raises. *)
-  let flag names (c : Checks.t) =
+  let conjunction = function
+    | [] -> None
+    | first :: rest ->
+      Some (List.fold_left (fun a b -> R.Binary (R.Both, a, b)) first rest)
+  ;;
+
+  let rec broken names (condition : Checks.condition) =
     let go = expression Unchecked names in
     let missing x = R.call "is.na" [ x ] in
     let bound text = R.call "as.Date" [ R.String text ] in
     let failing ?(arguments = []) broken name = broken, R.call name arguments in
-    let broken, failure =
-      match c.condition with
-      | Int_range x -> failing (beyond_int (R.call "abs" [ go x ])) "rp_overflow"
-      | Whole_range x -> failing (beyond_int (R.call "abs" [ go x ])) "rp_beyond_int"
-      | Int_sum x ->
-        failing
-          (beyond_int
-             (R.Call
-                ( R.Name "sum"
-                , [ R.Positional (R.call "abs" [ go x ])
-                  ; R.Named ("na.rm", R.Logical true)
-                  ] )))
-          "rp_overflow"
-      | Finite x ->
+    match condition with
+    | Int_range x -> failing (beyond_int (R.call "abs" [ go x ])) "rp_overflow"
+    | Whole_range x -> failing (beyond_int (R.call "abs" [ go x ])) "rp_beyond_int"
+    | Int_sum x ->
+      failing
+        (beyond_int
+           (R.Call
+              ( R.Name "sum"
+              , [ R.Positional (R.call "abs" [ go x ])
+                ; R.Named ("na.rm", R.Logical true)
+                ] )))
+        "rp_overflow"
+    | Finite x ->
+      let x = go x in
+      failing
+        (R.Binary (Either, R.call "is.infinite" [ x ], R.call "is.nan" [ x ]))
+        "rp_not_finite"
+    | Date_range x ->
+      let x = go x in
+      failing
+        (R.Binary
+           ( Either
+           , R.Binary (Less, x, bound "0001-01-01")
+           , R.Binary (Greater, x, bound "9999-12-31") ))
+        "rp_date_range"
+    | Parsed { text; value; expected } ->
+      failing
+        ~arguments:[ R.String (Prelude.expected expected) ]
+        (R.Binary (Both, R.Not (missing (go text)), missing (go value)))
+        "rp_unparsed"
+    | Condition_present x -> failing (missing (go x)) "rp_missing"
+    | Values_present x -> failing (missing (go x)) "rp_missing_value"
+    | In_domain o ->
+      failing
+        ~arguments:[ R.String (Fact.violation_text o) ]
+        (go (Fact.violation o))
+        "rp_outside_domain"
+    | In_match { call; inside } ->
+      let x, every, r =
+        match call.node with
+        | Builtin (row, args) -> Option.get (Host.replacement row args)
+        | _ -> invalid_arg "Dplyr.broken: a match belongs to a replacement"
+      in
+      let failure = snd (broken names inside.condition) in
+      if Tables.replaces_in_polars
+      then
+        ( Polars.broken ~scalar:(polars_value names) condition
+          |> Polars_in_r.expr ~span:call.span
+        , failure )
+      else (
+        let fails value =
+          let write _ =
+            let c = Checks.map (read_groups names r) inside in
+            let flag = fst (broken names c.condition) in
+            Option.get (conjunction (List.map go c.rows @ [ flag ]))
+          in
+          over_groups names r value (Replacement.body r) write
+        in
         let x = go x in
-        failing
-          (R.Binary (Either, R.call "is.infinite" [ x ], R.call "is.nan" [ x ]))
-          "rp_not_finite"
-      | Date_range x ->
-        let x = go x in
-        failing
-          (R.Binary
-             ( Either
-             , R.Binary (Less, x, bound "0001-01-01")
-             , R.Binary (Greater, x, bound "9999-12-31") ))
-          "rp_date_range"
-      | Parsed { text; value; expected } ->
-        failing
-          ~arguments:[ R.String (Prelude.expected expected) ]
-          (R.Binary (Both, R.Not (missing (go text)), missing (go value)))
-          "rp_unparsed"
-      | Condition_present x -> failing (missing (go x)) "rp_missing"
-      | Values_present x -> failing (missing (go x)) "rp_missing_value"
-      | In_domain o ->
-        failing
-          ~arguments:[ R.String (Fact.violation_text o) ]
-          (go (Fact.violation o))
-          "rp_outside_domain"
-    in
-    let every = function
-      | [] -> None
-      | first :: rest ->
-        Some (List.fold_left (fun a b -> R.Binary (R.Both, a, b)) first rest)
-    in
-    let any rows = Option.to_list (Option.map any_of (every rows)) in
+        let flag =
+          if every
+          then
+            R.call
+              "as.logical"
+              [ R.call
+                  "lapply"
+                  [ all_matches x r
+                  ; R.Function ([ "rp_found" ], any_of (fails found_group))
+                  ]
+              ]
+          else (
+            let around = around_match r in
+            fails (fun i -> extracted x around (i + 1)))
+        in
+        flag, failure)
+  ;;
+
+  let flag names (c : Checks.t) =
+    let go = expression Unchecked names in
+    let broken, failure = broken names c.condition in
+    let any rows = Option.to_list (Option.map any_of (conjunction rows)) in
     let flags =
       List.concat_map (fun rows -> any (List.map go rows)) c.groups
       @ any (List.map go c.rows @ [ broken ])
     in
-    Option.get (every flags), failure
+    Option.get (conjunction flags), failure
   ;;
 
   type separator =
@@ -2026,6 +2228,7 @@ module Tibbles = struct
     R.pipe written (R.qualified "arrow" "write_parquet" [ R.Positional path ])
   ;;
 
+  let replaces_in_polars = false
   let choose c a b = R.If (c, a, b)
   let product = product
   let range = R_range.range
@@ -2401,6 +2604,7 @@ module Tidypolars = struct
     meth (frame input) "with_columns" [ R.Named (name, placed) ]
   ;;
 
+  let replaces_in_polars = true
   let adapters = Adapters.dplyr ^ Adapters.tidypolars
   let inline_helpers = true
   let dialect = Regex.Rust

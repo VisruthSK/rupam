@@ -4,6 +4,7 @@ type context =
   ; ledger : Requirement.ledger
   ; empty : Types.presence_var
   ; expr : Syntax.expr -> Draft.expr
+  ; fresh : string -> Draft.id
   ; lambda : Syntax.span -> string list -> Syntax.expr -> Types.t list -> Draft.expr
   ; locals : (Draft.id * Draft.expr) list
   ; reduced : bool ref

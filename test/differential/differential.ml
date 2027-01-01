@@ -112,6 +112,21 @@ and text depth =
           (fun f s -> call f [ s ])
           (pick [ "str_to_upper"; "str_to_lower"; "str_trim" ])
           (text (depth - 1))
+      ; G.map3
+          (fun f s (p, r) -> call f [ s; p; r ])
+          (pick [ "str_replace"; "str_replace_all" ])
+          (text (depth - 1))
+          (G.pair
+             (pick
+                [ {|r"(?<y>o|a)(?<m>o)?"|}
+                ; {|r"\b(?<y>\w)(?<m>\w+)?"|}
+                ; {|r"^(?<y>.)|(?<m>.)$"|}
+                ])
+             (pick
+                [ {|"$0\\1"|}
+                ; {|fn(d) "<{d.y ?? "-"}|{d.m ?? ""}>"|}
+                ; {|fn(d) str_to_upper(d.match)|}
+                ]))
       ]
 
 and ints depth =

@@ -1,0 +1,17 @@
+status = "active"
+title = "A replacement that reads a column"
+section = "stdlib.md#replacing"
+program = '''`str_replace(when, "-", other)`'''
+expected = '''the column is read at each row; `str_replace_all` cannot read one yet'''
+
+[run]
+source = '''
+d := read_csv("conformance/data/months.csv")
+t := d |> mutate(changed := str_replace(when, "-", fn(d) "{d.match}{when}"))
+'''
+
+[expect]
+value = '''when,changed
+"2025-12 2024-11","2025-2025-12 2024-1112 2024-11"
+"$1 1-2","$1 1-$1 1-22"
+"none","none"'''

@@ -16,6 +16,7 @@ let row level (row : Prelude.row) =
     [ a; a ], a
   | Present | Absent -> [ T.optional (T.fresh_element level) ], bool
   | Detect -> [ string; T.single Regex ], bool
+  | Replace _ -> [ string; T.single Regex; T.fresh level ], string
   | Absolute -> [ T.single Path ], string
   | Floor_year | Floor_month | Floor_week -> [ date ], date
   | Days -> [ int ], T.single Duration

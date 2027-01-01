@@ -287,6 +287,14 @@ let printed_constant ~digits (e : C.expr) =
   | _ -> None
 ;;
 
+let replacement (row : Prelude.row) (args : C.expr list) =
+  match row, args with
+  | ( Replace { every }
+    , [ x; { node = Constant (Regex pattern); _ }; { node = Lambda (ids, body); _ } ] ) ->
+    Some (x, every, Replacement.v pattern ids body)
+  | _ -> None
+;;
+
 let patterns dialect (row : Prelude.row) (args : C.expr list) =
   match row, args with
   | Detect, [ x; ({ node = Constant (Regex r); _ } as pattern) ] ->

@@ -15,8 +15,12 @@ type condition =
   | Condition_present of C.expr
   | Values_present of C.expr
   | In_domain of Ground.t Fact.obligation
+  | In_match of
+      { call : C.expr
+      ; inside : t
+      }
 
-type t =
+and t =
   { condition : condition
   ; rows : C.expr list
   ; groups : C.expr list list
@@ -55,7 +59,7 @@ let selected ((decider : C.expr), (selection : C.selection)) =
   | Not_true -> bool decider (Unary (Not, present false))
 ;;
 
-let map f c =
+let rec map f c =
   let condition =
     match c.condition with
     | Int_range x -> Int_range (f x)
@@ -68,6 +72,7 @@ let map f c =
     | Condition_present x -> Condition_present (f x)
     | Values_present x -> Values_present (f x)
     | In_domain obligation -> In_domain (Fact.map_obligation f obligation)
+    | In_match { call; inside } -> In_match { call = f call; inside = map f inside }
   in
   { condition; rows = List.map f c.rows; groups = List.map (List.map f) c.groups }
 ;;
@@ -147,7 +152,7 @@ let magnitude ~skips values =
   | [] -> invalid_arg "A row has at least one value"
 ;;
 
-let conditions ~each_row ~stops e =
+let rec conditions ~each_row ~stops e =
   let found = ref [] in
   let note scope condition =
     found
@@ -202,6 +207,14 @@ let conditions ~each_row ~stops e =
           ->
           absorbed scope s;
           note scope (Parsed { text = s; value = e; expected });
+          false
+        | Builtin (Replace _, [ x; _; { node = Lambda (ids, body); _ } ]) ->
+          absorbed scope x;
+          conditions
+            ~each_row:false
+            ~stops:(fun e -> stops e && not (C.mentions ids e))
+            body
+          |> List.iter (fun inside -> note scope (In_match { call = e; inside }));
           false
         | Binary ((And | Or), _, _) ->
           absorb_operands ();

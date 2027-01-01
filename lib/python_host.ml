@@ -639,6 +639,34 @@ and node names (e : C.expr) : P.expr =
        P.call "rp_parsed" [ found (); P.Str (Prelude.expected expected) ]
      | Fails when Host.stored_as_named levels -> go x
      | Fails -> P.Subscript (named, go x))
+  | Builtin ((Replace _ as row), args) ->
+    let x, every, r = Option.get (Host.replacement row args) in
+    let replacement =
+      match Replacement.pieces r with
+      | Some pieces ->
+        let written = function
+          | Replacement.Fixed s -> String.concat {|\\|} (String.split_on_char '\\' s)
+          | Group name when name = Regex.whole_match -> {|\g<0>|}
+          | Group name -> Printf.sprintf {|\g<%s>|} name
+        in
+        P.Str (String.concat "" (List.map written pieces))
+      | None ->
+        let found = "rp_found" in
+        let field ((id : C.id), name) =
+          Host.name names id, P.Subscript (P.Name found, P.Str name)
+        in
+        let parameters, values = List.split (List.map field (Replacement.fields r)) in
+        let body = go (Replacement.body r) in
+        P.Lambda
+          ( [ found ]
+          , if parameters = []
+            then body
+            else P.Call (P.Lambda (parameters, body), Polars.positional values) )
+    in
+    P.Call
+      ( P.Attribute (P.Name "re", "sub")
+      , Polars.positional [ P.Str (Replacement.capture r Python); replacement; go x ]
+        @ if every then [] else [ P.Keyword ("count", P.Int "1") ] )
   | Builtin (row, args) ->
     builtin
       ~checked:(Host.checked names)

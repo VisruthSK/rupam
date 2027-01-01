@@ -382,6 +382,19 @@ and node ctx (x : Syntax.expr) : C.expr =
     constructed ctx span { owner = Some owner; tag } []
   | Field (v, n) ->
     let v = here v in
+    (match T.repr v.typ.base with
+     | Record row ->
+       let { T.fields; rest } = T.resolve_row row in
+       if rest = None && not (List.mem_assoc n fields)
+       then
+         fail
+           span
+           Type_mismatch
+           (Printf.sprintf
+              "There is no field %s. The fields are %s"
+              n
+              (String.concat ", " (List.map fst fields)))
+     | _ -> ());
     let t = T.fresh ctx.level in
     expect
       span
@@ -1532,7 +1545,7 @@ and constant_passed ctx h p (v : C.expr) =
   | Some row ->
     let constant c base = C.remake ~typ:(T.single base) v (Constant c) in
     (match constant_value ctx v, row with
-     | Some (Text s), Detect -> constant (Regex (Regex.exactly s)) T.Regex
+     | Some (Text s), (Detect | Replace _) -> constant (Regex (Regex.exactly s)) T.Regex
      | Some (Text s), Absolute -> constant (Path s) T.Path
      | Some c, _ -> C.remake v (Constant c)
      | None, _ when promised ctx row v -> v
@@ -1960,6 +1973,7 @@ and builtins ctx : Builtins.context =
   ; ledger = ctx.ledger
   ; empty = ctx.empty
   ; expr = expr ctx
+  ; fresh = fresh_id ctx.env
   ; lambda = lambda ctx
   ; locals = ctx.locals
   ; reduced = ctx.reduced

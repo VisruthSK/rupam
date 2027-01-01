@@ -221,6 +221,30 @@ let rec expression columns (scalar : scalar) depth =
           , let* f = pick [ "str_to_upper"; "str_to_lower"; "str_trim" ] in
             G.map (fun a -> make (Call (f, [ a ])) Text a.nullable) (sub Text) )
         ; ( 1
+          , let* every = G.bool in
+            let* pattern =
+              pick
+                [ {|(?<y>a|é|B)(?<m>[ab])?|}
+                ; {|(?<y>.+?)(?<m>,)?|}
+                ; {|\b(?<y>\w)(?<m>\w+)?|}
+                ; {|(?<y>\w)(?<m>,)?\b|}
+                ; {|\B(?<y>.)(?<m>b)?\B|}
+                ; {|^(?<y>.)(?<m>\w)?|}
+                ; {|(?<y>.)(?<m>\w)?$|}
+                ]
+            in
+            let* replacement =
+              pick
+                [ {|"$0\\1"|}
+                ; {|fn(d) "<$1{d.y}|{d.m ?? ""}>"|}
+                ; {|fn(d) "{str_to_upper(d.match)}{d.m ?? "?"}"|}
+                ]
+            in
+            G.map
+              (fun text ->
+                 make (Replace { every; text; pattern; replacement }) Text text.nullable)
+              (sub Text) )
+        ; ( 1
           , let* s = pick [ Int; Bool; Date ] in
             G.map (fun a -> make (Call ("String", [ a ])) Text a.nullable) (sub s) )
         ]
@@ -335,6 +359,7 @@ let rec inputs_optional columns e =
   | If (c, a, b) ->
     inputs_optional columns c || inputs_optional columns a || inputs_optional columns b
   | Call (_, args) -> List.exists (inputs_optional columns) args
+  | Replace { text; _ } -> inputs_optional columns text
 ;;
 
 let rec mentions_column e =
@@ -345,6 +370,7 @@ let rec mentions_column e =
   | Binary (_, a, b) | Coalesce (a, b) -> mentions_column a || mentions_column b
   | If (c, a, b) -> mentions_column c || mentions_column a || mentions_column b
   | Call (_, args) -> List.exists mentions_column args
+  | Replace { text; _ } -> mentions_column text
 ;;
 
 let step state =

@@ -6,6 +6,7 @@ type node =
   | Concat of node list
   | Alt of node list
   | Repeat of node * int * int option * bool
+  | Group of string * node
 
 type t =
   { source : string
@@ -69,11 +70,92 @@ let rec expanded_size = function
       parts
   | Repeat (inner, low, high, _) ->
     min (repeat_limit + 1) (expanded_size inner * max 1 (Option.value high ~default:low))
+  | Group (_, inner) -> expanded_size inner
+;;
+
+let whole_match = "match"
+
+type group =
+  { name : string
+  ; optional : bool
+  }
+
+let rec groups_of ~optional = function
+  | Set _ | Start | End | Boundary _ -> []
+  | Concat parts -> List.concat_map (groups_of ~optional) parts
+  | Alt branches -> List.concat_map (groups_of ~optional:true) branches
+  | Repeat (inner, low, _, _) -> groups_of ~optional:(optional || low = 0) inner
+  | Group (name, inner) -> { name; optional } :: groups_of ~optional inner
+;;
+
+let groups { tree; _ } = groups_of ~optional:false tree
+
+let repeated_group { tree; _ } =
+  let rec find = function
+    | Set _ | Start | End | Boundary _ -> None
+    | Concat parts | Alt parts -> List.find_map find parts
+    | Repeat (inner, _, Some (0 | 1), _) | Group (_, inner) -> find inner
+    | Repeat (inner, _, _, _) ->
+      List.nth_opt (groups_of ~optional:false inner) 0
+      |> Option.map (fun group -> group.name)
+  in
+  find tree
+;;
+
+let matches_empty { tree; _ } =
+  let rec empty = function
+    | Set _ -> false
+    | Start | End | Boundary _ -> true
+    | Concat parts -> List.for_all empty parts
+    | Alt branches -> List.exists empty branches
+    | Repeat (inner, low, _, _) -> low = 0 || empty inner
+    | Group (_, inner) -> empty inner
+  in
+  empty tree
+;;
+
+type surroundings =
+  | Ignored
+  | Neighbours
+  | One_match
+  | Whole_text
+
+let surroundings { tree; _ } =
+  let rec holds test node =
+    test node
+    ||
+    match node with
+    | Set _ | Start | End | Boundary _ -> false
+    | Concat parts | Alt parts -> List.exists (holds test) parts
+    | Repeat (inner, _, _, _) | Group (_, inner) -> holds test inner
+  in
+  let rec always anchor node =
+    node = anchor
+    ||
+    match node with
+    | Set _ | Start | End | Boundary _ | Alt [] -> false
+    | Concat parts -> List.exists (always anchor) parts
+    | Alt branches -> List.for_all (always anchor) branches
+    | Repeat (inner, low, _, _) -> low > 0 && always anchor inner
+    | Group (_, inner) -> always anchor inner
+  in
+  let is_boundary = function
+    | Boundary _ -> true
+    | _ -> false
+  in
+  if always Start tree || always End tree
+  then One_match
+  else if holds (fun node -> node = Start || node = End) tree
+  then Whole_text
+  else if holds is_boundary tree
+  then Neighbours
+  else Ignored
 ;;
 
 let parse source =
   let p = code_points source in
   let i = ref 0 in
+  let named = ref [] in
   let fail message = raise (Invalid message) in
   let peek () = if !i < Array.length p then Some (ascii p.(!i)) else None in
   let next () =
@@ -226,24 +308,39 @@ let parse source =
     if eat '?'
     then
       if eat ':'
-      then ()
+      then closed ()
       else if eat '<' && not (peek () = Some '=' || peek () = Some '!')
       then (
-        let rec name length =
+        let name = Buffer.create 8 in
+        let rec read () =
           match peek () with
-          | Some '>' when length > 0 -> incr i
-          | Some ('a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_') ->
-            incr i;
-            name (length + 1)
-          | _ -> fail "a group name is letters, digits and underscores"
+          | Some '>' when Buffer.length name > 0 -> incr i
+          | Some (('a' .. 'z' | 'A' .. 'Z') as c) -> letter c
+          | Some (('0' .. '9' | '_') as c) when Buffer.length name > 0 -> letter c
+          | _ -> fail "a group name starts with a letter and holds letters, digits and _"
+        and letter c =
+          incr i;
+          Buffer.add_char name c;
+          read ()
         in
-        name 0)
+        read ();
+        let name = Buffer.contents name in
+        if name = whole_match
+        then
+          fail
+            "the group name match is taken, because d.match is the whole match. Give the \
+             group another name";
+        if List.mem name !named then fail (Printf.sprintf "two groups are named %s" name);
+        named := name :: !named;
+        Group (name, closed ()))
       else if peek () = Some 'i'
       then
         fail
           "(?i) asks to ignore case, and a pattern always compares case. Lower the text \
            first, as in str_detect(str_to_lower(x), r\"...\")"
-      else fail "a group starts with (, (?: or (?<name>; lookaround is not supported";
+      else fail "a group starts with (, (?: or (?<name>; lookaround is not supported"
+    else closed ()
+  and closed () =
     let inner = alternation () in
     if not (eat ')') then fail "a group is not closed";
     inner
@@ -257,61 +354,6 @@ let parse source =
     | exception Invalid message -> Error message)
 ;;
 
-type instruction =
-  | Accept
-  | Consume of (int * int) list * int
-  | Begin of int
-  | Finish of int
-  | Between of
-      { word : bool
-      ; next : int
-      }
-  | Fork of int * int
-
-(* Thompson construction. Reuse the last required copy for an open upper
-   bound. Empty groups must not multiply under nested counted repeats. *)
-let machine tree =
-  let code = Dynarray.create () in
-  let emit op =
-    let index = Dynarray.length code in
-    Dynarray.add_last code op;
-    index
-  in
-  let rec compile node next =
-    match node with
-    | Set ranges -> emit (Consume (ranges, next))
-    | Start -> emit (Begin next)
-    | End -> emit (Finish next)
-    | Boundary { word } -> emit (Between { word; next })
-    | Concat parts -> List.fold_left (fun k part -> compile part k) next (List.rev parts)
-    | Alt [] -> next
-    | Alt (first :: rest) ->
-      List.fold_left
-        (fun k branch -> emit (Fork (compile branch next, k)))
-        (compile first next)
-        rest
-    | Repeat (inner, _, _, _) when expanded_size inner = 0 -> next
-    | Repeat (inner, low, high, _) ->
-      let rec copies n k = if n = 0 then k else copies (n - 1) (compile inner k) in
-      (match high with
-       | Some high ->
-         let rec optional n k =
-           if n = 0 then k else optional (n - 1) (emit (Fork (compile inner k, next)))
-         in
-         copies low (optional (high - low) next)
-       | None ->
-         let loop = emit Accept in
-         let body = compile inner loop in
-         Dynarray.set code loop (Fork (body, next));
-         if low = 0 then loop else copies (low - 1) body)
-  in
-  let start = compile tree (emit Accept) in
-  start, Dynarray.to_array code
-;;
-
-(* At each scalar boundary, every instruction enters the worklist at most
-   once, including all unanchored starts and nullable cycles. For S expanded
-   instructions and R ranges across them, O((n+1)(S+R)) time, O(S) space. *)
 let exactly text =
   let escaped = Buffer.create (String.length text) in
   String.iter
@@ -324,47 +366,161 @@ let exactly text =
   | Error problem -> invalid_arg ("Regex.exactly: " ^ problem)
 ;;
 
+type instruction =
+  | Accept
+  | Consume of (int * int) list * int
+  | Begin of int
+  | Finish of int
+  | Between of
+      { word : bool
+      ; next : int
+      }
+  | Fork of int * int
+  | Mark of int * int
+
+type position =
+  { first : int
+  ; last : int
+  }
+
+type found =
+  { whole : position
+  ; named : (string * position option) list
+  }
+
+(* Thompson construction. A fork's first target has priority. Reuse the last
+   required copy for an open upper bound. Empty groups must not multiply under
+   nested counted repeats. *)
+let machine slots tree =
+  let code = Dynarray.create () in
+  let emit op =
+    let index = Dynarray.length code in
+    Dynarray.add_last code op;
+    index
+  in
+  let fork greedy inside past =
+    if greedy then Fork (inside, past) else Fork (past, inside)
+  in
+  let rec compile node next =
+    match node with
+    | Set ranges -> emit (Consume (ranges, next))
+    | Start -> emit (Begin next)
+    | End -> emit (Finish next)
+    | Boundary { word } -> emit (Between { word; next })
+    | Concat parts -> List.fold_left (fun k part -> compile part k) next (List.rev parts)
+    | Alt [] -> next
+    | Alt branches ->
+      (match List.rev_map (fun branch -> compile branch next) branches with
+       | [] -> next
+       | last :: earlier ->
+         List.fold_left (fun k branch -> emit (Fork (branch, k))) last earlier)
+    | Group (name, inner) ->
+      let slot = List.assoc name slots in
+      emit (Mark (slot, compile inner (emit (Mark (slot + 1, next)))))
+    | Repeat (inner, _, high, _)
+      when expanded_size inner = 0
+           && (high <> Some 1 || groups_of ~optional:false inner = []) -> next
+    | Repeat (inner, low, high, greedy) ->
+      let rec copies n k = if n = 0 then k else copies (n - 1) (compile inner k) in
+      (match high with
+       | Some high ->
+         let rec optional n k =
+           if n = 0
+           then k
+           else optional (n - 1) (emit (fork greedy (compile inner k) next))
+         in
+         copies low (optional (high - low) next)
+       | None ->
+         let loop = emit Accept in
+         let body = compile inner loop in
+         Dynarray.set code loop (fork greedy body next);
+         if low = 0 then loop else copies (low - 1) body)
+  in
+  let start = compile tree (emit Accept) in
+  start, Dynarray.to_array code
+;;
+
 let is_word c = List.exists (fun (low, high) -> low <= c && c <= high) word
 
-let search { tree; _ } text =
-  let start, code = machine tree in
-  let size = Array.length code in
-  let seen = Array.make size (-1) in
-  let pending = Stack.create () in
-  let next = Stack.create () in
+(* Threads run in order of priority, and every instruction runs at most once at
+   each scalar boundary. For S expanded instructions, R ranges across them and
+   G groups, O((n+1)(SG+R)) time and O(SG) space. *)
+let matcher { tree; _ } text =
+  let names = List.map (fun group -> group.name) (groups_of ~optional:false tree) in
+  let slots = List.mapi (fun i name -> name, (2 * i) + 2) names in
+  let start, code = machine slots tree in
+  let seen = Array.make (Array.length code) (-1) in
   let length = String.length text in
-  let rec step i after_word =
-    let add k =
-      if seen.(k) <> i
-      then (
-        seen.(k) <- i;
-        Stack.push k pending)
-    in
-    Stack.iter add next;
-    Stack.clear next;
-    add start;
-    let d =
-      if i < length then String.get_utf_8_uchar text i else Uchar.utf_decode_invalid 1
-    in
-    let c = Uchar.to_int (Uchar.utf_decode_uchar d) in
-    let before_word = i < length && is_word c in
-    while not (Stack.is_empty pending) do
-      match code.(Stack.pop pending) with
-      | Accept -> raise Exit
-      | Begin k -> if i = 0 then add k
-      | Finish k -> if i = length then add k
-      | Between { word; next } -> if word = (after_word <> before_word) then add next
-      | Fork (a, b) ->
-        add a;
-        add b
-      | Consume (ranges, k) ->
-        if i < length && List.exists (fun (low, high) -> low <= c && c <= high) ranges
-        then Stack.push k next
-    done;
-    i < length && step (i + Uchar.utf_decode_length d) before_word
+  let read i =
+    if i < length then String.get_utf_8_uchar text i else Uchar.utf_decode_invalid 1
   in
-  try step 0 false with
-  | Exit -> true
+  let position marks slot =
+    if marks.(slot + 1) < 0
+    then None
+    else Some { first = marks.(slot); last = marks.(slot + 1) }
+  in
+  let found marks =
+    { whole = Option.get (position marks 0)
+    ; named = List.map (fun (name, slot) -> name, position marks slot) slots
+    }
+  in
+  fun ~from ~after_word ->
+    Array.fill seen 0 (Array.length seen) (-1);
+    let rec step i after_word threads best =
+      let d = read i in
+      let c = Uchar.to_int (Uchar.utf_decode_uchar d) in
+      let before_word = i < length && is_word c in
+      let fresh = Array.make ((2 * List.length slots) + 2) (-1) in
+      let threads = if Option.is_none best then threads @ [ start, fresh ] else threads in
+      let rec run threads next best =
+        match threads with
+        | [] -> List.rev next, best
+        | (k, _) :: rest when seen.(k) = i -> run rest next best
+        | (k, marks) :: rest ->
+          seen.(k) <- i;
+          let continue k = run ((k, marks) :: rest) next best in
+          (match code.(k) with
+           | Accept ->
+             let marks = Array.copy marks in
+             marks.(1) <- i;
+             List.rev next, Some marks
+           | Begin k -> if i = 0 then continue k else run rest next best
+           | Finish k -> if i = length then continue k else run rest next best
+           | Between { word; next = k } ->
+             if word = (after_word <> before_word) then continue k else run rest next best
+           | Fork (a, b) -> run ((a, marks) :: (b, marks) :: rest) next best
+           | Mark (slot, k) ->
+             let marks = Array.copy marks in
+             marks.(slot) <- i;
+             run ((k, marks) :: rest) next best
+           | Consume (ranges, k) ->
+             if
+               i < length && List.exists (fun (low, high) -> low <= c && c <= high) ranges
+             then run rest ((k, marks) :: next) best
+             else run rest next best)
+      in
+      fresh.(0) <- i;
+      let threads, best = run threads [] best in
+      if i >= length || (threads = [] && Option.is_some best)
+      then Option.map found best
+      else step (i + Uchar.utf_decode_length d) before_word threads best
+    in
+    step from after_word [] None
+;;
+
+let first pattern text = matcher pattern text ~from:0 ~after_word:false
+let search pattern text = Option.is_some (first pattern text)
+
+let all pattern text =
+  let next = matcher pattern text in
+  let rec go from found_rev =
+    let after_word = from > 0 && is_word (Char.code text.[from - 1]) in
+    match next ~from ~after_word with
+    | Some found when found.whole.last > found.whole.first ->
+      go found.whole.last (found :: found_rev)
+    | Some _ | None -> List.rev found_rev
+  in
+  go 0 []
 ;;
 
 type level =
@@ -372,7 +528,7 @@ type level =
   | Sequence
   | Operand
 
-let lower dialect pattern =
+let written ~groups dialect pattern =
   let b = Buffer.create 32 in
   let add = Buffer.add_string b in
   let code_point c =
@@ -424,14 +580,23 @@ let lower dialect pattern =
       List.iter range (if negated then others else ranges);
       add "]"
   in
-  let group f =
-    add "(?:";
+  let group ?(opening = "(?:") f =
+    add opening;
     f ();
     add ")"
   in
   let rec node level pattern =
     match level, pattern with
     | level, Concat [ part ] -> node level part
+    | level, Group (_, inner) when not groups -> node level inner
+    | _, Group (name, inner) ->
+      let opening =
+        match dialect with
+        | Icu -> "("
+        | Rust -> Printf.sprintf "(?<%s>" name
+        | Python -> Printf.sprintf "(?P<%s>" name
+      in
+      group ~opening (fun () -> node Alternative inner)
     | Operand, (Start | End | Boundary _ | Alt _ | Repeat _ | Concat _) | Sequence, Alt _
       -> group (fun () -> node Alternative pattern)
     | _, Set ranges -> set ranges
@@ -471,7 +636,13 @@ let lower dialect pattern =
          | low, Some high -> Printf.sprintf "{%d,%d}" low high);
       if not greedy then add "?"
   in
-  node Alternative pattern.tree;
+  node Alternative pattern;
   (* stringr rejects an empty pattern, even though ICU accepts an empty group. *)
   if dialect = Icu && Buffer.length b = 0 then "(?:)" else Buffer.contents b
+;;
+
+let lower dialect { tree; _ } = written ~groups:false dialect tree
+
+let capture dialect ~whole { tree; _ } =
+  written ~groups:true dialect (if whole then Group (whole_match, tree) else tree)
 ;;

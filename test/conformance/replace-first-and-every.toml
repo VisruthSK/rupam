@@ -1,0 +1,13 @@
+status = "active"
+title = "Replacing the first match and every match"
+section = "stdlib.md#replacing"
+program = '''`str_replace("a-b-c", "-", "+")`'''
+expected = '''`a+b-c`, and `a+b+c` from `str_replace_all`; the text is inserted exactly as it is'''
+
+[run]
+source = '''
+[str_replace("a-b-c", "-", "+"), str_replace_all("a-b-c", "-", "+"), str_replace_all("a-b", "-", "$0\\1")]
+'''
+
+[expect]
+value = '''["a+b-c", "a+b+c", "a$0\\1b"]'''

@@ -9,6 +9,7 @@ type context =
   ; ledger : Requirement.ledger
   ; empty : T.presence_var
   ; expr : Syntax.expr -> C.expr
+  ; fresh : string -> C.id
   ; lambda : Syntax.span -> string list -> Syntax.expr -> T.t list -> C.expr
   ; locals : (C.id * C.expr) list
   ; reduced : bool ref
@@ -181,7 +182,8 @@ let fallback level span (v : C.expr) (alternative : C.expr) =
 let constant_argument : Prelude.row -> (string * string) option = function
   | Floor_month -> Some ("floor_date's unit", "\"year\", \"month\" or \"week\"")
   | Absolute -> Some ("absolute()'s path", "p\"...\"")
-  | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
+  | (Detect | Replace _) as row ->
+    Some (Prelude.row_name row ^ "'s pattern", "r\"...\" or a string")
   | Parse (Date_text, _) -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
   | Parse (Stored_value _, _) -> Some ("as_enum's enum", "a type, such as Size")
   | _ -> None
@@ -241,16 +243,29 @@ let specialized ctx (row : Prelude.row) (values : C.expr list) =
      | Some (Path s | Text s) ->
        row, [ C.remake ~typ:(T.single Path) path (Constant (Path s)) ]
      | Some _ | None -> row, values)
-  | Detect, [ x; pattern ] ->
+  | (Detect | Replace _), x :: pattern :: replacement ->
     let parsed r =
-      row, [ x; C.remake ~typ:(T.single Regex) pattern (Constant (Regex r)) ]
+      if row = Replace { every = true } && Regex.matches_empty r
+      then
+        fail
+          pattern.span
+          Wrong_arguments
+          (Printf.sprintf
+             "The pattern %s can match empty text, so str_replace_all has no fixed \
+              places to change. Make it match at least one character, for example with + \
+              instead of *"
+             (Regex.source r));
+      row, x :: C.remake ~typ:(T.single Regex) pattern (Constant (Regex r)) :: replacement
     in
     (match known pattern with
      | None -> row, values
      | Some (Text s) -> parsed (Regex.exactly s)
      | Some (Regex r) -> parsed r
      | Some _ ->
-       fail pattern.span Type_mismatch "str_detect needs a Regex or a constant String")
+       fail
+         pattern.span
+         Type_mismatch
+         (Prelude.row_name row ^ " needs a Regex or a constant String"))
   | Parse (Date_text, invalid), [ x; format ] ->
     (match known format with
      | Some (Text s) ->
@@ -273,9 +288,11 @@ let specialized ctx (row : Prelude.row) (values : C.expr list) =
 let settle ctx =
   let unsettled (row : Prelude.row) (values : C.expr list) =
     match row, values with
-    | Detect, [ _; { node = Constant (Regex _); _ } ]
+    | (Detect | Replace _), _ :: { node = Constant (Regex _); _ } :: _
     | Parse (Date_text, _), [ _; { node = Constant (Picture _); _ } ] -> false
-    | (Detect | Parse (Date_text, _) | Floor_month), [ _; _ ] | Absolute, [ _ ] -> true
+    | (Detect | Parse (Date_text, _) | Floor_month), [ _; _ ]
+    | Replace _, [ _; _; _ ]
+    | Absolute, [ _ ] -> true
     | _ -> false
   in
   C.rewrite (fun (e : C.expr) ->
@@ -285,6 +302,73 @@ let settle ctx =
        | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
        | row, values -> C.remake e (Builtin (row, values)))
     | _ -> e)
+;;
+
+let match_record span pattern =
+  let field (group : Regex.group) =
+    let text = T.single String in
+    group.name, if group.optional then T.optional text else text
+  in
+  Option.iter
+    (fun group ->
+       fail
+         span
+         Wrong_arguments
+         (Printf.sprintf
+            "The group %s in %s can match more than once, so d.%s has no single value. \
+             Put the repetition inside the group, as in (?<%s>(?:...)+)"
+            group
+            (Regex.source pattern)
+            group
+            group))
+    (Regex.repeated_group pattern);
+  (Regex.whole_match, T.single String) :: List.map field (Regex.groups pattern)
+;;
+
+let split_fields ctx fields (f : C.expr) =
+  match f.node with
+  | Lambda ([ found ], body) ->
+    let ids = List.map (fun (name, _) -> ctx.fresh name) fields in
+    let field (e : C.expr) id (_, typ) = C.remake ~typ e (C.Variable id) in
+    let body =
+      C.rewrite
+        (fun (e : C.expr) ->
+           match e.node with
+           | Field ({ node = Variable id; _ }, name) when id.stamp = found.stamp ->
+             let id, declared =
+               List.combine ids fields |> List.find (fun (_, (n, _)) -> n = name)
+             in
+             field e id declared
+           | Variable id when id.stamp = found.stamp ->
+             C.remake
+               e
+               (C.Record (List.map2 (fun id f -> fst f, field e id f) ids fields))
+           | _ -> e)
+        body
+    in
+    ids, body
+  | _ -> invalid_arg "Builtins.split_fields: not a function of one value"
+;;
+
+let replacement_of ctx (pattern : C.expr) (replacement : Syntax.expr) =
+  let record () =
+    match ctx.constant pattern with
+    | Some (Regex r) -> match_record pattern.span r
+    | _ -> [ Regex.whole_match, T.single String ]
+  in
+  let taken fields = T.single (Record (T.closed fields)) in
+  match replacement.form with
+  | Lambda (ps, body) -> ctx.lambda replacement.span ps body [ taken (record ()) ]
+  | _ ->
+    let f = ctx.expr replacement in
+    (match T.repr f.typ.base with
+     | Arrow ([ parameter ], result) ->
+       let typ = taken (record ()) in
+       expect f.span parameter typ;
+       let found = ctx.fresh "found" in
+       let call = C.Apply (f, [ make f.span typ (Variable found) ]) in
+       make f.span f.typ (Lambda ([ found ], make f.span result call))
+     | _ -> f)
 ;;
 
 let rec apply ctx span n (b : Prelude.builtin) ~missing values =
@@ -302,6 +386,10 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     | Row (Map_each | Retain), [ xs; ({ form = Lambda (ps, body); _ } as f) ] ->
       let xs = ctx.expr xs in
       [ xs; ctx.lambda f.span ps body [ element xs ] ]
+    | Row (Replace _), [ x; pattern; replacement ] ->
+      let x = ctx.expr x
+      and pattern = ctx.expr pattern in
+      [ x; pattern; replacement_of ctx pattern replacement ]
     | Row Accumulate, [ xs; init; ({ form = Lambda (ps, body); _ } as f) ] ->
       let xs = ctx.expr xs
       and init = ctx.expr init in
@@ -316,6 +404,8 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
       | [] -> assert false
     in
     chain values
+  | Row (Replace _ as row), [ x; pattern; replacement ] ->
+    replaced ctx span row x pattern replacement
   | Row row, values ->
     let row, values =
       match row, values with
@@ -377,6 +467,53 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     make span (T.single Int) Count
   | Reduction r, [ v ] -> reduction ctx span n r missing v
   | _ -> fail span Wrong_arguments ("Wrong arguments to " ^ n)
+
+and replaced ctx span (row : Prelude.row) x pattern (replacement : C.expr) =
+  let every = row = Replace { every = true } in
+  let x, pattern =
+    match specialized ctx row [ x; pattern ] with
+    | _, [ x; pattern ] -> x, pattern
+    | _ -> invalid_arg "Builtins.replaced: specialized changes the arguments"
+  in
+  let ids, body =
+    match T.repr replacement.typ.base, pattern.node with
+    | Arrow _, Constant (Regex r) ->
+      split_fields ctx (match_record pattern.span r) replacement
+    | Arrow _, _ ->
+      let what, written = Option.get (constant_argument row) in
+      Diagnostic.needs_constant pattern.span ~what ~written
+    | _ -> [], replacement
+  in
+  let given = parts body.span body.typ in
+  if T.presence_now given.presence = Some true
+  then
+    fail
+      body.span
+      Type_mismatch
+      (Printf.sprintf
+         "The replacement can be missing, and %s inserts text. Give it a value with ??, \
+          as in d.area ?? \"\""
+         (Prelude.row_name row));
+  T.set_presence given.presence false;
+  if every && T.shape_now given.shape = Some Columnar
+  then
+    fail
+      body.span
+      Unsupported_feature
+      "The replacement in str_replace_all reads a column. It can read only the match and \
+       values from outside the table so far";
+  scalar_row
+    ctx
+    span
+    ~reads_missing:false
+    (function
+      | [ x; pattern; body ] ->
+        let f = make body.span (T.fresh ctx.level) (C.Lambda (ids, body)) in
+        C.Builtin (row, [ x; pattern; f ])
+      | _ -> invalid_arg "Builtins.replaced: scalar_row changes the arguments")
+    [ T.single String; T.single Regex; T.single String ]
+    (T.single String)
+    [ x; pattern; body ]
 
 and reduction ctx span n r missing (v : C.expr) =
   let pv =
