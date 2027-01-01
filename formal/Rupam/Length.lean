@@ -256,7 +256,7 @@ theorem Sized.each_proved (left : Sized .vector) (right : Sized .vector)
     (right.measure_sound vectors knownRight second).symm
   have lengths : xs.length = ys.length := Int.ofNat.inj equal
   rw [Sized.eval, first, second]
-  exact if_pos lengths
+  simp [both, sideBySide, lengths]
 
 theorem Sized.each_refuted (left : Sized .vector) (right : Sized .vector)
     (knownLeft : left.measure = some ⟨m, []⟩) (knownRight : right.measure = some ⟨n, []⟩)

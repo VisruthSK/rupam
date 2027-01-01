@@ -783,32 +783,26 @@ module Traversal (Grammar : GRAMMAR) = struct
       | _ -> None
     in
     let same a b = if Length.equal a b then Some a else None in
-    let given parameters xs =
-      List.fold_left2
-        (fun inner (id : id) x ->
-           match measure known x with
-           | Some found -> Length.add id.stamp found inner
-           | None -> Length.forget id.stamp inner)
-        known
-        parameters
-        xs
-    in
     let without ids known =
       List.fold_left (fun known (id : id) -> Length.forget id.stamp known) known ids
     in
     let inside ids xs body =
-      let hidden =
-        List.concat
-          (List.map2
-             (fun (id : id) x ->
-                if measure known x = None && vector x then [ id.stamp ] else [])
-             ids
-             xs)
+      let given = List.map2 (fun (id : id) x -> id.stamp, x, measure known x) ids xs in
+      let inner =
+        List.fold_left
+          (fun inner (stamp, _, found) ->
+             match found with
+             | Some found -> Length.add stamp found inner
+             | None -> Length.forget stamp inner)
+          known
+          given
       in
-      Option.bind
-        (measure (given ids xs) body)
-        (fun found ->
-           if List.exists (Length.mentions found) hidden then None else Some found)
+      let hidden (stamp, x, found) =
+        if found = None && vector x then Some stamp else None
+      in
+      let hidden = List.filter_map hidden given in
+      Option.bind (measure inner body) (fun found ->
+        if List.exists (Length.mentions found) hidden then None else Some found)
     in
     match e.node with
     | Constant (Int i | Number i) -> Some (Length.exactly (Integer.to_int i))
@@ -1060,8 +1054,16 @@ module Traversal (Grammar : GRAMMAR) = struct
     | _ -> "combine"
   ;;
 
-  let rec line_up ~named known (e : Ground.t tree) =
+  let rec line_up ~named known (e : Ground.t tree) = line_up_beside [] ~named known e
+
+  and line_up_beside settled ~named known (e : Ground.t tree) =
+    let line_up = line_up_beside settled in
     match e.node with
+    | _ when List.mem_assq e settled -> List.assq e settled
+    | Call ({ args; inline; _ } as call) ->
+      let lined = List.map (line_up ~named known) args in
+      let inline = line_up_beside (List.combine args lined) ~named known inline in
+      remake e (Call { call with args = lined; inline })
     | Let (id, value, body) ->
       let value = line_up ~named known value in
       let known =
