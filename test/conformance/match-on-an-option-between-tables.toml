@@ -1,0 +1,21 @@
+status = "active"
+title = "A function chooses between two tables by an option"
+section = "syntax.md#patterns"
+program = '''`top(t, ties) := match ties { Keep => t |> filter(a > 1), Drop => t |> filter(a > 2) }`; `t |> top(Keep)` and `t |> top(Drop)`'''
+expected = '''each call gives the table of its arm'''
+
+[run]
+source = '''
+type Ties = | Keep | Drop
+t := Table([{a = 1}, {a = 2}, {a = 3}])
+top(t, ties) := match ties { Keep => t |> filter(a > 1), Drop => t |> filter(a > 2) }
+kept := t |> top(Keep) |> mutate(ties := "keep")
+dropped := t |> top(Drop) |> mutate(ties := "drop")
+r := bind_rows(kept, dropped)
+'''
+
+[expect]
+value = '''a,ties
+2,"keep"
+3,"keep"
+3,"drop"'''

@@ -580,14 +580,15 @@ and declares_constructors ctx owner =
 and constructed ctx span named args =
   match constructor ctx.env span named with
   | Some (Constructor { scheme; arity }) ->
+    let tag = Scope.unaliased named.tag in
     let values = List.map (fun (_, a) -> expr ctx a) args in
     if List.length values <> arity
-    then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" named.tag arity);
+    then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" tag arity);
     (match T.instantiate ctx.level scheme with
      | { base = Arrow (params, result); _ } ->
        List.iter2 (fun p (v : C.expr) -> expect v.span p v.typ) params values;
-       make span result (Construct (named.tag, values))
-     | t -> make span t (Construct (named.tag, [])))
+       make span result (Construct (tag, values))
+     | t -> make span t (Construct (tag, [])))
   | _ -> fail span Unknown_constructor ("Unknown constructor " ^ named.tag)
 
 and name ctx span reference n =
@@ -610,7 +611,7 @@ and name ctx span reference n =
             function that calls it with the constant")
     | Some (Helper h) -> Some (passed ctx span n h)
     | Some (Constructor { scheme; arity = 0 }) ->
-      Some (make (T.instantiate ctx.level scheme) (Construct (n, [])))
+      Some (make (T.instantiate ctx.level scheme) (Construct (Scope.unaliased n, [])))
     | Some (Shared_constructor _) ->
       Some (constructed ctx span { owner = None; tag = n } [])
     | Some (Wrapper _) ->
