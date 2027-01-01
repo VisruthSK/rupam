@@ -8,7 +8,7 @@ expected = '''the columns `id` and `a`'''
 source = '''
 t := Table([{a = 1, b = 2, c = 3}])
 pick(t, ...columns) := t |> select(...columns)
-t |> pick(id := b, a)
+r := t |> pick(id := b, a)
 '''
 
 [expect]

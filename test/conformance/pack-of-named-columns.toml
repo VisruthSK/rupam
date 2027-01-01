@@ -8,7 +8,7 @@ expected = '''the columns `id` and `total`'''
 source = '''
 t := Table([{a = 1, b = 2, c = 3}])
 relabel(t, ...names: {...new}) := t |> select(...names)
-t |> relabel(id := b, total := a)
+r := t |> relabel(id := b, total := a)
 '''
 
 [expect]
