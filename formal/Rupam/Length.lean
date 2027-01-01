@@ -84,7 +84,7 @@ def Quantity.between (first last : Quantity) : Option Quantity :=
     some (first.items last)
   else none
 
-theorem Quantity.between_at (found : first.between last = some count) (lengths : Nat → Nat) :
+theorem Quantity.between_at {first last count : Quantity} (found : first.between last = some count) (lengths : Nat → Nat) :
     count.at lengths = ((last.at lengths - first.at lengths + 1).toNat : Int) := by
   rw [← Quantity.items_at]
   unfold Quantity.between at found
@@ -139,7 +139,7 @@ def Sized.eval (vectors : Nat → List Int) : Sized kind → Option kind.Value
   | .named vector => some (vectors vector)
   | .listed xs => some xs
   | .range first last =>
-    both (fun x y => some ((List.range (y - x + 1).toNat).map fun k => x + (k : Int)))
+    both (fun x y => some ((List.range (y - x + 1).toNat).map fun (k : Nat) => x + (k : Int)))
       (first.eval vectors) (last.eval vectors)
   | .mapped f xs => (xs.eval vectors).map fun items => items.map f
   | .chosen condition yes no => if condition then yes.eval vectors else no.eval vectors
