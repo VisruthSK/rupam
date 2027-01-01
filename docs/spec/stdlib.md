@@ -162,7 +162,7 @@ ordering is UTF-8 byte order.
 ## Regex
 
 Literal characters, `.`, character classes and ranges, `\d \w \s` and
-negations, `^ $`, groups, non-capturing groups, named groups, alternation,
+negations, `^ $`, `\b \B`, groups, non-capturing groups, named groups, alternation,
 and `* + ? {m,n}` with lazy forms. Each explicit repetition count is at most
 1000. A quantified expression may expand to at most 1000 atoms, counting all
 alternatives and nested repetitions. For an unbounded repetition the minimum
@@ -174,6 +174,12 @@ value, so `str_detect("3x5", "3.5")` is `FALSE` and `str_detect("3x5", r"3.5")` 
 `TRUE`. Match leftmost-first,
 nonoverlapping; dot excludes newline, anchors match the string boundaries, and
 shorthand classes use ASCII digit/word/whitespace definitions on every target.
+`\b` matches between a `\w` character and a character that is not one, or the start
+or end of the text; `\B` matches everywhere else. Neither can be in a character class.
+The ASCII definitions of `\d`, `\w`, `\s`, `\b` and `\B` will change to cover Unicode
+([brief](../briefs/unicode-patterns.md)). `\"` writes a quote, as in `r"^\"\w+\"$"`.
+A pattern always compares case, and there is no flag to ignore it: lower the text
+first, as in `str_detect(str_to_lower(x), r"^north")`.
 Unicode text is otherwise matched by code point. Unmatched extraction is `None`, not an
 empty string; all-match functions return empty vectors when no match exists.
 A dialect without a matching lowering rejects the construct rather than
