@@ -593,7 +593,9 @@ results are compared. A pending case is specified but not yet implemented.
 | cell-group-by-record | Record as a grouping key | `summarize(n := n(), by = owner)` | `unsupported-feature`: a field groups, a whole record does not | active |
 | cell-join-by-record | Record as a join key | `inner_join(other, by = owner)` | `unsupported-feature`: a field joins, a whole record does not | active |
 | cell-join-record | Record column of a joined table | `left_join` that finds no match | the missing record gives missing fields | active |
+| cell-missing-item | A missing item in a vector in a cell | `Table([{tags = ["a", None]}, {tags = ["b"]}])` | the items may be missing, and the vectors may not | active |
 | cell-missing-record | Field of a missing record in a cell | `owner.login` where a row has no owner | `None`, and the field is optional | active |
+| cell-missing-vector | A missing vector beside vectors in a literal table | `Table([{tags = None}, {tags = ["a"]}, {tags = []}])` | the column may be missing, and a missing vector stays apart from an empty one | active |
 | cell-rename-field | A field path given to rename | `rename(name := owner.name)` | `unsupported-feature`, naming `mutate` | active |
 | cell-select-others | A field path beside every other column | `select(..., name := owner.name)` | `unsupported-feature`, naming `mutate` | active |
 | cell-values-kept | Records and vectors beside other columns | `filter` and `arrange` by another column | each cell stays with its row, an empty vector included | active |
@@ -775,6 +777,21 @@ results are compared. A pending case is specified but not yet implemented.
 | supplied-domain-reads-binding | A supplied domain reads a binding named like a column | `complete(k := [^k, 1], fill = {v = n})` beside a binding `k` | the binding supplies the value | active |
 | table-with-missing-fields | Table from records with missing fields and bindings | records whose fields hold `None`, a date, a binding and a field order of their own | fields match by name, a field that holds `None` is optional | active |
 | unlisted-pivot-level | Unlisted pivot level | `pivot_wider(names_from = k, values_from = v, levels = [a])` where a key is not a level | the run fails with `pivot-shape` | active |
+| unnest-drops-empty | Unnest a vector and drop empty ones | `unnest(tags, empty = drop)` | one row for each item; a row with an empty vector is left out | active |
+| unnest-keeps-empty | Unnest a vector and keep empty ones | `unnest(tags, empty = keep)` | a row with an empty vector stays, with a missing item | active |
+| unnest-keeps-missing | Unnest and keep missing vectors | `unnest(tags, empty = drop, missing = keep)` | a missing vector gives one row, an empty one gives none | active |
+| unnest-keeps-order | A total order survives unnest | `arrange(desc(id)) \|> unnest(tags, empty = drop)`, then `slice_head(n = 2)` | the sort ties on no row, so the order of the items is decided | active |
+| unnest-missing-beside-vector | A missing vector beside one that is present | `unnest(names, sizes, empty = drop, missing = keep)` | `length-mismatch`, naming the vector that is missing | active |
+| unnest-missing-error | Unnest with missing vectors as an error | `unnest(tags, empty = drop, missing = error)` | `missing-under-error` | active |
+| unnest-needs-empty | Unnest without saying what an empty vector does | `unnest(tags)` | `wrong-arguments`, which asks for `empty =` | active |
+| unnest-needs-policy | Unnest vectors that may be missing | `unnest(tags, empty = drop)` where `tags` is optional | `missing-policy-required` | active |
+| unnest-nested-vectors | Unnest one level of nested vectors | `unnest` twice on `[[Int]]` | each call opens one level | active |
+| unnest-pairs-columns | Unnest two columns in pairs | `unnest(names, sizes, empty = drop)` | the first item of one beside the first of the other | active |
+| unnest-records | Unnest a vector of records | `unnest(place, empty = keep)`, then paths into the records | each record keeps its fields, and a path is optional where the vector was empty | active |
+| unnest-scalar-column | Unnest a column without vectors | `unnest(id, empty = drop)` | `type-mismatch` | active |
+| unnest-skips-before-pairing | Skip a missing vector before pairing | `unnest(names, sizes, empty = drop, missing = skip)` | the row with a missing vector is left out | active |
+| unnest-skips-missing | Unnest and skip missing vectors | `unnest(tags, empty = keep, missing = skip)` | a missing vector gives no row, an empty one gives one | active |
+| unnest-unequal-lengths | Unnest vectors of different lengths | `unnest(names, sizes, empty = drop)` with 2 names and 1 size | `length-mismatch`; nothing is repeated to fill the gap | active |
 
 ### [Reading and writing](tables.md#reading-and-writing)
 

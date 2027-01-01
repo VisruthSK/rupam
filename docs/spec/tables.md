@@ -34,6 +34,7 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 | `left_join`, `inner_join`, `right_join`, `full_join`, `semi_join`, `anti_join` | joins |
 | `pivot_longer(cols = selector, names_to := k, values_to := v)` | columns to key/value rows |
 | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` | key/value rows to columns |
+| `unnest(a, b, empty = drop)` | one row for each item of a vector in a cell |
 | `bind_rows(t, ...)` | concatenate tables by column name |
 | `expand(a, b)` | all combinations of supplied or observed domains |
 | `complete(a, b)` | retain observations and add absent combinations |
@@ -359,6 +360,19 @@ students |> left_join(gradebook, by = [name, (years == age)], relationship = one
   Absent cells are `None` unless a compatible `values_fill` is supplied;
   observed missing cells are unchanged. Output columns follow level order.
   Output is unique on the id combination (required key only if nonoptional).
+- `unnest(a, empty = drop)` gives each item of the vector in `a` a row of its own.
+  The item takes the column's place, and every other column repeats beside it.
+  - `empty` is required. `drop` leaves out a row whose vector is empty. `keep`
+    gives it one row where `a` is missing, so `a` is optional in the result.
+  - If a vector may be missing, `missing =` is required too. `skip` leaves the row
+    out, `keep` gives one row where `a` stays missing, and `error` stops the run.
+  - `unnest(a, b, empty = drop)` takes the items in pairs. A row whose vectors
+    differ in length is a `length-mismatch`, and so is a missing vector beside one
+    that is present. A policy of `skip` removes the row before that check.
+  - Rows keep their order, and the items of a vector keep theirs. If the input's
+    order was total, the result's is too. Otherwise a verb that needs a total
+    order needs a new `arrange`. Keys are lost.
+  - A record is not unnested: read its fields.
 - `bind_rows` uses the union of names in first-appearance order. Common types
   are inferred per column; absent columns become optional. Incompatible
   nominal types are errors. It does not establish order.

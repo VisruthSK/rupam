@@ -2,6 +2,7 @@ import Rupam.Core
 import Rupam.Policy
 import Rupam.Grouped
 import Rupam.Lifting
+import Rupam.Unnest
 import Rupam.Scope
 import Rupam.Application
 import Rupam.Deferred

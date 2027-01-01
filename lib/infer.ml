@@ -1298,7 +1298,12 @@ and rows_table ctx span (rows : Syntax.expr) rest =
       items;
     let column name : C.literal_column =
       let cells = List.map (fun (_, fields) -> expr ctx (List.assoc name fields)) items in
-      if List.for_all (fun (c : C.expr) -> c.node = Absent) cells
+      let absent (c : C.expr) = c.node = Absent in
+      let vectors =
+        List.exists (fun (c : C.expr) -> T.vector_element c.typ <> None) cells
+      in
+      let missing_vector c = vectors && absent c in
+      if List.for_all absent cells
       then
         fail
           rows.span
@@ -1306,22 +1311,33 @@ and rows_table ctx span (rows : Syntax.expr) rest =
           (Printf.sprintf "Every record holds None for %s, so its type is unknown" name);
       List.iter
         (fun (c : C.expr) ->
-           if T.vector_element c.typ = None then ignore (single c);
+           if T.vector_element c.typ = None && not (missing_vector c)
+           then ignore (single c);
            Verbs.literal_cell c)
         cells;
-      match (list ctx rows.span cells).node with
-      | List cells ->
-        let first = (List.hd cells).typ in
+      let written = List.filter (fun c -> not (missing_vector c)) cells in
+      match (list ctx rows.span written).node with
+      | List written ->
+        let first = (List.hd written).typ in
         let order =
-          followed rows.span ctx.level (List.map (fun (c : C.expr) -> c.typ) cells)
+          followed rows.span ctx.level (List.map (fun (c : C.expr) -> c.typ) written)
         in
         let single = { (T.single (T.cell first).base) with order } in
         let typ =
-          if List.exists (fun (c : C.expr) -> T.is_optional c.typ) cells
+          if List.exists (fun (c : C.expr) -> T.is_optional (T.cell c.typ)) cells
           then T.optional single
           else single
         in
         Verbs.held_in_cell rows.span typ;
+        let _, cells =
+          List.fold_left_map
+            (fun written cell ->
+               if missing_vector cell
+               then written, C.retype typ cell
+               else List.tl written, List.hd written)
+            written
+            cells
+        in
         { column = name; holds = typ; cells }
       | _ -> assert false
     in

@@ -199,6 +199,13 @@ module type TABLES = sig
     -> R_syntax.expr
 
   val drop : R_syntax.expr -> string list -> R_syntax.expr
+  val missing_cell : R_syntax.expr -> R_syntax.expr
+
+  val unnest
+    :  R_syntax.expr
+    -> (string * Ground.t) list
+    -> keep_empty:bool
+    -> R_syntax.expr
 
   val with_orders
     :  R_syntax.expr

@@ -793,8 +793,16 @@ let step ~checked ~scalar span : C.step -> P.link list =
   | Take n -> [ at "head" [ P.Positional (P.Int (string_of_int n)) ] ]
   | Distinct _ -> [ at "unique" [ P.Keyword ("maintain_order", P.Bool true) ] ]
   | Validate _ -> []
-  | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ ->
-    invalid_arg "the session checks an assertion and never pipes it"
+  | Assert_key _ | Assert_present _ | Assert_total _ | Assert_aligned _ | Assert_cutoff _
+    -> invalid_arg "the session checks an assertion and never pipes it"
+  | Unnest { columns; keep_empty } ->
+    [ at
+        "explode"
+        [ P.Positional (P.names (List.map fst columns))
+        ; P.Keyword ("empty_as_null", P.Bool keep_empty)
+        ; P.Keyword ("keep_nulls", P.Bool true)
+        ]
+    ]
   | Pivot_longer { ids; columns; names_to; values_to; _ } ->
     [ at
         "unpivot"
@@ -994,13 +1002,15 @@ let staged ~checked ~scalar (s : C.stage) =
   | Assert_key columns -> P.call "rp_assert_key" [ P.names columns ]
   | Assert_present columns -> P.call "rp_assert_present" [ P.names columns ]
   | Assert_total columns -> P.call "rp_assert_total" [ P.names columns ]
+  | Assert_aligned columns -> P.call "rp_assert_aligned" [ P.names columns ]
   | Assert_cutoff { place; count; columns } ->
     P.call
       "rp_assert_cutoff"
       [ P.Str place; P.Int (string_of_int count); P.names columns ]
   | Pivot_wider { ids; names_from; levels; _ } ->
     P.call "rp_pivot_keys" [ apply (); P.names ids; P.Str names_from; P.names levels ]
-  | Select _ | Rename _ | Take _ | Sample _ | Distinct _ | Pivot_longer _ -> computed []
+  | Select _ | Rename _ | Take _ | Sample _ | Distinct _ | Pivot_longer _ | Unnest _ ->
+    computed []
   | Expand grid | Complete { grid; _ } ->
     verified ~by:grid.within (Checks.domain_conditions ~stops grid)
 ;;

@@ -141,6 +141,10 @@ and ('t, 'e) operation =
       ; fill : ('t, 'e) filling option
       ; discovered : bool
       }
+  | Unnest of
+      { columns : (string * 't) list
+      ; keep_empty : bool
+      }
   | Expand of ('t, 'e) cross
   | Complete of
       { grid : ('t, 'e) cross
@@ -151,6 +155,7 @@ and ('t, 'e) operation =
   | Assert_key of string list
   | Assert_present of string list
   | Assert_total of string list
+  | Assert_aligned of string list
   | Assert_cutoff of
       { place : string
       ; count : int

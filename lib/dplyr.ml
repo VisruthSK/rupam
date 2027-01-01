@@ -501,6 +501,8 @@ module type TABLES = sig
   val nests_ordered_windows : bool
   val sample : R.expr -> by:string list -> n:R.expr -> seed:R.expr -> R.expr
   val drop : R.expr -> string list -> R.expr
+  val missing_cell : R.expr -> R.expr
+  val unnest : R.expr -> (string * T.t) list -> keep_empty:bool -> R.expr
   val with_orders : R.expr -> (string * C.direction) list list -> R.expr
 
   val running
@@ -880,6 +882,7 @@ module Make (Tables : TABLES) = struct
         kind
         invalid
         (go s)
+    | Builtin (Present, [ x ]) when T.held x.typ -> R.Not (Tables.missing_cell (go x))
     | Builtin (row, args) ->
       let args = List.map written (Host.patterns Tables.dialect row args) in
       Option.value (Tables.builtin row args) ~default:(builtin row args)
@@ -1193,8 +1196,13 @@ module Make (Tables : TABLES) = struct
            keys)
     | Take n -> R.Call (R.Name "slice_head", [ R.Named ("n", R.Number (string_of_int n)) ])
     | Distinct _ -> R.call "distinct" []
-    | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ | Validate _ ->
-      invalid_arg "the session checks an assertion and never pipes it"
+    | Assert_key _
+    | Assert_present _
+    | Assert_total _
+    | Assert_aligned _
+    | Assert_cutoff _
+    | Validate _ -> invalid_arg "the session checks an assertion and never pipes it"
+    | Unnest _ -> invalid_arg "An unnest lowers through Tables.unnest"
     | Pivot_longer { columns; names_to; values_to; _ } ->
       R.qualified
         "tidyr"
@@ -1244,8 +1252,10 @@ module Make (Tables : TABLES) = struct
     | Assert_key _
     | Assert_present _
     | Assert_total _
+    | Assert_aligned _
     | Assert_cutoff _
     | Pivot_longer _
+    | Unnest _
     | Validate _
     | Pivot_wider _ -> []
     | Expand grid | Complete { grid; _ } -> grid.within
@@ -1309,6 +1319,7 @@ module Make (Tables : TABLES) = struct
       [ repeated edge columns (R.call "rp_cutoff_tied" [ R.strings columns ]) ]
     | Assert_total columns ->
       [ repeated input columns (R.call "rp_order_tied" [ R.strings columns ]) ]
+    | Assert_aligned columns -> [ R.call "rp_aligned" [ input; R.strings columns ] ]
     | Pivot_wider { ids; names_from; levels; _ } ->
       let key = R.Column names_from in
       [ flagged
@@ -1331,6 +1342,7 @@ module Make (Tables : TABLES) = struct
     | Sample _
     | Distinct _
     | Pivot_longer _
+    | Unnest _
     | Expand _
     | Complete _ -> []
   ;;
@@ -1347,8 +1359,10 @@ module Make (Tables : TABLES) = struct
     | Assert_key _
     | Assert_present _
     | Assert_total _
+    | Assert_aligned _
     | Assert_cutoff _
     | Pivot_longer _
+    | Unnest _
     | Pivot_wider _ -> []
     | Validate checks -> List.map snd checks
     | Expand _ -> []
@@ -1554,8 +1568,14 @@ module Make (Tables : TABLES) = struct
     in
     let output =
       match s.step with
-      | Assert_key _ | Assert_present _ | Assert_total _ | Assert_cutoff _ | Validate _ ->
-        input
+      | Assert_key _
+      | Assert_present _
+      | Assert_total _
+      | Assert_aligned _
+      | Assert_cutoff _
+      | Validate _ -> input
+      | Unnest { columns; keep_empty } ->
+        located (Tables.unnest input columns ~keep_empty)
       | Pivot_wider
           { ids; names_from; values_from; levels; fill = filling; discovered = _ } ->
         let fill =
@@ -1996,6 +2016,46 @@ module Tibbles = struct
   ;;
 
   let drop table names = R.pipe table (R.call "select" [ R.Negate (all_of names) ])
+  let missing_cell cell = R.qualified "vctrs" "vec_detect_missing" [ R.Positional cell ]
+
+  let unnest input columns ~keep_empty =
+    let names = List.map fst columns in
+    let missing = List.exists (fun (_, typ) -> T.is_optional typ) columns in
+    let keeps = keep_empty || missing in
+    let input =
+      if keep_empty || not missing
+      then input
+      else (
+        let first = R.Column (List.hd names) in
+        let filled = R.Binary (Greater, R.call "lengths" [ first ], R.Number "0") in
+        R.pipe input (R.call "filter" [ R.Binary (Either, missing_cell first, filled) ]))
+    in
+    let item (name, (typ : T.t)) =
+      let typ =
+        match typ.base with
+        | Nested vector -> T.cell (T.position vector)
+        | _ -> invalid_arg "unnest opens vectors"
+      in
+      R.Named (name, cells ~scalar:(fun _ -> R.Null) typ [])
+    in
+    let record (_, (typ : T.t)) =
+      match typ.base with
+      | Nested { base = Record _; _ } -> true
+      | _ -> false
+    in
+    R.pipe
+      input
+      (R.qualified
+         "tidyr"
+         "unchop"
+         ([ R.Positional (all_of names) ]
+          @ (if keeps then [ R.Named ("keep_empty", R.Logical true) ] else [])
+          @
+          if missing || List.exists record columns
+          then [ R.Named ("ptype", R.Call (R.Name "list", List.map item columns)) ]
+          else []))
+  ;;
+
   let adapters = Adapters.dplyr
   let inline_helpers = false
   let dialect = Regex.Icu
@@ -2789,6 +2849,32 @@ module Tidypolars = struct
       "with_columns"
       [ R.Named (name, if (T.cell holds).base = Int then as_column holds field else field)
       ]
+  ;;
+
+  let missing_cell cell = R.call "is.na" [ cell ]
+
+  let unnest input columns ~keep_empty =
+    let opened =
+      meth
+        (frame input)
+        "explode"
+        [ R.Positional (R.strings (List.map fst columns))
+        ; R.Named ("empty_as_null", R.Logical keep_empty)
+        ; R.Named ("keep_nulls", R.Logical true)
+        ]
+    in
+    let whole (name, (typ : T.t)) =
+      match typ.base with
+      | Nested vector when (T.cell (T.position vector)).base = Int ->
+        let item = T.position vector in
+        Some
+          (R.Positional
+             (as_column item (R.Call (pl "col", [ R.Positional (R.String name) ]))))
+      | _ -> None
+    in
+    match List.filter_map whole columns with
+    | [] -> opened
+    | numbers -> meth opened "with_columns" numbers
   ;;
 
   let bind_rows tables =

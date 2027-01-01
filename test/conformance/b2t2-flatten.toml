@@ -1,5 +1,4 @@
-status = "pending"
-reason = '''a cell cannot hold several values yet; `unnest` is decided but not specified'''
+status = "active"
 title = "flatten"
 section = "b2t2.md#table-api"
 program = '''one row for each quiz score of `gradebookSeq`'''
@@ -15,7 +14,7 @@ gradebook_seq := Table(
   ]
 )
 
-result := gradebook_seq |> unnest(quizzes)
+result := gradebook_seq |> unnest(quizzes, empty = drop)
 '''
 
 [expect]

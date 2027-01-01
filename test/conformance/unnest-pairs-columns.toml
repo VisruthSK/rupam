@@ -1,0 +1,18 @@
+status = "active"
+title = "Unnest two columns in pairs"
+section = "tables.md#reshaping-and-combining"
+program = '''`unnest(names, sizes, empty = drop)`'''
+expected = '''the first item of one beside the first of the other'''
+
+[run]
+source = '''
+boxes := Table([{id = 1, names = ["a", "b"], sizes = [10, 20]}, {id = 2, names = ["c"], sizes = [30]}])
+result := boxes |> unnest(names, sizes, empty = drop)
+'''
+
+[expect]
+type = '''Table<{id: Int, names: String, sizes: Int}>'''
+value = '''id,names,sizes
+1,"a",10
+1,"b",20
+2,"c",30'''

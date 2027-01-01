@@ -1,0 +1,21 @@
+status = "active"
+title = "Unnest a vector of records"
+section = "tables.md#reshaping-and-combining"
+program = '''`unnest(place, empty = keep)`, then paths into the records'''
+expected = '''each record keeps its fields, and a path is optional where the vector was empty'''
+
+[run]
+source = '''
+cities := Table([
+  {city = "Oslo", place = [{name = "a", at = {lat = 1.5}}, {name = "b", at = {lat = 2.5}}]},
+  {city = "Lima", place = []}
+])
+result := cities |> unnest(place, empty = keep) |> select(city, name := place.name, lat := place.at.lat)
+'''
+
+[expect]
+type = '''Table<{city: String, name: String?, lat: Float?}>'''
+value = '''city,name,lat
+"Oslo","a",1.5
+"Oslo","b",2.5
+"Lima",None,None'''

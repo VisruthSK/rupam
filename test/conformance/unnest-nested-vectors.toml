@@ -1,0 +1,19 @@
+status = "active"
+title = "Unnest one level of nested vectors"
+section = "tables.md#reshaping-and-combining"
+program = '''`unnest` twice on `[[Int]]`'''
+expected = '''each call opens one level'''
+
+[run]
+source = '''
+grids := Table([{id = 1, rows = [[1, 2], [3]]}, {id = 2, rows = [[4]]}])
+result := grids |> unnest(rows, empty = drop) |> unnest(rows, empty = drop)
+'''
+
+[expect]
+type = '''Table<{id: Int, rows: Int}>'''
+value = '''id,rows
+1,1
+1,2
+1,3
+2,4'''

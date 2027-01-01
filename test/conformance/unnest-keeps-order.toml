@@ -1,0 +1,17 @@
+status = "active"
+title = "A total order survives unnest"
+section = "tables.md#reshaping-and-combining"
+program = '''`arrange(desc(id)) |> unnest(tags, empty = drop)`, then `slice_head(n = 2)`'''
+expected = '''the sort ties on no row, so the order of the items is decided'''
+
+[run]
+source = '''
+people := Table([{id = 1, tags = ["x", "y"]}, {id = 2, tags = []}, {id = 3, tags = ["z"]}])
+result := people |> assert_key(id) |> arrange(desc(id)) |> unnest(tags, empty = drop) |> slice_head(n = 2)
+'''
+
+[expect]
+type = '''Table<{id: Int, tags: String}>'''
+value = '''id,tags
+3,"z"
+1,"x"'''

@@ -563,12 +563,6 @@ let holds_table typ =
   | _ -> false
 ;;
 
-let nested (e : C.expr) =
-  match e.typ.base with
-  | Record _ | Nested _ -> true
-  | _ -> false
-;;
-
 let rec path (e : C.expr) =
   match e.node with
   | Column _ -> true
@@ -583,15 +577,21 @@ module Visited = Hashtbl.Make (struct
     let hash (e : t) = Hashtbl.hash e.span
   end)
 
+let tests_presence (e : C.expr) =
+  match e.node with
+  | Builtin (Present, [ cell ]) -> path cell
+  | _ -> false
+;;
+
 let reads_cells_by_field e =
   let visited = Visited.create 16 in
   let rec visit (e : C.expr) =
-    if not (path e || Visited.mem visited e)
+    if not (path e || tests_presence e || Visited.mem visited e)
     then (
       Visited.add visited e ();
       List.iter
         (fun (part : C.expr) ->
-           if nested part && Ground.rows part.typ <> None
+           if Ground.held part.typ && Ground.rows part.typ <> None
            then
              fail
                part.span
@@ -608,7 +608,7 @@ let reads_cells_by_field e =
 ;;
 
 let checked_operand (e : C.expr) =
-  if nested e
+  if Ground.held e.typ
   then
     fail
       e.span

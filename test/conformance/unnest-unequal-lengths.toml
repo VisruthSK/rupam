@@ -1,0 +1,14 @@
+status = "active"
+title = "Unnest vectors of different lengths"
+section = "tables.md#reshaping-and-combining"
+program = '''`unnest(names, sizes, empty = drop)` with 2 names and 1 size'''
+expected = '''`length-mismatch`; nothing is repeated to fill the gap'''
+
+[run]
+source = '''
+boxes := Table([{id = 1, names = ["a", "b"], sizes = [10]}])
+result := boxes |> unnest(names, sizes, empty = drop)
+'''
+
+[expect]
+diagnostic = "length-mismatch"
