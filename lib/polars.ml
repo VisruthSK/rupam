@@ -953,7 +953,11 @@ let staged ~checked ~scalar (s : C.stage) =
   let apply () =
     frame_function (fun frame -> chain frame (step ~checked ~scalar s.at s.step))
   in
-  let stops e = not (columnar e) in
+  let stops (e : C.expr) =
+    match e.node with
+    | Halt _ -> false
+    | _ -> not (columnar e)
+  in
   let verified ~by = function
     | [] -> P.call "rp_unchecked" [ apply () ]
     | conditions ->
