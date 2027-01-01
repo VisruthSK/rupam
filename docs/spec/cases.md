@@ -900,6 +900,7 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | coalesce-operator | Coalesce operator | `income ?? income2 ?? 0.0` with `income2` failing where `income` is present | no failure; result `Float`; `revenue ?? 0.0 > 1.0` parses as `(revenue ?? 0.0) > 1.0` | active |
 | coalesce-removes-missingness | Coalesce removes missingness | `mutate(s := coalesce(cost, 0.0))` | `s : Float` | active |
+| match-on-none-tests-presence | A match on None is a presence test | `known(x) := match x { None => FALSE, _ => TRUE }`; `t \|> filter(known(b)) \|> mutate(c: Int := b + 1)` | accepted: a row that `known` keeps has `b`, as with `some(b)` | active |
 
 ### [Strings](stdlib.md#strings)
 
