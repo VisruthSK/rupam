@@ -129,6 +129,7 @@ val is_optional : t -> bool
 val option_value : t -> t option
 val vector_element : t -> t option
 val element : t -> t
+val cell : t -> t
 val scalar : t -> base
 val resolve : t -> t
 val resolve_row : row -> row

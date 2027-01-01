@@ -1,0 +1,23 @@
+status = "pending"
+reason = '''functions of a whole vector or record in a cell are not built yet'''
+title = "Vector in a cell as a value"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`mutate(n := length(tags))`'''
+expected = '''the number of items in each row'''
+
+[run]
+source = '''
+repos := Table(
+  [
+    {id = 1, owner = {login = "ada", site = Some("a.org")}, tags = ["x", "y"]},
+    {id = 2, owner = {login = "bob", site = None}, tags = []}
+  ]
+)
+result := repos |> mutate(n := length(tags)) |> select(id, n)
+'''
+
+[expect]
+type = '''Table<{id: Int, n: Int}>'''
+value = '''id,n
+1,2
+2,0'''

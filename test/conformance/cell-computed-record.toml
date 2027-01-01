@@ -1,0 +1,16 @@
+status = "pending"
+reason = '''a record computed from columns cannot be stored yet'''
+title = "Computed record in a column"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`mutate(r := {x = id, y = 2})`'''
+expected = '''a record in each row'''
+
+[run]
+source = '''
+result := Table([{id = 1}]) |> mutate(r := {x = id, y = 2})
+'''
+
+[expect]
+type = '''Table<{id: Int, r: {x: Int, y: Int}}>'''
+value = '''id,r
+1,{x = 1, y = 2}'''

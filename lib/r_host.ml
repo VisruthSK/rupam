@@ -389,7 +389,8 @@ let rec pieces digits (shape : Host.display) v =
       "}"
       (List.map
          (fun (name, field) ->
-            R.String (name ^ " = ") :: pieces digits field (R.Element (v, R.String name)))
+            R.String (Identifier.quote name ^ " = ")
+            :: pieces digits field (R.Element (v, R.String name)))
          fields)
 
 and written digits shape v =

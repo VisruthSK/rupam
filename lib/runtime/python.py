@@ -226,7 +226,8 @@ def rp_format(v, shape, digits=17):
         return (
             "{"
             + ", ".join(
-                f"{name} = {rp_format(v[name], s, digits)}" for name, s in shape[1]
+                f"{(label or [name])[0]} = {rp_format(v[name], s, digits)}"
+                for name, s, *label in shape[1]
             )
             + "}"
         )

@@ -62,6 +62,7 @@ let valid s =
 ;;
 
 let backtick name = "`" ^ String.concat "``" (String.split_on_char '`' name) ^ "`"
+let after_dot name = if valid name then name else backtick name
 
 let quote name =
   if valid name && not (Hashtbl.mem keywords name) then name else backtick name

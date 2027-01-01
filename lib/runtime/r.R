@@ -129,7 +129,8 @@ rp_format <- function(v, shape, digits = 17) {
         vapply(
           shape[[2]],
           function(f) {
-            paste0(f[[1]], " = ", rp_format(v[[f[[1]]]], f[[2]], digits))
+            label <- if (length(f) > 2) f[[3]] else f[[1]]
+            paste0(label, " = ", rp_format(v[[f[[1]]]], f[[2]], digits))
           },
           ""
         ),

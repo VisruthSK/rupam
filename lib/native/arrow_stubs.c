@@ -311,23 +311,10 @@ CAMLprim value rupam_arrow_cells(value handle, value v_offset, value v_limit, va
   CAMLreturn(columns);
 }
 
-CAMLprim value rupam_arrow_value(value handle, value v_row, value v_col) {
-  CAMLparam3(handle, v_row, v_col);
-  CAMLlocal2(payload, answer);
-  result *r = live(handle);
-  int64_t row = Long_val(v_row), col = Long_val(v_col);
-  if (row < 0 || row >= r->rows || col < 0 || col >= r->schema.n_children)
-    caml_invalid_argument("cell index");
-  int64_t low = 0, high = r->batches;
-  while (low < high) {
-    int64_t mid = low + (high - low) / 2;
-    if (r->starts[mid + 1] <= row) low = mid + 1; else high = mid;
-  }
-  struct ArrowError error;
-  struct ArrowArrayView *v = batch(r, low, &error);
-  if (!v) caml_failwith("The result file has an unreadable batch");
-  struct ArrowArrayView *column = v->children[col];
-  row -= r->starts[low];
+static value typed(struct ArrowArrayView *column, struct ArrowSchema *schema, int64_t row,
+                   int64_t per_second) {
+  CAMLparam0();
+  CAMLlocal3(payload, answer, part);
   if (ArrowArrayViewIsNull(column, row)) CAMLreturn(Val_int(0));
   if (column->dictionary) {
     row = ArrowArrayViewGetIntUnsafe(column, row);
@@ -344,7 +331,7 @@ CAMLprim value rupam_arrow_value(value handle, value v_row, value v_col) {
     case NANOARROW_TYPE_INT32: case NANOARROW_TYPE_INT64:
     case NANOARROW_TYPE_UINT8: case NANOARROW_TYPE_UINT16: case NANOARROW_TYPE_UINT32:
       tag = 1;
-      payload = caml_copy_int64(ArrowArrayViewGetIntUnsafe(column, row) / r->per_second[col]);
+      payload = caml_copy_int64(ArrowArrayViewGetIntUnsafe(column, row) / per_second);
       break;
     case NANOARROW_TYPE_HALF_FLOAT: case NANOARROW_TYPE_FLOAT: case NANOARROW_TYPE_DOUBLE:
       tag = 2;
@@ -357,11 +344,53 @@ CAMLprim value rupam_arrow_value(value handle, value v_row, value v_col) {
       payload = caml_alloc_initialized_string(s.size_bytes, s.data);
       break;
     }
+    case NANOARROW_TYPE_LIST: case NANOARROW_TYPE_LARGE_LIST: {
+      int64_t start = ArrowArrayViewListChildOffset(column, row);
+      int64_t length = ArrowArrayViewListChildOffset(column, row + 1) - start;
+      int64_t units = time_units_per_second(schema->children[0]);
+      tag = 6;
+      payload = caml_alloc(length, 0);
+      for (int64_t i = 0; i < length; i++) {
+        part = typed(column->children[0], schema->children[0], start + i, units);
+        Store_field(payload, i, part);
+      }
+      break;
+    }
+    case NANOARROW_TYPE_STRUCT:
+      tag = 7;
+      payload = caml_alloc(column->n_children, 0);
+      for (int64_t i = 0; i < column->n_children; i++) {
+        struct ArrowSchema *field = schema->children[i];
+        part = caml_alloc(2, 0);
+        Store_field(payload, i, part);
+        Store_field(part, 0, caml_copy_string(field->name));
+        answer = typed(column->children[i], field, row, time_units_per_second(field));
+        Store_field(part, 1, answer);
+      }
+      break;
     default: CAMLreturn(Val_int(1));
   }
   answer = caml_alloc(1, tag);
   Store_field(answer, 0, payload);
   CAMLreturn(answer);
+}
+
+CAMLprim value rupam_arrow_value(value handle, value v_row, value v_col) {
+  CAMLparam3(handle, v_row, v_col);
+  result *r = live(handle);
+  int64_t row = Long_val(v_row), col = Long_val(v_col);
+  if (row < 0 || row >= r->rows || col < 0 || col >= r->schema.n_children)
+    caml_invalid_argument("cell index");
+  int64_t low = 0, high = r->batches;
+  while (low < high) {
+    int64_t mid = low + (high - low) / 2;
+    if (r->starts[mid + 1] <= row) low = mid + 1; else high = mid;
+  }
+  struct ArrowError error;
+  struct ArrowArrayView *v = batch(r, low, &error);
+  if (!v) caml_failwith("The result file has an unreadable batch");
+  struct ArrowArrayView *column = v->children[col];
+  CAMLreturn(typed(column, r->schema.children[col], row - r->starts[low], r->per_second[col]));
 }
 
 CAMLprim value rupam_arrow_close(value handle) {

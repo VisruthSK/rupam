@@ -380,14 +380,7 @@ and node ctx (x : Syntax.expr) : C.expr =
       (Record fields)
   | Field ({ form = Name (Bare, owner); _ }, tag) when declares_constructors ctx owner ->
     constructed ctx span { owner = Some owner; tag } []
-  | Field (v, n) ->
-    let v = here v in
-    let t = T.fresh ctx.level in
-    expect
-      span
-      (T.single (Record { fields = [ n, t ]; rest = Some (T.fresh_base ctx.level) }))
-      v.typ;
-    make t (Field (v, n))
+  | Field (v, n) -> field ctx span (here v) n
   | Local (n, v, body) -> local ctx span n v body
   | Set (name, value, body) ->
     let setting = setting ~span name value in
@@ -530,6 +523,37 @@ and list ctx span (xs : C.expr list) =
     in
     let order = followed span ctx.level ps in
     make span (T.vector { T.shape; presence; base = value; order }) (List xs)
+
+and field ctx span (record : C.expr) name =
+  let held = T.fresh ctx.level in
+  let holds =
+    T.Record { fields = [ name, held ]; rest = Some (T.fresh_base ctx.level) }
+  in
+  match T.shape_now record.typ.shape, T.is_optional record.typ with
+  | Some Column, missing ->
+    expect_base span holds record.typ.base;
+    let cell = T.cell held in
+    let cell = if missing then T.optional cell else cell in
+    make span (T.column cell) (Field (record, name))
+  | Some Scalar, true ->
+    expect_base span holds record.typ.base;
+    let id = fresh_id ctx.env "record" in
+    let present = make span (T.present record.typ) (Variable id) in
+    let typ = T.optional held in
+    make
+      span
+      typ
+      (Match
+         ( record
+         , [ { pattern = Missing; guard = None; body = make span typ Absent }
+           ; { pattern = Present (Bind id)
+             ; guard = None
+             ; body = make span held (Field (present, name))
+             }
+           ] ))
+  | _ ->
+    expect span (T.single holds) record.typ;
+    make span held (Field (record, name))
 
 and match_present ctx span (subject : C.expr) arms =
   match T.presence_now subject.typ.presence, subject.typ with
@@ -1239,8 +1263,8 @@ and rows_table ctx span (rows : Syntax.expr) rest =
           (Printf.sprintf "Every record holds None for %s, so its type is unknown" name);
       List.iter
         (fun (c : C.expr) ->
-           ignore (single c);
-           ignore (Verbs.storable c.span c))
+           if T.vector_element c.typ = None then ignore (single c);
+           Verbs.literal_cell c)
         cells;
       match (list ctx rows.span cells).node with
       | List cells ->
@@ -1248,7 +1272,7 @@ and rows_table ctx span (rows : Syntax.expr) rest =
         let order =
           followed rows.span ctx.level (List.map (fun (c : C.expr) -> c.typ) cells)
         in
-        let single = { (T.single (T.scalar first)) with order } in
+        let single = { (T.single (T.cell first).base) with order } in
         let typ =
           if List.exists (fun (c : C.expr) -> T.is_optional c.typ) cells
           then T.optional single

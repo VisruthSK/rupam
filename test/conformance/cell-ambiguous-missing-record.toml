@@ -1,0 +1,13 @@
+status = "active"
+title = "Optional record whose fields are all optional"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`{x: Int?}?` in a cell'''
+expected = '''`unsupported-column-type`: R cannot tell a missing record from missing fields'''
+
+[run]
+source = '''
+result := Table([{id = 1, r = {x = Some(1)}}, {id = 2, r = None}])
+'''
+
+[expect]
+diagnostic = "unsupported-column-type"

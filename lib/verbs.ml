@@ -37,22 +37,77 @@ let join_keys =
 
 let column span (t : C.table) name = Terms.column 1 span (C.row t) name
 
-let storable span (value : C.expr) =
-  match T.scalar value.typ with
-  | Regex -> fail span Unsupported_column_type "A Regex cannot be a column"
-  | Variant _ as base ->
-    fail
-      span
-      Unsupported_column_type
-      (T.display_base base ^ " values cannot be stored in a column yet")
+let rec held_in_cell span (typ : T.t) =
+  let refused message = fail span Unsupported_column_type message in
+  let part (typ : T.t) =
+    match T.repr typ.base with
+    | Enum { name; _ } ->
+      refused
+        (Printf.sprintf
+           "A record or a vector in a cell cannot hold the enum %s yet. Store \
+            String(value) instead"
+           name)
+    | _ -> held_in_cell span typ
+  in
+  match T.repr typ.base with
+  | Regex ->
+    refused "A column cannot hold a Regex, because no file or data frame stores one"
+  | (Variant _ | Tuple _ | Arrow _) as base ->
+    refused
+      (Printf.sprintf "A column cannot hold values of type %s yet" (T.display_base base))
   | Table _ -> Terms.table_in_cell span
-  | _ when T.vector_element value.typ <> None ->
+  | Nested vector -> part { vector with shape = T.known_shape Scalar }
+  | Record { fields; _ } ->
+    List.iter (fun (_, field) -> part field) fields;
+    if T.is_optional typ && List.for_all (fun (_, field) -> T.is_optional field) fields
+    then
+      refused
+        (Printf.sprintf
+           "A column cannot hold %s: every field may be missing, so R stores a missing \
+            record and a record of missing fields in the same way. Add a field that is \
+            always present"
+           (T.display typ))
+  | _ -> ()
+;;
+
+let nested (typ : T.t) =
+  match T.repr typ.base with
+  | Record _ | Nested _ -> true
+  | _ -> false
+;;
+
+let literal_cell (cell : C.expr) =
+  let rec written (e : C.expr) =
+    let holds = Option.value (T.vector_element e.typ) ~default:e.typ in
+    match e.node with
+    | Absent -> ()
+    | Record fields -> List.iter (fun (_, field) -> written field) fields
+    | List items -> List.iter written items
+    | _ when nested holds ->
+      fail
+        e.span
+        Unsupported_feature
+        (Printf.sprintf
+           "Table cannot take this %s from a name or a computation yet. Write it out \
+            here, as in {a = 1} or [{a = 1}]"
+           (T.display e.typ))
+    | _ -> ()
+  in
+  written cell;
+  held_in_cell cell.span (T.cell cell.typ)
+;;
+
+let storable span (value : C.expr) =
+  if T.vector_element value.typ <> None
+  then
     fail
       span
       Row_domain_mismatch
       "A vector does not line up with a table's rows. Join a table that holds the \
-       values, or compute them from this table's columns"
-  | _ -> T.element value.typ
+       values, or compute them from this table's columns";
+  let stored = T.element value.typ in
+  held_in_cell span stored;
+  stored
 ;;
 
 let typ (t : C.table) name =
@@ -154,7 +209,41 @@ let private_ (t : C.table) e =
 ;;
 
 let everything (t : C.table) = { t with restricted = C.names t }
-let add = C.add_stage
+
+let key_columns = function
+  | C.Distinct names
+  | Assert_key names
+  | Assert_total names
+  | Assert_cutoff { columns = names; _ }
+  | Mutate { by = names; _ }
+  | Summarize { by = names; _ }
+  | Sample { by = names; _ } -> Some names
+  | Pivot_longer _ | Pivot_wider _ | Expand _ | Complete _ -> None
+  | Filter _ | Select _ | Rename _ | Arrange _ | Take _ | Validate _ | Assert_present _ ->
+    Some []
+;;
+
+let not_a_key span (t : C.table) names =
+  List.iter
+    (fun name ->
+       match List.assoc_opt name t.schema with
+       | Some typ when nested typ ->
+         fail
+           span
+           Unsupported_feature
+           (Printf.sprintf
+              "%s holds %s, which cannot group, join, sort or reshape rows. Use one of \
+               its fields in a column of its own"
+              name
+              (T.display typ))
+       | Some _ | None -> ())
+    names
+;;
+
+let add span step (t : C.table) =
+  not_a_key span t (Option.value (key_columns step) ~default:(List.map fst t.schema));
+  C.add_stage span step t
+;;
 
 (* One physical listing of levels per column, so that rows from two tables combine. *)
 let relisted span (t : C.table) name onto =
@@ -659,76 +748,6 @@ let ordered_for reading ?by entry t =
   | Some (span, name) -> with_total_order ?by span name entry t
 ;;
 
-let select context span (t : C.table) (arguments : arguments) =
-  let excluded, included =
-    List.partition
-      (function
-        | None, { form = Unary (Negate, _); _ } -> true
-        | _ -> false)
-      arguments
-  in
-  let excluded = List.map snd excluded in
-  let kept names = List.map (fun n -> n, n) names in
-  let chosen =
-    if included = []
-    then kept (selected context span t excluded)
-    else
-      List.concat_map
-        (function
-          | None, x -> kept (selected context span t (x :: excluded))
-          | Some fresh, x -> [ label_name (argument_label fresh), resolve t x ])
-        included
-      |> once
-  in
-  if not (distinct (List.map fst chosen))
-  then fail span Duplicate_name "Two selected columns have the same name";
-  let (t, _), chosen =
-    List.fold_left_map
-      (fun ((t : C.table), used) (output, source) ->
-         if List.mem source used
-         then (
-           let copy = unused (C.names t) output in
-           (copied span t source copy, used), (output, copy))
-         else (t, source :: used), (output, source))
-      (t, [])
-      chosen
-  in
-  let selected = List.map snd chosen in
-  let changes = List.filter (fun (output, source) -> output <> source) chosen in
-  let kept =
-    let order =
-      match t.order with
-      | (None | Some { sorted = []; _ }) as order -> order
-      | Some { sorted = _ :: _; _ } ->
-        C.project_order t (List.map (fun n -> Option.get (C.column_id t n)) selected)
-    in
-    { t with
-      schema = List.map (fun n -> n, typ t n) selected
-    ; keys = List.filter (List.for_all (fun c -> List.mem c selected)) t.keys
-    ; order
-    ; restricted = List.filter (fun n -> List.mem n selected) t.restricted
-    ; refinements = List.filter (fun (n, _) -> List.mem n selected) t.refinements
-    ; relations =
-        List.filter
-          (fun (x, _, y, _) -> List.mem x selected && List.mem y selected)
-          t.relations
-    }
-  in
-  let kept = add span (Select selected) kept in
-  if changes = []
-  then kept
-  else (
-    let result = rename_columns changes (add span (Rename changes) kept) in
-    result)
-;;
-
-let pull context span (t : C.table) column =
-  let name = column_name column in
-  if List.mem name t.restricted
-  then fail span Restricted_output (name ^ " is restricted, so its values cannot be shown");
-  select context span (with_total_order span "pull" t t) [ None, column ]
-;;
-
 let existing span t keys =
   List.iter (fun k -> ignore (column span t k)) keys;
   keys
@@ -898,6 +917,98 @@ let assign context span (t : C.table) ~by name (value : C.expr) =
     span
     (Mutate { name; value; by })
     { t with schema; restricted; refinements; relations }
+;;
+
+let select context span (t : C.table) (arguments : arguments) =
+  let excluded, included =
+    List.partition
+      (function
+        | None, { form = Unary (Negate, _); _ } -> true
+        | _ -> false)
+      arguments
+  in
+  let excluded = List.map snd excluded in
+  let t, included =
+    List.fold_left_map
+      (fun t argument ->
+         match argument with
+         | Some fresh, ({ form = Field _; _ } as x) ->
+           let value = context.expression ~rows:Nonempty t x in
+           (match value.node with
+            | Field _ when C.shape value = Columnar -> ()
+            | _ ->
+              fail
+                x.span
+                Invalid_selector
+                (Format.expression x
+                 ^ " is not a field of a column. select takes a column, or a path such \
+                    as owner.name; compute anything else in mutate first"));
+           let name = unused (C.names t) (label_name (argument_label fresh)) in
+           ( assign context span t ~by:[] name value
+           , (Some fresh, { x with form = Name (Column, name) }) )
+         | argument -> t, argument)
+      t
+      included
+  in
+  let kept names = List.map (fun n -> n, n) names in
+  let chosen =
+    if included = []
+    then kept (selected context span t excluded)
+    else
+      List.concat_map
+        (function
+          | None, x -> kept (selected context span t (x :: excluded))
+          | Some fresh, x -> [ label_name (argument_label fresh), resolve t x ])
+        included
+      |> once
+  in
+  if not (distinct (List.map fst chosen))
+  then fail span Duplicate_name "Two selected columns have the same name";
+  let (t, _), chosen =
+    List.fold_left_map
+      (fun ((t : C.table), used) (output, source) ->
+         if List.mem source used
+         then (
+           let copy = unused (C.names t) output in
+           (copied span t source copy, used), (output, copy))
+         else (t, source :: used), (output, source))
+      (t, [])
+      chosen
+  in
+  let selected = List.map snd chosen in
+  let changes = List.filter (fun (output, source) -> output <> source) chosen in
+  let kept =
+    let order =
+      match t.order with
+      | (None | Some { sorted = []; _ }) as order -> order
+      | Some { sorted = _ :: _; _ } ->
+        C.project_order t (List.map (fun n -> Option.get (C.column_id t n)) selected)
+    in
+    { t with
+      schema = List.map (fun n -> n, typ t n) selected
+    ; keys = List.filter (List.for_all (fun c -> List.mem c selected)) t.keys
+    ; order
+    ; restricted = List.filter (fun n -> List.mem n selected) t.restricted
+    ; refinements = List.filter (fun (n, _) -> List.mem n selected) t.refinements
+    ; relations =
+        List.filter
+          (fun (x, _, y, _) -> List.mem x selected && List.mem y selected)
+          t.relations
+    }
+  in
+  let kept = add span (Select selected) kept in
+  if changes = []
+  then kept
+  else (
+    let result = rename_columns changes (add span (Rename changes) kept) in
+    result)
+;;
+
+let pull context span (t : C.table) column =
+  let name = column_name column in
+  if List.mem name t.restricted
+  then fail span Restricted_output (name ^ " is restricted, so its values cannot be shown");
+  select context span (with_total_order span "pull" t t) [ None, column ]
 ;;
 
 type mutation =
@@ -1841,6 +1952,7 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   in
   List.iter
     (fun key ->
+       not_a_key span left [ key ];
        let left = column span left key
        and right = column span right key in
        try T.unify_base (T.scalar left) (T.scalar right) with
@@ -1880,7 +1992,11 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   in
   let optional_left = kind = Right || kind = Full
   and optional_right = kind = Left || kind = Full in
-  let lift optional typ = if optional then T.optional typ else typ in
+  let lift optional typ =
+    let typ = if optional then T.optional typ else typ in
+    held_in_cell span typ;
+    typ
+  in
   let schema =
     List.map
       (fun (n, typ) ->

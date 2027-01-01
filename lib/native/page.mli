@@ -35,5 +35,7 @@ val of_arrow
 
 val lines : ?limit:int -> digits:int -> t -> (part * string) list list
 val plain : digits:int -> t -> string list
+val nested : Ground.t -> bool
+val literal : Ground.t -> Arrow_result.value -> string
 val format_cell : digits:int -> Ground.t -> string option -> string option
 val summary : t -> string

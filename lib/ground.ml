@@ -197,6 +197,7 @@ let option_value t =
 
 let element t = if is_vector t then t else { t with shape = Some Scalar }
 let position t = { t with shape = Some Scalar }
+let cell t = if is_vector t then single (Nested t) else position t
 
 let numeric = function
   | Int | Float -> true

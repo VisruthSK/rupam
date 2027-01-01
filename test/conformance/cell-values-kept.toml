@@ -1,0 +1,22 @@
+status = "active"
+title = "Records and vectors beside other columns"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`filter` and `arrange` by another column'''
+expected = '''each cell stays with its row, an empty vector included'''
+
+[run]
+source = '''
+repos := Table(
+  [
+    {id = 1, owner = {login = "ada", site = Some("a.org")}, tags = ["x", "y"]},
+    {id = 2, owner = {login = "bob", site = None}, tags = []}
+  ]
+)
+result := repos |> filter(id > 0) |> arrange(desc(id))
+'''
+
+[expect]
+type = '''Table<{id: Int, owner: {login: String, site: String?}, tags: [String]}>'''
+value = '''id,owner,tags
+2,{login = "bob", site = None},[]
+1,{login = "ada", site = "a.org"},["x", "y"]'''

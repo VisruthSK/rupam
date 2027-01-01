@@ -109,7 +109,7 @@ let spanning rule lexbuf =
 
 let opened token (start : Lexing.position) finish =
   match token with
-  | TEMPLATE -> { start with pos_cnum = start.pos_cnum + 1 }
+  | DOT | TEMPLATE -> { start with pos_cnum = start.pos_cnum + 1 }
   | PATH_TEMPLATE -> { start with pos_cnum = start.pos_cnum + 2 }
   | _ -> finish
 
@@ -164,6 +164,10 @@ rule token context = parse
  | "\r\n" | '\n' | '\r' { Lexing.new_line lexbuf; END }
  | id as s { word (name lexbuf.lex_start_p s) }
  | '`' { spanning (quoted (Buffer.create 16)) lexbuf }
+ | '.' ([' ' '\t']* as gap) (id as s)
+   { let first = advanced lexbuf.lex_start_p (1 + String.length gap) in
+     Queue.add (NAME (name first s), first, lexbuf.lex_curr_p) context.tokens;
+     DOT }
  | number as n { INT (digits n) }
  | number ('.' number exponent? | exponent) as n { FLOAT (digits n) }
  | '"' { string (literal Text context lexbuf) lexbuf }

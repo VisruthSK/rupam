@@ -6,5 +6,6 @@
   rupam_case
   reference
   toml
+  yojson
   astring
   threads.posix))

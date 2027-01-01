@@ -56,7 +56,9 @@ let rec written float = function
   | List vs -> "[" ^ String.concat ", " (List.map (written float) vs) ^ "]"
   | Record fs ->
     "{"
-    ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ written float v) fs)
+    ^ String.concat
+        ", "
+        (List.map (fun (n, v) -> Identifier.quote n ^ " = " ^ written float v) fs)
     ^ "}"
   | Variant (n, []) | Level (_, n) -> n
   | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
@@ -87,6 +89,15 @@ let rec bare = function
   | List vs -> List (List.map bare vs)
   | Record fields -> Record (List.map (fun (n, v) -> n, bare v) fields)
   | v -> v
+;;
+
+let rec in_type_order (typ : T.t) v =
+  match T.vector_element typ, typ.base, v with
+  | Some element, _, List vs -> List (List.map (in_type_order element) vs)
+  | None, Nested typ, v -> in_type_order typ v
+  | None, Record row, Record fields ->
+    Record (List.map (fun (n, t) -> n, in_type_order t (List.assoc n fields)) row.fields)
+  | _ -> v
 ;;
 
 let display typ v = written (Display.digits Display.default_digits) (wrapped typ v)
@@ -830,6 +841,7 @@ let rec eval env ?rows (e : C.expr) =
   | Field (x, n) ->
     (match here x with
      | Record fs -> List.assoc n fs
+     | Missing -> Missing
      | _ -> invalid_arg "Expected a record")
   | Member (x, set) ->
     (match here x, here set with
@@ -905,7 +917,8 @@ and table env (t : C.table) : frame =
     | Bind_rows tables -> bind env tables
     | Rows columns ->
       let column (c : C.literal_column) =
-        c.column, Array.of_list (List.map (fun e -> eval env e) c.cells)
+        ( c.column
+        , Array.of_list (List.map (fun e -> in_type_order c.holds (eval env e)) c.cells) )
       in
       { rows = List.length (List.hd columns).cells; columns = List.map column columns }
   in

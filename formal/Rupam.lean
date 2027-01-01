@@ -9,6 +9,7 @@ import Rupam.HigherOrder
 import Rupam.Pointwise
 import Rupam.Substitution
 import Rupam.Alignment
+import Rupam.Record
 import Rupam.Restriction
 import Rupam.Implicit
 import Rupam.Library

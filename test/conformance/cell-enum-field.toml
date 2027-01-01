@@ -1,0 +1,18 @@
+status = "pending"
+reason = '''a record or vector in a cell cannot hold an enum yet'''
+title = "Enum inside a record in a cell"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`{size = Small}` in a cell'''
+expected = '''the enum, as in a column'''
+
+[run]
+source = '''
+type Size = | Small | Large
+result := Table([{id = 1, r = {size = Small}}, {id = 2, r = {size = Large}}]) |> mutate(size := r.size) |> select(id, size)
+'''
+
+[expect]
+type = '''Table<{id: Int, size: Size}>'''
+value = '''id,size
+1,Small
+2,Large'''

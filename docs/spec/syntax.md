@@ -21,6 +21,9 @@
   quote any other name: `` `gross revenue` ``. A backtick inside is doubled.
 - Keywords: `in fn if else match match? type new deriving set contract
   import as and or not TRUE FALSE None end todo`.
+- Any keyword right after a dot is a name, so `owner.type` and `d.match` need no
+  backticks, and `rupam fmt` removes them. A field still needs them where it is
+  declared or built: `` {`type` = "User"} ``.
 - `todo` is a typed hole ([Agents](agent-interface.md#holes)).
 - `name := value` binds; `f(x) := body` defines a function and `fn(x) body`
   is an anonymous function. `let` is not a keyword, and a program that uses
@@ -160,7 +163,7 @@ sum           = product { ( "+" | "-" ) product } ;
 product       = negation { ( "*" | "/" | "%" ) negation } ;
 negation      = [ "-" ] power ;
 power         = postfix [ "^" negation ] ;
-postfix       = primary { "(" [ args ] ")" | "." ident | "[" index "]" } ;
+postfix       = primary { "(" [ args ] ")" | "." ( ident | keyword ) | "[" index "]" } ;
 args          = arg { "," arg } [ "," ] ;
 arg           = type_arg_name "=" type
               | arg_name ( "=" | ":=" ) expr | arg_name "=" record_type | expr | "_" ;
@@ -206,6 +209,7 @@ type_arg      = type | string ;
 (* literal, numeric_literal, string, ident, Ident and newline are lexical
    tokens defined by the lexical rules and literal forms above. bare_ident
    is an unquoted value identifier; quoted_ident is a backtick-quoted name.
+   keyword is any word in the list of keywords.
    ident admits either, subject to the surrounding context. *)
 ```
 

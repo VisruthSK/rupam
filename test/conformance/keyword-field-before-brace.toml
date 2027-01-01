@@ -1,0 +1,15 @@
+status = "active"
+title = "Field named `match` as the subject of a `match`"
+section = "syntax.md#lexical-rules"
+program = '''`match d.match { ... }`'''
+expected = '''the word after the dot is the field'''
+
+[run]
+source = '''
+d := {`match` = 2, `if` = {`in` = "deep"}}
+result := match d.match { 1 => "one", _ => d.if.in }
+'''
+
+[expect]
+type = '''String'''
+value = '''"deep"'''

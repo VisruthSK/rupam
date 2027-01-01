@@ -1,0 +1,24 @@
+status = "active"
+title = "Path through nested records"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`place.point.lat * 2.0`'''
+expected = '''plain dots at any depth, in any row computation'''
+
+[run]
+source = '''
+places := Table(
+  [
+    {id = 1, place = {name = "p", point = {lat = 1.5, on = d"2024-01-02"}}},
+    {id = 2, place = {name = "q", point = {lat = 2.5, on = d"2024-01-03"}}}
+  ]
+)
+result := places |>
+  filter(place.point.on > d"2024-01-02") |>
+  mutate(double := place.point.lat * 2.0) |>
+  select(id, double)
+'''
+
+[expect]
+type = '''Table<{id: Int, double: Float}>'''
+value = '''id,double
+2,5.0'''

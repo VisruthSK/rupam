@@ -1,0 +1,18 @@
+status = "active"
+title = "Record column of a joined table"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`left_join` that finds no match'''
+expected = '''the missing record gives missing fields'''
+
+[run]
+source = '''
+left := Table([{k = 1}, {k = 2}])
+right := Table([{k = 1, r = {x = 10}}])
+result := left |> left_join(right, by = k, relationship = many_to_one) |> mutate(x := r.x)
+'''
+
+[expect]
+type = '''Table<{k: Int, r: {x: Int}?, x: Int?}>'''
+value = '''k,r,x
+1,{x = 10},10
+2,None,None'''

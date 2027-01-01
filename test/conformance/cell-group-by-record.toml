@@ -1,0 +1,19 @@
+status = "active"
+title = "Record as a grouping key"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`summarize(n := n(), by = owner)`'''
+expected = '''`unsupported-feature`: a field groups, a whole record does not'''
+
+[run]
+source = '''
+repos := Table(
+  [
+    {id = 1, owner = {login = "ada", site = Some("a.org")}, tags = ["x", "y"]},
+    {id = 2, owner = {login = "bob", site = None}, tags = []}
+  ]
+)
+result := repos |> summarize(n := n(), by = owner)
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

@@ -203,7 +203,14 @@ let rec descriptor : display -> Yojson.Basic.t = function
   | Record fields ->
     `List
       [ `String "record"
-      ; `List (List.map (fun (n, field) -> `List [ `String n; descriptor field ]) fields)
+      ; `List
+          (List.map
+             (fun (n, field) ->
+                let label = Identifier.quote n in
+                `List
+                  ((`String n :: [ descriptor field ])
+                   @ if label = n then [] else [ `String label ]))
+             fields)
       ]
 ;;
 
