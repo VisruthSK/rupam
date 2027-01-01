@@ -222,9 +222,11 @@ let rec filled args : Host_code.t -> R.expr =
       | Greater -> Greater
       | Greater_equal -> Greater_equal
       | Less -> Less
+      | Less_equal -> Less_equal
       | Subtract -> Subtract
     in
     R.Binary (op, filled args a, filled args b)
+  | Not x -> R.Not (filled args x)
   | Applied (parameter, body, x) ->
     R.Call (R.Function ([ parameter ], filled args body), [ R.Positional (filled args x) ])
 ;;
@@ -347,8 +349,6 @@ let scalars (row : Prelude.row) args =
 let builtin (row : Prelude.row) args =
   match scalars row args, row, args with
   | Some e, _, _ -> e
-  | None, Pmin, [ a; b ] -> R.call "pmin" [ a; b ]
-  | None, Pmax, [ a; b ] -> R.call "pmax" [ a; b ]
   | None, Present, [ x ] -> R.Not (R.call "is.na" [ x ])
   | None, Absent, [ x ] -> R.call "is.na" [ x ]
   | None, _, _ -> invalid_arg "Wrong arguments to a builtin"
@@ -2571,8 +2571,6 @@ module Tidypolars = struct
   let builtin (row : Prelude.row) args =
     match row, args with
     | Round_digits, [ x; digits ] -> Some (R.call "round" [ x; digits ])
-    | Pmin, [ a; b ] -> Some (if_else (R.Binary (Less_equal, a, b)) a b)
-    | Pmax, [ a; b ] -> Some (if_else (R.Binary (Greater_equal, a, b)) a b)
     | _ -> None
   ;;
 

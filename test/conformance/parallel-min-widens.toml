@@ -1,0 +1,14 @@
+status = "active"
+title = "Parallel minimum of an Int and a Float"
+section = "stdlib.md#numbers"
+program = '''`pmin(n, 1.5)` and `reduce(xs, 9, pmin)`'''
+expected = '''Float results for an Int and a Float, and the smallest value when `pmin` is passed as a function'''
+
+[run]
+source = '''
+xs := [4, 2, 7]
+r := (pmin(1, 1.5), pmax(1, 1.5), reduce(xs, 9, pmin))
+'''
+
+[expect]
+value = "(1.0, 1.5, 2)"

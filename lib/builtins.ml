@@ -334,13 +334,6 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
     if row = Sorted then List.iter (fun v -> ignore (ordered v)) values;
-    let values =
-      match row, values with
-      | (Pmin | Pmax), [ a; b ] ->
-        let a, b, _ = common span a b in
-        [ a; b ]
-      | _ -> values
-    in
     let e =
       scalar_row
         ctx
@@ -364,6 +357,18 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
     in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
+    let values =
+      let unknown (param : T.t) =
+        match T.repr param.base with
+        | Var _ -> true
+        | _ -> false
+      in
+      match params, values with
+      | [ p; q ], [ a; b ] when unknown p && unknown q ->
+        let a, b, _ = common span a b in
+        [ a; b ]
+      | _ -> values
+    in
     scalar_row
       ctx
       span

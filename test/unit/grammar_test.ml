@@ -164,7 +164,10 @@ let%expect_test "each form of a solved node takes and gives its declared types" 
     "log of two values"
     amount.typ
     (Invoke (Function.named "log", None, [ amount; amount ]));
-  attempt "floor that changes type" count.typ (Builtin (Floor, [ amount ]));
+  attempt
+    "rounding that changes type"
+    count.typ
+    (Builtin (Round_digits, [ amount; count ]));
   attempt
     "mean of a Float"
     (Ground.single Float)

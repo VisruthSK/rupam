@@ -141,4 +141,38 @@ theorem countPresent_pos (f : α → α → α) (values : List (Option α)) :
     0 < countPresent values ↔ (reduceSkip f values).isSome = true := by
   rw [reduceSkip_isSome, countPresent, List.countP_pos_iff, List.any_eq_true]
 
+-- `pmin(a, b)` and `pmax(a, b)` in lib/library.rp.
+def pmin [LE α] [DecidableLE α] (a b : α) : α := if a ≤ b then a else b
+def pmax [LE α] [DecidableLE α] (a b : α) : α := if b ≤ a then a else b
+
+theorem pmin_is_one [LE α] [DecidableLE α] (a b : α) : pmin a b = a ∨ pmin a b = b := by
+  unfold pmin; split <;> simp
+
+theorem pmax_is_one [LE α] [DecidableLE α] (a b : α) : pmax a b = a ∨ pmax a b = b := by
+  unfold pmax; split <;> simp
+
+theorem pmin_le [LE α] [DecidableLE α] (refl : ∀ a : α, a ≤ a)
+    (total : ∀ a b : α, a ≤ b ∨ b ≤ a) (a b : α) : pmin a b ≤ a ∧ pmin a b ≤ b := by
+  unfold pmin
+  split
+  · exact ⟨refl a, by assumption⟩
+  · rename_i above
+    exact ⟨(total a b).resolve_left above, refl b⟩
+
+theorem le_pmax [LE α] [DecidableLE α] (refl : ∀ a : α, a ≤ a)
+    (total : ∀ a b : α, a ≤ b ∨ b ≤ a) (a b : α) : a ≤ pmax a b ∧ b ≤ pmax a b := by
+  unfold pmax
+  split
+  · exact ⟨refl a, by assumption⟩
+  · rename_i below
+    exact ⟨(total b a).resolve_left below, refl b⟩
+
+-- `floor(x)` is `x - x % 1.0`. On exact numbers that is the whole number at or below `x`.
+theorem floor_by_remainder (n d : Int) (positive : 0 < d) :
+    (n - n % d) % d = 0 ∧ n - n % d ≤ n ∧ n < n - n % d + d := by
+  have low := Int.emod_nonneg n (Int.ne_of_gt positive)
+  have high := Int.emod_lt_of_pos n positive
+  refine ⟨?_, by omega, by omega⟩
+  rw [Int.sub_emod, Int.emod_emod, Int.sub_self, Int.zero_emod]
+
 end Rupam

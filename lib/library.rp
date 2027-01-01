@@ -1,6 +1,20 @@
 abs(x) := if (x < 0) -x else x
+
+sqrt(x: Float) := {
+  size := abs(x)
+  near := size ^ 0.5
+  spread := near * 134217729.0
+  high := spread - (spread - near)
+  low := near - high
+  excess := high * high - size + 2.0 * high * low + low * low
+  if (near == 0.0) 0.0 else near - excess / (2.0 * near)
+}
+
+floor(x) := x - x % 1.0
 ceiling(x) := -floor(-x)
 trunc(x) := if (x < 0) ceiling(x) else floor(x)
+pmin(a, b) := if (a <= b) a else b
+pmax(a, b) := if (a >= b) a else b
 round(x) := if (x - floor(x) < ceiling(x) - x) floor(x) else if (x - floor(x) > ceiling(x) - x) ceiling(x) else if (floor(x) % 2.0 == 0.0) floor(x) else ceiling(x)
 sign(x): Int := if (x > 0) 1 else if (x < 0) -1 else 0
 length(x): Int := reduce(x, 0, fn(count, value) count + 1)

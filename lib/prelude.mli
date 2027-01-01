@@ -19,10 +19,7 @@ val conversion : string -> conversion option
 val expected : parsed -> string
 
 type row =
-  | Floor
   | Round_digits
-  | Pmin
-  | Pmax
   | Present
   | Absent
   | Detect

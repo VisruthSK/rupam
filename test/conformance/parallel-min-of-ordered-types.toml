@@ -1,0 +1,17 @@
+status = "active"
+title = "Parallel minimum of dates, text and enums"
+section = "stdlib.md#numbers"
+program = '''`pmin` and `pmax` on two dates, two strings and two values of `type Size = | Low | Mid | High deriving (comparable)`'''
+expected = '''the earlier and the later date, the first and the last text, and the lower and the higher level, not the first name'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High deriving (comparable)
+t := Table([{day = d"2026-01-02", text = "b", size = "Low"}, {day = d"2026-03-01", text = "d", size = "High"}]) |> mutate(size := as_enum(size, Size))
+r := t |> mutate(early := pmin(day, d"2026-02-01"), late := pmax(day, d"2026-02-01"), first := pmin(text, "c"), last := pmax(text, "c"), low := pmin(size, Mid), high := pmax(size, Mid)) |> select(early, late, first, last, low, high)
+'''
+
+[expect]
+value = '''early,late,first,last,low,high
+d"2026-01-02",d"2026-02-01","b","c",Low,Mid
+d"2026-02-01",d"2026-03-01","c","d",Mid,High'''

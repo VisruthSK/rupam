@@ -24,6 +24,7 @@ type t =
   ; range : range
   ; overflows : bool
   ; vectorised_in_r : bool
+  ; only_numbers : bool
   ; native : native
   ; whole_in_python : Host_code.t option
   ; hashes_in_python : bool
@@ -52,6 +53,7 @@ let external_
   ; range
   ; overflows
   ; vectorised_in_r
+  ; only_numbers = false
   ; native = { r; tidypolars; polars; python }
   ; whole_in_python = None
   ; hashes_in_python = false
@@ -59,7 +61,10 @@ let external_
 ;;
 
 let defined
+      ?domain
+      ?(range = Anything)
       ?(vectorised_in_r = false)
+      ?(only_numbers = false)
       name
       ~r
       ?(tidypolars = r)
@@ -71,10 +76,11 @@ let defined
   =
   { name
   ; signature = None
-  ; domain = None
-  ; range = Anything
+  ; domain
+  ; range
   ; overflows = false
   ; vectorised_in_r
+  ; only_numbers
   ; native = { r; tidypolars; polars; python }
   ; whole_in_python
   ; hashes_in_python
@@ -163,6 +169,23 @@ let by_sign over none under =
   meth (meth when_ "then" [ none ]) "otherwise" [ under ]
 ;;
 
+let extreme name ~python keeps =
+  let a = x
+  and b = arg 1 in
+  let kept = Operation (keeps, a, b) in
+  let when_ chain condition value = meth (chain [ condition ]) "then" [ value ] in
+  let first = when_ (call ~from:"pl" "when") kept a in
+  defined
+    name
+    ~vectorised_in_r:true
+    ~only_numbers:true
+    ~r:(call name [ a; b ])
+    ~tidypolars:(call ~from:"dplyr" "if_else" [ kept; a; b ])
+    ~polars:(when_ (meth first "when") (Not kept) b)
+    ~python:(call python [ a; b ])
+    ()
+;;
+
 let vector name ~r ~python = defined name ~r ~polars:python ~python ()
 
 let white_space =
@@ -177,7 +200,15 @@ let white_space =
 ;;
 
 let all =
-  [ maths "sqrt" ~domain:Nonnegative ~range:Above_zero_with_argument
+  [ defined
+      "sqrt"
+      ~domain:Nonnegative
+      ~range:Above_zero_with_argument
+      ~vectorised_in_r:true
+      ~r:(call "sqrt" [ x ])
+      ~polars:(meth x "sqrt" [])
+      ~python:(call ~from:"math" "sqrt" [ x ])
+      ()
   ; maths "exp" ~range:At_least_zero ~overflows:true
   ; maths "log" ~domain:Positive
   ; maths "log2" ~domain:Positive ~polars:(meth x "log" [ Whole 2 ])
@@ -218,6 +249,13 @@ let all =
       ~python:(call "abs" [ x ])
       ()
   ; defined
+      "floor"
+      ~vectorised_in_r:true
+      ~r:(call "floor" [ x ])
+      ~polars:(meth x "floor" [])
+      ~python:(call "float" [ call ~from:"math" "floor" [ x ] ])
+      ()
+  ; defined
       "ceiling"
       ~vectorised_in_r:true
       ~r:(call "ceiling" [ x ])
@@ -255,6 +293,8 @@ let all =
                , Operation (Less, given, Whole 0) )
            , x ))
       ()
+  ; extreme "pmin" ~python:"min" Less_equal
+  ; extreme "pmax" ~python:"max" Greater_equal
   ; vector "length" ~r:(double (call "length" [ x ])) ~python:(call "len" [ x ])
   ; vector "rev" ~r:(call "rev" [ x ]) ~python:(call "list" [ call "reversed" [ x ] ])
   ; (let python = call "list" [ call ~from:"dict" "fromkeys" [ x ] ] in
@@ -304,6 +344,7 @@ let domain f = f.domain
 let range f = f.range
 let overflows f = f.overflows
 let vectorised_in_r f = f.vectorised_in_r
+let only_numbers f = f.only_numbers
 let native f = f.native
 let whole_in_python f = f.whole_in_python
 let hashes_in_python f = f.hashes_in_python

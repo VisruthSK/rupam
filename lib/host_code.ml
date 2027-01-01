@@ -7,6 +7,7 @@ type operator =
   | Greater
   | Greater_equal
   | Less
+  | Less_equal
   | Subtract
 
 type t =
@@ -19,6 +20,7 @@ type t =
   | Method of t * string * argument list
   | Attribute of t * string
   | Operation of operator * t * t
+  | Not of t
   | Applied of string * t * t
 
 and argument =
@@ -49,7 +51,7 @@ let rec holes = function
   | Text _ | Whole _ | Name _ -> []
   | Call (_, args) -> List.concat_map given args
   | Method (x, _, args) -> holes x @ List.concat_map given args
-  | Attribute (x, _) -> holes x
+  | Attribute (x, _) | Not x -> holes x
   | Operation (_, a, b) | Applied (_, a, b) -> holes a @ holes b
 
 and given = function

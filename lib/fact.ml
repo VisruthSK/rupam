@@ -219,10 +219,7 @@ let applied parameters args (body : _ C.tree) =
 let same_type_operands (e : _ C.tree) =
   match (C.inlined e).node with
   | Unary (Negate, a) -> [ a ]
-  | Binary ((Add | Sub | Mul | Mod), a, b)
-  | Builtin ((Pmin | Pmax), [ a; b ])
-  | If (_, a, b)
-  | Coalesce (a, b) -> [ a; b ]
+  | Binary ((Add | Sub | Mul | Mod), a, b) | If (_, a, b) | Coalesce (a, b) -> [ a; b ]
   | Match (_, arms) -> List.map (fun (arm : _ C.branch) -> arm.body) arms
   | _ -> []
 ;;
@@ -306,7 +303,7 @@ let rec expanded : type t. t facts -> t C.tree -> t C.tree =
   | Apply ({ node = Variable helper; _ }, args) -> known helper args
   | Call { helper; args; _ } -> known helper args
   | Use { used; given; instance = None } -> known used given
-  | Invoke (_, Some { parameters; meaning }, args) ->
+  | Invoke (f, Some { parameters; meaning }, args) when Function.range f = Anything ->
     applied (List.map fst parameters) (List.map (expanded t) args) (expanded t meaning)
   | Column _ | Variable _ | Constant _ -> e
   | _ -> C.map (expanded t) e
@@ -344,6 +341,8 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
     | Constant (Int i | Number i) -> Interval.point ~integral (Integer.to_float i)
     | Constant (Float f) -> Interval.point ~integral f
     | Unary (Negate, a) -> Interval.negate (operand a)
+    | Binary (Sub, a, b) when is_fraction_of t a b ->
+      Interval.rounded ~low:Float.floor ~high:Float.floor (interval t a)
     | Binary (Sub, a, b) ->
       let by_operands = Interval.sub (operand a) (operand b) in
       (match
@@ -377,8 +376,6 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
          let positive = Interval.above ~integral:false ~closed:false 0.0 in
          let above a = Interval.subset (Interval.to_float (interval t a)) ~of_:positive in
          Interval.above ~integral:false ~closed:(not (List.for_all above args)) 0.0)
-    | Builtin (Floor, [ a ]) ->
-      Interval.rounded ~low:Float.floor ~high:Float.floor (interval t a)
     | Builtin (Round_digits, [ _; digits ])
       when Interval.subset
              (interval t digits)
@@ -411,6 +408,17 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
     | _ -> top
   in
   Interval.for_values ~integral (Interval.meet known computed)
+
+and is_fraction_of : type t. t facts -> t C.tree -> t C.tree -> bool =
+  fun t x e ->
+  match (C.inlined e).node with
+  | Binary (Mod, dividend, divisor) ->
+    Interval.subset (interval t divisor) ~of_:(Interval.point ~integral:false 1.0)
+    &&
+      (match subject_of t x, subject_of t dividend with
+      | Some x, Some dividend -> same x dividend
+      | _ -> false)
+  | _ -> false
 
 and within : type t. t facts -> C.id -> t C.tree -> t facts =
   fun t id value ->
@@ -998,8 +1006,16 @@ let violation obligation =
   | Domain (x, Nonnegative) -> compare Less x
   | Domain (x, Positive) -> compare Less_equal x
   | Power (a, b) ->
+    let number n =
+      let value : Core.constant =
+        match Ground.scalar b.typ with
+        | Int -> Int (Integer.of_int n)
+        | _ -> Float (float_of_int n)
+      in
+      C.remake ~typ:(Ground.single b.typ.base) b (Constant value)
+    in
     let fractional =
-      bool b (Binary (Not_equal, C.remake b (Builtin (Floor, [ b ])), b))
+      bool b (Binary (Not_equal, C.remake b (Binary (Mod, b, number 1)), number 0))
     in
     let both x y = bool a (Binary (And, x, y)) in
     bool

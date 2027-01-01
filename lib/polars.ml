@@ -31,19 +31,6 @@ let dtype t =
   | None, _ -> pl "String"
 ;;
 
-let extreme (keeps : P.operator) a b =
-  let branch condition value chain =
-    P.meth (P.meth chain "when" [ P.Positional condition ]) "then" [ P.Positional value ]
-  in
-  let first =
-    P.meth
-      (P.Call (pl "when", [ P.Positional (P.Binary (keeps, a, b)) ]))
-      "then"
-      [ P.Positional a ]
-  in
-  branch (P.Unary (Invert, P.Binary (keeps, a, b))) b first
-;;
-
 let elements e f =
   P.meth e "map_elements" [ P.Positional f; P.Keyword ("return_dtype", pl "String") ]
 ;;
@@ -143,9 +130,11 @@ let rec filled args : Host_code.t -> P.expr =
       | Greater -> Greater
       | Greater_equal -> Greater_equal
       | Less -> Less
+      | Less_equal -> Less_equal
       | Subtract -> Subtract
     in
     P.Binary (op, filled args a, filled args b)
+  | Not x -> P.Unary (Invert, filled args x)
   | Applied (parameter, body, x) ->
     P.Call (P.Lambda ([ parameter ], filled args body), [ P.Positional (filled args x) ])
 ;;
@@ -159,11 +148,8 @@ let builtin (row : Prelude.row) args =
   | Floor_week, [ x ] -> truncate x "1w"
   | Days, [ n ] -> P.Call (pl "duration", [ P.Keyword ("days", n) ])
   | Months, [ n ] -> n
-  | Floor, [ x ] -> on x "floor"
   | Round_digits, [ x; d ] ->
     P.meth x "round" [ P.Positional d; P.Keyword ("mode", P.Str "half_to_even") ]
-  | Pmin, [ a; b ] -> extreme Less_equal a b
-  | Pmax, [ a; b ] -> extreme Greater_equal a b
   | Present, [ x ] -> on x "is_not_null"
   | Absent, [ x ] -> on x "is_null"
   | Detect, [ x; p ] -> text x "contains" [ p ]

@@ -424,10 +424,7 @@ let primitive (kind : Primitive_text.kind) text =
 
 let builtin ?(integers = false) ~checked (row : Prelude.row) args =
   match row, args with
-  | Floor, [ a ] -> as_float (math "floor" a)
   | Round_digits, [ a; d ] -> as_float (P.call "round" [ a; d ])
-  | Pmin, [ a; b ] -> P.call "min" [ a; b ]
-  | Pmax, [ a; b ] -> P.call "max" [ a; b ]
   | Present, [ a ] -> P.Binary (Is_not, a, P.Null)
   | Absent, [ a ] -> is_none a
   | Detect, [ a; b ] ->
@@ -699,8 +696,6 @@ and node names (e : C.expr) : P.expr =
   | Convert { node = Invoke (f, Some _, args); _ }
     when integer && (not (Host.checked names)) && Function.whole_in_python f <> None ->
     Polars.filled (List.map go args) (Option.get (Function.whole_in_python f))
-  | Convert { node = Builtin (Floor, [ x ]); _ } when integer && not (Host.checked names)
-    -> math "floor" (go x)
   | Convert x when integer ->
     P.call
       (if Host.checked names && T.scalar x.typ = Float then "rp_whole" else "int")
