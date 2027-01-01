@@ -751,11 +751,47 @@ type Usd = new Float deriving (comparable)
 
 ## Constants
 
-A constant is a value known while Rupam checks the program: a literal; a name
-bound at top level to a constant; a string or path whose interpolated pieces
-are constants without format specs; or a number whose value the checker knows
-exactly. A branch of `if` or `match` and a value
-computed from data are not constants. A regex pattern (`str_detect`,
+A constant is an expression that uses no data. Data is anything read from a
+file or held in a table, and anything computed from it. Literals, arithmetic,
+comparisons, `if`, `match`, vectors, records, enum values, dates and text are
+constants when their parts are, and so are calls to library functions and to
+the program's own functions, and names bound to constants. Rupam computes a
+constant while it checks the program, with the results of
+checked execution: `24 * 7`, `formats[1]` and `unit(1)` with
+`unit(x) := "month"` are all constants. A number whose value the checker knows
+exactly is one too.
+
+These are not constants, although they use no data:
+
+- a `Float` that targets can compute differently: `exp`, `log`, `log2`,
+  `log10`, `^`, `round` to a number of digits, and `%` on `Float`;
+- reductions such as `sum` and `mean`, windows, text with a format spec, and a
+  parser given an enum type;
+- `if`, `match` and `coalesce` that choose item by item over a vector;
+- an expression that takes more than 100,000 evaluation steps. The count is the
+  same on every machine.
+
+A constant that is certain to fail is a static error, with the diagnostic that
+checked execution gives. Evaluation is guarded, so a branch that is not taken
+reports nothing:
+
+```rupam
+letters := ["a", "b"]
+letters[3]
+if (length(letters) > 2) letters[3] else "none"
+```
+
+The second line is `wrong-arguments` at `letters[3]`, and the third is `"none"`.
+A function body reports nothing until a call gives it constants, and then the
+error is at the call. Vectors of different constant
+lengths are a type error, as under [lifting](#shapes-and-lifting). A failing expression
+inside a table verb is not certain to fail, because the table can have no rows.
+
+Generated programs keep the expression as written: `24 * 7` stays `24 * 7`. A
+constant's value is printed only where the target needs it, as with a
+`floor_date` unit.
+
+A regex pattern (`str_detect`,
 `matches()`), the text of `starts_with()`, `ends_with()` and `contains()`, a
 `parse_date` format, a `floor_date` unit, the path a reader, a writer or
 `absolute` takes, and each interpolated piece of a path must be constants;

@@ -1531,8 +1531,6 @@ and named_call ctx span f n args =
     convert ctx span n (Option.get (Prelude.conversion n)) args
   | None, None, None when Prelude.enum_maker n <> None ->
     obligate ctx span (as_enum ctx span n (Option.get (Prelude.enum_maker n)) args)
-  | None, None, None when List.mem n Prelude.former_enum_makers ->
-    fail span Unknown_name (Enum_declaration.renamed ~called:n args)
   | None, None, None when n = Prelude.enum_reorder -> enum_reorder ctx span n args
   | None, None, None when n = Prelude.enum_levels -> enum_levels ctx span args
   | None, Some b, _ ->
@@ -1868,24 +1866,14 @@ and path ctx pieces =
 and constant_value ctx (e : C.expr) : C.constant option =
   match (C.inlined e).node with
   | Constant c -> Some c
-  | Variable id when Scope.Stamps.mem id.stamp ctx.env.constants ->
-    Some (Scope.Stamps.find id.stamp ctx.env.constants)
-  | Text parts ->
-    let piece = function
-      | C.Fixed s -> Some s
-      | Shown (x, None) -> Option.map C.constant_text (constant_value ctx x)
-      | Shown (_, Some _) -> None
-    in
-    let rec collect acc = function
-      | [] -> Some (Text (String.concat "" (List.rev acc)) : C.constant)
-      | part :: rest ->
-        (match piece part with
-         | Some s -> collect (s :: acc) rest
-         | None -> None)
-    in
-    collect [] parts
-  | _ when C.shape e = Columnar -> None
-  | _ ->
+  | _ -> Option.bind (known_value ctx e) (Constant.literal e.typ)
+
+and known_value ctx (e : C.expr) : Constant.value option =
+  match Scope.evaluate ctx.env e with
+  | Value v -> Some v
+  | Fails d -> raise (Diagnostic.Error d)
+  | Unknown when C.shape e = Columnar -> None
+  | Unknown ->
     (match T.repr (T.scalar e.typ), Interval.as_point (Fact.interval ctx.facts e) with
      | Int, Some f -> Some (Int (Integer.of_int (Float.to_int f)))
      | Float, Some f -> Some (Float f)

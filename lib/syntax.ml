@@ -273,6 +273,15 @@ let unary_symbol = function
   | Not -> "not"
 ;;
 
+let binary_verb = function
+  | Add -> "add"
+  | Sub -> "subtract"
+  | Mul -> "multiply"
+  | Div | Mod -> "divide"
+  | Less | Greater | Less_equal | Greater_equal | Equal | Not_equal | Approx -> "compare"
+  | Power | And | Or -> "combine"
+;;
+
 let binary_symbol = function
   | Add -> "+"
   | Sub -> "-"

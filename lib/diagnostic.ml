@@ -92,6 +92,41 @@ let needs_constant span ~what ~written =
        written)
 ;;
 
+type operand =
+  { name : string option
+  ; length : int
+  ; at : span
+  }
+
+let same_length span ~doing operands =
+  let items n = Printf.sprintf "%d item%s" n (if n = 1 then "" else "s") in
+  let named =
+    List.mapi
+      (fun i { name; length; at } ->
+         let called =
+           match name with
+           | Some name -> "`" ^ name ^ "`"
+           | None -> if i = 0 then "one" else "another"
+         in
+         at, called, items length)
+      operands
+  in
+  let lengths = List.sort_uniq compare (List.map (fun o -> o.length) operands) in
+  if List.compare_length_with lengths 1 > 0
+  then
+    fail
+      ~span
+      ~related:(List.map (fun (at, _, items) -> at, "this vector has " ^ items) named)
+      Type_mismatch
+      (Printf.sprintf
+         "cannot %s vectors of different lengths: %s. Give them the same number of \
+          items, or use a single value, which applies to every item"
+         doing
+         (String.concat
+            " and "
+            (List.map (fun (_, called, items) -> called ^ " has " ^ items) named)))
+;;
+
 let of_exn = function
   | Error d -> d
   | Sys_error message -> { code = Unreadable_input; span = None; message; related = [] }
@@ -249,8 +284,8 @@ let explanation = function
     "Columns from different tables or differently filtered rows cannot be combined by \
      position. Join the tables or compute both columns from the same rows."
   | Length_mismatch ->
-    "Vectors combined element by element must have the same length. Rupam never recycles \
-     the shorter one."
+    "Vectors combined item by item must have the same number of items, and these do not. \
+     Only a single value applies to every item. Shorten or extend one of the vectors."
   | Shape_conflict ->
     "A value is used both as a single value and as a column or vector to reduce, and no \
      shape serves both uses. Split it into two parameters, or annotate it with \
