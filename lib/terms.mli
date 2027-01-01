@@ -29,6 +29,7 @@ val beside
 
 val closest : string -> string list -> string option
 val did_you_mean : string option -> string
+val written_column : Diagnostic.span -> string list -> string -> string
 val column : int -> Diagnostic.span -> Types.row -> string -> Types.t
 val regex : Diagnostic.span -> string -> Regex.t
 val constant : Diagnostic.span -> Syntax.literal -> Draft.constant

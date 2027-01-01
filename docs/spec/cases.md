@@ -16,6 +16,26 @@ results are compared. A pending case is specified but not yet implemented.
 | hidden-character-in-string | Hidden character in a string | a string that holds U+202E as it is | `syntax-error` at the character, which says to write it as an escape | active |
 | semicolons-end-items | Semicolons end items | `a := 1; b := a + 1; b` on one line | `2`: `;` ends an item | active |
 
+### [Unicode names and operators](syntax.md#unicode-names-and-operators)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| column-in-other-normal-form | Column in another normal form | a file column `café` with U+0301, read as `café` with U+00E9 | the column is found | active |
+| column-matches-twice | A name that matches two columns | file columns `a` with U+200B and `a` with U+2060, read as `a` | `ambiguous-name` that lists both | active |
+| column-with-hidden-character | Column with a hidden character | a file column `amount` that ends in U+200B, read as `amount` | the column is found | active |
+| compatibility-letter-in-name | Ligature in a name | `ﬁn := 1`, with U+FB01 | `syntax-error` that gives the name `fin` | active |
+| greek-beside-latin | Greek letters beside Latin ones | `a`, `α`, `v` and `ν` in one program | `10`: four different names | active |
+| lookalike-names | Names that look the same | `a` in Latin and `а` in Cyrillic | `ambiguous-name` with both characters | active |
+| names-in-normal-form | One name in two normal forms | `café` declared with U+00E9 and read with U+0301, and `µ` read as `μ` | `3`: each pair is one name | active |
+| names-python-folds | Names that Python folds together | `xᵢ := 1` and `xi := 2` | `-1`: they stay two variables on every target | active |
+| not-before-not-in | not before a comparison with not in | `[not 1 not in [1, 2], ¬ 3 ∉ [1, 2]]` | `[TRUE, FALSE]`: `not` applies to the whole comparison | active |
+| superscript-in-name | Superscript in a name | `x² + 1` | `syntax-error` that says to write `x^2` | active |
+| type-in-uncased-script | A type in a script without case | `` type T値 = \| A \| B `` | `T値` is a type | active |
+| unicode-comparisons | Unicode comparison operators | `≤`, `≥`, `≠`, `≈`, `∈` and `∉` | the results of `<=`, `>=`, `!=`, `~=`, `in` and `not in` | active |
+| unicode-function-type | Unicode arrow in a function type | `twice(f: Int → Int, x: Int) := f(f(x))` | the type `Int -> Int` | active |
+| unicode-logic-and-times | Unicode logic and multiplication | `¬ TRUE ∨ 2 × 3 == 6 ∧ TRUE` | `TRUE`, with the precedence of `not`, `or`, `*` and `and` | active |
+| unicode-names | Names in several scripts | `α := 1`, `x₁ := 2`, `値 := 3` and `Δx := 4`, added | `10`: each name works on every target | active |
+
 ### [Literals](syntax.md#literals)
 
 | ID | Case | Program | Expected | Status |

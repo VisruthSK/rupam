@@ -1935,7 +1935,41 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   }
 ;;
 
+let as_in_table span (t : C.table) (verb : Verb.t) (arguments : arguments) =
+  let named name = Terms.written_column span (C.names t) name in
+  let rec column (x : Syntax.expr) =
+    match x.form with
+    | Name (((Bare | Column) as reference), name) ->
+      { x with form = Name (reference, named name) }
+    | Tuple xs -> { x with form = Tuple (List.map column xs) }
+    | List xs -> { x with form = List (List.map column xs) }
+    | Unary (Negate, excluded) -> { x with form = Unary (Negate, column excluded) }
+    | Range (first, last) -> { x with form = Range (column first, column last) }
+    | Call (f, arguments) ->
+      { x with form = Call (f, List.map (fun (label, x) -> label, column x) arguments) }
+    | _ -> x
+  in
+  let computes =
+    match verb with
+    | Filter | Mutate | Summarize -> true
+    | _ -> false
+  in
+  List.map
+    (fun (label, (x : Syntax.expr)) ->
+       match label, x.form with
+       | None, Literal (Text name) when not computes ->
+         label, { x with form = Literal (Text (named name)) }
+       | Some (Defines (Plain name | Quoted name)), _
+         when verb = Mutate && named name <> name ->
+         Some (Defines (Quoted (named name))), x
+       | None, Call ({ form = Name (Bare, "across"); _ }, _) -> label, column x
+       | (None | Some (Defines _)), _ when computes -> label, x
+       | _ -> label, column x)
+    arguments
+;;
+
 let apply context span (verb : Verb.t) (t : C.table) arguments =
+  let arguments = as_in_table span t verb arguments in
   let g = given span (Verb.declaration verb) arguments in
   match verb with
   | Filter -> filter context span t g

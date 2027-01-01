@@ -4,7 +4,13 @@ type printing =
   | Native
   | Rupam of { digits : int }
 
-val names : ?digits:int -> Location.root -> string list -> names
+val names
+  :  ?digits:int
+  -> ?folded:(string -> string)
+  -> Location.root
+  -> string list
+  -> names
+
 val digits : names -> int
 val checking : names -> names
 val unchecked : names -> names

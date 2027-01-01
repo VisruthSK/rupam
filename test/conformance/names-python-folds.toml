@@ -1,0 +1,15 @@
+status = "active"
+title = "Names that Python folds together"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`xᵢ := 1` and `xi := 2`'''
+expected = '''`-1`: they stay two variables on every target'''
+
+[run]
+source = '''
+xᵢ := 1
+xi := 2
+xᵢ - xi
+'''
+
+[expect]
+value = '''-1'''
