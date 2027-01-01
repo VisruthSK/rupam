@@ -34,9 +34,12 @@ def local(zone, reading):
     early, late = (
         reading - at.replace(fold=fold).utcoffset() // second for fold in (0, 1)
     )
-    if early == late:
-        return f"once {early}"
-    return f"repeated {early} {late}" if early < late else f"skipped {early}"
+    shown = [at for at in (early, late) if at + ahead(zone, at) == reading]
+    if not shown:
+        return f"skipped {early}"
+    if early == late or len(shown) == 1:
+        return f"once {shown[0]}"
+    return f"repeated {early} {late}"
 
 
 def questions(zone, changes):
