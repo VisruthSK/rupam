@@ -30,6 +30,10 @@ nonnegative(x) := if (coalesce(x >= 0, FALSE)) x else None
 nonzero(x) := if (coalesce(x != 0, FALSE)) x else None
 ratio(a, b) := if (coalesce(b != 0, FALSE)) a / b else None
 count(t, ...keys) := t |> summarize(n := n(), by = keys)
+semi_join(t, other, by: Keys) := t |>
+  left_join(other |> distinct(...by.right) |> mutate(matched := TRUE), by = by) |>
+  filter(some(matched)) |>
+  select(-matched)
 rename(t, ...names: {...new}) := t |> select(..., ...names)
 
 mean(x) := {

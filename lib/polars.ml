@@ -1002,7 +1002,7 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
           C.names left
           @
           match kind with
-          | Semi | Anti -> []
+          | Anti -> []
           | _ -> List.filter (fun n -> not (List.mem n on)) (C.names right)
         in
         let probe, build, kind =
@@ -1052,6 +1052,29 @@ let rec render ~checked ~scalar ~name ~path (t : C.table) =
               ([ "rp_left"; "rp_right" ], joined (P.Name "rp_left") (P.Name "rp_right"))
           ]
       else joined l r
+    | Called { call = Semi_join { left; right; by }; _ } ->
+      let keys = function
+        | [ key ] -> P.Str key
+        | keys -> P.names keys
+      in
+      let on =
+        if List.for_all (fun (l, r) -> l = r) by
+        then [ P.Keyword ("on", keys (List.map fst by)) ]
+        else
+          [ P.Keyword ("left_on", keys (List.map fst by))
+          ; P.Keyword ("right_on", keys (List.map snd by))
+          ]
+      in
+      P.Chain
+        ( render ~checked ~scalar ~name ~path left.table
+        , [ P.link
+              "join"
+              ((P.Positional (render ~checked ~scalar ~name ~path right.table) :: on)
+               @ [ P.Keyword ("how", P.Str "semi")
+                 ; P.Keyword ("maintain_order", P.Str "left")
+                 ; P.Keyword ("nulls_equal", P.Bool false)
+                 ])
+          ] )
     | Rows columns ->
       let cells (c : C.literal_column) =
         P.Str c.column, P.List (List.map scalar c.cells)

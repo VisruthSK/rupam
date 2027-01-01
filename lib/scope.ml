@@ -38,6 +38,7 @@ type defined =
 type template =
   { params : string list
   ; pack : pack option
+  ; keys : string list
   ; tables : string list
   ; gives_table : bool
   ; body : Syntax.expr
@@ -280,13 +281,14 @@ let describe = function
     in
     Some (if facts = [] then shape else shape ^ " where " ^ String.concat ", " facts)
   | Helper h -> Some (String.concat "; " (signature h :: needs h))
-  | Table_function { params; pack; tables; gives_table; _ } ->
+  | Table_function { params; pack; keys; tables; gives_table; _ } ->
     let kind p = p ^ ": " ^ if List.mem p tables then "Table" else "column" in
     Some
       ("("
        ^ String.concat
            ", "
            (List.map kind params
+            @ List.map (fun name -> name ^ ": Keys") keys
             @ Option.to_list
                 (Option.map
                    (fun (p : pack) ->
@@ -381,6 +383,13 @@ let rec origin : 't 'e. env -> ('t, 'e) C.relation -> string =
       (origin env j.left)
       (origin env j.right)
       (String.concat ", " j.on)
+  | Called { call = Semi_join { left; right; by } as call; _ } ->
+    Printf.sprintf
+      "%s of %s and %s on %s"
+      (C.call_name call)
+      (origin env left.table)
+      (origin env right.table)
+      (String.concat ", " (List.map fst by))
   | Rows _ -> "a table written in the source"
   | Bind_rows tables -> "rows of " ^ String.concat " and " (List.map (origin env) tables)
 ;;

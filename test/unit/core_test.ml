@@ -636,8 +636,8 @@ let%expect_test "verb options are read against each verb's declaration" =
       3:70  wrong-arguments
       unmatched is allow or error
     t := o |> semi_join(c, by = customer_id, missing = skip, unmatched = error)
-      3:6  wrong-arguments
-      unmatched = error is not available on semi_join
+      3:6  unknown-option
+      semi_join takes no argument named unmatched
     t := o |> left_join(c, by = customer_id, missing = skip, how = left)
       3:6  unknown-option
       left_join takes no option named how

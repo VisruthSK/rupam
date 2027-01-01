@@ -18,6 +18,8 @@ type t =
   | Join of Program.join_kind
   | Bind_rows
 
+type native = Semi_join
+
 type output =
   | Print
   | Write_parquet
@@ -85,3 +87,4 @@ val declaration : t -> declaration
 val output : output -> declaration
 val names : string list
 val find : string -> t option
+val native : string -> native option

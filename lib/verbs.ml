@@ -284,6 +284,29 @@ let share option (x : Syntax.expr) =
          (Verb.label option))
 ;;
 
+let read_keys verb (x : Syntax.expr) =
+  let key : Syntax.expr -> string * string = function
+    | { form = Name (_, k); _ } -> k, k
+    | { form = Binary (Equal, { form = Name (_, l); _ }, { form = Name (_, r); _ }); _ }
+      -> l, r
+    | x -> fail x.span Join_keys (verb ^ join_keys)
+  in
+  let keys =
+    match x.form with
+    | List keys -> List.map key keys
+    | _ -> [ key x ]
+  in
+  if keys = [] then fail x.span Join_keys (verb ^ join_keys);
+  if not (distinct (List.map fst keys) && distinct (List.map snd keys))
+  then fail x.span Join_keys (verb ^ " names a key column twice");
+  keys
+;;
+
+let key_pairs span verb = function
+  | Some keys -> read_keys verb keys
+  | None -> fail span Join_keys (verb ^ join_keys)
+;;
+
 let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
   fun verb option x ->
   match option with
@@ -299,22 +322,7 @@ let read : type a. string -> a Verb.option_ -> Syntax.expr -> a =
             "by = takes a column name or a vector of them, like by = species or by = \
              [species, island], not %s. Use by = [] for no grouping"
             (Format.expression x)))
-  | Join_by ->
-    let key : Syntax.expr -> string * string = function
-      | { form = Name (_, k); _ } -> k, k
-      | { form = Binary (Equal, { form = Name (_, l); _ }, { form = Name (_, r); _ }); _ }
-        -> l, r
-      | x -> fail x.span Join_keys (verb ^ join_keys)
-    in
-    let keys =
-      match x.form with
-      | List keys -> List.map key keys
-      | _ -> [ key x ]
-    in
-    if keys = [] then fail x.span Join_keys (verb ^ join_keys);
-    if not (distinct (List.map fst keys) && distinct (List.map snd keys))
-    then fail x.span Join_keys (verb ^ " names a key column twice");
-    keys
+  | Join_by -> read_keys verb x
   | Relationship ->
     (match x.form with
      | Name (_, name) when List.mem_assoc name C.relationships ->
@@ -1824,28 +1832,27 @@ let bind_rows context span (t : C.table) g =
   }
 ;;
 
-let join_key_policy context span g (left : C.table) (right : C.table) on =
-  let explicit = get g Missing in
+let join_key_policy context span verb explicit (left : C.table) (right : C.table) pairs =
   if explicit = Some C.Keep
   then
     fail
       span
       Wrong_arguments
-      (g.verb
+      (verb
        ^ " takes missing = skip or missing = error: a missing key never matches, so \
           there is nothing to keep");
   let optional t key = T.is_optional (typ t key) in
-  match List.find_opt (fun key -> optional left key || optional right key) on with
+  match List.find_opt (fun (l, r) -> optional left l || optional right r) pairs with
   | None -> left, right
-  | Some key ->
-    let require t =
+  | Some (key, _) ->
+    let require t on =
       if List.exists (optional t) on
       then apply_group_policy span (Some C.Fail) t on
       else t
     in
     (match explicit, context.missing with
      | Some C.Skip, _ | None, Some Skip -> left, right
-     | Some Fail, _ | None, Some Fail -> require left, require right
+     | Some Fail, _ | None, Some Fail -> require left (List.map fst pairs), require right (List.map snd pairs)
      | Some Keep, _ | None, (Some Keep | None) ->
        fail
          span
@@ -1855,6 +1862,29 @@ let join_key_policy context span g (left : C.table) (right : C.table) on =
              to do with those rows: missing = skip leaves them unmatched, missing = \
              error stops the run"
             key))
+;;
+
+let matching context span verb ~missing (left : C.table) (right : C.table) pairs =
+  List.iter
+    (fun (l, r) ->
+       let left = column span left l
+       and right = column span right r in
+       try T.unify_base (T.scalar left) (T.scalar right) with
+       | T.Mismatch | Diagnostic.Error _ ->
+         fail
+           span
+           Join_keys
+           (match pairs with
+            | [ _ ] -> "The join keys have different types"
+            | _ -> "The join key " ^ l ^ " has a different type in each table"))
+    pairs;
+  let right =
+    List.fold_left
+      (fun right (l, r) -> relisted span right r (column span left l))
+      right
+      pairs
+  in
+  join_key_policy context span verb missing left right pairs
 ;;
 
 let join context span (kind : C.join_kind) (left : C.table) g : C.table =
@@ -1873,7 +1903,7 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   let on = List.map fst pairs in
   let covered =
     match get g Unmatched, kind with
-    | Some true, (Semi | Anti) ->
+    | Some true, Anti ->
       fail span Wrong_arguments ("unmatched = error is not available on " ^ verb)
     | covered, _ -> covered = Some true
   in
@@ -1883,33 +1913,24 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
     | [] -> right
     | renamed -> renamed_columns span right renamed
   in
-  List.iter
-    (fun key ->
-       let left = column span left key
-       and right = column span right key in
-       try T.unify_base (T.scalar left) (T.scalar right) with
-       | T.Mismatch | Diagnostic.Error _ ->
-         fail
-           span
-           Join_keys
-           (match on with
-            | [ _ ] -> "The join keys have different types"
-            | _ -> "The join key " ^ key ^ " has a different type in each table"))
-    on;
-  let right =
-    List.fold_left
-      (fun right key -> relisted span right key (column span left key))
+  let given = right in
+  let left, right =
+    matching
+      context
+      span
+      verb
+      ~missing:(get g Missing)
+      left
       right
-      on
+      (List.map (fun key -> key, key) on)
   in
   let right_key key =
-    { (column span right key) with order = (column span left key).order }
+    { (column span given key) with order = (column span left key).order }
   in
-  let left, right = join_key_policy context span g left right on in
   let relationship =
     match declared, kind with
     | Some r, _ -> Some r
-    | None, (Semi | Anti) -> None
+    | None, Anti -> None
     | None, (Left | Inner) when unique right on -> Some C.Many_to_one
     | None, Right when unique left on -> Some One_to_many
     | None, Full when unique left on && unique right on -> Some One_to_one
@@ -1934,12 +1955,12 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
              match kind with
              | Right -> right_key n
              | Full -> lift (T.is_optional (right_key n)) typ
-             | Left | Inner | Semi | Anti -> typ)
+             | Left | Inner | Anti -> typ)
            else lift optional_left typ ))
       left.schema
     @ List.filter_map
         (fun (n, typ) ->
-           if List.mem n on || kind = Semi || kind = Anti
+           if List.mem n on || kind = Anti
            then None
            else (
              if List.mem_assoc n left.schema
@@ -1950,7 +1971,7 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   let at_most_one_right =
     match relationship with
     | Some (One_to_one | Many_to_one) -> true
-    | _ -> kind = Semi || kind = Anti
+    | _ -> kind = Anti
   and at_most_one_left =
     match relationship with
     | Some (One_to_one | One_to_many) -> true

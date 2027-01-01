@@ -8,7 +8,6 @@ type join_kind =
   | Left
   | Right
   | Full
-  | Semi
   | Anti
 [@@deriving sexp_of]
 
@@ -61,6 +60,24 @@ and ('t, 'e) origin =
   | Join of ('t, 'e) pairing
   | Bind_rows of ('t, 'e) relation list
   | Rows of ('t, 'e) literal list
+  | Called of ('t, 'e) called
+
+and ('t, 'e) input =
+  { id : id
+  ; table : ('t, 'e) relation
+  }
+
+and ('t, 'e) call =
+  | Semi_join of
+      { left : ('t, 'e) input
+      ; right : ('t, 'e) input
+      ; by : (string * string) list
+      }
+
+and ('t, 'e) called =
+  { call : ('t, 'e) call
+  ; meaning : ('t, 'e) relation
+  }
 
 and ('t, 'e) axis =
   | Observed of string list
@@ -174,7 +191,6 @@ let join_name = function
   | Left -> "left"
   | Right -> "right"
   | Full -> "full"
-  | Semi -> "semi"
   | Anti -> "anti"
 ;;
 
@@ -225,6 +241,68 @@ let convert_grid ~typ f { among; within; domains; present } =
 ;;
 
 let stages table = List.rev table.stages_rev
+let inputs = function Semi_join { left; right; _ } -> [ left; right ]
+let call_name = function Semi_join _ -> "semi_join"
+
+let rec reads_only ids table =
+  match table.source with
+  | Bound id -> List.exists (fun known -> known.stamp = id.stamp) ids
+  | Join { left; right; _ } -> reads_only ids left && reads_only ids right
+  | Bind_rows tables -> List.for_all (reads_only ids) tables
+  | Called { call; meaning } ->
+    let given = inputs call in
+    List.for_all (fun input -> reads_only ids input.table) given
+    && reads_only (List.map (fun input -> input.id) given) meaning
+  | Read _ | Load _ | Rows _ -> true
+;;
+
+let fits = function
+  | Semi_join { left; right; by } ->
+    by <> []
+    && List.for_all
+         (fun (l, r) ->
+            List.mem_assoc l left.table.schema && List.mem_assoc r right.table.schema)
+         by
+;;
+
+let called call ~meaning =
+  if not (fits call)
+  then invalid_arg ("TransformIR.called: " ^ call_name call ^ " names a column it lacks");
+  if not (reads_only (List.map (fun input -> input.id) (inputs call)) meaning)
+  then invalid_arg ("TransformIR.called: " ^ call_name call ^ " reads another table");
+  { meaning with source = Called { call; meaning }; stages_rev = [] }
+;;
+
+let map_call f = function
+  | Semi_join { left; right; by } ->
+    let left = { left with table = f left.table } in
+    Semi_join { left; right = { right with table = f right.table }; by }
+;;
+
+let map_called f { call; meaning } = { call = map_call f call; meaning = f meaning }
+
+let performed { call; meaning } =
+  let given = inputs call in
+  let rec filled table =
+    match table.source with
+    | Bound id ->
+      (match List.find_opt (fun input -> input.id.stamp = id.stamp) given with
+       | Some { table = input; _ } ->
+         { table with
+           source = input.source
+         ; stages_rev = table.stages_rev @ input.stages_rev
+         }
+       | None -> table)
+    | Join j ->
+      { table with source = Join { j with left = filled j.left; right = filled j.right } }
+    | Bind_rows tables -> { table with source = Bind_rows (List.map filled tables) }
+    | Called { call; meaning } ->
+      { table with source = Called { call = map_call filled call; meaning } }
+    | Read _ | Load _ | Rows _ -> table
+  in
+  filled meaning
+;;
+
 let add_stage at step table = { table with stages_rev = { step; at } :: table.stages_rev }
 
 let table_span table =
@@ -362,6 +440,9 @@ let rec exists_table f t =
    | Join j -> exists_table f j.left || exists_table f j.right
    | Bind_rows tables -> List.exists (exists_table f) tables
    | Rows columns -> List.exists (fun c -> List.exists f c.cells) columns
+   | Called { call; meaning } ->
+     List.exists (fun input -> exists_table f input.table) (inputs call)
+     || exists_table f meaning
    | Read _ | Load _ | Bound _ -> false)
   || List.exists (fun s -> List.exists f (operands s.step)) (stages t)
 ;;
@@ -373,6 +454,7 @@ let rec sources table =
   | Bound _ -> []
   | Join { left; right; _ } -> sources left @ sources right
   | Bind_rows tables -> List.concat_map sources tables
+  | Called { call; _ } -> List.concat_map (fun input -> sources input.table) (inputs call)
   | Rows _ -> []
 ;;
 
@@ -382,6 +464,7 @@ let rec files table =
   | Load _ | Bound _ | Rows _ -> []
   | Join { left; right; _ } -> files left @ files right
   | Bind_rows tables -> List.concat_map files tables
+  | Called { call; _ } -> List.concat_map (fun input -> files input.table) (inputs call)
 ;;
 
 let rec loaded_by table =
@@ -390,6 +473,8 @@ let rec loaded_by table =
   | Read _ | Bound _ | Rows _ -> []
   | Join { left; right; _ } -> loaded_by left @ loaded_by right
   | Bind_rows tables -> List.concat_map loaded_by tables
+  | Called { call; _ } ->
+    List.concat_map (fun input -> loaded_by input.table) (inputs call)
 ;;
 
 let contracts table = List.map (fun (c : Contract.t) -> c.path) (loaded_by table)
@@ -450,6 +535,11 @@ let rec convert_table ~typ f t =
         ; covered
         }
     | Bind_rows tables -> Bind_rows (List.map (convert_table ~typ f) tables)
+    | Called { call = Semi_join { left; right; by }; meaning } ->
+      let input { id; table } = { id; table = convert_table ~typ f table } in
+      let left = input left in
+      let call = Semi_join { left; right = input right; by } in
+      Called { call; meaning = convert_table ~typ f meaning }
     | Rows columns ->
       Rows
         (List.map
@@ -494,7 +584,7 @@ let map f = convert ~typ:Fun.id (fun _ -> f)
 let changes (Table t | Lookup t | Pull t) =
   let source : Rows.change list =
     match t.source with
-    | Join _ | Bind_rows _ -> [ Combined ]
+    | Join _ | Bind_rows _ | Called _ -> [ Combined ]
     | Read _ | Load _ | Bound _ | Rows _ -> [ Generated ]
   in
   source @ List.map (fun s -> change s.step) (stages t)
@@ -519,6 +609,8 @@ let violation ~typed (typ : Ground.t) query =
       in
       List.for_all agrees on && keyed left && keyed right
     | Bind_rows tables -> List.for_all keyed tables
+    | Called { call; meaning } ->
+      List.for_all (fun input -> keyed input.table) (inputs call) && keyed meaning
     | Read _ | Load _ | Bound _ | Rows _ -> true
   in
   let result, table =
