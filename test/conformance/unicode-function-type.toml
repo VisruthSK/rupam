@@ -1,0 +1,14 @@
+status = "active"
+title = "Unicode arrow in a function type"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`twice(f: Int → Int, x: Int) := f(f(x))`'''
+expected = '''the type `Int -> Int`'''
+
+[run]
+source = '''
+twice(f: Int → Int, x: Int) := f(f(x))
+twice(fn(n) n × 2, 3)
+'''
+
+[expect]
+value = '''12'''

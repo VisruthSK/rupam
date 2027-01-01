@@ -7,7 +7,7 @@ expected = '''The range matches stored doses and adds the absent one'''
 [run]
 source = '''
 t := Table([{g = "a", y = 1, d = 1.0}, {g = "a", y = 3, d = 2.0}, {g = "b", y = 5, d = 5.0}])
-result := t |> complete(d = min(y)..max(y), by = g)
+result := t |> complete(d := min(y)..max(y), by = g)
 '''
 
 [expect]

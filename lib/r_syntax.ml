@@ -180,12 +180,21 @@ let identifier name =
   if plain
   then name
   else (
-    let escaped =
-      String.concat "\\\\" (String.split_on_char '\\' name)
-      |> String.split_on_char '`'
-      |> String.concat "\\`"
+    let bytes text =
+      String.concat
+        ""
+        (List.map
+           (fun c -> Printf.sprintf "\\x%02x" (Char.code c))
+           (List.of_seq (String.to_seq text)))
     in
-    "`" ^ escaped ^ "`")
+    let escaped =
+      Unicode.rewritten (fun u ->
+        match Unicode.text u with
+        | "\\" -> "\\\\"
+        | "`" -> "\\`"
+        | text -> if Unicode.hidden u then bytes text else text)
+    in
+    "`" ^ escaped name ^ "`")
 ;;
 
 let rec stages = function

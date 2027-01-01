@@ -76,7 +76,7 @@ let reserved =
        tuple type vars zip"
 ;;
 
-let names ?digits root = Host.names ?digits root reserved
+let names ?digits root = Host.names ?digits ~folded:Unicode.nfkc root reserved
 
 let under_root location =
   let rec join base = function

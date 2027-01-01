@@ -7,7 +7,7 @@ expected = '''No combinations are generated'''
 [run]
 source = '''
 t := Table([{year = 2020}]) |> filter(year > 2020)
-result := t |> expand(year = min(year)..max(year))
+result := t |> expand(year := min(year)..max(year))
 '''
 
 [expect]

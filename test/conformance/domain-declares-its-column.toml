@@ -1,0 +1,14 @@
+status = "active"
+title = "A domain written with ="
+section = "tables.md#reshaping-and-combining"
+program = '''`expand(site, year = 2020..2021)`'''
+expected = '''`wrong-arguments`: a domain declares its column, so it takes `:=`'''
+
+[run]
+source = '''
+t := Table([{site = "a", month = 1}, {site = "b", month = 2}])
+t |> expand(site, year = 2020..2021)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

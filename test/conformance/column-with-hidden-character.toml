@@ -1,0 +1,15 @@
+status = "active"
+title = "Column with a hidden character"
+section = "syntax.md#unicode-names-and-operators"
+program = '''a file column `amount` that ends in U+200B, read as `amount`'''
+expected = '''the column is found'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/unicode-columns.csv")
+result := t |> filter(amount > 10) |> summarize(total := sum(amount))
+'''
+
+[expect]
+value = '''total
+20'''

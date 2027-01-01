@@ -53,7 +53,7 @@ let open_end start finish edge =
 %nonassoc TILDE
 %left OR
 %left AND
-%nonassoc NOT
+%right NOT
 %left GT LT GE LE NE EQUAL APPROX IN
 %nonassoc GENERIC
 %right FALLBACK
@@ -118,7 +118,7 @@ arms: arm { [$1] } | arms COMMA arm { $3 :: $1 };
 arm: patterns ARROW expr { { pattern = product (List.rev $1); guard = None; body = $3 } }
  | patterns IF expr ARROW expr { { pattern = product (List.rev $1); guard = Some $3; body = $5 } };
 pattern: alternative { $1 } | pattern BAR alternative { alternatives $1 $3 };
-alternative: ident { if $1="_" then Wildcard else if Char.uppercase_ascii $1.[0]=$1.[0] then Tag ({ owner = None; tag = $1 },[]) else Bind $1 }
+alternative: ident { if $1="_" then Wildcard else if Identifier.capitalized $1 then Tag ({ owner = None; tag = $1 },[]) else Bind $1 }
  | ident DOT ident { Tag ({ owner = Some $1; tag = $3 },[]) }
  | ident DOT ident LP patterns trailing RP { Tag ({ owner = Some $1; tag = $3 },List.rev $5) }
  | ident AT alternative { Pas ($1,$3) }

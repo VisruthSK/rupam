@@ -10,7 +10,7 @@ a := [1]
 b := [1, 2]
 ids := [length(a), length(b)]
 t := Table([{dose = 1.0, n = 5}])
-result := t |> complete(dose = ids)
+result := t |> complete(dose := ids)
 '''
 
 [expect]

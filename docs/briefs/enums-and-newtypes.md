@@ -191,7 +191,7 @@ Each is its own pull request, green on every target.
 | 2 | Stored values, ordering, qualified and backtick constructors | `enum-order`, `enum-stored-values`, `constructor-shared-by-types`, `constructor-shared-needs-type`, `constructor-quoted`, `sort-needs-an-order` |
 | 3 | Enum columns on every target and in sessions | `enum-column-sorts`, `enum-column-compares`, `enum-column-groups`, `enum-column-joins`, `enum-column-missing`, `enum-column-computed`, `enum-column-text`, `enum-column-reshapes`; corrects `range-match-produces-enum` |
 | 4 | Enums in schemas and writers, `parse_enum` | `enum-schema`, `enum-schema-unknown-value`, `parse-enum`, `parse-enum-column`, `parse-enum-stored-types`, `parse-enum-unknown-constant`, `parse-enum-unknown-value`, `parse-enum-needs-enum` |
-| 5 | Unused levels | `expand-over-enum-levels`, `expand-nesting-enum-observed`, `expand-keep-enum-with-missing`, `expand-keep-enum-without-missing`, `complete-keep-enum-with-missing`, `complete-keep-enum-without-missing`, `complete-over-enum-levels`, `complete-enum-levels-in-groups`, `pivot-levels-from-enum`, `pivot-stated-enum-levels`, `pivot-level-of-another-type` |
+| 5 | Unused levels | `expand-over-enum-levels`, `expand-observed-enum`, `expand-keep-enum-with-missing`, `expand-keep-enum-without-missing`, `complete-keep-enum-with-missing`, `complete-keep-enum-without-missing`, `complete-over-enum-levels`, `complete-enum-levels-in-groups`, `pivot-levels-from-enum`, `pivot-stated-enum-levels`, `pivot-level-of-another-type` |
 | 6 | `as_enum` with levels or renaming arms, level text | `enum-from-data*`, `enum-renames-*`, `enum-level-text-*` |
 | 7 | `enum_reorder` | `enum-reorder` |
 
