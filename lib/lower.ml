@@ -569,23 +569,35 @@ let rec path (e : C.expr) =
   | _ -> false
 ;;
 
-let rec reads_cells_by_field (e : C.expr) =
-  if not (path e)
-  then
-    List.iter
-      (fun (part : C.expr) ->
-         if nested part && Ground.rows part.typ <> None
-         then
-           fail
-             part.span
-             Unsupported_feature
-             (Printf.sprintf
-                "This reads the whole %s of each row, which is not supported yet. Only a \
-                 path to one of its fields, such as owner.name, can be used in a \
-                 computation"
-                (Ground.display (Ground.position part.typ)));
-         reads_cells_by_field part)
-      (C.children e)
+module Visited = Hashtbl.Make (struct
+    type t = C.expr
+
+    let equal = ( == )
+    let hash (e : t) = Hashtbl.hash e.span
+  end)
+
+let reads_cells_by_field e =
+  let visited = Visited.create 16 in
+  let rec visit (e : C.expr) =
+    if not (path e || Visited.mem visited e)
+    then (
+      Visited.add visited e ();
+      List.iter
+        (fun (part : C.expr) ->
+           if nested part && Ground.rows part.typ <> None
+           then
+             fail
+               part.span
+               Unsupported_feature
+               (Printf.sprintf
+                  "This reads the whole %s of each row, which is not supported yet. Only \
+                   a path to one of its fields, such as owner.name, can be used in a \
+                   computation"
+                  (Ground.display (Ground.position part.typ)));
+           visit part)
+        (C.children e))
+  in
+  visit e
 ;;
 
 let checked_operand (e : C.expr) =
