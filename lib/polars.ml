@@ -110,10 +110,6 @@ let parse_primitive (kind : Primitive_text.kind) text =
       P.Null
 ;;
 
-let truncate x every =
-  P.meth (P.Attribute (x, "dt")) "truncate" [ P.Positional (P.Str every) ]
-;;
-
 let rec filled args : Host_code.t -> P.expr =
   let native ({ from; name } : Host_code.name) =
     match from with
@@ -130,6 +126,10 @@ let rec filled args : Host_code.t -> P.expr =
     (match P.unlocated (List.nth args argument) with
      | P.Str s -> P.Str (Host_code.regex matching s)
      | _ -> Diagnostic.fail Dialect_capability refusal)
+  | Chosen { by; cases; _ } ->
+    (match P.unlocated (List.nth args by) with
+     | P.Str s -> filled args (List.assoc s cases)
+     | _ -> invalid_arg "Polars.filled: a choice that is not a constant")
   | Text s -> P.Str s
   | Whole i -> P.Int (string_of_int i)
   | Name n -> native n
@@ -154,9 +154,6 @@ let builtin (row : Prelude.row) args =
   let on x name = P.meth x name [] in
   let text x name args = P.meth (P.Attribute (x, "str")) name (positional args) in
   match row, args with
-  | Floor_year, [ x ] -> truncate x "1y"
-  | Floor_month, [ x ] -> truncate x "1mo"
-  | Floor_week, [ x ] -> truncate x "1w"
   | Days, [ n ] -> P.Call (pl "duration", [ P.Keyword ("days", n) ])
   | Months, [ n ] -> n
   | Floor, [ x ] -> on x "floor"
@@ -299,6 +296,10 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
            (P.meth (P.Attribute (P.Binary (Subtract, go a, go b), "dt")) "total_days" [])
            "Int64"
        | _ -> P.Binary (operator op, go a, go b))
+    | Binary (Sub, a, b) when T.scalar a.typ = Time ->
+      cast
+        (P.meth (P.Attribute (P.Binary (Subtract, go a, go b), "dt")) "total_seconds" [])
+        "Int64"
     | Binary (op, a, b) -> P.Binary (operator op, go a, go b)
     | Require x -> go x
     | Member (x, { node = List items; _ }) ->

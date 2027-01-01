@@ -14,7 +14,7 @@ type helper =
   ; body : C.expr
   ; requirements : Requirement.t list
   ; requires : (Draft.id * Interval.t) list
-  ; constants : (Draft.id * Prelude.row) list
+  ; constants : (Draft.id * Prelude.builtin) list
   ; obligations : Types.t Fact.obligation list
   ; empty : T.presence_var
   ; shared : bool
@@ -148,7 +148,7 @@ let bind env name binding = { env with names = (name, binding) :: env.names }
 
 let constant_role (h : helper) (p : parameter) =
   List.find_map
-    (fun ((id : C.id), row) -> if id.stamp = p.id.stamp then Some row else None)
+    (fun ((id : C.id), builtin) -> if id.stamp = p.id.stamp then Some builtin else None)
     h.constants
 ;;
 

@@ -26,7 +26,8 @@ val add_months
 val add_days : R_syntax.expr -> R_syntax.expr -> R_syntax.expr
 
 val date_arithmetic
-  :  add_months:
+  :  seconds:(R_syntax.expr -> R_syntax.expr)
+  -> add_months:
        (length:R_syntax.expr option -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> add_days:(R_syntax.expr -> R_syntax.expr -> R_syntax.expr)
   -> Syntax.binary
@@ -106,6 +107,7 @@ module type TABLES = sig
   val float_text : R_syntax.expr -> R_syntax.expr
   val read : Ground.t Program.file -> path:R_syntax.expr -> R_syntax.expr
   val write : R_syntax.expr -> path:R_syntax.expr -> ints:string list -> R_syntax.expr
+  val seconds : R_syntax.expr -> R_syntax.expr
   val choose : R_syntax.expr -> R_syntax.expr -> R_syntax.expr -> R_syntax.expr
   val distinct : R_syntax.expr -> drop_missing:bool -> R_syntax.expr
   val product : R_syntax.expr -> R_syntax.expr

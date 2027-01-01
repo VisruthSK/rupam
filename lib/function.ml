@@ -144,6 +144,10 @@ let affix name ~r ~polars ~python ~before ~after =
     ~python:(meth x python [ arg 1 ])
 ;;
 
+let weekday =
+  call_with ~from:"lubridate" "wday" [ Positional x; Named ("week_start", Whole 1) ]
+;;
+
 let field entry name =
   entry
     name
@@ -152,10 +156,56 @@ let field entry name =
     ~python:(Attribute (x, name))
 ;;
 
-let date_field = field (fun name ~r ~polars ~python -> defined name ~r ~polars ~python ())
+let field = field (fun name ~r ~polars ~python -> defined name ~r ~polars ~python ())
 
-let time_field =
-  field (fun name ~r ~polars ~python -> external_ name [ Time ] Int ~r ~polars ~python ())
+let floored =
+  let by_unit code =
+    Chosen
+      { by = 1
+      ; called = "unit"
+      ; cases = List.map (fun unit -> unit, code unit) [ "year"; "month"; "week" ]
+      }
+  in
+  let lubridate = call ~from:"lubridate" in
+  let start ~of_year ~of_month ~of_week = function
+    | "year" -> of_year
+    | "month" -> of_month
+    | _ -> of_week
+  in
+  let truncated every = meth (Attribute (x, "dt")) "truncate" [ Text every ] in
+  let first given = Method (x, "replace", List.map (fun n -> Named (n, Whole 1)) given) in
+  let days_before code =
+    Operation
+      (Subtract, x, call_with ~from:"datetime" "timedelta" [ Named ("days", code) ])
+  in
+  defined
+    "floor_date"
+    ~r:
+      (by_unit
+         (start
+            ~of_year:(lubridate "make_date" [ lubridate "year" [ x ]; Whole 1; Whole 1 ])
+            ~of_month:
+              (lubridate
+                 "make_date"
+                 [ lubridate "year" [ x ]; lubridate "month" [ x ]; Whole 1 ])
+            ~of_week:
+              (Operation
+                 ( Subtract
+                 , x
+                 , lubridate "ddays" [ Operation (Subtract, weekday, Whole 1) ] ))))
+    ~polars:
+      (by_unit
+         (start
+            ~of_year:(truncated "1y")
+            ~of_month:(truncated "1mo")
+            ~of_week:(truncated "1w")))
+    ~python:
+      (by_unit
+         (start
+            ~of_year:(first [ "month"; "day" ])
+            ~of_month:(first [ "day" ])
+            ~of_week:(days_before (meth x "weekday" []))))
+    ()
 ;;
 
 let by_sign over none under =
@@ -267,12 +317,7 @@ let all =
        ())
   ; defined
       "wday"
-      ~r:
-        (double
-           (call_with
-              ~from:"lubridate"
-              "wday"
-              [ Positional x; Named ("week_start", Whole 1) ]))
+      ~r:(double weekday)
       ~polars:(int64 (meth (Attribute (x, "dt")) "weekday" []))
       ~python:(meth x "isoweekday" [])
       ()
@@ -282,17 +327,24 @@ let all =
       ~polars:(int64 (meth (Attribute (x, "dt")) "ordinal_day" []))
       ~python:(Attribute (meth x "timetuple" [], "tm_yday"))
       ()
-  ; date_field "year"
-  ; date_field "month"
-  ; date_field "day"
-  ; time_field "hour"
-  ; time_field "minute"
-  ; time_field "second"
+  ; field "year"
+  ; field "month"
+  ; field "day"
+  ; field "hour"
+  ; field "minute"
+  ; field "second"
+  ; floored
   ]
 ;;
 
 let named wanted = List.find (fun f -> f.name = wanted) all
 let name f = f.name
+
+let choice f =
+  match f.native.r with
+  | Chosen choice -> Some choice
+  | _ -> None
+;;
 
 let signature f =
   Option.map

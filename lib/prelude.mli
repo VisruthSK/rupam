@@ -32,9 +32,6 @@ type row =
   | Retain
   | Accumulate
   | Sequence
-  | Floor_year
-  | Floor_month
-  | Floor_week
   | Days
   | Months
   | Parse of parsed * invalid

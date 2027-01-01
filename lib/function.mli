@@ -20,6 +20,7 @@ type native =
 val all : t list
 val named : string -> t
 val name : t -> string
+val choice : t -> Host_code.choice option
 val signature : t -> (Types.t list * Types.t) option
 val domain : t -> domain option
 val range : t -> range

@@ -1,0 +1,17 @@
+status = "active"
+title = "Seconds between two times"
+section = "types.md#dates-and-times"
+program = '''`b - a` and `a - b` for `t"09:30"` and `t"23:59:59"`, for single values, a vector and a column with a missing value'''
+expected = '''`52199` and `-52199`; the vector and the column give one Int for each time, and a missing time gives `None`'''
+
+[run]
+source = '''
+a := t"09:30"
+b := t"23:59:59"
+times := [t"00:00", None, b]
+rows := Table([{at = t"00:00"}, {at = None}, {at = b}]) |> mutate(after := at - a, before := t"12:00" - at)
+(b - a, a - b, times |> map(fn(time) time - a), rows |> pull(after), rows |> pull(before))
+'''
+
+[expect]
+value = '''(52199, -52199, [-34200, None, 52199], [-34200, None, 52199], [43200, None, -43199])'''

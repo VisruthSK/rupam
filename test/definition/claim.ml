@@ -148,9 +148,18 @@ let helper name parameters =
       | "yday"
       | "day"
       | "month"
-      | "year" )
+      | "year"
+      | "hour"
+      | "minute"
+      | "second" )
     , [ _ ] ) -> row_by_row (name ^ "(x)")
   | "ratio", [ _; _ ] -> row_by_row (name ^ "(x, reversed)")
+  | "floor_date", [ _; _ ] ->
+    claim
+      (List.map
+         (fun unit -> { policy = None; source = Printf.sprintf "%s(x, %S)" name unit })
+         [ "year"; "month"; "week" ])
+      exact
   | "years", [ _ ] -> row_by_row "d\"2024-02-29\" + years(x)"
   | _ -> invalid_arg ("Claim.helper: state how to call and compare " ^ name)
 ;;
@@ -305,6 +314,15 @@ let planted =
   ; row_by_row ~kind:Date "day" "counts from the year" "yday(x)"
   ; row_by_row ~kind:Date "month" "counts from zero" "month(x) - 1"
   ; row_by_row ~kind:Date "year" "is a year late" "year(x) + 1"
+  ; row_by_row ~kind:Time "hour" "gives the minutes" "minute(x)"
+  ; row_by_row ~kind:Time "minute" "gives the seconds" "second(x)"
+  ; row_by_row ~kind:Time "second" "gives the hours" "hour(x)"
+  ; window
+      ~kind:Date
+      ~right:"floor_date(x, \"month\")"
+      "floor_date"
+      "starts at the year"
+      "floor_date(x, \"year\")"
   ; window ~right:"ratio(x, reversed)" "ratio" "swaps its arguments" "ratio(reversed, x)"
   ; plant
       ~kind:Int

@@ -33,9 +33,6 @@ type row =
   | Retain
   | Accumulate
   | Sequence
-  | Floor_year
-  | Floor_month
-  | Floor_week
   | Days
   | Months
   | Parse of parsed * invalid
@@ -111,7 +108,6 @@ let rows =
   ; "keep", Retain
   ; "reduce", Accumulate
   ; "seq", Sequence
-  ; "floor_date", Floor_month
   ; "days", Days
   ; "months", Months
   ]

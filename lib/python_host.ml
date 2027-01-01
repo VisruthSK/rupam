@@ -485,10 +485,6 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
                ] )
          ]
      | _ -> P.call "rp_seq" [ a; b; s ])
-  | Floor_year, [ a ] ->
-    P.meth a "replace" [ P.Keyword ("month", P.Int "1"); P.Keyword ("day", P.Int "1") ]
-  | Floor_month, [ a ] -> P.meth a "replace" [ P.Keyword ("day", P.Int "1") ]
-  | Floor_week, [ a ] -> P.Binary (Subtract, a, days (P.meth a "weekday" []))
   | Days, [ n ] -> days n
   | Months, [ n ] -> n
   | Parse (Primitive_text kind, Fails), [ s ] when not checked ->
@@ -680,6 +676,18 @@ and node names (e : C.expr) : P.expr =
        add_days ~checked (go a) (P.Unary (Negate, go b))
      | Sub, Date, Date -> P.Attribute (P.Binary (Subtract, go a, go b), "days")
      | _ -> P.Binary (operator op, go a, go b))
+  | Binary (Sub, a, b) when T.scalar a.typ = Time ->
+    let datetime name = P.Attribute (P.Name "datetime", name) in
+    let today time =
+      P.meth
+        (datetime "datetime")
+        "combine"
+        (List.map
+           (fun x -> P.Positional x)
+           [ P.Attribute (datetime "date", "min"); go time ])
+    in
+    let apart = P.Binary (Subtract, today a, today b) in
+    P.Call (P.Name "int", [ P.Positional (P.meth apart "total_seconds" []) ])
   | Binary (((Add | Sub | Mul) as op), a, b) ->
     let v = P.Binary (operator op, go a, go b) in
     if not (Host.checked names)

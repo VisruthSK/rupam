@@ -81,10 +81,6 @@ let approximately a b =
 
 let lubridate f args = R.qualified "lubridate" f (List.map (fun a -> R.Positional a) args)
 
-let weekday a =
-  R.qualified "lubridate" "wday" [ R.Positional a; R.Named ("week_start", R.Number "1") ]
-;;
-
 let format_spec =
   Re.compile
     (Re.Perl.re {|^(?:(.)?([<>^=]))?([-+ ])?(0)?([0-9]+)?(,)?(?:\.([0-9]+))?([dfeg%])$|})
@@ -209,6 +205,10 @@ let rec filled args : Host_code.t -> R.expr =
     (match R.unlocated (List.nth args argument) with
      | R.String s -> R.String (Host_code.regex matching s)
      | _ -> Diagnostic.fail Dialect_capability refusal)
+  | Chosen { by; cases; _ } ->
+    (match R.unlocated (List.nth args by) with
+     | R.String s -> filled args (List.assoc s cases)
+     | _ -> invalid_arg "Dplyr.filled: a choice that is not a constant")
   | Text s -> R.String s
   | Whole i -> R.Number (string_of_int i)
   | Name n -> native n
@@ -280,17 +280,6 @@ let parse_primitive ~inline (kind : Primitive_text.kind) text =
 
 let dates (row : Prelude.row) args =
   match row, args with
-  | Floor_year, [ a ] ->
-    Some (lubridate "make_date" [ lubridate "year" [ a ]; R.Number "1"; R.Number "1" ])
-  | Floor_month, [ a ] ->
-    Some
-      (lubridate
-         "make_date"
-         [ lubridate "year" [ a ]; lubridate "month" [ a ]; R.Number "1" ])
-  | Floor_week, [ a ] ->
-    Some
-      (R.Binary
-         (Subtract, a, lubridate "ddays" [ R.Binary (Subtract, weekday a, R.Number "1") ]))
   | (Days | Months), [ n ] -> Some (R.call "as.integer" [ n ])
   | _ -> None
 ;;
@@ -318,13 +307,14 @@ let repeated (date : T.t) (period : T.t) months =
   | _ -> None
 ;;
 
-let date_arithmetic ~add_months ~add_days (op : Syntax.binary) ta tb a b =
+let date_arithmetic ~seconds ~add_months ~add_days (op : Syntax.binary) ta tb a b =
   match op, T.scalar ta, T.scalar tb with
   | Add, Date, Period -> Some (add_months ~length:(repeated ta tb b) a b)
   | Sub, Date, Period -> Some (add_months ~length:(repeated ta tb b) a (R.Negate b))
   | Add, Date, Duration -> Some (add_days a b)
   | Sub, Date, Duration -> Some (add_days a (R.Negate b))
   | Sub, Date, Date -> Some (R.Binary (Subtract, double a, double b))
+  | Sub, Time, Time -> Some (R.Binary (Subtract, seconds a, seconds b))
   | _ -> None
 ;;
 
@@ -416,6 +406,7 @@ module type TABLES = sig
   val float_text : R.expr -> R.expr
   val read : Ground.t C.file -> path:R.expr -> R.expr
   val write : R.expr -> path:R.expr -> ints:string list -> R.expr
+  val seconds : R.expr -> R.expr
   val choose : R.expr -> R.expr -> R.expr -> R.expr
   val distinct : R.expr -> drop_missing:bool -> R.expr
   val product : R.expr -> R.expr
@@ -866,6 +857,7 @@ module Make (Tables : TABLES) = struct
     | Binary (op, a, b) ->
       (match
          date_arithmetic
+           ~seconds:Tables.seconds
            ~add_months:Tables.add_months
            ~add_days:Tables.add_days
            op
@@ -2043,6 +2035,7 @@ module Tibbles = struct
   let range = R_range.range
   let places = range (R.Number "1") (R.qualified "dplyr" "n" [])
   let time_extreme = clock
+  let seconds = double
 
   let rows_keep_missing : Prelude.reduction -> bool = function
     | Fold (Add | Least | Greatest) | Defined { r = { across_rows = Some _; _ }; _ } ->
@@ -2518,6 +2511,7 @@ module Tidypolars = struct
      combine with a column. coalesce makes it a column expression. *)
   let captured_date value = R.qualified "dplyr" "coalesce" [ R.Positional value ]
   let time_extreme = Fun.id
+  let seconds time = R.Binary (Divide, double time, R.Number "1e9")
 
   let exactly (exact : Definition.exact) aggregate x =
     let least = over_present x (R.Name "min") in

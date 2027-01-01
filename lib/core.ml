@@ -278,7 +278,7 @@ let arithmetic_fits (op : Syntax.binary) (a : Ground.t) (b : Ground.t) typ =
   | _, Parameter _, _ | _, _, Parameter _ -> true
   | (Div | Power), Float, Float -> Ground.holds Float typ
   | (Add | Sub), Date, (Duration | Period) -> Ground.holds Date typ
-  | Sub, Date, Date -> Ground.holds Int typ
+  | Sub, Date, Date | Sub, Time, Time -> Ground.holds Int typ
   | (Add | Sub), ((Duration | Period) as step), other ->
     step = other && Ground.holds step typ
   | (Add | Sub | Mul | Mod), left, right ->

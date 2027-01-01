@@ -12,7 +12,7 @@ type helper =
   ; body : Draft.expr
   ; requirements : Requirement.t list
   ; requires : (Draft.id * Interval.t) list
-  ; constants : (Draft.id * Prelude.row) list
+  ; constants : (Draft.id * Prelude.builtin) list
   ; obligations : Types.t Fact.obligation list
   ; empty : Types.presence_var
   ; shared : bool
@@ -104,7 +104,7 @@ val fail : Diagnostic.span -> Diagnostic.code -> string -> 'a
 val bind : env -> string -> binding -> env
 val lookup : env -> string -> binding option
 val helper : env -> Draft.id -> helper option
-val constant_role : helper -> parameter -> Prelude.row option
+val constant_role : helper -> parameter -> Prelude.builtin option
 val signature : helper -> string
 val library_helper : env -> string -> helper option
 val parameter_types : helper -> Types.t list

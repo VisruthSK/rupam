@@ -15,7 +15,7 @@ type context =
   ; defined : (string * Scope.defined) list
   ; library : string -> Scope.helper option
   ; constant : C.expr -> C.constant option
-  ; promised : Prelude.row -> C.expr -> bool
+  ; promised : Prelude.builtin -> C.expr -> bool
   }
 
 let fail = Scope.fail
@@ -178,12 +178,23 @@ let fallback level span (v : C.expr) (alternative : C.expr) =
     (Coalesce (v, alternative))
 ;;
 
-let constant_argument : Prelude.row -> (string * string) option = function
-  | Floor_month -> Some ("floor_date's unit", "\"year\", \"month\" or \"week\"")
-  | Absolute -> Some ("absolute()'s path", "p\"...\"")
-  | Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
-  | Parse (Date_text, _) -> Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
-  | Parse (Stored_value _, _) -> Some ("as_enum's enum", "a type, such as Size")
+let options (choice : Host_code.choice) =
+  match List.rev_map (fun (option, _) -> Display.quote option) choice.cases with
+  | last :: (_ :: _ as others) -> String.concat ", " (List.rev others) ^ " or " ^ last
+  | only -> String.concat "" only
+;;
+
+let constant_argument : Prelude.builtin -> (string * string) option = function
+  | Library f ->
+    Option.map
+      (fun (choice : Host_code.choice) ->
+         Function.name f ^ "'s " ^ choice.called, options choice)
+      (Function.choice f)
+  | Row Absolute -> Some ("absolute()'s path", "p\"...\"")
+  | Row Detect -> Some ("str_detect's pattern", "r\"...\" or a string")
+  | Row (Parse (Date_text, _)) ->
+    Some ("parse_date's format", "a string such as \"YYYY-MM-DD\"")
+  | Row (Parse (Stored_value _, _)) -> Some ("as_enum's enum", "a type, such as Size")
   | _ -> None
 ;;
 
@@ -216,26 +227,39 @@ let parsed_constant span picture text =
          (Date_format.picture picture))
 ;;
 
+let known ctx builtin (v : C.expr) =
+  match ctx.constant v, constant_argument builtin with
+  | Some c, _ -> Some c
+  | None, _ when ctx.promised builtin v -> None
+  | None, Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
+  | None, None -> invalid_arg "Builtins.known: no constant argument"
+;;
+
+let chosen ctx f values =
+  match Function.choice f with
+  | None -> values
+  | Some choice ->
+    let settled (v : C.expr) =
+      match known ctx (Prelude.Library f) v with
+      | None -> v
+      | Some (Text option) when List.mem_assoc option choice.cases ->
+        C.remake ~typ:(T.single String) v (Constant (Text option))
+      | Some _ ->
+        fail
+          v.span
+          Wrong_arguments
+          (Printf.sprintf
+             "This is not a %s that `%s` knows. Write %s"
+             choice.called
+             (Function.name f)
+             (options choice))
+    in
+    List.mapi (fun place v -> if place = choice.by then settled v else v) values
+;;
+
 let specialized ctx (row : Prelude.row) (values : C.expr list) =
-  let known (v : C.expr) =
-    match ctx.constant v, constant_argument row with
-    | Some c, _ -> Some c
-    | None, _ when ctx.promised row v -> None
-    | None, Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
-    | None, None -> invalid_arg "Builtins.specialized: no constant argument"
-  in
+  let known = known ctx (Prelude.Row row) in
   match row, values with
-  | Floor_month, [ x; unit ] ->
-    (match known unit with
-     | None -> row, values
-     | Some (Text "year") -> Prelude.Floor_year, [ x ]
-     | Some (Text "month") -> Floor_month, [ x ]
-     | Some (Text "week") -> Floor_week, [ x ]
-     | Some _ ->
-       fail
-         unit.span
-         Wrong_arguments
-         "floor_date takes unit \"year\", \"month\" or \"week\"")
   | Absolute, [ path ] ->
     (match known path with
      | Some (Path s | Text s) ->
@@ -275,7 +299,7 @@ let settle ctx =
     match row, values with
     | Detect, [ _; { node = Constant (Regex _); _ } ]
     | Parse (Date_text, _), [ _; { node = Constant (Picture _); _ } ] -> false
-    | (Detect | Parse (Date_text, _) | Floor_month), [ _; _ ] | Absolute, [ _ ] -> true
+    | (Detect | Parse (Date_text, _)), [ _; _ ] | Absolute, [ _ ] -> true
     | _ -> false
   in
   C.rewrite (fun (e : C.expr) ->
@@ -284,6 +308,8 @@ let settle ctx =
       (match specialized ctx row values with
        | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
        | row, values -> C.remake e (Builtin (row, values)))
+    | Invoke (f, definition, values) when Function.choice f <> None ->
+      C.remake e (Invoke (f, definition, chosen ctx f values))
     | _ -> e)
 ;;
 
@@ -326,11 +352,7 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
         row, values
       | _ -> specialized ctx row values
     in
-    let params, result =
-      match Signature.row ctx.level row, row, values with
-      | (params, result), Floor_month, [ _; _ ] -> params @ [ T.single String ], result
-      | signature, _, _ -> signature
-    in
+    let params, result = Signature.row ctx.level row in
     if List.length params <> List.length values
     then fail span Wrong_arguments ("Wrong arguments to " ^ n);
     if row = Sorted then List.iter (fun v -> ignore (ordered v)) values;
@@ -355,6 +377,7 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
      | Absolute, [ { node = Constant (Path s); _ } ] -> C.remake e (Absolute_path s)
      | _ -> e)
   | Library f, values ->
+    let values = chosen ctx f values in
     let definition = ctx.library (Function.name f) in
     let params, result =
       match Function.signature f, definition with

@@ -10,11 +10,11 @@ type context =
   ; defined : (string * Scope.defined) list
   ; library : string -> Scope.helper option
   ; constant : Draft.expr -> Draft.constant option
-  ; promised : Prelude.row -> Draft.expr -> bool
+  ; promised : Prelude.builtin -> Draft.expr -> bool
   }
 
 val settle : context -> Draft.expr -> Draft.expr
-val constant_argument : Prelude.row -> (string * string) option
+val constant_argument : Prelude.builtin -> (string * string) option
 val elementwise : Types.t -> bool
 
 val apply

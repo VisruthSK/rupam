@@ -738,7 +738,8 @@ type Usd = new Float deriving (comparable)
 - `DateTime + Duration` is exact. `+ Period` is calendar arithmetic; month
   arithmetic clamps to the last day of the month.
 - A `Time` is a wall-clock time of day in whole seconds. Times compare in
-  clock order; `hour`, `minute` and `second` take them apart. A time column in a
+  clock order; `hour`, `minute` and `second` take them apart. `Time - Time` is the
+  `Int` number of seconds between, negative when the first is earlier. A time column in a
   file is a `Time` column. One that holds a fraction of a second, or 24:00:00, is
   an `unsupported-column-type` error; nothing is rounded.
 - `Date ± days(n)` moves whole days; `Date ± months(n)` and `± years(n)` clamp

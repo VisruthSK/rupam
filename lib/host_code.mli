@@ -12,6 +12,7 @@ type operator =
 type t =
   | Argument of int
   | Matching of matching
+  | Chosen of choice
   | Text of string
   | Whole of int
   | Name of name
@@ -30,6 +31,12 @@ and matching =
   ; before : string
   ; after : string
   ; refusal : string
+  }
+
+and choice =
+  { by : int
+  ; called : string
+  ; cases : (string * t) list
   }
 
 val arg : int -> t

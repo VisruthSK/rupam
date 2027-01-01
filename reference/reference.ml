@@ -196,7 +196,7 @@ let binary e (op : Syntax.binary) a b =
   | Sub, Date d, Duration n -> Date (Calendar.checked (d - n))
   | Add, Date d, Period m -> Date (Calendar.add_months d m)
   | Sub, Date d, Period m -> Date (Calendar.add_months d (-m))
-  | Sub, Date a, Date b -> Int (Integer.of_int (a - b))
+  | Sub, Date a, Date b | Sub, Time a, Time b -> Int (Integer.of_int (a - b))
   | Add, Duration a, Duration b -> Duration (a + b)
   | Sub, Duration a, Duration b -> Duration (a - b)
   | Add, Period a, Period b -> Period (a + b)
@@ -335,9 +335,6 @@ let meanings =
   and two f = function
     | [ v; p ] -> Bool (f (text p) (text v))
     | _ -> invalid_arg "Expected two texts"
-  and time f = function
-    | [ Time t ] -> whole (f t)
-    | _ -> invalid_arg "Expected a time"
   in
   [ "sqrt", real sqrt
   ; "exp", real exp
@@ -350,9 +347,6 @@ let meanings =
   ; "str_trim", one (fun s -> Text (trim_white s))
   ; "str_starts", two (fun prefix s -> String.starts_with ~prefix s)
   ; "str_ends", two (fun suffix s -> String.ends_with ~suffix s)
-  ; "hour", time Time_of_day.hour
-  ; "minute", time Time_of_day.minute
-  ; "second", time Time_of_day.second
   ]
 ;;
 
@@ -392,13 +386,6 @@ let builtin e call (row : Prelude.row) args =
   | Pmax, [ a; b ] -> if compare_values a b >= 0 then a else b
   | Detect, [ v; Regex pattern ] -> Bool (Regex.search pattern (text v))
   | Sequence, [ first; last; step ] -> sequence e first last step
-  | Floor_year, [ Date d ] ->
-    let y, _, _ = Calendar.ymd d in
-    Date (Option.get (Calendar.of_ymd (y, 1, 1)))
-  | Floor_month, [ Date d ] ->
-    let y, m, _ = Calendar.ymd d in
-    Date (Option.get (Calendar.of_ymd (y, m, 1)))
-  | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
   | Days, [ n ] -> Duration (Integer.to_int (integer n))
   | Months, [ n ] -> Period (Integer.to_int (integer n))
   | Parse ((Stored_value mapping as expected), invalid), [ value ] ->

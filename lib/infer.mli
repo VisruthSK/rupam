@@ -11,6 +11,6 @@ val obligations : ctx -> Types.t Fact.obligation list
 val facts : ctx -> Types.t Fact.t
 val requirements : ctx -> Requirement.t list
 val contextual : ctx -> Draft.id list
-val constants : ctx -> (Draft.id * Prelude.row) list
+val constants : ctx -> (Draft.id * Prelude.builtin) list
 val scope : ctx -> Types.presence_var
 val close : ctx -> Draft.expr -> Draft.expr

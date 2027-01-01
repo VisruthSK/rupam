@@ -26,7 +26,7 @@ type ctx =
   ; missing : C.policy option
   ; ledger : Requirement.ledger
   ; contextual : C.id list ref
-  ; constants : (C.id * Prelude.row) list ref
+  ; constants : (C.id * Prelude.builtin) list ref
   ; reduced : bool ref
   ; empty : T.presence_var
   ; enclosing : T.presence_var
@@ -82,7 +82,7 @@ let facts ctx = ctx.facts
 let contextual ctx = !(ctx.contextual)
 let constants ctx = !(ctx.constants)
 
-let promised ctx row (v : C.expr) =
+let promised ctx builtin (v : C.expr) =
   let same (a : C.id) (b : C.id) = a.stamp = b.stamp in
   match v.node with
   | Variable id when List.exists (same id) ctx.parameters ->
@@ -90,7 +90,7 @@ let promised ctx row (v : C.expr) =
       T.restrict ~at:v.span [ T.Scalar ] v.typ.shape;
       T.set_presence v.typ.presence false);
     if not (List.exists (fun (known, _) -> same id known) !(ctx.constants))
-    then ctx.constants := (id, row) :: !(ctx.constants);
+    then ctx.constants := (id, builtin) :: !(ctx.constants);
     true
   | _ -> false
 ;;
@@ -628,11 +628,9 @@ and name ctx span reference n =
        as_column (Option.get (T.field ctx.level row n))
      | None, _ ->
        (match Prelude.find n with
-        | Some (Row row as b) ->
-          (match Builtins.constant_argument row with
-           | Some (what, written) -> Diagnostic.needs_constant span ~what ~written
-           | None ->
-             make (Signature.builtin ctx.level b) (Variable { name = n; stamp = 0 }))
+        | Some b when Builtins.constant_argument b <> None ->
+          let what, written = Option.get (Builtins.constant_argument b) in
+          Diagnostic.needs_constant span ~what ~written
         | Some (Library f) when Scope.library_helper ctx.env n <> None ->
           let h = Option.get (Scope.library_helper ctx.env n) in
           let params, result = Helper.declared ctx.level h in
@@ -837,7 +835,7 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
       number pb.base;
       to_float a, to_float b, if op = Approx then T.Bool else T.Float
     | (Add | Sub), Date, (Duration | Period) -> a, b, T.Date
-    | Sub, Date, Date -> a, b, T.Int
+    | Sub, Date, Date | Sub, Time, Time -> a, b, T.Int
     | (Add | Sub), Var { contents = Unbound _ }, ((Duration | Period) as step) ->
       let kind : T.kind =
         match step with
@@ -848,6 +846,9 @@ and binary ctx span op (a : C.expr) (b : C.expr) =
       a, b, pa.base
     | Sub, Var { contents = Unbound _ }, Date ->
       expect_base span T.Date pa.base;
+      a, b, T.Int
+    | Sub, Var { contents = Unbound _ }, Time ->
+      expect_base span T.Time pa.base;
       a, b, T.Int
     | (Add | Sub), _, Date | (Add | Sub), Date, _ ->
       fail
@@ -1529,17 +1530,17 @@ and helper_call ctx span n (h : helper) values ~missing =
 and constant_passed ctx h p (v : C.expr) =
   match Scope.constant_role h p with
   | None -> v
-  | Some row ->
+  | Some builtin ->
     let constant c base = C.remake ~typ:(T.single base) v (Constant c) in
-    (match constant_value ctx v, row with
-     | Some (Text s), Detect -> constant (Regex (Regex.exactly s)) T.Regex
-     | Some (Text s), Absolute -> constant (Path s) T.Path
+    (match constant_value ctx v, builtin with
+     | Some (Text s), Row Detect -> constant (Regex (Regex.exactly s)) T.Regex
+     | Some (Text s), Row Absolute -> constant (Path s) T.Path
      | Some c, _ -> C.remake v (Constant c)
-     | None, _ when promised ctx row v -> v
+     | None, _ when promised ctx builtin v -> v
      | None, _ ->
-       (match Builtins.constant_argument row with
+       (match Builtins.constant_argument builtin with
         | Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
-        | None -> invalid_arg "Infer.constant_passed: a row without a constant"))
+        | None -> invalid_arg "Infer.constant_passed: a function without a constant"))
 
 and expand ctx span n (template : template) args =
   let given_missing, syntax = arguments ctx span n args in

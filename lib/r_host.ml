@@ -534,6 +534,7 @@ module Make (Tables : Dplyr.TABLES) = struct
          Dplyr.date_arithmetic
            ~add_months:Dplyr.add_months
            ~add_days:Dplyr.add_days
+           ~seconds:Dplyr.double
            op
            a.typ
            b.typ

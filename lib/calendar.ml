@@ -36,10 +36,3 @@ let add_months days n =
   in
   clamp d
 ;;
-
-let weekday days = ((((days + 3) mod 7) + 7) mod 7) + 1
-
-let year_day days =
-  let y, _, _ = ymd days in
-  days - Option.get (of_ymd (y, 1, 1)) + 1
-;;

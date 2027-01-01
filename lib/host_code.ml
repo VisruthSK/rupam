@@ -12,6 +12,7 @@ type operator =
 type t =
   | Argument of int
   | Matching of matching
+  | Chosen of choice
   | Text of string
   | Whole of int
   | Name of name
@@ -32,6 +33,12 @@ and matching =
   ; refusal : string
   }
 
+and choice =
+  { by : int
+  ; called : string
+  ; cases : (string * t) list
+  }
+
 let arg i = Argument i
 let name ~from name = Name { from = Some from; name }
 let call_with ?from name args = Call ({ from; name }, args)
@@ -46,6 +53,7 @@ let within wrapper = function
 
 let rec holes = function
   | Argument i | Matching { argument = i; _ } -> [ i ]
+  | Chosen { by; cases; _ } -> by :: List.concat_map (fun (_, code) -> holes code) cases
   | Text _ | Whole _ | Name _ -> []
   | Call (_, args) -> List.concat_map given args
   | Method (x, _, args) -> holes x @ List.concat_map given args
