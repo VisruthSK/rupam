@@ -493,8 +493,7 @@ parse_int(s) := match parse_int_or_none(s) { None => Bad(s), n => Value(n) }
   gives its branch already. C needs nothing new.
 - **Core:** one node for A or B. C needs none.
 - **The diagnostic under B:** a failed `assert` in a user's function would be a new error,
-  `assertion-failed`. The entry of a library function names the error that its own `assert`
-  reports, so `parse_int` still reports `parse-failure`.
+  `assertion-failed`. The author settled on 2027-01-01 that the parsers report it too.
 - **A bad constant under B:** `parse_int("7x")` is a static error today, because the checker reads
   the text itself. That reader stays, named in the function's entry. To find a failed `assert` on
   constants in any function, the checker would have to run definitions, which it does not do now.

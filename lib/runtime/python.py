@@ -37,7 +37,7 @@ def rp_assertion(message):
 
 
 def rp_unparsed(expected):
-    raise RupamError("parse-failure", f"Text is not {expected}")
+    raise RupamError("assertion-failed", f"Text is not {expected}")
 
 
 def rp_outside_domain(message):
