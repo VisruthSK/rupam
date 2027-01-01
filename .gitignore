@@ -8,5 +8,6 @@ vendor/duckdb/*
 !vendor/duckdb/ucrt.c
 vendor/nanoarrow/*
 !vendor/nanoarrow/dune
+vendor/tzdata/data/
 examples/trips.parquet
 /bench/
