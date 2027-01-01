@@ -619,6 +619,7 @@ module type TRAVERSAL = sig
   val is_column : string -> 't tree -> bool
   val reduces : 't tree -> bool
   val inlined : 't tree -> 't tree
+  val presence_test : 't tree -> (Prelude.row * 't tree) option
   val map : ('t tree -> 't tree) -> 't tree -> 't tree
 
   val map_arms
@@ -755,6 +756,25 @@ module Traversal (Grammar : GRAMMAR) = struct
     match e.node with
     | Use { instance = Some body; _ } -> inlined body
     | _ -> e
+  ;;
+
+  let presence_test : type t. t tree -> (Prelude.row * t tree) option =
+    fun e ->
+    match (inlined e).node with
+    | Builtin (((Present | Absent) as row), [ x ]) -> Some (row, x)
+    | Match
+        ( x
+        , [ { pattern = Missing
+            ; guard = None
+            ; body = { node = Constant (Bool missing); _ }
+            }
+          ; { pattern = Wildcard
+            ; guard = None
+            ; body = { node = Constant (Bool present); _ }
+            }
+          ] )
+      when missing <> present -> Some ((if missing then Prelude.Absent else Present), x)
+    | _ -> None
   ;;
 
   let map_arms f arms =

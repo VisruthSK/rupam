@@ -139,6 +139,8 @@ nonexistent local times require the same explicit strategies as construction.
 common types and returning a present result when the fallback is present.
 The fallback is evaluated only where needed. `some(x)` and `none(x)` return
 present Bool, including for already nonoptional inputs, and refine presence.
+The library defines `some(x)` as `match x { None => FALSE, _ => TRUE }`, and `none(x)` as its opposite. A
+match of that form in any function is the same test: where it holds, `x` is present.
 
 ## Strings
 

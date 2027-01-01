@@ -606,7 +606,10 @@ let rec expr ctx (e : D.expr) : C.expr =
   | Coalesce (a, b) ->
     let a = go a in
     combined (Coalesce (listed a, listed (go b)))
-  | Match (subject, arms) -> match_ ctx e.span typ (go subject) arms
+  | Match (subject, arms) ->
+    (match D.presence_test e with
+     | Some (row, x) -> combined (Builtin (row, [ go x ]))
+     | None -> match_ ctx e.span typ (go subject) arms)
   | Use { instance = Some body; _ } -> go body
   | Use { used; given; instance = None } ->
     (match Scope.helper ctx.env used with

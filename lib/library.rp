@@ -1,3 +1,13 @@
+some(x) := match x {
+  None => FALSE,
+  _ => TRUE,
+}
+
+none(x) := match x {
+  None => TRUE,
+  _ => FALSE,
+}
+
 abs(x) := if (x < 0) -x else x
 ceiling(x) := -floor(-x)
 trunc(x) := if (x < 0) ceiling(x) else floor(x)

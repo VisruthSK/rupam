@@ -725,8 +725,6 @@ and assume : type t. t facts -> t C.tree -> bool -> t facts =
     (match op with
      | Some op -> compare_facts t op l r
      | None -> t)
-  | Builtin (Present, [ x ]), true | Builtin (Absent, [ x ]), false ->
-    mark_present t (Option.to_list (subject_of t x))
   | Coalesce (a, { node = Constant (Bool fallback); _ }), _ ->
     if fallback <> truth then assume t a truth else t
   | Require a, _ -> assume t a truth
@@ -742,7 +740,11 @@ and assume : type t. t facts -> t C.tree -> bool -> t facts =
     let read = Subjects.mem (Variable id) inside.present in
     let t = { (transfer inside ~from:(Variable id) ~onto:value) with bound = t.bound } in
     forgetting id (if read then mark_present t (strict t value) else t)
-  | _ -> if truth then mark_present t (strict t e) else t
+  | _ ->
+    (match C.presence_test e with
+     | Some (row, x) when row = Present = truth ->
+       mark_present t (Option.to_list (subject_of t x))
+     | _ -> if truth then mark_present t (strict t e) else t)
 ;;
 
 let interval t e = interval t (expanded t e)
@@ -861,10 +863,12 @@ let rec flagged : type t. t facts -> t C.tree -> subject option =
   fun t e ->
   match (resolved t e).node with
   | Let (id, value, body) -> flagged (beneath t [ id, value ]) body
-  | Builtin (Present, [ x ]) -> source t x
   | Lift (bound, body) -> flagged (beneath t bound) body
   | Each (bound, body) -> flagged (beneath t bound) body
-  | _ -> None
+  | _ ->
+    (match C.presence_test (resolved t e) with
+     | Some (Present, x) -> source t x
+     | _ -> None)
 ;;
 
 let rec ones : type t. t facts -> t C.tree -> subject option =
