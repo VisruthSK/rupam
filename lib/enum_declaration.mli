@@ -2,8 +2,5 @@
 
 type arguments = (Syntax.argument option * Syntax.expr) list
 
-(** The [type] line to write, then the call or the [match] that uses it. *)
+(** The [type] line to write, then the call that uses it. *)
 val advice : called:string -> arguments -> string
-
-(** The same for a call to a function that [as_enum] replaced. *)
-val renamed : called:string -> arguments -> string

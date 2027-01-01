@@ -1,0 +1,15 @@
+status = "active"
+title = "Constant vectors of different lengths"
+section = "types.md#shapes-and-lifting"
+program = '''`v + rev(w)` where `v` has three items and `w` two'''
+expected = '''type error: both lengths are known'''
+
+[run]
+source = '''
+v := [1, 2, 3]
+w := [1, 2]
+v + rev(w)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

@@ -6,7 +6,10 @@ val table : ctx -> Syntax.expr -> Draft.table
 val stored_columns : ctx -> Syntax.span -> Draft.table -> Draft.table
 val table_value : Syntax.span -> Draft.table -> Draft.expr
 val location : ctx -> Syntax.expr -> string
-val constant_value : ctx -> Draft.expr -> Draft.constant option
+
+(** The value of an expression that uses no data. Fails when evaluating it always does. *)
+val known_value : ctx -> Draft.expr -> Constant.value option
+
 val obligations : ctx -> Types.t Fact.obligation list
 val facts : ctx -> Types.t Fact.t
 val requirements : ctx -> Requirement.t list

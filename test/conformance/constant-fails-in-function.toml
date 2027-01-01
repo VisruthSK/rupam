@@ -1,0 +1,14 @@
+status = "active"
+title = "A constant that fails inside a function"
+section = "types.md#constants"
+program = '''`sqrt(pct(5.0) - 1.0)` with `pct(x) := x / 100`'''
+expected = '''a static `refinement-required` error'''
+
+[run]
+source = '''
+pct(x) := x / 100
+sqrt(pct(5.0) - 1.0)
+'''
+
+[expect]
+diagnostic = "refinement-required"

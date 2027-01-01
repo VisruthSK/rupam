@@ -1,0 +1,13 @@
+status = "active"
+title = "A Float that targets compute differently"
+section = "types.md#constants"
+program = '''a `floor_date` unit chosen by `exp(1.0) > 2.0`'''
+expected = '''`needs-constant`'''
+
+[run]
+source = '''
+floor_date(d"2026-07-04", if (exp(1.0) > 2.0) "year" else "month")
+'''
+
+[expect]
+diagnostic = "needs-constant"

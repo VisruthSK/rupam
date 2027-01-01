@@ -1,0 +1,14 @@
+status = "active"
+title = "An item of a list is a constant"
+section = "types.md#constants"
+program = '''`parse_date("2026-07-04", formats[1])` where `formats` is a list of formats'''
+expected = '''the item is the format'''
+
+[run]
+source = '''
+formats := ["YYYY-MM-DD", "DD/MM/YYYY"]
+parse_date("2026-07-04", formats[1])
+'''
+
+[expect]
+value = '''d"2026-07-04"'''
