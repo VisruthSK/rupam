@@ -732,11 +732,24 @@ type Usd = new Float deriving (comparable)
 
 - Date-times in different zones do not combine or compare. `to_zone`
   converts.
-- Every date-time has a zone. A value read without one requires a zone from
-  the contract, the inline schema or `assume_zone`.
+- Every date-time has a zone: `"UTC"` or a name from the IANA database, such as
+  `"America/Los_Angeles"`. A fixed offset is not a zone. A value read without a
+  zone requires one from the contract or the inline schema.
+- A date-time is an instant in whole microseconds, from 0001-01-01 to 9999-12-31
+  in its zone. Finer values in a file are an `unsupported-column-type` error;
+  nothing is rounded.
 - `Date` and `DateTime` do not compare.
-- `DateTime + Duration` is exact. `+ Period` is calendar arithmetic; month
-  arithmetic clamps to the last day of the month.
+- `DateTime ± Duration` is exact, and `DateTime - DateTime` is the exact
+  `Duration` between them. `Duration / Duration` is a `Float`.
+- `DateTime ± Period` keeps the wall-clock time and moves the local date; month
+  arithmetic clamps to the last day of the month. A local time that clocks skip
+  moves forward by the length of the gap, and one that clocks repeat is the
+  earlier of the two. Checked execution warns in both cases. A zero period changes
+  nothing.
+- `days(n)`, `months(n)` and `years(n)` are periods. `hours(n)`, `minutes(n)` and
+  `seconds(n)` are durations, so `+ days(1)` and `+ hours(24)` differ when clocks
+  change.
+- `Date(at)` and `Time(at)` are the local date and time of day.
 - A `Time` is a wall-clock time of day in whole seconds. Times compare in
   clock order; `hour`, `minute` and `second` take them apart. A time column in a
   file is a `Time` column. One that holds a fraction of a second, or 24:00:00, is
@@ -744,8 +757,10 @@ type Usd = new Float deriving (comparable)
 - `Date ± days(n)` moves whole days; `Date ± months(n)` and `± years(n)` clamp
   to the month's last day. `Date - Date` is the `Int` number of days between.
   Dates compare in calendar order.
-- Constructing a date-time from a wall-clock reading in a daylight-saving gap
-  or overlap requires `nonexistent =` and `ambiguous =`.
+- A date-time built from a local reading that clocks skip or repeat is an error
+  unless `nonexistent =` or `ambiguous =` says what to do. A literal for a skipped
+  reading is a static error, and a literal for a repeated one needs its offset:
+  `t"2026-11-01 01:30-08:00 America/Los_Angeles"`.
 
 ## Constants
 
