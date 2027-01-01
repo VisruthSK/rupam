@@ -762,7 +762,13 @@ and call ctx span typ (h : helper) args =
     List.iter2
       (fun p (a : C.expr) ->
          let given = solver ctx a.typ in
-         T.unify p (if T.is_optional p then T.optional given else given))
+         T.unify
+           p
+           (if not (T.is_optional p)
+            then given
+            else if T.shape_now p.shape = Some Scalar
+            then T.optional given
+            else { given with presence = T.known_presence true }))
       params
       args;
     let body = Helper.opened ctx.env h copy in
@@ -771,17 +777,20 @@ and call ctx span typ (h : helper) args =
     let bound = List.map2 (fun (p : parameter) a -> p.id, a) h.parameters args in
     C.retype typ (expr (within ctx bound) body)
   in
-  if List.exists (fun x -> C.shape x = Columnar) args
+  let lifts = Helper.lifts h in
+  let lifted =
+    List.exists2 (fun (vectors, _) (a : C.expr) -> vectors && is_list a.typ) lifts args
+  in
+  if
+    List.exists (fun x -> C.shape x = Columnar) args
+    || (lifted && not (h.by_item && is_list typ))
   then instance args
   else
     lift
       ctx.env
       span
       typ
-      (List.map2
-         (fun (vectors, strict) value -> { value; vectors; strict })
-         (Helper.lifts h)
-         args)
+      (List.map2 (fun (vectors, strict) value -> { value; vectors; strict }) lifts args)
       (fun args ->
          let named, operands =
            List.split

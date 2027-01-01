@@ -148,6 +148,9 @@ val restrict : ?at:span -> shape list -> shape_var -> unit
 val merge_shapes : shape_var -> shape_var -> unit
 val join_shapes : int -> shape_var list -> shape_var
 val join_presence : int -> presence_var list -> presence_var
+(** Whether the value can still be a single value or a vector. *)
+val either_shape : t -> bool
+
 val follow_orders : int -> t list -> order_var
 val tie_orders : t -> t -> unit
 val fresh_order : int -> order_var

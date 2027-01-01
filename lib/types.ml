@@ -126,6 +126,8 @@ let join fresh level from =
 let join_shapes = join (fun level -> fresh_shape level)
 let join_presence = join fresh_presence
 
+let either_shape t = allows t.shape Scalar && allows t.shape Vector
+
 let follow_orders level from =
   let into = S.fresh_order level in
   S.follow into (List.map (fun t -> t.order) from);

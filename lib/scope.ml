@@ -18,6 +18,7 @@ type helper =
   ; obligations : Types.t Fact.obligation list
   ; empty : T.presence_var
   ; shared : bool
+  ; by_item : bool
   }
 
 type defined =
@@ -309,19 +310,12 @@ let evaluate env e =
   let callee id =
     Option.map
       (fun (h : helper) : Constant.callee ->
-         let either (t : T.t) = T.allows t.shape Scalar && T.allows t.shape Vector in
-         let by_item =
-           match T.repr h.scheme.body.base with
-           | Arrow (parameters, result) ->
-             List.map (fun t -> either result && either t) parameters
-           | _ -> invalid_arg "Scope.evaluate: a helper has a function type"
-         in
          { parameters =
              List.map2
-               (fun (p : parameter) by_item : Constant.parameter ->
-                  { id = p.id; by_item })
+               (fun (p : parameter) typ : Constant.parameter ->
+                  { id = p.id; by_item = h.by_item && T.either_shape typ })
                h.parameters
-               by_item
+               (parameter_types h)
          ; body = h.body
          })
       (helper env id)

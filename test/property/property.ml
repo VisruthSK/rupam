@@ -769,8 +769,7 @@ let vector_values =
     G.oneof_list ((if scalar = Generated.Bool then logical else numeric) @ either)
   in
   let items = String.concat ", " items in
-  let matches = String.starts_with ~prefix:"match" operation in
-  let* through_helper = if matches then G.return false else G.bool in
+  let* through_helper = G.bool in
   G.return
     (if through_helper
      then Printf.sprintf "{\n  change(v) := %s\n  change([%s])\n}" operation items

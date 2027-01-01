@@ -197,6 +197,10 @@ let helper env name (params : Syntax.parameter list) body =
     ; obligations = Infer.obligations ctx
     ; empty = Infer.scope ctx
     ; shared
+    ; by_item =
+        (match T.repr scheme.body.base with
+         | Arrow (_, result) -> T.either_shape result
+         | _ -> false)
     }
   in
   let env = bind env name (Helper helper) in
