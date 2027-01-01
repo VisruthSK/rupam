@@ -575,7 +575,6 @@ and constructed ctx span named args =
 
 and name ctx span reference n =
   let make = make span in
-  let as_column t = make (T.column t) (C.Column n) in
   let lexical () =
     match lookup ctx.env n with
     | Some (Value { id; scheme }) ->
@@ -605,6 +604,13 @@ and name ctx span reference n =
     | Some (Table_function _ | Constructor _ | Contract _ | Module _) | None -> None
   in
   let known = Option.fold ~none:[] ~some:T.known ctx.columns in
+  let n =
+    match reference with
+    | (Bare | Column) when not (List.mem_assoc n known) ->
+      Terms.written_column span (List.map fst known) n
+    | Bare | Column | Lexical -> n
+  in
+  let as_column t = make (T.column t) (C.Column n) in
   match reference, ctx.columns with
   | Column, Some row -> as_column (column ctx.level span row n)
   | Column, None -> fail span Unknown_column ("No table is in scope for $" ^ n)
@@ -1374,6 +1380,7 @@ and lookup_row ctx span t rest =
   | [ ( Some (Configures (Plain key | Quoted key) | Defines (Plain key | Quoted key))
       , value )
     ] ->
+    let key = Terms.written_column span (C.names t) key in
     let typ =
       match List.assoc_opt key t.schema with
       | Some typ -> typ
@@ -1429,7 +1436,16 @@ and column_names ctx span t =
 and pulled_column ctx span t rest =
   match rest with
   | [ (None, column) ] ->
-    let t = Verbs.pull (stage_context ctx) span (table ctx t) column in
+    let t = table ctx t in
+    let column : Syntax.expr =
+      match column.form with
+      | Name (((Bare | Column) as reference), name) ->
+        { column with
+          form = Name (reference, Terms.written_column column.span (C.names t) name)
+        }
+      | _ -> column
+    in
+    let t = Verbs.pull (stage_context ctx) span t column in
     let typ = T.element (snd (List.hd t.schema)) in
     make span (T.vector typ) (C.pull t)
   | _ -> fail span Wrong_arguments "pull takes a table and one column, pull(t, column)"

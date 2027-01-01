@@ -15,9 +15,10 @@ type names =
   ; root : Location.root
   ; rooted_files : bool ref
   ; printing : printing
+  ; folded : string -> string
   }
 
-let names ?(digits = Display.default_digits) root reserved =
+let names ?(digits = Display.default_digits) ?(folded = Fun.id) root reserved =
   { reserved = Hashtbl.of_seq (Seq.map (fun n -> n, ()) (List.to_seq reserved))
   ; bound = Hashtbl.create 64
   ; used = Hashtbl.create 64
@@ -27,6 +28,7 @@ let names ?(digits = Display.default_digits) root reserved =
   ; root
   ; rooted_files = ref false
   ; printing = Rupam { digits }
+  ; folded
   }
 ;;
 
@@ -83,13 +85,13 @@ let policy_name names : C.policy -> string = function
 ;;
 
 let identifier text =
-  let ascii c =
-    match c with
-    | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> c
-    | _ -> '_'
+  let s = Unicode.readable text in
+  let starts =
+    s <> ""
+    && s.[0] <> '_'
+    && Unicode.starts (Uchar.utf_decode_uchar (String.get_utf_8_uchar s 0))
   in
-  let s = String.map ascii text in
-  if s = "" || (s.[0] >= '0' && s.[0] <= '9') || s.[0] = '_' then "v" ^ s else s
+  if starts then s else "v" ^ s
 ;;
 
 let name names (id : C.id) =
@@ -98,20 +100,22 @@ let name names (id : C.id) =
   | None ->
     let base = identifier id.name in
     let base =
-      if Hashtbl.mem names.reserved base || String.starts_with ~prefix:"rp_" base
+      if
+        Hashtbl.mem names.reserved (names.folded base)
+        || String.starts_with ~prefix:"rp_" base
       then base ^ "_"
       else base
     in
     let rec pick k =
       let candidate = if k = 1 then base else base ^ "_" ^ string_of_int k in
-      if Hashtbl.mem names.used candidate
+      if Hashtbl.mem names.used (names.folded candidate)
       then pick (k + 1)
       else (
         Hashtbl.replace names.next base (k + 1);
         candidate)
     in
     let chosen = pick (Option.value (Hashtbl.find_opt names.next base) ~default:1) in
-    Hashtbl.replace names.used chosen ();
+    Hashtbl.replace names.used (names.folded chosen) ();
     Hashtbl.replace names.bound id.stamp chosen;
     chosen
 ;;

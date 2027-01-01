@@ -39,6 +39,18 @@ let utf16 text first last =
   count first 0
 ;;
 
+let byte_offset text units =
+  let rec skip i seen =
+    if i >= String.length text || seen >= units
+    then min i (String.length text)
+    else (
+      let u = String.get_utf_8_uchar text i in
+      let last = i + Uchar.utf_decode_length u in
+      skip last (seen + utf16 text i last))
+  in
+  skip 0 0
+;;
+
 let position text (p : Lexing.position) =
   `Assoc
     [ "line", `Int (max 0 (p.pos_lnum - 1))
@@ -114,6 +126,39 @@ let run () =
     | Some (_, xs) -> xs
     | None -> []
   in
+  let symbols_typed p =
+    match Hashtbl.find_opt docs (uri p), U.member "position" p with
+    | None, _ | _, `Null -> None
+    | Some (text, _), _ ->
+      let line = U.member "position" p |> U.member "line" |> U.to_int in
+      let character = U.member "position" p |> U.member "character" |> U.to_int in
+      let written =
+        Option.value (List.nth_opt (String.split_on_char '\n' text) line) ~default:""
+      in
+      let before = String.sub written 0 (byte_offset written character) in
+      if Completion.quoted before
+      then None
+      else
+        Option.map
+          (fun (start, symbols) ->
+             let at character =
+               `Assoc [ "line", `Int line; "character", `Int character ]
+             in
+             let range =
+               `Assoc [ "start", at (utf16 written 0 start); "end", at character ]
+             in
+             `List
+               (List.map
+                  (fun (name, symbol) ->
+                     `Assoc
+                       [ "label", `String name
+                       ; "detail", `String symbol
+                       ; "filterText", `String name
+                       ; "textEdit", `Assoc [ "range", range; "newText", `String symbol ]
+                       ])
+                  symbols))
+          (Symbols.complete before)
+  in
   let rec loop () =
     let m = read () in
     let id = U.member "id" m
@@ -129,8 +174,11 @@ let run () =
          reply
            (`Assoc
                [ ( "capabilities"
-                 , `Assoc [ "textDocumentSync", `Int 1; "completionProvider", `Assoc [] ]
-                 )
+                 , `Assoc
+                     [ "textDocumentSync", `Int 1
+                     ; ( "completionProvider"
+                       , `Assoc [ "triggerCharacters", `List [ `String "\\" ] ] )
+                     ] )
                ])
        | "shutdown" -> reply `Null
        | "textDocument/didOpen" ->
@@ -146,11 +194,13 @@ let run () =
           | [] -> ())
        | "textDocument/didClose" -> Hashtbl.remove docs (uri p)
        | "textDocument/completion" ->
-         reply
-           (`List
-               (List.map
-                  (fun (n, t) -> `Assoc [ "label", `String n; "detail", `String t ])
-                  (symbols p)))
+         let names () =
+           `List
+             (List.map
+                (fun (n, t) -> `Assoc [ "label", `String n; "detail", `String t ])
+                (symbols p))
+         in
+         reply (Option.value (symbols_typed p) ~default:(names ()))
        | _ when id <> `Null ->
          send
            (`Assoc

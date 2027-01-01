@@ -459,9 +459,9 @@ let verb = function
   | Combine c ->
     let domain = function
       | Observed [ name ] -> name
-      | Observed names -> "nesting" ^ arguments names
+      | Observed names -> "observed" ^ arguments names
       | Supplied (name, values) ->
-        name ^ " = [" ^ String.concat ", " (List.map literal values) ^ "]"
+        name ^ " := [" ^ String.concat ", " (List.map literal values) ^ "]"
     in
     let given =
       match c.completes with

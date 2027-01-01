@@ -121,6 +121,10 @@ let declared env span format (c : Input.column) annotation =
 ;;
 
 let schema_columns env span format file fields =
+  let columns = List.map (fun (c : Input.column) -> c.name) file in
+  let fields =
+    List.map (fun (name, t) -> Terms.written_column span columns name, t) fields
+  in
   let names = List.map fst fields in
   List.iter
     (fun n ->
