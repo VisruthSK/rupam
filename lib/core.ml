@@ -1054,44 +1054,54 @@ module Traversal (Grammar : GRAMMAR) = struct
     | _ -> "combine"
   ;;
 
-  let rec line_up ~named known (e : Ground.t tree) = line_up_beside [] ~named known e
+  module Visited = Hashtbl.Make (struct
+      type t = Ground.t tree
 
-  and line_up_beside settled ~named known (e : Ground.t tree) =
-    let line_up = line_up_beside settled in
-    match e.node with
-    | _ when List.mem_assq e settled -> List.assq e settled
-    | Call ({ args; inline; _ } as call) ->
-      let lined = List.map (line_up ~named known) args in
-      let inline = line_up_beside (List.combine args lined) ~named known inline in
-      remake e (Call { call with args = lined; inline })
-    | Let (id, value, body) ->
-      let value = line_up ~named known value in
-      let known =
-        Option.fold (measure known value) ~none:known ~some:(fun found ->
-          Length.add id.stamp found known)
-      in
-      remake e (Let (id, value, line_up ~named known body))
-    | Each ({ vectors; _ }, body) ->
-      let vectors = List.map (fun (id, x) -> id, line_up ~named known x) vectors in
-      Diagnostic.same_length
-        e.span
-        ~doing:(doing body)
-        (List.filter_map
-           (fun (_, (x : Ground.t tree)) ->
-              let name =
-                match x.node with
-                | Variable id when named id -> Some id.name
-                | _ -> None
-              in
-              Option.map
-                (fun length : Diagnostic.operand -> { name; length; at = x.span })
-                (Option.bind (measure known x) Length.number))
-           vectors);
-      remake
-        e
-        (Each ({ vectors; lengths = agreement known vectors }, line_up ~named known body))
-    | Embedded g -> remake e (Embedded (Grammar.map (line_up ~named known) g))
-    | _ -> map (line_up ~named known) e
+      let equal = ( == )
+      let hash (e : t) = Hashtbl.hash e.span
+    end)
+
+  let line_up ~named known e =
+    let visited = Visited.create 16 in
+    let rec line_up known (e : Ground.t tree) =
+      match Visited.find_opt visited e with
+      | Some lined -> lined
+      | None ->
+        let lined = line_up_node known e in
+        Visited.add visited e lined;
+        lined
+    and line_up_node known e =
+      match e.node with
+      | Let (id, value, body) ->
+        let value = line_up known value in
+        let known =
+          Option.fold (measure known value) ~none:known ~some:(fun found ->
+            Length.add id.stamp found known)
+        in
+        remake e (Let (id, value, line_up known body))
+      | Each ({ vectors; _ }, body) ->
+        let vectors = List.map (fun (id, x) -> id, line_up known x) vectors in
+        Diagnostic.same_length
+          e.span
+          ~doing:(doing body)
+          (List.filter_map
+             (fun (_, (x : Ground.t tree)) ->
+                let name =
+                  match x.node with
+                  | Variable id when named id -> Some id.name
+                  | _ -> None
+                in
+                Option.map
+                  (fun length : Diagnostic.operand -> { name; length; at = x.span })
+                  (Option.bind (measure known x) Length.number))
+             vectors);
+        remake
+          e
+          (Each ({ vectors; lengths = agreement known vectors }, line_up known body))
+      | Embedded g -> remake e (Embedded (Grammar.map (line_up known) g))
+      | _ -> map (line_up known) e
+    in
+    line_up known e
   ;;
 
   let operands (type t) (e : t tree) : ((t, t Grammar.t) demand * t tree) list =
