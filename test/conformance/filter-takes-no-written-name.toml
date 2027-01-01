@@ -1,0 +1,14 @@
+status = "active"
+title = "filter takes no name written in the call"
+section = "syntax.md#ranges-and-indexing"
+program = '''`t |> filter(big := cases > 1)`'''
+expected = '''an error: only the result of `map` over a pack loses its names'''
+
+[run]
+source = '''
+t := Table([{site = "a", cases = 1}, {site = "b", cases = 2}])
+r := t |> filter(big := cases > 1)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

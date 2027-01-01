@@ -99,23 +99,122 @@ let define env (params : Syntax.parameter list) (body : Syntax.expr) : Scope.tem
   }
 ;;
 
+type given =
+  | Argument of Syntax.expr
+  | Column of Syntax.expr
+  | Named_column of
+      { column : string
+      ; value : Syntax.expr
+      }
+
+type packed =
+  { label : Syntax.argument option
+  ; written : Syntax.expr
+  ; value : Syntax.expr
+  }
+
+let takes_names (callee : Syntax.expr) names =
+  match callee.form with
+  | Name (Bare, n) -> List.mem_assoc n names || Verb.find n <> Some Filter
+  | _ -> true
+;;
+
+let element { label; value; written } =
+  match label with
+  | Some label ->
+    Named_column { column = Syntax.label_name (Syntax.argument_label label); value }
+  | None -> Column written
+;;
+
 let rec substitute names pack (x : Syntax.expr) =
   let go = substitute names pack in
   let packed n =
     Option.bind pack (fun (p, given) -> if p = n then Some given else None)
   in
-  let spread = function
-    | None, { form = Spread n; _ } when packed n <> None -> Option.get (packed n)
-    | label, argument -> [ label, go argument ]
+  let defined n = List.mem_assoc n names in
+  let spread callee (label, (argument : Syntax.expr)) =
+    match label, argument.form with
+    | None, Spread { form = Name (Bare, n); _ } when packed n <> None ->
+      List.map (fun { label; written; _ } -> label, written) (Option.get (packed n))
+    | None, Spread { form = Name _; _ } -> [ None, argument ]
+    | ( None
+      , Spread
+          { form =
+              Call
+                ( { form = Name (Bare, "map"); _ }
+                , [ (None, { form = Name (Bare, n); _ }); (None, f) ] )
+          ; _
+          } )
+      when (not (defined "map")) && packed n <> None ->
+      let item, body =
+        match f.form with
+        | Lambda ([ item ], body) -> item, body
+        | _ ->
+          Diagnostic.fail
+            ~span:f.span
+            Wrong_arguments
+            (Printf.sprintf
+               "`map` over the pack `%s` needs a function of one column. Write \
+                `...map(%s, fn(k) k.value)`"
+               n
+               n)
+      in
+      let mapped given =
+        ( (if takes_names callee names then given.label else None)
+        , substitute ((item, element given) :: names) pack body )
+      in
+      List.map mapped (Option.get (packed n))
+    | _ -> [ label, go argument ]
   in
   match x.form with
-  | Name (Bare, n) when List.mem_assoc n names -> List.assoc n names
+  | Field ({ form = Name (Bare, n); _ }, field) when defined n ->
+    (match List.assoc n names, field with
+     | Named_column { column; _ }, "column" -> { x with form = Name (Column, column) }
+     | Named_column { value; _ }, "value" -> value
+     | Named_column _, _ ->
+       Diagnostic.fail
+         ~span:x.span
+         Unknown_name
+         (Printf.sprintf
+            "`%s` is a column of a pack, which has no field `%s`. Write `%s.column` or \
+             `%s.value`"
+            n
+            field
+            n
+            n)
+     | Column (given : Syntax.expr), ("column" | "value") ->
+       let written = Format.expression given in
+       Diagnostic.fail
+         ~span:given.span
+         Wrong_arguments
+         (Printf.sprintf
+            "`%s` has no name, but this function reads `%s.%s`, which only a named \
+             column has. Write `new_name := %s`"
+            written
+            n
+            field
+            written)
+     | (Argument given | Column given), _ -> { x with form = Field (given, field) })
+  | Name (Bare, n) when defined n ->
+    (match List.assoc n names with
+     | Argument given | Column given -> given
+     | Named_column _ ->
+       Diagnostic.fail
+         ~span:x.span
+         Wrong_arguments
+         (Printf.sprintf
+            "`%s` is a name and a value, so it is not a value itself. Write `%s.column` \
+             for the column with that name, or `%s.value` for what was given"
+            n
+            n
+            n))
   | Name (Bare, n) when packed n <> None ->
-    let column = function
-      | None, x ->
+    let column { label; written = (x : Syntax.expr); _ } =
+      match label with
+      | None ->
         ignore (Verbs.column_name x);
         x
-      | Some label, (x : Syntax.expr) ->
+      | Some label ->
         Diagnostic.fail
           ~span:x.span
           Wrong_arguments
@@ -127,7 +226,7 @@ let rec substitute names pack (x : Syntax.expr) =
              (Format.expression x))
     in
     { x with form = List (List.map column (Option.get (packed n))) }
-  | Call (f, args) -> { x with form = Call (go f, List.concat_map spread args) }
+  | Call (f, args) -> { x with form = Call (go f, List.concat_map (spread f) args) }
   | Lambda (params, _)
     when List.exists (fun p -> List.mem_assoc p names || packed p <> None) params -> x
   | _ -> Syntax.map go x
@@ -149,7 +248,10 @@ let expand (caller : Scope.env) (template : Scope.template) named rest =
       { x with form = Name (Bare, alias) }
     | _ -> Syntax.map hygienic x
   in
-  let deferred = List.map (fun (p, x) -> p, hygienic x) deferred in
+  let deferred = List.map (fun (p, x) -> p, Argument (hygienic x)) deferred in
+  let packed =
+    List.map (fun (label, written) -> { label; written; value = hygienic written }) rest
+  in
   { tables
   ; closure =
       List.fold_left
@@ -159,7 +261,7 @@ let expand (caller : Scope.env) (template : Scope.template) named rest =
   ; body =
       substitute
         deferred
-        (Option.map (fun (p : Scope.pack) -> p.name, rest) template.pack)
+        (Option.map (fun (p : Scope.pack) -> p.name, packed) template.pack)
         template.body
   }
 ;;

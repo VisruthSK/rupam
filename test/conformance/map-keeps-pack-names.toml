@@ -1,0 +1,17 @@
+status = "active"
+title = "A map over a named pack keeps the names"
+section = "syntax.md#ranges-and-indexing"
+program = '''`fill_in(t, ...names: {...new}) := t |> mutate(...map(names, fn(k) k.column ?? k.value))`; `t |> fill_in(cases := 0)`'''
+expected = '''the column `cases` with 0 where it was missing'''
+
+[run]
+source = '''
+t := Table([{site = "a", cases = 1}, {site = "b", cases = None}])
+fill_in(t, ...names: {...new}) := t |> mutate(...map(names, fn(k) k.column ?? k.value))
+r := t |> fill_in(cases := 0)
+'''
+
+[expect]
+value = '''site,cases
+"a",1
+"b",0'''

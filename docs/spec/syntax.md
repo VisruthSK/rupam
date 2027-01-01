@@ -370,6 +370,15 @@ A bound is included unless a `<` next to the dots excludes it:
   and a column without a new name is a `wrong-arguments` error. The policies `missing =` and `group_missing =` of
   a call to such a function hold for its body. Any other use of `...keys` is an
   `unsupported-feature` error.
+- `...map(names, fn(k) ...)` among the arguments of a call passes on what the
+  function gives for each column of the pack `names`. Inside it, `k.column` is
+  the column of the table with the name given in the call, and `k.value` is what
+  was given. With `fill_in(t, ...names: {...new}) := t |> mutate(...map(names, fn(k) k.column ?? k.value))`,
+  the call `t |> fill_in(cases := 0)` is `t |> mutate(cases := cases ?? 0)`: each
+  result keeps its name. `filter` takes conditions, which have no names, so it
+  drops the names of a `map` result. A name written in the call itself, as in
+  `filter(x := a > 1)`, stays an error. A column given without a new name has no
+  `k.column` or `k.value`; `k` is that column.
 - `..` is only for ranges. The rest of a row type, a record pattern or a list
   pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`.
 - In a column selector, `a:b` is the columns from `a` to `b` in schema order,

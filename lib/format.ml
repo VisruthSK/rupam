@@ -305,7 +305,7 @@ let printer pool =
       let left, right = if l = 8 then l - 1, l - 1 else l, l - 1 in
       at left a ^ " " ^ binary_symbol op ^ " " ^ at right b
     | Unary (Negate, a) -> "-" ^ at 1 a
-    | Spread name -> "..." ^ Identifier.quote name
+    | Spread a -> "..." ^ at 1 a
     | Others -> "..."
     | Unary (Not, { form = Member (a, b); _ }) -> at 7 a ^ " not in " ^ at 7 b
     | Unary (op, a) -> unary_symbol op ^ " " ^ at 9 a

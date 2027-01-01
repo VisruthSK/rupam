@@ -1,0 +1,15 @@
+status = "active"
+title = "A map reads the name of a column that has none"
+section = "syntax.md#ranges-and-indexing"
+program = '''`fill_in(t, ...names) := t |> mutate(...map(names, fn(k) k.column ?? k.value))`; `t |> fill_in(cases)`'''
+expected = '''`wrong-arguments`, which shows `new_name := cases`'''
+
+[run]
+source = '''
+t := Table([{site = "a", cases = 1}, {site = "b", cases = None}])
+fill_in(t, ...names) := t |> mutate(...map(names, fn(k) k.column ?? k.value))
+r := t |> fill_in(cases)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"
