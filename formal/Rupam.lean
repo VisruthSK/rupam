@@ -16,3 +16,4 @@ import Rupam.Newtype
 import Rupam.Enum
 import Rupam.Rowwise
 import Rupam.Constant
+import Rupam.Length

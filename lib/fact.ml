@@ -853,7 +853,7 @@ let rec carries : type t. t facts -> subject -> t C.tree -> bool =
   | Binary (_, a, b) -> carries t subject a || carries t subject b
   | Let (id, value, body) -> carries (beneath t [ id, value ]) subject body
   | Lift (bound, body) -> carries (beneath t bound) subject body
-  | Each (bound, body) -> carries (beneath t bound) subject body
+  | Each ({ vectors; _ }, body) -> carries (beneath t vectors) subject body
   | _ -> false
 ;;
 
@@ -863,7 +863,7 @@ let rec flagged : type t. t facts -> t C.tree -> subject option =
   | Let (id, value, body) -> flagged (beneath t [ id, value ]) body
   | Builtin (Present, [ x ]) -> source t x
   | Lift (bound, body) -> flagged (beneath t bound) body
-  | Each (bound, body) -> flagged (beneath t bound) body
+  | Each ({ vectors; _ }, body) -> flagged (beneath t vectors) body
   | _ -> None
 ;;
 
@@ -874,7 +874,7 @@ let rec ones : type t. t facts -> t C.tree -> subject option =
   | Let (id, value, body) -> ones (beneath t [ id, value ]) body
   | If (flag, one, zero) when is 1.0 one && is 0.0 zero -> flagged t flag
   | Lift (bound, body) -> ones (beneath t bound) body
-  | Each (bound, body) -> ones (beneath t bound) body
+  | Each ({ vectors; _ }, body) -> ones (beneath t vectors) body
   | _ -> None
 ;;
 

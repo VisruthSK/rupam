@@ -569,10 +569,10 @@ module Make (Tables : Dplyr.TABLES) = struct
       R.Block
         ( List.map (fun (id, x) -> Host.name names id, go x) bound
         , R.If (test, none e.typ, go body) )
-    | Each ([ (id, xs) ], body) when only_converts id body -> go xs
-    | Each (bound, body) when vectorised names bound body ->
+    | Each ({ vectors = [ (id, xs) ]; _ }, body) when only_converts id body -> go xs
+    | Each ({ vectors = bound; _ }, body) when vectorised names bound body ->
       go (List.fold_left (fun body (id, xs) -> C.replace [ id, xs ] body) body bound)
-    | Each (bound, body) ->
+    | Each ({ vectors = bound; lengths }, body) ->
       let f = R.Function (List.map (fun (id, _) -> Host.name names id) bound, go body) in
       (match List.map (fun (_, x) -> go x) bound with
        | [ xs ] ->
@@ -583,7 +583,11 @@ module Make (Tables : Dplyr.TABLES) = struct
        | vectors ->
          converted
            e.typ
-           (R.call (if Host.checked names then "rp_each" else "Map") (f :: vectors)))
+           (R.call
+              (if Host.checked names && lengths = Unproved_lengths
+               then "rp_each"
+               else "Map")
+              (f :: vectors)))
     | If (c, a, b) -> R.If (go c, go a, go b)
     | Coalesce (a, _) when not (T.is_optional a.typ) -> go a
     | Coalesce (a, b) ->

@@ -717,10 +717,10 @@ and node names (e : C.expr) : P.expr =
       ( List.fold_left (fun a b -> P.Binary (Or, a, b)) (List.hd tests) (List.tl tests)
       , P.Null
       , go body )
-  | Each (bound, body) ->
+  | Each ({ vectors = bound; lengths }, body) ->
     let f = P.Lambda (List.map (fun (id, _) -> Host.name names id) bound, go body) in
     let vectors = List.map (fun (_, x) -> go x) bound in
-    if Host.checked names
+    if Host.checked names && lengths = Unproved_lengths
     then P.call "rp_each" (f :: vectors)
     else P.call "list" [ P.call "map" (f :: vectors) ]
   | If (c, a, b) -> P.If (go c, go a, go b)

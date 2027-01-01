@@ -263,7 +263,9 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
     | Convert x -> cast (go x) "Float64"
     | Nominal x -> go x
     | Count -> length
-    | Each ([ (id, ({ node = Sequence _; _ } as range)) ], { node = Convert x; _ })
+    | Each
+        ( { vectors = [ (id, ({ node = Sequence _; _ } as range)) ]; _ }
+        , { node = Convert x; _ } )
       when x.node = Variable id -> cast (go range) "Float64"
     | Sequence (first, last) ->
       P.Call (pl "int_range", positional [ go first; P.Binary (Add, go last, P.Int "1") ])

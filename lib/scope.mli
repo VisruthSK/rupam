@@ -66,6 +66,7 @@ and env =
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
   ; constants : Constant.known
+  ; lengths : Length.known
   ; variants : (string * (string * Types.scheme) list) list
   ; missing : Draft.policy option
   ; group_missing : Draft.policy option

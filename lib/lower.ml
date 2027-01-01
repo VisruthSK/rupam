@@ -80,34 +80,6 @@ let piece f : D.piece -> C.piece = function
   | Shown (x, format) -> Shown (f x, format)
 ;;
 
-let rec static_length (x : C.expr) =
-  match x.node with
-  | List xs -> Some (List.length xs)
-  | Each ((_, first) :: _, _) -> static_length first
-  | Let (_, _, body) -> static_length body
-  | _ -> None
-;;
-
-let rec doing (body : C.expr) =
-  match body.node with
-  | Binary (op, _, _) -> Syntax.binary_verb op
-  | Lift (_, body) | Let (_, _, body) -> doing body
-  | _ -> "combine"
-;;
-
-let each span typ bound body =
-  let operands =
-    List.filter_map
-      (fun (_, (x : C.expr)) ->
-         Option.map
-           (fun length : Diagnostic.operand -> { name = None; length; at = x.span })
-           (static_length x))
-      bound
-  in
-  Diagnostic.same_length span ~doing:(doing body) operands;
-  make span typ (C.Each (bound, body))
-;;
-
 (* The bindings around a loop over elements, and the loop. *)
 let rec outside (e : C.expr) =
   match e.node with
@@ -242,7 +214,7 @@ let rec lift env span typ operands (build : C.expr list -> C.node) =
               if test o
               then (
                 match o.value.node with
-                | C.Each (bound, element) -> bound, { o with value = element }
+                | C.Each ({ vectors; _ }, element) -> vectors, { o with value = element }
                 | _ ->
                   let id = fresh_id env name in
                   ( [ id, o.value ]
@@ -284,7 +256,7 @@ let rec lift env span typ operands (build : C.expr list -> C.node) =
     List.fold_right
       (fun (id, v) (body : C.expr) -> C.remake body (C.Let (id, v, body)))
       (List.concat lets)
-      (each span typ bound body))
+      (make span typ (C.Each (C.align bound, body))))
   else if
     Ground.rows typ = None && Ground.is_optional typ && List.exists over_absence operands
   then (

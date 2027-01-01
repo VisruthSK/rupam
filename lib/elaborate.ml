@@ -5,8 +5,17 @@ module C = Program
 open Scope
 open Terms
 
+let line_up env e =
+  let named (id : C.id) =
+    match lookup env id.name with
+    | Some (Value { id = bound; _ }) -> bound.stamp = id.stamp
+    | _ -> false
+  in
+  C.line_up ~named env.lengths e
+;;
+
 let settled env ctx e =
-  let e = Lower.expr env e in
+  let e = line_up env (Lower.expr env e) in
   let contextual = Infer.contextual ctx in
   let kept (x : C.expr) =
     match x.node with
@@ -191,7 +200,7 @@ let helper env name (params : Syntax.parameter list) body =
     }
   in
   let env = bind env name (Helper helper) in
-  env, if shared then [ C.Define (id, Lower.helper env helper) ] else []
+  env, if shared then [ C.Define (id, line_up env (Lower.helper env helper)) ] else []
 ;;
 
 let function_ env name params body =
@@ -240,9 +249,10 @@ let evaluate env (x : Syntax.expr) =
     (match e.node with
      | Embedded (Transform (Table t)) -> [ C.Show (finish (shown t)) ]
      | _ ->
+       let shown = finish e in
        (match Scope.evaluate env e with
         | Fails d -> raise (Diagnostic.Error d)
-        | Value _ | Unknown -> [ C.Show (finish e) ]))
+        | Value _ | Unknown -> [ C.Show shown ]))
 ;;
 
 let type_parameters params = List.map (fun n -> n, T.fresh_element 1) params
@@ -437,7 +447,11 @@ let rec declaration env (d : Syntax.declaration) =
       | Some binding -> binding
       | None -> Diagnostic.fail Unknown_name ("Unknown name: " ^ name)
     in
-    ( { (bind env name binding) with known = inner.known; constants = inner.constants }
+    ( { (bind env name binding) with
+        known = inner.known
+      ; constants = inner.constants
+      ; lengths = inner.lengths
+      }
     , items )
   | Let (name, None, x) ->
     let ctx = Infer.context { env with binding = Some name } in
@@ -465,6 +479,16 @@ let rec declaration env (d : Syntax.declaration) =
     let env =
       match Infer.known_value ctx draft with
       | Some c -> { env with constants = Scope.Stamps.add id.stamp c env.constants }
+      | None -> env
+    in
+    let env =
+      let length =
+        match Scope.Stamps.find_opt id.stamp env.constants with
+        | Some (List xs) -> Some (Length.exactly (List.length xs))
+        | _ -> C.measure env.lengths e
+      in
+      match length with
+      | Some length -> { env with lengths = Length.add id.stamp length env.lengths }
       | None -> env
     in
     bind env name binding, [ C.Define (id, e) ]
