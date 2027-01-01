@@ -403,14 +403,20 @@ and node ctx (x : Syntax.expr) : C.expr =
       Unsupported_feature
       "`...` is every other column of a table, but only `select` takes it. Name the \
        columns here"
-  | Spread name ->
+  | Spread passed ->
+    let name =
+      match passed.form with
+      | Call (_, (_, pack) :: _) -> Format.expression pack
+      | _ -> Format.expression passed
+    in
     fail
       span
       Unsupported_feature
       (Printf.sprintf
-         "`...%s` passes on a pack, but it is not the pack of a function around it, or \
+         "`...%s` passes on a pack, but `%s` is not the pack of a function around it, or \
           this call does not take columns. Write it in a call such as `count(...%s)`, in \
           a function with the parameter `...%s`"
+         (Format.expression passed)
          name
          name
          name)

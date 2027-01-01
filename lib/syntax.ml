@@ -224,7 +224,7 @@ and form =
   | Unary of unary * expr
   | If of expr * expr * expr
   | Lambda of string list * expr
-  | Spread of string
+  | Spread of expr
   | Others
 
 type parameter =
@@ -329,7 +329,8 @@ let map f x =
     | Unary (op, a) -> Unary (op, f a)
     | If (c, a, b) -> If (f c, f a, f b)
     | Lambda (ps, b) -> Lambda (ps, f b)
-    | (Name _ | Spread _ | Others | Literal _) as form -> form
+    | Spread a -> Spread (f a)
+    | (Name _ | Others | Literal _) as form -> form
   in
   { x with form }
 ;;

@@ -1,0 +1,15 @@
+status = "active"
+title = "A name in a pack that is not a column"
+section = "syntax.md#ranges-and-indexing"
+program = '''`fill_in(t, ...names: {...new}) := t |> mutate(...map(names, fn(k) k.column ?? k.value))`; `t |> fill_in(deaths := 0)`'''
+expected = '''`unknown-column`: the table has no `deaths`'''
+
+[run]
+source = '''
+t := Table([{site = "a", cases = 1}, {site = "b", cases = None}])
+fill_in(t, ...names: {...new}) := t |> mutate(...map(names, fn(k) k.column ?? k.value))
+r := t |> fill_in(deaths := 0)
+'''
+
+[expect]
+diagnostic = "unknown-column"

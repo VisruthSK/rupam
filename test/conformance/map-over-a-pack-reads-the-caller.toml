@@ -1,0 +1,20 @@
+status = "active"
+title = "A value given to a pack reads the name of its caller"
+section = "syntax.md#ranges-and-indexing"
+program = '''`site := "b"` outside the table, then `matching(year := wanted)` in a function with a local `wanted` of its own'''
+expected = '''what was given means what it means where the call is written'''
+
+[run]
+source = '''
+s := Table([{site = "a", year = 2020}, {site = "b", year = 2021}])
+wanted := 2021
+matching(t, ...names: {...new}) := {
+  wanted := 2020
+  t |> filter(...map(names, fn(k) k.column == k.value), year > wanted)
+}
+r := s |> matching(year := wanted)
+'''
+
+[expect]
+value = '''site,year
+"b",2021'''

@@ -149,13 +149,15 @@ names: ident { [$1] } | names COMMA ident { $3 :: $1 };
 args: /* empty */ { [] } | arguments { List.rev $1 } | arguments COMMA { List.rev $1 };
 arguments: arg { [$1] } | arguments COMMA arg { $3 :: $1 };
 arg: expr { None,$1 }
- | ELLIPSIS ident { None,at $startpos $endpos (Spread $2) }
+ | ELLIPSIS passed { None,at $startpos $endpos (Spread $2) }
  | ELLIPSIS { None,at $startpos $endpos Others }
  | NAME EQ expr { Some (Configures (Plain $1)),$3 } | QUOTED EQ expr { Some (Configures (Quoted $1)),$3 }
  | NAME WALRUS expr { Some (Defines (Plain $1)),$3 } | QUOTED WALRUS expr { Some (Defines (Quoted $1)),$3 }
  | NAME EQ LC typed_fields trailing RC { Some (Configures (Plain $1)),at $startpos($3) $endpos (Type_literal (Arow (List.rev $4,None))) }
  | TYPE_ARG EQ annotation { Some (Configures (Plain $1)),at $startpos($3) $endpos (Type_literal $3) };
 values: expr { [$1] } | values COMMA expr { $3 :: $1 };
+passed: ident { at $startpos $endpos (Name (Bare,$1)) }
+ | ident LP args RP { at $startpos $endpos (Call (at $startpos($1) $endpos($1) (Name (Bare,$1)),$3)) };
 fields: field { [$1] } | fields COMMA field { $3 :: $1 };
 field: ident EQ expr { $1,$3 } | ident { $1,at $startpos $endpos (Name (Bare,$1)) };
 rest: expr { $1 } | expr separator { $1 } | block { $1 };
