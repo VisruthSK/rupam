@@ -1,0 +1,12 @@
+(executable
+ (name read_zones)
+ (libraries rupam))
+
+(rule
+ (alias integration)
+ (deps
+  check.py
+  ../../vendor/tzdata/data/zones
+  (source_tree ../../vendor/tzdata/data/zoneinfo))
+ (action
+  (run python check.py %{exe:read_zones.exe})))

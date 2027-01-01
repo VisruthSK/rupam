@@ -1,13 +1,13 @@
 status = "active"
-title = "Nesting keeps observed combinations together"
+title = "observed keeps observed combinations together"
 section = "tables.md#reshaping-and-combining"
-program = '''`expand(nesting(site, month), year = [2020, 2021])`'''
+program = '''`expand(observed(site, month), year := [2020, 2021])`'''
 expected = '''each observed pair with each year'''
 
 [run]
 source = '''
 visits := Table([{site = "a", month = 1, cases = 5}, {site = "a", month = 3, cases = 7}, {site = "b", month = 1, cases = 2}])
-result := visits |> expand(nesting(site, month), year = [2020, 2021])
+result := visits |> expand(observed(site, month), year := [2020, 2021])
 '''
 
 [expect]

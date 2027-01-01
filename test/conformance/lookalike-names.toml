@@ -1,0 +1,15 @@
+status = "active"
+title = "Names that look the same"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`a` in Latin and `а` in Cyrillic'''
+expected = '''`ambiguous-name` with both characters'''
+
+[run]
+source = '''
+a := 1
+а := 2
+a
+'''
+
+[expect]
+diagnostic = "ambiguous-name"

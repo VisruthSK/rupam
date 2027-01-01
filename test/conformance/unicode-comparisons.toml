@@ -1,0 +1,13 @@
+status = "active"
+title = "Unicode comparison operators"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`≤`, `≥`, `≠`, `≈`, `∈` and `∉`'''
+expected = '''the results of `<=`, `>=`, `!=`, `~=`, `in` and `not in`'''
+
+[run]
+source = '''
+[1 ≤ 2, 2 ≥ 3, 1 ≠ 2, 1.0 ≈ 1.0, 1 ∈ [1, 2], 1 ∉ [1, 2]]
+'''
+
+[expect]
+value = '''[TRUE, FALSE, TRUE, TRUE, TRUE, FALSE]'''
