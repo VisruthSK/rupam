@@ -139,6 +139,8 @@ let helper name parameters =
   | ( ( "positive"
       | "nonnegative"
       | "nonzero"
+      | "some"
+      | "none"
       | "abs"
       | "ceiling"
       | "trunc"
@@ -305,6 +307,8 @@ let planted =
   ; row_by_row ~kind:Date "day" "counts from the year" "yday(x)"
   ; row_by_row ~kind:Date "month" "counts from zero" "month(x) - 1"
   ; row_by_row ~kind:Date "year" "is a year late" "year(x) + 1"
+  ; window ~right:"some(x)" "some" "is true for a missing value" "none(x)"
+  ; window ~right:"none(x)" "none" "leaves out the last row" "none(x) and some(x)"
   ; window ~right:"ratio(x, reversed)" "ratio" "swaps its arguments" "ratio(reversed, x)"
   ; plant
       ~kind:Int

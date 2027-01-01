@@ -1,0 +1,18 @@
+status = "active"
+title = "A match on None is a presence test"
+section = "stdlib.md#missing-values"
+program = '''`known(x) := match x { None => FALSE, _ => TRUE }`; `t |> filter(known(b)) |> mutate(c: Int := b + 1)`'''
+expected = '''accepted: a row that `known` keeps has `b`, as with `some(b)`'''
+
+[run]
+source = '''
+known(x) := match x { None => FALSE, _ => TRUE }
+after(n: Int) := n + 1
+t := read_csv("conformance/data/bounds.csv", schema = {a: Int, b: Int?})
+r := t |> filter(known(b)) |> mutate(c := after(b))
+'''
+
+[expect]
+value = '''a,b,c
+1,5,6
+3,3,4'''

@@ -230,6 +230,7 @@ module type TRAVERSAL = sig
   val is_column : string -> 't tree -> bool
   val reduces : 't tree -> bool
   val inlined : 't tree -> 't tree
+  val presence_test : 't tree -> (Prelude.row * 't tree) option
   val map : ('t tree -> 't tree) -> 't tree -> 't tree
 
   val map_arms

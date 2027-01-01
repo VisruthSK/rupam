@@ -101,8 +101,6 @@ let rows =
   ; "round", Round_digits
   ; "pmin", Pmin
   ; "pmax", Pmax
-  ; "some", Present
-  ; "none", Absent
   ; "str_detect", Detect
   ; "absolute", Absolute
   ; "sort", Sorted
