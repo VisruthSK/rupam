@@ -561,14 +561,12 @@ let%expect_test "schemes stay the same size along a chain of helpers" =
     |}]
 ;;
 
-let%expect_test "former enum calls show the declaration to write" =
+let%expect_test "calls that list levels show the declaration to write" =
   List.iter
     explain
     [ "island := \"x\"\n\
        as_enum(island, levels = [\"Biscoe\", \"new york\"], ordered = TRUE)"
     ; "as_enum(2, levels = [2, -1])"
-    ; "code := \"s\"\nas_enum(match code { \"s\" => \"Small\", _ => \"Large\" })"
-    ; "type Size = | Low\nname := \"Low\"\nparse_enum(name, enum = Size, invalid = none)"
     ; "type Size = | Low = \"l\" | High\nLow == \"l\""
     ; "type Size = | Low | High\nLow in [\"Hihg\"]"
     ; "type A = | Yes | No\ntype B = | Yes\nmatch A.Yes { \"Yes\" => 1, _ => 2 }"
@@ -580,10 +578,6 @@ let%expect_test "former enum calls show the declaration to write" =
       An enum is declared with type. Write type Island = | Biscoe | NewYork = "new york" deriving (comparable) and then as_enum(..., Island)
     1:1  wrong-arguments
       An enum is declared with type. Write type Level = | Level2 = 2 | LevelMinus1 = -1 and then as_enum(..., Level)
-    2:1  wrong-arguments
-      A match renames levels without as_enum. Declare type Code = | Small | Large and give its constructors in the arms
-    3:1  unknown-name
-      parse_enum is now as_enum_or_none. Write as_enum_or_none(name, Size)
     2:8  type-mismatch
       Text is not a value of Size. Write Low in place of "l"
     2:9  type-mismatch

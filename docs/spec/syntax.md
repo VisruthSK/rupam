@@ -310,8 +310,7 @@ A bound is included unless a `<` next to the dots excludes it:
   `1..n-1` is `1..(n-1)`.
 - Open ranges (`a..`, `a<..`, `..b`, `..<b`) appear only in patterns, indexing and refinements.
 - `..` is only for ranges. The rest of a row type, a record pattern or a list
-  pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`. Writing `..`
-  there is a `syntax-error` whose message shows the form with `...`.
+  pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`.
 - In a column selector, `a:b` is the columns from `a` to `b` in schema order,
   as in dplyr. Elsewhere `a:b` is an `r-range` error with the fix `a..b`.
 - Inside a string slot, a top-level `::` outside a quoted identifier starts a

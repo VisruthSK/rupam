@@ -1462,8 +1462,6 @@ and named_call ctx span f n args =
     convert ctx span n (Option.get (Prelude.conversion n)) args
   | None, None, None when Prelude.enum_maker n <> None ->
     obligate ctx span (as_enum ctx span n (Option.get (Prelude.enum_maker n)) args)
-  | None, None, None when List.mem n Prelude.former_enum_makers ->
-    fail span Unknown_name (Enum_declaration.renamed ~called:n args)
   | None, None, None when n = Prelude.enum_reorder -> enum_reorder ctx span n args
   | None, Some b, _ ->
     let b, args = invalid_text b args in
