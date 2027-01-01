@@ -1,0 +1,14 @@
+status = "active"
+title = "Distinct without columns"
+section = "tables.md#verbs"
+program = '''`distinct()`'''
+expected = '''`wrong-arguments`'''
+
+[run]
+source = '''
+t := Table([{a = 1}, {a = 1}])
+r := t |> distinct()
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

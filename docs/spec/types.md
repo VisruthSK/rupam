@@ -679,6 +679,8 @@ type Reading = | Measured(value: Float) | Offline | Fault(reason: String)
 - `enum_reorder(x, levels = [High, Low])` lists the levels of an enum in the order
   of `levels` and keeps its type. It is a total `match`: a missing, repeated or
   unknown level is a static error.
+- `levels(size)` is the vector of every level of an enum column, in the listed order,
+  whether or not a row has it. It never holds `None`.
 - Two listings of one unordered enum mix freely: `==`, `match`, joins and
   `bind_rows` accept them, and a join or `bind_rows` keeps the listing of its
   left or first table.

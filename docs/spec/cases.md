@@ -429,6 +429,10 @@ results are compared. A pending case is specified but not yet implemented.
 | enum-unordered-sort | Sorting a vector of an unordered enum | `sort([High, None, Low, Mid])` and a helper that sorts, on `type Size = \| Low \| Mid \| High` | the listed order of the levels | active |
 | equality-helper-types | A comparing helper keeps one type | `same({a = 1}, {a = "a"})` where `same(x, y) := x == y` | `type-mismatch` | active |
 | field-variants-in-columns | Variants with fields in columns | a column of `type Reading = \| Measured(value: Float) \| Offline` | the constructor and its fields are kept on every target; until then `unsupported-column-type` | pending |
+| levels-after-a-reorder | The levels of a column after a reorder | `levels(size)` after `enum_reorder` to High, Mid, Low | the new order | active |
+| levels-need-a-column | Levels of a single value | `levels(Low)` | `column-required` | active |
+| levels-need-an-enum | Levels of a column that is no enum | `levels(id)` where `id` is Int | `type-mismatch` | active |
+| levels-of-an-enum-column | Every level of an enum column | `t \|> expand(size := levels(size))`, where no row has `Mid` | every level in the declared order | active |
 | parse-enum-renamed | parse_enum is as_enum | `parse_enum("Low", enum = Size)` | `unknown-name`, giving the call to `as_enum` | active |
 | type-parameter-optional | A type parameter can stand for an optional type | `type Box<a> = \| Boxed(value: a)` matched with `Boxed(Some(v))` | `Boxed(Some(1.5))` and `Boxed(None)` are both `Box<Float?>` | active |
 
@@ -540,8 +544,10 @@ results are compared. A pending case is specified but not yet implemented.
 | --- | --- | --- | --- | --- |
 | count-empty-table | Count of an empty table | `summarize(n := n())` on an empty table | one row, `n = 0`; with `by =`, zero rows | active |
 | count-rows | Count | `count(region)` | one row per region with its row count `n : Int` | active |
+| distinct-every-column | Distinct rows over every column | `distinct(...)` | one row for each different row | active |
 | distinct-keeps-one-missing-row | Distinct keeps one missing row | `distinct(x, missing = keep)` with several `None` | one `None` row; `n_distinct` counts it once | active |
 | distinct-keeps-only-columns | Distinct keeps only its columns | `distinct(id)` with rows `(1,40),(1,41)` | only id column, one row containing 1 | active |
+| distinct-without-columns | Distinct without columns | `distinct()` | `wrong-arguments` | active |
 | groups-fixed-at-verb-entry | Groups fixed at verb entry | explicitly mutate grouping column then compute grouped mean | group membership fixed at verb entry | active |
 | later-mutate-sees-earlier | Later mutate arguments see earlier ones | `mutate(a := revenue + 1.0, b := a * 2.0)` | `b` uses the new `a` | active |
 | later-summaries-see-earlier-ones | Later summaries see earlier ones | `summarize(total := sum(revenue), count := n(), average := total / count, spread := max(revenue) - average, by = region)` | later summaries see earlier ones as group values: North 400.0, 2, 200.0, 100.0 | active |

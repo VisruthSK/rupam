@@ -57,3 +57,5 @@ val apply
   -> Draft.table
   -> arguments
   -> Draft.table
+
+val enum_levels : Syntax.span -> Types.t -> Draft.expr list option

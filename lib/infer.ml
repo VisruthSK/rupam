@@ -689,7 +689,9 @@ and name ctx span reference n =
             List.map fst ctx.env.names
             @ Verb.names
             @ List.map fst Prelude.all
-            @ (Prelude.enum_reorder :: List.map fst Prelude.enum_makers)
+            @ (Prelude.enum_reorder
+               :: Prelude.enum_levels
+               :: List.map fst Prelude.enum_makers)
             @ List.map fst ctx.env.library
           in
           (match closest n (columns @ names) with
@@ -1153,6 +1155,35 @@ and enum_reorder ctx span n args =
       Type_mismatch
       ("enum_reorder takes an enum, and this value is " ^ T.display_base base)
 
+and enum_levels ctx span args =
+  let x =
+    match args with
+    | [ (None, x) ] -> expr ctx x
+    | _ -> fail span Wrong_arguments "levels takes one enum column, as in levels(size)"
+  in
+  if C.shape x <> Columnar
+  then
+    fail
+      x.span
+      Column_required
+      "levels takes an enum column, and this is not a column. Write it in a table verb, \
+       as in expand(size := levels(size))";
+  let typ = x.typ in
+  match Verbs.enum_levels span typ with
+  | Some levels ->
+    make
+      span
+      (T.vector (T.present { typ with shape = T.known_shape Scalar }))
+      (List levels)
+  | None ->
+    fail
+      span
+      Type_mismatch
+      (Printf.sprintf
+         "levels takes an enum column, and this column holds %s values. Only an enum \
+          declares its levels"
+         (T.display_base (T.repr typ.base)))
+
 and distinct_levels span names =
   if names = [] then fail span Wrong_arguments "An enum needs at least one level";
   let rec repeated = function
@@ -1503,6 +1534,7 @@ and named_call ctx span f n args =
   | None, None, None when List.mem n Prelude.former_enum_makers ->
     fail span Unknown_name (Enum_declaration.renamed ~called:n args)
   | None, None, None when n = Prelude.enum_reorder -> enum_reorder ctx span n args
+  | None, None, None when n = Prelude.enum_levels -> enum_levels ctx span args
   | None, Some b, _ ->
     let b, args = invalid_text b args in
     let missing, values = arguments ctx span n args in

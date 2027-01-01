@@ -1,0 +1,14 @@
+status = "active"
+title = "Levels of a single value"
+section = "types.md#variants-and-enums"
+program = '''`levels(Low)`'''
+expected = '''`column-required`'''
+
+[run]
+source = '''
+type Size = | Low | High
+r := levels(Low)
+'''
+
+[expect]
+diagnostic = "column-required"
