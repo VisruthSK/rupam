@@ -660,6 +660,7 @@ let rec expr ctx (e : D.expr) : C.expr =
     in
     here (Window (w, List.map (fun (x, direction) -> go x, direction) order))
   | Require x -> here (Require (go x))
+  | Halt message -> here (Halt (go message))
   | Lambda (ids, body) -> here (Lambda (ids, go body))
   | Construct (tag, xs) -> here (Construct (tag, List.map go xs))
   | Tuple xs -> here (Tuple (List.map go xs))

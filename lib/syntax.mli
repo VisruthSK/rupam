@@ -184,6 +184,7 @@ and form =
   | Record of (string * expr) list
   | Local of string * expr * expr
   | Set of string * string * expr
+  | Assert of expr * expr * expr
   | Literal of literal
   | Field of expr * string
   | Call of expr * (argument option * expr) list

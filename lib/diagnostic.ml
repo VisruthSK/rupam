@@ -26,6 +26,7 @@ type code =
   | Missing_policy_required
   | Missing_under_error
   | Parse_failure
+  | Assertion_failed
   | Conversion_range
   | Empty_rows
   | Int_range
@@ -131,6 +132,7 @@ let name = function
   | Refinement_required -> "refinement-required"
   | Missing_policy_required -> "missing-policy-required"
   | Missing_under_error -> "missing-under-error"
+  | Assertion_failed -> "assertion-failed"
   | Parse_failure -> "parse-failure"
   | Conversion_range -> "conversion-range"
   | Empty_rows -> "empty-rows"
@@ -227,6 +229,9 @@ let explanation = function
      result missing, `error` stops the run."
   | Missing_under_error ->
     "A missing value reached an operation whose policy is `missing = error`."
+  | Assertion_failed ->
+    "An `assert(condition, message)` met a condition that is `FALSE`. The message says \
+     which rule the value breaks: correct the value, or the rule."
   | Parse_failure ->
     "Text given to a parser such as `parse_date` is not a value of the type it parses. \
      Fix the text, or write `invalid = none` (or call `parse_date_or_none`) to turn such \

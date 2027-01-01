@@ -342,18 +342,21 @@ and node ctx (x : Syntax.expr) : C.expr =
   | Binary (op, a, b) -> compared ctx span op (here a) (here b)
   | Chain (first, links) ->
     chain ctx span (here first) (List.map (fun (op, x) -> op, here x) links)
-  | If (c, a, b) ->
-    let c = here c in
-    let pc = parts c.span c.typ in
-    expect_base c.span T.Bool pc.base;
-    let a, b, t =
-      common span (expr (refine ctx c true) a) (expr (refine ctx c false) b)
-    in
-    let branches = [ parts span a.typ; parts span b.typ ] in
-    let typ = pointwise ~ordered_as:branches span ctx.level (pc :: branches) t in
-    close_scope ctx span typ.shape ~inside:[ c; a; b ];
-    demand ctx ~reason:Condition c pc.presence;
-    make typ (If (c, a, b))
+  | If (c, a, b) -> conditional ctx span c a (fun ctx (_ : C.expr) -> expr ctx b)
+  | Assert (c, message, body) ->
+    conditional ctx span c body (fun ctx body ->
+      let text = expr ctx message in
+      let pt = parts text.span text.typ in
+      expect_base text.span T.String pt.base;
+      demand ctx ~reason:Condition text pt.presence;
+      if C.shape text = Columnar
+      then
+        fail
+          text.span
+          Unsupported_feature
+          "This message reads a column, but an `assert` has one message for all rows for \
+           now. Write the rule that the values break, without a column";
+      C.draft text.span body.typ (Halt text))
   | Member (v, set) ->
     let v = here v
     and set = here set in
@@ -420,6 +423,18 @@ and node ctx (x : Syntax.expr) : C.expr =
       span
       Unsupported_feature
       "Formulas (y ~ x) are reserved for the model and graphics libraries"
+
+and conditional ctx span c a otherwise =
+  let c = expr ctx c in
+  let pc = parts c.span c.typ in
+  expect_base c.span T.Bool pc.base;
+  let a = expr (refine ctx c true) a in
+  let a, b, t = common span a (otherwise (refine ctx c false) a) in
+  let branches = [ parts span a.typ; parts span b.typ ] in
+  let typ = pointwise ~ordered_as:branches span ctx.level (pc :: branches) t in
+  close_scope ctx span typ.shape ~inside:[ c; a; b ];
+  demand ctx ~reason:Condition c pc.presence;
+  make span typ (If (c, a, b))
 
 and local ctx span n v_syntax body =
   match lookup ctx.env n, v_syntax.form with
