@@ -232,12 +232,6 @@ Offer named approximate summaries for large columns, with visible accuracy
 information. HyperLogLog is an option for distinct counts and quantile
 sketches are an option for quartiles.
 
-## Unicode operators
-
-Unicode spellings of operators, as in Julia: `∈` for `in`, `∉` for
-`not in`, `≤`, `≥`, `≠`, `→`, with LaTeX-style `\in`, `\notin` and similar
-tab-completion in the REPL and notebook. The formatter keeps the spelling.
-
 ## Schema algebra
 
 Row-polymorphism constraints for field presence, absence, replacement,

@@ -1,0 +1,15 @@
+status = "active"
+title = "One name in two normal forms"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`café` declared with U+00E9 and read with U+0301, and `µ` read as `μ`'''
+expected = '''`3`: each pair is one name'''
+
+[run]
+source = '''
+café := 1
+µ := 2
+café + μ
+'''
+
+[expect]
+value = '''3'''

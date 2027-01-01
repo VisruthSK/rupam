@@ -1,0 +1,13 @@
+status = "active"
+title = "not before a comparison with not in"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`[not 1 not in [1, 2], ¬ 3 ∉ [1, 2]]`'''
+expected = '''`[TRUE, FALSE]`: `not` applies to the whole comparison'''
+
+[run]
+source = '''
+[not 1 not in [1, 2], ¬ 3 ∉ [1, 2]]
+'''
+
+[expect]
+value = '''[TRUE, FALSE]'''

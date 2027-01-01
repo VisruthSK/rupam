@@ -10,7 +10,7 @@ gradebook := read_csv("conformance/data/gradebook.csv")
 
 result := gradebook |>
   mutate(copies := row_number(order_by = desc(final))) |>
-  expand(nesting(midterm, copies), copy = 1..3) |>
+  expand(observed(midterm, copies), copy := 1..3) |>
   filter(copy <= copies) |>
   select(midterm)
 '''
