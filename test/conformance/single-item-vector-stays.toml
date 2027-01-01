@@ -1,0 +1,13 @@
+status = "active"
+title = "A vector of one item does not broadcast"
+section = "types.md#shapes-and-lifting"
+program = '''`rev([1]) + [1, 2]`'''
+expected = '''type error: both lengths are known'''
+
+[run]
+source = '''
+rev([1]) + [1, 2]
+'''
+
+[expect]
+diagnostic = "type-mismatch"

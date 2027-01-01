@@ -371,8 +371,7 @@ A bound is included unless a `<` next to the dots excludes it:
   a call to such a function hold for its body. Any other use of `...keys` is an
   `unsupported-feature` error.
 - `..` is only for ranges. The rest of a row type, a record pattern or a list
-  pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`. Writing `..`
-  there is a `syntax-error` whose message shows the form with `...`.
+  pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`.
 - In a column selector, `a:b` is the columns from `a` to `b` in schema order,
   as in dplyr. Elsewhere `a:b` is an `r-range` error with the fix `a..b`.
 - Inside a string slot, a top-level `::` outside a quoted identifier starts a

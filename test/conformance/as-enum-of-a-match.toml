@@ -2,7 +2,7 @@ status = "active"
 title = "as_enum of a match"
 section = "types.md#variants-and-enums"
 program = '''`as_enum(match code { "s" => "Small", _ => "Large" })`'''
-expected = '''`wrong-arguments`, showing the `type` line and a match that gives constructors'''
+expected = '''`wrong-arguments`: `as_enum` needs a declared enum'''
 
 [run]
 source = '''

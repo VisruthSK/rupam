@@ -1,4 +1,4 @@
-module Stamps : Map.S with type key = int
+module Stamps : module type of Map.Make (Int)
 
 type pack_columns =
   | Any_columns
@@ -75,7 +75,7 @@ and env =
   ; refined : (string * Interval.t) list
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
-  ; constants : Draft.constant Stamps.t
+  ; constants : Constant.known
   ; variants : (string * (string * Types.scheme) list) list
   ; missing : Draft.policy option
   ; group_missing : Draft.policy option
@@ -116,6 +116,7 @@ val fail : Diagnostic.span -> Diagnostic.code -> string -> 'a
 val bind : env -> string -> binding -> env
 val lookup : env -> string -> binding option
 val helper : env -> Draft.id -> helper option
+val evaluate : env -> Draft.expr -> Constant.outcome
 val constant_role : helper -> parameter -> Prelude.row option
 val signature : helper -> string
 val library_helper : env -> string -> helper option
