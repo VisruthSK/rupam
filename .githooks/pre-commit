@@ -9,7 +9,7 @@ if [ -n "$bad" ]; then
   echo "$bad" >&2
   exit 1
 fi
-scripts/dev fmt-check || {
+scripts/dev fmt-check --staged || {
   echo "Formatting differs. Run scripts/dev fmt, then commit again." >&2
   exit 1
 }

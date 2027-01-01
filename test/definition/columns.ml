@@ -59,20 +59,22 @@ let rows columns = List.fold_left (fun total c -> total + List.length c) 0 colum
 
 let csv columns =
   let text = Buffer.create 65536 in
-  Buffer.add_string text "case,row,x\n";
+  Buffer.add_string text "case,row,x,reversed\n";
   let row = ref 0 in
   List.iteri
     (fun case column ->
-       List.iter
-         (fun cell ->
+       List.iter2
+         (fun cell opposite ->
             incr row;
             Printf.bprintf
               text
-              "%d,%d,%s\n"
+              "%d,%d,%s,%s\n"
               (case + 1)
               !row
-              (Option.value cell ~default:""))
-         column)
+              (Option.value cell ~default:"")
+              (Option.value opposite ~default:""))
+         column
+         (List.rev column))
     columns;
   Buffer.contents text
 ;;
