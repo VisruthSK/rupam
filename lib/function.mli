@@ -24,6 +24,10 @@ val signature : t -> (Types.t list * Types.t) option
 val domain : t -> domain option
 val range : t -> range
 val overflows : t -> bool
+
+(** Whether every target computes the same result to the last bit. *)
+val exact : t -> bool
+
 val vectorised_in_r : t -> bool
 val native : t -> native
 val whole_in_python : t -> Host_code.t option
