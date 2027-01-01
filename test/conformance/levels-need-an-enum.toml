@@ -1,0 +1,14 @@
+status = "active"
+title = "Levels of a column that is no enum"
+section = "types.md#variants-and-enums"
+program = '''`levels(id)` where `id` is Int'''
+expected = '''`type-mismatch`'''
+
+[run]
+source = '''
+t := Table([{id = 1}])
+r := t |> expand(id := levels(id))
+'''
+
+[expect]
+diagnostic = "type-mismatch"

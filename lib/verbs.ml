@@ -1565,6 +1565,16 @@ let domain context (t : C.table) (label, (x : Syntax.expr)) =
     Supplied { name; holds = element; values }
 ;;
 
+let enum_levels span (enum : T.t) =
+  let level tag =
+    make
+      span
+      (T.present { enum with shape = T.known_shape Scalar })
+      (C.Construct (tag, []))
+  in
+  Option.map (fun (order : T.order) -> List.map level order.listing) (T.enum_order enum)
+;;
+
 let every_level span policy t (_, (x : Syntax.expr)) domain =
   match x.form, domain with
   | Name _, C.Observed [ name ] ->
@@ -1572,11 +1582,7 @@ let every_level span policy t (_, (x : Syntax.expr)) domain =
     (match T.scalar held with
      | Enum _ ->
        let present = T.present { held with shape = T.known_shape Scalar } in
-       let level tag = make span present (C.Construct (tag, [])) in
-       let levels =
-         let order = Option.get (T.enum_order held) in
-         List.map level order.listing
-       in
+       let levels = Option.get (enum_levels span held) in
        let holds, values =
          if T.is_optional held && policy = Some C.Keep
          then T.optional present, levels @ [ make span (T.optional present) C.Absent ]
@@ -1970,8 +1976,14 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
   | Distinct ->
     let missing = get g Missing in
     let group_missing = get g Group_missing in
-    let rest = g.rest in
-    let projected = if rest = [] then t else select context span t rest in
+    if g.rest = []
+    then
+      fail
+        span
+        Wrong_arguments
+        "distinct has no columns here, so it does not say which rows are the same. Write \
+         distinct(...) to compare every column, or name the columns, as in distinct(id)";
+    let projected = select context span t g.rest in
     let columns = C.names projected in
     let policy = group_policy context span projected ~missing ~group_missing columns in
     let projected = apply_group_policy span policy projected columns in

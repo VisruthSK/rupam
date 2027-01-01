@@ -68,6 +68,7 @@ val enum_makers : (string * invalid) list
 val enum_maker : string -> invalid option
 val former_enum_makers : string list
 val enum_reorder : string
+val enum_levels : string
 val reads_missing : reduction -> bool
 val positional : reduction -> bool
 val all : (string * builtin) list

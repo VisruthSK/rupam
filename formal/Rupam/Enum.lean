@@ -67,6 +67,21 @@ theorem Enum.order_by_position (enum : Enum stored) (left right : enum.Level) :
     cases rightAt
     exact before
 
+def Enum.levels (enum : Enum stored) : List enum.Level := List.finRange enum.names.length
+
+theorem Enum.levels_complete (enum : Enum stored) (level : enum.Level) :
+    level ∈ enum.levels := List.mem_finRange level
+
+theorem Enum.levels_once (enum : Enum stored) : enum.levels.Nodup :=
+  List.nodup_finRange enum.names.length
+
+theorem Enum.levels_in_order (enum : Enum stored) :
+    enum.levels.map enum.name = enum.names := by
+  apply List.ext_getElem
+  · simp [Enum.levels]
+  · intro index _ _
+    simp [Enum.levels, Enum.name]
+
 theorem Enum.reorder_total (source target : Enum stored)
     (covers : ∀ name, name ∈ source.names → name ∈ target.names) (level : source.Level) :
     ∃ moved : target.Level, target.name moved = source.name level ∧

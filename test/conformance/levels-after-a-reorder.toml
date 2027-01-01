@@ -1,0 +1,18 @@
+status = "active"
+title = "The levels of a column after a reorder"
+section = "types.md#variants-and-enums"
+program = '''`levels(size)` after `enum_reorder` to High, Mid, Low'''
+expected = '''the new order'''
+
+[run]
+source = '''
+type Size = | Low | Mid | High
+t := Table([{id = 1, size = High}, {id = 2, size = Low}])
+  |> mutate(size := enum_reorder(size, levels = [High, Mid, Low]))
+r := t |> mutate(first_level := levels(size)[1], count := length(levels(size))) |> arrange(id)
+'''
+
+[expect]
+value = '''id,size,first_level,count
+1,High,High,3
+2,Low,High,3'''

@@ -1,0 +1,16 @@
+status = "active"
+title = "Distinct rows over every column"
+section = "tables.md#verbs"
+program = '''`distinct(...)`'''
+expected = '''one row for each different row'''
+
+[run]
+source = '''
+t := Table([{a = 1, b = "x"}, {a = 1, b = "x"}, {a = 1, b = "y"}])
+r := t |> distinct(...) |> arrange(a, b)
+'''
+
+[expect]
+value = '''a,b
+1,"x"
+1,"y"'''
