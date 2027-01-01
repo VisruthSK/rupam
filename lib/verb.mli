@@ -59,7 +59,6 @@ type any_option = Option : 'a option_ -> any_option
 type labels =
   | Options_only
   | Column_names
-  | Domains
 
 type declaration =
   { name : string

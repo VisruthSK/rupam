@@ -1,0 +1,17 @@
+(executable
+ (name embed)
+ (modules embed))
+
+(rule
+ (targets tzdata.ml)
+ (deps
+  data/zones
+  (source_tree data/zoneinfo))
+ (action
+  (with-stdout-to
+   %{targets}
+   (run ./embed.exe))))
+
+(library
+ (name tzdata)
+ (modules tzdata))
