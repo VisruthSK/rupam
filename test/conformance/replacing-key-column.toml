@@ -6,8 +6,8 @@ expected = '''`join-relationship`: the replaced column is no longer a key'''
 
 [run]
 source = '''
-o := read_csv("conformance/data/orders.csv")
-c := read_csv("conformance/data/customers.csv") |> assert_key(customer_id) |> mutate(customer_id := 1)
+o := read_csv(p"conformance/data/orders.csv")
+c := read_csv(p"conformance/data/customers.csv") |> assert_key(customer_id) |> mutate(customer_id := 1)
 t := o |> left_join(c, by = customer_id, missing = skip)
 '''
 

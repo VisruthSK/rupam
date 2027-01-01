@@ -241,7 +241,7 @@ type declaration =
   | Type of string * string list * variant list * string list
   | Newtype of string * annotation * string list
   | Import of string * string
-  | Contract of string * string
+  | Contract of expr * string
   | Setting of string * string
   | Let of string * parameter list option * expr
   | Evaluate of expr

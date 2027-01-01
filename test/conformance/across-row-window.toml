@@ -6,7 +6,7 @@ expected = '''`unsupported-feature`'''
 
 [run]
 source = '''
-g := read_csv("conformance/data/gradebook.csv")
+g := read_csv(p"conformance/data/gradebook.csv")
 g |> mutate(m := across_row([quiz1, quiz2], fn(x) max(cumsum(x))))
 '''
 

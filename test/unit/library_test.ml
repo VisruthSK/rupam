@@ -12,7 +12,7 @@ let scope () = Elaborate.environment ~inputs:Native.inputs ~directory:"." ~stric
 
 let show source =
   match
-    let program = Printf.sprintf "d := read_csv(\"%s\")\n%s" data source in
+    let program = Printf.sprintf "d := read_csv(p\"%s\")\n%s" data source in
     let env, _ = Elaborate.program (scope ()) (Frontend.read program) in
     List.iter
       (fun (name, _, description) ->
@@ -176,7 +176,7 @@ vector := mean([TRUE, FALSE])|};
 ;;
 
 let domain_checks source =
-  let program = Printf.sprintf "d := read_csv(\"%s\")\n%s" data source in
+  let program = Printf.sprintf "d := read_csv(p\"%s\")\n%s" data source in
   let _, items = Elaborate.program (scope ()) (Frontend.read program) in
   List.iter
     (fun target ->

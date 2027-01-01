@@ -6,7 +6,7 @@ expected = '''not-a-key: a key check in a bound table still runs when a later ta
 
 [run]
 source = '''
-s := read_csv("conformance/data/dups.csv")
+s := read_csv(p"conformance/data/dups.csv")
 k := s |> assert_key(id)
 t := k |> select(v)
 '''

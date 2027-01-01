@@ -6,7 +6,7 @@ expected = '''lexical skip yields 2.0; helper with no lexical policy inherits pr
 
 [run]
 source = '''
-s := read_csv("conformance/data/ints.csv")
+s := read_csv(p"conformance/data/ints.csv")
 set missing = skip
 avg(x) := mean(x)
 t := s |> summarize(m := avg(x), missing = keep)

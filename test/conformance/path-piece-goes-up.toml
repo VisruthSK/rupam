@@ -1,0 +1,14 @@
+status = "active"
+title = "A piece of a path that goes up a folder"
+section = "tables.md#reading-and-writing"
+program = '''`p"conformance/{folder}/sales.csv"` with `folder := "../conformance/data"`'''
+expected = '''`wrong-arguments`: a `..` is written in the path itself'''
+
+[run]
+source = '''
+folder := "../conformance/data"
+read_csv(p"conformance/{folder}/sales.csv")
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

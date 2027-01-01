@@ -6,7 +6,7 @@ expected = '''`unknown-name` at the quoted name'''
 
 [run]
 source = '''
-jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+jelly_anon := read_csv(p"conformance/data/jelly_anon.csv")
 
 result := jelly_anon |>
   mutate(`eat black and white` := `black and white` == TRUE)

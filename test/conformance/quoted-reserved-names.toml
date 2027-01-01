@@ -6,7 +6,7 @@ expected = '''output columns named missing and by; grouping uses input region; d
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> mutate(`missing` := none(cost), `by` := region, by = region) |> select(id, `missing`, `by`)
 '''
 

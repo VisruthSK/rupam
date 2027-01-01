@@ -17,7 +17,7 @@ Enter
 Sleep 3s
 Show
 
-Type 'penguins := read_csv("penguins.csv")'
+Type 'penguins := read_csv(p"penguins.csv")'
 Enter
 Sleep 3s
 
@@ -63,7 +63,7 @@ Type ":target python-polars"
 Enter
 Sleep 2.5s
 
-Type 'trips := read_parquet("trips.parquet")'
+Type 'trips := read_parquet(p"trips.parquet")'
 Enter
 Sleep 3s
 

@@ -6,7 +6,7 @@ expected = '''the mean of each row'''
 
 [run]
 source = '''
-g := read_csv("conformance/data/gradebook.csv")
+g := read_csv(p"conformance/data/gradebook.csv")
 result := g |> mutate(m := across_row(starts_with("quiz"), mean)) |> select(name, m)
 '''
 

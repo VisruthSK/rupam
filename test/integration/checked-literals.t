@@ -16,7 +16,7 @@ Evaluating a table never takes ownership of a caller's output file.
 
   $ printf 'kept\n' > rupam-script-result-0.parquet
   $ printf 'id\n1\n' > input.csv
-  $ rupam-dev eval 'rows := read_csv("input.csv")'
+  $ rupam-dev eval 'rows := read_csv(p"input.csv")'
   reference
   id
   1
@@ -29,11 +29,11 @@ Project discovery takes precedence over a closer marker in every evaluator.
   $ touch example/rupam.toml example/nested/.here
   $ printf 'id\n2\n' > example/input.csv
   $ printf 'id\n3\n' > example/nested/input.csv
-  $ (cd example/nested && rupam-dev eval 'rows := read_csv("input.csv")')
+  $ (cd example/nested && rupam-dev eval 'rows := read_csv(p"input.csv")')
   reference
   id
   2
-  $ (cd example/nested && rupam-dev eval 'absolute("input.csv") == absolute("nested/../input.csv")')
+  $ (cd example/nested && rupam-dev eval 'absolute(p"input.csv") == absolute(p"nested/../input.csv")')
   reference
   TRUE
 
@@ -119,7 +119,7 @@ Column dates stay in the backend through interpolation.
   "code":"parse-failure"
   $ printf 'date\n0001-01-01\ninvalid\n' > dates.csv
   $ cat > dates.rp <<'RP'
-  > dates := read_csv("dates.csv") |> mutate(day := parse_date_or_none(date, "YYYY-MM-DD"), label := "{day}") |> select(label)
+  > dates := read_csv(p"dates.csv") |> mutate(day := parse_date_or_none(date, "YYYY-MM-DD"), label := "{day}") |> select(label)
   > RP
   $ rupam-dev eval "$(cat dates.rp)"
   reference

@@ -6,7 +6,7 @@ expected = '''`"green"`, optional because nobody might be named Alice'''
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
+students := read_csv(p"conformance/data/students.csv")
 
 match? lookup(students |> assert_key(name), name = "Alice") {
   alice => alice.`favorite color`,

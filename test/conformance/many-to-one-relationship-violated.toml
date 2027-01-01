@@ -6,7 +6,7 @@ expected = '''the run fails with `join-relationship` before output'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/repeated_match.csv") |> left_join(read_csv("conformance/data/doubled_right.csv"), by = d, relationship = many_to_one)
+t := read_csv(p"conformance/data/repeated_match.csv") |> left_join(read_csv(p"conformance/data/doubled_right.csv"), by = d, relationship = many_to_one)
 '''
 
 [expect]

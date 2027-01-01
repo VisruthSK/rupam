@@ -68,10 +68,10 @@ def prepare():
     (PROGRAMS / ".here").touch()
     subprocess.run([str(installed("rupam-dev")), "programs", str(PROGRAMS)], check=True)
     trips = (data / "trips.parquet").as_posix()
-    program("trips.rp", f'trips := read_parquet("{trips}")\n')
+    program("trips.rp", f'trips := read_parquet(p"{trips}")\n')
     program(
         "trips-csv.rp",
-        f'trips := read_csv("{(data / "trips.csv").as_posix()}")\n',
+        f'trips := read_csv(p"{(data / "trips.csv").as_posix()}")\n',
     )
     for kind in ("arrow", "parquet"):
         linked(data / f"trips.{kind}", PROGRAMS / f"trips.{kind}")
@@ -82,14 +82,14 @@ def prepare():
         name = f"groups-{target}"
         program(
             f"{name}.rp",
-            f'trips := read_parquet("{trips}")\n'
-            f'zones := read_csv("{zones}") |> assert_key(location_id)\n'
+            f'trips := read_parquet(p"{trips}")\n'
+            f'zones := read_csv(p"{zones}") |> assert_key(location_id)\n'
             "busiest := trips\n"
             "  |> left_join(zones, by = (pickup_location == location_id), "
             "relationship = many_to_one)\n"
             "  |> summarize(rides := n(), revenue := sum(total_amount), "
             "tips := sum(tip_amount), by = zone, missing = skip)\n"
-            f'write_parquet(busiest, "{totals}")\n',
+            f'write_parquet(busiest, p"{totals}")\n',
         )
         rupam("lock", target, f"{name}.rp")
         rupam(

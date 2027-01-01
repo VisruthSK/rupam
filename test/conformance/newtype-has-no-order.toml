@@ -7,7 +7,7 @@ expected = '''type error: the declaration has no `deriving (comparable)`'''
 [run]
 source = '''
 type PatientId = new Int
-c := read_csv("conformance/data/customers.csv", schema = {customer_id: PatientId, name: String})
+c := read_csv(p"conformance/data/customers.csv", schema = {customer_id: PatientId, name: String})
 t := c |> arrange(customer_id)
 '''
 

@@ -6,7 +6,7 @@ expected = '''`arithmetic-overflow`: the comparison hides no infinite value'''
 
 [run]
 source = '''
-d := read_csv("conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
+d := read_csv(p"conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
 d |> mutate(big := x * x > 1.0)
 '''
 

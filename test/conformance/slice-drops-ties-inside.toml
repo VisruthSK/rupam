@@ -6,7 +6,7 @@ expected = '''accepted: the tie does not cross the cutoff'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/scores_low.csv") |> slice_min(score, n = 2, ties = drop) |> select(score)
+t := read_csv(p"conformance/data/scores_low.csv") |> slice_min(score, n = 2, ties = drop) |> select(score)
 '''
 
 [expect]

@@ -6,7 +6,7 @@ expected = '''the values, with no error; without `by`, some row asks for the sum
 
 [run]
 source = '''
-d := read_csv("conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
+d := read_csv(p"conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
 t := d |> mutate(z := if (b < 10) sum(b) else 0, by = g) |> select(c, z)
 '''
 

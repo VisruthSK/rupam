@@ -6,7 +6,7 @@ expected = '''byte order'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/names.csv")
+s := read_csv(p"conformance/data/names.csv")
 t := s |> arrange(name)
 '''
 

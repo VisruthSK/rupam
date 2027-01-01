@@ -6,7 +6,7 @@ expected = '''the rows and values, with no error'''
 
 [run]
 source = '''
-d := read_csv("conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
+d := read_csv(p"conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
 t := d |> filter(c < 2 and c * 9007199254740991 > 5) |> mutate(z := if (b < 10) b + 5 else 0) |> select(c, z)
 '''
 

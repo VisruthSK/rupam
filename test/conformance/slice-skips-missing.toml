@@ -6,7 +6,7 @@ expected = '''the row with a missing value is left out'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> slice_max(value, n = 5, missing = skip) |> select(id)
+t := read_csv(p"conformance/data/visits.csv") |> slice_max(value, n = 5, missing = skip) |> select(id)
 '''
 
 [expect]

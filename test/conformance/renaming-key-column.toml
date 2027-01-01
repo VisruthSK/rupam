@@ -6,8 +6,8 @@ expected = '''the key survives the rename, so no relationship is needed'''
 
 [run]
 source = '''
-o := read_csv("conformance/data/orders.csv")
-c := read_csv("conformance/data/customers.csv") |> assert_key(customer_id) |> rename(id := customer_id)
+o := read_csv(p"conformance/data/orders.csv")
+c := read_csv(p"conformance/data/customers.csv") |> assert_key(customer_id) |> rename(id := customer_id)
 t := o |> left_join(c, by = (customer_id == id), missing = skip)
 '''
 

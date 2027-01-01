@@ -6,8 +6,8 @@ expected = '''type error'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
-o := read_csv("conformance/data/orders.csv")
+s := read_csv(p"conformance/data/sales.csv")
+o := read_csv(p"conformance/data/orders.csv")
 t := s |> mutate(total := revenue + o.amount)
 '''
 

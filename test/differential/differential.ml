@@ -163,7 +163,7 @@ let pipeline =
       ; "filter(d >= d\"2025-01-01\", missing = skip)"
       ; "mutate(centered := y - mean(y, missing = skip), by = g)"
       ; "mutate(c := if (x > 0) sum(x, missing = skip) else 0, by = g)"
-      ; "left_join(read_csv(\"labels.csv\"), by = g, missing = skip, relationship = \
+      ; "left_join(read_csv(p\"labels.csv\"), by = g, missing = skip, relationship = \
          many_to_one)"
       ]
   in
@@ -177,7 +177,7 @@ let pipeline =
       ; [ "summarize(mean_y := mean(y, missing = skip))" ]
       ]
   in
-  G.return (String.concat " |> " ({|read_csv("small.csv")|} :: (stages @ order @ last)))
+  G.return (String.concat " |> " ({|read_csv(p"small.csv")|} :: (stages @ order @ last)))
 ;;
 
 let helpers =
@@ -229,7 +229,7 @@ let helpers =
   in
   G.return
     ( "apply(f, v) := f(v)\nh0(x) := " ^ first ^ "\n" ^ String.concat "" chain
-    , {|read_csv("small.csv") |> |} ^ verb ^ " |> select(z)" )
+    , {|read_csv(p"small.csv") |> |} ^ verb ^ " |> select(z)" )
 ;;
 
 let defined =
@@ -343,7 +343,7 @@ let extraction =
       ]
   in
   let source e =
-    if table then {|read_csv("small.csv") |> |} ^ context e ^ " |> select(z)" else e
+    if table then {|read_csv(p"small.csv") |> |} ^ context e ^ " |> select(z)" else e
   in
   G.return
     (b, table, source (call "f" [ argument ]), source (render ("(" ^ argument ^ ")") b))

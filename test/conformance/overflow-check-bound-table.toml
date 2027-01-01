@@ -6,7 +6,7 @@ expected = '''arithmetic-overflow: a check in a bound table still runs when a la
 
 [run]
 source = '''
-s := read_csv("conformance/data/overflow.csv")
+s := read_csv(p"conformance/data/overflow.csv")
 a := s |> mutate(y := x + x)
 t := a |> select(g)
 '''

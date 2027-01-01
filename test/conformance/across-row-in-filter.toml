@@ -6,7 +6,7 @@ expected = '''it is an ordinary column expression'''
 
 [run]
 source = '''
-g := read_csv("conformance/data/gradebook.csv")
+g := read_csv(p"conformance/data/gradebook.csv")
 result := g |> filter(across_row(starts_with("quiz"), min) >= 7) |> select(name)
 '''
 

@@ -70,6 +70,7 @@ and desugared x =
 ;;
 
 let declaration = function
+  | Syntax.Contract (path, name) -> Syntax.Contract (desugar path, name)
   | Syntax.Let (n, None, x) ->
     (match desugar x with
      | { form = Lambda (ps, body); _ } ->

@@ -6,7 +6,7 @@ expected = '''text compares by code point, so `Zed` comes before `ann`; dates co
 
 [run]
 source = '''
-p := read_csv("conformance/data/people.csv", schema = {team: String, name: String?, born: Date?})
+p := read_csv(p"conformance/data/people.csv", schema = {team: String, name: String?, born: Date?})
 t := p |> summarise(first := min(name), last := max(name), oldest := min(born), youngest := max(born), by = team, missing = skip) |> arrange(team)
 '''
 

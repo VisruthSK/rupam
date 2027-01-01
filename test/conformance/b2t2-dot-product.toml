@@ -6,7 +6,7 @@ expected = '''183'''
 
 [run]
 source = '''
-gradebook := read_csv("conformance/data/gradebook.csv")
+gradebook := read_csv(p"conformance/data/gradebook.csv")
 dot_product(t, a, b) := t |> summarize(dot := sum(a * b))
 result := gradebook |> dot_product(quiz1, quiz2)
 '''

@@ -7,7 +7,7 @@ expected = '''`140.0`: the expression reads the replaced column'''
 [run]
 source = '''
 doubled(data, value) := data |> mutate(revenue := revenue * 2) |> summarize(average := mean(value, missing = skip))
-s := read_csv("conformance/data/sales.csv") |> filter(id == 1)
+s := read_csv(p"conformance/data/sales.csv") |> filter(id == 1)
 t := s |> doubled(revenue - cost)
 '''
 

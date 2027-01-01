@@ -6,7 +6,7 @@ expected = '''one participant did and nine did not'''
 
 [run]
 source = '''
-jelly_named := read_csv("conformance/data/jelly_named.csv")
+jelly_named := read_csv(p"conformance/data/jelly_named.csv")
 
 result := jelly_named |>
   mutate(`brown and get acne` := brown and `get acne`) |>

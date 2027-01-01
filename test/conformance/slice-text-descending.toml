@@ -6,7 +6,7 @@ expected = '''byte order in every dialect'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/mixed_case.csv") |> slice_max(name, n = 2)
+t := read_csv(p"conformance/data/mixed_case.csv") |> slice_max(name, n = 2)
 '''
 
 [expect]

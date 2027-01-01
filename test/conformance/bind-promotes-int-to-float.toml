@@ -6,8 +6,8 @@ expected = '''`v` is `Float`; every row of every table, with no key and no order
 
 [run]
 source = '''
-a := read_csv("conformance/data/bind_ints.csv") |> filter(id == 1) |> rename(v := x)
-b := read_csv("conformance/data/bind_floats.csv") |> rename(v := y) |> filter(v > 0.0, missing = skip)
+a := read_csv(p"conformance/data/bind_ints.csv") |> filter(id == 1) |> rename(v := x)
+b := read_csv(p"conformance/data/bind_floats.csv") |> rename(v := y) |> filter(v > 0.0, missing = skip)
 t := bind_rows(a, b, b)
 '''
 

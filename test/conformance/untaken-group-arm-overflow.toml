@@ -6,7 +6,7 @@ expected = '''`[0, 7]`: only the group that takes the arm is checked'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/large_ints.csv")
+s := read_csv(p"conformance/data/large_ints.csv")
 t := s |> summarize(total := match n() { 2 => 0, _ => sum(i) }, by = g)
 '''
 

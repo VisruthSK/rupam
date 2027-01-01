@@ -6,7 +6,7 @@ expected = '''three bins, the empty one with a count of 0; the labels name `fina
 
 [run]
 source = '''
-gradebook := read_csv("conformance/data/gradebook.csv")
+gradebook := read_csv(p"conformance/data/gradebook.csv")
 
 result := gradebook |>
   mutate(bin := Int(floor(final / 5))) |>

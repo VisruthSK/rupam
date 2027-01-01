@@ -6,7 +6,7 @@ expected = '''Alice's row; no column of the result is optional'''
 
 [run]
 source = '''
-students_missing := read_csv("conformance/data/students_missing.csv")
+students_missing := read_csv(p"conformance/data/students_missing.csv")
 result := students_missing |> filter(some(age), some(`favorite color`))
 '''
 

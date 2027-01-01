@@ -6,7 +6,7 @@ expected = '''the helper keeps its body's policy wherever it is called: t is 4''
 
 [run]
 source = '''
-s := read_csv("conformance/data/ints.csv")
+s := read_csv(p"conformance/data/ints.csv")
 totals(d) := {
   set missing = skip
   d |> summarize(t := sum(x))

@@ -6,7 +6,7 @@ expected = '''the benchmark's table; columns are chosen by name'''
 
 [run]
 source = '''
-gradebook := read_csv("conformance/data/gradebook.csv")
+gradebook := read_csv(p"conformance/data/gradebook.csv")
 result := gradebook |> select(name, midterm, final)
 '''
 

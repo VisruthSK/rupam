@@ -6,7 +6,7 @@ expected = '''odd `x` is nonzero, so the division needs no proof; `next` is even
 
 [run]
 source = '''
-p := read_csv("conformance/data/pairs.csv")
+p := read_csv(p"conformance/data/pairs.csv")
 t := p |> filter(x % 2 == 1) |> mutate(q := 6 / x, next := x + 1, r := x % 2)
 '''
 

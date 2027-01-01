@@ -225,6 +225,54 @@ let written_column span columns name =
          (String.concat ", " (List.map Identifier.backtick several)))
 ;;
 
+let web_address text =
+  match Astring.String.cut ~sep:"://" text with
+  | Some (scheme, _) ->
+    String.length scheme > 1
+    && String.for_all
+         (function
+           | 'a' .. 'z' | 'A' .. 'Z' -> true
+           | _ -> false)
+         scheme
+  | None -> false
+;;
+
+let local_path span path =
+  if web_address path
+  then
+    fail
+      span
+      Unsupported_feature
+      (Printf.sprintf
+         "`%s` is a web address, and a path names a file on this computer. Download the \
+          file, then write where you saved it, as in p\"data/trips.csv\""
+         path)
+  else path
+;;
+
+let needs_path (x : Syntax.expr) ~by pieces =
+  (match pieces with
+   | Syntax.Text_piece start :: _ -> ignore (local_path x.span start)
+   | _ -> ());
+  let written =
+    match x.form with
+    | Literal (Text text) -> text
+    | _ -> Format.expression x
+  in
+  let slashed = function
+    | Syntax.Text_piece text -> Syntax.Text_piece (Location.slashed text)
+    | piece -> piece
+  in
+  fail
+    x.span
+    Type_mismatch
+    (Printf.sprintf
+       "`%s` is text, but `%s` takes a path. Write %s"
+       written
+       by
+       (Format.expression { x with form = Path (List.map slashed pieces) }))
+;;
+
 let column level span row name =
   match T.field level row name with
   | Some t -> t

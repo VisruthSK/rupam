@@ -6,7 +6,7 @@ expected = '''same result as `mutate(z := value - mean(value), by = group)`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/grouped.csv")
+s := read_csv(p"conformance/data/grouped.csv")
 center(x) := x - mean(x)
 apply(f, x) := f(x)
 t := s |> mutate(z := apply(center, value), by = group) |> select(group, value, z)

@@ -6,7 +6,7 @@ expected = '''the order still holds; nothing is sorted again'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> assert_key(month, id) |> arrange(month, id) |> filter(patient == "a") |> select(id) |> mutate(previous := lag(id))
+t := read_csv(p"conformance/data/visits.csv") |> assert_key(month, id) |> arrange(month, id) |> filter(patient == "a") |> select(id) |> mutate(previous := lag(id))
 '''
 
 [expect]

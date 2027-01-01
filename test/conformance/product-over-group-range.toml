@@ -6,7 +6,7 @@ expected = '''6: a range whose bound is the group's own count'''
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
+students := read_csv(p"conformance/data/students.csv")
 result := students |> summarize(orders := prod(1..n()))
 '''
 

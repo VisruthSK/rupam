@@ -6,7 +6,7 @@ expected = '''`^` names the earlier summary and `$` the input column: 162.5, 325
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> summarize(revenue := mean(revenue), twice := ^revenue * 2.0, raw := sum($revenue), missing = skip)
 '''
 

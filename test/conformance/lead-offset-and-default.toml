@@ -6,7 +6,7 @@ expected = '''descending order; rows past the end take the default, missing valu
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> mutate(later := lead(value, n = 2, default = 0, order_by = desc(month)), by = patient) |> arrange(id) |> select(id, later)
+t := read_csv(p"conformance/data/visits.csv") |> mutate(later := lead(value, n = 2, default = 0, order_by = desc(month)), by = patient) |> arrange(id) |> select(id, later)
 '''
 
 [expect]

@@ -6,7 +6,7 @@ expected = '''`duplicate-pivot-cell`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/cells.csv")
+s := read_csv(p"conformance/data/cells.csv")
 t := s |> filter(some(k)) |> pivot_wider(names_from = k, values_from = v, levels = [a, b])
 '''
 

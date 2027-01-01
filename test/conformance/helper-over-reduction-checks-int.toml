@@ -6,7 +6,7 @@ expected = '''arithmetic-overflow on every target'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/overflow.csv")
+s := read_csv(p"conformance/data/overflow.csv")
 up(a) := a + 1
 t := s |> summarize(k := up(max(x)), by = g)
 '''

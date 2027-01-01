@@ -249,6 +249,7 @@ let event : Session.event -> Yojson.Safe.t = function
                     ])
                found) )
       ]
+  | Warned message -> `Assoc [ "kind", `String "warning"; "message", `String message ]
   | Inspection_failed d ->
     `Assoc [ "kind", `String "inspection-failed"; "diagnostic", snd (diagnostic d) ]
   | Bars (column, f) ->

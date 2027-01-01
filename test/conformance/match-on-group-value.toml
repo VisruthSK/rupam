@@ -6,7 +6,7 @@ expected = '''one arm for each group, as `if` chooses: `[0.6666666666666666, 0.0
 
 [run]
 source = '''
-s := read_csv("conformance/data/shares.csv")
+s := read_csv(p"conformance/data/shares.csv")
 t := s |> summarize(top := match sum(x) { 0.0 => 0.0, total => max(x) / total }, by = g)
 '''
 

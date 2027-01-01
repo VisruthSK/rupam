@@ -3,10 +3,10 @@ a source map that points back to the program.
 
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .
   $ cat > checked.rp <<'RP'
-  > import contract "data-dict.yaml" as shop
+  > import contract p"data-dict.yaml" as shop
   > orders := load(shop.orders)
   > result := orders |> mutate(x := if (customer_id > 0) customer_id else customer_id + 9007199254740991) |> select(x)
-  > write_parquet(result, "checked.parquet")
+  > write_parquet(result, p"checked.parquet")
   > RP
   $ rupam compile --target python-polars checked.rp -o checked.py
   $ python checked.py && rupam-dev show checked.parquet
@@ -26,7 +26,7 @@ a source map that points back to the program.
 An exported Python script writes UTF-8 even when its output is redirected.
 
   $ printf 'word\ncafé ∑\n' > words.csv
-  $ echo 'print(read_csv("words.csv"))' > text.rp
+  $ echo 'print(read_csv(p"words.csv"))' > text.rp
   $ rupam lock --target python-polars text.rp > /dev/null && rupam compile --target python-polars text.rp -o text.py && python text.py > text.txt && cat text.txt
   shape: (1, 1)
   ┌────────┐

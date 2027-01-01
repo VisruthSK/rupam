@@ -29,6 +29,9 @@ val tabular : item list -> bool
 val texts_ordered : item list -> bool
 val loaded : item list -> Contract.t list
 val inputs : item list -> string list
+val tables : item list -> table list
+val full_locations : item list -> string list
+val on_this_computer : string -> string
 val violation : item list -> string option
 val sexp_of_item : item -> Sexplib0.Sexp.t
 val sexp_of_expr : expr -> Sexplib0.Sexp.t

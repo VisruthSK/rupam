@@ -6,7 +6,7 @@ expected = '''`ambiguous-name`: a later bare reference could be the input column
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> summarize(revenue := mean(revenue), s := sum(revenue), missing = skip)
 '''
 

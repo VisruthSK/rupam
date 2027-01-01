@@ -6,7 +6,7 @@ expected = '''the columns whose names contain `e`, in schema order'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> select(contains("e"))
 '''
 

@@ -6,8 +6,8 @@ expected = '''the benchmark's table; exactly `quiz1` and `quiz3` are optional'''
 
 [run]
 source = '''
-gradebook_missing := read_csv("conformance/data/gradebook_missing.csv")
-result := read_csv("conformance/data/gradebook_missing.csv")
+gradebook_missing := read_csv(p"conformance/data/gradebook_missing.csv")
+result := read_csv(p"conformance/data/gradebook_missing.csv")
 '''
 
 [expect]

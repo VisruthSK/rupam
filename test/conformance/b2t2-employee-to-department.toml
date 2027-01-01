@@ -6,7 +6,7 @@ expected = '''`unknown-name` for a column the departments lack'''
 
 [run]
 source = '''
-departments := read_csv("conformance/data/departments.csv")
+departments := read_csv(p"conformance/data/departments.csv")
 
 department_id(people, who) := people |>
   filter(`Last Name` == who) |>

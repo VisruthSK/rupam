@@ -6,7 +6,7 @@ expected = '''the checker remembers that the column is whole; missing stays miss
 
 [run]
 source = '''
-r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
+r := read_csv(p"conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
 t := r |>
   mutate(rounded := round(reading)) |>
   mutate(whole := Int(rounded), next := Int(rounded + 1.0), large := Int(reading > 1.0)) |>

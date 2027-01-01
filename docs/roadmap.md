@@ -288,6 +288,7 @@ Windows.
 8. **Measurement units and nominal types**: zero-cost newtypes whose values
    never implicitly mix, and units checked through arithmetic, declared
    in the interface and formalized with it.
+9. **Many files at once**: read every file that a pattern matches into one table.
 
 ## 0.0.0-alpha.5: agents and the browser
 
@@ -546,6 +547,7 @@ Tried whenever there is room, with no milestone depending on them:
   profile shows the need ([results brief](briefs/result-architecture.md),
   part 4).
 - Dune package management once its Windows support is stable.
+- Reading a web address, by downloading the file and then reading it.
 - `repeat` ([Future](spec/future.md)).
 - Test coverage with `bisect_ppx`.
 - Human and AI comparative evaluation: analysts and agents doing the same

@@ -6,7 +6,7 @@ expected = '''arithmetic-overflow, from the earlier step'''
 
 [run]
 source = '''
-r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
+r := read_csv(p"conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
 t := r |> mutate(w := Int(round(reading)) * 9007199254740991) |> summarize(m := mean(w), missing = error)
 '''
 

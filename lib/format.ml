@@ -361,7 +361,7 @@ let printer pool =
     | Newtype (n, t, constraints) ->
       "type " ^ Identifier.quote n ^ " = new " ^ annotation t ^ deriving constraints
     | Contract (path, name) ->
-      "import contract " ^ Display.literal path ^ " as " ^ Identifier.quote name
+      "import contract " ^ expr path ^ " as " ^ Identifier.quote name
     | Setting (name, value) ->
       "set " ^ Identifier.quote name ^ " = " ^ Identifier.quote value
     | Let (name, ps, body) ->

@@ -13,7 +13,7 @@ let inputs : Scope.inputs =
 
 let lines = String.concat "\n"
 let numbered n f = List.init n (fun i -> f (i + 1))
-let read = {|t := read_csv("input.csv")|}
+let read = {|t := read_csv(p"input.csv")|}
 
 let all =
   [ ( "independent values"

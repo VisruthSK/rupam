@@ -2,7 +2,7 @@ status = "active"
 title = "Path literal"
 section = "syntax.md#literals"
 program = '''`read_csv(p"conformance/data/sales.csv")`'''
-expected = '''the same table as `read_csv("conformance/data/sales.csv")`; the literal has type `Path`'''
+expected = '''the table in the file; the literal has type `Path`'''
 
 [run]
 source = '''

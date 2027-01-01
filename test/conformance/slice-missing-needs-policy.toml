@@ -6,7 +6,7 @@ expected = '''`missing-policy-required`'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> slice_min(value, n = 1)
+t := read_csv(p"conformance/data/visits.csv") |> slice_min(value, n = 1)
 '''
 
 [expect]

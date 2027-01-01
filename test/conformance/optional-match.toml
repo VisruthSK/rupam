@@ -6,7 +6,7 @@ expected = '''`["A", None, "B"]`, type `String?`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/scores.csv")
+s := read_csv(p"conformance/data/scores.csv")
 t := s |> mutate(g := match? score { 90.. => "A", ..<90 => "B" }) |> select(score, g)
 '''
 

@@ -101,14 +101,14 @@ Quoted names stay quoted in types, patterns, variants and parameters.
   }
   $ rupam fmt formatted.rp | diff formatted.rp -
 
-Contract paths use Rupam string escapes and round-trip through the formatter.
+Contract paths keep their escaped braces through the formatter.
 
   $ cat > contract.rp <<'RP'
-  > import contract "caf\u{e9}\{set\}.toml" as schema
+  > import contract p"café\{set\}.toml" as schema
   > RP
   $ rupam fmt contract.rp > contract.fmt.rp
   $ cat contract.fmt.rp
-  import contract "café\{set\}.toml" as schema
+  import contract p"café\{set\}.toml" as schema
   $ rupam fmt contract.fmt.rp | diff contract.fmt.rp -
 
 Newtype declarations keep their refinement and deriving clause. `new` and

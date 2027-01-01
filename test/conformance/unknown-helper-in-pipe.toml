@@ -6,7 +6,7 @@ expected = '''`unknown-name` for `make_key`, not for `trip`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> make_key(trip)
 '''
 

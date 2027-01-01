@@ -69,10 +69,10 @@ let last text : Lexing.position =
 
 let inspect text =
   let symbols = ref [] in
-  let issue (a, b) message =
+  let issue ?(severity = 1) (a, b) message =
     [ `Assoc
         [ "range", `Assoc [ "start", position text a; "end", position text b ]
-        ; "severity", `Int 1
+        ; "severity", `Int severity
         ; "source", `String "rupam"
         ; "message", `String message
         ]
@@ -81,10 +81,17 @@ let inspect text =
   let diagnostics =
     try
       let ds = Frontend.read text in
-      let env =
+      let env, warnings =
         List.fold_left
-          (fun env d -> fst (Elaborate.item env d))
-          (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:false ())
+          (fun (env, warnings) (d : Syntax.item) ->
+             let env, items = Elaborate.item env d in
+             ( env
+             , warnings
+               @ List.concat_map
+                   (fun location ->
+                      issue ~severity:2 d.span (Program.on_this_computer location))
+                   (Program.full_locations items) ))
+          (Elaborate.environment ~inputs:Native.inputs ~directory:"." ~strict:false (), [])
           ds
       in
       symbols
@@ -97,7 +104,7 @@ let inspect text =
                   (Scope.lookup env n)
               | _ -> None)
            ds;
-      []
+      warnings
     with
     | Diagnostic.Error { span = Some span; message; _ } -> issue span message
     | Diagnostic.Error { span = None; message; _ } ->

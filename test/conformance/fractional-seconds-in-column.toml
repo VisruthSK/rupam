@@ -6,7 +6,7 @@ expected = '''`unsupported-column-type` naming the column; nothing is rounded'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/laps.csv")
+s := read_csv(p"conformance/data/laps.csv")
 '''
 
 [expect]

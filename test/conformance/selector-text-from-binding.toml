@@ -7,7 +7,7 @@ expected = '''the columns starting with `re`: `starts_with`, `ends_with` and `co
 [run]
 source = '''
 prefix := "re"
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> select(starts_with(prefix))
 '''
 

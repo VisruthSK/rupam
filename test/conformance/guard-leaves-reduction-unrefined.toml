@@ -6,7 +6,7 @@ expected = '''`missing-policy-required`: `mean` also reads the rows where the gu
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> mutate(a := if (some(value)) mean(value) else 0.0)
+t := read_csv(p"conformance/data/visits.csv") |> mutate(a := if (some(value)) mean(value) else 0.0)
 '''
 
 [expect]

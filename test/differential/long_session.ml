@@ -12,7 +12,7 @@ h3(x) := apply(h2, x) + 1.0
 
 let composed name =
   name
-  ^ {| := read_csv("small.csv") |> summarize(z := sum(h3(coalesce(y, 0.0)), missing = skip), by = g) |> select(z)|}
+  ^ {| := read_csv(p"small.csv") |> summarize(z := sum(h3(coalesce(y, 0.0)), missing = skip), by = g) |> select(z)|}
 ;;
 
 let evaluate session source name =
@@ -84,7 +84,7 @@ let grows (target : Target.t) =
          let name = Printf.sprintf "t%d" i in
          evaluate
            session
-           (Printf.sprintf {|%s := read_csv("small.csv") |> mutate(k := %d)|} name i)
+           (Printf.sprintf {|%s := read_csv(p"small.csv") |> mutate(k := %d)|} name i)
            name
        done;
        let late = timed (fun () -> evaluate session (composed "late") "late") in

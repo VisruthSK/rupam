@@ -6,7 +6,7 @@ expected = '''each value rounded to two decimals on every dialect'''
 
 [run]
 source = '''
-p := read_csv("conformance/data/pairs.csv")
+p := read_csv(p"conformance/data/pairs.csv")
 t := p |> mutate(x := round(x / 3, 2))
 '''
 

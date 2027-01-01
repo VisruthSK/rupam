@@ -6,7 +6,7 @@ expected = '''`lag` follows the sorted rows'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> assert_key(id) |> arrange(month, id) |> mutate(previous := lag(id)) |> select(id, previous)
+t := read_csv(p"conformance/data/visits.csv") |> assert_key(id) |> arrange(month, id) |> mutate(previous := lag(id)) |> select(id, previous)
 '''
 
 [expect]

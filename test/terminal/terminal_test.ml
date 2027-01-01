@@ -327,7 +327,7 @@ let multiline_draft () =
            (fun l ->
               contains ~affix:"rows × 8 columns" l && not (contains ~affix:"344 rows" l))
            (lines term));
-       paste c term " |>\n    write_parquet(\"unapproved.parquet\")";
+       paste c term " |>\n    write_parquet(p\"unapproved.parquet\")";
        see c "not-a-table";
        check "no write" (not (Sys.file_exists (Filename.concat dir "unapproved.parquet")));
        press c term K.Escape;
@@ -345,7 +345,7 @@ let exact_cell () =
   Out_channel.with_open_text (Filename.concat dir "exact.csv") (fun oc ->
     output_string oc "measurement\n0.30000000000000004\n0.3\n");
   session ~dir [ "--target"; "python-polars" ] (fun c term ->
-    submit c term "exact := read_csv(\"exact.csv\")";
+    submit c term "exact := read_csv(p\"exact.csv\")";
     submit c term ":view exact";
     until c (highlighted "0.300");
     type_ c term "d";

@@ -65,7 +65,17 @@ let scope (project : Project.t) path =
     ()
 ;;
 
-let elaborate project path ds = snd (Elaborate.program (scope project path) ds)
+let warn items =
+  List.iter
+    (fun location -> prerr_endline ("warning: " ^ Program.on_this_computer location))
+    (List.sort_uniq String.compare (Program.full_locations items))
+;;
+
+let elaborate project path ds =
+  let items = snd (Elaborate.program (scope project path) ds) in
+  warn items;
+  items
+;;
 
 let generate ~printing (project : Project.t) root items =
   let module B = (val Backend.of_target (Project.require_target project)) in
@@ -120,6 +130,7 @@ let lock target strict path =
            let items =
              snd (Elaborate.program (Session.discovering session (scope project path)) ds)
            in
+           warn items;
            if runs then Session.verify session items;
            items)
     in

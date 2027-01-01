@@ -7,7 +7,7 @@ expected = '''`a` is present after the filter, as when the call is inlined: a he
 [run]
 source = '''
 extracted(a) := (a * 0.0)
-t := read_csv("conformance/data/extracted-helper-presence-input.csv", schema = {a: Int?, b: Float, c: Int?}) |> filter((0.0 != extracted(a)), missing = error)
+t := read_csv(p"conformance/data/extracted-helper-presence-input.csv", schema = {a: Int?, b: Float, c: Int?}) |> filter((0.0 != extracted(a)), missing = error)
 '''
 
 [expect]

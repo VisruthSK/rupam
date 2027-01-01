@@ -6,7 +6,7 @@ expected = '''`unknown-column` at the name that was never built'''
 
 [run]
 source = '''
-jelly_named := read_csv("conformance/data/jelly_named.csv")
+jelly_named := read_csv(p"conformance/data/jelly_named.csv")
 
 result := jelly_named |>
   mutate(part2 := brown and `get acne`) |>

@@ -6,7 +6,7 @@ expected = '''`syntax-error`: the class range runs backwards'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> select(matches(r"[z-a]"))
 '''
 

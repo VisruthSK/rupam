@@ -206,7 +206,7 @@ let%expect_test "comparisons chain in one direction" =
     |}]
 ;;
 
-let grouped = "s := read_csv(\"../conformance/data/grouped.csv\")\n"
+let grouped = "s := read_csv(p\"../conformance/data/grouped.csv\")\n"
 
 let%expect_test "a helper of a helper of a helper checks once, pooled and per group" =
   let helpers =
@@ -222,7 +222,7 @@ let%expect_test "a helper of a helper of a helper checks once, pooled and per gr
         arrange(group)");
   explain
     (helpers
-     ^ "o := read_csv(\"../conformance/data/optional.csv\")\n\
+     ^ "o := read_csv(p\"../conformance/data/optional.csv\")\n\
         strict := o |> summarize(v := spread(x))");
   [%expect
     {|
@@ -404,7 +404,7 @@ let%expect_test "a parameter used as a single value and reduced is rejected at b
     |}]
 ;;
 
-let optional = "o := read_csv(\"../conformance/data/optional.csv\")\n"
+let optional = "o := read_csv(p\"../conformance/data/optional.csv\")\n"
 
 let%expect_test "one scheme lifts a helper over scalars, optionals, vectors and columns" =
   let square = "square(x) := x * x\n" in
@@ -596,11 +596,11 @@ let%expect_test "former enum calls show the declaration to write" =
 ;;
 
 let%expect_test "verb options are read against each verb's declaration" =
-  let sales = "s := read_csv(\"../conformance/data/sales.csv\")\n" in
-  let groups = "g := read_csv(\"../conformance/data/groups.csv\")\n" in
+  let sales = "s := read_csv(p\"../conformance/data/sales.csv\")\n" in
+  let groups = "g := read_csv(p\"../conformance/data/groups.csv\")\n" in
   let orders =
-    "o := read_csv(\"../conformance/data/orders.csv\")\n\
-     c := read_csv(\"../conformance/data/customers.csv\")\n"
+    "o := read_csv(p\"../conformance/data/orders.csv\")\n\
+     c := read_csv(p\"../conformance/data/customers.csv\")\n"
   in
   List.iter
     (fun program ->
@@ -708,4 +708,27 @@ large := sd([1000000000000001.0, 1000000000000002.0, 1000000000000004.0]) == sd(
     small : Bool? = FALSE
     large : Bool? = TRUE
     |}]
+;;
+
+let%expect_test "an error about a path names the text and gives the fix" =
+  List.iter
+    explain
+    [ {|read_csv("data/2025.csv")|}
+    ; {|read_csv("data\\2025.csv")|}
+    ; {|year := 2025
+read_csv("data/{year}.csv")|}
+    ; {|file := "data/2025.csv"
+read_csv(file)|}
+    ; {|absolute("data/2025.csv")|}
+    ; {|import contract "data-dict.yaml" as shop|}
+    ; {|read_csv("https://example.com/trips.csv")|}
+    ; {|p"https://example.com/trips.csv"|}
+    ; {|folder := ".."
+p"data/{folder}/x.csv"|}
+    ; {|dot := "."
+p"data/{dot}{dot}/x.csv"|}
+    ; {|name := "a..b"
+p"../{name}/x.csv"|}
+    ];
+  [%expect {| |}]
 ;;

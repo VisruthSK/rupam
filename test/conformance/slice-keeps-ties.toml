@@ -6,7 +6,7 @@ expected = '''both rows tied at the cutoff'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/scores_cut.csv") |> slice_max(score, n = 1)
+t := read_csv(p"conformance/data/scores_cut.csv") |> slice_max(score, n = 1)
 '''
 
 [expect]

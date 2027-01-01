@@ -6,7 +6,7 @@ expected = '''the benchmark's table; the values are matched by name, not by posi
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
+students := read_csv(p"conformance/data/students.csv")
 
 hair := Table(
   [

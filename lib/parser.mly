@@ -80,7 +80,7 @@ decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
      keyword $startpos($5) $endpos($5) "new" $5;
      if $3 <> [] then Diagnostic.fail ~span:($startpos($3), $endpos($3)) Syntax_error "A newtype takes no type parameters";
      Newtype ($2,$6,$7) }
- | IMPORT CONTRACT STRING AS ident { Contract ($3,$5) }
+ | IMPORT CONTRACT file AS ident { Contract ($3,$5) }
  | SET ident EQ ident { Setting ($2,$4) }
  | binder ident return_type gets expr { Let ($2,None,result_annotation $3 $5) }
  | binder ident LP params RP return_type gets expr { Let ($2,Some (List.map (fun (name,annotation) -> { name; annotation }) $4),result_annotation $6 $8) }
@@ -105,6 +105,9 @@ annotation: ident { Named ($1,[]) } | ident LT annotations trailing GT { Named (
  | LC typed_fields COMMA ELLIPSIS ident RC { Arow (List.rev $2,Some $5) }
  | LC DOTDOT ident RC { two_dots $startpos($2) $endpos($3) $3 }
  | LC typed_fields COMMA DOTDOT ident RC { two_dots $startpos($4) $endpos($5) $5 };
+path: PATH { at $startpos $endpos (Path (if $1 = "" then [] else [Text_piece $1])) }
+ | PATH_TEMPLATE pieces TEMPLATE_END { at $startpos $endpos (Path (List.rev $2)) };
+file: path { $1 } | STRING { at $startpos $endpos (Literal (Text $1)) };
 annotations: annotation %prec GENERIC { [$1] } | annotations COMMA annotation %prec GENERIC { $3 :: $1 };
 variants: BAR variant { [$2] } | variants BAR variant { $3 :: $1 };
 variant: ident { { constructor = $1; fields = []; stored = None } }
@@ -171,8 +174,7 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
  | ident { at $startpos $endpos (Name (Bare,$1)) } | DOLLAR ident { at $startpos $endpos (Name (Column,$2)) }
  | CARET ident { at $startpos $endpos (Name (Lexical,$2)) } | literal { at $startpos $endpos (Literal $1) }
  | TEMPLATE pieces TEMPLATE_END { at $startpos $endpos (Interpolate (List.rev $2)) }
- | PATH { at $startpos $endpos (Path (if $1 = "" then [] else [Text_piece $1])) }
- | PATH_TEMPLATE pieces TEMPLATE_END { at $startpos $endpos (Path (List.rev $2)) }
+ | path { $1 }
  | LP expr RP { $2 } | expr DOT ident { at $startpos $endpos (Field ($1,$3)) }
  | expr LP args RP {
      let callee = match $1.form with

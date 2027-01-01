@@ -7,7 +7,7 @@ expected = '''the helper reads its columns in the given order'''
 [run]
 source = '''
 change(x, when) := x - lag(x, order_by = when)
-t := read_csv("conformance/data/visits.csv") |> mutate(d := change(value, month), by = patient) |> arrange(id) |> select(id, d)
+t := read_csv(p"conformance/data/visits.csv") |> mutate(d := change(value, month), by = patient) |> arrange(id) |> select(id, d)
 '''
 
 [expect]

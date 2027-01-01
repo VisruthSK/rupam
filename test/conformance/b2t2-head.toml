@@ -6,7 +6,7 @@ expected = '''the benchmark's table; the rows are ordered before the first is ta
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
+students := read_csv(p"conformance/data/students.csv")
 
 result := students |>
   arrange(age) |>

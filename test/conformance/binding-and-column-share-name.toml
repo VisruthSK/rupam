@@ -6,7 +6,7 @@ expected = '''ambiguity error; `$revenue` and `^revenue` accepted'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 revenue := 3.0
 t := s |> mutate(a := revenue)
 '''

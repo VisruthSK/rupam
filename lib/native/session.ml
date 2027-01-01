@@ -56,6 +56,7 @@ type event =
   | Histogram of string * Arrow_result.summary
   | Bars of string * Arrow_result.frequencies
   | Validated of Validation.t list
+  | Warned of string
   | Inspection_failed of Diagnostic.t
 
 let history_limit = 100
@@ -451,7 +452,13 @@ let declare t (env, accepted, events) (source : Syntax.item) =
         effects;
       validated found (if output = "" then events else Output output :: events))
   in
-  let events = List.rev_append (describe env d) events in
+  let events =
+    List.rev_append
+      (List.map
+         (fun location -> Warned (Program.on_this_computer location))
+         (Program.full_locations items))
+      (List.rev_append (describe env d) events)
+  in
   let events =
     match d, deferred with
     | Let (name, _, _), false ->

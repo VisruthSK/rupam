@@ -6,8 +6,8 @@ expected = '''Engineering'''
 
 [run]
 source = '''
-employees := read_csv("conformance/data/employees.csv")
-departments := read_csv("conformance/data/departments.csv")
+employees := read_csv(p"conformance/data/employees.csv")
+departments := read_csv(p"conformance/data/departments.csv")
 
 department(people, places, who) := people |>
   filter(`Last Name` == who) |>

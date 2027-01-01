@@ -6,7 +6,7 @@ expected = '''`unordered-slice` when the data is checked'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/repeated_match.csv") |> arrange(d) |> slice_head(n = 1)
+t := read_csv(p"conformance/data/repeated_match.csv") |> arrange(d) |> slice_head(n = 1)
 '''
 
 [expect]

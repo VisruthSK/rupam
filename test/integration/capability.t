@@ -3,9 +3,9 @@ as nonportable, and is rejected by other dialects.
 
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .
   $ cat > body.rp <<'RP'
-  > import contract "data-dict.yaml" as shop
+  > import contract p"data-dict.yaml" as shop
   > t := load(shop.orders) |> mutate(root := polars.sqrt(revenue)) |> select(root)
-  > write_parquet(t, "sqrt.parquet")
+  > write_parquet(t, p"sqrt.parquet")
   > RP
   $ cp body.rp sqrt.rp && rupam compile --target python-polars sqrt.rp
   sqrt.rp:2:42  unknown-name

@@ -128,7 +128,7 @@ z_i = \frac{x_i-\bar{x}}{s}
 $$
 md#
 
-penguins := read_csv("penguins.csv")
+penguins := read_csv(p"penguins.csv")
 
 penguins |> mutate(
     z := standardize(body_mass_g),

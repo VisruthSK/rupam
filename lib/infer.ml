@@ -365,7 +365,7 @@ and node ctx (x : Syntax.expr) : C.expr =
      | Some _, _ -> fail set.span Wrong_arguments "%in% needs a list of values");
     make (pointwise span ctx.level [ pv ] T.Bool) (Member (v, set))
   | Interpolate pieces -> interpolate ctx span pieces
-  | Path pieces -> make (T.single Path) (Constant (Path (path ctx pieces)))
+  | Path pieces -> make (T.single Path) (Constant (Path (path ctx x.span pieces)))
   | List xs -> list ctx span (List.map here xs)
   | Tuple xs ->
     let xs = List.map here xs in
@@ -1192,7 +1192,7 @@ and call ctx span (f : Syntax.expr) args =
        table_value span (Verbs.apply (stage_context ctx) span verb (table ctx input) rest)
      | Some _, _ -> fail span Wrong_arguments (n ^ " needs a table")
      | None, _ when Source.mem n ->
-       table_value span (Source.table ctx.env span n ~location:(location ctx) args)
+       table_value span (Source.table ctx.env span n ~location:(location ctx ~by:n) args)
      | None, (None, rows) :: rest when n = "Table" -> rows_table ctx span rows rest
      | None, (None, t) :: rest when n = "lookup" -> lookup_row ctx span t rest
      | None, (None, t) :: rest when n = "pull" -> pulled_column ctx span t rest
@@ -1484,11 +1484,7 @@ and named_call ctx span f n args =
   | None, Some b, _ ->
     let b, args = invalid_text b args in
     let missing, values = arguments ctx span n args in
-    let values =
-      match b with
-      | Row Absolute -> List.map path_literal values
-      | _ -> values
-    in
+    if b = Row Absolute then List.iter (not_text ~by:n) values;
     let read =
       match b with
       | Reduction _ -> unguarded ctx
@@ -1549,7 +1545,6 @@ and constant_passed ctx h p (v : C.expr) =
     let constant c base = C.remake ~typ:(T.single base) v (Constant c) in
     (match constant_value ctx v, row with
      | Some (Text s), Detect -> constant (Regex (Regex.exactly s)) T.Regex
-     | Some (Text s), Absolute -> constant (Path s) T.Path
      | Some c, _ -> C.remake v (Constant c)
      | None, _ when promised ctx row v -> v
      | None, _ ->
@@ -1707,45 +1702,65 @@ and foreign ctx span m f args =
     make span v.typ (Foreign ("polars", "sqrt", [ v ]))
   | _ -> fail span Unknown_name (Printf.sprintf "%s has no function %s" m f)
 
-and path_literal (x : Syntax.expr) =
+and not_text ~by (x : Syntax.expr) =
   match x.form with
-  | Literal (Text s) -> { x with form = Path [ Text_piece s ] }
-  | Interpolate pieces -> { x with form = Path pieces }
-  | _ -> x
+  | Literal (Text text) -> Terms.needs_path x ~by [ Text_piece text ]
+  | Interpolate pieces -> Terms.needs_path x ~by pieces
+  | _ -> ()
 
-and location ctx (x : Syntax.expr) =
-  match x.form with
-  | Literal (Text s) -> s
-  | Interpolate pieces | Path pieces -> path ctx pieces
-  | _ ->
-    let e = expr ctx x in
+and location ctx ~by (x : Syntax.expr) =
+  not_text ~by x;
+  let e = expr ctx x in
+  match constant_value ctx e with
+  | Some (Text text) -> Terms.needs_path x ~by [ Text_piece text ]
+  | known ->
     expect x.span (T.single Path) e.typ;
-    (match constant_value ctx e with
+    (match known with
      | Some c -> C.constant_text c
      | None -> Diagnostic.needs_constant e.span ~what:"A file path" ~written:"p\"...\"")
 
-and path ctx pieces =
-  String.concat
-    ""
-    (List.map
-       (function
-         | Syntax.Text_piece s -> s
-         | Placeholder _ -> invalid_arg "Infer.path: the frontend rejects placeholders"
-         | Slot { value; format = Some _; _ } ->
-           fail
-             value.span
-             Unsupported_feature
-             "A path piece takes no format spec; compute the text before the path"
-         | Slot { value; echo; format = None; _ } ->
-           let e = expr ctx value in
-           (match constant_value ctx e with
-            | Some c -> Option.value echo ~default:"" ^ C.constant_text c
-            | None ->
-              Diagnostic.needs_constant
-                e.span
-                ~what:"A piece of a path"
-                ~written:"text or a number"))
-       pieces)
+and path ctx span pieces =
+  let parts =
+    List.map
+      (function
+        | Syntax.Text_piece s -> s
+        | Placeholder _ -> invalid_arg "Infer.path: the frontend rejects placeholders"
+        | Slot { value; format = Some _; _ } ->
+          fail
+            value.span
+            Unsupported_feature
+            "A path piece takes no format spec; compute the text before the path"
+        | Slot { value; echo; format = None; _ } ->
+          let e = expr ctx value in
+          (match constant_value ctx e with
+           | Some c -> Option.value echo ~default:"" ^ C.constant_text c
+           | None ->
+             Diagnostic.needs_constant
+               e.span
+               ~what:"A piece of a path"
+               ~written:"text or a number"))
+      pieces
+  in
+  let path = String.concat "" parts in
+  let climbs path =
+    List.length
+      (List.filter (( = ) "..") (String.split_on_char '/' (Location.slashed path)))
+  in
+  let without_dots piece part =
+    match piece with
+    | Syntax.Text_piece _ -> part
+    | _ -> String.map (fun c -> if c = '.' then '_' else c) part
+  in
+  if climbs path <> climbs (String.concat "" (List.map2 without_dots pieces parts))
+  then
+    fail
+      span
+      Wrong_arguments
+      (Printf.sprintf
+         "This path becomes `%s`, and a `..` in it comes from an interpolated piece. \
+          Write the `..` in the path itself, as in p\"../{folder}/trips.csv\""
+         path);
+  Terms.local_path span path
 
 and constant_value ctx (e : C.expr) : C.constant option =
   match (C.inlined e).node with

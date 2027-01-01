@@ -6,7 +6,7 @@ expected = '''both exams'''
 
 [run]
 source = '''
-gradebook := read_csv("conformance/data/gradebook.csv")
+gradebook := read_csv(p"conformance/data/gradebook.csv")
 result := gradebook |> select(midterm, final)
 '''
 

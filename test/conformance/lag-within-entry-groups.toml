@@ -6,7 +6,7 @@ expected = '''`unordered-slice`: ties are judged in the groups as of entry, so t
 
 [run]
 source = '''
-t := read_csv("conformance/data/tied_visits.csv") |> mutate(patient := value, previous := lag(value, order_by = month), by = patient)
+t := read_csv(p"conformance/data/tied_visits.csv") |> mutate(patient := value, previous := lag(value, order_by = month), by = patient)
 '''
 
 [expect]

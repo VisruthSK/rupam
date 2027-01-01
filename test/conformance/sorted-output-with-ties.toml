@@ -6,7 +6,7 @@ expected = '''sorted by `d`; tied rows compare as a set'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/repeated_match.csv") |> arrange(d)
+t := read_csv(p"conformance/data/repeated_match.csv") |> arrange(d)
 '''
 
 [expect]

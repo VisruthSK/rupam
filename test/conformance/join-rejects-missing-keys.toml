@@ -6,8 +6,8 @@ expected = '''`missing-under-error`'''
 
 [run]
 source = '''
-o := read_csv("conformance/data/orders.csv")
-c := read_csv("conformance/data/customers.csv")
+o := read_csv(p"conformance/data/orders.csv")
+c := read_csv(p"conformance/data/customers.csv")
 t := o |> left_join(c, by = customer_id, missing = error, relationship = many_to_one)
 '''
 

@@ -6,8 +6,8 @@ expected = '''the benchmark's table; only the department is optional'''
 
 [run]
 source = '''
-employees := read_csv("conformance/data/employees.csv")
-result := read_csv("conformance/data/employees.csv")
+employees := read_csv(p"conformance/data/employees.csv")
+result := read_csv(p"conformance/data/employees.csv")
 '''
 
 [expect]

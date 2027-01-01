@@ -6,7 +6,7 @@ expected = '''2'''
 
 [run]
 source = '''
-jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+jelly_anon := read_csv(p"conformance/data/jelly_anon.csv")
 
 eaters(t, color) := t |>
   filter(color) |>

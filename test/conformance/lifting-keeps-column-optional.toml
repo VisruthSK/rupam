@@ -6,7 +6,7 @@ expected = '''`s : Float?`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 square(x) := x * x
 t := s |> mutate(sq := square(cost)) |> select(id, sq)
 '''

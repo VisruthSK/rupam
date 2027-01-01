@@ -324,6 +324,7 @@ let present r (event : Session.event) =
   | Table page -> r.show ~digits:(digits r) page
   | Viewed (subject, result) -> r.view subject result
   | Validated found -> List.iter (fun v -> print_endline (Validation.summary v)) found
+  | Warned message -> print_endline ("warning: " ^ message)
   | Inspection_failed d -> r.fail d
   | Schema (rows, columns) ->
     Printf.printf

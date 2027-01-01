@@ -5,7 +5,7 @@ Errors report a code and a span, and the session continues.
   > square(x) := x * x
   > square(7)
   > squar(2)
-  > birds := read_csv("penguins.csv")
+  > birds := read_csv(p"penguins.csv")
   > birds |> select(speciez)
   > birds |> filter(body_mass > 4000)
   > birds |> make_key(species)

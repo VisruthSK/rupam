@@ -6,7 +6,7 @@ expected = '''`ambiguous-name` that lists both'''
 
 [run]
 source = '''
-read_csv("conformance/data/twice-matched-columns.csv") |> select(a)
+read_csv(p"conformance/data/twice-matched-columns.csv") |> select(a)
 '''
 
 [expect]

@@ -4,9 +4,9 @@ never run the analysis, so they need the levels `rupam lock` commits.
   $ touch .here
   $ printf 'id,k,v\n1,B,10\n1,A,20\n2,A,30\n' > long.csv
   $ cat > wide.rp <<EOF
-  > long := read_csv("long.csv", schema = {id: Int, k: String, v: Int})
+  > long := read_csv(p"long.csv", schema = {id: Int, k: String, v: Int})
   > wide := long |> pivot_wider(names_from = k, values_from = v)
-  > write_parquet(wide, "wide.parquet")
+  > write_parquet(wide, p"wide.parquet")
   > EOF
   $ rupam check wide.rp
   wide.rp:2:1  pending-schema

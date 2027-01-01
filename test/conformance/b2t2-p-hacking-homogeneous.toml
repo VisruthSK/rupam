@@ -6,7 +6,7 @@ expected = '''one link, for orange'''
 
 [run]
 source = '''
-jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+jelly_anon := read_csv(p"conformance/data/jelly_anon.csv")
 choose(n, k) := (prod(n - k + 1..n) ?? 1.0) / (prod(1..k) ?? 1.0)
 
 fisher(both, ate, acne, n) := {

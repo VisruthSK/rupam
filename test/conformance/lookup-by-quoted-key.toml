@@ -6,7 +6,7 @@ expected = '''the row, as for an unquoted key'''
 
 [run]
 source = '''
-departments := read_csv("conformance/data/departments.csv")
+departments := read_csv(p"conformance/data/departments.csv")
 
 lookup(departments |> assert_key(`Department ID`), `Department ID` = 33)
 '''

@@ -7,7 +7,7 @@ expected = '''accepted: `customer_id` is read as `String`'''
 [run]
 source = '''
 type Keyed<K> = {customer_id: K, name: String}
-t := read_csv("conformance/data/customers.csv", schema = Keyed<String>)
+t := read_csv(p"conformance/data/customers.csv", schema = Keyed<String>)
 '''
 
 [expect]

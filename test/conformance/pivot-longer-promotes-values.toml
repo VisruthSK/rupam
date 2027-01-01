@@ -6,7 +6,7 @@ expected = '''common Float with exact checked promotion'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> select(region, revenue, id) |> pivot_longer(cols = [revenue, id], names_to := measure, values_to := value)
 '''
 
