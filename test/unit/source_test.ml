@@ -155,7 +155,7 @@ let%expect_test "a pasted lookalike names the plain character" =
     1:8-1:11 syntax-error: U+2013 EN DASH is not part of the language. Write -
     1:5-1:7 syntax-error: U+00A0 NO-BREAK SPACE is not an ordinary space. Write a space
     1:2-1:5 syntax-error: U+FF08 FULLWIDTH LEFT PARENTHESIS is not part of the language. Write (
-    1:8-1:11 syntax-error: Invalid Unicode identifier
+    1:8-1:11 syntax-error: U+2603 SNOWMAN is not allowed in a name
     accepted
     |}]
 ;;
@@ -224,4 +224,241 @@ let%expect_test "every hidden character is rejected everywhere in source" =
     (List.length characters)
     (List.length accepted);
   [%expect {| 177 characters, 0 accepted |}]
+;;
+
+let%expect_test "a name that is not allowed gives the character and a plain name" =
+  List.iter
+    report
+    [ "x\u{b2} := 1"
+    ; "\u{b2} := 1"
+    ; "\u{2081}x := 1"
+    ; "\u{fb01}n := 1"
+    ; "\u{ff41} := 1"
+    ; "\u{1d400} := 1"
+    ; "a\u{f7}b"
+    ; "a\u{221a}b"
+    ; "a\u{fe0f} := 1"
+    ];
+  [%expect
+    {|
+    1:2-1:4 syntax-error: U+00B2 SUPERSCRIPT TWO is not allowed in a name. For a power, write x^2
+    1:1-1:3 syntax-error: U+00B2 SUPERSCRIPT TWO is not allowed in a name
+    1:1-1:4 syntax-error: U+2081 SUBSCRIPT ONE is not allowed in a name
+    1:1-1:4 syntax-error: U+FB01 LATIN SMALL LIGATURE FI is not allowed in a name. Write fin
+    1:1-1:4 syntax-error: U+FF41 FULLWIDTH LATIN SMALL LETTER A is not allowed in a name. Write a
+    1:1-1:5 syntax-error: U+1D400 MATHEMATICAL BOLD CAPITAL A is not allowed in a name. Write A
+    1:2-1:4 syntax-error: U+00F7 DIVISION SIGN is not part of the language. Write /
+    1:2-1:5 syntax-error: U+221A SQUARE ROOT is not allowed in a name
+    1:2-1:5 syntax-error: U+FE0F VARIATION SELECTOR-16 does not show. Delete it
+    |}]
+;;
+
+let%expect_test "names that look the same are an error" =
+  List.iter
+    report
+    [ "a := 1\n\u{430} := 2"
+    ; "o := 1\n\u{3bf} := 2"
+    ; "A := 1\n\u{391} := 2"
+    ; "caf\u{e9} := 1\n`cafe\u{301}` := 2"
+    ; "`a` := 1\n`\u{430}` := 2"
+    ; "l1 := 1\nll := 2\n\u{3b1} := 3"
+    ; "a := 1\n\u{3b1} := 2"
+    ];
+  [%expect
+    {|
+    2:1-2:3 ambiguous-name: `а` and `a` look the same but are different names: U+0430 CYRILLIC SMALL LETTER A and U+0061 LATIN SMALL LETTER A. Use one spelling
+    2:1-2:3 ambiguous-name: `ο` and `o` look the same but are different names: U+03BF GREEK SMALL LETTER OMICRON and U+006F LATIN SMALL LETTER O. Use one spelling
+    2:1-2:3 ambiguous-name: `Α` and `A` look the same but are different names: U+0391 GREEK CAPITAL LETTER ALPHA and U+0041 LATIN CAPITAL LETTER A. Use one spelling
+    2:1-2:9 ambiguous-name: `café` and `café` look the same but are different names: U+0065 LATIN SMALL LETTER E and U+00E9 LATIN SMALL LETTER E WITH ACUTE. Use one spelling
+    accepted
+    accepted
+    accepted
+    |}]
+;;
+
+let%expect_test "formatting keeps the operators that were written" =
+  let formatted source =
+    let items, comments = Frontend.read_surface source in
+    Format.file ~source ~comments items
+  in
+  List.iter
+    (fun source ->
+       let once = formatted source in
+       print_string once;
+       if formatted once <> once then print_endline "changed again")
+    [ "f(g:Int\u{2192}Int,x:Int \u{2265} 0):=g(x)\u{d7}2"
+    ; "a\u{2264}b and not c\u{2209}d or \u{ac} (e<=f)"
+    ; "a not  in b \u{2228} \u{ac}c"
+    ; "s := \"{a\u{2260}b} and {c!=d}\" # a \u{2264} b"
+    ; "cafe\u{301} := 1.0 ~= 1.0 \u{2227} 1.0\u{2248}1.0"
+    ];
+  [%expect
+    {|
+    f(g: (Int → Int), x: Int ≥ 0) := g(x) × 2
+    a ≤ b and not c ∉ d or ¬e <= f
+    a not in b ∨ ¬c
+    s := "{a≠b} and {c!=d}" # a ≤ b
+    café := 1.0 ~= 1.0 ∧ 1.0 ≈ 1.0
+    |}]
+;;
+
+let%expect_test "a backslash name completes to its character" =
+  List.iter
+    (fun line ->
+       match Symbols.complete line with
+       | None -> print_endline "none"
+       | Some (start, found) ->
+         Printf.printf
+           "%d %s\n"
+           start
+           (String.concat
+              ", "
+              (List.map (fun (name, symbol) -> name ^ " " ^ symbol) found)))
+    [ "x \\in"; "x \\no"; "\\ep"; "x\\_1"; "\\D"; "a + b"; "\\in y" ];
+  [%expect
+    {|
+    2 \in ∈
+    2 \notin ∉
+    0 \epsilon ε
+    1 \_1 ₁
+    0 \Delta Δ
+    none
+    none
+    |}]
+;;
+
+let%expect_test "scripts keep names that the target allows" =
+  let _, items =
+    Elaborate.program
+      (Elaborate.environment ~directory:"." ~strict:true ())
+      (Frontend.read
+         "\u{3b1} := 1\n\
+          x\u{2081} := 2\n\
+          x\u{1d62} := 3\n\
+          xi := 4\n\
+          \u{5024} := 5\n\
+          \u{3b1} + x\u{2081} + x\u{1d62} + xi + \u{5024}")
+  in
+  List.iter
+    (fun target ->
+       let module B = (val Backend.of_target target) in
+       let script, _ = B.script Project items in
+       print_endline (Target.name target);
+       String.split_on_char '\n' script
+       |> List.filter (fun line ->
+         (not (Unicode.ascii line)) || String.starts_with ~prefix:"x" line)
+       |> List.iter print_endline)
+    Target.all;
+  [%expect
+    {|
+    r-tidypolars
+    `α` <- 1
+    x_1 <- 2
+    `xᵢ` <- 3
+    xi <- 4
+    `値` <- 5
+    print(`α` + x_1 + `xᵢ` + xi + `値`)
+    r-dplyr
+    `α` <- 1
+    x_1 <- 2
+    `xᵢ` <- 3
+    xi <- 4
+    `値` <- 5
+    print(`α` + x_1 + `xᵢ` + xi + `値`)
+    python-polars
+    α = 1
+    x_1 = 2
+    xᵢ = 3
+    xi_2 = 4
+    値 = 5
+    print(α + x_1 + xᵢ + xi_2 + 値)
+    |}]
+;;
+
+let%expect_test
+    "a column matches exactly, then in normal form, then without hidden characters"
+  =
+  List.iter
+    (fun (columns, name) ->
+       print_endline
+         (match Column_names.resolve columns name with
+          | Ok column -> Display.revealed column
+          | Error several -> "several: " ^ Display.revealed (String.concat ", " several)))
+    [ [ "caf\u{e9}"; "cafe\u{301}" ], "cafe\u{301}"
+    ; [ "cafe\u{301}" ], "caf\u{e9}"
+    ; [ "a\u{200b}"; "b" ], "a"
+    ; [ "a\u{200b}"; "a" ], "a"
+    ; [ "a\u{200b}"; "a\u{2060}" ], "a"
+    ; [ "b" ], "a"
+    ];
+  [%expect
+    {|
+    café
+    café
+    a\u{200b}
+    a
+    several: a\u{200b}, a\u{2060}
+    a
+    |}]
+;;
+
+let%expect_test "each operator means the same in both spellings" =
+  let spellings =
+    [ "\u{2264}", "<="
+    ; "\u{2265}", ">="
+    ; "\u{2260}", "!="
+    ; "\u{2248}", "~="
+    ; "\u{2208}", "in"
+    ; "\u{2209}", "not in"
+    ; "\u{d7}", "*"
+    ; "\u{2227}", "and"
+    ; "\u{2228}", "or"
+    ]
+  in
+  let formatted source =
+    let items, comments = Frontend.read_surface source in
+    Format.file ~source ~comments items
+  in
+  let in_ascii text =
+    List.fold_left
+      (fun text (symbol, ascii) ->
+         String.concat ascii (Astring.String.cuts ~sep:symbol text))
+      text
+      (("\u{ac}", "not ") :: spellings)
+  in
+  List.iter
+    (fun (first, _) ->
+       List.iter
+         (fun (second, _) ->
+            List.iter
+              (fun source ->
+                 let written = formatted source in
+                 if
+                   in_ascii written <> formatted (in_ascii source)
+                   || formatted written <> written
+                 then print_endline source)
+              [ Printf.sprintf "(a %s b) %s c" first second
+              ; Printf.sprintf "a %s (b %s c)" first second
+              ; Printf.sprintf "\u{ac}(a %s b) and \u{ac}(b %s c)" first second
+              ])
+         spellings)
+    spellings;
+  [%expect {| |}]
+;;
+
+let%expect_test "every letter allowed in a name keeps a valid name in normal form" =
+  for code = 0 to 0x10FFFF do
+    if Uchar.is_valid code
+    then (
+      let name = Unicode.text (Uchar.of_int code) in
+      if Unicode.valid_name name
+      then (
+        let normal = Unicode.normal name in
+        if
+          (not (Unicode.valid_name normal))
+          || Unicode.normal normal <> normal
+          || Unicode.readable normal = ""
+        then Printf.printf "%04X\n" code))
+  done;
+  [%expect {| |}]
 ;;

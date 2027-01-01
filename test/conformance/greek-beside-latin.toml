@@ -1,0 +1,17 @@
+status = "active"
+title = "Greek letters beside Latin ones"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`a`, `α`, `v` and `ν` in one program'''
+expected = '''`10`: four different names'''
+
+[run]
+source = '''
+a := 1
+α := 2
+v := 3
+ν := 4
+a + α + v + ν
+'''
+
+[expect]
+value = '''10'''

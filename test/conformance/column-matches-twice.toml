@@ -1,0 +1,13 @@
+status = "active"
+title = "A name that matches two columns"
+section = "syntax.md#unicode-names-and-operators"
+program = '''file columns `a` with U+200B and `a` with U+2060, read as `a`'''
+expected = '''`ambiguous-name` that lists both'''
+
+[run]
+source = '''
+read_csv("conformance/data/twice-matched-columns.csv") |> select(a)
+'''
+
+[expect]
+diagnostic = "ambiguous-name"
