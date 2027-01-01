@@ -92,7 +92,9 @@ dune() {
     vendored=1
   fi
   mkdir -p "$build"
-  unprivileged dune "$@" --root "$root" --build-dir "$build" ${diff_command[@]+"${diff_command[@]}"}
+  local build_dir=()
+  [ "$build" = "$root/_build" ] || build_dir=(--build-dir "$build")
+  unprivileged dune "$@" --root "$root" ${build_dir[@]+"${build_dir[@]}"} ${diff_command[@]+"${diff_command[@]}"}
 }
 
 usage() {
@@ -124,7 +126,8 @@ Expected output and formatting
 scripts/dev diff                show changed expect and cram output, to read before promoting
 scripts/dev promote             accept changed expect and cram output, with LF line endings
 scripts/dev fmt                 format and fix OCaml (dune), Rupam (rupam fmt), Python (ruff) and R (air, jarl)
-scripts/dev fmt-check           fail if formatting or lints differ (the pre-commit hook)
+scripts/dev fmt-check           fail if formatting or lints differ; --staged, as the pre-commit hook runs it,
+                                checks .rp files only when the commit touches one or their formatter
 scripts/dev rupam-fmt-check     fail if a tracked .rp file is not in rupam fmt form
 scripts/dev style-check         the Python, R and shell part of fmt-check: ruff, air, jarl and shellcheck,
                                 pinned in pyproject.toml
@@ -234,6 +237,11 @@ worktree() {
 with_venv() {
   sync_venv
   RUPAM_REVISION='' PATH="$venv_bin:$PATH" "$@"
+}
+
+staged_for_rupam_fmt() {
+  ! git diff --cached --no-ext-diff --quiet -- '*.rp' dev/fmt 'lib/format.ml*' 'lib/syntax.ml*' \
+    lib/lexer.mll lib/parser.mly
 }
 
 rupam_fmt() {
@@ -636,7 +644,11 @@ case "${1:-}" in
     rupam_fmt
     style
     ;;
-  fmt-check) dune build @fmt && rupam_fmt check && style check ;;
+  fmt-check)
+    dune build @fmt
+    if [ "${2:-}" != --staged ] || staged_for_rupam_fmt; then rupam_fmt check; fi
+    style check
+    ;;
   rupam-fmt-check) rupam_fmt check ;;
   style-check) style check ;;
 

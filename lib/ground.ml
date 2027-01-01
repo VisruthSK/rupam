@@ -196,6 +196,7 @@ let option_value t =
 ;;
 
 let element t = if is_vector t then t else { t with shape = Some Scalar }
+let position t = { t with shape = Some Scalar }
 
 let numeric = function
   | Int | Float -> true

@@ -2,14 +2,14 @@
 name = "rupam-backend"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["data-dict-yaml", "polars>=2.2,<3", "pyarrow>=20"]
+dependencies = ["data-dict-yaml", "polars>=2.2,<3", "pyarrow>=27.0.0"]
 
 [tool.uv]
 package = false
 
 
 [dependency-groups]
-dev = ["air-formatter==0.13.0", "jarl-linter==0.7.1", "ruff==0.17.7", "shellcheck-py==0.12.0.1"]
+dev = ["air-formatter==0.13.0", "jarl-linter==0.7.1", "ruff==0.17.8", "shellcheck-py==0.12.0.1"]
 
 [tool.ruff.lint.per-file-ignores]
 "lib/runtime/*.py" = ["F401", "F821"]

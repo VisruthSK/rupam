@@ -1,0 +1,20 @@
+status = "active"
+title = "first, last and coalesce of vectors in a vector"
+section = "stdlib.md#vectors"
+program = '''`first([[1], [2, 3]])`, `last([[1], [2, 3]])`, `coalesce([[1], [2]], [[3], [4]])`'''
+expected = '''`[1]`, `[2, 3]` and `[[1], [2]]`; `first` of no vectors is `None`'''
+
+[run]
+source = '''
+xs := [[1], [2, 3]]
+(
+  first(xs),
+  last(xs),
+  first(keep(xs, fn(x) length(x) > 5)),
+  coalesce([[1], [2]], [[3], [4]]),
+  first([{a = 1}, {a = 2}])
+)
+'''
+
+[expect]
+value = '''([1], [2, 3], None, [[1], [2]], {a = 1})'''
