@@ -3,24 +3,9 @@ open Rupam_native
 module C = Program
 module T = Ground
 
-type value =
-  | Int of Integer.t
-  | Float of float
-  | Bool of bool
-  | Text of string
-  | Date of int
-  | Time of int
-  | Regex of Regex.t
-  | Picture of Date_format.t
-  | Duration of int
-  | Period of int
-  | Missing
-  | Tuple of value list
-  | List of value list
-  | Record of (string * value) list
-  | Variant of string * value list
-  | Level of int * string
-  | Wrapped of string * value
+type value = other Value.t
+
+and other =
   | Closure of C.id list * C.expr * env
   | Primitive of string
   | Frame of frame
@@ -38,34 +23,33 @@ type rows =
   ; row : int
   }
 
+open Value
+
 let fail (e : C.expr) code message = Diagnostic.fail ~span:e.span code message
 
-let rec written float = function
-  | Int n -> Integer.to_string n
-  | Float f -> float f
-  | Bool b -> Display.bool b
-  | Text s -> Display.quote s
-  | Missing -> "None"
-  | Date d -> Display.date_literal (Calendar.to_iso d)
-  | Time t -> Display.time_literal (Time_of_day.to_iso t)
-  | Regex r -> Display.regex_literal (Regex.source r)
-  | Picture p -> Date_format.picture p
-  | Duration d -> Printf.sprintf "days(%d)" d
-  | Period m -> Printf.sprintf "months(%d)" m
-  | Tuple vs -> "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
-  | List vs -> "[" ^ String.concat ", " (List.map (written float) vs) ^ "]"
-  | Record fs ->
-    "{"
-    ^ String.concat
-        ", "
-        (List.map (fun (n, v) -> Identifier.quote n ^ " = " ^ written float v) fs)
-    ^ "}"
-  | Variant (n, []) | Level (_, n) -> n
-  | Variant (n, vs) -> n ^ "(" ^ String.concat ", " (List.map (written float) vs) ^ ")"
-  | Wrapped (n, v) -> n ^ "(" ^ written float v ^ ")"
-  | Closure _ | Primitive _ -> "<function>"
-  | Frame f -> Printf.sprintf "<table of %d rows>" f.rows
+let written =
+  Value.written ~other:(function
+    | Closure _ | Primitive _ -> "<function>"
+    | Frame f -> Printf.sprintf "<table of %d rows>" f.rows)
 ;;
+
+let exact = written (Printf.sprintf "%h")
+
+let refuse (e : C.expr) failure =
+  let code, message = explain ~integral:(T.scalar e.typ = Int) failure in
+  fail e code message
+;;
+
+let guarded e f =
+  match f () with
+  | v -> v
+  | exception Failed failure -> refuse e failure
+;;
+
+let checked e f = guarded e (fun () -> Value.checked f)
+let binary e op a b = guarded e (fun () -> Value.binary op a b)
+let invoke e f args = guarded e (fun () -> Value.invoke f args)
+let defines = Value.defines
 
 let rec wrapped (typ : T.t) v =
   match T.vector_element typ, typ.base, v with
@@ -83,14 +67,6 @@ let rec wrapped (typ : T.t) v =
   | None, _, v -> v
 ;;
 
-let rec bare = function
-  | Wrapped (_, v) -> v
-  | Tuple vs -> Tuple (List.map bare vs)
-  | List vs -> List (List.map bare vs)
-  | Record fields -> Record (List.map (fun (n, v) -> n, bare v) fields)
-  | v -> v
-;;
-
 let rec in_type_order (typ : T.t) v =
   match T.vector_element typ, typ.base, v with
   | Some element, _, List vs -> List (List.map (in_type_order element) vs)
@@ -103,50 +79,12 @@ let rec in_type_order (typ : T.t) v =
 let display typ v = written (Display.digits Display.default_digits) (wrapped typ v)
 
 let rows = function
-  | Frame f ->
+  | Other (Frame f) ->
     Some
       ( List.map fst f.columns
       , List.init f.rows (fun i ->
           List.map (fun (_, column) -> written Display.float column.(i)) f.columns) )
   | _ -> None
-;;
-
-let integer = function
-  | Int i -> i
-  | _ -> invalid_arg "Expected an integer"
-;;
-
-let number = function
-  | Int i -> Integer.to_float i
-  | Float f -> f
-  | _ -> invalid_arg "Expected a number"
-;;
-
-let text = function
-  | Text s -> s
-  | _ -> invalid_arg "Expected a string"
-;;
-
-let truth = function
-  | Bool b -> b
-  | _ -> invalid_arg "Expected a Bool"
-;;
-
-let checked e f =
-  match f () with
-  | Float x when not (Float.is_finite x) ->
-    fail e Arithmetic_overflow "Arithmetic overflow: a result is not finite"
-  | v -> v
-  | exception Integer.Overflow ->
-    fail e Arithmetic_overflow "Arithmetic overflow: Int out of range"
-;;
-
-let compare_values a b =
-  match a, b with
-  | Int a, Int b -> Integer.compare a b
-  | Int a, Float b -> Float.compare (Integer.to_float a) b
-  | Float a, Int b -> Float.compare a (Integer.to_float b)
-  | a, b -> compare a b
 ;;
 
 let compare_rows keys i j =
@@ -165,253 +103,9 @@ let compare_rows keys i j =
     keys
 ;;
 
-let rec equal_values a b =
-  match a, b with
-  | Tuple a, Tuple b | List a, List b -> List.equal equal_values a b
-  | Variant (m, a), Variant (n, b) -> String.equal m n && List.equal equal_values a b
-  | Level (_, a), Level (_, b) -> String.equal a b
-  | Record a, Record b ->
-    List.compare_lengths a b = 0
-    && List.for_all
-         (fun (name, v) ->
-            Option.fold ~none:false ~some:(equal_values v) (List.assoc_opt name b))
-         a
-  | _ -> compare_values a b = 0
-;;
-
-let outside_domain e obligation =
-  fail e Refinement_required (Fact.violation_text obligation)
-;;
-
-let binary e (op : Syntax.binary) a b =
-  match op, a, b with
-  | And, Bool false, _ | And, _, Bool false -> Bool false
-  | Or, Bool true, _ | Or, _, Bool true -> Bool true
-  | _, Missing, _ | _, _, Missing -> Missing
-  | And, Bool a, Bool b -> Bool (a && b)
-  | Or, Bool a, Bool b -> Bool (a || b)
-  | (And | Or), _, _ -> invalid_arg "Expected Bool operands"
-  | Equal, a, b -> Bool (equal_values a b)
-  | Not_equal, a, b -> Bool (not (equal_values a b))
-  | Approx, a, b ->
-    let a = number a
-    and b = number b in
-    Bool
-      (Float.abs (a -. b)
-       <= Float.sqrt Float.epsilon *. Float.max (Float.abs a) (Float.abs b))
-  | Less, a, b -> Bool (compare_values a b < 0)
-  | Greater, a, b -> Bool (compare_values a b > 0)
-  | Less_equal, a, b -> Bool (compare_values a b <= 0)
-  | Greater_equal, a, b -> Bool (compare_values a b >= 0)
-  | Add, Date d, Duration n | Add, Duration n, Date d -> Date (Calendar.checked (d + n))
-  | Sub, Date d, Duration n -> Date (Calendar.checked (d - n))
-  | Add, Date d, Period m -> Date (Calendar.add_months d m)
-  | Sub, Date d, Period m -> Date (Calendar.add_months d (-m))
-  | Sub, Date a, Date b -> Int (Integer.of_int (a - b))
-  | Add, Duration a, Duration b -> Duration (a + b)
-  | Sub, Duration a, Duration b -> Duration (a - b)
-  | Add, Period a, Period b -> Period (a + b)
-  | Sub, Period a, Period b -> Period (a - b)
-  | Add, Int a, Int b -> checked e (fun () -> Int (Integer.add a b))
-  | Sub, Int a, Int b -> checked e (fun () -> Int (Integer.sub a b))
-  | Mul, Int a, Int b -> checked e (fun () -> Int (Integer.mul a b))
-  | (Div | Mod), _, b when number b = 0. -> outside_domain e (Fact.Domain (e, Nonzero))
-  | Power, a, b
-    when (number a < 0. && not (Float.is_integer (number b)))
-         || (number a = 0. && number b < 0.) -> outside_domain e (Fact.Power (e, e))
-  | Mod, Int a, Int b -> Int (Integer.modulo a b)
-  | Add, a, b -> checked e (fun () -> Float (number a +. number b))
-  | Sub, a, b -> checked e (fun () -> Float (number a -. number b))
-  | Mul, a, b -> checked e (fun () -> Float (number a *. number b))
-  | Div, a, b -> checked e (fun () -> Float (number a /. number b))
-  | Power, a, b -> checked e (fun () -> Float (Float.pow (number a) (number b)))
-  | Mod, a, b ->
-    let a = number a
-    and b = number b in
-    let r = Float.rem a b in
-    Float (if r <> 0. && r < 0. <> (b < 0.) then r +. b else r)
-;;
-
-let round_even f =
-  let r = Float.round f in
-  let r =
-    if Float.abs (f -. Float.trunc f) = 0.5 && Float.rem r 2. <> 0.
-    then r -. Float.copy_sign 1. f
-    else r
-  in
-  Float.copy_sign r f
-;;
-
-let missing_last a b =
-  match a, b with
-  | Missing, Missing -> 0
-  | Missing, _ -> 1
-  | _, Missing -> -1
-  | a, b -> compare_values a b
-;;
-
-let sequence e first last step =
-  let ints =
-    List.for_all
-      (function
-        | Int _ -> true
-        | _ -> false)
-      [ first; last; step ]
-  in
-  let first = number first
-  and last = number last
-  and step = number step in
-  if step = 0.
-  then fail e Wrong_arguments "seq needs a nonzero step"
-  else (
-    let rec go i acc =
-      let v = first +. (float_of_int i *. step) in
-      if (step > 0. && v <= last) || (step < 0. && v >= last)
-      then
-        go
-          (i + 1)
-          ((if ints then Int (Integer.of_int (Float.to_int v)) else Float v) :: acc)
-      else List.rev acc
-    in
-    List (go 0 []))
-;;
-
-let uchars text =
-  let rec go i acc =
-    if i >= String.length text
-    then List.rev acc
-    else (
-      let d = String.get_utf_8_uchar text i in
-      go (i + Uchar.utf_decode_length d) (Uchar.utf_decode_uchar d :: acc))
-  in
-  go 0 []
-;;
-
-let of_uchars us =
-  let b = Buffer.create 16 in
-  List.iter (Buffer.add_utf_8_uchar b) us;
-  Buffer.contents b
-;;
-
-let map_case mapping text =
-  uchars text
-  |> List.concat_map (fun u ->
-    match mapping u with
-    | `Self -> [ u ]
-    | `Uchars us -> us)
-  |> of_uchars
-;;
-
-let final_sigma text =
-  let us = Array.of_list (uchars text) in
-  let sigma = Uchar.of_int 0x03A3 in
-  let cased_beyond step i =
-    let rec go i =
-      if i < 0 || i >= Array.length us
-      then false
-      else if Uucp.Case.is_case_ignorable us.(i)
-      then go (i + step)
-      else Uucp.Case.is_cased us.(i)
-    in
-    go (i + step)
-  in
-  Array.to_list us
-  |> List.mapi (fun i u ->
-    if Uchar.equal u sigma && cased_beyond (-1) i && not (cased_beyond 1 i)
-    then [ Uchar.of_int 0x03C2 ]
-    else (
-      match Uucp.Case.Map.to_lower u with
-      | `Self -> [ u ]
-      | `Uchars us -> us))
-  |> List.concat
-  |> of_uchars
-;;
-
-let trim_white text =
-  let rec drop = function
-    | u :: rest when Uucp.White.is_white_space u -> drop rest
-    | us -> us
-  in
-  uchars text |> drop |> List.rev |> drop |> List.rev |> of_uchars
-;;
-
-let meanings =
-  let whole i = Int (Integer.of_int i) in
-  let real f = function
-    | [ v ] -> Float (f (number v))
-    | _ -> invalid_arg "Expected one number"
-  and one f = function
-    | [ v ] -> f (text v)
-    | _ -> invalid_arg "Expected one text"
-  and two f = function
-    | [ v; p ] -> Bool (f (text p) (text v))
-    | _ -> invalid_arg "Expected two texts"
-  and time f = function
-    | [ Time t ] -> whole (f t)
-    | _ -> invalid_arg "Expected a time"
-  in
-  [ "sqrt", real sqrt
-  ; "exp", real exp
-  ; "log", real log
-  ; "log2", real Float.log2
-  ; "log10", real log10
-  ; "str_length", one (fun s -> whole (Display.width s))
-  ; "str_to_lower", one (fun s -> Text (final_sigma s))
-  ; "str_to_upper", one (fun s -> Text (map_case Uucp.Case.Map.to_upper s))
-  ; "str_trim", one (fun s -> Text (trim_white s))
-  ; "str_starts", two (fun prefix s -> String.starts_with ~prefix s)
-  ; "str_ends", two (fun suffix s -> String.ends_with ~suffix s)
-  ; "hour", time Time_of_day.hour
-  ; "minute", time Time_of_day.minute
-  ; "second", time Time_of_day.second
-  ]
-;;
-
-let defines f = List.mem_assoc (Function.name f) meanings
-
-let invoke e f args =
-  if List.mem Missing args
-  then Missing
-  else (
-    let inside : Fact.domain -> bool =
-      let v () = number (List.hd args) in
-      function
-      | Nonzero -> v () <> 0.
-      | Nonnegative -> v () >= 0.
-      | Positive -> v () > 0.
-    in
-    match Function.domain f with
-    | Some domain when not (inside domain) -> outside_domain e (Fact.Domain (e, domain))
-    | _ -> checked e (fun () -> (List.assoc (Function.name f) meanings) args))
-;;
-
-let builtin e call (row : Prelude.row) args =
+let builtin (e : C.expr) call (row : Prelude.row) args =
   match row, args with
-  | Present, [ v ] -> Bool (v <> Missing)
-  | Absent, [ v ] -> Bool (v = Missing)
-  | Sorted, [ List xs ] -> List (List.stable_sort missing_last xs)
-  | Map_each, [ List xs; f ] -> List (List.map (fun x -> call f [ x ]) xs)
-  | Retain, [ List xs; f ] -> List (List.filter (fun x -> call f [ x ] = Bool true) xs)
-  | Accumulate, [ List xs; init; f ] ->
-    List.fold_left (fun acc x -> call f [ acc; x ]) init xs
-  | _, args when List.mem Missing args -> Missing
-  | Floor, [ v ] -> Float (floor (number v))
-  | Round_digits, [ v; d ] ->
-    let scale = 10. ** number d in
-    Float (round_even (number v *. scale) /. scale)
-  | Pmin, [ a; b ] -> if compare_values a b <= 0 then a else b
-  | Pmax, [ a; b ] -> if compare_values a b >= 0 then a else b
-  | Detect, [ v; Regex pattern ] -> Bool (Regex.search pattern (text v))
-  | Sequence, [ first; last; step ] -> sequence e first last step
-  | Floor_year, [ Date d ] ->
-    let y, _, _ = Calendar.ymd d in
-    Date (Option.get (Calendar.of_ymd (y, 1, 1)))
-  | Floor_month, [ Date d ] ->
-    let y, m, _ = Calendar.ymd d in
-    Date (Option.get (Calendar.of_ymd (y, m, 1)))
-  | Floor_week, [ Date d ] -> Date (d - Calendar.weekday d + 1)
-  | Days, [ n ] -> Duration (Integer.to_int (integer n))
-  | Months, [ n ] -> Period (Integer.to_int (integer n))
+  | Parse (Stored_value _, _), [ Missing ] -> Missing
   | Parse ((Stored_value mapping as expected), invalid), [ value ] ->
     let same (_, (stored : C.constant)) =
       match value, stored with
@@ -431,25 +125,7 @@ let builtin e call (row : Prelude.row) args =
      | Some (tag, _), _ -> Level (position tag, tag)
      | None, Is_missing -> Missing
      | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected expected))
-  | Parse (parsed, invalid), s :: format ->
-    let text = text s in
-    let value =
-      match parsed, format with
-      | Date_text, [ Picture picture ] ->
-        Option.map (fun d -> Date (Calendar.checked d)) (Date_format.read picture text)
-      | Primitive_text Int, [] ->
-        Option.map (fun i -> Int i) (Primitive_text.integer text)
-      | Primitive_text Float, [] ->
-        Option.map (fun f -> Float f) (Primitive_text.decimal text)
-      | Primitive_text Bool, [] ->
-        Option.map (fun b -> Bool b) (Primitive_text.truth text)
-      | _ -> invalid_arg "Wrong arguments to a parser"
-    in
-    (match value, invalid with
-     | Some value, _ -> value
-     | None, Is_missing -> Missing
-     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected parsed))
-  | _ -> invalid_arg "Wrong arguments to a builtin"
+  | _ -> guarded e (fun () -> Value.builtin ~call row args)
 ;;
 
 let mean xs =
@@ -497,55 +173,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
       in
       checked e (fun () -> List.fold_left combine x rest)
     | Defined _, _ -> invalid_arg "Reference.aggregate: defined in Rupam")
-;;
-
-let rec matches env (p : C.pattern) v =
-  match p, v with
-  | Wildcard, _ -> Some env
-  | Bind id, v -> Some ((id.stamp, v) :: env)
-  | Named (id, p), v -> matches ((id.stamp, v) :: env) p v
-  | Missing, Missing -> Some env
-  | Missing, _ -> None
-  | Present _, Missing -> None
-  | Present p, v -> matches env p v
-  | Equals c, v -> if compare_values (constant c) v = 0 then Some env else None
-  | Between (low, high), v when v <> Missing ->
-    let within side (c, closed) =
-      let d = side * compare_values v (constant c) in
-      if closed then d >= 0 else d > 0
-    in
-    let above = Option.fold ~none:true ~some:(within 1) low in
-    let below = Option.fold ~none:true ~some:(within (-1)) high in
-    if above && below then Some env else None
-  | Between _, _ -> None
-  | Unwrapped p, v -> matches env p v
-  | Tag (n, ps), Variant (m, vs) when n = m -> all env ps (List.map bare vs)
-  | Tag _, _ -> None
-  | Level tag, Level (_, name) when tag = name -> Some env
-  | Level _, _ -> None
-  | Elements ps, Tuple vs -> all env ps vs
-  | Elements _, _ -> None
-  | Fields fs, Record values ->
-    Some (List.map (fun (n, id) -> id.C.stamp, List.assoc n values) fs @ env)
-  | Fields _, _ -> None
-  | Either ps, v -> List.find_map (fun p -> matches env p v) ps
-
-and all env ps vs =
-  match ps, vs with
-  | [], [] -> Some env
-  | p :: ps, v :: vs -> Option.bind (matches env p v) (fun env -> all env ps vs)
-  | _ -> None
-
-and constant : C.constant -> value = function
-  | Int i -> Int i
-  | Float f -> Float f
-  | Number i -> Int i
-  | Text s | Path s -> Text s
-  | Bool b -> Bool b
-  | Date d -> Date d
-  | Time t -> Time t
-  | Regex r -> Regex r
-  | Picture p -> Picture p
 ;;
 
 type _ Effect.t += Validated : Validation.t -> unit Effect.t
@@ -602,7 +229,7 @@ let rec eval env ?rows (e : C.expr) =
      | Number i, Float -> Float (Integer.to_float i)
      | c, _ -> constant c)
   | Absent -> Missing
-  | Variable { stamp = 0; name } -> Primitive name
+  | Variable { stamp = 0; name } -> Other (Primitive name)
   | Variable id ->
     (match List.assoc_opt id.stamp env with
      | Some v -> v
@@ -725,13 +352,7 @@ let rec eval env ?rows (e : C.expr) =
       eval
         (List.map2 (fun ((id : C.id), _) v -> id.stamp, v) parameters given)
         (C.rewrite (fun (inner : C.expr) -> C.respan e.span inner) meaning)
-  | Unary (op, x) ->
-    (match op, here x with
-     | _, Missing -> Missing
-     | Not, Bool b -> Bool (not b)
-     | Negate, Int i -> Int (Integer.neg i)
-     | Negate, Float f -> Float (-.f)
-     | _ -> invalid_arg "Wrong operand")
+  | Unary (op, x) -> Value.unary op (here x)
   | Binary (((And | Or) as op), _, _) ->
     (match decided here e with
      | v, Some side -> binary e op v (here side)
@@ -744,7 +365,7 @@ let rec eval env ?rows (e : C.expr) =
      | Bool b, Int -> Int (if b then Integer.one else Integer.zero)
      | Float f, Int ->
        if Float.abs f > Integer.to_float Integer.max
-       then fail e Conversion_range "Int() was given a value outside the Int range"
+       then refuse e Outside_conversion
        else Int (Integer.of_int (Float.to_int f))
      | Level (_, tag), _ ->
        let listing = Option.get (Ground.levels e.typ) in
@@ -767,8 +388,7 @@ let rec eval env ?rows (e : C.expr) =
     in
     (match List.sort_uniq compare (List.map (fun (_, xs) -> List.length xs) vectors) with
      | [] | [ _ ] -> ()
-     | _ ->
-       fail e Length_mismatch "Vectors of different lengths do not combine; no recycling");
+     | lengths -> refuse e (Unequal_lengths lengths));
     let length = List.length (snd (List.hd vectors)) in
     List
       (List.init length (fun i ->
@@ -782,7 +402,7 @@ let rec eval env ?rows (e : C.expr) =
      | v, None -> v)
   | Require x ->
     (match here x with
-     | Missing -> fail e Missing_under_error "A condition is missing and missing = error"
+     | Missing -> refuse e Missing_condition
      | v -> v)
   | Match (x, arms) ->
     let v = here x in
@@ -796,8 +416,8 @@ let rec eval env ?rows (e : C.expr) =
          arms
      with
      | Some (inner, body) -> eval inner ?rows body
-     | None -> fail e Nonexhaustive_match "No match arm applies")
-  | Lambda (ids, body) -> Closure (ids, body, env)
+     | None -> refuse e Unmatched)
+  | Lambda (ids, body) -> Other (Closure (ids, body, env))
   | Apply (f, xs) -> apply e (here f) (List.map here xs)
   | Call { helper; args; _ } ->
     apply e (here (C.remake e (Variable helper))) (List.map here args)
@@ -823,9 +443,7 @@ let rec eval env ?rows (e : C.expr) =
      | List items ->
        let n = List.length items in
        let i = Option.fold ~none:n ~some:(fun i -> Integer.to_int (integer (here i))) i in
-       if i < 1 || i > n
-       then fail e Wrong_arguments (Printf.sprintf "index %d is outside 1..%d" i n)
-       else List.nth items (i - 1)
+       guarded e (fun () -> item items i)
      | _ -> invalid_arg "Expected a list")
   | Slice (x, a, b) ->
     (match here x with
@@ -833,9 +451,7 @@ let rec eval env ?rows (e : C.expr) =
        let n = List.length items in
        let a = Option.fold ~none:1 ~some:(fun i -> Integer.to_int (integer (here i))) a in
        let b = Option.fold ~none:n ~some:(fun i -> Integer.to_int (integer (here i))) b in
-       if a < 1 || b > n
-       then fail e Wrong_arguments (Printf.sprintf "slice %d..=%d is outside 1..%d" a b n)
-       else List (List.filteri (fun k _ -> k + 1 >= a && k + 1 <= b) items)
+       guarded e (fun () -> slice items a b)
      | _ -> invalid_arg "Expected a list")
   | Record fs -> Record (List.map (fun (n, x) -> n, here x) fs)
   | Field (x, n) ->
@@ -866,17 +482,13 @@ let rec eval env ?rows (e : C.expr) =
           | Shown (x, None) ->
             (match here x with
              | Missing -> None
-             | Text s -> Some s
-             | Date d -> Some (Calendar.to_iso d)
-             | Regex r -> Some (Regex.source r)
-             | Time t -> Some (Time_of_day.to_iso t)
-             | v -> Some (written Display.float v)))
+             | v -> Some (Value.shown ~other:(fun _ -> invalid_arg "Shown") v)))
         pieces
     in
     if List.mem None parts
     then Missing
     else Text (String.concat "" (List.filter_map Fun.id parts))
-  | Embedded (Transform (Table t)) -> Frame (table env t)
+  | Embedded (Transform (Table t)) -> Other (Frame (table env t))
   | Embedded (Transform (Lookup t)) ->
     let frame = table env t in
     if frame.rows = 0
@@ -891,9 +503,9 @@ and each_row env ({ group; _ } as at) x =
 
 and apply e f args =
   match f with
-  | Closure (ids, body, captured) ->
+  | Other (Closure (ids, body, captured)) ->
     eval (List.map2 (fun (id : C.id) v -> id.stamp, v) ids args @ captured) body
-  | Primitive name ->
+  | Other (Primitive name) ->
     (match Prelude.find name with
      | Some (Row row) -> builtin e (apply e) row args
      | Some (Library f) -> invoke e f args
@@ -911,7 +523,7 @@ and table env (t : C.table) : frame =
     | Read file | Load { file; _ } -> read file
     | Bound id ->
       (match List.assoc_opt id.stamp env with
-       | Some (Frame f) -> f
+       | Some (Other (Frame f)) -> f
        | _ -> invalid_arg ("Unbound table " ^ id.name))
     | Join j -> join env j
     | Bind_rows tables -> bind env tables

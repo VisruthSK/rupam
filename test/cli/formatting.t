@@ -66,7 +66,7 @@
   $ printf 'let x = 1\n' > old.rp
   $ rupam fmt old.rp
   old.rp:1:1  syntax-error
-    Rupam has no `let`. Bind with name := value
+    `let` cannot start a definition. Write `name := value` without it
   [123]
   $ printf 'f := fn(x) => x\n' > arrow.rp
   $ rupam fmt arrow.rp

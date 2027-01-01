@@ -1,0 +1,13 @@
+status = "active"
+title = "Matching vectors of different lengths"
+section = "types.md#shapes-and-lifting"
+program = '''`match [1, 2], [1] { a, b => a + b }`'''
+expected = '''type error: both lengths are known'''
+
+[run]
+source = '''
+match [1, 2], [1] { a, b => a + b }
+'''
+
+[expect]
+diagnostic = "type-mismatch"

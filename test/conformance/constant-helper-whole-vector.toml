@@ -1,0 +1,14 @@
+status = "active"
+title = "A constant helper that reads a whole vector"
+section = "types.md#constants"
+program = '''`above_first([1, 2, 3], [10, 20])` with `above_first(v, x) := x + v[1]`'''
+expected = '''one Int for each item of `x`; `v` stays whole'''
+
+[run]
+source = '''
+above_first(v, x) := x + v[1]
+above_first([1, 2, 3], [10, 20])
+'''
+
+[expect]
+value = '''[11, 21]'''
