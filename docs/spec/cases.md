@@ -83,8 +83,15 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | empty-and-reversed-ranges | Empty and reversed ranges | `1..0`; `1..5 \|> rev()`; `1:3` outside a selector | empty vector; `[5, 4, 3, 2, 1]`; `r-range` with fix `1..3` | active |
+| filter-takes-no-written-name | filter takes no name written in the call | `t \|> filter(big := cases > 1)` | an error: only the result of `map` over a pack loses its names | active |
 | group-policy-given-twice | A group policy given twice | `s \|> count(g, group_missing = skip, group_missing = keep)` | `wrong-arguments` | active |
 | group-policy-needs-a-pack | A group policy for a function without a pack | `f(t) := t \|> summarize(n := n(), by = g)`; `s \|> f(group_missing = skip)` | `unknown-option` | active |
+| map-in-pack-reads-caller | A value given to a pack reads the name of its caller | `site := "b"` outside the table, then `matching(year := wanted)` in a function with a local `wanted` of its own | what was given means what it means where the call is written | active |
+| map-keeps-pack-names | A map over a named pack keeps the names | `fill_in(t, ...names: {...new}) := t \|> mutate(...map(names, fn(k) k.column ?? k.value))`; `t \|> fill_in(cases := 0)` | the column `cases` with 0 where it was missing | active |
+| map-over-an-empty-pack | A map over a pack without columns | `matching(t, ...names: {...new}) := t \|> filter(...map(names, fn(k) k.column == k.value))`; `t \|> matching()` | every row: there are no conditions | active |
+| map-over-pack-in-filter | A map over a named pack gives conditions | `matching(t, ...names: {...new}) := t \|> filter(...map(names, fn(k) k.column == k.value))`; `s \|> matching(site := "a", year := 2020)` | the rows where every named column equals what was given; `filter` drops the names | active |
+| map-over-pack-unknown-column | A name in a pack that is not a column | `fill_in(t, ...names: {...new}) := t \|> mutate(...map(names, fn(k) k.column ?? k.value))`; `t \|> fill_in(deaths := 0)` | `unknown-column`: the table has no `deaths` | active |
+| map-over-pack-without-name | A map reads the name of a column that has none | `fill_in(t, ...names) := t \|> mutate(...map(names, fn(k) k.column ?? k.value))`; `t \|> fill_in(cases)` | `wrong-arguments`, which shows `new_name := cases` | active |
 | missing-policy-given-twice | A missing policy given twice | `s \|> count(g, missing = skip, missing = keep)` | `wrong-arguments` | active |
 | named-pack-needs-names | A pack of named columns without a name | `relabel(t, ...names: {...new}) := t \|> select(...names)`; `t \|> relabel(id := b, a)` | `wrong-arguments`, which shows `new_name := a` | active |
 | pack-of-columns | A pack of columns | `tally(t, ...keys) := t \|> count(...keys)`; `region := 1`; `s \|> tally(region, product)` | each argument after the table is a column, passed on by `...keys`; a value named like a column is not read | active |

@@ -201,7 +201,7 @@ and form =
   | Unary of unary * expr
   | If of expr * expr * expr
   | Lambda of string list * expr
-  | Spread of string
+  | Spread of expr
   | Others
 
 type parameter =

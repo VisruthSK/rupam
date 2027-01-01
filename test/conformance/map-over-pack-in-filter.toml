@@ -1,0 +1,16 @@
+status = "active"
+title = "A map over a named pack gives conditions"
+section = "syntax.md#ranges-and-indexing"
+program = '''`matching(t, ...names: {...new}) := t |> filter(...map(names, fn(k) k.column == k.value))`; `s |> matching(site := "a", year := 2020)`'''
+expected = '''the rows where every named column equals what was given; `filter` drops the names'''
+
+[run]
+source = '''
+s := Table([{site = "a", year = 2020}, {site = "a", year = 2021}, {site = "b", year = 2020}])
+matching(t, ...names: {...new}) := t |> filter(...map(names, fn(k) k.column == k.value))
+r := s |> matching(site := "a", year := 2020)
+'''
+
+[expect]
+value = '''site,year
+"a",2020'''

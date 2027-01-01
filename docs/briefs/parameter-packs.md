@@ -126,6 +126,12 @@ to use it: `rename(t, ...names: {...new}) := t |> select(..., ...names)`.
 `pack.name` when two do. Unnamed extras go to the one vector pack. A second vector pack is given
 whole, by name, as in `colours = ["red"]`. There is no separator syntax.
 
+**Each column of a pack.** Settled on 2027-01-01. `...map(names, fn(k) ...)` goes over the columns of a
+named pack: `k.column` is the caller's column with that name and `k.value` is what was given. The
+results keep their names, so `mutate(...map(fill, fn(f) f.column ?? f.value))` is
+`mutate(cases := cases ?? 0)` for `fill = {cases = 0}`. `filter` drops the names of a `map` result
+only; `filter(x := a > 1)` written by hand stays an error.
+
 **Forwarding.** A pack may be passed on only to a function the checker can see, not to a function
 parameter. `run(f, ...args) := f(...args)` is an error.
 
