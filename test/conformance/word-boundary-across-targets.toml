@@ -1,0 +1,19 @@
+status = "active"
+title = "Word boundaries on every target"
+section = "stdlib.md#regex"
+program = '''`str_detect(words, r"\bcat\b")` and `str_detect(words, r"\Bcat")`'''
+expected = '''the words of `\b` are the ASCII characters of `\w` on every target, so `é` ends a word and `_` does not'''
+
+[run]
+source = '''
+w := read_csv("conformance/data/words.csv")
+t := w |> mutate(alone := str_detect(words, r"\bcat\b"), inside := str_detect(words, r"\Bcat"))
+'''
+
+[expect]
+value = '''words,alone,inside
+"cat",TRUE,FALSE
+"a cat",TRUE,FALSE
+"concat",FALSE,TRUE
+"écat",TRUE,FALSE
+"cat_",FALSE,FALSE'''

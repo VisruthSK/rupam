@@ -238,7 +238,7 @@ rule token context = parse
  | 'p' '"' { string (literal Path context lexbuf) lexbuf }
  | 'd' '"' ([^'"' '\n']* as s) '"' { DATE s }
  | 't' '"' ([^'"' '\n']* as s) '"' { TIME s }
- | 'r' '"' ([^'"' '\n']* as s) '"' { REGEX (visible ~fix:delete_it (advanced lexbuf.lex_start_p 2) s) }
+ | 'r' '"' (([^'"' '\\' '\n'] | '\\' [^'\n'])* as s) '"' { REGEX (visible ~fix:delete_it (advanced lexbuf.lex_start_p 2) s) }
  | '|' { BAR } | '?' { QUESTION } | '@' { AT }
  | '[' { LB } | ']' { RB } | '{' { LC } | '}' { RC }
  | '(' { LP } | ')' { RP } | ',' { COMMA } | '.' { DOT } | ';' { SEMI }

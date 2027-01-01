@@ -1,0 +1,13 @@
+status = "active"
+title = "A flag to ignore case"
+section = "stdlib.md#regex"
+program = '''`str_detect("North", r"(?i)north")`'''
+expected = '''`syntax-error` that suggests `str_to_lower`'''
+
+[run]
+source = '''
+str_detect("North", r"(?i)north")
+'''
+
+[expect]
+diagnostic = "syntax-error"

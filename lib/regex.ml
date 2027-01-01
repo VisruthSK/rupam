@@ -2,6 +2,7 @@ type node =
   | Set of (int * int) list
   | Start
   | End
+  | Boundary of { word : bool }
   | Concat of node list
   | Alt of node list
   | Repeat of node * int * int option * bool
@@ -60,7 +61,7 @@ let ascii c = if c < 128 then Char.chr c else '\000'
 let repeat_limit = 1000
 
 let rec expanded_size = function
-  | Set _ | Start | End -> 1
+  | Set _ | Start | End | Boundary _ -> 1
   | Concat parts | Alt parts ->
     List.fold_left
       (fun total node -> min (repeat_limit + 1) (total + expanded_size node))
@@ -114,6 +115,8 @@ let parse source =
     | 'r' -> `Char 0x0D
     | 'f' -> `Char 0x0C
     | 'v' -> `Char 0x0B
+    | 'b' -> `Boundary true
+    | 'B' -> `Boundary false
     | '1' .. '9' -> fail "backreferences are not supported"
     | 'a' .. 'z' | 'A' .. 'Z' | '0' ->
       fail (Printf.sprintf "\\%c is not an escape" (ascii c))
@@ -121,7 +124,18 @@ let parse source =
   in
   let member () =
     let c = next () in
-    if ascii c = '\\' then escape () else `Char c
+    if ascii c <> '\\'
+    then `Char c
+    else (
+      match escape () with
+      | (`Char _ | `Class _) as member -> member
+      | `Boundary word ->
+        let written = if word then "\\b" else "\\B" in
+        fail
+          (Printf.sprintf
+             "%s stands between characters, so a character class cannot hold it. Write \
+              it outside the [...]"
+             written))
   in
   let item () =
     match member () with
@@ -204,7 +218,8 @@ let parse source =
     | '\\' ->
       (match escape () with
        | `Char c -> Set (single c)
-       | `Class ranges -> Set ranges)
+       | `Class ranges -> Set ranges
+       | `Boundary word -> Boundary { word })
     | '*' | '+' | '?' | '{' -> fail "a repetition repeats nothing"
     | _ -> Set (single c)
   and group () =
@@ -223,6 +238,11 @@ let parse source =
           | _ -> fail "a group name is letters, digits and underscores"
         in
         name 0)
+      else if peek () = Some 'i'
+      then
+        fail
+          "(?i) asks to ignore case, and a pattern always compares case. Lower the text \
+           first, as in str_detect(str_to_lower(x), r\"...\")"
       else fail "a group starts with (, (?: or (?<name>; lookaround is not supported";
     let inner = alternation () in
     if not (eat ')') then fail "a group is not closed";
@@ -242,6 +262,10 @@ type instruction =
   | Consume of (int * int) list * int
   | Begin of int
   | Finish of int
+  | Between of
+      { word : bool
+      ; next : int
+      }
   | Fork of int * int
 
 (* Thompson construction. Reuse the last required copy for an open upper
@@ -258,6 +282,7 @@ let machine tree =
     | Set ranges -> emit (Consume (ranges, next))
     | Start -> emit (Begin next)
     | End -> emit (Finish next)
+    | Boundary { word } -> emit (Between { word; next })
     | Concat parts -> List.fold_left (fun k part -> compile part k) next (List.rev parts)
     | Alt [] -> next
     | Alt (first :: rest) ->
@@ -291,13 +316,15 @@ let exactly text =
   let escaped = Buffer.create (String.length text) in
   String.iter
     (fun c ->
-       if String.contains {|\.^$|?*+()[]{}|} c then Buffer.add_char escaped '\\';
+       if String.contains {|\.^$|?*+()[]{}"|} c then Buffer.add_char escaped '\\';
        Buffer.add_char escaped c)
     text;
   match parse (Buffer.contents escaped) with
   | Ok regex -> regex
   | Error problem -> invalid_arg ("Regex.exactly: " ^ problem)
 ;;
+
+let is_word c = List.exists (fun (low, high) -> low <= c && c <= high) word
 
 let search { tree; _ } text =
   let start, code = machine tree in
@@ -306,7 +333,7 @@ let search { tree; _ } text =
   let pending = Stack.create () in
   let next = Stack.create () in
   let length = String.length text in
-  let rec step i =
+  let rec step i after_word =
     let add k =
       if seen.(k) <> i
       then (
@@ -320,11 +347,13 @@ let search { tree; _ } text =
       if i < length then String.get_utf_8_uchar text i else Uchar.utf_decode_invalid 1
     in
     let c = Uchar.to_int (Uchar.utf_decode_uchar d) in
+    let before_word = i < length && is_word c in
     while not (Stack.is_empty pending) do
       match code.(Stack.pop pending) with
       | Accept -> raise Exit
       | Begin k -> if i = 0 then add k
       | Finish k -> if i = length then add k
+      | Between { word; next } -> if word = (after_word <> before_word) then add next
       | Fork (a, b) ->
         add a;
         add b
@@ -332,9 +361,9 @@ let search { tree; _ } text =
         if i < length && List.exists (fun (low, high) -> low <= c && c <= high) ranges
         then Stack.push k next
     done;
-    i < length && step (i + Uchar.utf_decode_length d)
+    i < length && step (i + Uchar.utf_decode_length d) before_word
   in
-  try step 0 with
+  try step 0 false with
   | Exit -> true
 ;;
 
@@ -403,8 +432,8 @@ let lower dialect pattern =
   let rec node level pattern =
     match level, pattern with
     | level, Concat [ part ] -> node level part
-    | Operand, (Start | End | Alt _ | Repeat _ | Concat _) | Sequence, Alt _ ->
-      group (fun () -> node Alternative pattern)
+    | Operand, (Start | End | Boundary _ | Alt _ | Repeat _ | Concat _) | Sequence, Alt _
+      -> group (fun () -> node Alternative pattern)
     | _, Set ranges -> set ranges
     | _, Start -> add "^"
     | _, End ->
@@ -412,6 +441,17 @@ let lower dialect pattern =
         (match dialect with
          | Icu | Rust -> "\\z"
          | Python -> "\\Z")
+    | _, Boundary { word } ->
+      add
+        (match dialect, word with
+         | Rust, true -> {|(?-u:\b)|}
+         | Rust, false -> {|(?-u:\B)|}
+         | Python, true -> {|(?a:\b)|}
+         | Python, false -> {|(?a:\B)|}
+         | Icu, true ->
+           "(?:(?<=[0-9A-Z_a-z])(?![0-9A-Z_a-z])|(?<![0-9A-Z_a-z])(?=[0-9A-Z_a-z]))"
+         | Icu, false ->
+           "(?:(?<=[0-9A-Z_a-z])(?=[0-9A-Z_a-z])|(?<![0-9A-Z_a-z])(?![0-9A-Z_a-z]))")
     | _, Concat parts -> List.iter (node Sequence) parts
     | _, Alt branches ->
       List.iteri
