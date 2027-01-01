@@ -1,0 +1,14 @@
+status = "active"
+title = "A helper over a constant vector"
+section = "types.md#constants"
+program = '''`both([TRUE, FALSE], TRUE)` with `both(x, y) := x and y`'''
+expected = '''one Bool for each item'''
+
+[run]
+source = '''
+both(x, y) := x and y
+both([TRUE, FALSE], TRUE)
+'''
+
+[expect]
+value = '''[TRUE, FALSE]'''

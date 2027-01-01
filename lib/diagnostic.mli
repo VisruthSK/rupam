@@ -76,6 +76,16 @@ exception Error of t
 
 val fail : ?span:span -> ?related:(span * string) list -> code -> string -> 'a
 val needs_constant : span -> what:string -> written:string -> 'a
+
+type operand =
+  { name : string option
+  ; length : int
+  ; at : span
+  }
+
+(** Fails when the vectors do not all have the same number of items. *)
+val same_length : span -> doing:string -> operand list -> unit
+
 val of_exn : exn -> t
 val locate : span -> (unit -> 'a) -> 'a
 val name : code -> string

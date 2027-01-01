@@ -237,7 +237,9 @@ def rp_each(f, *vectors):
     if len({len(v) for v in vectors}) > 1:
         raise RupamError(
             "length-mismatch",
-            "Vectors of different lengths do not combine; no recycling",
+            "cannot combine vectors of different lengths: they have "
+            + " and ".join(str(n) for n in sorted({len(v) for v in vectors}))
+            + " items",
         )
     return [f(*values) for values in zip(*vectors)]
 

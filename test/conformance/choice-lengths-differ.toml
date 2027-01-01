@@ -1,0 +1,13 @@
+status = "active"
+title = "Choosing between vectors of different lengths"
+section = "types.md#shapes-and-lifting"
+program = '''`if ([TRUE, FALSE]) rev([1]) else 0`'''
+expected = '''type error: both lengths are known'''
+
+[run]
+source = '''
+if ([TRUE, FALSE]) rev([1]) else 0
+'''
+
+[expect]
+diagnostic = "type-mismatch"
