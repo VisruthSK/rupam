@@ -74,7 +74,10 @@ let declaration = function
     (match desugar x with
      | { form = Lambda (ps, body); _ } ->
        Syntax.Let
-         (n, Some (List.map (fun name -> { Syntax.name; annotation = None }) ps), body)
+         ( n
+         , Some
+             (List.map (fun name -> { Syntax.name; annotation = None; pack = false }) ps)
+         , body )
      | x -> Syntax.Let (n, None, x))
   | Syntax.Let (n, ps, x) -> Syntax.Let (n, ps, desugar x)
   | Evaluate x -> Evaluate (desugar x)
@@ -150,6 +153,11 @@ let parsed comment source =
     pending := List.rev_append !seen !pending;
     found
   in
+  let assertion_ahead first =
+    let ((following, _, _) as second) = pop () in
+    pending := second :: !pending;
+    first = NAME "assert" && following = LP
+  in
   let rec next (lexbuf : Lexing.lexbuf) =
     let t, start, finish = pop () in
     let deliver ?(finish = finish) t =
@@ -180,10 +188,12 @@ let parsed comment source =
     | EOF when complete !previous -> deliver END
     | LC ->
       let ((following, _, _) as token) = significant () in
+      let assertion = assertion_ahead following in
       pending := token :: !pending;
       let block =
         match following with
         | SET -> true
+        | NAME _ when assertion -> true
         | NAME _ | QUOTED _ -> binding_ahead ()
         | _ -> false
       in

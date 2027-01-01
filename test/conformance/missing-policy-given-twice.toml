@@ -1,0 +1,14 @@
+status = "active"
+title = "A missing policy given twice"
+section = "syntax.md#ranges-and-indexing"
+program = '''`s |> count(g, missing = skip, missing = keep)`'''
+expected = '''`wrong-arguments`'''
+
+[run]
+source = '''
+s := Table([{g = "a"}, {g = None}, {g = "a"}])
+r := s |> count(g, missing = skip, missing = keep)
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

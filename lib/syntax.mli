@@ -184,6 +184,7 @@ and form =
   | Record of (string * expr) list
   | Local of string * expr * expr
   | Set of string * string * expr
+  | Assert of expr * expr * expr
   | Literal of literal
   | Field of expr * string
   | Call of expr * (argument option * expr) list
@@ -201,10 +202,13 @@ and form =
   | Unary of unary * expr
   | If of expr * expr * expr
   | Lambda of string list * expr
+  | Spread of string
+  | Others
 
 type parameter =
   { name : string
   ; annotation : annotation option
+  ; pack : bool
   }
 
 type declaration =

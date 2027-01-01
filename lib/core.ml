@@ -95,6 +95,7 @@ and ('t, 'g) form =
   | If of ('t, 'g) expression * ('t, 'g) expression * ('t, 'g) expression
   | Coalesce of ('t, 'g) expression * ('t, 'g) expression
   | Require of ('t, 'g) expression
+  | Halt of ('t, 'g) expression
   | Match of ('t, 'g) expression * ('t, 'g) branch list
   | Lambda of id list * ('t, 'g) expression
   | Apply of ('t, 'g) expression * ('t, 'g) expression list
@@ -194,6 +195,7 @@ let parts (type t g) (node : (t, g) form) : (t, g) expression list =
   | Convert x
   | Nominal x
   | Require x
+  | Halt x
   | Lambda (_, x)
   | Field (x, _) -> [ x ]
   | Binary (_, a, b) | Coalesce (a, b) | Let (_, a, b) | Member (a, b) | Sequence (a, b)
@@ -430,6 +432,8 @@ let violation (type g) (typ : Ground.t) (node : (Ground.t, g) form) =
         "coalesce takes values of its own type"
         (Ground.agree a.typ typ && Ground.agree b.typ typ)
     | Require x -> rule "a required condition is Bool" (bool x.typ)
+    | Halt message ->
+      rule "a failure's message is a String" (Ground.holds Ground.String message.typ)
     | Match (subject, arms) ->
       rule
         "every arm has a pattern of the subject's type, a Bool guard and the result's \
@@ -791,6 +795,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     | If (a, b, c) -> If (f a, f b, f c)
     | Coalesce (a, b) -> Coalesce (f a, f b)
     | Require x -> Require (f x)
+    | Halt message -> Halt (f message)
     | Match (x, arms) -> Match (f x, map_arms f arms)
     | Lambda (ids, body) -> Lambda (ids, f body)
     | Apply (g, xs) -> Apply (f g, List.map f xs)

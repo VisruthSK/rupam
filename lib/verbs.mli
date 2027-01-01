@@ -20,7 +20,9 @@ type context =
   ; levels : Draft.table -> string -> string list
   }
 
+val held_in_cell : Diagnostic.span -> Types.t -> unit
 val literal_cell : Draft.expr -> unit
+val column_name : Syntax.expr -> string
 val storable : Diagnostic.span -> Draft.expr -> Types.t
 
 type arguments = (Syntax.argument option * Syntax.expr) list

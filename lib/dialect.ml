@@ -75,21 +75,30 @@ let rowwise values (body : C.expr) =
   | _ -> Expression (whole body)
 ;;
 
-let rec table ~checked (t : C.table) =
+let without_asserts e =
+  C.rewrite
+    (fun e ->
+       match e.node with
+       | If (_, value, { node = Halt _; _ }) -> value
+       | _ -> e)
+    e
+;;
+
+let rec staged ~checked (t : C.table) =
   let source : C.source =
     match t.source with
     | Join j ->
       Join
         { j with
-          left = table ~checked j.left
-        ; right = table ~checked j.right
+          left = staged ~checked j.left
+        ; right = staged ~checked j.right
         ; covered = j.covered && checked
         ; relationship =
             (match j.relationship with
              | Some Many_to_many -> j.relationship
              | relationship -> if checked then relationship else None)
         }
-    | Bind_rows tables -> Bind_rows (List.map (table ~checked) tables)
+    | Bind_rows tables -> Bind_rows (List.map (staged ~checked) tables)
     | (Read _ | Load _ | Bound _ | Rows _) as source -> source
   in
   let kept (s : C.stage) =
@@ -103,4 +112,9 @@ let rec table ~checked (t : C.table) =
     | _ -> true
   in
   { t with source; stages_rev = List.filter kept t.stages_rev }
+;;
+
+let table ~checked t =
+  let t = staged ~checked t in
+  if checked then t else TransformIR.map_table without_asserts t
 ;;

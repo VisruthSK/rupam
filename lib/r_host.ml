@@ -459,6 +459,8 @@ module Make (Tables : Dplyr.TABLES) = struct
     match e.node with
     | Constant c -> Dplyr.constant c
     | Absent -> none e.typ
+    | Halt message -> Dplyr.halted (go message)
+    | If (_, a, { node = Halt _; _ }) when not (Host.checked names) -> go a
     | Variable { stamp = 0; name } ->
       let lambda params body =
         let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in

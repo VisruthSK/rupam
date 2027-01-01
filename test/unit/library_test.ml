@@ -44,6 +44,10 @@ let%expect_test "the types derived from the library's definitions" =
     length : ([a]) -> Int
     rev : ([a]) -> [a]
     unique : ([a]) -> [a]
+    str_length : (String) -> Int
+    str_starts : (String, String) -> Bool
+    str_ends : (String, String) -> Bool
+    str_trim : (String) -> String
     wday : (Date) -> Int
     yday : (Date) -> Int
     day : (Date) -> Int
@@ -53,6 +57,8 @@ let%expect_test "the types derived from the library's definitions" =
     nonnegative : (Number) -> Number?
     nonzero : (Number) -> Number?
     ratio : (Number, Number) -> Float?
+    count : (t: Table, ...keys: columns) -> Table
+    rename : (t: Table, ...names: named columns) -> Table
     mad : (Column<Number>) -> Float?; reduces x per group (median); needs missing = when x can be missing
     years : (Int) -> Period
     n_col : (t: Table) -> value

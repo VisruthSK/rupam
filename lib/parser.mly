@@ -2,9 +2,11 @@
 open Syntax
 let at start finish form = { form; span = start, finish }
 let parameters ps body =
-  List.fold_right (fun (n,t) body -> match t with None -> body | Some annotation ->
-    let var = {body with form=Name (Bare,n)} in
-    {body with form=Local (n,{body with form=Annotated (var,annotation)},body)}) ps body
+  List.fold_right (fun (p : parameter) body -> match p.annotation with None -> body | Some annotation ->
+    let var = {body with form=Name (Bare,p.name)} in
+    {body with form=Local (p.name,{body with form=Annotated (var,annotation)},body)}) ps body
+let unpacked = List.map (fun (p : parameter) ->
+  if p.pack then Diagnostic.fail Unsupported_feature ("`..." ^ p.name ^ "` is a pack, but this function has no name, and only a table function with a name takes one. Define it with `f(t, ..." ^ p.name ^ ") := ...`") else p.name)
 let result_annotation t body = match t with None -> body | Some a -> {body with form=Annotated (body,a)}
 let negative = function Int s -> Int ("-" ^ s) | Float s -> Float ("-" ^ s) | l -> l
 let alternatives a b = match a with Palt ps -> Palt (ps @ [b]) | a -> Palt [a; b]
@@ -28,6 +30,12 @@ let keyword start finish expected found =
   if found <> expected then Diagnostic.fail ~span:(start, finish) Syntax_error ("Expected " ^ expected ^ ", found " ^ found)
 let subject start finish = function [x] -> x | xs -> at start finish (Tuple xs)
 let plain = { closed = true; marked = false }
+let asserted start finish (x : expr) rest = match x.form with
+  | Call ({ form = Name (Bare, "assert"); _ }, [ (None, condition); (None, message) ]) ->
+    at start finish (Assert (condition, message, rest))
+  | Call ({ form = Name (Bare, "assert"); _ }, _) ->
+    Diagnostic.fail ~span:x.span Syntax_error "`assert` takes a condition and a message, but this call gives something else. Write `assert(n > 0, \"n is not positive\")`"
+  | _ -> Diagnostic.fail ~span:x.span Syntax_error "The value of this expression is not used, because it comes before the result of the block. Bind it with `name := ...`, or remove it"
 let open_end start finish edge =
   if edge <> plain then Diagnostic.fail ~span:(start, finish) Syntax_error "An open range has no bound on its open side"
 %}
@@ -42,6 +50,7 @@ let open_end start finish edge =
 %token IN LB RB LC RC
 %token WALRUS LP RP COMMA EQ DOT PIPE DOLLAR CARET ARROW END SEMI EOF
 %token PLUS MINUS TIMES DIV GT LT GE LE NE EQUAL APPROX AND OR NOT COLON MOD TILDE
+%nonassoc NAMED
 %right TYPEARROW
 %nonassoc QUESTION
 %right ELSE ARROW
@@ -81,7 +90,7 @@ decl: IMPORT ident { Import ($2,$2) } | IMPORT ident AS ident { Import ($2,$4) }
  | IMPORT CONTRACT STRING AS ident { Contract ($3,$5) }
  | SET ident EQ ident { Setting ($2,$4) }
  | binder ident return_type gets expr { Let ($2,None,result_annotation $3 $5) }
- | binder ident LP params RP return_type gets expr { Let ($2,Some (List.map (fun (name,annotation) -> { name; annotation }) $4),result_annotation $6 $8) }
+ | binder ident LP params RP return_type gets expr { Let ($2,Some $4,result_annotation $6 $8) }
  | expr { Evaluate $1 };
 deriving: /* empty */ { [] } | NAME LP names trailing RP { keyword $startpos($1) $endpos($1) "deriving" $1; List.rev $3 };
 type_params: /* empty */ { [] } | LT names trailing GT { List.rev $2 };
@@ -132,13 +141,18 @@ patterns: pattern { [$1] } | patterns COMMA pattern { $3 :: $1 };
 literal: INT { Int $1 } | FLOAT { Float $1 } | STRING { Text $1 } | DATE { Date $1 } | TIME { Time $1 } | REGEX { Regex $1 }
  | TRUE { Bool true } | FALSE { Bool false } | NONE { Absent };
 return_type: /* empty */ { None } | COLON annotation { Some $2 };
-param: ident { $1,None } | ident COLON annotation { $1,Some $3 };
+param: ident { { name = $1; annotation = None; pack = false } }
+ | ident COLON annotation { { name = $1; annotation = Some $3; pack = false } }
+ | ELLIPSIS ident { { name = $2; annotation = None; pack = true } }
+ | ELLIPSIS ident COLON annotation { { name = $2; annotation = Some $4; pack = true } };
 params: /* empty */ { [] } | param_list trailing { List.rev $1 };
 param_list: param { [$1] } | param_list COMMA param { $3 :: $1 };
 names: ident { [$1] } | names COMMA ident { $3 :: $1 };
 args: /* empty */ { [] } | arguments { List.rev $1 } | arguments COMMA { List.rev $1 };
 arguments: arg { [$1] } | arguments COMMA arg { $3 :: $1 };
 arg: expr { None,$1 }
+ | ELLIPSIS ident { None,at $startpos $endpos (Spread $2) }
+ | ELLIPSIS { None,at $startpos $endpos Others }
  | NAME EQ expr { Some (Configures (Plain $1)),$3 } | QUOTED EQ expr { Some (Configures (Quoted $1)),$3 }
  | NAME WALRUS expr { Some (Defines (Plain $1)),$3 } | QUOTED WALRUS expr { Some (Defines (Quoted $1)),$3 }
  | NAME EQ LC typed_fields trailing RC { Some (Configures (Plain $1)),at $startpos($3) $endpos (Type_literal (Arow (List.rev $4,None))) }
@@ -149,8 +163,9 @@ field: ident EQ expr { $1,$3 } | ident { $1,at $startpos $endpos (Name (Bare,$1)
 rest: expr { $1 } | expr separator { $1 } | block { $1 };
 block: binder ident gets expr separator rest { at $startpos $endpos (Local ($2,$4,$6)) }
  | SET ident EQ ident separator rest { at $startpos $endpos (Set ($2,$4,$6)) }
+ | expr separator rest { asserted $startpos $endpos $1 $3 }
  | binder ident LP params RP gets expr separator rest
-   { at $startpos $endpos (Local ($2,at $startpos($7) $endpos($7) (Lambda (List.map fst $4,parameters $4 $7)),$9)) };
+   { at $startpos $endpos (Local ($2,at $startpos($7) $endpos($7) (Lambda (unpacked $4,parameters $4 $7)),$9)) };
 expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,List.rev $4)) }
  | MATCH_PRESENT expr LC arms COMMA RC { at $startpos $endpos (Match_present ($2,List.rev $4)) }
  | MATCH values LC arms RC { at $startpos $endpos (Match (subject $startpos($2) $endpos($2) (List.rev $2),List.rev $4)) }
@@ -163,7 +178,7 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
  | LC fields COMMA RC { at $startpos $endpos (Record (List.rev $2)) }
  | LC block RC { $2 }
  | LP expr COMMA values trailing RP { at $startpos $endpos (Tuple ($2 :: List.rev $4)) }
- | ident { at $startpos $endpos (Name (Bare,$1)) } | DOLLAR ident { at $startpos $endpos (Name (Column,$2)) }
+ | ident %prec NAMED { at $startpos $endpos (Name (Bare,$1)) } | DOLLAR ident { at $startpos $endpos (Name (Column,$2)) }
  | CARET ident { at $startpos $endpos (Name (Lexical,$2)) } | literal { at $startpos $endpos (Literal $1) }
  | TEMPLATE pieces TEMPLATE_END { at $startpos $endpos (Interpolate (List.rev $2)) }
  | PATH { at $startpos $endpos (Path (if $1 = "" then [] else [Text_piece $1])) }
@@ -188,7 +203,7 @@ expr: MATCH_PRESENT expr LC arms RC { at $startpos $endpos (Match_present ($2,Li
      in
      at $startpos $endpos (Tap (tap,$3)) }
  | IF LP expr RP expr ELSE expr { at $startpos $endpos (If ($3,$5,$7)) }
- | FN LP params RP expr %prec ARROW { at $startpos $endpos (Lambda (List.map fst $3,parameters $3 $5)) }
+ | FN LP params RP expr %prec ARROW { at $startpos $endpos (Lambda (unpacked $3,parameters $3 $5)) }
  | MINUS expr %prec UNARY
    { (match $2.form with Binary (Power,_,_) when $startpos($2) = fst $2.span -> Diagnostic.fail ~span:($startpos, $endpos) Syntax_error "Write -(x ^ y) or (-x) ^ y" | _ -> ());
      at $startpos $endpos (Unary (Negate,$2)) }

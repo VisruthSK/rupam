@@ -1,0 +1,13 @@
+status = "active"
+title = "The characters of a String"
+section = "stdlib.md#strings"
+program = '''`characters("né€😀")`; `characters("")`'''
+expected = '''one String for each Unicode code point; an empty vector'''
+
+[run]
+source = '''
+(characters("né€😀"), length(characters("")), str_length("né€😀"))
+'''
+
+[expect]
+value = '''(["n", "é", "€", "😀"], 0, 4)'''

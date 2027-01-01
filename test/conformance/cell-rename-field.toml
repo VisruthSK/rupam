@@ -1,0 +1,15 @@
+status = "active"
+title = "A field path given to rename"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`rename(name := owner.name)`'''
+expected = '''`unsupported-feature`, naming `mutate`'''
+
+[run]
+source = '''
+repos := Table([{id = 1, owner = {name = "a", stars = 2}}])
+result := repos |> rename(name := owner.name)
+'''
+
+[expect]
+diagnostic = "unsupported-feature"
+message = '''Write mutate(name := owner.name) first'''

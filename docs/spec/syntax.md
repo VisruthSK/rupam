@@ -183,7 +183,8 @@ binding       = ident [ type_params ] "(" params ")"
                 [ ":" type ] ":=" expr
               | pattern [ ":" type ] ":=" expr ;
 
-param         = pattern [ ":" type ] [ "=" expr ] ;
+param         = pattern [ ":" type ] [ "=" expr ]
+              | "..." ident [ ":" type ] ;
 
 expr          = "fn" "(" params ")" expr
               | "if" "(" expr ")" expr "else" expr
@@ -194,7 +195,8 @@ expr          = "fn" "(" params ")" expr
 arm           = pattern { "," pattern } [ "if" expr ] "=>" expr ;
 block         = "{" local end { local end } expr "}" ;
 local         = binding | pattern ":=" expr "else" expr
-              | "set" setting "=" ident ;
+              | "set" setting "=" ident
+              | "assert" "(" expr "," expr ")" ;
 
 pipeline      = formula { "|>" formula } ;
 formula       = [ disjunct ] "~" disjunct | disjunct ;
@@ -216,7 +218,8 @@ power         = postfix [ "^" negation ] ;
 postfix       = primary { "(" [ args ] ")" | "." ( ident | keyword ) | "[" index "]" } ;
 args          = arg { "," arg } [ "," ] ;
 arg           = type_arg_name "=" type
-              | arg_name ( "=" | ":=" ) expr | arg_name "=" record_type | expr | "_" ;
+              | arg_name ( "=" | ":=" ) expr | arg_name "=" record_type | expr | "_"
+              | "..." ident ;
 type_arg_name = "schema" ;
 record_type   = "{" field_type { "," field_type } [ "," ] "}" ;
 arg_name      = bare_ident | quoted_ident ;
@@ -282,7 +285,15 @@ type_arg      = type | string ;
 - `import helpers` and formulas using `~` are reserved for deferred features;
   using them now is an unsupported-feature diagnostic. Foreign signatures
   are supported as described in [Dialects](dialects.md#foreign-imports).
-- Braces whose first item is a binding or a `set` are a block; other braces
+- `assert(condition, message)` in a block states what the rest of the block
+  relies on. The condition is a Bool that is never missing, and the message a
+  String. Where the condition is `FALSE`, checked execution stops with
+  `assertion-failed` and the message; the rest of the block is not evaluated
+  there. The checker uses the condition for the rest of the block, as it does
+  in the first branch of an `if`. A target program does not contain it. On a
+  column the condition is checked for each row, and the message cannot read a
+  column yet. `assert` is an ordinary name everywhere else.
+- Braces whose first item is a binding, a `set` or an `assert` are a block; other braces
   are a record. A `set` in a block applies to the items after it and to the
   block's result, and expires at the closing brace. When a block is the whole
   value of a binding, each of its bindings is a definition visible only to
@@ -363,6 +374,15 @@ A bound is included unless a `<` next to the dots excludes it:
   down: `5..1` is empty, and `1..5 |> rev()` is `[5, 4, 3, 2, 1]`.
   `1..n-1` is `1..(n-1)`.
 - Open ranges (`a..`, `a<..`, `..b`, `..<b`) appear only in patterns, indexing and refinements.
+- `...keys` in the parameters of a function is a pack: the arguments that the
+  other parameters leave. In the body, `keys` is the vector of them, and
+  `...keys` among the arguments of a call passes each of them on. For now a
+  pack holds columns, and only a function that transforms a table takes one, at
+  the end. Without a type, some of its columns may be named with `:=`. With a
+  record type of any fields, as in `...names: {...new}`, each of them must be,
+  and a column without a new name is a `wrong-arguments` error. The policies `missing =` and `group_missing =` of
+  a call to such a function hold for its body. Any other use of `...keys` is an
+  `unsupported-feature` error.
 - `..` is only for ranges. The rest of a row type, a record pattern or a list
   pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`.
 - In a column selector, `a:b` is the columns from `a` to `b` in schema order,

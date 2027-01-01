@@ -133,6 +133,10 @@ def rp_not_finite():
     )
 
 
+def rp_assertion(message):
+    raise RupamError("assertion-failed", message)
+
+
 def rp_condition_missing():
     raise RupamError(
         "missing-under-error", "A condition is missing and missing = error"

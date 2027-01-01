@@ -2,9 +2,7 @@ type t =
   | Filter
   | Mutate
   | Select
-  | Rename
   | Summarize
-  | Count
   | Arrange
   | Slice_head
   | Slice_min

@@ -66,6 +66,11 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| assert-fails-on-row | An assert that one row breaks | an `assert` in a function used in `mutate`, with one bad row | `assertion-failed` | active |
+| assert-in-definition | An assert that holds | `root(x) := { assert(x >= 0.0, "…"); sqrt(x) }` | the condition gives `sqrt` its domain | active |
+| assert-name-elsewhere | A variable named assert | `assert := 3` | `assert` is an ordinary name outside a block | active |
+| assert-on-column | An assert on a column | an `assert` in a function used in `mutate` | each row is checked | active |
+| assert-stops-with-message | An assert that fails | an `assert` whose condition is `FALSE` | `assertion-failed`, with the message | active |
 | constructor-quoted | Constructors with quoted names | `` type Smoker = \| `Never smoked` \| `Smokes daily` `` in expressions and patterns | the names order, print and match like any other constructor | active |
 | formulas-rejected | Formulas are rejected | `f := y ~ x` | `unsupported-feature`, not silent acceptance | active |
 | not-in | Not in | `x not in ys` and `not (x in ys)` over optional `x`, empty `ys` and `ys` containing `None` | identical results | active |
@@ -85,6 +90,15 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | empty-and-reversed-ranges | Empty and reversed ranges | `1..0`; `1..5 \|> rev()`; `1:3` outside a selector | empty vector; `[5, 4, 3, 2, 1]`; `r-range` with fix `1..3` | active |
+| group-policy-given-twice | A group policy given twice | `s \|> count(g, group_missing = skip, group_missing = keep)` | `wrong-arguments` | active |
+| group-policy-needs-a-pack | A group policy for a function without a pack | `f(t) := t \|> summarize(n := n(), by = g)`; `s \|> f(group_missing = skip)` | `unknown-option` | active |
+| missing-policy-given-twice | A missing policy given twice | `s \|> count(g, missing = skip, missing = keep)` | `wrong-arguments` | active |
+| named-pack-needs-names | A pack of named columns without a name | `relabel(t, ...names: {...new}) := t \|> select(...names)`; `t \|> relabel(id := b, a)` | `wrong-arguments`, which shows `new_name := a` | active |
+| pack-of-columns | A pack of columns | `tally(t, ...keys) := t \|> count(...keys)`; `region := 1`; `s \|> tally(region, product)` | each argument after the table is a column, passed on by `...keys`; a value named like a column is not read | active |
+| pack-of-named-columns | A pack of named columns | `relabel(t, ...names: {...new}) := t \|> select(...names)`; `t \|> relabel(id := b, total := a)` | the columns `id` and `total` | active |
+| pack-outside-table-function | A pack outside a table function | `f := fn(...xs) 1` | `unsupported-feature` | active |
+| pack-takes-both-columns | A pack without a type takes both kinds of column | `pick(t, ...columns) := t \|> select(...columns)`; `t \|> pick(id := b, a)` | the columns `id` and `a` | active |
+| pack-takes-call-policy | A pack takes the policy of its call | `tally(t, ...keys) := t \|> summarize(rows := n(), by = keys)`; `s \|> tally(g, group_missing = skip)` | the row whose key is missing is left out | active |
 | range-spellings | Range spellings | `1..3`, `1<..3`, `1..<3`, `1<..<3` and the marked spellings `1=..=3`, `1=..3` | `[1, 2, 3]`, `[2, 3]`, `[1, 2]`, `[2]`; marked spellings are the same ranges | active |
 | three-dots-for-the-rest | Three dots for the rest | `label(r: {name: String, ...rest}) := r.name`; `match r { {name, ...} => name }` | a row type and a record pattern take the rest with `...` | active |
 
@@ -557,7 +571,11 @@ results are compared. A pending case is specified but not yet implemented.
 | later-mutate-sees-earlier | Later mutate arguments see earlier ones | `mutate(a := revenue + 1.0, b := a * 2.0)` | `b` uses the new `a` | active |
 | later-summaries-see-earlier-ones | Later summaries see earlier ones | `summarize(total := sum(revenue), count := n(), average := total / count, spread := max(revenue) - average, by = region)` | later summaries see earlier ones as group values: North 400.0, 2, 200.0, 100.0 | active |
 | mutate-replaces-in-place | Mutate replaces a column in place | `mutate(revenue := revenue + 1.0)` | `revenue` replaced in place | active |
+| other-columns-outside-select | Three dots outside select | `t \|> filter(...)` | `unsupported-feature`: a bare `...` belongs to `select` | active |
 | rename-columns | Rename | `rename(income := revenue)` | column renamed in place, values unchanged | active |
+| rename-keeps-key-place | Renaming a key column with select | `select(..., id := b)` on a table with the key `b` | the same as `rename(id := b)`: the column stays where it was, and the key and the order follow its new name | active |
+| rename-needs-new-name | rename without a new name | `t \|> rename(b)` | `wrong-arguments`: every column in `rename` is written `new := old` | active |
+| select-every-other-column | Every other column in select | `t \|> select(c, ..., first := a)` | `c` first, then every other column in its place, with `a` under its new name | active |
 | table-in-cell-through-helper | Table in a cell through a helper | a helper `keep_as(value) := Table([{key = "a", value = value}])` given a table | `unsupported-column-type`, as without the helper | active |
 | table-in-cell | Table in a cell | `mutate(y := t)` with a table `t` | `unsupported-column-type`: a cell never holds a table | active |
 | table-in-record-cell | Table in a cell of a constructed table | `Table([{key = "a", groups = Table([{y = 1}])}])` | `unsupported-column-type`, as for a computed column | active |
@@ -576,6 +594,8 @@ results are compared. A pending case is specified but not yet implemented.
 | cell-join-by-record | Record as a join key | `inner_join(other, by = owner)` | `unsupported-feature`: a field joins, a whole record does not | active |
 | cell-join-record | Record column of a joined table | `left_join` that finds no match | the missing record gives missing fields | active |
 | cell-missing-record | Field of a missing record in a cell | `owner.login` where a row has no owner | `None`, and the field is optional | active |
+| cell-rename-field | A field path given to rename | `rename(name := owner.name)` | `unsupported-feature`, naming `mutate` | active |
+| cell-select-others | A field path beside every other column | `select(..., name := owner.name)` | `unsupported-feature`, naming `mutate` | active |
 | cell-values-kept | Records and vectors beside other columns | `filter` and `arrange` by another column | each cell stays with its row, an empty vector included | active |
 | cell-vector-length | Vector in a cell as a value | `mutate(n := length(tags))` | the number of items in each row | pending |
 | optional-record-field-path | Path through an optional record | `person.home.city` with a missing `home` | `None` for a missing record at any depth | active |
@@ -926,7 +946,9 @@ results are compared. A pending case is specified but not yet implemented.
 
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
+| characters-of-a-string | The characters of a String | `characters("né€😀")`; `characters("")` | one String for each Unicode code point; an empty vector | active |
 | literal-prefix-and-suffix | Literal prefix and suffix | `filter(str_starts(name, ".") or str_ends(name, "."))` | the prefix and suffix are literal text, not patterns: only `.hidden` and `end.` match | active |
+| string-ends-and-spaces | The start, the end and the spaces of a String | `str_starts`, `str_ends` and `str_trim` on empty, shorter and equal Strings | every String starts and ends with `""`; none starts or ends with a longer one; only the outer spaces go | active |
 | unicode-case-mapping-and-trimming | Unicode case mapping and trimming | `str_to_upper`, `str_to_lower` and `str_trim` on non-ASCII text | full Unicode case mapping, with final sigma, and trimming of Unicode white space only | active |
 
 ### [Regex](stdlib.md#regex)

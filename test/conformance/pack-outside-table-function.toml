@@ -1,0 +1,13 @@
+status = "active"
+title = "A pack outside a table function"
+section = "syntax.md#ranges-and-indexing"
+program = '''`f := fn(...xs) 1`'''
+expected = '''`unsupported-feature`'''
+
+[run]
+source = '''
+f := fn(...xs) 1
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

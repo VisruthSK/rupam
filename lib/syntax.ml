@@ -207,6 +207,7 @@ and form =
   | Record of (string * expr) list
   | Local of string * expr * expr
   | Set of string * string * expr
+  | Assert of expr * expr * expr
   | Literal of literal
   | Field of expr * string
   | Call of expr * (argument option * expr) list
@@ -224,16 +225,20 @@ and form =
   | Unary of unary * expr
   | If of expr * expr * expr
   | Lambda of string list * expr
+  | Spread of string
+  | Others
 
 type parameter =
   { name : string
   ; annotation : annotation option
+  ; pack : bool
   }
 
-let sexp_of_parameter = function
-  | { name; annotation = None } -> Sexplib0.Sexp.Atom name
-  | { name; annotation = Some a } ->
-    Sexplib0.Sexp.List [ Atom name; sexp_of_annotation a ]
+let sexp_of_parameter { name; annotation; pack } =
+  let name = Sexplib0.Sexp.Atom (if pack then "..." ^ name else name) in
+  match annotation with
+  | None -> name
+  | Some a -> Sexplib0.Sexp.List [ name; sexp_of_annotation a ]
 ;;
 
 type declaration =
@@ -316,6 +321,7 @@ let map f x =
     | Record fs -> Record (List.map (fun (n, v) -> n, f v) fs)
     | Local (n, a, b) -> Local (n, f a, f b)
     | Set (setting, value, body) -> Set (setting, value, f body)
+    | Assert (condition, message, body) -> Assert (f condition, f message, f body)
     | Field (a, n) -> Field (f a, n)
     | Call (g, args) -> Call (f g, List.map (fun (n, v) -> n, f v) args)
     | Pipe (a, b) -> Pipe (f a, f b)
@@ -334,7 +340,7 @@ let map f x =
     | Unary (op, a) -> Unary (op, f a)
     | If (c, a, b) -> If (f c, f a, f b)
     | Lambda (ps, b) -> Lambda (ps, f b)
-    | (Name _ | Literal _) as form -> form
+    | (Name _ | Spread _ | Others | Literal _) as form -> form
   in
   { x with form }
 ;;

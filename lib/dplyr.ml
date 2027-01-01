@@ -211,6 +211,7 @@ let rec filled args : Host_code.t -> R.expr =
      | _ -> Diagnostic.fail Dialect_capability refusal)
   | Text s -> R.String s
   | Whole i -> R.Number (string_of_int i)
+  | Truth b -> R.Logical b
   | Name n -> native n
   | Call (f, given_args) -> R.Call (native f, List.map given given_args)
   | Method (x, name, given_args) ->
@@ -544,6 +545,7 @@ let wrapped checking helper arguments v =
   | Wrapped -> R.call helper arguments
 ;;
 
+let halted message = R.call "rp_fail" [ R.String "assertion-failed"; message ]
 let int_range checking v = wrapped checking "rp_int" [ v ] v
 let whole_range checking v = wrapped checking "rp_whole" [ v ] v
 let date_range checking v = wrapped checking "rp_date" [ v ] v
@@ -846,6 +848,9 @@ module Make (Tables : TABLES) = struct
       else value
     | Constant c -> constant c
     | Absent -> missing e.typ
+    | Halt message -> halted (go message)
+    | If (c, a, { node = Halt _; _ }) when not (C.shape c = Scalar && Host.checked names)
+      -> branch a
     | If (c, a, b)
       when List.mem (T.scalar e.typ) [ T.Date; T.Time ] || T.levels e.typ <> None ->
       Tables.choose_dates ~scalar:(C.shape c = Scalar) (go c) (branch a) (branch b)
@@ -1366,7 +1371,7 @@ module Make (Tables : TABLES) = struct
 
   (* One condition a session verifies, as a flag for each group, and what a failure
      raises. *)
-  let flag names (c : Checks.t) =
+  let flag ~scalar names (c : Checks.t) =
     let go = expression Unchecked names in
     let missing x = R.call "is.na" [ x ] in
     let bound text = R.call "as.Date" [ R.String text ] in
@@ -1403,6 +1408,7 @@ module Make (Tables : TABLES) = struct
           (R.Binary (Both, R.Not (missing (go text)), missing (go value)))
           "rp_unparsed"
       | Condition_present x -> failing (missing (go x)) "rp_missing"
+      | Asserted message -> R.Logical true, halted (scalar message)
       | Values_present x -> failing (missing (go x)) "rp_missing_value"
       | In_domain o ->
         failing
@@ -1699,7 +1705,7 @@ module Make (Tables : TABLES) = struct
         let c = Checks.map (fun e -> separate (rank e)) c in
         windows (), c)
     in
-    let condition, failure = flag names c in
+    let condition, failure = flag ~scalar names c in
     flagged
       (with_windows ~scalar names input s windows)
       ~by:(grouping s.step)

@@ -610,6 +610,8 @@ and node names (e : C.expr) : P.expr =
   match e.node with
   | Constant c -> constant c
   | Absent -> P.Null
+  | Halt message -> P.call "rp_assertion" [ go message ]
+  | If (_, a, { node = Halt _; _ }) when not (Host.checked names) -> go a
   | Variable { stamp = 0; name } ->
     let lambda params body =
       let ps = List.mapi (fun i _ -> "x" ^ string_of_int (i + 1)) params in
