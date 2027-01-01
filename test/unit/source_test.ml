@@ -226,6 +226,13 @@ let%expect_test "every hidden character is rejected everywhere in source" =
   [%expect {| 177 characters, 0 accepted |}]
 ;;
 
+let%expect_test "A keyword right after a dot needs no backticks" =
+  print_string
+    (Format.program
+       (Frontend.read "x := a.`type`.match + b.`gross revenue` + {`if` = 1}.if"));
+  [%expect {| x := a.type.match + b.`gross revenue` + {`if` = 1}.if |}]
+;;
+
 let%expect_test "a name that is not allowed gives the character and a plain name" =
   List.iter
     report

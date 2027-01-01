@@ -92,7 +92,9 @@ let rec written ~other float = function
   | List vs -> "[" ^ String.concat ", " (List.map (written ~other float) vs) ^ "]"
   | Record fs ->
     "{"
-    ^ String.concat ", " (List.map (fun (n, v) -> n ^ " = " ^ written ~other float v) fs)
+    ^ String.concat
+        ", "
+        (List.map (fun (n, v) -> Identifier.quote n ^ " = " ^ written ~other float v) fs)
     ^ "}"
   | Variant (n, []) | Level (_, n) -> n
   | Variant (n, vs) ->

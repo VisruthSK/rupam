@@ -1,0 +1,16 @@
+status = "active"
+title = "Fields named by keywords in `select`"
+section = "syntax.md#lexical-rules"
+program = '''`select(kind := owner.type, stop := owner.end)`'''
+expected = '''any keyword is a field name after a dot'''
+
+[run]
+source = '''
+repos := Table([{id = 1, owner = {`type` = "User", `end` = 5}}, {id = 2, owner = {`type` = "Team", `end` = 7}}])
+result := repos |> filter(owner.end > 5) |> select(id, kind := owner.type, stop := owner.end)
+'''
+
+[expect]
+type = '''Table<{id: Int, kind: String, stop: Int}>'''
+value = '''id,kind,stop
+2,"Team",7'''

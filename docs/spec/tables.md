@@ -21,8 +21,8 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 | --- | --- |
 | `mutate(name := e, ...)` | adds or replaces columns in order; each binding sees earlier ones |
 | `filter(p, q, ...)` | rows selected by every predicate (`p and q and ...`) and the missing policy |
-| `select(a, b, new := old)` | selected columns, in order, renamed as given |
-| `select(a, ..., new := old)` | the same, with every other column where `...` stands; a renamed column stays where it was |
+| `select(a, b, new := old, name := owner.name)` | selected columns, in order, renamed as given; a [field path](#records-and-vectors-in-cells) needs a name |
+| `select(a, ..., new := old)` | the same, with every other column where `...` stands; a renamed column stays where it was, and a field path beside `...` is not supported yet |
 | `rename(new := old)` | table with columns renamed in place; the library defines it as `rename(t, ...names: {...new}) := t \|> select(..., ...names)`, and a column without a new name is an error |
 | `arrange(a, desc(b))` | rows sorted lexicographically; establishes order |
 | `slice_head(n = 5)` | first rows, requiring total order |
@@ -78,6 +78,35 @@ produces an unordered table; it establishes a schema, not key uniqueness.
   same column is deduplicated in first-selection order unless explicitly
   renamed. Zero-column tables retain their row count. A selector that matches
   no columns is legal in `select` or `across`, but a pivot needs at least one.
+
+## Records and vectors in cells
+
+```text
+repos := Table(
+  [
+    {id = 1, owner = {login = "ada", stars = 3}, tags = ["x", "y"]},
+    {id = 2, owner = None, tags = []}
+  ]
+)
+
+logins := repos |> select(id, login := owner.login)
+```
+
+- A cell may hold a record or a vector, inside each other to any depth. The
+  column's type says so: `owner: {login: String, stars: Int}?` and
+  `tags: [String]`. A verb that keeps a row keeps its records and vectors.
+- `owner.login` reads one field in each row. A path uses plain dots at any depth.
+  If a record on the way may be missing, the result is optional, and it is
+  `None` where the record is missing. The same holds outside a table.
+- A record that may be missing must have a field that is always present.
+  Otherwise the type is an `unsupported-column-type` error, because dplyr stores
+  a missing record as a record whose fields are all missing.
+- Records and vectors cannot group, join, sort or reshape rows, or be compared by
+  `distinct`. Use one of their fields.
+- `Table` writes them out as literals. For now, these are errors: a computed
+  record or vector in a column, a function of a whole record or vector in a
+  cell, an enum inside one, and reading one from a file.
+- A cell never holds a table, a tuple or a function.
 
 ## Column names
 

@@ -160,6 +160,7 @@ let cell typ (value : Arrow_result.value) =
   | Text s -> Display.quote s
   | Date d -> Display.date_literal (Calendar.to_iso d)
   | Time t -> Display.time_literal (Time_of_day.to_iso t)
+  | List _ | Record _ -> Page.literal typ value
 ;;
 
 let rows session name =
@@ -170,8 +171,15 @@ let rows session name =
       List.map (fun (n, typ) -> cell typ (snd (Session.cell result ~row n))) schema) )
 ;;
 
-let fits typ (value : Arrow_result.value) =
+let rec fits (typ : Ground.t) (value : Arrow_result.value) =
   match value, Ground.scalar typ with
+  | List items, Nested vector -> Array.for_all (fits (Ground.position vector)) items
+  | Record parts, Record { fields; _ } ->
+    Ground.is_optional typ
+    || List.for_all
+         (fun (name, typ) ->
+            Array.exists (fun (n, part) -> n = name && fits (Ground.cell typ) part) parts)
+         fields
   | Missing, _ -> Ground.is_optional typ
   | Bool _, Bool
   | Int _, Int
@@ -179,7 +187,16 @@ let fits typ (value : Arrow_result.value) =
   | Text _, (String | Variant _)
   | Date _, Date
   | Time _, Time -> true
-  | (Unsupported | Bool _ | Int _ | Float _ | Text _ | Date _ | Time _), _ -> false
+  | ( ( Unsupported
+      | Bool _
+      | Int _
+      | Float _
+      | Text _
+      | Date _
+      | Time _
+      | List _
+      | Record _ )
+    , _ ) -> false
 ;;
 
 let misfit session name =
@@ -367,8 +384,36 @@ let same ordering expected actual =
   | Sorted_by sorted -> tie_blocks sorted expected = tie_blocks sorted actual
 ;;
 
-let parquet_cell typ = function
+let rec from_json (typ : Ground.t) (json : Yojson.Safe.t) : Arrow_result.value =
+  match json, typ.base with
+  | `Null, _ -> Missing
+  | `Bool b, _ -> Bool b
+  | `Int i, Float -> Float (float_of_int i)
+  | `Int i, _ -> Int (Int64.of_int i)
+  | `Float f, _ -> Float f
+  | `String s, Date ->
+    Option.fold (Date_format.of_iso s) ~none:Arrow_result.Unsupported ~some:(fun d ->
+      Arrow_result.Date d)
+  | `String s, Time ->
+    Option.fold (Time_of_day.of_iso s) ~none:Arrow_result.Unsupported ~some:(fun t ->
+      Arrow_result.Time t)
+  | `String s, _ -> Text s
+  | `List items, Nested vector ->
+    List (Array.of_list (List.map (from_json (Ground.position vector)) items))
+  | `Assoc parts, Record { fields; _ } ->
+    let part (name, value) =
+      match List.assoc_opt name fields with
+      | Some typ -> name, from_json (Ground.cell typ) value
+      | None -> name, Unsupported
+    in
+    Record (Array.of_list (List.map part parts))
+  | _ -> Unsupported
+;;
+
+let parquet_cell (typ : Ground.t) = function
   | None -> "None"
+  | Some json when Page.nested typ ->
+    Page.literal typ (from_json typ (Yojson.Safe.from_string json))
   | Some text when Ground.levels typ <> None -> text
   | Some text ->
     (match Ground.scalar typ with
@@ -392,8 +437,21 @@ let parquet_cell typ = function
 ;;
 
 let script_rows schema path =
+  let json (name, typ) =
+    if Page.nested typ
+    then (
+      let column = "\"" ^ name ^ "\"" in
+      Some (Printf.sprintf "to_json(%s) AS %s" column column))
+    else None
+  in
+  let columns =
+    match List.filter_map json schema with
+    | [] -> "*"
+    | nested -> "* REPLACE (" ^ String.concat ", " nested ^ ")"
+  in
   let names, rows =
-    Data_file.query ("SELECT * FROM read_parquet(" ^ Data_file.literal path ^ ")")
+    Data_file.query
+      ("SELECT " ^ columns ^ " FROM read_parquet(" ^ Data_file.literal path ^ ")")
   in
   let names = Array.to_list names in
   let types = List.map (fun n -> List.assoc n schema) names in

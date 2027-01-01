@@ -294,6 +294,7 @@ let element t =
   if shape_now t.shape = Some Vector then t else { t with shape = known_shape Scalar }
 ;;
 
+let cell t = if shape_now t.shape = Some Vector then single (Nested t) else element t
 let scalar t = repr t.base
 
 let rec iter_all ?(widths = ignore) ?(orders = fun _ _ -> ()) ~types ~shapes ~presences t =

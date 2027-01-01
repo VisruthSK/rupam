@@ -71,7 +71,7 @@ val file_path : Host.names -> string -> R_syntax.expr
 
 type column =
   { name : string
-  ; levels : Ground.scale option
+  ; holds : Ground.t
   ; values : R_syntax.expr
   }
 
@@ -176,6 +176,14 @@ module type TABLES = sig
     -> R_syntax.expr
 
   val rows : column list -> R_syntax.expr
+
+  val extract
+    :  R_syntax.expr
+    -> name:string
+    -> holds:Ground.t
+    -> string list
+    -> R_syntax.expr
+
   val bind_rows : R_syntax.expr list -> R_syntax.expr
   val builtin : Prelude.row -> R_syntax.expr list -> R_syntax.expr option
   val template : Function.native -> Host_code.t

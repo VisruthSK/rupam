@@ -1,0 +1,19 @@
+status = "active"
+title = "Record as a join key"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`inner_join(other, by = owner)`'''
+expected = '''`unsupported-feature`: a field joins, a whole record does not'''
+
+[run]
+source = '''
+repos := Table(
+  [
+    {id = 1, owner = {login = "ada", site = Some("a.org")}, tags = ["x", "y"]},
+    {id = 2, owner = {login = "bob", site = None}, tags = []}
+  ]
+)
+result := repos |> inner_join(repos |> select(owner), by = owner, relationship = many_to_many)
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

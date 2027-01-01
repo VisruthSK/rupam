@@ -14,6 +14,8 @@ results are compared. A pending case is specified but not yet implemented.
 | date-literal-ends-line | Date literal at the end of a line | a line that ends in a date literal, followed by another item | two items; the date literal ends the first | active |
 | hidden-character-in-comment | Hidden character in a comment | a comment that holds U+2066 | `syntax-error` at the character | active |
 | hidden-character-in-string | Hidden character in a string | a string that holds U+202E as it is | `syntax-error` at the character, which says to write it as an escape | active |
+| keyword-field-before-brace | Field named `match` as the subject of a `match` | `match d.match { ... }` | the word after the dot is the field | active |
+| keyword-field-in-select | Fields named by keywords in `select` | `select(kind := owner.type, stop := owner.end)` | any keyword is a field name after a dot | active |
 | semicolons-end-items | Semicolons end items | `a := 1; b := a + 1; b` on one line | `2`: `;` ends an item | active |
 
 ### [Unicode names and operators](syntax.md#unicode-names-and-operators)
@@ -577,6 +579,27 @@ results are compared. A pending case is specified but not yet implemented.
 | table-in-cell-through-helper | Table in a cell through a helper | a helper `keep_as(value) := Table([{key = "a", value = value}])` given a table | `unsupported-column-type`, as without the helper | active |
 | table-in-cell | Table in a cell | `mutate(y := t)` with a table `t` | `unsupported-column-type`: a cell never holds a table | active |
 | table-in-record-cell | Table in a cell of a constructed table | `Table([{key = "a", groups = Table([{y = 1}])}])` | `unsupported-column-type`, as for a computed column | active |
+
+### [Records and vectors in cells](tables.md#records-and-vectors-in-cells)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| cell-ambiguous-missing-record | Optional record whose fields are all optional | `{x: Int?}?` in a cell | `unsupported-column-type`: R cannot tell a missing record from missing fields | active |
+| cell-computed-record | Computed record in a column | `mutate(r := {x = id, y = 2})` | a record in each row | pending |
+| cell-deep-field-path | Path through nested records | `place.point.lat * 2.0` | plain dots at any depth, in any row computation | active |
+| cell-enum-field | Enum inside a record in a cell | `{size = Small}` in a cell | the enum, as in a column | pending |
+| cell-field-order | Records in cells with fields in another order | `{y = 2, x = 1}` after `{x = 1, y = 2}` | one type; the first record sets the order | active |
+| cell-field-path | Field of a record in a cell | `mutate(login := owner.login, site := owner.site)` | each row's field; `site` stays optional | active |
+| cell-group-by-record | Record as a grouping key | `summarize(n := n(), by = owner)` | `unsupported-feature`: a field groups, a whole record does not | active |
+| cell-join-by-record | Record as a join key | `inner_join(other, by = owner)` | `unsupported-feature`: a field joins, a whole record does not | active |
+| cell-join-record | Record column of a joined table | `left_join` that finds no match | the missing record gives missing fields | active |
+| cell-missing-record | Field of a missing record in a cell | `owner.login` where a row has no owner | `None`, and the field is optional | active |
+| cell-rename-field | A field path given to rename | `rename(name := owner.name)` | `unsupported-feature`, naming `mutate` | active |
+| cell-select-others | A field path beside every other column | `select(..., name := owner.name)` | `unsupported-feature`, naming `mutate` | active |
+| cell-values-kept | Records and vectors beside other columns | `filter` and `arrange` by another column | each cell stays with its row, an empty vector included | active |
+| cell-vector-length | Vector in a cell as a value | `mutate(n := length(tags))` | the number of items in each row | pending |
+| optional-record-field-path | Path through an optional record | `person.home.city` with a missing `home` | `None` for a missing record at any depth | active |
+| select-field-path | Field path in `select` | `select(id, login := owner.login)` | the field, under its new name | active |
 
 ### [Column names](tables.md#column-names)
 

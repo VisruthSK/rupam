@@ -63,6 +63,7 @@ val is_vector : t -> bool
 val option_value : t -> t option
 val vector_element : t -> t option
 val element : t -> t
+val cell : t -> t
 val position : t -> t
 val numeric : base -> bool
 val display : t -> string

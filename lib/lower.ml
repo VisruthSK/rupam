@@ -563,6 +563,73 @@ let holds_table typ =
   | _ -> false
 ;;
 
+let nested (e : C.expr) =
+  match e.typ.base with
+  | Record _ | Nested _ -> true
+  | _ -> false
+;;
+
+let rec path (e : C.expr) =
+  match e.node with
+  | Column _ -> true
+  | Field (record, _) -> path record
+  | _ -> false
+;;
+
+module Visited = Hashtbl.Make (struct
+    type t = C.expr
+
+    let equal = ( == )
+    let hash (e : t) = Hashtbl.hash e.span
+  end)
+
+let reads_cells_by_field e =
+  let visited = Visited.create 16 in
+  let rec visit (e : C.expr) =
+    if not (path e || Visited.mem visited e)
+    then (
+      Visited.add visited e ();
+      List.iter
+        (fun (part : C.expr) ->
+           if nested part && Ground.rows part.typ <> None
+           then
+             fail
+               part.span
+               Unsupported_feature
+               (Printf.sprintf
+                  "This reads the whole %s of each row, which is not supported yet. Only \
+                   a path to one of its fields, such as owner.name, can be used in a \
+                   computation"
+                  (Ground.display (Ground.position part.typ)));
+           visit part)
+        (C.children e))
+  in
+  visit e
+;;
+
+let checked_operand (e : C.expr) =
+  if nested e
+  then
+    fail
+      e.span
+      Unsupported_feature
+      (Printf.sprintf
+         "This gives each row a computed %s, which cannot be stored in a column yet. \
+          Give each part a column of its own"
+         (Ground.display (Ground.position e.typ)));
+  reads_cells_by_field e
+;;
+
+let checked_cells (t : C.table) =
+  List.iter
+    (fun (s : C.stage) ->
+       match s.step with
+       | Mutate { value; _ } when path value -> ()
+       | step -> List.iter checked_operand (TransformIR.operands step))
+    (C.stages t);
+  t
+;;
+
 let rec expr ctx (e : D.expr) : C.expr =
   let go = expr ctx in
   let typ = ground ctx e.typ in
@@ -687,7 +754,9 @@ let rec expr ctx (e : D.expr) : C.expr =
   | Foreign (m, f, xs) -> here (Foreign (m, f, List.map go xs))
 
 and table ctx t =
-  sampled ctx (C.convert_table ~typ:(ground ctx) (fun rows -> expr { ctx with rows }) t)
+  C.convert_table ~typ:(ground ctx) (fun rows -> expr { ctx with rows }) t
+  |> checked_cells
+  |> sampled ctx
 
 and variable ctx span typ id =
   match named ctx span typ id with

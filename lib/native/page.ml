@@ -26,6 +26,53 @@ type part =
 
 let element (c : column) = Ground.scalar c.typ
 
+let nested (typ : Ground.t) =
+  match typ.base with
+  | Nested _ | Record _ -> true
+  | _ -> false
+;;
+
+let rec literal (typ : Ground.t) (value : Arrow_result.value) =
+  match value with
+  | Missing -> "None"
+  | Unsupported -> "?"
+  | Bool b -> Display.bool b
+  | Int days when Ground.scalar typ = Date ->
+    Display.date_literal (Calendar.to_iso (Int64.to_int days))
+  | Int seconds when Ground.scalar typ = Time ->
+    Display.time_literal (Time_of_day.to_iso (Int64.to_int seconds))
+  | Int i -> Int64.to_string i
+  | Float f when Ground.scalar typ = Int -> Printf.sprintf "%.0f" f
+  | Float f -> Display.float f
+  | Text s when Ground.levels typ <> None -> s
+  | Text s -> Display.quote s
+  | Date d -> Display.date_literal (Calendar.to_iso d)
+  | Time t -> Display.time_literal (Time_of_day.to_iso t)
+  | List items ->
+    let item =
+      match typ.base with
+      | Nested vector -> Ground.position vector
+      | _ -> invalid_arg "A vector in a column of another type"
+    in
+    "[" ^ String.concat ", " (List.map (literal item) (Array.to_list items)) ^ "]"
+  | Record parts ->
+    let fields =
+      match typ.base with
+      | Record { fields; _ } -> fields
+      | _ -> invalid_arg "A record in a column of another type"
+    in
+    if
+      Ground.is_optional typ
+      && Array.for_all (fun (_, part) -> part = Arrow_result.Missing) parts
+    then "None"
+    else (
+      let field (name, typ) =
+        let part = List.assoc name (Array.to_list parts) in
+        Identifier.quote name ^ " = " ^ literal (Ground.cell typ) part
+      in
+      "{" ^ String.concat ", " (List.map field fields) ^ "}")
+;;
+
 let format_cell ~digits typ =
   match Ground.scalar typ with
   | Float -> Option.map (fun s -> Display.rounded ~digits (float_of_string s))
@@ -80,7 +127,20 @@ let of_arrow ?columns arrow ~ordering ~offset ~limit fields =
       List.mapi
         (fun i name ->
            let typ = List.assoc name fields in
-           { name; typ; cells = Array.map (cell typ) cells.(i) })
+           let cells =
+             if nested typ
+             then
+               Array.mapi
+                 (fun row _ ->
+                    match
+                      literal typ (Arrow_result.value arrow (offset + row) (index name))
+                    with
+                    | "None" -> None
+                    | text -> Some text)
+                 cells.(i)
+             else Array.map (cell typ) cells.(i)
+           in
+           { name; typ; cells })
         selected
   ; offset
   ; total = Arrow_result.rows arrow

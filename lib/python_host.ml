@@ -189,7 +189,8 @@ let rec pieces digits (shape : Host.display) v =
       "}"
       (List.map
          (fun (name, field) ->
-            P.Str (name ^ " = ") :: pieces digits field (P.Subscript (v, P.Str name)))
+            P.Str (Identifier.quote name ^ " = ")
+            :: pieces digits field (P.Subscript (v, P.Str name)))
          fields)
 
 and written digits shape v =

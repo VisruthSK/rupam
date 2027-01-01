@@ -57,8 +57,9 @@ let rec annotation = function
 ;;
 
 let constructor { owner; tag } =
-  Option.fold ~none:"" ~some:(fun owner -> Identifier.quote owner ^ ".") owner
-  ^ Identifier.quote tag
+  match owner with
+  | None -> Identifier.quote tag
+  | Some owner -> Identifier.quote owner ^ "." ^ Identifier.after_dot tag
 ;;
 
 let rec pattern = function
@@ -285,7 +286,7 @@ let printer pool =
       let texts = List.map (fun (_, print) -> print ()) items in
       "{\n  " ^ indent (String.concat "\n" (lines "" notes dangling texts)) ^ "\n}"
     | Literal l -> literal_text l
-    | Field (record, name) -> at 1 record ^ "." ^ Identifier.quote name
+    | Field (record, name) -> at 1 record ^ "." ^ Identifier.after_dot name
     | Call (callee, args) -> listed (at 1 callee ^ "(") ")" (List.map argument args)
     | Pipe _ ->
       let parts = stages x in

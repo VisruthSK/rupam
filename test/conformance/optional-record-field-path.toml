@@ -1,0 +1,15 @@
+status = "active"
+title = "Path through an optional record"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`person.home.city` with a missing `home`'''
+expected = '''`None` for a missing record at any depth'''
+
+[run]
+source = '''
+city_of := fn(person: {name: String, home: {city: String}?}) person.home.city
+result := [city_of({name = "a", home = Some({city = "x"})}), city_of({name = "b", home = None})]
+'''
+
+[expect]
+type = '''[String?]'''
+value = '''["x", None]'''

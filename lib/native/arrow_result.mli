@@ -13,6 +13,8 @@ type value =
   | Text of string
   | Date of int
   | Time of int
+  | List of value array
+  | Record of (string * value) array
 
 val value : t -> int -> int -> value
 val cells : t -> columns:int array -> offset:int -> limit:int -> string option array array

@@ -1,5 +1,4 @@
-status = "pending"
-reason = '''a cell cannot hold several values yet; vector columns are decided but not specified'''
+status = "active"
 title = "gradebookTable"
 section = "b2t2.md#example-tables"
 program = '''`gradebookTable`, with a vector of records in each cell'''

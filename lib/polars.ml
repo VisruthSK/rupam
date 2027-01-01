@@ -18,8 +18,12 @@ let choose condition yes no =
     [ P.Positional no ]
 ;;
 
-let dtype t =
+let rec dtype (t : T.t) =
   match T.levels t, T.scalar t with
+  | None, Nested vector -> P.Call (pl "List", [ P.Positional (dtype (T.position vector)) ])
+  | None, Record { fields; _ } ->
+    let field (name, t) = P.Str name, dtype (T.cell t) in
+    P.Call (pl "Struct", [ P.Positional (P.Dict (List.map field fields)) ])
   | Some levels, _ -> P.Call (pl "Enum", [ P.Positional (P.names levels) ])
   | None, Int -> pl "Int64"
   | None, Float -> pl "Float64"
@@ -204,6 +208,8 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
   else (
     match e.node with
     | Column n -> col n
+    | Field (record, n) ->
+      P.meth (P.Attribute (go record, "struct")) "field" [ P.Positional (P.Str n) ]
     | If (_, a, { node = Halt _; _ }) -> go a
     | If (c, a, b) -> choose (go c) (go a) (go b)
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])

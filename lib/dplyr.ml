@@ -374,6 +374,42 @@ let file_path names location =
     join base (String.split_on_char '/' s)
 ;;
 
+let rec cells ~scalar (typ : T.t) (written : C.expr list) =
+  match typ.base with
+  | Nested vector ->
+    let one (cell : C.expr) =
+      match cell.node with
+      | Absent -> R.Null
+      | List items -> cells ~scalar (T.position vector) items
+      | _ -> scalar cell
+    in
+    R.call "list" (List.map one written)
+  | Record { fields; _ } ->
+    let part (name, typ) =
+      let one (cell : C.expr) =
+        match cell.node with
+        | Record parts -> List.assoc name parts
+        | _ -> C.solved cell.span (T.optional typ) Absent
+      in
+      R.Named (name, cells ~scalar (T.cell typ) (List.map one written))
+    in
+    R.qualified
+      "dplyr"
+      "as_tibble"
+      [ R.Positional (R.Call (R.Name "list", List.map part fields)) ]
+  | _ ->
+    (match written with
+     | [] -> empty typ
+     | written -> R.call "c" (List.map scalar written))
+;;
+
+let rec field_path (e : C.expr) =
+  match e.node with
+  | Column name -> [ name ]
+  | Field (record, name) -> field_path record @ [ name ]
+  | _ -> invalid_arg "A field path starts at a column"
+;;
+
 let integer_columns (t : C.table) =
   List.filter_map (fun (n, typ) -> if T.scalar typ = Int then Some n else None) t.schema
 ;;
@@ -385,7 +421,7 @@ let summarise arguments = R.Call (R.Name "summarise", arguments)
 
 type column =
   { name : string
-  ; levels : T.scale option
+  ; holds : T.t
   ; values : R.expr
   }
 
@@ -456,6 +492,7 @@ module type TABLES = sig
     -> R.expr
 
   val rows : column list -> R.expr
+  val extract : R.expr -> name:string -> holds:T.t -> string list -> R.expr
   val bind_rows : R.expr list -> R.expr
   val builtin : Prelude.row -> R.expr list -> R.expr option
   val template : Function.native -> Host_code.t
@@ -800,6 +837,7 @@ module Make (Tables : TABLES) = struct
     let written = written checking names in
     match e.node with
     | Column n -> R.Column n
+    | Field (record, name) -> R.Dollar (go record, name)
     | Variable { stamp = 0; name } -> R.Name name
     | Variable id ->
       let value = R.Dollar (R.Name ".env", Host.name names id) in
@@ -1000,7 +1038,6 @@ module Make (Tables : TABLES) = struct
     | Tuple _
     | List _
     | Record _
-    | Field _
     | Embedded _ ->
       Diagnostic.fail
         ~span:e.span
@@ -1130,7 +1167,7 @@ module Make (Tables : TABLES) = struct
               in
               Computed (name, R.pipe computed (R.call "distinct" []))
             | Supplied { name; values; holds } ->
-              Supplied { name; levels = T.scale holds; values = scalar values })
+              Supplied { name; holds; values = scalar values })
           g.domains
     }
   ;;
@@ -1426,6 +1463,7 @@ module Make (Tables : TABLES) = struct
         | _ -> e
       in
       match e.node with
+      | Field _ when C.shape e = Columnar -> store e
       | Reduce (r, decision, x) when C.shape x = Columnar ->
         let x = rank x in
         let x =
@@ -1473,6 +1511,7 @@ module Make (Tables : TABLES) = struct
     in
     let step : C.step =
       match s.step with
+      | Mutate { value = { node = Field _; _ }; _ } as step -> step
       | Mutate m -> Mutate { m with value = rank m.value }
       | Filter x -> Filter (rank x)
       | Arrange keys -> Arrange (List.map (fun (x, d) -> ranked (rank x), d) keys)
@@ -1530,6 +1569,9 @@ module Make (Tables : TABLES) = struct
              (Option.fold filling ~none:[] ~some:(fun (f : C.fill) ->
                 List.map (fun level -> level, f.cell) levels))
       | Mutate { name; value; _ } when C.is_column name value -> input
+      | Mutate { name; value = { node = Field _; _ } as value; _ }
+        when not Tables.nests_ordered_windows ->
+        located (Tables.extract input ~name ~holds:value.typ (field_path value))
       | Mutate
           { name
           ; value =
@@ -1753,13 +1795,7 @@ module Make (Tables : TABLES) = struct
         , left_sources @ right_sources )
       | Rows columns ->
         let column (c : C.literal_column) =
-          { name = c.column
-          ; levels = T.scale c.holds
-          ; values =
-              (match c.cells with
-               | [] -> empty c.holds
-               | cells -> R.call "c" (List.map scalar cells))
-          }
+          { name = c.column; holds = c.holds; values = cells ~scalar c.holds c.cells }
         in
         Tables.rows (List.map column columns), [], []
       | Bind_rows tables ->
@@ -2116,10 +2152,11 @@ module Tibbles = struct
 
   let settle _ table = table
 
-  let held { levels; values; _ } =
-    Option.fold levels ~none:values ~some:(fun levels -> leveled levels values)
+  let held { holds; values; _ } =
+    Option.fold (T.scale holds) ~none:values ~some:(fun levels -> leveled levels values)
   ;;
 
+  let extract _ ~name:_ ~holds:_ _ = invalid_arg "dplyr reads a field where it is used"
   let builtin _ _ = None
   let template (native : Function.native) = native.r
   let add_months = add_months
@@ -2310,6 +2347,22 @@ let descending order =
 
 let polars_enum levels = R.Call (pl "Enum", [ R.Positional (R.strings levels) ])
 
+let rec cell_type (t : T.t) =
+  match t.base with
+  | Nested vector -> R.Call (pl "List", [ R.Positional (cell_type (T.position vector)) ])
+  | Record { fields; _ } ->
+    let field (name, t) = R.Named (name, cell_type (T.cell t)) in
+    R.Call (pl "Struct", List.map field fields)
+  | _ ->
+    (match T.scalar t with
+     | Int -> pl "Int64"
+     | Float -> pl "Float64"
+     | Bool -> pl "Boolean"
+     | Date -> pl "Date"
+     | Time -> pl "Time"
+     | _ -> pl "String")
+;;
+
 let polars_type t =
   match T.scalar t with
   | _ when T.levels t <> None -> polars_enum (Option.get (T.levels t))
@@ -2319,6 +2372,8 @@ let polars_type t =
   | Time -> pl "Time"
   | _ -> pl "String"
 ;;
+
+let as_column typ e = meth e "cast" [ R.Positional (polars_type typ) ]
 
 module Tidypolars = struct
   let order_column order =
@@ -2702,12 +2757,38 @@ module Tidypolars = struct
 
   let rows columns =
     let cells = List.map (fun c -> R.Named (c.name, c.values)) columns in
+    let typed table =
+      let cast c =
+        match c.holds.T.base with
+        | Nested _ | Record _ ->
+          let column = R.Call (pl "col", [ R.Positional (R.String c.name) ]) in
+          Some (R.Positional (meth column "cast" [ R.Positional (cell_type c.holds) ]))
+        | _ -> None
+      in
+      match List.filter_map cast columns with
+      | [] -> table
+      | casts -> meth table "with_columns" casts
+    in
     frame
       (R.qualified "dplyr" "as_tibble" [ R.Positional (R.Call (R.Name "list", cells)) ])
+    |> typed
     |> settle
          (List.filter_map
-            (fun c -> Option.map (fun levels -> c.name, levels) c.levels)
+            (fun c -> Option.map (fun levels -> c.name, levels) (T.scale c.holds))
             columns)
+  ;;
+
+  let extract input ~name ~holds path =
+    let column = R.Call (pl "col", [ R.Positional (R.String (List.hd path)) ]) in
+    let read record field =
+      meth (R.Dollar (record, "struct")) "field" [ R.Positional (R.String field) ]
+    in
+    let field = List.fold_left read column (List.tl path) in
+    meth
+      (frame input)
+      "with_columns"
+      [ R.Named (name, if (T.cell holds).base = Int then as_column holds field else field)
+      ]
   ;;
 
   let bind_rows tables =

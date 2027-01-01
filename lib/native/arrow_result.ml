@@ -13,6 +13,8 @@ type value =
   | Text of string
   | Date of int
   | Time of int
+  | List of value array
+  | Record of (string * value) array
 
 external value : t -> int -> int -> value = "rupam_arrow_value"
 

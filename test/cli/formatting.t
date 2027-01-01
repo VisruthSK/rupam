@@ -74,12 +74,12 @@
     Unexpected =>
   [123]
 
-Every reserved word stays quoted where it names a field.
+Every reserved word stays quoted in a record, but not after a dot.
 
   $ printf 'x := {`end` = 1, `set` = 2, `import` = 3}\ny := x.`end`\n' > reserved.rp
   $ rupam fmt reserved.rp
   x := {`end` = 1, `set` = 2, `import` = 3}
-  y := x.`end`
+  y := x.end
 
 Quoted names stay quoted in types, patterns, variants and parameters.
 

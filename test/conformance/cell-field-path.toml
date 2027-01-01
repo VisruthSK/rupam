@@ -1,0 +1,22 @@
+status = "active"
+title = "Field of a record in a cell"
+section = "tables.md#records-and-vectors-in-cells"
+program = '''`mutate(login := owner.login, site := owner.site)`'''
+expected = '''each row's field; `site` stays optional'''
+
+[run]
+source = '''
+repos := Table(
+  [
+    {id = 1, owner = {login = "ada", site = Some("a.org")}, tags = ["x", "y"]},
+    {id = 2, owner = {login = "bob", site = None}, tags = []}
+  ]
+)
+result := repos |> mutate(login := owner.login, site := owner.site) |> select(id, login, site)
+'''
+
+[expect]
+type = '''Table<{id: Int, login: String, site: String?}>'''
+value = '''id,login,site
+1,"ada","a.org"
+2,"bob",None'''
