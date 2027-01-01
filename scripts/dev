@@ -124,7 +124,8 @@ Expected output and formatting
 scripts/dev diff                show changed expect and cram output, to read before promoting
 scripts/dev promote             accept changed expect and cram output, with LF line endings
 scripts/dev fmt                 format and fix OCaml (dune), Rupam (rupam fmt), Python (ruff) and R (air, jarl)
-scripts/dev fmt-check           fail if formatting or lints differ (the pre-commit hook)
+scripts/dev fmt-check           fail if formatting or lints differ; --staged, as the pre-commit hook runs it,
+                                checks .rp files only when the commit touches one or their formatter
 scripts/dev rupam-fmt-check     fail if a tracked .rp file is not in rupam fmt form
 scripts/dev style-check         the Python, R and shell part of fmt-check: ruff, air, jarl and shellcheck,
                                 pinned in pyproject.toml
@@ -234,6 +235,37 @@ worktree() {
 with_venv() {
   sync_venv
   RUPAM_REVISION='' PATH="$venv_bin:$PATH" "$@"
+}
+
+formatter_modules=(contract diagnostic display format frontend identifier integer lexer location
+  parser regex syntax tap unicode)
+
+staged_for_rupam_fmt() {
+  local module paths=('*.rp' dev/fmt dune dune-project lib/dune '*.opam' '*.opam.locked')
+  for module in "${formatter_modules[@]}"; do paths+=("lib/$module.ml*"); done
+  ! git diff --cached --no-ext-diff --quiet -- "${paths[@]}"
+}
+
+check_formatter_modules() {
+  local objects=$build/default/lib/.rupam.objs/native
+  local listed used='Diagnostic Format Frontend' previous=
+  while [ "$used" != "$previous" ]; do
+    previous=$used
+    used=$(
+      for module in $previous; do
+        echo "$module"
+        unprivileged ocamlobjinfo "$objects/rupam__$module.cmx" |
+          sed -n 's/.*Rupam__\([A-Za-z_]*\).*/\1/p'
+      done | sort -u
+    )
+  done
+  listed=$(printf '%s\n' "${formatter_modules[@]}" | sort)
+  used=$(echo "$used" | tr '[:upper:]' '[:lower:]' | sort)
+  if [ "$listed" != "$used" ]; then
+    echo "scripts/dev: formatter_modules must list the modules rupam fmt uses:" >&2
+    echo "$used" >&2
+    return 1
+  fi
 }
 
 rupam_fmt() {
@@ -636,8 +668,12 @@ case "${1:-}" in
     rupam_fmt
     style
     ;;
-  fmt-check) dune build @fmt && rupam_fmt check && style check ;;
-  rupam-fmt-check) rupam_fmt check ;;
+  fmt-check)
+    dune build @fmt
+    if [ "${2:-}" != --staged ] || staged_for_rupam_fmt; then rupam_fmt check; fi
+    style check
+    ;;
+  rupam-fmt-check) rupam_fmt check && check_formatter_modules ;;
   style-check) style check ;;
 
   eval) here dev/rupam_dev.exe "$@" ;;
