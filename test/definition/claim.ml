@@ -156,7 +156,7 @@ let helper name parameters =
 ;;
 
 let takes_a_column = function
-  | "length" | "rev" | "unique" | "n_col" -> false
+  | "length" | "rev" | "keep" | "unique" | "n_col" -> false
   | _ -> true
 ;;
 

@@ -328,7 +328,12 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
           ~some:(fun h -> fst (Helper.declared ctx.level h))
       | Reduction _ | Coalesce -> []
     in
-    if List.length expected = List.length values
+    let is_function (x : Syntax.expr) =
+      match x.form with
+      | Lambda _ -> true
+      | _ -> false
+    in
+    if List.exists is_function values && List.length expected = List.length values
     then functions_last ctx expected values
     else List.map ctx.expr values
   in
