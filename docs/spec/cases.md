@@ -589,6 +589,8 @@ results are compared. A pending case is specified but not yet implemented.
 | cell-join-by-record | Record as a join key | `inner_join(other, by = owner)` | `unsupported-feature`: a field joins, a whole record does not | active |
 | cell-join-record | Record column of a joined table | `left_join` that finds no match | the missing record gives missing fields | active |
 | cell-missing-record | Field of a missing record in a cell | `owner.login` where a row has no owner | `None`, and the field is optional | active |
+| cell-rename-field | A field path given to rename | `rename(name := owner.name)` | `unsupported-feature`, naming `mutate` | active |
+| cell-select-others | A field path beside every other column | `select(..., name := owner.name)` | `unsupported-feature`, naming `mutate` | active |
 | cell-values-kept | Records and vectors beside other columns | `filter` and `arrange` by another column | each cell stays with its row, an empty vector included | active |
 | cell-vector-length | Vector in a cell as a value | `mutate(n := length(tags))` | the number of items in each row | pending |
 | optional-record-field-path | Path through an optional record | `person.home.city` with a missing `home` | `None` for a missing record at any depth | active |
