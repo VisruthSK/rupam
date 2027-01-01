@@ -26,12 +26,6 @@ type part =
 
 let element (c : column) = Ground.scalar c.typ
 
-let nested (typ : Ground.t) =
-  match typ.base with
-  | Nested _ | Record _ -> true
-  | _ -> false
-;;
-
 let rec literal (typ : Ground.t) (value : Arrow_result.value) =
   match value with
   | Missing -> "None"
@@ -128,7 +122,7 @@ let of_arrow ?columns arrow ~ordering ~offset ~limit fields =
         (fun i name ->
            let typ = List.assoc name fields in
            let cells =
-             if nested typ
+             if Ground.held typ
              then
                Array.mapi
                  (fun row _ ->

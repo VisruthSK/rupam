@@ -1,0 +1,13 @@
+status = "active"
+title = "Filling a vector from one of another length"
+section = "types.md#shapes-and-lifting"
+program = '''`coalesce([None, 2, None], rev([5]))`'''
+expected = '''type error: both lengths are known'''
+
+[run]
+source = '''
+coalesce([None, 2, None], rev([5]))
+'''
+
+[expect]
+diagnostic = "type-mismatch"

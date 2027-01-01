@@ -1,0 +1,14 @@
+status = "active"
+title = "A constant divisor of zero"
+section = "types.md#constants"
+program = '''`1 / (n - 3)` where `n` is the length of a vector of three'''
+expected = '''a static `refinement-required` error'''
+
+[run]
+source = '''
+n := length([1, 2, 3])
+1 / (n - 3)
+'''
+
+[expect]
+diagnostic = "refinement-required"

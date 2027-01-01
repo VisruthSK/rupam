@@ -412,7 +412,7 @@ let rec from_json (typ : Ground.t) (json : Yojson.Safe.t) : Arrow_result.value =
 
 let parquet_cell (typ : Ground.t) = function
   | None -> "None"
-  | Some json when Page.nested typ ->
+  | Some json when Ground.held typ ->
     Page.literal typ (from_json typ (Yojson.Safe.from_string json))
   | Some text when Ground.levels typ <> None -> text
   | Some text ->
@@ -438,7 +438,7 @@ let parquet_cell (typ : Ground.t) = function
 
 let script_rows schema path =
   let json (name, typ) =
-    if Page.nested typ
+    if Ground.held typ
     then (
       let column = "\"" ^ name ^ "\"" in
       Some (Printf.sprintf "to_json(%s) AS %s" column column))

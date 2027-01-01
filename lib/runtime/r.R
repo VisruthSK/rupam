@@ -165,7 +165,11 @@ rp_each <- function(f, ...) {
   if (length(unique(lengths(vectors))) > 1L) {
     rp_fail(
       "length-mismatch",
-      "Vectors of different lengths do not combine; no recycling"
+      paste0(
+        "cannot combine vectors of different lengths: they have ",
+        paste(sort(unique(lengths(vectors))), collapse = " and "),
+        " items"
+      )
     )
   }
   unname(do.call(Map, c(list(f), vectors)))
