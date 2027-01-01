@@ -103,7 +103,7 @@ jobs:
           cygpath -w "$PWD/scripts/lld" >> "$GITHUB_PATH"
           echo "FLEXLINKFLAGS=-link -fuse-ld=lld" >> "$GITHUB_ENV"
       - if: env.RUN_COMPILER == 'true'
-        run: dune build @all
+        run: dune build
 
       - if: env.RUN_COMPILER == 'true'
         uses: astral-sh/setup-uv@v10.4.2
@@ -139,10 +139,62 @@ jobs:
           cache: false
 
       - if: env.RUN_COMPILER == 'true' && runner.os != 'Windows'
-        run: scripts/dev check
+        run: scripts/dev unit
       - if: failure() && env.RUN_COMPILER == 'true' && runner.os != 'Windows'
         run: cat _build/log/*.log
       - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
         run: uv run --locked dune runtest
-      - if: env.RUN_COMPILER == 'true' && runner.os == 'Windows'
+      - if: "!cancelled() && env.RUN_COMPILER == 'true'"
         run: uv run --locked dune build @integration
+      - name: Restore the results of generated programs
+        if: "!cancelled() && env.RUN_COMPILER == 'true' && github.event_name == 'pull_request' && !matrix.fresh"
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: .generated-cache
+          key: generated-r-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: generated-r-${{ runner.os }}-${{ runner.arch }}-
+      - name: Run the generated programs
+        if: "!cancelled() && env.RUN_COMPILER == 'true'"
+        env:
+          DUNE_CACHE: ${{ github.event_name == 'pull_request' && !matrix.fresh && 'enabled' || 'enabled-except-user-rules' }}
+          DUNE_CACHE_ROOT: ${{ github.workspace }}/.generated-cache
+        run: |
+          uv run --locked dune build @generated
+          ran=$(dune trace cat | grep '"name":"finish"' | grep -cE '"--vanilla","scripts' || true)
+          echo "$ran of $(find _build/default/test/scripts -name '*.out' | wc -l) generated programs ran"
+      - name: Save the results of generated programs
+        if: env.RUN_COMPILER == 'true' && github.event_name == 'pull_request' && !matrix.fresh
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .generated-cache
+          key: generated-r-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Show where the time of the tests goes
+        if: env.RUN_COMPILER == 'true' && runner.os == 'Linux'
+        run: |
+          cat > "$RUNNER_TEMP/times.py" <<'PYTHON'
+          import collections, json, re, sys
+          runs = [json.loads(line) for line in sys.stdin]
+          runs = [r for r in runs if r["cat"] == "process" and r["name"] == "finish"]
+          begin = min(r["ts"] for r in runs)
+          groups = collections.defaultdict(list)
+          for r in runs:
+              program, args = r["args"]["prog"], r["args"]["process_args"]
+              name = re.split(r"[/\\]", program)[-1]
+              if "--vanilla" in args and any(a.startswith("scripts") for a in args):
+                  kind = "generated program"
+              elif re.search(r"ocaml|menhir|gcc|ppx|^ar$|^ld", name):
+                  kind = "compiling"
+              else:
+                  kind = " ".join([name, *[a for a in args if len(a) < 30][:3]])
+              groups[kind].append((r["ts"] - begin, r["ts"] + r["dur"] - begin))
+          print(f"TIMES wall {max(r['ts'] + r['dur'] for r in runs) - begin:.0f}s")
+          total = lambda spans: sum(b - a for a, b in spans)
+          for kind, spans in sorted(groups.items(), key=lambda g: -total(g[1]))[:25]:
+              first, last = min(a for a, _ in spans), max(b for _, b in spans)
+              print(f"TIMES {total(spans):.0f}s in {len(spans)} runs, {first:.0f}s to {last:.0f}s: {kind}")
+          PYTHON
+          for trace in _build/trace.csexp.old _build/trace.csexp; do
+            echo "TIMES $trace"
+            dune trace cat --trace-file "$trace" | python3 "$RUNNER_TEMP/times.py"
+          done

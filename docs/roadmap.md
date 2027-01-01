@@ -545,7 +545,8 @@ Tried whenever there is room, with no milestone depending on them:
   retained as indexes and incrementally maintained results, each once a
   profile shows the need ([results brief](briefs/result-architecture.md),
   part 4).
-- Dune package management once its Windows support is stable.
+- Dune package management, which would also cache the compiler in CI, once a
+  dune release has [the Windows fix](https://github.com/ocaml/dune/pull/19251).
 - `repeat` ([Future](spec/future.md)).
 - Test coverage with `bisect_ppx`.
 - Human and AI comparative evaluation: analysts and agents doing the same

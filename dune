@@ -1,0 +1,11 @@
+(alias
+ (name default)
+ (deps
+  (alias all)
+  (alias_rec bin/all)
+  (alias_rec dev/all)
+  (alias_rec docs/all)
+  (alias_rec lib/all)
+  (alias_rec reference/all)
+  (alias_rec vendor/all)
+  (alias test/default)))

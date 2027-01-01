@@ -11,3 +11,4 @@ vendor/nanoarrow/*
 vendor/tzdata/data/
 examples/trips.parquet
 /bench/
+.generated-cache/

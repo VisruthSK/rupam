@@ -230,6 +230,11 @@ the dialect it occurred in.
   `@integration` alias) compile and run programs in R and Python and print
   their results, so agreement between dialects is a snapshot diff.
   `scripts/dev promote` accepts intended changes.
+- **Generated dplyr programs** (the `@generated` alias) are the conformance
+  fixtures compiled to dplyr. Each one runs in a rule of its own, so it runs
+  again only when the program, its data, R or a package changes, and its result
+  is compared with the fixture every time. On a pull request, CI restores the
+  results of programs that have not changed; `main` runs every program.
 - **Viewer frames.** The viewer renders to an in-memory cell grid at a fixed
   size. A test drives it with keys and compares frames as text.
 - **Differential tests** (`qcheck`). Generate well-typed TransformIR programs and
