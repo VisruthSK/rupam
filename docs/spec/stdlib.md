@@ -182,8 +182,8 @@ inheriting conflicting regex semantics.
 ## Dates and times
 
 `today()`, `now()` (top-level effects), `year`, `month`, `day`, `wday`, `yday`,
-`hour`, `minute`, `second`, `floor_date(x, unit)`, `to_zone`, `assume_zone`,
-`days`, `hours`, `minutes`, `seconds` (durations), `months`, `years`
+`hour`, `minute`, `second`, `floor_date(x, unit)`, `to_zone`,
+`hours`, `minutes`, `seconds` (durations), `days`, `months`, `years`
 (periods), `between(x, lo, hi)` (inclusive bounds).
 Use the proleptic Gregorian calendar, Monday = 1 for `wday`, and one-based
 month/day/year-day. Calendar operations and formatting use the locked zone
@@ -197,7 +197,8 @@ limitation of Python's `datetime.date`, not a design choice;
 see [Wider date range](future.md#wider-date-range).
 See [Types](types.md#dates-and-times) for arithmetic and DST rules.
 `floor_date` units are `"year"`, `"month"` and `"week"` (weeks start on
-Monday); the unit is a [constant](types.md#constants). `parse_date(s, format)`
+Monday), and for a date-time also `"day"`, `"hour"` and `"minute"`; the unit is a
+[constant](types.md#constants). `parse_date(s, format)`
 takes a constant format in ISO 8601 notation: `YYYY` is a four-digit year, `MM` a two-digit
 month and `DD` a two-digit day, each written exactly once, and every other
 character matches itself, as in `"DD/MM/YYYY"`. Any other run of `Y`, `M` or
@@ -207,6 +208,17 @@ minutes. The format is checked statically and consumes the whole string.
 Text that does not match, or names no real date such as `2026-02-30`, is a
 [parse failure](#parsing). A real date outside the supported range is a
 capability error even with `invalid = none`.
+
+`parse_datetime(s, format, zone)` takes the same notation with times: `hh`, `mm`
+and `ss` are a two-digit hour, minute and second, as in `"YYYY-MM-DD hh:mm:ss"`.
+`ss.s` also matches one to six digits after the point; seven or more are a parse
+failure, so nothing is rounded. `Z` matches an offset from UTC, as in
+`"YYYY-MM-DDThh:mm:ssZ"`: `-08:00`, `-0800`, or a plain `Z`, which means UTC. A
+format with `Z` needs an offset in every row.
+
+Text without an offset is read in `zone`. An offset sets the instant, and `zone`
+is then only the zone of the result's type, which decides how it is shown. It is
+not an error when the two differ.
 
 ## Vectors
 
