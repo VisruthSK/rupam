@@ -1,0 +1,16 @@
+status = "active"
+title = "Vectors whose lengths come from data"
+section = "types.md#shapes-and-lifting"
+program = '''`v + w`, where `w` holds fewer rows of the same table'''
+expected = '''a `length-mismatch` in checked execution'''
+
+[run]
+source = '''
+t := Table([{x = 1}, {x = 2}])
+v := t |> arrange(x) |> pull(x)
+w := t |> filter(x > 1) |> arrange(x) |> pull(x)
+v + w
+'''
+
+[expect]
+diagnostic = "length-mismatch"

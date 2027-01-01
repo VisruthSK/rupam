@@ -251,7 +251,11 @@ from observation order. Vectors have an intrinsic position order.
   subject stands for all of it, so a reduction in an arm reads every element.
   Lifted vectors must have equal lengths: a mismatch is a type error when
   both lengths are known statically and a dynamic `length-mismatch` error
-  otherwise.
+  otherwise. A length is known statically when it follows from the program: from
+  a list, a range, a slice or `map`, through names, functions, `if` and `match`.
+  It may also be known only as the length of another vector: `rev(v) + v` needs
+  no check, whatever `v` holds. Checked execution compares the lengths of the
+  other vectors, such as two columns pulled from tables.
 - Reduction and transform constraints propagate through calls and higher-order
   functions, separately for each parameter. A consumed collection is the
   entire vector or current group; a scalar reduction broadcasts to that group

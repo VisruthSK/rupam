@@ -84,13 +84,7 @@ let within (outer : Syntax.span) (inner : Syntax.span) =
 
 let is_vector (typ : T.t) = T.shape_now typ.shape = Some Vector
 
-let doing (e : C.expr) =
-  match e.node with
-  | Binary (op, _, _) -> Syntax.binary_verb op
-  | _ -> "combine"
-;;
-
-let evaluate ~callee named e =
+let evaluate ~callee known e =
   let steps = ref 0 in
   let spend n =
     if n > step_limit - !steps then raise Exhausted;
@@ -147,27 +141,6 @@ let evaluate ~callee named e =
       ignore (every (visited e));
       raise Not_constant
     in
-    let operand (x : C.expr) items : Diagnostic.operand =
-      let name =
-        match x.node with
-        | Variable id when Stamps.mem id.stamp named -> Some id.name
-        | _ -> None
-      in
-      { name; length = List.length items; at = x.span }
-    in
-    let side_by_side xs =
-      let vector (x : C.expr) =
-        if not (is_vector x.typ)
-        then None
-        else (
-          match here x with
-          | List items -> Some (operand x items)
-          | _ -> None
-          | exception (Not_constant | Diagnostic.Error _) -> None)
-      in
-      Diagnostic.same_length e.span ~doing:"combine" (List.filter_map vector xs);
-      unknown ()
-    in
     let each ?by_item xs f : value =
       let by_item = Option.value by_item ~default:(List.map (Fun.const true) xs) in
       let values = every xs in
@@ -186,11 +159,15 @@ let evaluate ~callee named e =
         let operands =
           List.concat
             (List.map2
-               (fun x (items, _) -> List.map (operand x) (Option.to_list items))
+               (fun (x : C.expr) (items, _) ->
+                  List.map
+                    (fun items : Diagnostic.operand ->
+                       { name = None; length = List.length items; at = x.span })
+                    (Option.to_list items))
                xs
                columns)
         in
-        Diagnostic.same_length e.span ~doing:(doing e) operands;
+        Diagnostic.same_length e.span ~doing:"combine" operands;
         match operands with
         | [] -> raise Not_constant
         | { length; _ } :: _ ->
@@ -290,9 +267,7 @@ let evaluate ~callee named e =
          Bool (List.exists (Value.equal_values v) items)
        | _ -> raise Not_constant)
     | Match ({ node = Tuple xs; _ }, _)
-      when List.exists (fun (x : C.expr) -> is_vector x.typ) xs -> side_by_side xs
-    | If (c, yes, no) when is_vector c.typ -> side_by_side [ c; yes; no ]
-    | Coalesce (x, instead) when is_vector e.typ -> side_by_side [ x; instead ]
+      when List.exists (fun (x : C.expr) -> is_vector x.typ) xs -> unknown ()
     | Match (x, arms) when not (is_vector x.typ) ->
       let v = here x in
       let taken (arm : C.arm) =
@@ -431,7 +406,7 @@ let evaluate ~callee named e =
     | ((Int _ | Float _) as v), (Int | Float | Var _) -> v
     | _ -> raise Not_constant
   in
-  match eval named e with
+  match eval known e with
   | v -> Value v
   | exception (Not_constant | Exhausted) -> Unknown
   | exception Diagnostic.Error d -> Fails d

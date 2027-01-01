@@ -1,0 +1,13 @@
+status = "active"
+title = "round to a vector of digits"
+section = "types.md#shapes-and-lifting"
+program = '''`round([1.5, 2.5, 3.5], rev([1]))`'''
+expected = '''type error: the vectors have different, known lengths'''
+
+[run]
+source = '''
+round([1.5, 2.5, 3.5], rev([1]))
+'''
+
+[expect]
+diagnostic = "type-mismatch"

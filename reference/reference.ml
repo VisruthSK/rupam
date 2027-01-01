@@ -368,7 +368,7 @@ let rec eval env ?rows (e : C.expr) =
     if List.exists (fun (_, v) -> v = Missing) values
     then Missing
     else eval (values @ env) ?rows body
-  | Each (bound, body) ->
+  | Each ({ vectors = bound; lengths = agreement }, body) ->
     let vectors =
       List.map
         (fun ((id : C.id), x) ->
@@ -379,6 +379,8 @@ let rec eval env ?rows (e : C.expr) =
     in
     (match List.sort_uniq compare (List.map (fun (_, xs) -> List.length xs) vectors) with
      | [] | [ _ ] -> ()
+     | _ when agreement = Equal_lengths ->
+       invalid_arg "Vectors proved to have equal lengths do not"
      | lengths -> refuse e (Unequal_lengths lengths));
     let length = List.length (snd (List.hd vectors)) in
     List

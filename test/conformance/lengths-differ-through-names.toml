@@ -1,0 +1,15 @@
+status = "active"
+title = "Vectors of different lengths under names"
+section = "types.md#shapes-and-lifting"
+program = '''`a + b`, where `b` is `rev([1])`'''
+expected = '''type error: the vectors have different, known lengths'''
+
+[run]
+source = '''
+a := [1, 2, 3]
+b := rev([1])
+a + b
+'''
+
+[expect]
+diagnostic = "type-mismatch"

@@ -879,7 +879,9 @@ module Make (Tables : TABLES) = struct
        | None -> R.Binary (operator op, go a, go b))
     | Require x -> present checking (branch x)
     | Count -> double (R.qualified "dplyr" "n" [])
-    | Each ([ (id, ({ node = Sequence _; _ } as range)) ], { node = Convert x; _ })
+    | Each
+        ( { vectors = [ (id, ({ node = Sequence _; _ } as range)) ]; _ }
+        , { node = Convert x; _ } )
       when x.node = Variable id -> go range
     | Sequence ({ node = Constant (Int first); _ }, { node = Count; _ })
       when first = Integer.one -> Tables.places

@@ -68,6 +68,7 @@ and env =
   ; aliases : (string * (string list * Syntax.annotation)) list
   ; known : Interval.t Stamps.t
   ; constants : Constant.known
+  ; lengths : Length.known
   ; variants : (string * (string * T.scheme) list) list
   ; missing : C.policy option
   ; group_missing : C.policy option
@@ -126,6 +127,7 @@ let empty ?(inputs = offline) ~library ~defined ~directory ~strict () =
   ; aliases = []
   ; known = Stamps.empty
   ; constants = Stamps.empty
+  ; lengths = Length.nothing
   ; variants = []
   ; missing = None
   ; group_missing = None

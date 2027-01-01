@@ -1,0 +1,13 @@
+status = "active"
+title = "pmax of vectors of different lengths"
+section = "types.md#shapes-and-lifting"
+program = '''`pmax([1, 2, 3], rev([1]))`'''
+expected = '''type error: the vectors have different, known lengths'''
+
+[run]
+source = '''
+pmax([1, 2, 3], rev([1]))
+'''
+
+[expect]
+diagnostic = "type-mismatch"

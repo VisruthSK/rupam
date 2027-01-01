@@ -92,7 +92,7 @@ let violation items =
     | Lift (named, body) ->
       List.iter (fun (_, value) -> walk scope value) named;
       within (List.map (fun (id, value) -> id, value.typ) named) body
-    | Each (named, body) ->
+    | Each ({ vectors = named; _ }, body) ->
       List.iter (fun (_, value) -> walk scope value) named;
       let item (value : expr) =
         Option.value (Ground.vector_element value.typ) ~default:value.typ

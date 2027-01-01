@@ -1,0 +1,14 @@
+status = "active"
+title = "Vectors of different lengths in a helper"
+section = "types.md#shapes-and-lifting"
+program = '''`add([1, 2, 3], rev([1]))` with `add(x, y) := x + y`'''
+expected = '''type error: the vectors have different, known lengths'''
+
+[run]
+source = '''
+add(x, y) := x + y
+add([1, 2, 3], rev([1]))
+'''
+
+[expect]
+diagnostic = "type-mismatch"

@@ -56,6 +56,11 @@ type ties =
   | Dense_ties
 [@@deriving sexp_of]
 
+type agreement =
+  | Equal_lengths
+  | Unproved_lengths
+[@@deriving sexp_of]
+
 type _ phase =
   | Unsolved : Types.t phase
   | Solved : Ground.t phase
@@ -89,9 +94,7 @@ and ('t, 'g) form =
   | Lift :
       (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
       -> (Ground.t, 'g) form
-  | Each :
-      (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
-      -> (Ground.t, 'g) form
+  | Each : 'g aligned * (Ground.t, 'g) expression -> (Ground.t, 'g) form
   | If of ('t, 'g) expression * ('t, 'g) expression * ('t, 'g) expression
   | Coalesce of ('t, 'g) expression * ('t, 'g) expression
   | Require of ('t, 'g) expression
@@ -113,6 +116,11 @@ and ('t, 'g) form =
   | Foreign of string * string * ('t, 'g) expression list
   | Text of ('t, 'g) part list
   | Embedded of 'g
+
+and 'g aligned =
+  { vectors : (id * (Ground.t, 'g) expression) list
+  ; lengths : agreement
+  }
 
 and ('t, 'g) definition =
   { parameters : (id * 't) list
@@ -202,7 +210,7 @@ let parts (type t g) (node : (t, g) form) : (t, g) expression list =
   | Slice (x, a, b) -> (x :: Option.to_list a) @ Option.to_list b
   | If (a, b, c) -> [ a; b; c ]
   | Lift (bound, body) -> body :: List.map snd bound
-  | Each (bound, body) -> body :: List.map snd bound
+  | Each ({ vectors; _ }, body) -> body :: List.map snd vectors
   | Match (x, arms) ->
     x :: List.concat_map (fun (a : _ branch) -> a.body :: Option.to_list a.guard) arms
   | Apply (g, xs) -> g :: xs
@@ -635,6 +643,9 @@ module type TRAVERSAL = sig
   val replace : (id * 't tree) list -> 't tree -> 't tree
   val operands : 't tree -> (('t, 't grammar) demand * 't tree) list
   val mentions : id list -> 't tree -> bool
+  val align : (id * Ground.t tree) list -> Ground.t grammar aligned
+  val measure : Length.known -> Ground.t tree -> Length.t option
+  val line_up : named:(id -> bool) -> Length.known -> Ground.t tree -> Ground.t tree
   val unnamed : Ground.t tree -> Ground.t tree
 
   val computed_domain
@@ -764,6 +775,110 @@ module Traversal (Grammar : GRAMMAR) = struct
       arms
   ;;
 
+  let rec measure known (e : Ground.t tree) : Length.t option =
+    let vector (x : Ground.t tree) = Ground.is_vector x.typ in
+    let both f a b =
+      match measure known a, measure known b with
+      | Some a, Some b -> f a b
+      | _ -> None
+    in
+    let same a b = if Length.equal a b then Some a else None in
+    let without ids known =
+      List.fold_left (fun known (id : id) -> Length.forget id.stamp known) known ids
+    in
+    let inside ids xs body =
+      let given = List.map2 (fun (id : id) x -> id.stamp, x, measure known x) ids xs in
+      let inner =
+        List.fold_left
+          (fun inner (stamp, _, found) ->
+             match found with
+             | Some found -> Length.add stamp found inner
+             | None -> Length.forget stamp inner)
+          known
+          given
+      in
+      let hidden (stamp, x, found) =
+        if found = None && vector x then Some stamp else None
+      in
+      let hidden = List.filter_map hidden given in
+      Option.bind (measure inner body) (fun found ->
+        if List.exists (Length.mentions found) hidden then None else Some found)
+    in
+    match e.node with
+    | Constant (Int i | Number i) -> Some (Length.exactly (Integer.to_int i))
+    | List xs -> Some (Length.exactly (List.length xs))
+    | Variable id when id.stamp <> 0 ->
+      (match Length.find known id.stamp with
+       | None when vector e -> Some (Length.of_vector id.stamp)
+       | found -> found)
+    | Each ({ vectors; _ }, _) -> List.find_map (fun (_, x) -> measure known x) vectors
+    | Builtin (Map_each, [ xs; _ ]) | Convert xs | Nominal xs | Require xs ->
+      measure known xs
+    | Let (id, value, body) -> inside [ id ] [ value ] body
+    | Call { inline; _ } -> measure known inline
+    | Invoke (_, Some { parameters; meaning }, xs) ->
+      inside (List.map fst parameters) xs meaning
+    | Apply ({ node = Lambda (ids, body); _ }, xs) when List.compare_lengths ids xs = 0 ->
+      inside ids xs body
+    | If (_, a, b) | Coalesce (a, b) -> both same a b
+    | Match (_, { pattern; body; _ } :: arms) ->
+      let arm pattern body =
+        let ids = pattern_ids pattern in
+        Option.bind
+          (measure (without ids known) body)
+          (fun found ->
+             if List.exists (fun (id : id) -> Length.mentions found id.stamp) ids
+             then None
+             else Some found)
+      in
+      List.fold_left
+        (fun found (other : _ branch) ->
+           match found, arm other.pattern other.body with
+           | Some a, Some b -> same a b
+           | _ -> None)
+        (arm pattern body)
+        arms
+    | Sequence (first, last) -> both Length.between first last
+    | Slice (xs, first, last) ->
+      let edge otherwise = Option.fold ~none:otherwise ~some:(measure known) in
+      (match edge (Some (Length.exactly 1)) first, edge (measure known xs) last with
+       | Some first, Some last -> Length.between first last
+       | _ -> None)
+    | Binary (Add, a, b) when Ground.scalar e.typ = Int ->
+      both (fun a b -> Some (Length.sum a b)) a b
+    | Binary (Sub, a, b) when Ground.scalar e.typ = Int ->
+      both (fun a b -> Some (Length.difference a b)) a b
+    | Builtin (Accumulate, [ xs; first; { node = Lambda ([ total; item ], body); _ } ]) ->
+      let step =
+        match body.node with
+        | Binary (Add, { node = Variable v; _ }, step) when v.stamp = total.stamp ->
+          measure (without [ total; item ] known) step
+        | _ -> None
+      in
+      (match Option.bind step Length.number with
+       | Some n when not (vector e) ->
+         both (fun first xs -> Some (Length.sum first (Length.times n xs))) first xs
+       | _ -> None)
+    | _ -> None
+  ;;
+
+  let agreement known vectors =
+    match List.map (fun (_, x) -> measure known x) vectors with
+    | [] | [ _ ] -> Equal_lengths
+    | Some first :: rest
+      when List.for_all (Option.fold ~none:false ~some:(Length.equal first)) rest ->
+      Equal_lengths
+    | _ -> Unproved_lengths
+  ;;
+
+  let align vectors = { vectors; lengths = agreement Length.nothing vectors }
+
+  let realign aligned vectors =
+    if List.for_all2 (fun (_, x) (_, y) -> x == y) aligned.vectors vectors
+    then { aligned with vectors }
+    else align vectors
+  ;;
+
   let map_form (type t) (f : t tree -> t tree) (e : t tree) : (t, t Grammar.t) form =
     let bound = List.map (fun (id, x) -> id, f x) in
     match e.node with
@@ -787,7 +902,7 @@ module Traversal (Grammar : GRAMMAR) = struct
     | Convert x -> Convert (f x)
     | Nominal x -> Nominal (f x)
     | Lift (values, body) -> Lift (bound values, f body)
-    | Each (values, body) -> Each (bound values, f body)
+    | Each (aligned, body) -> Each (realign aligned (bound aligned.vectors), f body)
     | If (a, b, c) -> If (f a, f b, f c)
     | Coalesce (a, b) -> Coalesce (f a, f b)
     | Require x -> Require (f x)
@@ -863,7 +978,7 @@ module Traversal (Grammar : GRAMMAR) = struct
          let bound =
            match x.node with
            | Lift (bound, _) -> List.map fst bound
-           | Each (bound, _) -> List.map fst bound
+           | Each ({ vectors; _ }, _) -> List.map fst vectors
            | Let (id, _, _) -> [ id ]
            | Lambda (ids, _) -> ids
            | Match (_, arms) ->
@@ -898,7 +1013,7 @@ module Traversal (Grammar : GRAMMAR) = struct
            match e.node with
            | Variable v -> Variable (f v)
            | Lift (b, body) -> Lift (bound b, body)
-           | Each (b, body) -> Each (bound b, body)
+           | Each (b, body) -> Each (realign b (bound b.vectors), body)
            | Let (i, v, body) -> Let (f i, v, body)
            | Lambda (ids, body) -> Lambda (List.map f ids, body)
            | Match (s, arms) ->
@@ -930,6 +1045,63 @@ module Traversal (Grammar : GRAMMAR) = struct
        | None -> e)
     | Embedded g -> remake e (Embedded (Grammar.map (replace bindings) g))
     | _ -> map (replace bindings) e
+  ;;
+
+  let rec doing (body : Ground.t tree) =
+    match body.node with
+    | Binary (op, _, _) -> Syntax.binary_verb op
+    | Lift (_, body) | Let (_, _, body) -> doing body
+    | _ -> "combine"
+  ;;
+
+  module Visited = Hashtbl.Make (struct
+      type t = Ground.t tree
+
+      let equal = ( == )
+      let hash (e : t) = Hashtbl.hash e.span
+    end)
+
+  let line_up ~named known e =
+    let visited = Visited.create 16 in
+    let rec line_up known (e : Ground.t tree) =
+      match Visited.find_opt visited e with
+      | Some lined -> lined
+      | None ->
+        let lined = line_up_node known e in
+        Visited.add visited e lined;
+        lined
+    and line_up_node known e =
+      match e.node with
+      | Let (id, value, body) ->
+        let value = line_up known value in
+        let known =
+          Option.fold (measure known value) ~none:known ~some:(fun found ->
+            Length.add id.stamp found known)
+        in
+        remake e (Let (id, value, line_up known body))
+      | Each ({ vectors; _ }, body) ->
+        let vectors = List.map (fun (id, x) -> id, line_up known x) vectors in
+        Diagnostic.same_length
+          e.span
+          ~doing:(doing body)
+          (List.filter_map
+             (fun (_, (x : Ground.t tree)) ->
+                let name =
+                  match x.node with
+                  | Variable id when named id -> Some id.name
+                  | _ -> None
+                in
+                Option.map
+                  (fun length : Diagnostic.operand -> { name; length; at = x.span })
+                  (Option.bind (measure known x) Length.number))
+             vectors);
+        remake
+          e
+          (Each ({ vectors; lengths = agreement known vectors }, line_up known body))
+      | Embedded g -> remake e (Embedded (Grammar.map (line_up known) g))
+      | _ -> map (line_up known) e
+    in
+    line_up known e
   ;;
 
   let operands (type t) (e : t tree) : ((t, t Grammar.t) demand * t tree) list =
@@ -975,7 +1147,9 @@ module Traversal (Grammar : GRAMMAR) = struct
     | Let (id, value, body) -> computed_domain ~vector (substitute id value body)
     | (Convert values | Nominal values) when vector values.typ ->
       computed_domain ~vector values
-    | Each ([ (id, values) ], { node = Convert { node = Variable item; _ }; _ })
+    | Each
+        ( { vectors = [ (id, values) ]; _ }
+        , { node = Convert { node = Variable item; _ }; _ } )
       when id = item -> computed_domain ~vector values
     | _ -> None
   ;;

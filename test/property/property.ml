@@ -837,6 +837,55 @@ let values_run body =
     | _ -> true)
 ;;
 
+let side_by_side =
+  let rec vector depth =
+    if depth = 0
+    then
+      let* items = G.list_size (G.int_range 1 3) (G.int_range 1 9) in
+      G.return ("[" ^ String.concat ", " (List.map string_of_int items) ^ "]")
+    else
+      let* inner = vector (depth - 1) in
+      G.oneof_list
+        [ inner
+        ; "rev(" ^ inner ^ ")"
+        ; "abs(" ^ inner ^ ")"
+        ; "map(" ^ inner ^ ", fn(item) item + 1)"
+        ; "(" ^ inner ^ ")[1..1]"
+        ; "(1..length(" ^ inner ^ "))"
+        ; Printf.sprintf "(if (TRUE) %s else rev(%s))" inner inner
+        ]
+  in
+  let* left = G.(int_range 0 3 >>= vector) in
+  let* right = G.(int_range 0 3 >>= vector) in
+  let* named = G.bool in
+  let a, b = if named then "a", "b" else left, right in
+  let* operation =
+    G.oneof_list
+      [ Printf.sprintf "%s + %s" a b
+      ; Printf.sprintf "add(%s, %s)" a b
+      ; Printf.sprintf "pmax(%s, %s)" a b
+      ; Printf.sprintf "coalesce(positive(%s - 5), %s)" a b
+      ; Printf.sprintf "(%s > 4) and (%s > 4)" a b
+      ; Printf.sprintf "round(%s / 3, %s)" a b
+      ; Printf.sprintf "if (%s > 4) %s else 0" a b
+      ; Printf.sprintf "match %s, %s { x, y => x + y }" a b
+      ]
+  in
+  G.return
+    (Printf.sprintf "add(x, y) := x + y\na := %s\nb := %s\nx := %s" left right operation)
+;;
+
+let lengths_known source =
+  if not (checks source)
+  then true
+  else (
+    let outcome = F.evaluate source in
+    outcome.diagnostic <> Some (Diagnostic.name Length_mismatch)
+    || refute
+         (Source source)
+         (source ^ "\nis accepted, and its vectors have different lengths"))
+;;
+
 let constants = ref 0
 
 let constant_values body =
@@ -1236,6 +1285,11 @@ let () =
         ~name:"constants on the reference"
         (QCheck.make ~print:value_source values)
         (guarded (fun body -> Source (value_source body)) constant_values)
+    ; QCheck.Test.make
+        ~count:(200 * scale)
+        ~name:"vectors of known lengths line up"
+        (QCheck.make ~print:Fun.id side_by_side)
+        (guarded (fun source -> Source source) lengths_known)
     ; QCheck.Test.make
         ~count:(100 * scale)
         ~name:"format round trips"

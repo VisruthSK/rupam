@@ -42,6 +42,10 @@ type ties =
   | Max_ties
   | Dense_ties
 
+type agreement =
+  | Equal_lengths
+  | Unproved_lengths (** A session compares them when the loop runs. *)
+
 type _ phase =
   | Unsolved : Types.t phase
   | Solved : Ground.t phase
@@ -75,9 +79,7 @@ and ('t, 'g) form =
   | Lift :
       (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
       -> (Ground.t, 'g) form
-  | Each :
-      (id * (Ground.t, 'g) expression) list * (Ground.t, 'g) expression
-      -> (Ground.t, 'g) form
+  | Each : 'g aligned * (Ground.t, 'g) expression -> (Ground.t, 'g) form
   | If of ('t, 'g) expression * ('t, 'g) expression * ('t, 'g) expression
   | Coalesce of ('t, 'g) expression * ('t, 'g) expression
   | Require of ('t, 'g) expression
@@ -99,6 +101,13 @@ and ('t, 'g) form =
   | Foreign of string * string * ('t, 'g) expression list
   | Text of ('t, 'g) part list
   | Embedded of 'g
+
+(** Vectors that a loop reads side by side. Only {!TRAVERSAL.align} and
+    {!TRAVERSAL.line_up} say that their lengths are equal. *)
+and 'g aligned = private
+  { vectors : (id * (Ground.t, 'g) expression) list
+  ; lengths : agreement
+  }
 
 and ('t, 'g) definition =
   { parameters : (id * 't) list
@@ -246,6 +255,16 @@ module type TRAVERSAL = sig
   val replace : (id * 't tree) list -> 't tree -> 't tree
   val operands : 't tree -> (('t, 't grammar) demand * 't tree) list
   val mentions : id list -> 't tree -> bool
+  val align : (id * Ground.t tree) list -> Ground.t grammar aligned
+
+  (** The length of a vector, or the value of an [Int], when it depends on no data but
+      the lengths of vectors. *)
+  val measure : Length.known -> Ground.t tree -> Length.t option
+
+  (** Proves again which vectors have equal lengths, now that every name is bound. Fails
+      for lengths that are known to differ. *)
+  val line_up : named:(id -> bool) -> Length.known -> Ground.t tree -> Ground.t tree
+
   val unnamed : Ground.t tree -> Ground.t tree
 
   val computed_domain

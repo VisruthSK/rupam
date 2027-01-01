@@ -1,0 +1,14 @@
+status = "active"
+title = "Vectors whose lengths follow from one another"
+section = "types.md#shapes-and-lifting"
+program = '''`rev(v) + map(v, fn(x) x * 2) + (1..length(v))`'''
+expected = '''the lengths are proved equal'''
+
+[run]
+source = '''
+v := [1, 2, 3]
+rev(v) + map(v, fn(x) x * 2) + (1..length(v))
+'''
+
+[expect]
+value = '''[6, 8, 10]'''
