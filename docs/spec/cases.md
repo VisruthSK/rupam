@@ -16,6 +16,26 @@ results are compared. A pending case is specified but not yet implemented.
 | hidden-character-in-string | Hidden character in a string | a string that holds U+202E as it is | `syntax-error` at the character, which says to write it as an escape | active |
 | semicolons-end-items | Semicolons end items | `a := 1; b := a + 1; b` on one line | `2`: `;` ends an item | active |
 
+### [Unicode names and operators](syntax.md#unicode-names-and-operators)
+
+| ID | Case | Program | Expected | Status |
+| --- | --- | --- | --- | --- |
+| column-in-other-normal-form | Column in another normal form | a file column `café` with U+0301, read as `café` with U+00E9 | the column is found | active |
+| column-matches-twice | A name that matches two columns | file columns `a` with U+200B and `a` with U+2060, read as `a` | `ambiguous-name` that lists both | active |
+| column-with-hidden-character | Column with a hidden character | a file column `amount` that ends in U+200B, read as `amount` | the column is found | active |
+| compatibility-letter-in-name | Ligature in a name | `ﬁn := 1`, with U+FB01 | `syntax-error` that gives the name `fin` | active |
+| greek-beside-latin | Greek letters beside Latin ones | `a`, `α`, `v` and `ν` in one program | `10`: four different names | active |
+| lookalike-names | Names that look the same | `a` in Latin and `а` in Cyrillic | `ambiguous-name` with both characters | active |
+| names-in-normal-form | One name in two normal forms | `café` declared with U+00E9 and read with U+0301, and `µ` read as `μ` | `3`: each pair is one name | active |
+| names-python-folds | Names that Python folds together | `xᵢ := 1` and `xi := 2` | `-1`: they stay two variables on every target | active |
+| not-before-not-in | not before a comparison with not in | `[not 1 not in [1, 2], ¬ 3 ∉ [1, 2]]` | `[TRUE, FALSE]`: `not` applies to the whole comparison | active |
+| superscript-in-name | Superscript in a name | `x² + 1` | `syntax-error` that says to write `x^2` | active |
+| type-in-uncased-script | A type in a script without case | `` type T値 = \| A \| B `` | `T値` is a type | active |
+| unicode-comparisons | Unicode comparison operators | `≤`, `≥`, `≠`, `≈`, `∈` and `∉` | the results of `<=`, `>=`, `!=`, `~=`, `in` and `not in` | active |
+| unicode-function-type | Unicode arrow in a function type | `twice(f: Int → Int, x: Int) := f(f(x))` | the type `Int -> Int` | active |
+| unicode-logic-and-times | Unicode logic and multiplication | `¬ TRUE ∨ 2 × 3 == 6 ∧ TRUE` | `TRUE`, with the precedence of `not`, `or`, `*` and `and` | active |
+| unicode-names | Names in several scripts | `α := 1`, `x₁ := 2`, `値 := 3` and `Δx := 4`, added | `10`: each name works on every target | active |
+
 ### [Literals](syntax.md#literals)
 
 | ID | Case | Program | Expected | Status |
@@ -661,26 +681,27 @@ results are compared. A pending case is specified but not yet implemented.
 | complete-enum-levels-in-groups | Enum levels inside groups | `complete(size, by = g)` | every group has every level | active |
 | complete-fills-absent-rows | Complete fills absent rows | complete January and March cases to months `1..3` | February row created with None; fill changes only new cells by default | active |
 | complete-fills-existing-gaps | Complete fills existing gaps on request | `complete(k, fill = {v = 0}, explicit = all)` where a retained cell is None | the retained None becomes 0 and the column is present | active |
-| complete-inside-groups | Complete inside groups with fill | `complete(month = 1..3, by = site, fill = {cases = 0})` | each site has three months, and new cells hold 0 | active |
+| complete-inside-groups | Complete inside groups with fill | `complete(month := 1..3, by = site, fill = {cases = 0})` | each site has three months, and new cells hold 0 | active |
 | complete-keep-enum-with-missing | Complete with keep over an enum with a missing row | `complete(size, fill = {n = 0}, missing = keep)` where a row has no size | the missing row matches `None`, so only the absent level is added | active |
 | complete-keep-enum-without-missing | Complete with keep over an enum without a missing row | `complete(size, fill = {n = 0}, missing = keep)` on an optional enum column where every row has a size | a row for the absent level and one for `None` | active |
 | complete-observed-range | Complete a range within each group | Fill gaps between the first and last year at each site | Only the first site has a gap | active |
 | complete-over-enum-levels | Complete over enum levels | `complete(size, fill = {n = 0}, missing = skip)` on an optional enum column | a row for every level; the row without a size stays | active |
-| complete-retains-skipped-rows | Complete retains rows its domains skip | `complete(m = 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
+| complete-retains-skipped-rows | Complete retains rows its domains skip | `complete(m := 1..2, by = g, missing = skip)` where a row has no `g` | the row stays, and no combination is made from it | active |
 | complete-widens-bound-integers | Complete widens a bound integer vector | Complete Float doses from integer lengths | The domain matches the existing dose and adds the second dose | active |
 | complete-widens-observed-range | Complete widens a range read from Int columns | Complete a Float column from the range of an Int column in each group | The range matches stored doses and adds the absent one | active |
 | computed-domain-form | A domain read from the table is a range or a list | Choose between a range and a list with `if` in each group | `unsupported-feature`: a domain that reads the table is a range or a list | active |
+| domain-declares-its-column | A domain written with = | `expand(site, year = 2020..2021)` | `wrong-arguments`: a domain declares its column, so it takes `:=` | active |
 | duplicate-pivot-cell | Duplicate pivot cell | `pivot_wider` duplicate id/level cell; explicit `values_fn = sum` | error without aggregation; sum with aggregation | active |
 | duplicate-pivot-without-reduction | Duplicate pivot cell without a reduction | the same pivot without `values_fn` | `duplicate-pivot-cell` | active |
 | expand-crosses-columns | Expand crosses the values of columns | `expand(site, month)` on two sites and two months | all four combinations, unique on both columns | active |
 | expand-empty-observed-range | An empty table has no observed range | Expand a range on an empty input | No combinations are generated | active |
 | expand-keep-enum-with-missing | Keep over an enum with a missing row | `expand(size, missing = keep)` where a row has no size | every level and `None` | active |
 | expand-keep-enum-without-missing | Keep over an enum without a missing row | `expand(size, missing = keep)` on an optional enum column where every row has a size | every level and `None`, so the rows do not depend on the data | active |
-| expand-nesting-enum-observed | Nesting an enum keeps observed levels | `expand(nesting(size))` and `expand(nesting(size), missing = skip)` | only the observed levels | active |
-| expand-over-enum-levels | Expand over enum levels | `expand(size, year = 2025..2026)` where no row holds `Mid` | complete Cartesian product, including the unobserved level | active |
+| expand-observed-enum | observed on an enum keeps observed levels | `expand(observed(size))` and `expand(observed(size), missing = skip)` | only the observed levels | active |
+| expand-over-enum-levels | Expand over enum levels | `expand(size, year := 2025..2026)` where no row holds `Mid` | complete Cartesian product, including the unobserved level | active |
 | expand-over-missing | Expand over missing values | `expand(g, m, missing = skip)` where both columns can be missing | missing values leave each domain, and the output is present | active |
-| nesting-keeps-observed-combinations | Nesting keeps observed combinations together | `expand(nesting(site, month), year = [2020, 2021])` | each observed pair with each year | active |
 | observed-domain-overflow | A domain read from a column can overflow | Complete with one more than the largest Int in a group | `arithmetic-overflow`: the sum is outside the range of Int | active |
+| observed-keeps-combinations | observed keeps observed combinations together | `expand(observed(site, month), year := [2020, 2021])` | each observed pair with each year | active |
 | optional-domain-needs-policy | A domain that can be missing needs a policy | `expand(g, m)` where `g` can be missing | `missing-policy-required` | active |
 | pivot-cell-duplicate-at-run | Duplicate pivot cell at run time | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` where two rows share an id and a key | the run fails with `duplicate-pivot-cell` | active |
 | pivot-fill-reads-binding | A pivot fill reads a binding | `pivot_wider(..., values_fill = n)` | absent cells hold the binding's value | active |
@@ -697,7 +718,7 @@ results are compared. A pending case is specified but not yet implemented.
 | pivot-wider | Pivot wider | `pivot_wider(names_from = k, values_from = v, levels = [a, b])` with an absent cell | one row per id; the absent cell is `None` | active |
 | records-with-different-fields | Records with different fields | `Table([{a = 1}, {b = 2}])` | `type-mismatch` that lists the first record's fields | active |
 | skipped-group-domain-overflow | A skipped group does not compute its domain | Expand with a domain that would overflow only where the group is missing | The skipped group reports no overflow | active |
-| supplied-domain-reads-binding | A supplied domain reads a binding named like a column | `complete(k = [^k, 1], fill = {v = n})` beside a binding `k` | the binding supplies the value | active |
+| supplied-domain-reads-binding | A supplied domain reads a binding named like a column | `complete(k := [^k, 1], fill = {v = n})` beside a binding `k` | the binding supplies the value | active |
 | table-with-missing-fields | Table from records with missing fields and bindings | records whose fields hold `None`, a date, a binding and a field order of their own | fields match by name, a field that holds `None` is optional | active |
 | unlisted-pivot-level | Unlisted pivot level | `pivot_wider(names_from = k, values_from = v, levels = [a])` where a key is not a level | the run fails with `pivot-shape` | active |
 

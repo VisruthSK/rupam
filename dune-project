@@ -22,6 +22,7 @@
   digestif
   ptime
   uucp
+  uunf
   toml
   (ppx_expect :with-test)
   (qcheck-core :with-test)

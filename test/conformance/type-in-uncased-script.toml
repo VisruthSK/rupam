@@ -1,0 +1,15 @@
+status = "active"
+title = "A type in a script without case"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`` type T値 = | A | B ``'''
+expected = '''`T値` is a type'''
+
+[run]
+source = '''
+type T値 = | A | B
+x: T値 := B
+x
+'''
+
+[expect]
+value = '''B'''

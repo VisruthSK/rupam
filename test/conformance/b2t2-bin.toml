@@ -11,7 +11,7 @@ gradebook := read_csv("conformance/data/gradebook.csv")
 result := gradebook |>
   mutate(bin := Int(floor(final / 5))) |>
   count(bin) |>
-  complete(bin = min(bin)..max(bin), fill = {n = 0}) |>
+  complete(bin := min(bin)..max(bin), fill = {n = 0}) |>
   mutate(group := "{5 * bin} <= final < {5 * bin + 5}") |>
   select(group, count := n)
 '''

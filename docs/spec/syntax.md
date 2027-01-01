@@ -16,7 +16,8 @@
   the character and the plain one to write.
 - `#` starts a comment that runs to the end of the line.
 - Spaces and indentation separate tokens and are otherwise insignificant.
-- Identifiers are Unicode XID with `_`. Types, constructors and type
+- Identifiers are Unicode XID with `_`; see
+  [Unicode names and operators](#unicode-names-and-operators). Types, constructors and type
   constants start uppercase; values and functions start lowercase. Backticks
   quote any other name: `` `gross revenue` ``. A backtick inside is doubled.
 - Keywords: `in fn if else match match? type new deriving set contract
@@ -47,6 +48,54 @@
   declared, or `:=` where configuration is passed, is a `wrong-arguments`
   error that names the right operator. `rupam fmt` keeps the operator as
   written.
+
+## Unicode names and operators
+
+Source supports Unicode names and operators as Julia does, within these limits.
+
+- A name may also hold the subscript digits, as in `x₁`, but not start with one.
+  Superscripts are not allowed: for a power, write `x^2`.
+- Names are compared in Unicode normal form NFC, so the two ways to write `é` are
+  one name. `µ` (U+00B5) is `μ` (U+03BC), and `ɛ` (U+025B) is `ε` (U+03B5).
+  `rupam fmt` writes the normal form.
+- A character whose compatibility form (NFKC) differs is not allowed in a name:
+  ligatures, full-width letters and mathematical alphabets. Subscripts are the
+  exception. A character that does not show is not allowed either. The error
+  names the character, and the plain name when there is one.
+- Two names in one program that look the same but differ, such as Latin `a` and
+  Cyrillic `а`, are an `ambiguous-name` error that shows both characters. Names
+  look the same when their skeletons in Unicode Technical Standard 39 are equal.
+  Two ASCII names are never compared, and neither are two names in backticks.
+  `α`, `γ`, `ι`, `ν`, `ρ`, `σ`, `υ`, `Θ` and `θ` do not look like Latin letters.
+- A type starts with any capital letter of any script. A script without case has
+  no other way to mark a type, so a name such as `値` is a value and `T値` is a type.
+- Backticks keep a name exactly as it is written.
+- A written column name matches a column of the table exactly, then in NFC, then
+  without the characters that do not show. Two columns that match at the same step
+  are an `ambiguous-name` error. The name in the data never changes, and the target
+  program uses that name.
+- A target program keeps a variable name where the target allows it, and otherwise
+  uses a readable one, such as `x_1` for `x₁`. Python compares names in NFKC, so two
+  names that are one name there get different ones.
+
+| Operator | Also written | Tab completes |
+| --- | --- | --- |
+| `in` | `∈` | `\in` |
+| `not in` | `∉` | `\notin` |
+| `<=` | `≤` | `\le` |
+| `>=` | `≥` | `\ge` |
+| `!=` | `≠` | `\ne` |
+| `~=` | `≈` | `\approx` |
+| `->` | `→` | `\to` |
+| `*` | `×` | `\times` |
+| `not` | `¬` | `\neg` |
+| `and` | `∧` | `\wedge` |
+| `or` | `∨` | `\vee` |
+
+Both spellings are the same operator, and `rupam fmt` keeps the one written. In the
+REPL, the console and an editor, Tab after a backslash name writes the character:
+the operators above, the Greek letters, such as `\alpha` and `\Delta`, and the
+subscript digits, such as `\_1`.
 
 ## Literals
 
@@ -147,18 +196,19 @@ local         = binding | pattern ":=" expr "else" expr
 
 pipeline      = formula { "|>" formula } ;
 formula       = [ disjunct ] "~" disjunct | disjunct ;
-disjunct      = conjunct { "or" conjunct } ;
-conjunct      = boolean_not { "and" boolean_not } ;
-boolean_not   = "not" boolean_not | comparison ;
+disjunct      = conjunct { ( "or" | "∨" ) conjunct } ;
+conjunct      = boolean_not { ( "and" | "∧" ) boolean_not } ;
+boolean_not   = ( "not" | "¬" ) boolean_not | comparison ;
 comparison    = fallback { compare_op fallback } ;
-compare_op    = "==" | "!=" | "~=" | "≈" | "<" | "<=" | ">" | ">=" | "in" | "not" "in" ;
+compare_op    = "==" | "!=" | "≠" | "~=" | "≈" | "<" | "<=" | "≤" | ">" | ">=" | "≥"
+              | "in" | "∈" | ( "not" | "¬" ) ( "in" | "∈" ) | "∉" ;
 fallback      = range [ "??" fallback ] ;
 range         = sum [ ( between | ":" ) sum ] ;
 between       = [ "=" | "<" ] ".." [ "=" | "<" ] ;
 upto          = ".." [ "=" | "<" ] ;
 from          = [ "=" | "<" ] ".." ;
 sum           = product { ( "+" | "-" ) product } ;
-product       = negation { ( "*" | "/" | "%" ) negation } ;
+product       = negation { ( "*" | "×" | "/" | "%" ) negation } ;
 negation      = [ "-" ] power ;
 power         = postfix [ "^" negation ] ;
 postfix       = primary { "(" [ args ] ")" | "." ident | "[" index "]" } ;
@@ -191,9 +241,9 @@ alternative   = "_" | ident [ "@" alternative ] | literal | signed_number
 field_pattern = ident [ "=" pattern ] ;
 signed_number = [ "-" ] numeric_literal ;
 
-type          = refined_type [ "->" type ] ;
-refined_type  = optional_type [ ( ">" | ">=" | "<" | "<=" ) signed_number
-                              | "!=" "0" | "in" interval ] ;
+type          = refined_type [ ( "->" | "→" ) type ] ;
+refined_type  = optional_type [ ( ">" | ">=" | "≥" | "<" | "<=" | "≤" ) signed_number
+                              | ( "!=" | "≠" ) "0" | ( "in" | "∈" ) interval ] ;
 interval      = signed_number between signed_number
               | signed_number from
               | upto signed_number ;

@@ -1,0 +1,15 @@
+status = "active"
+title = "Column in another normal form"
+section = "syntax.md#unicode-names-and-operators"
+program = '''a file column `café` with U+0301, read as `café` with U+00E9'''
+expected = '''the column is found'''
+
+[run]
+source = '''
+t := read_csv("conformance/data/unicode-columns.csv")
+result := t |> summarize(total := sum(café) + sum(Δt))
+'''
+
+[expect]
+value = '''total
+14'''

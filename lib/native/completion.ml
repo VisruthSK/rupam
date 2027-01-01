@@ -209,12 +209,13 @@ let option_name argument =
   else ""
 ;;
 
-let complete session line =
+let quoted line = (List.length (String.split_on_char '"' line) - 1) mod 2 = 1
+
+let names session line =
   let start = word_start line in
   let word = String.sub line start (String.length line - start) in
-  let quotes = List.length (String.split_on_char '"' line) - 1 in
   let candidates, start, word =
-    if quotes mod 2 = 1
+    if quoted line
     then (
       let quote = String.rindex line '"' + 1 in
       let prefix = String.sub line quote (String.length line - quote) in
@@ -298,4 +299,11 @@ let complete session line =
          Hashtbl.replace seen c.text ();
          fresh && String.starts_with ~prefix:word c.text && c.text <> word)
       candidates )
+;;
+
+let complete session line =
+  match Symbols.complete line with
+  | Some (start, symbols) when not (quoted line) ->
+    start, List.map (fun (name, symbol) -> suggestion symbol name) symbols
+  | Some _ | None -> names session line
 ;;
