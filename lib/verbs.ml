@@ -118,7 +118,8 @@ let typ (t : C.table) name =
 
 let column_name (x : Syntax.expr) =
   match x.form with
-  | Name ((Bare | Column), n) | Literal (Text n) -> n
+  | Name ((Bare | Column), n) -> Scope.unaliased n
+  | Literal (Text n) -> n
   | _ ->
     fail
       x.span
@@ -931,10 +932,38 @@ let select context span (t : C.table) (arguments : arguments) =
       arguments
   in
   let excluded = List.map snd excluded in
+  let kept names = List.map (fun n -> n, n) names in
+  let others =
+    let every_other = function
+      | None, ({ form = Others; _ } : Syntax.expr) -> true
+      | _ -> false
+    in
+    match List.filter every_other included with
+    | [] -> false
+    | [ _ ] -> true
+    | _ ->
+      fail
+        span
+        Wrong_arguments
+        "`...` is written twice, but it already stands for every other column. Leave one \
+         out"
+  in
   let t, included =
     List.fold_left_map
       (fun t argument ->
          match argument with
+         | Some fresh, ({ form = Field _; _ } as x) when others ->
+           let path = Format.expression x in
+           fail
+             x.span
+             Unsupported_feature
+             (Printf.sprintf
+                "`...` keeps the other columns where they are, and %s is a field inside \
+                 a column, so it has no place among them yet. Write mutate(%s := %s) \
+                 first, then select the columns"
+                path
+                (label_name (argument_label fresh))
+                path)
          | Some fresh, ({ form = Field _; _ } as x) ->
            let value = context.expression ~rows:Nonempty t x in
            (match value.node with
@@ -953,14 +982,33 @@ let select context span (t : C.table) (arguments : arguments) =
       t
       included
   in
-  let kept names = List.map (fun n -> n, n) names in
+  let mentioned, renamed =
+    List.partition_map
+      (function
+        | None, { form = Others; _ } -> Left []
+        | None, x -> Left (selected context span t (x :: excluded))
+        | Some fresh, x -> Right (label_name (argument_label fresh), resolve t x))
+      (if others then included else [])
+  in
+  let every_other () =
+    let mentioned = List.concat mentioned in
+    (match excluded with
+     | [] -> C.names t
+     | _ -> selected context span t excluded)
+    |> List.concat_map (fun n ->
+      match List.filter (fun (_, source) -> source = n) renamed with
+      | [] -> if List.mem n mentioned then [] else [ n, n ]
+      | renamings -> renamings)
+  in
   let chosen =
     if included = []
     then kept (selected context span t excluded)
     else
       List.concat_map
         (function
+          | None, { form = Others; _ } -> every_other ()
           | None, x -> kept (selected context span t (x :: excluded))
+          | Some _, _ when others -> []
           | Some fresh, x -> [ label_name (argument_label fresh), resolve t x ])
         included
       |> once
@@ -979,6 +1027,7 @@ let select context span (t : C.table) (arguments : arguments) =
       chosen
   in
   let selected = List.map snd chosen in
+  let everything = others && selected = C.names t in
   let changes = List.filter (fun (output, source) -> output <> source) chosen in
   let kept =
     let order =
@@ -999,7 +1048,7 @@ let select context span (t : C.table) (arguments : arguments) =
           t.relations
     }
   in
-  let kept = add span (Select selected) kept in
+  let kept = if everything then t else add span (Select selected) kept in
   if changes = []
   then kept
   else (
@@ -1373,19 +1422,9 @@ let arrange context span (t : C.table) g =
   if List.exists (fun (x, _) -> private_ t x) keys then everything t else t
 ;;
 
-let rename span (t : C.table) arguments =
-  let changes =
-    List.map
-      (function
-        | Some fresh, (x : Syntax.expr) ->
-          let old = column_name x in
-          ignore (column x.span t old);
-          label_name (argument_label fresh), old
-        | None, x -> fail x.span Wrong_arguments "rename takes new := old")
-      arguments
-  in
+let renamed_columns span t changes =
   let result = rename_columns changes (add span (Rename changes) t) in
-  if (not (distinct (C.names result))) || not (distinct (List.map snd changes))
+  if not (distinct (C.names result))
   then fail span Duplicate_name "rename gives two columns the same name";
   result
 ;;
@@ -1965,14 +2004,7 @@ let join context span (kind : C.join_kind) (left : C.table) g : C.table =
   let right =
     match List.filter (fun (l, r) -> l <> r) pairs with
     | [] -> right
-    | renamed ->
-      rename
-        span
-        right
-        (List.map
-           (fun (l, r) ->
-              Some (Syntax.Defines (Plain l)), { Syntax.form = Name (Bare, r); span })
-           renamed)
+    | renamed -> renamed_columns span right renamed
   in
   List.iter
     (fun key ->
@@ -2115,20 +2147,7 @@ let apply context span (verb : Verb.t) (t : C.table) arguments =
   | Filter -> filter context span t g
   | Mutate -> mutate context span t g
   | Select -> select context span t g.rest
-  | Rename -> rename span t g.rest
   | Summarize -> summarize context span t g
-  | Count ->
-    let at form = { Syntax.form; span } in
-    let missing = get g Missing in
-    let group_missing = get g Group_missing in
-    summary
-      context
-      span
-      t
-      ~missing
-      ~group_missing
-      (existing span t (List.map column_name (positional g)))
-      [ Some (Defines (Plain "n")), at (Call (at (Name (Bare, "n")), [])) ]
   | Arrange -> arrange context span t g
   | Slice_head -> slice_head context span t g
   | Slice_sample -> slice_sample context span t g

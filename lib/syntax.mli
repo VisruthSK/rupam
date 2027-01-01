@@ -201,10 +201,13 @@ and form =
   | Unary of unary * expr
   | If of expr * expr * expr
   | Lambda of string list * expr
+  | Spread of string
+  | Others
 
 type parameter =
   { name : string
   ; annotation : annotation option
+  ; pack : bool
   }
 
 type declaration =

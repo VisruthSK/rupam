@@ -1,0 +1,16 @@
+status = "active"
+title = "A pack of named columns"
+section = "syntax.md#ranges-and-indexing"
+program = '''`relabel(t, ...names: {...new}) := t |> select(...names)`; `t |> relabel(id := b, total := a)`'''
+expected = '''the columns `id` and `total`'''
+
+[run]
+source = '''
+t := Table([{a = 1, b = 2, c = 3}])
+relabel(t, ...names: {...new}) := t |> select(...names)
+r := t |> relabel(id := b, total := a)
+'''
+
+[expect]
+value = '''id,total
+2,1'''

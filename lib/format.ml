@@ -101,7 +101,7 @@ let level x =
   | Range _ -> 6
   | Fallback _ -> 7
   | Sequence _ -> 6
-  | Index _ | Last -> 1
+  | Index _ | Last | Spread _ | Others -> 1
   | Tap _ -> 1
   | Member _ | Chain _ -> 8
   | Unary (Not, { form = Member _; _ }) -> 8
@@ -306,6 +306,8 @@ let printer pool =
       let left, right = if l = 8 then l - 1, l - 1 else l, l - 1 in
       at left a ^ " " ^ binary_symbol op ^ " " ^ at right b
     | Unary (Negate, a) -> "-" ^ at 1 a
+    | Spread name -> "..." ^ Identifier.quote name
+    | Others -> "..."
     | Unary (Not, { form = Member (a, b); _ }) -> at 7 a ^ " not in " ^ at 7 b
     | Unary (op, a) -> unary_symbol op ^ " " ^ at 9 a
     | If (c, y, n) -> "if (" ^ expr c ^ ") " ^ expr y ^ " else " ^ expr n
@@ -367,7 +369,8 @@ let printer pool =
       "set " ^ Identifier.quote name ^ " = " ^ Identifier.quote value
     | Let (name, ps, body) ->
       let parameter (p : parameter) =
-        Identifier.quote p.name
+        (if p.pack then "..." else "")
+        ^ Identifier.quote p.name
         ^ Option.fold ~none:"" ~some:(fun a -> ": " ^ annotation a) p.annotation
       in
       let params =
