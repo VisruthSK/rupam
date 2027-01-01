@@ -78,4 +78,3 @@ or WSL. R and Python environments are the user's.
 Root configuration exists only for a repository-wide environment. Test
 datasets and their Python environments live in the test that owns them;
 regenerable artifacts are ignored.
-Line 1.
