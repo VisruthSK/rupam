@@ -1,0 +1,16 @@
+status = "active"
+title = "Presence over a constant vector"
+section = "types.md#constants"
+program = '''`v := [-3, None]; some(v)`'''
+expected = '''one Bool for each item'''
+
+[run]
+source = '''
+v := [-3, None]
+present := some(v)
+units := ["week", "month"]
+floor_date(d"2026-07-04", if (present[2]) units[1] else units[2])
+'''
+
+[expect]
+value = '''d"2026-07-01"'''
