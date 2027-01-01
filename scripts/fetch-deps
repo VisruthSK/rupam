@@ -4,6 +4,8 @@ set -euo pipefail
 duckdb=2.0.1
 nanoarrow=0.10.0
 nanoarrow_sha=1ca7e1614c10c01f1a1c54f187d1a8373c524cbcda0bf650c9b37721be9d613f
+tzdata=2026.6
+tzdata_sha=85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -22,6 +24,18 @@ fetch() {
     exit 1
   fi
 }
+
+if [ "${1:-}" != --if-missing ] || [ ! -e "$root/vendor/tzdata/data/zones" ]; then
+  fetch "https://files.pythonhosted.org/packages/source/t/tzdata/tzdata-$tzdata.tar.gz" \
+    "$work/tzdata.tar.gz" "$tzdata_sha"
+  tar xzf "$work/tzdata.tar.gz" -C "$work"
+  zones="$root/vendor/tzdata/data"
+  rm -rf "$zones"
+  mkdir -p "$zones"
+  cp "$work/tzdata-$tzdata/LICENSE" "$work/tzdata-$tzdata/licenses/LICENSE_APACHE" \
+    "$work/tzdata-$tzdata/src/tzdata/zones" "$zones/"
+  cp -R "$work/tzdata-$tzdata/src/tzdata/zoneinfo" "$zones/"
+fi
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) platform=linux-amd64 sha=2d5655fd5948dfb0cd16df5fc8f7cdf0b37948374cf0629af995cf4a5e3a4c82 into=linux-amd64 ;;
@@ -78,4 +92,4 @@ cat > "$out/include/nanoarrow/nanoarrow_config.h" <<EOF
 #endif
 EOF
 
-echo "DuckDB $duckdb ($platform) and nanoarrow $nanoarrow in vendor/"
+echo "DuckDB $duckdb ($platform), nanoarrow $nanoarrow and tzdata $tzdata in vendor/"

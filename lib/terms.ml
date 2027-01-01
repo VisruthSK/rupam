@@ -212,6 +212,19 @@ let did_you_mean = function
   | None -> ""
 ;;
 
+let written_column span columns name =
+  match Column_names.resolve columns name with
+  | Ok column -> column
+  | Error several ->
+    fail
+      span
+      Ambiguous_name
+      (Printf.sprintf
+         "%s matches more than one column: %s. Write one exactly, in backticks"
+         name
+         (String.concat ", " (List.map Identifier.backtick several)))
+;;
+
 let column level span row name =
   match T.field level row name with
   | Some t -> t

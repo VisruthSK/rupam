@@ -7,7 +7,7 @@ expected = '''The skipped group reports no overflow'''
 [run]
 source = '''
 t := Table([{g = "a", y = 1}, {g = None, y = 9007199254740991}])
-result := t |> expand(k = [max(y) + 1], by = g, missing = skip)
+result := t |> expand(k := [max(y) + 1], by = g, missing = skip)
 '''
 
 [expect]

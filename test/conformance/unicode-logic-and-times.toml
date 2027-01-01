@@ -1,0 +1,13 @@
+status = "active"
+title = "Unicode logic and multiplication"
+section = "syntax.md#unicode-names-and-operators"
+program = '''`¬ TRUE ∨ 2 × 3 == 6 ∧ TRUE`'''
+expected = '''`TRUE`, with the precedence of `not`, `or`, `*` and `and`'''
+
+[run]
+source = '''
+¬TRUE ∨ 2 × 3 == 6 ∧ TRUE
+'''
+
+[expect]
+value = '''TRUE'''
