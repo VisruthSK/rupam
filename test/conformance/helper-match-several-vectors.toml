@@ -1,0 +1,14 @@
+status = "active"
+title = "A match over a vector and its reverse in a helper"
+section = "types.md#shapes-and-lifting"
+program = '''`change([1.5, 0.0])`, where `change` matches `v, rev(v)` and an arm takes `None`'''
+expected = '''the present items take the last arm'''
+
+[run]
+source = '''
+change(v) := match v, rev(v) { None, _ => 0, _, None => 1, a, b => a - b }
+change([1.5, 0.0])
+'''
+
+[expect]
+value = '''[1.5, -1.5]'''

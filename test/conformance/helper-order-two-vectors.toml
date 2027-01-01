@@ -1,0 +1,14 @@
+status = "active"
+title = "Order between two vectors in a helper"
+section = "types.md#shapes-and-lifting"
+program = '''`less([1, 2], [2, 3])` with `less(x, y) := x < y`'''
+expected = '''type error, as in place'''
+
+[run]
+source = '''
+less(x, y) := x < y
+less([1, 2], [2, 3])
+'''
+
+[expect]
+diagnostic = "type-mismatch"

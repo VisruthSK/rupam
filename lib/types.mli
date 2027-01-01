@@ -92,7 +92,12 @@ type scheme =
   ; body : t
   }
 
+type comparison = Solve.comparison =
+  | Whole
+  | Item_by_item of Syntax.binary
+
 exception Mismatch
+exception Both_vectors of Syntax.binary
 exception Shapes of use * use
 exception Orders of order * order
 
@@ -148,6 +153,16 @@ val restrict : ?at:span -> shape list -> shape_var -> unit
 val merge_shapes : shape_var -> shape_var -> unit
 val join_shapes : int -> shape_var list -> shape_var
 val join_presence : int -> presence_var list -> presence_var
+
+(** The shape and presence of a comparison of two values. *)
+val compare_shapes : comparison -> int -> t -> t -> shape_var * presence_var
+
+(** Whether the value can still be a single value or a vector. *)
+val either_shape : t -> bool
+
+(** Whether a function of these types does the same to a vector as to each item. *)
+val by_item : t list -> t -> bool
+
 val follow_orders : int -> t list -> order_var
 val tie_orders : t -> t -> unit
 val fresh_order : int -> order_var

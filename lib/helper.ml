@@ -135,8 +135,7 @@ let propagates (id : C.id) body =
 
 let lifts (h : helper) =
   List.map2
-    (fun (t : T.t) (p : parameter) ->
-       T.allows t.shape Vector && T.allows t.shape Scalar, propagates p.id h.body)
+    (fun (t : T.t) (p : parameter) -> T.either_shape t, propagates p.id h.body)
     (parameter_types h)
     h.parameters
 ;;

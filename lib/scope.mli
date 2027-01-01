@@ -16,6 +16,7 @@ type helper =
   ; obligations : Types.t Fact.obligation list
   ; empty : Types.presence_var
   ; shared : bool
+  ; by_item : bool (** A call does the same to a vector as to each item. *)
   }
 
 type defined =

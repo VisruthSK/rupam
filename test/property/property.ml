@@ -729,6 +729,9 @@ let vector_values =
     ; "v > 1"
     ; "v > 0 or v < -2"
     ; "v == 1"
+    ; "v == rev(v)"
+    ; "v != [1, 2]"
+    ; "v[1] == v"
     ; "coalesce(v, 0)"
     ; "if (coalesce(v > 0, FALSE)) v else 0"
     ; "match? v[1] { w => w * 2 }"
@@ -769,8 +772,7 @@ let vector_values =
     G.oneof_list ((if scalar = Generated.Bool then logical else numeric) @ either)
   in
   let items = String.concat ", " items in
-  let matches = String.starts_with ~prefix:"match" operation in
-  let* through_helper = if matches then G.return false else G.bool in
+  let* through_helper = G.bool in
   G.return
     (if through_helper
      then Printf.sprintf "{\n  change(v) := %s\n  change([%s])\n}" operation items

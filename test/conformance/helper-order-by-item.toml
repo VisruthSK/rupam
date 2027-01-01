@@ -1,0 +1,18 @@
+status = "active"
+title = "Order in a helper beside a single value"
+section = "types.md#shapes-and-lifting"
+program = '''`less([1, 2], 2)`, and the same for `<=`, `>`, `>=` and `~=`'''
+expected = '''one Bool for each item, as in place'''
+
+[run]
+source = '''
+less(x, y) := x < y
+at_most(x, y) := x <= y
+more(x, y) := x > y
+at_least(x, y) := x >= y
+near(x, y) := x ~= y
+(less([1, 2], 2), at_most(2, [1, 2]), more([1, 2], 1), at_least(1, [1, 2]), near([1, 2], 2))
+'''
+
+[expect]
+value = '''([TRUE, FALSE], [FALSE, TRUE], [FALSE, TRUE], [TRUE, FALSE], [FALSE, TRUE])'''

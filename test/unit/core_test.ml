@@ -495,6 +495,18 @@ let%expect_test "numbers promote through captured bindings and Number annotation
     |}]
 ;;
 
+let%expect_test "no operator recycles a vector, in place or in a helper" =
+  let one = "[1]"
+  and two = "[1, 2]" in
+  List.iter
+    (fun op ->
+       print_endline op;
+       explain (Printf.sprintf "%s %s %s" one op two);
+       explain (Printf.sprintf "apply(x, y) := x %s y\napply(%s, %s)" op one two))
+    [ "+"; "-"; "*"; "/"; "%"; "^"; "<"; "<="; ">"; ">="; "~="; "=="; "!=" ];
+  [%expect {| |}]
+;;
+
 let%expect_test "functions and operators lift over vectors without recycling" =
   run "square(x) := x * x\n(square([1, 2, 3]), [1, 2] + [3, 4], -[1.5])";
   run "[1, 2, 3] + [1, 2]";

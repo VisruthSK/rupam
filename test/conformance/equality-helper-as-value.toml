@@ -1,0 +1,15 @@
+status = "active"
+title = "An equality helper passed as a value"
+section = "types.md#shapes-and-lifting"
+program = '''`apply(same, [1], [2])` and `apply(same, [1, 2], 2)`'''
+expected = '''each call of `apply` decides'''
+
+[run]
+source = '''
+same(x, y) := x == y
+apply(f, x, y) := f(x, y)
+(apply(same, [1], [2]), apply(same, [1, 2], 2), map([1, 2], fn(v) same(v, 2)))
+'''
+
+[expect]
+value = '''(FALSE, [FALSE, TRUE], [FALSE, TRUE])'''

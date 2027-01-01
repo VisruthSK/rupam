@@ -1,0 +1,14 @@
+status = "active"
+title = "A whole number that a helper gives for a Float"
+section = "types.md#shapes-and-lifting"
+program = '''`change([0.5, 2.5])` with `change(v) := pmax(v, 1)`'''
+expected = '''Floats, as `pmax([0.5, 2.5], 1)` gives'''
+
+[run]
+source = '''
+change(v) := pmax(v, 1)
+change([0.5, 2.5])
+'''
+
+[expect]
+value = '''[1.0, 2.5]'''

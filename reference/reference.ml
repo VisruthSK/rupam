@@ -212,6 +212,13 @@ let decided eval e =
   | _ -> invalid_arg "Nothing decides this expression"
 ;;
 
+let rec promoted typ v =
+  match v, T.scalar typ with
+  | Int i, Float -> Float (Integer.to_float i)
+  | List items, Float -> List (List.map (promoted typ) items)
+  | v, _ -> v
+;;
+
 let rec eval env ?rows (e : C.expr) =
   let here = eval env ?rows in
   match e.node with
@@ -411,9 +418,9 @@ let rec eval env ?rows (e : C.expr) =
      | Some (inner, body) -> eval inner ?rows body
      | None -> refuse e Unmatched)
   | Lambda (ids, body) -> Other (Closure (ids, body, env))
-  | Apply (f, xs) -> apply e (here f) (List.map here xs)
+  | Apply (f, xs) -> promoted e.typ (apply e (here f) (List.map here xs))
   | Call { helper; args; _ } ->
-    apply e (here (C.remake e (Variable helper))) (List.map here args)
+    promoted e.typ (apply e (here (C.remake e (Variable helper))) (List.map here args))
   | Construct (n, []) when Ground.levels e.typ <> None ->
     let levels = Option.get (Ground.levels e.typ) in
     Level (Option.get (List.find_index (String.equal n) levels), n)

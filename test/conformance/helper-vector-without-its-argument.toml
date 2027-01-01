@@ -1,0 +1,14 @@
+status = "active"
+title = "A helper that gives a vector whatever its argument"
+section = "types.md#shapes-and-lifting"
+program = '''`change([1.0, -2.5])`, where `change` matches a vector of its own'''
+expected = '''one vector, not one for each item of the argument'''
+
+[run]
+source = '''
+change(v) := match [None, 1, -1] { ..<0 => 1, 0.. => 2, None => 3 }
+change([1.0, -2.5])
+'''
+
+[expect]
+value = '''[3, 2, 1]'''

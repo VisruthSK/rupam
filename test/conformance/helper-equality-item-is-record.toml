@@ -1,0 +1,14 @@
+status = "active"
+title = "Equality of a vector and a record"
+section = "types.md#shapes-and-lifting"
+program = '''`same([{a = 1}], {a = 1})`'''
+expected = '''type error, as in place'''
+
+[run]
+source = '''
+same(x, y) := x == y
+same([{a = 1}], {a = 1})
+'''
+
+[expect]
+diagnostic = "type-mismatch"

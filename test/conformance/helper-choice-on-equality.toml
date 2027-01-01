@@ -1,0 +1,14 @@
+status = "active"
+title = "A choice on equality in a helper"
+section = "types.md#shapes-and-lifting"
+program = '''`pick([1], [2], [5, 6])` with `pick(x, y, z) := if (x == y) z else 0 * z`'''
+expected = '''the vectors are compared whole, so the branch is whole'''
+
+[run]
+source = '''
+pick(x, y, z) := if (x == y) z else 0 * z
+(pick([1], [2], [5, 6]), pick([1, 2], [1, 2], [5, 6, 7]))
+'''
+
+[expect]
+value = '''([0, 0], [5, 6, 7])'''
