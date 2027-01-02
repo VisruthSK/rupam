@@ -6,6 +6,7 @@ type exact =
   | Within_range
   | From_least
   | As_given
+  | Read_at_a_place of { from_end : bool }
 
 type r =
   { package : string option
@@ -21,9 +22,11 @@ type polars =
   }
 
 type python =
-  { statistic : string
-  ; fewest_values : int
-  }
+  | Statistic of
+      { name : string
+      ; fewest_values : int
+      }
+  | Item of string
 
 type t =
   { name : string
@@ -45,7 +48,7 @@ let mean =
       ; across_rows = Some "rowMeans"
       }
   ; polars = { aggregate = "mean"; options = []; across_rows = Some "mean_horizontal" }
-  ; python = { statistic = "fmean"; fewest_values = 1 }
+  ; python = Statistic { name = "fmean"; fewest_values = 1 }
   }
 ;;
 
@@ -60,7 +63,7 @@ let sd =
       ; across_rows = None
       }
   ; polars = { aggregate = "std"; options = [ "ddof", 1 ]; across_rows = None }
-  ; python = { statistic = "stdev"; fewest_values = 2 }
+  ; python = Statistic { name = "stdev"; fewest_values = 2 }
   }
 ;;
 
@@ -75,7 +78,7 @@ let var =
       ; across_rows = None
       }
   ; polars = { aggregate = "var"; options = [ "ddof", 1 ]; across_rows = None }
-  ; python = { statistic = "variance"; fewest_values = 2 }
+  ; python = Statistic { name = "variance"; fewest_values = 2 }
   }
 ;;
 
@@ -90,9 +93,28 @@ let median =
       ; across_rows = None
       }
   ; polars = { aggregate = "median"; options = []; across_rows = None }
-  ; python = { statistic = "median"; fewest_values = 1 }
+  ; python = Statistic { name = "median"; fewest_values = 1 }
   }
 ;;
 
-let all = [ mean; var; sd; median ]
+let at_a_place name ~from_end ~item =
+  { name
+  ; exact = Read_at_a_place { from_end }
+  ; none_without_values = false
+  ; r = { package = Some "dplyr"; name; without_values = Missing; across_rows = None }
+  ; polars = { aggregate = name; options = []; across_rows = None }
+  ; python = Item item
+  }
+;;
+
+let first = at_a_place "first" ~from_end:false ~item:"0"
+let last = at_a_place "last" ~from_end:true ~item:"-1"
+
+let positional d =
+  match d.exact with
+  | Read_at_a_place _ -> true
+  | Within_range | From_least | As_given -> false
+;;
+
+let all = [ mean; var; sd; median; first; last ]
 let sexp_of_t d = Sexplib0.Sexp.Atom d.name

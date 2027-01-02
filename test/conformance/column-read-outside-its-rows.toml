@@ -1,0 +1,14 @@
+status = "active"
+title = "A position before the first row"
+section = "tables.md#order"
+program = '''`x[row_number() - 1]` with no condition'''
+expected = '''`refinement-required`'''
+
+[run]
+source = '''
+t := Table([{id = 1, g = "a", x = 5}, {id = 2, g = "a", x = None}, {id = 3, g = "b", x = 7}, {id = 4, g = "b", x = 9}]) |> assert_key(id) |> arrange(id)
+r := t |> mutate(before := x[row_number() - 1])
+'''
+
+[expect]
+diagnostic = "refinement-required"

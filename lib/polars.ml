@@ -124,6 +124,9 @@ let rec filled args : Host_code.t -> P.expr =
     | Positional x -> P.Positional (filled args x)
     | Named (n, x) -> P.Keyword (n, filled args x)
   in
+  let all_given given_args =
+    List.map given (Host_code.supplied (List.length args) given_args)
+  in
   function
   | Argument i -> List.nth args i
   | Matching ({ argument; refusal; _ } as matching) ->
@@ -132,10 +135,10 @@ let rec filled args : Host_code.t -> P.expr =
      | _ -> Diagnostic.fail Dialect_capability refusal)
   | Text s -> P.Str s
   | Whole i -> P.Int (string_of_int i)
+  | Null -> P.Null
   | Name n -> native n
-  | Call (f, given_args) -> P.Call (native f, List.map given given_args)
-  | Method (x, name, given_args) ->
-    P.meth (filled args x) name (List.map given given_args)
+  | Call (f, given_args) -> P.Call (native f, all_given given_args)
+  | Method (x, name, given_args) -> P.meth (filled args x) name (all_given given_args)
   | Attribute (x, name) -> P.Attribute (filled args x, name)
   | Operation (op, a, b) ->
     let op : P.operator =
@@ -144,8 +147,15 @@ let rec filled args : Host_code.t -> P.expr =
       | Greater_equal -> Greater_equal
       | Less -> Less
       | Subtract -> Subtract
+      | Divide -> Divide
     in
     P.Binary (op, filled args a, filled args b)
+  | Not x -> P.Unary (Invert, filled args x)
+  | Opposite x ->
+    (match P.unlocated (filled args x) with
+     | P.Int "0" -> P.Int "0"
+     | P.Int n -> P.Int ("-" ^ n)
+     | x -> P.Unary (Negate, x))
   | Applied (parameter, body, x) ->
     P.Call (P.Lambda ([ parameter ], filled args body), [ P.Positional (filled args x) ])
 ;;
@@ -381,44 +391,15 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
          if C.decided decision = Keep && T.is_optional input.typ
          then choose (P.Binary (Equal, P.meth x "null_count" [], P.Int "0")) ranked P.Null
          else ranked
-       | Running { average; input; decision } ->
-         let x = go input in
-         let x = if order = [] then x else sorted x in
-         let total = P.meth x "cum_sum" [] in
-         let value =
-           if average
-           then
-             P.meth
-               (P.Binary (Divide, total, P.meth x "cum_count" []))
-               "clip"
-               (positional [ P.meth x "cum_min" []; P.meth x "cum_max" [] ])
-           else total
-         in
-         let value =
-           if C.decided decision = Keep && T.is_optional input.typ
-           then
-             choose
-               (P.Unary (Invert, P.meth (P.meth x "is_null" []) "cum_max" []))
-               value
-               P.Null
-           else value
-         in
-         if order = [] then value else P.meth value "gather" [ P.Positional (places ()) ]
        | Position ->
          let start = if order = [] then position else places () in
          cast (P.Binary (Add, start, P.Int "1")) "Int64"
-       | Shift { positions; input; default } ->
-         let shift x =
-           P.meth
-             x
-             "shift"
-             (P.Positional (P.Int (string_of_int positions))
-              :: Option.to_list
-                   (Option.map (fun d -> P.Keyword ("fill_value", go d)) default))
-         in
-         if order = []
-         then shift (go input)
-         else P.meth (shift (sorted (go input))) "gather" [ P.Positional (places ()) ])
+       | (Called _ | Read _ | So_far _) as w ->
+         let w = Option.get (Dialect.window w) in
+         let x = go w.input in
+         let x = if order = [] then x else sorted x in
+         let value = filled (x :: List.map go w.args) (Dialect.form w w.native.polars) in
+         if order = [] then value else P.meth value "gather" [ P.Positional (places ()) ])
     | Reduce (r, decision, x) -> reduce (Dialect.reduction ~checked r decision x) (go x)
     | Rowwise { values; body } ->
       (match Dialect.rowwise values body with
@@ -458,7 +439,7 @@ and reduce ({ reduction = r; drop_missing; _ } as plan : Dialect.reduction) sour
     match exact with
     | Within_range -> P.meth (aggregate source) "clip" (positional [ least; greatest ])
     | From_least -> aggregate (P.Binary (Subtract, source, least))
-    | As_given -> aggregate source
+    | As_given | Read_at_a_place _ -> aggregate source
   in
   let value =
     match (r : Prelude.reduction) with
@@ -467,6 +448,8 @@ and reduce ({ reduction = r; drop_missing; _ } as plan : Dialect.reduction) sour
         (P.Binary (Greater, P.meth source "count" [], P.Int "0"))
         (P.meth source "sum" [])
         P.Null
+    | Defined { exact = Read_at_a_place _; polars = { aggregate; _ }; _ } ->
+      P.meth (drop source) aggregate []
     | Defined { exact; polars = { aggregate; options; _ }; _ } ->
       exactly exact (fun x ->
         P.meth
@@ -487,7 +470,6 @@ and reduce ({ reduction = r; drop_missing; _ } as plan : Dialect.reduction) sour
         (if drop_missing then [] else [ P.Keyword ("ignore_nulls", P.Bool false) ])
     | Count -> length
     | Distinct -> cast (P.meth (drop source) "n_unique" []) "Int64"
-    | First | Last -> P.meth (drop source) (if r = First then "first" else "last") []
   in
   if plan.missing_if_any
   then choose (P.Binary (Equal, P.meth source "null_count" [], P.Int "0")) value P.Null
@@ -534,15 +516,14 @@ and reduce_row
     (match range with
      | Within_range when not exact ->
        P.meth value "clip" (positional [ across "min" []; across "max" [] ])
-     | Within_range | From_least | As_given -> value)
+     | Within_range | From_least | As_given | Read_at_a_place _ -> value)
   | Fold Least -> unless_missing (across "min" [])
   | Fold Greatest -> unless_missing (across "max" [])
   | Fold Either -> P.Call (pl "any_horizontal", positional (filled false))
   | Fold Both -> P.Call (pl "all_horizontal", positional (filled true))
-  | First when not plan.drop_missing -> List.hd values
-  | Last when not plan.drop_missing -> List.hd (List.rev values)
-  | First -> first_present values
-  | Last -> first_present (List.rev values)
+  | Defined { exact = Read_at_a_place { from_end }; _ } ->
+    let values = if from_end then List.rev values else values in
+    if plan.drop_missing then first_present values else List.hd values
   | Fold Multiply | Defined _ | Distinct | Count ->
     let items = P.Call (pl "concat_list", positional values) in
     let value = reduce plan (P.Call (pl "element", [])) in
@@ -556,7 +537,13 @@ and reduce_row
 (* One condition a session verifies, as a frame-wide flag, and what a failure raises. *)
 let vector_window (e : C.expr) (input : C.expr) values =
   let column = C.remake ~typ:(T.beside e.typ input.typ) input (Column "x") in
-  let window = C.map (fun _ -> column) (C.retype (T.beside e.typ e.typ) e) in
+  let window =
+    match e.node with
+    | Window (w, order) ->
+      let typ = T.beside e.typ e.typ in
+      C.remake ~typ e (Window (Dialect.replace_input column w, order))
+    | _ -> invalid_arg "Polars.vector_window"
+  in
   let frame =
     P.Call
       ( pl "DataFrame"

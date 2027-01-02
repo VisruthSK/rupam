@@ -696,15 +696,10 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~span:e.span
         Dialect_capability
         ("R target cannot execute the Python capability " ^ m ^ "." ^ f)
-    | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
-      R.qualified
-        "dplyr"
-        (if positions < 0 then "lead" else "lag")
-        ([ R.Positional (go input)
-         ; R.Named ("n", R.Number (string_of_int (abs positions)))
-         ]
-         @ Option.to_list (Option.map (fun d -> R.Named ("default", go d)) default))
-    | Window (((Ranking { input; decision; _ } | Running { input; decision; _ }) as w), [])
+    | Window ((Called { input; args; _ } as w), [])
+      when C.shape e = Scalar && not (Dialect.accumulates w) ->
+      Dplyr.vector_window w (go input :: List.map go args)
+    | Window (((Ranking { input; decision; _ } | Called { input; decision; _ }) as w), [])
       when C.shape e = Scalar ->
       let checked = Host.checked names in
       let x = R.Name "rp_x" in
@@ -716,19 +711,11 @@ module Make (Tables : Dplyr.TABLES) = struct
       let checks, result =
         match w with
         | Ranking { ties; _ } -> checks, Dplyr.ranking ~vector:true ties input decision x
-        | Running { average; _ } ->
-          let skips = T.is_optional input.typ && C.decided decision <> Keep in
+        | Called _ ->
+          let sum = C.So_far { reduction = Fold Add; input; decision } in
           let total =
             if C.decided decision = Keep
-            then
-              R.call
-                "rp_int"
-                [ Dplyr.running
-                    ~vector:true
-                    ~average:false
-                    ~skips:false
-                    (R.call "abs" [ x ])
-                ]
+            then R.call "rp_int" [ Dplyr.vector_window sum [ R.call "abs" [ x ] ] ]
             else R.call "rp_int_sum" [ x ]
           in
           let checks =
@@ -736,13 +723,11 @@ module Make (Tables : Dplyr.TABLES) = struct
             then checks
             else if Host.integer input
             then checks @ [ "rp_total", total ]
-            else if average
-            then (
-              let sum = Dplyr.running ~vector:true ~average:false ~skips x in
-              checks @ [ "rp_total", R.call "rp_finite" [ sum ] ])
-            else checks
+            else
+              checks
+              @ [ "rp_total", R.call "rp_finite" [ Dplyr.vector_window sum [ x ] ] ]
           in
-          let result = Dplyr.running ~vector:true ~average ~skips x in
+          let result = Dplyr.vector_window w [ x ] in
           checks, if checked then R.call "rp_finite" [ result ] else result
         | _ -> assert false
       in

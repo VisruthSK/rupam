@@ -318,7 +318,8 @@ A bound is included unless a `<` next to the dots excludes it:
   format spec.
 - Vectors index from 1. `x[end]` is the last element. `x[2..]`, `x[..<4]`
   and `x[2..end]` are slices. An index or slice outside the vector is an
-  error. Tables have no positional indexing.
+  error. A table has no positional indexing. A column does, by
+  `row_number()` (see [Tables](tables.md#order)).
 
 ## Patterns
 

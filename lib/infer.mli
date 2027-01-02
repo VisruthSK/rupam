@@ -14,3 +14,4 @@ val contextual : ctx -> Draft.id list
 val constants : ctx -> (Draft.id * Prelude.row) list
 val scope : ctx -> Types.presence_var
 val close : ctx -> Draft.expr -> Draft.expr
+val window_body : ctx -> string -> Types.t -> Syntax.expr -> Draft.expr

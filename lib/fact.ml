@@ -4,6 +4,8 @@ module T = Types
 type subject =
   | Column of string
   | Variable of C.id
+  | Place of (string * C.direction) list
+  | Row_count
 
 module Subject = struct
   type t = subject
@@ -12,8 +14,14 @@ module Subject = struct
     match a, b with
     | Column a, Column b -> String.compare a b
     | Variable a, Variable b -> Int.compare a.C.stamp b.C.stamp
-    | Column _, Variable _ -> -1
-    | Variable _, Column _ -> 1
+    | Place a, Place b -> compare a b
+    | Row_count, Row_count -> 0
+    | Column _, _ -> -1
+    | _, Column _ -> 1
+    | Variable _, _ -> -1
+    | _, Variable _ -> 1
+    | Place _, Row_count -> -1
+    | Row_count, Place _ -> 1
   ;;
 end
 
@@ -133,7 +141,7 @@ let columns t =
   List.filter_map
     (function
       | Column n, i -> Some (n, i)
-      | Variable _, _ -> None)
+      | (Variable _ | Place _ | Row_count), _ -> None)
     (Intervals.bindings t.intervals)
 ;;
 
@@ -143,7 +151,7 @@ let present_columns t =
   List.filter_map
     (function
       | Column n -> Some n
-      | Variable _ -> None)
+      | Variable _ | Place _ | Row_count -> None)
     (Subjects.elements t.present)
 ;;
 
@@ -151,7 +159,7 @@ let interval_of t subject =
   match Intervals.find_opt subject t.intervals, subject with
   | Some i, _ -> Some i
   | None, Variable id -> t.known id
-  | None, Column _ -> None
+  | None, (Column _ | Place _ | Row_count) -> None
 ;;
 
 let literals r =
@@ -249,6 +257,15 @@ and subject_of : type t. t facts -> t C.tree -> subject option =
   | Variable id -> Some (Variable id)
   | Convert x when number t x -> subject_of t x
   | Nominal x -> subject_of t x
+  | Count -> Some Row_count
+  | Window (Position, order) ->
+    let key ((x : t C.tree), direction) =
+      match x.node with
+      | Column name -> Some (name, direction)
+      | _ -> None
+    in
+    let keys = List.filter_map key order in
+    if List.compare_lengths keys order = 0 then Some (Place keys) else None
   | _ -> None
 
 and combined kinds =
@@ -771,6 +788,11 @@ type 't obligation =
       ; divisor : 't C.tree
       }
   | Power of 't C.tree * 't C.tree
+  | Row_exists of
+      { read : 't C.tree
+      ; place : 't C.tree
+      ; offset : 't C.tree
+      }
 
 type verdict =
   | Proven
@@ -792,18 +814,22 @@ let obligation (type t) (e : t C.tree) =
   | Binary (Power, a, b) -> [ Power (a, b) ]
   | Invoke (f, _, x :: _) ->
     List.map (fun domain -> Domain (x, domain)) (Option.to_list (Function.domain f))
+  | Window (Read { offset; _ }, order) ->
+    let place = C.remake ~typ:offset.typ e (Window (Position, order)) in
+    [ Row_exists { read = e; place; offset } ]
   | _ -> []
 ;;
 
 let operands = function
   | Domain (x, _) | Divisor { divisor = x; _ } -> [ x ]
   | Power (a, b) -> [ a; b ]
+  | Row_exists { place; offset; _ } -> [ place; offset ]
 ;;
 
 let domain = function
   | Domain (x, domain) -> Some (x, domain)
   | Divisor { divisor; _ } -> Some (divisor, Nonzero)
-  | Power _ -> None
+  | Power _ | Row_exists _ -> None
 ;;
 
 let map_obligation f = function
@@ -811,6 +837,8 @@ let map_obligation f = function
   | Divisor { dividend; divisor } ->
     Divisor { dividend = f dividend; divisor = f divisor }
   | Power (a, b) -> Power (f a, f b)
+  | Row_exists { read; place; offset } ->
+    Row_exists { read = f read; place = f place; offset = f offset }
 ;;
 
 let rec resolved : type t. t facts -> t C.tree -> t C.tree =
@@ -890,7 +918,7 @@ let rec counted : type t. t facts -> t C.tree -> subject option =
 let none_without_values : Prelude.reduction -> bool = function
   | Fold (Add | Multiply | Least | Greatest) -> true
   | Defined d -> d.none_without_values
-  | Fold (Either | Both) | Distinct | First | Last | Count -> false
+  | Fold (Either | Both) | Distinct | Count -> false
 ;;
 
 let rec missing_without : type t. t facts -> subject -> t C.tree -> bool =
@@ -941,6 +969,24 @@ let rec check t = function
             && ((not (Interval.as_point ia = Some 0.0)) || meets ib nonnegative))
     then Invalid
     else Unknown
+  | Row_exists { place; offset; _ } ->
+    let integral = true in
+    let at_least n = Interval.above ~integral ~closed:true n in
+    let moved op a b = interval t (C.remake place (Binary (op, a, b))) in
+    let back =
+      Interval.subset (interval t offset) ~of_:(Interval.below ~integral ~closed:true 0.0)
+    and forward = Interval.subset (interval t offset) ~of_:(at_least 0.0) in
+    let after_start =
+      forward || Interval.subset (moved Add place offset) ~of_:(at_least 1.0)
+    and before_end =
+      back
+      ||
+      let rows = C.remake place C.Count in
+      match Interval.as_point (interval t offset) with
+      | Some n -> Interval.subset (moved Sub rows place) ~of_:(at_least n)
+      | None -> false
+    in
+    if after_start && before_end then Proven else Unknown
 ;;
 
 let requirement_text t = function
@@ -949,6 +995,7 @@ let requirement_text t = function
   | Power _ ->
     "a base above 0, or a base and exponent both at least 0, or a whole exponent with a \
      nonzero base or an exponent at least 0"
+  | Row_exists _ -> "a row at that position"
 ;;
 
 let known_text t = function
@@ -958,6 +1005,11 @@ let known_text t = function
       "base %s, exponent %s"
       (Interval.notation (interval t a))
       (Interval.notation (interval t b))
+  | Row_exists { place; offset; _ } ->
+    Printf.sprintf
+      "row %s, moved by %s"
+      (Interval.notation (interval t place))
+      (Interval.notation (interval t offset))
 ;;
 
 let unproven ?(values = fun _ -> None) e =
@@ -965,19 +1017,40 @@ let unproven ?(values = fun _ -> None) e =
   List.filter (fun o -> check facts o <> Proven) (obligation e)
 ;;
 
-let violation_text obligation =
-  let instead =
-    match obligation with
-    | Domain (_, Nonzero) | Divisor _ -> ", or use ratio(a, b) or nonzero(x)"
-    | Domain (_, Nonnegative) -> ", or use nonnegative(x)"
-    | Domain (_, Positive) -> ", or use positive(x)"
-    | Power _ -> ""
+let outside_rows offset =
+  let n = Option.value (Interval.as_point (interval solved offset)) ~default:0.0 in
+  let rows = Printf.sprintf "%.0f" (Float.abs n) in
+  let position, edge, condition =
+    if n < 0.0
+    then "row_number() - " ^ rows, "before the first row", "row_number() > " ^ rows
+    else
+      ( "row_number() + " ^ rows
+      , "after the last row"
+      , Printf.sprintf "row_number() + %s <= n()" rows )
   in
   Printf.sprintf
-    "This operation needs %s, and a value here is outside that. Filter or branch on the \
-     condition first%s"
-    (requirement_text solved obligation)
-    instead
+    "x[%s] reads a position %s, where the column has no value. Write if (%s) x[%s] else \
+     None"
+    position
+    edge
+    condition
+    position
+;;
+
+let violation_text obligation =
+  let outside instead =
+    Printf.sprintf
+      "This operation needs %s, and a value here is outside that. Filter or branch on \
+       the condition first%s"
+      (requirement_text solved obligation)
+      instead
+  in
+  match obligation with
+  | Domain (_, Nonzero) | Divisor _ -> outside ", or use ratio(a, b) or nonzero(x)"
+  | Domain (_, Nonnegative) -> outside ", or use nonnegative(x)"
+  | Domain (_, Positive) -> outside ", or use positive(x)"
+  | Power _ -> outside ""
+  | Row_exists { offset; _ } -> outside_rows offset
 ;;
 
 let violation obligation =
@@ -994,6 +1067,17 @@ let violation obligation =
     bool x (Binary (op, x, C.remake ~typ x (Constant zero)))
   in
   match obligation with
+  | Row_exists { read; place; offset } ->
+    let typ = { read.typ with Ground.base = Int; optional = Some false } in
+    let place = C.remake ~typ place place.node in
+    let whole n = C.remake offset (C.Constant (Int n)) in
+    (match offset.node with
+     | Constant (Int n | Number n) when Integer.compare n Integer.zero < 0 ->
+       bool place (Binary (Less_equal, place, whole (Integer.neg n)))
+     | Constant (Int n | Number n) ->
+       let rows = C.remake offset C.Count in
+       bool place (Binary (Greater, place, C.remake offset (Binary (Sub, rows, whole n))))
+     | _ -> invalid_arg "Fact.violation: a position moves by a constant")
   | Domain (x, Nonzero) | Divisor { divisor = x; _ } -> compare Equal x
   | Domain (x, Nonnegative) -> compare Less x
   | Domain (x, Positive) -> compare Less_equal x

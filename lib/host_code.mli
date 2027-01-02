@@ -8,17 +8,21 @@ type operator =
   | Greater_equal
   | Less
   | Subtract
+  | Divide
 
 type t =
   | Argument of int
   | Matching of matching
   | Text of string
   | Whole of int
+  | Null
   | Name of name
   | Call of name * argument list
   | Method of t * string * argument list
   | Attribute of t * string
   | Operation of operator * t * t
+  | Not of t
+  | Opposite of t
   | Applied of string * t * t
 
 and argument =
@@ -39,4 +43,5 @@ val call_with : ?from:string -> string -> argument list -> t
 val meth : t -> string -> t list -> t
 val within : string -> t -> t option
 val holes : t -> int list
+val supplied : int -> argument list -> argument list
 val regex : matching -> string -> string

@@ -34,6 +34,23 @@ nonnegative(x) := if (coalesce(x >= 0, FALSE)) x else None
 nonzero(x) := if (coalesce(x != 0, FALSE)) x else None
 ratio(a, b) := if (coalesce(b != 0, FALSE)) a / b else None
 
+first(x) := {
+  place := min(if (some(x)) 1..length(x) else None) ?? 1
+  if (length(x) > 0) x[place] else None
+}
+
+last(x) := {
+  place := max(if (some(x)) 1..length(x) else None) ?? length(x)
+  if (length(x) > 0) x[place] else None
+}
+
+lag(x, rows, default) := if (row_number() > rows) x[row_number() - rows] else default
+
+lead(x, rows, default) := if (row_number() + rows <= n()) x[row_number() + rows] else default
+
+cumsum(x) := if (some(x)) sum(x[1..row_number()]) else None
+cummean(x) := if (some(x)) mean(x[1..row_number()]) else None
+
 mean(x) := {
   count := sum(some(x))
   middle := sum(x) / count

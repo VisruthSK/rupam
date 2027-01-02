@@ -54,8 +54,6 @@ type reduction =
   | Fold of combine
   | Defined of Definition.t
   | Distinct
-  | First
-  | Last
   | Count
 [@@deriving sexp_of, enumerate]
 
@@ -134,21 +132,20 @@ let reduction_name = function
   | Fold Either -> "any"
   | Fold Both -> "all"
   | Distinct -> "n_distinct"
-  | First -> "first"
-  | Last -> "last"
   | Count -> "n"
 ;;
 
 let reductions = List.map (fun r -> reduction_name r, r) all_of_reduction
 
 let reads_missing = function
-  | Fold (Either | Both) | Distinct | First | Last -> true
-  | Fold (Add | Multiply | Least | Greatest) | Defined _ | Count -> false
+  | Fold (Either | Both) | Distinct -> true
+  | Defined d -> Definition.positional d
+  | Fold (Add | Multiply | Least | Greatest) | Count -> false
 ;;
 
 let positional = function
-  | First | Last -> true
-  | Fold _ | Defined _ | Distinct | Count -> false
+  | Defined d -> Definition.positional d
+  | Fold _ | Distinct | Count -> false
 ;;
 
 let scalar =

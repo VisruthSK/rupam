@@ -53,8 +53,6 @@ type reduction =
   | Fold of combine
   | Defined of Definition.t
   | Distinct
-  | First
-  | Last
   | Count
 [@@deriving sexp_of]
 

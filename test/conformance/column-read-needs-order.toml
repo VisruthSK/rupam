@@ -1,0 +1,14 @@
+status = "active"
+title = "A position needs an order"
+section = "tables.md#order"
+program = '''`x[row_number() - 1]` on a table without an order'''
+expected = '''`unordered-slice`'''
+
+[run]
+source = '''
+t := Table([{id = 1, x = 5}, {id = 2, x = 6}])
+r := t |> mutate(before := if (row_number() > 1) x[row_number() - 1] else 0)
+'''
+
+[expect]
+diagnostic = "unordered-slice"

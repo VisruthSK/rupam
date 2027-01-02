@@ -554,10 +554,12 @@ let library =
   in
   let define (env : Scope.env) (i : Syntax.item) =
     match i.declaration with
+    | Let (name, Some _, _) when Builtins.window name <> None -> env
     | Let (name, Some params, body) ->
       let body = unplaced body in
       let bound = lookup (fst (function_ env name params body)) name in
       (match bound, Prelude.find name with
+       | _, Some (Reduction (Defined d)) when Definition.positional d -> env
        | Some (Helper h), Some (Reduction _) ->
          let h = { h with shared = false } in
          { env with defined = (name, defined env params body h) :: env.defined }
@@ -600,6 +602,34 @@ let definition name policy =
               (T.optional (T.single Float)))
        | _ -> None)
     items
+;;
+
+let window_definition f ~element policy =
+  let found (i : Syntax.item) =
+    match i.declaration with
+    | Let (name, Some (p :: rest), body) when name = Window_function.name f ->
+      let env = environment ~directory:"." ~strict:true () in
+      let env = { env with missing = Some policy } in
+      let value = T.optional (T.single element) in
+      let given =
+        List.mapi
+          (fun i (p : Syntax.parameter) ->
+             p.name, fresh_id env p.name, if i = 0 then T.single T.Int else value)
+          rest
+      in
+      let env =
+        List.fold_left
+          (fun env (name, id, typ) -> bind env name (Value { id; scheme = T.mono typ }))
+          env
+          given
+      in
+      let ids = List.map (fun (_, id, _) -> id) given in
+      let ctx = Infer.context ~parameters:ids env in
+      let typ = T.optional (T.column (T.single element)) in
+      Some (ids, finish env ctx (Infer.window_body ctx p.name typ body))
+    | _ -> None
+  in
+  List.find_map found (Frontend.read ~file:"library.rp" Standard.source) |> Option.get
 ;;
 
 let builtins () =

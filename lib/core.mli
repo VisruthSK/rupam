@@ -106,20 +106,25 @@ and ('t, 'g) definition =
   }
 
 and ('t, 'g) windowed =
-  | Shift of
-      { positions : int
+  | Read of
+      { input : ('t, 'g) expression
+      ; offset : ('t, 'g) expression
+      }
+  | So_far of
+      { reduction : Prelude.reduction
       ; input : ('t, 'g) expression
-      ; default : ('t, 'g) expression option
+      ; decision : 't decision
+      }
+  | Called of
+      { f : Window_function.t
+      ; input : ('t, 'g) expression
+      ; args : ('t, 'g) expression list
+      ; decision : 't decision
       }
   | Position
   | Rank
   | Ranking of
       { ties : ties
-      ; input : ('t, 'g) expression
-      ; decision : 't decision
-      }
-  | Running of
-      { average : bool
       ; input : ('t, 'g) expression
       ; decision : 't decision
       }

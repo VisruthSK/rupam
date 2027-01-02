@@ -18,10 +18,65 @@ let reduction ~checked r decision input =
   ; drop_missing =
       (match (r : Prelude.reduction) with
        | Fold (Either | Both) | Distinct -> policy <> Keep
-       | First | Last -> policy = Skip
+       | Defined { exact = Read_at_a_place _; _ } -> policy = Skip
        | Fold (Add | Multiply | Least | Greatest) | Defined _ | Count -> true)
   ; missing_if_any = policy = Keep && not (Prelude.reads_missing r)
   }
+;;
+
+type window =
+  { native : Window_function.native
+  ; input : C.expr
+  ; args : C.expr list
+  ; decision : Ground.t C.decision
+  }
+
+let window (w : C.window) =
+  match w with
+  | Called { f; input; args; decision } ->
+    Some { native = Window_function.native f; input; args; decision }
+  | So_far { reduction; input; decision } ->
+    Option.map
+      (fun native -> { native; input; args = []; decision })
+      (Window_function.so_far reduction)
+  | Read { input; offset } ->
+    let steps, f =
+      match offset.node with
+      | Constant (Int n | Number n) when Integer.compare n Integer.zero > 0 ->
+        n, Window_function.lead
+      | Constant (Int n | Number n) -> Integer.neg n, Window_function.lag
+      | _ -> invalid_arg "A position moves by a constant"
+    in
+    let native = Window_function.native f in
+    let args = [ C.remake offset (Constant (Int steps)) ] in
+    Some { native; input; args; decision = Decided Keep }
+  | Position | Rank | Ranking _ -> None
+;;
+
+let accumulates : C.window -> bool = function
+  | Called { f; _ } ->
+    (match Window_function.kind f with
+     | Adds_up _ -> true
+     | Reads_a_row -> false)
+  | So_far _ -> true
+  | Read _ | Position | Rank | Ranking _ -> false
+;;
+
+let replace_input x : C.window -> C.window = function
+  | Called c -> Called { c with input = x }
+  | So_far s -> So_far { s with input = x }
+  | Read r -> Read { r with input = x }
+  | Ranking r -> Ranking { r with input = x }
+  | (Position | Rank) as w -> w
+;;
+
+let form { input; decision; _ } (forms : Window_function.forms) =
+  if not (Ground.is_optional input.typ)
+  then forms.present
+  else (
+    match C.decided decision with
+    | Keep -> forms.keeps
+    | Skip | Fail -> forms.skips)
 ;;
 
 let lifted bound body =
