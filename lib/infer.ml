@@ -278,6 +278,40 @@ let demand ctx ~reason (x : C.expr) presence =
      | _, _, None, _ -> fail x.span Type_mismatch "Expected Int, found Int?")
 ;;
 
+type taken =
+  | Takes of C.expr
+  | Passes
+  | Undecided
+
+let rec taken (x : C.expr) (pattern : C.pattern) body =
+  match pattern, (C.inlined x).node with
+  | Wildcard, _ -> Takes body
+  | Bind id, _ -> Takes (C.substitute id x body)
+  | Level name, Construct (tag, _) -> if name = tag then Takes body else Passes
+  | Tag (name, patterns), Construct (tag, xs) ->
+    if name <> tag
+    then Passes
+    else
+      List.fold_left2
+        (fun found pattern x ->
+           match found with
+           | Takes body -> taken x pattern body
+           | Passes | Undecided -> found)
+        (Takes body)
+        patterns
+        xs
+  | _ -> Undecided
+;;
+
+let rec known_arm subject = function
+  | { C.pattern; guard = None; body } :: rest ->
+    (match taken subject pattern body with
+     | Takes body -> Some body
+     | Passes -> known_arm subject rest
+     | Undecided -> None)
+  | _ -> None
+;;
+
 let rec expr ctx (x : Syntax.expr) : C.expr =
   match x.form with
   | Literal _ | Name _ | Last -> node ctx x
@@ -595,14 +629,15 @@ and declares_constructors ctx owner =
 and constructed ctx span named args =
   match constructor ctx.env span named with
   | Some (Constructor { scheme; arity }) ->
+    let tag = Scope.unaliased named.tag in
     let values = List.map (fun (_, a) -> expr ctx a) args in
     if List.length values <> arity
-    then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" named.tag arity);
+    then fail span Wrong_arguments (Printf.sprintf "%s takes %d fields" tag arity);
     (match T.instantiate ctx.level scheme with
      | { base = Arrow (params, result); _ } ->
        List.iter2 (fun p (v : C.expr) -> expect v.span p v.typ) params values;
-       make span result (Construct (named.tag, values))
-     | t -> make span t (Construct (named.tag, [])))
+       make span result (Construct (tag, values))
+     | t -> make span t (Construct (tag, [])))
   | _ -> fail span Unknown_constructor ("Unknown constructor " ^ named.tag)
 
 and name ctx span reference n =
@@ -625,7 +660,7 @@ and name ctx span reference n =
             function that calls it with the constant")
     | Some (Helper h) -> Some (passed ctx span n h)
     | Some (Constructor { scheme; arity = 0 }) ->
-      Some (make (T.instantiate ctx.level scheme) (Construct (n, [])))
+      Some (make (T.instantiate ctx.level scheme) (Construct (Scope.unaliased n, [])))
     | Some (Shared_constructor _) ->
       Some (constructed ctx span { owner = None; tag = n } [])
     | Some (Wrapper _) ->
@@ -2028,11 +2063,19 @@ and match_ ctx span (subject : C.expr) syntax_arms =
       ] )
     when id.stamp = v.stamp -> C.respan span (unwrapped subject)
   | None, matched ->
-    make
-      span
-      (let bodies = List.map snd arms in
-       pointwise ~shaped:[ ps ] ~ordered_as:bodies span level bodies result)
-      (Match (subject, matched))
+    let chosen =
+      match T.repr result with
+      | Table _ -> known_arm subject matched
+      | _ -> None
+    in
+    (match chosen with
+     | Some table -> C.respan span table
+     | None ->
+       make
+         span
+         (let bodies = List.map snd arms in
+          pointwise ~shaped:[ ps ] ~ordered_as:bodies span level bodies result)
+         (Match (subject, matched)))
 
 and table ctx (x : Syntax.expr) : C.table =
   let e = expr { ctx with columns = None; stage = Rows.none } x in
@@ -2057,6 +2100,16 @@ and table ctx (x : Syntax.expr) : C.table =
     ; refinements = []
     ; relations = []
     }
+  | (Match _ | If _)
+    when match T.repr e.typ.base with
+         | Table _ -> true
+         | _ -> false ->
+    fail
+      x.span
+      Unsupported_feature
+      "This chooses between two tables by a value that is known only when the program \
+       runs. Choose by a constant or by an option of the call, or put the condition in \
+       `filter`"
   | _ -> fail x.span Not_a_table ("Expected a table, found " ^ T.display e.typ)
 
 and builtins ctx : Builtins.context =
