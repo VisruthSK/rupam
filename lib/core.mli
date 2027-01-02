@@ -81,6 +81,7 @@ and ('t, 'g) form =
   | If of ('t, 'g) expression * ('t, 'g) expression * ('t, 'g) expression
   | Coalesce of ('t, 'g) expression * ('t, 'g) expression
   | Require of ('t, 'g) expression
+  | Halt of ('t, 'g) expression
   | Match of ('t, 'g) expression * ('t, 'g) branch list
   | Lambda of id list * ('t, 'g) expression
   | Apply of ('t, 'g) expression * ('t, 'g) expression list

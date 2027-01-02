@@ -400,7 +400,7 @@ let rec interval : type t. t facts -> t C.tree -> Interval.t =
     | If (c, a, b) ->
       let branch truth (x : t C.tree) =
         match (C.inlined x).node with
-        | Absent -> None
+        | Absent | Halt _ -> None
         | _ -> Some (interval (assume t c truth) x)
       in
       (match branch true a, branch false b with
@@ -431,6 +431,7 @@ and strict : type t. t facts -> t C.tree -> subject list =
   | Let (id, value, body) ->
     let read, others = List.partition (same (Variable id)) (strict t body) in
     if read = [] then others else strict t value @ others
+  | If (_, a, { node = Halt _; _ }) -> strict t a
   | If (_, a, b) ->
     let either = Subjects.of_list (strict t b) in
     List.filter (fun subject -> Subjects.mem subject either) (strict t a)
