@@ -198,7 +198,7 @@ let parsed_primitive span (kind : Primitive_text.kind) text =
   then
     fail
       span
-      Parse_failure
+      Assertion_failed
       (Printf.sprintf "%s is not %s" (Display.quote text) (Primitive_text.expected kind))
 ;;
 
@@ -209,7 +209,7 @@ let parsed_constant span picture text =
   | None ->
     fail
       span
-      Parse_failure
+      Assertion_failed
       (Printf.sprintf
          "%s is not a date written %s"
          (Display.quote text)
@@ -524,7 +524,7 @@ let recoded
   (match ctx.constant value, invalid with
    | Some given, Fails
      when mapping <> [] && not (List.exists (fun level -> same level given) mapping) ->
-     fail value.span Parse_failure ("This is not a stored value of " ^ enumeration.name)
+     fail value.span Assertion_failed ("This is not a stored value of " ^ enumeration.name)
    | _ -> ());
   parsed
 ;;

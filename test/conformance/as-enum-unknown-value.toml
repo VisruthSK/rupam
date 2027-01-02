@@ -2,7 +2,7 @@ status = "active"
 title = "Unknown value given to as_enum"
 section = "stdlib.md#parsing"
 program = '''`as_enum(name, Size)` where a row holds `tiny`'''
-expected = '''`parse-failure` in the session'''
+expected = '''`assertion-failed` in the session'''
 
 [run]
 source = '''
@@ -12,4 +12,4 @@ t := s |> mutate(size := as_enum(name, Size))
 '''
 
 [expect]
-diagnostic = "parse-failure"
+diagnostic = "assertion-failed"

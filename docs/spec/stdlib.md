@@ -113,7 +113,7 @@ failures, not arithmetic overflow.
 
 `parse_int`, `parse_float`, `parse_bool`, `parse_date(s, format)`,
 `parse_datetime(s, format, zone)` and `as_enum(s, E)` return `T`.
-Text that is not a value of that type is a `parse-failure` error. It is a
+Text that is not a value of that type is an `assertion-failed` error. It is a
 static error when the text is a [constant](types.md#constants),
 and a dynamic error otherwise. Missing input stays missing.
 

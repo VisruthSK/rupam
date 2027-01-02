@@ -133,7 +133,7 @@ let diagnostic (d : Diagnostic.t) =
     match d.code with
     | Host_failure
     | Missing_under_error
-    | Parse_failure
+    | Assertion_failed
     | Conversion_range
     | Arithmetic_overflow
     | Contract_failure -> Execution

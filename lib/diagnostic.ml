@@ -25,7 +25,6 @@ type code =
   | Refinement_required
   | Missing_policy_required
   | Missing_under_error
-  | Parse_failure
   | Assertion_failed
   | Conversion_range
   | Empty_rows
@@ -168,7 +167,6 @@ let name = function
   | Missing_policy_required -> "missing-policy-required"
   | Missing_under_error -> "missing-under-error"
   | Assertion_failed -> "assertion-failed"
-  | Parse_failure -> "parse-failure"
   | Conversion_range -> "conversion-range"
   | Empty_rows -> "empty-rows"
   | Int_range -> "int-range"
@@ -266,11 +264,10 @@ let explanation = function
     "A missing value reached an operation whose policy is `missing = error`."
   | Assertion_failed ->
     "An `assert(condition, message)` met a condition that is `FALSE`. The message says \
-     which rule the value breaks: correct the value, or the rule."
-  | Parse_failure ->
-    "Text given to a parser such as `parse_date` is not a value of the type it parses. \
-     Fix the text, or write `invalid = none` (or call `parse_date_or_none`) to turn such \
-     text into `None` and handle it with `match` or `??`."
+     which rule the value breaks: correct the value, or the rule. A parser such as \
+     `parse_date` checks its text in this way: fix the text, or write `invalid = none` \
+     (or call `parse_date_or_none`) to turn such text into `None` and handle it with \
+     `match` or `??`."
   | Conversion_range ->
     "`Int(x)` was given a whole Float outside the Int range, " ^ Integer.range ^ "."
   | Empty_rows ->

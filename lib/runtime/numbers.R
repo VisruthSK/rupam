@@ -66,7 +66,7 @@ rp_whole <- function(x) {
 }
 
 rp_unparsed <- function(expected) {
-  rp_fail("parse-failure", paste("Text is not", expected))
+  rp_fail("assertion-failed", paste("Text is not", expected))
 }
 
 rp_parsed <- function(text, value, expected) {
