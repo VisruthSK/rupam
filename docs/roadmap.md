@@ -340,6 +340,9 @@ every existing message, and the design for warnings. That design includes
 `warn(condition, message)` beside `assert`: a session reports the warning and goes
 on, and generated scripts leave it out.
 
+**Environment setup**: `rupam env` installs the packages a project's target needs,
+through uv or renv ([brief](briefs/environment-setup.md)).
+
 ## 0.1.0-beta.1: the session, broadly useful
 
 1. **The Session state machine**, implemented from the alpha.5 model as a typed
@@ -416,7 +419,7 @@ on, and generated scripts leave it out.
 6. **Oldest supported dependencies**: for each package Rupam needs in R and
    Python, find the oldest version on which every case passes, lower the floor
    to it, and run the oldest combination in CI.
-7. **Release**: documentation, `rupam env`, realistic examples on every
+7. **Release**: documentation, realistic examples on every
    target, and an audit. Every operation's cost is near-linear in its input
    and output: log-linear at worst in the input, plus the size of the output
    for operations whose output can exceed it, such as `expand`, `complete`

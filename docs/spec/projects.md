@@ -7,7 +7,7 @@ A directory containing `rupam.toml` is a project.
 ```toml
 [target]
 language = "r"
-dialect = "dplyr"
+dialect = "tidypolars"
 
 [check]
 strict = true

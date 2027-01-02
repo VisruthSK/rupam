@@ -36,6 +36,10 @@ Each brief is a self-contained task for one pull request or one stack. The
 
 - [Separate the compiler from the platform](compiler-platform-separation.md)
 
+## 0.1.0-beta.0: one body of semantic knowledge
+
+- [Environment setup](environment-setup.md): `rupam env`, through uv and renv
+
 ## 0.1.0-beta.1: broadly useful
 
 - [Detached sessions](detached-session.md)
