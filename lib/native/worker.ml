@@ -23,12 +23,16 @@ type reply =
   }
 [@@deriving of_yojson]
 
+type purpose =
+  | Setup
+  | Ordinary
+
 type t =
   { pid : int
   ; requests : out_channel
   ; replies : in_channel
   ; mutable revision : int
-  ; mutable pending : int option
+  ; mutable pending : (purpose * int) option
   ; lifecycle : Mutex.t
   ; mutable stopped : bool
   ; program : string option
@@ -200,6 +204,13 @@ let stop w =
       w.program)
 ;;
 
+let running w =
+  Mutex.lock w.lifecycle;
+  let running = not w.stopped in
+  Mutex.unlock w.lifecycle;
+  running
+;;
+
 let cancel w =
   Mutex.lock w.lifecycle;
   Fun.protect
@@ -269,12 +280,17 @@ let receive w revision =
 let submit w script =
   (match w.pending with
    | None -> ()
-   | Some revision ->
+   | Some (purpose, revision) ->
      w.pending <- None;
-     ignore (receive w revision));
+     (try ignore (receive w revision) with
+      | exn ->
+        if purpose = Setup then stop w;
+        raise exn));
   request w script
 ;;
 
-let send w script = w.pending <- Some (submit w (Some script))
-let clear w = w.pending <- Some (submit w None)
+let queue w purpose script = w.pending <- Some (purpose, submit w script)
+let set_up w script = queue w Setup (Some script)
+let send w script = queue w Ordinary (Some script)
+let clear w = queue w Ordinary None
 let evaluate w script = receive w (submit w (Some script))
