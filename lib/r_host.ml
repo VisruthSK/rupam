@@ -227,8 +227,6 @@ let builtin (row : Prelude.row) ~checked ~types ~result args =
   | Some e -> e
   | None ->
     (match row, args with
-     | Pmin, [ a; b ] -> R.call "min" [ a; b ]
-     | Pmax, [ a; b ] -> R.call "max" [ a; b ]
      | Present, [ a ] -> R.Not (absent (typ 0) a)
      | Absent, [ a ] -> absent (typ 0) a
      | Parse (Primitive_text kind, invalid), [ a ] ->

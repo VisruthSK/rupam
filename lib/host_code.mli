@@ -7,6 +7,7 @@ type operator =
   | Greater
   | Greater_equal
   | Less
+  | Less_equal
   | Subtract
 
 type t =
@@ -19,6 +20,7 @@ type t =
   | Method of t * string * argument list
   | Attribute of t * string
   | Operation of operator * t * t
+  | Not of t
   | Applied of string * t * t
 
 and argument =

@@ -182,8 +182,8 @@ let conditions ~each_row ~stops e =
           note scope (Whole_range x);
           false
         | Convert x | Nominal x | Unary (Negate, x) -> through scope x
-        | Builtin (Floor, [ x ]) -> through scope x
-        | Invoke (_, Some _, xs) ->
+        | Invoke (f, Some _, xs) ->
+          if Option.is_some (Function.domain f) then in_domain scope e;
           List.fold_left (fun found x -> through scope x || found) false xs
         | Invoke (f, _, _) ->
           absorb_operands ();

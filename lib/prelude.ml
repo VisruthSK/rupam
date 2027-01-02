@@ -20,10 +20,7 @@ type conversion =
   | To_time
 
 type row =
-  | Floor
   | Round_digits
-  | Pmin
-  | Pmax
   | Present
   | Absent
   | Detect
@@ -98,10 +95,7 @@ let expected = function
 ;;
 
 let rows =
-  [ "floor", Floor
-  ; "round", Round_digits
-  ; "pmin", Pmin
-  ; "pmax", Pmax
+  [ "round", Round_digits
   ; "some", Present
   ; "none", Absent
   ; "str_detect", Detect
@@ -121,7 +115,7 @@ let rows =
 let row_name row = fst (List.find (fun (_, r) -> r = row) rows)
 
 let arithmetic = function
-  | Floor | Round_digits -> true
+  | Round_digits -> true
   | _ -> false
 ;;
 
