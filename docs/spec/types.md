@@ -206,6 +206,7 @@ site are errors. The compiler must not depend on backend-specific inference.
 | `Regex` | patterns in the regex dialect ([Standard library](stdlib.md#regex)) |
 | `T?` | a `T` or `None` |
 | `[T]` | vectors |
+| `Range` | the ends of a range written in a call ([Ranges](syntax.md#ranges-and-indexing)) |
 
 | `{a: A, b: B}` | records |
 | `A -> B` | functions |
