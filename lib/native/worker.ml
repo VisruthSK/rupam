@@ -200,6 +200,13 @@ let stop w =
       w.program)
 ;;
 
+let running w =
+  Mutex.lock w.lifecycle;
+  let running = not w.stopped in
+  Mutex.unlock w.lifecycle;
+  running
+;;
+
 let cancel w =
   Mutex.lock w.lifecycle;
   Fun.protect
@@ -271,7 +278,10 @@ let submit w script =
    | None -> ()
    | Some revision ->
      w.pending <- None;
-     ignore (receive w revision));
+     (try ignore (receive w revision) with
+      | exn ->
+        stop w;
+        raise exn));
   request w script
 ;;
 

@@ -166,7 +166,7 @@ let session_target target =
 let host ?(started = fun _ -> ()) t =
   let target = session_target (Project.require_target t.project) in
   match t.host with
-  | Some h when h.target.language = target.language ->
+  | Some h when h.target.language = target.language && Worker.running h.worker ->
     started h.worker;
     if h.target <> target
     then (
