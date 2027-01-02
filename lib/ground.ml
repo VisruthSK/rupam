@@ -260,8 +260,12 @@ and agree_all xs ys = List.length xs = List.length ys && List.for_all2 agree xs 
 let fits (parameters, result) arguments found =
   let bound = Hashtbl.create 4 in
   let rec fit (expected : t) (actual : t) =
-    match vector_element expected, vector_element actual with
-    | Some expected, Some actual -> fit expected actual
+    match vector_element expected, vector_element actual, expected, actual with
+    | Some expected, Some actual, _, _
+    | ( None
+      , None
+      , { base = Nested expected; shape = Some Scalar; _ }
+      , { base = Nested actual; shape = Some Scalar; _ } ) -> fit expected actual
     | _ ->
       (match payload expected, payload actual with
        | Parameter { stamp; kind }, base ->

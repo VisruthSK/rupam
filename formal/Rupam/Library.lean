@@ -33,6 +33,17 @@ theorem divide_by_nonzero [DecidableEq β] (divide : α → β → Outcome γ) (
 
 -- `None` is the identity that a reduction's combine function lacks, so "None
 -- over no present values" needs no rule of its own.
+def keep (wanted : α → Bool) (values : List α) : List α :=
+  (values.map (fun value => if wanted value then [value] else [])).flatten
+
+theorem keep_eq_filter (wanted : α → Bool) (values : List α) :
+    keep wanted values = values.filter wanted := by
+  induction values with
+  | nil => rfl
+  | cons value rest ih =>
+    unfold keep at ih ⊢
+    cases h : wanted value <;> simp [List.filter, h, ih]
+
 def combine (f : α → α → α) : Option α → Option α → Option α
   | none, b => b
   | a, none => a

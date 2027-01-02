@@ -41,9 +41,9 @@ let row level (row : Prelude.row) =
     let a = T.fresh_element level
     and b = T.fresh_element level in
     [ T.vector a; arrow [ a ] b ], T.vector b
-  | Retain ->
-    let a = T.fresh_element level in
-    [ T.vector a; arrow [ a ] bool ], T.vector a
+  | Flatten ->
+    let a = T.vector (T.fresh_element level) in
+    [ T.vector a ], a
   | Accumulate ->
     let a = T.fresh_element level
     and b = T.fresh level in

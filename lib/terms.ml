@@ -141,7 +141,7 @@ let rec entries locals (e : C.expr) =
       entries locals x
     | Binary (_, a, b) -> all [ a; b ]
     | If (c, a, b) -> all [ c; a; b ]
-    | Builtin ((Sorted | Map_each | Retain | Accumulate | Sequence), _) -> []
+    | Builtin ((Sorted | Map_each | Flatten | Accumulate | Sequence), _) -> []
     | Invoke (_, Some { parameters; _ }, xs) ->
       List.combine parameters xs
       |> List.filter (fun ((_, (p : T.t)), _) -> T.shape_now p.shape <> Some Vector)
@@ -562,6 +562,9 @@ let rec annotation env params level : Syntax.annotation -> T.t = function
      | "Option", [ t ] -> T.optional t
      | "Table", [ { base = Record row; _ } ] -> T.single (Table row)
      | "Number", [] -> T.fresh ~kind:Number level
+     | "Range", [] ->
+       let edge = T.fresh ~kind:Number level in
+       T.single (Record (T.closed (Range.fields ~edge ~is_open:(T.single Bool))))
      | ("Value" | "Column" | "Key"), [ _ ] | "Selector", [] ->
        Diagnostic.fail
          Unknown_type

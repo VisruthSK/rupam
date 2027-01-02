@@ -377,7 +377,13 @@ let builtin ~call (row : Prelude.row) args =
   | Absent, [ v ] -> Bool (v = Missing)
   | Sorted, [ List xs ] -> List (List.stable_sort missing_last xs)
   | Map_each, [ List xs; f ] -> List (List.map (fun x -> call f [ x ]) xs)
-  | Retain, [ List xs; f ] -> List (List.filter (fun x -> call f [ x ] = Bool true) xs)
+  | Flatten, [ List xs ] ->
+    List
+      (List.concat_map
+         (function
+           | List inner -> inner
+           | _ -> invalid_arg "Expected a vector of vectors")
+         xs)
   | Accumulate, [ List xs; init; f ] ->
     List.fold_left (fun acc x -> call f [ acc; x ]) init xs
   | _, args when List.mem Missing args -> Missing

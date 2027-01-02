@@ -445,7 +445,9 @@ let builtin ?(integers = false) ~checked (row : Prelude.row) args =
             )
         ] )
   | Map_each, [ a; f ] -> P.call "list" [ P.call "map" [ f; a ] ]
-  | Retain, [ a; f ] -> P.call "list" [ P.call "filter" [ f; a ] ]
+  | Flatten, [ a ] ->
+    let chain = P.Attribute (P.Name "itertools", "chain") in
+    P.call "list" [ P.meth chain "from_iterable" [ P.Positional a ] ]
   | Accumulate, [ a; init; f ] ->
     P.Call
       ( P.Attribute (P.Name "functools", "reduce")
