@@ -1,0 +1,17 @@
+status = "active"
+title = "An assert that fails"
+section = "syntax.md#grammar"
+program = '''an `assert` whose condition is `FALSE`'''
+expected = '''`assertion-failed`, with the message'''
+
+[run]
+source = '''
+half(n: Int) := {
+  assert(n % 2 == 0, "{n} is odd")
+  n / 2
+}
+a := half(3)
+'''
+
+[expect]
+diagnostic = "assertion-failed"

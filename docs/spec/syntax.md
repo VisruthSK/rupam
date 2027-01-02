@@ -191,7 +191,8 @@ expr          = "fn" "(" params ")" expr
 arm           = pattern { "," pattern } [ "if" expr ] "=>" expr ;
 block         = "{" local end { local end } expr "}" ;
 local         = binding | pattern ":=" expr "else" expr
-              | "set" setting "=" ident ;
+              | "set" setting "=" ident
+              | "assert" "(" expr "," expr ")" ;
 
 pipeline      = formula { "|>" formula } ;
 formula       = [ disjunct ] "~" disjunct | disjunct ;
@@ -278,7 +279,15 @@ type_arg      = type | string ;
 - `import helpers` and formulas using `~` are reserved for deferred features;
   using them now is an unsupported-feature diagnostic. Foreign signatures
   are supported as described in [Dialects](dialects.md#foreign-imports).
-- Braces whose first item is a binding or a `set` are a block; other braces
+- `assert(condition, message)` in a block states what the rest of the block
+  relies on. The condition is a Bool that is never missing, and the message a
+  String. Where the condition is `FALSE`, checked execution stops with
+  `assertion-failed` and the message; the rest of the block is not evaluated
+  there. The checker uses the condition for the rest of the block, as it does
+  in the first branch of an `if`. A target program does not contain it. On a
+  column the condition is checked for each row, and the message cannot read a
+  column yet. `assert` is an ordinary name everywhere else.
+- Braces whose first item is a binding, a `set` or an `assert` are a block; other braces
   are a record. A `set` in a block applies to the items after it and to the
   block's result, and expires at the closing brace. When a block is the whole
   value of a binding, each of its bindings is a definition visible only to
@@ -360,8 +369,7 @@ A bound is included unless a `<` next to the dots excludes it:
   `1..n-1` is `1..(n-1)`.
 - Open ranges (`a..`, `a<..`, `..b`, `..<b`) appear only in patterns, indexing and refinements.
 - `..` is only for ranges. The rest of a row type, a record pattern or a list
-  pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`. Writing `..`
-  there is a `syntax-error` whose message shows the form with `...`.
+  pattern is `...`, as in `{station: a, ...r}` and `{name, ...}`.
 - In a column selector, `a:b` is the columns from `a` to `b` in schema order,
   as in dplyr. Elsewhere `a:b` is an `r-range` error with the fix `a..b`.
 - Inside a string slot, a top-level `::` outside a quoted identifier starts a

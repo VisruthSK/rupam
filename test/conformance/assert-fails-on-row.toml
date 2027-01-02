@@ -1,0 +1,17 @@
+status = "active"
+title = "An assert that one row breaks"
+section = "syntax.md#grammar"
+program = '''an `assert` in a function used in `mutate`, with one bad row'''
+expected = '''`assertion-failed`'''
+
+[run]
+source = '''
+half(n: Int) := {
+  assert(n >= 0, "n is negative")
+  n * 2
+}
+t := Table([{n = 4}, {n = -1}]) |> mutate(h := half(n))
+'''
+
+[expect]
+diagnostic = "assertion-failed"

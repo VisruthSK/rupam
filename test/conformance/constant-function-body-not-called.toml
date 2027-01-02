@@ -1,0 +1,14 @@
+status = "active"
+title = "A failing function that is not called"
+section = "types.md#constants"
+program = '''`third(x) := ["a", "b"][3]`, never called'''
+expected = '''the program checks'''
+
+[run]
+source = '''
+third(x) := ["a", "b"][3]
+"done"
+'''
+
+[expect]
+value = '''"done"'''

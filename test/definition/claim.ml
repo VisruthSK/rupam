@@ -144,6 +144,8 @@ let helper name parameters =
       | "trunc"
       | "round"
       | "sign"
+      | "str_length"
+      | "str_trim"
       | "wday"
       | "yday"
       | "day"
@@ -160,6 +162,7 @@ let helper name parameters =
          (fun unit -> { policy = None; source = Printf.sprintf "%s(x, %S)" name unit })
          [ "year"; "month"; "week" ])
       exact
+  | ("str_starts" | "str_ends"), [ _; _ ] -> row_by_row (name ^ "(x, \"a\")")
   | "years", [ _ ] -> row_by_row "d\"2024-02-29\" + years(x)"
   | _ -> invalid_arg ("Claim.helper: state how to call and compare " ^ name)
 ;;
@@ -323,6 +326,20 @@ let planted =
       "floor_date"
       "starts at the year"
       "floor_date(x, \"year\")"
+  ; row_by_row ~kind:String "str_length" "counts one more" "str_length(x) + 1"
+  ; row_by_row ~kind:String "str_trim" "drops every character" "\"\""
+  ; window
+      ~kind:String
+      ~right:"str_starts(x, \"a\")"
+      "str_starts"
+      "looks for another text"
+      "str_starts(x, \"b\")"
+  ; window
+      ~kind:String
+      ~right:"str_ends(x, \"a\")"
+      "str_ends"
+      "looks for another text"
+      "str_ends(x, \"b\")"
   ; window ~right:"ratio(x, reversed)" "ratio" "swaps its arguments" "ratio(reversed, x)"
   ; plant
       ~kind:Int
