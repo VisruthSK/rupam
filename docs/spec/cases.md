@@ -675,6 +675,7 @@ results are compared. A pending case is specified but not yet implemented.
 | left-join-coverage | Coverage of a left join | left join with unmatched left order, `unmatched = error` | coverage error; unrelated unused right rows alone do not fail | active |
 | left-join-missing-keys | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
+| local-name-beside-argument | A local name of a function leaves the caller's variable of that name alone | a local `wanted` beside an argument `wanted` in one `filter` | each name keeps its own value | active |
 | lookup-by-key | Lookup by key | `lookup(customers, customer_id = 7)` on a key, then on a non-key | a `{...}?` row; type error | active |
 | lookup-by-quoted-key | Lookup by a quoted key | ``lookup(t, `Department ID` = 33)`` on that key | the row, as for an unquoted key | active |
 | lookup-duplicate-key | Lookup by a key that the data repeats | `lookup(t \|> assert_key(id), id = 1)` where two rows share `id` | `not-a-key` when the program runs, not the first of the two rows | active |

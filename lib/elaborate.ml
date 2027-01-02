@@ -249,8 +249,9 @@ let evaluate env (x : Syntax.expr) =
   | _, Some (t, []) -> [ C.Show (finish (shown (Infer.table ctx t))) ]
   | _ ->
     let e = Infer.expr ctx x in
-    (match e.node with
-     | Embedded (Transform (Table t)) -> [ C.Show (finish (shown t)) ]
+    (match e.node, T.repr e.typ.base with
+     | Embedded (Transform (Table t)), _ -> [ C.Show (finish (shown t)) ]
+     | Variable _, Table _ -> [ C.Show (finish (shown (Infer.table ctx x))) ]
      | _ ->
        (match Scope.evaluate env e with
         | Fails d -> raise (Diagnostic.Error d)
