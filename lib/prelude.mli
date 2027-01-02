@@ -29,7 +29,7 @@ type row =
   | Absolute
   | Sorted
   | Map_each
-  | Retain
+  | Flatten
   | Accumulate
   | Sequence
   | Floor_year

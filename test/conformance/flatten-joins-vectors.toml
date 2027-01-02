@@ -1,0 +1,21 @@
+status = "active"
+title = "Flatten joins vectors"
+section = "stdlib.md#vectors"
+program = '''`flatten` of vectors of Int, String, Date, records and vectors, of vectors that are all empty, and of one that holds a missing value'''
+expected = '''one level of nesting goes and the order stays; nothing is dropped'''
+
+[run]
+source = '''
+empty := keep([[1, 2], [3]], fn(x) length(x) > 5)
+( flatten([[1, 2], [], [3]])
+, flatten([["a"], ["b", "c"]])
+, flatten([[d"2026-01-01"], [d"2026-01-02"]])
+, flatten([[{a = 1}], [{a = 2}]])
+, flatten([[[1], [2]], [[3, 4]]])
+, flatten([[1, None], [3]])
+, flatten(empty)
+)
+'''
+
+[expect]
+value = '''([1, 2, 3], ["a", "b", "c"], [d"2026-01-01", d"2026-01-02"], [{a = 1}, {a = 2}], [[1], [2], [3, 4]], [1, None, 3], [])'''

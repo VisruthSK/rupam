@@ -3,7 +3,7 @@
   "entries": [
     {
       "source": "penguins.rp",
-      "target": "r-dplyr",
+      "target": "r-tidypolars",
       "compiler": "rupam 0.0.0-dev",
       "strict": true,
       "inputs": [
@@ -81,7 +81,7 @@
     },
     {
       "source": "shop.rp",
-      "target": "r-dplyr",
+      "target": "r-tidypolars",
       "compiler": "rupam 0.0.0-dev",
       "strict": true,
       "inputs": [
@@ -112,6 +112,101 @@
         }
       ],
       "schemas": []
+    },
+    {
+      "source": "field-notes.rp",
+      "target": "r-tidypolars",
+      "compiler": "rupam 0.0.0-dev",
+      "strict": true,
+      "inputs": [],
+      "schemas": []
+    },
+    {
+      "source": "language-tour.rp",
+      "target": "r-tidypolars",
+      "compiler": "rupam 0.0.0-dev",
+      "strict": true,
+      "inputs": [],
+      "schemas": []
+    },
+    {
+      "source": "regional-variation.rp",
+      "target": "r-tidypolars",
+      "compiler": "rupam 0.0.0-dev",
+      "strict": true,
+      "inputs": [
+        {
+          "path": "data-dict.yaml",
+          "sha256": "d180b8b0f35664977c0f032f265e90893f022950b2c43cc27f22e46864458865"
+        },
+        {
+          "path": "orders.parquet",
+          "sha256": "c3f8288584fa59a8343ff8d16f01833b42dec6c8fc5a4bb88bfd2a4e60224c35"
+        }
+      ],
+      "schemas": []
+    },
+    {
+      "source": "square.rp",
+      "target": "r-tidypolars",
+      "compiler": "rupam 0.0.0-dev",
+      "strict": true,
+      "inputs": [],
+      "schemas": []
+    },
+    {
+      "source": "viewer-penguins.rp",
+      "target": "r-tidypolars",
+      "compiler": "rupam 0.0.0-dev",
+      "strict": true,
+      "inputs": [
+        {
+          "path": "penguins.csv",
+          "sha256": "310b5783fe528ad4b7635bad2973b31ed0aafa02619492978bc14bab5c3d7f64"
+        }
+      ],
+      "schemas": [
+        {
+          "path": "penguins.csv",
+          "columns": [
+            { "name": "species", "type": "String" },
+            { "name": "island", "type": "String" },
+            { "name": "bill_len", "type": "Float?" },
+            { "name": "bill_dep", "type": "Float?" },
+            { "name": "flipper_len", "type": "Int?" },
+            { "name": "body_mass", "type": "Int?" },
+            { "name": "sex", "type": "String?" },
+            { "name": "year", "type": "Int" }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "viewer-penguins.rp",
+      "target": "python-polars",
+      "compiler": "rupam 0.0.0-dev",
+      "strict": true,
+      "inputs": [
+        {
+          "path": "penguins.csv",
+          "sha256": "310b5783fe528ad4b7635bad2973b31ed0aafa02619492978bc14bab5c3d7f64"
+        }
+      ],
+      "schemas": [
+        {
+          "path": "penguins.csv",
+          "columns": [
+            { "name": "species", "type": "String" },
+            { "name": "island", "type": "String" },
+            { "name": "bill_len", "type": "Float?" },
+            { "name": "bill_dep", "type": "Float?" },
+            { "name": "flipper_len", "type": "Int?" },
+            { "name": "body_mass", "type": "Int?" },
+            { "name": "sex", "type": "String?" },
+            { "name": "year", "type": "Int" }
+          ]
+        }
+      ]
     }
   ]
 }

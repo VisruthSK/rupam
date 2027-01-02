@@ -1543,9 +1543,20 @@ and pulled_column ctx span t rest =
   | _ -> fail span Wrong_arguments "pull takes a table and one column, pull(t, column)"
 
 and named_call ctx span f n args =
-  let helper (h : helper) =
-    let missing, syntax = arguments ctx span n args in
+  let given_to (h : helper) =
+    let names = List.map (fun (p : parameter) -> p.name) h.parameters in
+    let missing, syntax = arguments ctx span n (Arguments.placed span n names args) in
     takes span n (List.length h.parameters) syntax;
+    let ranged (t : T.t) (x : Syntax.expr) =
+      match x.form, T.repr t.base with
+      | Sequence r, Record { fields; _ } when Range.named (List.map fst fields) ->
+        Range.written r x
+      | _ -> x
+    in
+    missing, List.map2 ranged (Scope.parameter_types h) syntax
+  in
+  let helper (h : helper) =
+    let missing, syntax = given_to h in
     let read (t : T.t) = expr (if T.allows t.shape Scalar then ctx else unguarded ctx) in
     helper_call ctx span n h (List.map2 read (Scope.parameter_types h) syntax) ~missing
   in
@@ -1574,7 +1585,13 @@ and named_call ctx span f n args =
   | None, None, None when n = Prelude.enum_reorder -> enum_reorder ctx span n args
   | None, Some b, _ ->
     let b, args = invalid_text b args in
-    let missing, values = arguments ctx span n args in
+    let missing, values =
+      match b, Scope.library_helper ctx.env n with
+      | Library f, Some h
+        when Function.signature f = None && List.length args = List.length h.parameters ->
+        given_to h
+      | _ -> arguments ctx span n args
+    in
     let values =
       match b with
       | Row Absolute -> List.map path_literal values
