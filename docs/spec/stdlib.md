@@ -154,6 +154,34 @@ for all matches; splitting returns [String], including empty fields.
 Replacement and regex matches use the common regex semantics below. String
 ordering is UTF-8 byte order.
 
+## Replacing
+
+    str_replace(x, "-", "/")
+    str_replace_all(x, r"(?<y>\d+)-(?<m>\d+)", fn(d) "{d.m}/{d.y}")
+
+`str_replace` changes the first match in each value and `str_replace_all`
+changes every match, from left to right without overlaps. Matches are leftmost,
+and the first branch of `|` that matches wins. The pattern is a constant, as in
+`str_detect`. A missing value stays missing.
+
+The replacement is a `String` that is inserted exactly as it is, or a function
+of the match that returns a `String`. The match is a record. `d.match` is the
+whole match, so no group can be named `match`, and every named group is a field.
+A field has type `String?` if a match can skip its group, and `String`
+otherwise. The result cannot be optional: give a skipped group a value with `??`.
+
+These are errors when the program is checked:
+
+- `str_replace_all` with a pattern that can match empty text;
+- a function with a pattern where a named group is inside a repetition that can
+  run more than once;
+- `str_replace_all` with a replacement that reads a column.
+
+Polars has no form for a computed replacement of every match when `^` or `$` is
+in only some branches, as in `^a|b`. `python-polars` and `r-tidypolars` report
+`dialect-capability` there. Replacements made only of text and fields work with
+every pattern.
+
 ## Paths
 
 `absolute(p)` takes a constant `Path` and returns the `String` it resolves to

@@ -39,6 +39,7 @@ type expr =
   | Negate of expr
   | Element of expr * expr
   | Index of expr * expr
+  | Matrix_column of expr * int
   | Dollar of expr * string
   | Function of string list * expr
   | If of expr * expr * expr

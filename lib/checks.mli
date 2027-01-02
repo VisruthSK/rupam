@@ -16,8 +16,12 @@ type condition =
   | Condition_present of Program.expr
   | Values_present of Program.expr
   | In_domain of Ground.t Fact.obligation
+  | In_match of
+      { call : Program.expr
+      ; inside : t
+      }
 
-type t =
+and t =
   { condition : condition
   ; rows : Program.expr list (** Holds only at rows where all of these are TRUE. *)
   ; groups : Program.expr list list

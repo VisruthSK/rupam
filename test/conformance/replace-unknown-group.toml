@@ -1,0 +1,13 @@
+status = "active"
+title = "A group that the pattern does not have"
+section = "stdlib.md#replacing"
+program = '''`fn(d) d.day`'''
+expected = '''`type-mismatch` that lists the fields'''
+
+[run]
+source = '''
+str_replace("2025-12", r"(?<y>\d+)-(?<m>\d+)", fn(d) d.day)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

@@ -1,0 +1,13 @@
+status = "active"
+title = "A pattern that matches empty text"
+section = "stdlib.md#replacing"
+program = '''`str_replace_all("abxd", r"x*", "-")`'''
+expected = '''`wrong-arguments`'''
+
+[run]
+source = '''
+str_replace_all("abxd", r"x*", "-")
+'''
+
+[expect]
+diagnostic = "wrong-arguments"

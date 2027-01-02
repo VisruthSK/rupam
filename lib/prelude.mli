@@ -26,6 +26,7 @@ type row =
   | Present
   | Absent
   | Detect
+  | Replace of { every : bool }
   | Absolute
   | Sorted
   | Map_each

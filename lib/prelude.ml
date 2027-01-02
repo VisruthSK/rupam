@@ -27,6 +27,7 @@ type row =
   | Present
   | Absent
   | Detect
+  | Replace of { every : bool }
   | Absolute
   | Sorted
   | Map_each
@@ -105,6 +106,8 @@ let rows =
   ; "some", Present
   ; "none", Absent
   ; "str_detect", Detect
+  ; "str_replace", Replace { every = false }
+  ; "str_replace_all", Replace { every = true }
   ; "absolute", Absolute
   ; "sort", Sorted
   ; "map", Map_each

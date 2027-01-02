@@ -390,6 +390,35 @@ let builtin e call (row : Prelude.row) args =
     Float (round_even (number v *. scale) /. scale)
   | Pmin, [ a; b ] -> if compare_values a b <= 0 then a else b
   | Pmax, [ a; b ] -> if compare_values a b >= 0 then a else b
+  | Replace { every }, [ v; Regex pattern; f ] ->
+    let text = text v in
+    let part (at : Regex.position) =
+      Text (String.sub text at.first (at.last - at.first))
+    in
+    let given (found : Regex.found) =
+      match e.C.node with
+      | Builtin (_, [ _; _; { node = Lambda ([], _); _ } ]) -> []
+      | _ ->
+        part found.whole
+        :: List.map (fun (_, at) -> Option.fold ~none:Missing ~some:part at) found.named
+    in
+    let result = Buffer.create (String.length text) in
+    let copy first last = Buffer.add_substring result text first (last - first) in
+    let last =
+      List.fold_left
+        (fun from (found : Regex.found) ->
+           copy from found.whole.first;
+           (match call f (given found) with
+            | Text s -> Buffer.add_string result s
+            | _ -> invalid_arg "A replacement is text");
+           found.whole.last)
+        0
+        (if every
+         then Regex.all pattern text
+         else Option.to_list (Regex.first pattern text))
+    in
+    copy last (String.length text);
+    Text (Buffer.contents result)
   | Detect, [ v; Regex pattern ] -> Bool (Regex.search pattern (text v))
   | Sequence, [ first; last; step ] -> sequence e first last step
   | Floor_year, [ Date d ] ->

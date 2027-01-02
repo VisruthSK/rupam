@@ -1,0 +1,13 @@
+status = "active"
+title = "A skipped group without a value"
+section = "stdlib.md#replacing"
+program = '''`fn(d) d.area` where a match can skip `area`'''
+expected = '''`type-mismatch` that suggests `??`'''
+
+[run]
+source = '''
+str_replace("1234", r"(?<area>\d+-)?\d+", fn(d) d.area)
+'''
+
+[expect]
+diagnostic = "type-mismatch"

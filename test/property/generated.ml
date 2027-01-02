@@ -71,6 +71,12 @@ and form =
   | If of expr * expr * expr
   | Coalesce of expr * expr
   | Call of string * expr list
+  | Replace of
+      { every : bool
+      ; text : expr
+      ; pattern : string
+      ; replacement : string
+      }
   | Shift of expr * int
   | Reduce of reduction * expr option
 
@@ -250,6 +256,13 @@ let rec expression e =
     "(if (" ^ expression c ^ ") " ^ expression a ^ " else " ^ expression b ^ ")"
   | Coalesce (a, b) -> "coalesce(" ^ expression a ^ ", " ^ expression b ^ ")"
   | Call (f, args) -> f ^ "(" ^ String.concat ", " (List.map expression args) ^ ")"
+  | Replace { every; text; pattern; replacement } ->
+    Printf.sprintf
+      "str_replace%s(%s, r\"%s\", %s)"
+      (if every then "_all" else "")
+      (expression text)
+      pattern
+      replacement
   | Shift (d, n) -> "(" ^ expression d ^ " + days(" ^ literal (Integer n) ^ "))"
   | Reduce (r, x) ->
     reduction_name r ^ "(" ^ Option.fold ~none:"" ~some:expression x ^ ")"
@@ -571,6 +584,7 @@ let children e =
   | Not a | Negate a | Shift (a, _) -> [ a ]
   | If (c, a, b) -> [ c; a; b ]
   | Call (_, args) -> args
+  | Replace { text; _ } -> [ text ]
   | Reduce (_, x) -> Option.to_list x
 ;;
 
@@ -584,6 +598,7 @@ let rebuild e parts =
     | Shift (_, n), [ a ] -> Shift (a, n)
     | If _, [ c; a; b ] -> If (c, a, b)
     | Call (f, _), args -> Call (f, args)
+    | Replace r, [ text ] -> Replace { r with text }
     | Reduce (r, Some _), [ x ] -> Reduce (r, Some x)
     | form, _ -> form
   in
@@ -796,6 +811,7 @@ let rec smaller e =
     | Not a | Negate a | Shift (a, _) -> [ a ]
     | If (c, a, b) -> [ c; a; b ]
     | Call (_, args) -> args
+    | Replace { text; _ } -> [ text ]
     | Reduce (_, x) -> Option.to_list x
   in
   let leaf =

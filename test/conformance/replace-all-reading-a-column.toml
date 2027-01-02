@@ -1,0 +1,14 @@
+status = "active"
+title = "Every match replaced from a column"
+section = "stdlib.md#replacing"
+program = '''`str_replace_all(when, "-", when)`'''
+expected = '''`unsupported-feature`'''
+
+[run]
+source = '''
+d := read_csv("conformance/data/months.csv")
+t := d |> mutate(changed := str_replace_all(when, "-", when))
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

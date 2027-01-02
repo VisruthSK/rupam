@@ -188,21 +188,112 @@ let operator : Syntax.binary -> P.operator = function
   | Or -> Either
 ;;
 
-let columnar =
+let columnar ?(fields = []) =
   C.exists (fun e ->
     match e.node with
+    | Variable id -> List.mem_assoc id.C.stamp fields
     | Reduce (_, _, x) when C.shape x = Scalar -> false
     | Column _ | Reduce _ | Window _ | Count -> true
     | _ -> false)
 ;;
 
-let rec expression ~checked ~scalar (e : C.expr) : P.expr =
-  let go = expression ~checked ~scalar in
-  if not (columnar e)
+let joined parts =
+  P.Call
+    (pl "concat_str", [ P.Positional (P.List parts); P.Keyword ("separator", P.Str "") ])
+;;
+
+type part =
+  { text : P.expr
+  ; before : P.expr
+  ; after : P.expr option
+  ; fields : (int * P.expr) list
+  }
+
+type parts =
+  | Row of P.expr
+  | Segments of P.expr
+
+(* Each segment ends with one match. Its neighbours are the characters that a
+   word boundary can read. *)
+let in_matches ~span ~every x (r : Replacement.t) inside =
+  let str e name args = P.meth (P.Attribute (e, "str")) name (positional args) in
+  let before = "(?<_before>(?s:.*?))" in
+  let part text ~within ~before ~after ~last =
+    let groups =
+      str within "extract_groups" [ P.Str (Replacement.around r Rust ~before ~after) ]
+    in
+    let field name =
+      P.meth (P.Attribute (groups, "struct")) "field" (positional [ P.Str name ])
+    in
+    { text
+    ; before = field "_before"
+    ; after = Option.map field last
+    ; fields =
+        List.map (fun ((id : C.id), name) -> id.stamp, field name) (Replacement.fields r)
+    }
+  in
+  let row () =
+    Row
+      (inside
+         (part x ~within:x ~before ~after:"(?<_after>(?s:.*))" ~last:(Some "_after")))
+  in
+  let segments within one =
+    let pattern =
+      Printf.sprintf "(?s:.*?)(?:%s)|(?s:.+)" (Regex.lower Rust (Replacement.pattern r))
+    in
+    let element = P.Call (pl "element", []) in
+    let value =
+      inside
+        (part
+           element
+           ~within:(within element)
+           ~before:(one ^ before)
+           ~after:one
+           ~last:None)
+    in
+    Segments
+      (P.Attribute
+         ( P.meth
+             (P.Attribute (str x "extract_all" [ P.Str pattern ], "list"))
+             "eval"
+             (positional [ value ])
+         , "list" ))
+  in
+  let neighbours element =
+    let edge by side =
+      P.meth
+        (str (P.meth element "shift" (positional [ by ])) side [ P.Int "1" ])
+        "fill_null"
+        (positional [ P.Str "\n" ])
+    in
+    joined [ edge (P.Int "1") "tail"; element; edge (P.Unary (Negate, P.Int "1")) "head" ]
+  in
+  if not every
+  then row ()
+  else (
+    match Regex.surroundings (Replacement.pattern r) with
+    | One_match -> row ()
+    | Ignored -> segments Fun.id ""
+    | Neighbours -> segments neighbours "(?s:.)"
+    | Whole_text ->
+      Diagnostic.fail
+        ~span
+        Dialect_capability
+        (Printf.sprintf
+           "Polars cannot replace every match of %s with a computed value, because ^ or \
+            $ is in only some of its branches. Give each branch the same anchor, or \
+            build the replacement from {d.name} fields alone"
+           (Regex.source (Replacement.pattern r))))
+;;
+
+let rec expression ?(fields = []) ~checked ~scalar (e : C.expr) : P.expr =
+  let go = expression ~fields ~checked ~scalar in
+  if not (columnar ~fields e)
   then P.Call (pl "lit", [ P.Positional (scalar e); P.Keyword ("dtype", dtype e.typ) ])
   else (
     match e.node with
     | Column n -> col n
+    | Variable id -> List.assoc id.stamp fields
     | If (c, a, b) -> choose (go c) (go a) (go b)
     | Coalesce (a, b) -> P.Call (pl "coalesce", positional [ go a; go b ])
     | Builtin (Parse (Primitive_text kind, invalid), [ s ]) ->
@@ -242,14 +333,17 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
       -> parse_date (go s) (P.Str (Date_format.strftime p))
     | Absolute_path _ -> P.Call (pl "lit", [ P.Positional (scalar e) ])
     | Builtin (Round_digits, [ x; digits ]) ->
-      if columnar digits
+      if columnar ~fields digits
       then
         Diagnostic.fail
           ~span:digits.span
           Dialect_capability
           "Polars rounds a whole column to one number of digits";
       builtin Round_digits [ go x; scalar digits ]
-    | Builtin (row, args) -> builtin row (List.map go (Host.patterns Rust row args))
+    | Builtin (row, args) ->
+      (match Host.replacement row args with
+       | Some (x, every, r) -> replaced ~checked ~scalar ~span:e.span ~every (go x) r
+       | None -> builtin row (List.map go (Host.patterns Rust row args)))
     | Invoke (f, _, args) -> filled (List.map go args) (Function.native f).polars
     | Foreign ("polars", "sqrt", [ x ]) -> P.meth (go x) "sqrt" []
     | Convert x when T.levels e.typ <> None ->
@@ -450,6 +544,32 @@ let rec expression ~checked ~scalar (e : C.expr) : P.expr =
         Unsupported_feature
         "This expression has no Polars lowering")
 
+and replaced ~checked ~scalar ~span ~every x (r : Replacement.t) =
+  match Replacement.pieces r with
+  | Some pieces ->
+    let written = function
+      | Replacement.Fixed s -> String.concat "$$" (String.split_on_char '$' s)
+      | Group name when name = Regex.whole_match -> "${0}"
+      | Group name -> "${" ^ name ^ "}"
+    in
+    P.meth
+      (P.Attribute (x, "str"))
+      (if every then "replace_all" else "replace")
+      (positional
+         [ P.Str (Replacement.capture r Rust)
+         ; P.Str (String.concat "" (List.map written pieces))
+         ])
+  | None ->
+    let changed { text; before; after; fields } =
+      let body = expression ~fields ~checked ~scalar (Replacement.body r) in
+      P.Call
+        ( pl "coalesce"
+        , positional [ joined ((before :: [ body ]) @ Option.to_list after); text ] )
+    in
+    (match in_matches ~span ~every x r changed with
+     | Row changed -> changed
+     | Segments segments -> P.meth segments "join" (positional [ P.Str "" ]))
+
 and reduce ({ reduction = r; drop_missing; _ } as plan : Dialect.reduction) source =
   let drop a = if drop_missing then P.meth source "drop_nulls" [] else a in
   let least = P.meth source "min" []
@@ -573,55 +693,84 @@ let vector_window (e : C.expr) (input : C.expr) values =
       ] )
 ;;
 
-let flag ~scalar (c : Checks.t) =
-  let go = expression ~checked:true ~scalar in
+let conjunction = function
+  | [] -> None
+  | first :: rest -> Some (List.fold_left (fun a b -> P.Binary (P.Both, a, b)) first rest)
+;;
+
+let rec failure : Checks.condition -> P.expr = function
+  | Int_range _ | Int_sum _ -> P.Name "rp_overflow"
+  | Finite _ -> P.Name "rp_not_finite"
+  | Date_range _ -> P.Name "rp_date_range_error"
+  | Whole_range _ -> P.Name "rp_beyond_int"
+  | Parsed { expected; _ } ->
+    P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ])
+  | Condition_present _ -> P.Name "rp_condition_missing"
+  | Values_present _ -> P.Name "rp_value_missing"
+  | In_domain o ->
+    P.Lambda ([], P.call "rp_outside_domain" [ P.Str (Fact.violation_text o) ])
+  | In_match { inside; _ } -> failure inside.condition
+;;
+
+let rec broken ?(fields = []) ~scalar (condition : Checks.condition) =
+  let go = expression ~fields ~checked:true ~scalar in
   let on x name = P.meth x name [] in
   let beyond x = P.Binary (Greater, x, int_max) in
   let outside_int x =
     P.Unary (Invert, P.meth x "is_between" (positional [ int_min; int_max ]))
   in
-  let failing name = P.Name name in
-  let broken, failure =
-    match c.condition with
-    | Int_range { node = Binary (op, a, b); _ } ->
-      outside_int (P.Binary (operator op, wide (go a), go b)), failing "rp_overflow"
-    | Int_range x -> outside_int (go x), failing "rp_overflow"
-    | Int_sum x -> beyond (on (on (wide (go x)) "abs") "sum"), failing "rp_overflow"
-    | Finite x ->
-      let x = go x in
-      P.Binary (Either, on x "is_infinite", on x "is_nan"), failing "rp_not_finite"
-    | Date_range x ->
-      ( P.Unary
-          ( Invert
-          , P.meth
-              (P.meth (P.Attribute (go x, "dt")) "year" [])
-              "is_between"
-              (positional [ P.Int "1"; P.Int "9999" ]) )
-      , failing "rp_date_range_error" )
-    | Whole_range x -> outside_int (go x), failing "rp_beyond_int"
-    | Parsed { text; value; expected } ->
-      ( P.Binary (Both, on (go text) "is_not_null", on (go value) "is_null")
-      , P.Lambda ([], P.call "rp_unparsed" [ P.Str (Prelude.expected expected) ]) )
-    | Condition_present x -> on (go x) "is_null", failing "rp_condition_missing"
-    | Values_present x -> on (go x) "is_null", failing "rp_value_missing"
-    | In_domain o ->
-      ( go (Fact.violation o)
-      , P.Lambda ([], P.call "rp_outside_domain" [ P.Str (Fact.violation_text o) ]) )
-  in
-  let every = function
-    | [] -> None
-    | first :: rest ->
-      Some (List.fold_left (fun a b -> P.Binary (P.Both, a, b)) first rest)
-  in
+  match condition with
+  | Int_range { node = Binary (op, a, b); _ } ->
+    outside_int (P.Binary (operator op, wide (go a), go b))
+  | Int_range x -> outside_int (go x)
+  | Int_sum x -> beyond (on (on (wide (go x)) "abs") "sum")
+  | Finite x ->
+    let x = go x in
+    P.Binary (Either, on x "is_infinite", on x "is_nan")
+  | Date_range x ->
+    P.Unary
+      ( Invert
+      , P.meth
+          (P.meth (P.Attribute (go x, "dt")) "year" [])
+          "is_between"
+          (positional [ P.Int "1"; P.Int "9999" ]) )
+  | Whole_range x -> outside_int (go x)
+  | Parsed { text; value; expected = _ } ->
+    P.Binary (Both, on (go text) "is_not_null", on (go value) "is_null")
+  | Condition_present x -> on (go x) "is_null"
+  | Values_present x -> on (go x) "is_null"
+  | In_domain o -> go (Fact.violation o)
+  | In_match { call; inside } ->
+    let x, every, r =
+      match call.node with
+      | Builtin (row, args) -> Option.get (Host.replacement row args)
+      | _ -> invalid_arg "Polars.broken: a match belongs to a replacement"
+    in
+    let fails { fields; _ } =
+      let go = expression ~fields ~checked:true ~scalar in
+      let flag = broken ~fields ~scalar inside.condition in
+      Option.get (conjunction (List.map go inside.rows @ [ flag ]))
+    in
+    let flag =
+      match in_matches ~span:call.span ~every (go x) r fails with
+      | Row flag -> flag
+      | Segments flags -> on flags "any"
+    in
+    P.meth flag "fill_null" (positional [ P.Bool false ])
+;;
+
+let flag ~scalar (c : Checks.t) =
+  let go = expression ~checked:true ~scalar in
+  let broken = broken ~scalar c.condition in
   let any = function
     | None -> []
-    | Some x -> [ on x "any" ]
+    | Some x -> [ P.meth x "any" [] ]
   in
   let flags =
-    List.concat_map (fun rows -> any (every (List.map go rows))) c.groups
-    @ any (every (List.map go c.rows @ [ broken ]))
+    List.concat_map (fun rows -> any (conjunction (List.map go rows))) c.groups
+    @ any (conjunction (List.map go c.rows @ [ broken ]))
   in
-  Option.get (every flags), failure
+  Option.get (conjunction flags), failure c.condition
 ;;
 
 (* The table a step combines with itself. *)

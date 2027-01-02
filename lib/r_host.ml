@@ -505,6 +505,52 @@ module Make (Tables : Dplyr.TABLES) = struct
             , [ R.Positional (position levels (go x))
               ; R.Named ("na.last", R.Logical true)
               ] ) )
+    | Builtin ((Replace _ as row), args) ->
+      let x, every, r = Option.get (Host.replacement row args) in
+      let x = go x in
+      let changed () =
+        R.Function
+          ( List.map (fun (id, _) -> Host.name names id) (Replacement.fields r)
+          , go (Replacement.body r) )
+      in
+      let numbers =
+        List.map (fun (_, n) -> Dplyr.group_number r n) (Replacement.fields r)
+      in
+      (match Dplyr.replacement_text ~dialect:Icu r with
+       | Some text -> Dplyr.replaced_text ~dialect:Icu ~every x r text
+       | None when every ->
+         let found = R.Name "rp_found" in
+         let column i = R.Matrix_column (found, i + 1) in
+         let values =
+           match numbers with
+           | [] -> R.call "rep" [ go (Replacement.body r); R.call "nrow" [ found ] ]
+           | _ ->
+             R.call
+               "as.character"
+               [ R.call "mapply" (changed () :: List.map column numbers) ]
+         in
+         let one matches = R.Element (matches, R.Number "1") in
+         R.Call
+           ( R.Function
+               ( [ "rp_found" ]
+               , Dplyr.pasted
+                   ~collapse:""
+                   [ one (Dplyr.between_matches x r); R.call "c" [ values; R.String "" ] ]
+               )
+           , [ R.Positional (one (Dplyr.all_matches x r)) ] )
+       | None ->
+         let around = Dplyr.around_match r in
+         let part = Dplyr.extracted x around in
+         let value =
+           match numbers with
+           | [] -> go (Replacement.body r)
+           | _ ->
+             R.Call (changed (), List.map (fun i -> R.Positional (part (i + 1))) numbers)
+         in
+         R.If
+           ( R.call "is.na" [ part 1 ]
+           , x
+           , Dplyr.pasted [ part 1; value; part (Dplyr.after_match r) ] ))
     | Builtin (row, args) ->
       builtin
         row

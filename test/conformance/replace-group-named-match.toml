@@ -1,0 +1,13 @@
+status = "active"
+title = "A group named match"
+section = "stdlib.md#replacing"
+program = '''`r"(?<match>x)"`'''
+expected = '''`syntax-error`, because `d.match` is the whole match'''
+
+[run]
+source = '''
+str_replace("x", r"(?<match>x)", "y")
+'''
+
+[expect]
+diagnostic = "syntax-error"

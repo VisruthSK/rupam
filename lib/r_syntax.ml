@@ -39,6 +39,7 @@ type expr =
   | Negate of expr
   | Element of expr * expr
   | Index of expr * expr
+  | Matrix_column of expr * int
   | Dollar of expr * string
   | Function of string list * expr
   | If of expr * expr * expr
@@ -260,6 +261,9 @@ let rec expr d indent level e =
      Document.text d "[";
      expr d indent 0 i;
      Document.text d "]"
+   | Matrix_column (e, i) ->
+     expr d indent 16 e;
+     Document.text d (Printf.sprintf "[, %d]" i)
    | Function (params, body) ->
      Document.text d ("function(" ^ String.concat ", " params ^ ") ");
      expr d indent 0 body
@@ -347,8 +351,12 @@ let rec expression_names e =
           | Positional e | Named (_, e) -> expression_names e)
         arguments
   | Binary (_, a, b) | Element (a, b) | Index (a, b) -> within [ a; b ]
-  | Not e | Negate e | Dollar (e, _) | Function (_, e) | Located (_, e) ->
-    expression_names e
+  | Not e
+  | Negate e
+  | Dollar (e, _)
+  | Matrix_column (e, _)
+  | Function (_, e)
+  | Located (_, e) -> expression_names e
   | If (c, a, b) -> within [ c; a; b ]
   | Block (bindings, e) -> within (List.map snd bindings @ [ e ])
 ;;
