@@ -1,6 +1,7 @@
 type t
 
 val start : Runtime.t -> Target.language -> t
+val set_up : t -> string -> unit
 val send : t -> string -> unit
 val clear : t -> unit
 
