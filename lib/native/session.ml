@@ -144,7 +144,7 @@ module Dev = struct
          Worker.clear h.worker;
          t.host <- Some (fresh_host t h.worker h.target);
          let module B = (val Backend.of_target h.target) in
-         Worker.send h.worker B.preamble)
+         Worker.set_up h.worker B.preamble)
       t.host
   ;;
 end
@@ -166,12 +166,12 @@ let session_target target =
 let host ?(started = fun _ -> ()) t =
   let target = session_target (Project.require_target t.project) in
   match t.host with
-  | Some h when h.target.language = target.language ->
+  | Some h when h.target.language = target.language && Worker.running h.worker ->
     started h.worker;
     if h.target <> target
     then (
       let module B = (val Backend.of_target target) in
-      Worker.send h.worker B.preamble;
+      Worker.set_up h.worker B.preamble;
       h.target <- target);
     h
   | _ ->
@@ -183,7 +183,7 @@ let host ?(started = fun _ -> ()) t =
     let h = fresh_host t worker target in
     t.host <- Some h;
     started worker;
-    Worker.send worker B.preamble;
+    Worker.set_up worker B.preamble;
     h
 ;;
 

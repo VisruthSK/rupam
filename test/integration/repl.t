@@ -25,3 +25,13 @@ Both workers keep non-ASCII text intact in both directions.
   dialect-capability
     r-dplyr is a compile target: sessions run on r-tidypolars or python-polars. rupam compile --target r-dplyr still writes its code
   "café ∑" : String
+
+A worker whose setup fails reports the cause every time, not only the first.
+
+  $ mkdir broken
+  $ echo 'raise ModuleNotFoundError("No module named polars")' > broken/polars.py
+  $ printf '1 + 1\n1 + 1\n' | (cd broken && rupam repl --target python-polars)
+  host-failure
+    No module named polars
+  host-failure
+    No module named polars
