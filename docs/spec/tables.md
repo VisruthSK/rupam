@@ -22,8 +22,8 @@ produces an unordered table; it establishes a schema, not key uniqueness.
 | `mutate(name := e, ...)` | adds or replaces columns in order; each binding sees earlier ones |
 | `filter(p, q, ...)` | rows selected by every predicate (`p and q and ...`) and the missing policy |
 | `select(a, b, new := old, name := owner.name)` | selected columns, in order, renamed as given; a [field path](#records-and-vectors-in-cells) needs a name |
-| `select(a, ..., new := old)` | the same, with every other column where `...` stands; a renamed column stays where it was, and a field path beside `...` is not supported yet |
-| `rename(new := old)` | table with columns renamed in place; the library defines it as `rename(t, ...names: {...new}) := t \|> select(..., ...names)`, and a column without a new name is an error |
+| `select(a, ..., new := old)` | the same, with every other column where `...` stands; a renamed column stays where it was, and a field path such as `name := owner.name` stands where it is written |
+| `rename(new := old)` | table with columns renamed in place; the library defines it as `rename(t, ...names: {...new}) := t \|> select(..., ...names)`, and a column without a new name or a field path is an error |
 | `arrange(a, desc(b))` | rows sorted lexicographically; establishes order |
 | `slice_head(n = 5)` | first rows, requiring total order |
 | `slice_min(x, n = 5)`, `slice_max(x, n = 5)` | extreme rows with explicit tie semantics |

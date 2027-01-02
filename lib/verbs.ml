@@ -948,22 +948,10 @@ let select context span (t : C.table) (arguments : arguments) =
         "`...` is written twice, but it already stands for every other column. Leave one \
          out"
   in
-  let t, included =
+  let (t, taken), included =
     List.fold_left_map
-      (fun t argument ->
+      (fun (t, taken) argument ->
          match argument with
-         | Some fresh, ({ form = Field _; _ } as x) when others ->
-           let path = Format.expression x in
-           fail
-             x.span
-             Unsupported_feature
-             (Printf.sprintf
-                "`...` keeps the other columns where they are, and %s is a field inside \
-                 a column, so it has no place among them yet. Write mutate(%s := %s) \
-                 first, then select the columns"
-                path
-                (label_name (argument_label fresh))
-                path)
          | Some fresh, ({ form = Field _; _ } as x) ->
            let value = context.expression ~rows:Nonempty t x in
            (match value.node with
@@ -976,10 +964,10 @@ let select context span (t : C.table) (arguments : arguments) =
                  ^ " is not a field of a column. select takes a column, or a path such \
                     as owner.name; compute anything else in mutate first"));
            let name = unused (C.names t) (label_name (argument_label fresh)) in
-           ( assign context span t ~by:[] name value
+           ( (assign context span t ~by:[] name value, name :: taken)
            , (Some fresh, { x with form = Name (Column, name) }) )
-         | argument -> t, argument)
-      t
+         | argument -> (t, taken), argument)
+      (t, [])
       included
   in
   let mentioned, renamed =
@@ -995,6 +983,7 @@ let select context span (t : C.table) (arguments : arguments) =
     (match excluded with
      | [] -> C.names t
      | _ -> selected context span t excluded)
+    |> List.filter (fun n -> not (List.mem n taken))
     |> List.concat_map (fun n ->
       match List.filter (fun (_, source) -> source = n) renamed with
       | [] -> if List.mem n mentioned then [] else [ n, n ]
@@ -1008,8 +997,11 @@ let select context span (t : C.table) (arguments : arguments) =
         (function
           | None, { form = Others; _ } -> every_other ()
           | None, x -> kept (selected context span t (x :: excluded))
-          | Some _, _ when others -> []
-          | Some fresh, x -> [ label_name (argument_label fresh), resolve t x ])
+          | Some fresh, x ->
+            let source = resolve t x in
+            if others && not (List.mem source taken)
+            then []
+            else [ label_name (argument_label fresh), source ])
         included
       |> once
   in

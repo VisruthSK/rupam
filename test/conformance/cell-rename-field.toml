@@ -2,7 +2,7 @@ status = "active"
 title = "A field path given to rename"
 section = "tables.md#records-and-vectors-in-cells"
 program = '''`rename(name := owner.name)`'''
-expected = '''`unsupported-feature`, naming `mutate`'''
+expected = '''`wrong-arguments`, naming `mutate`'''
 
 [run]
 source = '''
@@ -11,5 +11,5 @@ result := repos |> rename(name := owner.name)
 '''
 
 [expect]
-diagnostic = "unsupported-feature"
-message = '''Write mutate(name := owner.name) first'''
+diagnostic = "wrong-arguments"
+message = '''`rename` takes columns, but `owner.name` is a field inside a column. Write `mutate(name := owner.name)`'''

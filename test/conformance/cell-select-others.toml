@@ -2,14 +2,16 @@ status = "active"
 title = "A field path beside every other column"
 section = "tables.md#records-and-vectors-in-cells"
 program = '''`select(..., name := owner.name)`'''
-expected = '''`unsupported-feature`, naming `mutate`'''
+expected = '''the field is last, where it is written'''
 
 [run]
 source = '''
-repos := Table([{id = 1, owner = {name = "a", stars = 2}}])
+repos := Table([{id = 1, owner = {name = "a", stars = 2}}, {id = 2, owner = {name = "b", stars = 3}}])
 result := repos |> select(..., name := owner.name)
 '''
 
 [expect]
-diagnostic = "unsupported-feature"
-message = '''Write mutate(name := owner.name) first'''
+type = '''Table<{id: Int, owner: {name: String, stars: Int}, name: String}>'''
+value = '''id,owner,name
+1,{name = "a", stars = 2},a
+2,{name = "b", stars = 3},b'''

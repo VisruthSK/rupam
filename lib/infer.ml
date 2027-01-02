@@ -1667,6 +1667,18 @@ and expand ctx span n (template : template) args =
                 (Format.expression x)
                 n
                 (Format.expression x))
+         | Some fresh, ({ form = Field _; _ } as x) ->
+           let path = Format.expression x in
+           fail
+             x.span
+             Wrong_arguments
+             (Printf.sprintf
+                "`%s` takes columns, but `%s` is a field inside a column. Write \
+                 `mutate(%s := %s)` to give it a column of its own"
+                n
+                path
+                (Syntax.label_name (Syntax.argument_label fresh))
+                path)
          | Some _, _ -> ())
        packed
    | Some { columns = Any_columns; _ } | None -> ());
