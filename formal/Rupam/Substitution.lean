@@ -14,8 +14,12 @@ def ContextTerm.rename (rename : Renaming source target) :
     ContextTerm payload source t needs → ContextTerm payload target t needs
   | .variable binding => .variable (rename binding)
   | .scalar value => .scalar value
+  | .vector values => .vector values
   | .pointwise operation => .pointwise operation
   | .reducer kind policy operation => .reducer kind policy operation
+  | .vectorReducer policy operation => .vectorReducer policy operation
+  | .orderedReducer kind policy operation => .orderedReducer kind policy operation
+  | .mapResult operation input => .mapResult operation (input.rename rename)
   | .combine operation left right => .combine operation (left.rename rename) (right.rename rename)
   | .conditional test condition yes no =>
     .conditional test (condition.rename rename) (yes.rename rename) (no.rename rename)
@@ -30,8 +34,14 @@ theorem ContextTerm.eval_rename (term : ContextTerm payload source t needs)
   induction term generalizing target with
   | «variable» binding => rfl
   | scalar value => rfl
+  | vector values => rfl
   | pointwise operation => rfl
   | reducer kind policy operation => rfl
+  | vectorReducer policy operation => rfl
+  | orderedReducer kind policy operation => rfl
+  | mapResult operation input inputAgrees =>
+    simp only [ContextTerm.rename, ContextTerm.eval, inputAgrees]
+    rfl
   | combine operation left right leftAgrees rightAgrees =>
     simp only [ContextTerm.rename, ContextTerm.eval, leftAgrees, rightAgrees]
     rfl
@@ -59,8 +69,12 @@ def ContextTerm.substitute (replace : Substitution payload source target) :
     ContextTerm payload source t needs → ContextTerm payload target t needs
   | .variable binding => replace binding
   | .scalar value => .scalar value
+  | .vector values => .vector values
   | .pointwise operation => .pointwise operation
   | .reducer kind policy operation => .reducer kind policy operation
+  | .vectorReducer policy operation => .vectorReducer policy operation
+  | .orderedReducer kind policy operation => .orderedReducer kind policy operation
+  | .mapResult operation input => .mapResult operation (input.substitute replace)
   | .combine operation left right => .combine operation (left.substitute replace) (right.substitute replace)
   | .conditional test condition yes no =>
     .conditional test (condition.substitute replace) (yes.substitute replace) (no.substitute replace)
@@ -77,8 +91,14 @@ theorem ContextTerm.eval_substitute (term : ContextTerm payload source t needs)
     cases supplies
     rfl
   | scalar value => rfl
+  | vector values => rfl
   | pointwise operation => rfl
   | reducer kind policy operation => rfl
+  | vectorReducer policy operation => rfl
+  | orderedReducer kind policy operation => rfl
+  | mapResult operation input inputAgrees =>
+    simp only [ContextTerm.substitute, ContextTerm.eval, inputAgrees]
+    rfl
   | combine operation left right leftAgrees rightAgrees =>
     simp only [ContextTerm.substitute, ContextTerm.eval, leftAgrees, rightAgrees]
     rfl
@@ -114,5 +134,16 @@ theorem ContextTerm.inlining (body : ContextTerm payload (input :: locals) outpu
   congr 1
   funext _ binding
   cases binding <;> rfl
+
+theorem ContextTerm.eta_expansion
+    (fn : ContextTerm payload locals (.function latent input output) [])
+    (context : ConsumptionContext) (environment : ContextEnvironment payload context locals) :
+    (ContextTerm.lambda (.apply (fn.rename (fun binding => .next binding)) (.variable .first))).eval
+        context environment .nil = fn.eval context environment .nil := by
+  funext supplied argument
+  change (fn.rename (fun binding => .next binding)).eval context (environment.push argument) .nil
+      supplied argument = fn.eval context environment .nil supplied argument
+  rw [ContextTerm.eval_rename]
+  rfl
 
 end Rupam

@@ -1,4 +1,4 @@
-import Rupam.Policy
+import Rupam.Context
 
 namespace Rupam
 
@@ -210,6 +210,30 @@ theorem profile_pointwise_perm (left right : Term) (assumed : Presence) :
     ((pointwise left right).profile assumed).Perm ((pointwise right left).profile assumed) := by
   simp only [profile, latent, List.map_append]
   exact List.perm_append_comm
+
+-- Required inputs bypass policy lookup. Optional inputs use the same
+-- discharge judgment as a latent missing-policy requirement.
+theorem decide_accepts_iff (context : ConsumptionContext) (demand : PolicyDemand) (presence : Presence) :
+    (∃ policy, decide context.policy (demand, presence) = .ok policy) ↔
+      Nonempty (Supplies context (match presence with
+        | .required => []
+        | .optional => [.missing demand])) := by
+  cases presence with
+  | required => exact ⟨fun _ => ⟨.nil⟩, fun _ => ⟨.skip, rfl⟩⟩
+  | optional =>
+    constructor
+    · intro ⟨policy, accepted⟩
+      have resolved : demand.resolve context.policy = .ok policy := accepted
+      exact ⟨.cons ⟨by simp [Requirement.Holds, resolved, Except.toOption]⟩ .nil⟩
+    · intro ⟨supplies⟩
+      cases supplies with
+      | cons evidence rest =>
+        exact ⟨_, (Requirement.policyValue_matches demand context evidence).resolve⟩
+
+theorem decide_optional_agrees (context : ConsumptionContext) (demand : PolicyDemand)
+    (evidence : (Requirement.missing demand).Evidence context) :
+    decide context.policy (demand, .optional) = .ok (Requirement.policyValue demand context evidence) :=
+  (Requirement.policyValue_matches demand context evidence).resolve
 
 end Term
 

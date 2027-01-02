@@ -13,6 +13,25 @@ def Stage.restrict (source : Stage) (inclusion : RowInclusion source.domain targ
   schema := source.schema
   read name t present row := source.read name t present (inclusion.sourceRow row)
 
+theorem RowInclusion.sourceRow_injective (inclusion : RowInclusion source target)
+    {a b : Row target} (same : inclusion.sourceRow a = inclusion.sourceRow b) : a = b := by
+  apply Fin.ext
+  by_cases equal : a.val = b.val
+  · exact equal
+  · rcases Nat.lt_or_gt_of_ne equal with before | after
+    · have ordered := inclusion.ordered before
+      rw [same] at ordered
+      exact False.elim (Nat.lt_irrefl _ ordered)
+    · have ordered := inclusion.ordered after
+      rw [same] at ordered
+      exact False.elim (Nat.lt_irrefl _ ordered)
+
+theorem RowInclusion.preserves_key (inclusion : RowInclusion source target)
+    (key : Row source → α) (unique : ∀ {a b}, key a = key b → a = b)
+    {a b : Row target} (same : key (inclusion.sourceRow a) = key (inclusion.sourceRow b)) :
+    a = b :=
+  inclusion.sourceRow_injective (unique same)
+
 theorem RowInclusion.cannot_align (inclusion : RowInclusion source target)
     (alignment : Align (.column source) (.column target) result) : False := by
   have sameDomain := alignment.columns_same_domain.1
