@@ -1,0 +1,15 @@
+status = "active"
+title = "A computed constant"
+section = "types.md#constants"
+program = '''a `floor_date` unit from a `match` on a record field and a comparison'''
+expected = '''the value of the `match`'''
+
+[run]
+source = '''
+settings := {span = 24 * 7, unit = "week"}
+unit := match settings.span { 168 => settings.unit, _ => "day" }
+floor_date(d"2026-07-04", unit)
+'''
+
+[expect]
+value = '''d"2026-06-29"'''

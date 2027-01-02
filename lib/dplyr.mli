@@ -41,6 +41,7 @@ val double : R_syntax.expr -> R_syntax.expr
 val integer : Integer.t -> R_syntax.expr
 val integer_text : R_syntax.expr -> R_syntax.expr
 val missing : Ground.t -> R_syntax.expr
+val halted : R_syntax.expr -> R_syntax.expr
 val clock : R_syntax.expr -> R_syntax.expr
 val constant : Program.constant -> R_syntax.expr
 val approximately : R_syntax.expr -> R_syntax.expr -> R_syntax.expr

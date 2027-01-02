@@ -75,7 +75,6 @@ let parsers =
 
 let enum_makers = [ "as_enum", Fails; "as_enum_or_none", Is_missing; "as_factor", Fails ]
 let enum_maker name = List.assoc_opt name enum_makers
-let former_enum_makers = [ "parse_enum"; "parse_enum_or_none" ]
 let enum_reorder = "enum_reorder"
 
 let conversion = function

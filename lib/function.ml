@@ -19,10 +19,11 @@ type native =
 
 type t =
   { name : string
-  ; signature : (Types.base list * Types.base) option
+  ; signature : (Types.t list * Types.t) option
   ; domain : domain option
   ; range : range
   ; overflows : bool
+  ; exact : bool
   ; vectorised_in_r : bool
   ; native : native
   ; whole_in_python : Host_code.t option
@@ -33,6 +34,7 @@ let external_
       ?domain
       ?(range = Anything)
       ?(overflows = false)
+      ?(exact = true)
       ?(vectorised_in_r = false)
       name
       takes
@@ -47,10 +49,11 @@ let external_
   if not (List.for_all given (List.concat_map holes [ r; tidypolars; polars; python ]))
   then invalid_arg ("Function.external_: " ^ name ^ " has no such argument");
   { name
-  ; signature = Some (takes, gives)
+  ; signature = Some (List.map Types.single takes, gives)
   ; domain
   ; range
   ; overflows
+  ; exact
   ; vectorised_in_r
   ; native = { r; tidypolars; polars; python }
   ; whole_in_python = None
@@ -74,6 +77,7 @@ let defined
   ; domain = None
   ; range = Anything
   ; overflows = false
+  ; exact = true
   ; vectorised_in_r
   ; native = { r; tidypolars; polars; python }
   ; whole_in_python
@@ -85,14 +89,15 @@ let x = arg 0
 let double code = call "as.numeric" [ code ]
 let int64 code = meth code "cast" [ name ~from:"pl" "Int64" ]
 
-let maths ?domain ?range ?overflows ?polars name =
+let maths ?domain ?range ?overflows ?exact ?polars name =
   external_
     name
     [ Float ]
-    Float
+    (Types.single Float)
     ?domain
     ?range
     ?overflows
+    ?exact
     ~vectorised_in_r:true
     ~r:(call name [ x ])
     ~polars:(Option.value polars ~default:(meth x name []))
@@ -100,28 +105,18 @@ let maths ?domain ?range ?overflows ?polars name =
     ()
 ;;
 
-let text ?vectorised_in_r ?tidypolars name takes gives ~r ~polars:(over, given) ~python =
+let in_text over given = meth (Attribute (x, "str")) over given
+
+let cased name ~polars ~python =
   external_
     name
-    takes
-    gives
-    ?vectorised_in_r
-    ~r
-    ?tidypolars
-    ~polars:(meth (Attribute (x, "str")) over given)
-    ~python
-    ()
-;;
-
-let rewritten name ~polars ~python =
-  text
-    name
     [ String ]
-    String
+    (Types.single String)
     ~vectorised_in_r:true
     ~r:(call ~from:"stringr" name [ x ])
-    ~polars:(polars, [])
+    ~polars:(in_text polars [])
     ~python
+    ()
 ;;
 
 let affix name ~r ~polars ~python ~before ~after =
@@ -134,14 +129,13 @@ let affix name ~r ~polars ~python ~before ~after =
           "r-tidypolars matches a prefix or suffix only when it is a literal string"
       }
   in
-  text
+  defined
     name
-    [ String; String ]
-    Bool
     ~r:(call r [ x; arg 1 ])
     ~tidypolars:(call ~from:"stringr" "str_detect" [ x; regex ])
-    ~polars:(polars, [ arg 1 ])
+    ~polars:(in_text polars [ arg 1 ])
     ~python:(meth x python [ arg 1 ])
+    ()
 ;;
 
 let weekday =
@@ -228,24 +222,36 @@ let white_space =
 
 let all =
   [ maths "sqrt" ~domain:Nonnegative ~range:Above_zero_with_argument
-  ; maths "exp" ~range:At_least_zero ~overflows:true
-  ; maths "log" ~domain:Positive
-  ; maths "log2" ~domain:Positive ~polars:(meth x "log" [ Whole 2 ])
-  ; maths "log10" ~domain:Positive
+  ; maths "exp" ~exact:false ~range:At_least_zero ~overflows:true
+  ; maths "log" ~exact:false ~domain:Positive
+  ; maths "log2" ~exact:false ~domain:Positive ~polars:(meth x "log" [ Whole 2 ])
+  ; maths "log10" ~exact:false ~domain:Positive
   ; external_
-      "str_length"
+      "characters"
       [ String ]
-      Int
+      (Types.vector (Types.single String))
+      ~r:
+        (call_with
+           "intToUtf8"
+           [ Positional (call "utf8ToInt" [ x ]); Named ("multiple", Truth true) ])
+      ~polars:(call "list" [ x ])
+      ~python:(call "list" [ x ])
+      ()
+  ; defined
+      "str_length"
       ~r:(double (call_with "nchar" [ Positional x; Named ("type", Text "chars") ]))
-      ~polars:(int64 (meth (Attribute (x, "str")) "len_chars" []))
+      ~polars:(int64 (in_text "len_chars" []))
       ~python:(call "len" [ x ])
       ()
-  ; rewritten "str_to_lower" ~polars:"to_lowercase" ~python:(meth x "lower" [])
-  ; rewritten "str_to_upper" ~polars:"to_uppercase" ~python:(meth x "upper" [])
-  ; rewritten
+  ; cased "str_to_lower" ~polars:"to_lowercase" ~python:(meth x "lower" [])
+  ; cased "str_to_upper" ~polars:"to_uppercase" ~python:(meth x "upper" [])
+  ; defined
       "str_trim"
-      ~polars:"strip_chars"
+      ~vectorised_in_r:true
+      ~r:(call ~from:"stringr" "str_trim" [ x ])
+      ~polars:(in_text "strip_chars" [])
       ~python:(meth x "strip" [ Text white_space ])
+      ()
   ; affix
       "str_starts"
       ~r:"startsWith"
@@ -339,21 +345,16 @@ let all =
 
 let named wanted = List.find (fun f -> f.name = wanted) all
 let name f = f.name
-
 let choice f =
   match f.native.r with
   | Chosen choice -> Some choice
   | _ -> None
 ;;
 
-let signature f =
-  Option.map
-    (fun (takes, gives) -> List.map Types.single takes, Types.single gives)
-    f.signature
-;;
-
+let signature f = f.signature
 let domain f = f.domain
 let range f = f.range
+let exact f = f.exact
 let overflows f = f.overflows
 let vectorised_in_r f = f.vectorised_in_r
 let native f = f.native

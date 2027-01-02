@@ -15,6 +15,7 @@ type t =
   | Chosen of choice
   | Text of string
   | Whole of int
+  | Truth of bool
   | Name of name
   | Call of name * argument list
   | Method of t * string * argument list

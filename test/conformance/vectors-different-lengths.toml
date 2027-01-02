@@ -2,7 +2,7 @@ status = "active"
 title = "Vectors of different lengths"
 section = "types.md#shapes-and-lifting"
 program = '''`[1, 2, 3] + [1, 2]`'''
-expected = '''type error: lifted vectors differ in length; no recycling'''
+expected = '''type error: the vectors have 3 and 2 items'''
 
 [run]
 source = '''

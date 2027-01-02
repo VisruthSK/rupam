@@ -239,7 +239,10 @@ let evaluate env (x : Syntax.expr) =
     let e = Infer.expr ctx x in
     (match e.node with
      | Embedded (Transform (Table t)) -> [ C.Show (finish (shown t)) ]
-     | _ -> [ C.Show (finish e) ])
+     | _ ->
+       (match Scope.evaluate env e with
+        | Fails d -> raise (Diagnostic.Error d)
+        | Value _ | Unknown -> [ C.Show (finish e) ]))
 ;;
 
 let type_parameters params = List.map (fun n -> n, T.fresh_element 1) params
@@ -460,7 +463,7 @@ let rec declaration env (d : Syntax.declaration) =
       else env
     in
     let env =
-      match Infer.constant_value ctx draft with
+      match Infer.known_value ctx draft with
       | Some c -> { env with constants = Scope.Stamps.add id.stamp c env.constants }
       | None -> env
     in

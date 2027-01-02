@@ -1,0 +1,17 @@
+status = "active"
+title = "The start, the end and the spaces of a String"
+section = "stdlib.md#strings"
+program = '''`str_starts`, `str_ends` and `str_trim` on empty, shorter and equal Strings'''
+expected = '''every String starts and ends with `""`; none starts or ends with a longer one; only the outer spaces go'''
+
+[run]
+source = '''
+(
+  [str_starts("ab", ""), str_starts("", "a"), str_starts("ab", "ab"), str_starts("ab", "b")],
+  [str_ends("ab", ""), str_ends("b", "ab"), str_ends("ab", "ab"), str_ends("ab", "a")],
+  [str_trim("\t a b\u{3000}"), str_trim("  "), str_trim("")]
+)
+'''
+
+[expect]
+value = '''([TRUE, FALSE, TRUE, FALSE], [TRUE, FALSE, TRUE, FALSE], ["a b", "", ""])'''

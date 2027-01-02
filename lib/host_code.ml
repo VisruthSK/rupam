@@ -15,6 +15,7 @@ type t =
   | Chosen of choice
   | Text of string
   | Whole of int
+  | Truth of bool
   | Name of name
   | Call of name * argument list
   | Method of t * string * argument list
@@ -54,7 +55,7 @@ let within wrapper = function
 let rec holes = function
   | Argument i | Matching { argument = i; _ } -> [ i ]
   | Chosen { by; cases; _ } -> by :: List.concat_map (fun (_, code) -> holes code) cases
-  | Text _ | Whole _ | Name _ -> []
+  | Text _ | Whole _ | Truth _ | Name _ -> []
   | Call (_, args) -> List.concat_map given args
   | Method (x, _, args) -> holes x @ List.concat_map given args
   | Attribute (x, _) -> holes x
