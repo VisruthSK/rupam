@@ -152,6 +152,7 @@ arg: expr { None,$1 }
  | TYPE_ARG EQ annotation { Some (Configures (Plain $1)),at $startpos($3) $endpos (Type_literal $3) };
 values: expr { [$1] } | values COMMA expr { $3 :: $1 };
 passed: ident { at $startpos $endpos (Name (Bare,$1)) }
+ | ident DOT ident { at $startpos $endpos (Field (at $startpos($1) $endpos($1) (Name (Bare,$1)),$3)) }
  | ident LP args RP { at $startpos $endpos (Call (at $startpos($1) $endpos($1) (Name (Bare,$1)),$3)) };
 fields: field { [$1] } | fields COMMA field { $3 :: $1 };
 field: ident EQ expr { $1,$3 } | ident { $1,at $startpos $endpos (Name (Bare,$1)) };

@@ -20,6 +20,8 @@ type t =
   | Join of C.join_kind
   | Bind_rows
 
+type native = Semi_join [@@deriving enumerate]
+
 type output =
   | Print
   | Write_parquet
@@ -147,7 +149,7 @@ let join kind =
     | C.Inner | Left -> Some "many_to_one"
     | Right -> Some "one_to_many"
     | Full -> Some "one_to_one"
-    | Semi | Anti -> None
+    | Anti -> None
   in
   let cases =
     match kind with
@@ -156,7 +158,6 @@ let join kind =
     | Inner -> [ "inner-join" ]
     | Right -> [ "right-join" ]
     | Full -> [ "full-join" ]
-    | Semi -> [ "semi-join" ]
     | Anti -> [ "anti-join" ]
   in
   declare
@@ -354,7 +355,7 @@ let all =
   ; Distinct
   ; Assert_key
   ]
-  @ List.map (fun k -> Join k) [ Left; Inner; Right; Full; Semi; Anti ]
+  @ List.map (fun k -> Join k) [ Left; Inner; Right; Full; Anti ]
   @ [ Bind_rows; Pivot_longer; Pivot_wider; Expand; Complete; Validate ]
 ;;
 
@@ -362,3 +363,9 @@ let outputs = [ Print; Write_parquet ]
 let name v = (declaration v).name
 let names = List.map name all
 let find n = List.find_opt (fun v -> name v = n) all
+
+let native_name = function
+  | Semi_join -> "semi_join"
+;;
+
+let native name = List.find_opt (fun verb -> native_name verb = name) all_of_native

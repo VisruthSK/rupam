@@ -76,6 +76,18 @@ let rowwise values (body : C.expr) =
 ;;
 
 let rec table ~checked (t : C.table) =
+  match t.source with
+  | Called called when checked ->
+    let meaning = C.performed called in
+    table
+      ~checked
+      { t with
+        source = meaning.source
+      ; stages_rev = t.stages_rev @ meaning.stages_rev
+      }
+  | _ -> staged ~checked t
+
+and staged ~checked t =
   let source : C.source =
     match t.source with
     | Join j ->
@@ -90,6 +102,7 @@ let rec table ~checked (t : C.table) =
              | relationship -> if checked then relationship else None)
         }
     | Bind_rows tables -> Bind_rows (List.map (table ~checked) tables)
+    | Called called -> Called (C.map_called (table ~checked) called)
     | (Read _ | Load _ | Bound _ | Rows _) as source -> source
   in
   let kept (s : C.stage) =

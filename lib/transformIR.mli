@@ -7,7 +7,6 @@ type join_kind =
   | Left
   | Right
   | Full
-  | Semi
   | Anti
 
 type combination =
@@ -56,6 +55,24 @@ and ('t, 'e) origin =
   | Join of ('t, 'e) pairing
   | Bind_rows of ('t, 'e) relation list
   | Rows of ('t, 'e) literal list
+  | Called of ('t, 'e) called
+
+and ('t, 'e) input =
+  { id : id
+  ; table : ('t, 'e) relation
+  }
+
+and ('t, 'e) call =
+  | Semi_join of
+      { left : ('t, 'e) input
+      ; right : ('t, 'e) input
+      ; by : (string * string) list
+      }
+
+and ('t, 'e) called = private
+  { call : ('t, 'e) call
+  ; meaning : ('t, 'e) relation
+  }
 
 and ('t, 'e) axis =
   | Observed of string list
@@ -181,6 +198,17 @@ val add_stage
   -> ('t, 'e) operation
   -> ('t, 'e) relation
   -> ('t, 'e) relation
+
+val inputs : ('t, 'e) call -> ('t, 'e) input list
+val call_name : ('t, 'e) call -> string
+
+val called : ('t, 'e) call -> meaning:('t, 'e) relation -> ('t, 'e) relation
+val performed : ('t, 'e) called -> ('t, 'e) relation
+
+val map_called
+  :  (('t, 'e) relation -> ('t, 'e) relation)
+  -> ('t, 'e) called
+  -> ('t, 'e) called
 
 val table_span : ('t, 'e) relation -> Syntax.span
 val distinct_values : ('t, 'e) relation -> string -> ('t, 'e) relation

@@ -262,6 +262,24 @@ students |> left_join(gradebook, by = [name, (years == age)], relationship = one
   when every key component is equal. A side whose known key uses only some of
   the components is known to be unique on all of them. An empty vector, or a
   column named twice on one side, is a `join-keys` error.
+- A function takes the keys of a join in a parameter of the type `Keys`, and the
+  call gives them with the name of that parameter, in the same forms as `by`.
+  Inside the function, `by` stands for the keys as given, `by.left` for their
+  columns in the left table and `by.right` for those in the right table.
+  `...by.right` gives these columns as separate arguments.
+- `semi_join(t, other, by = keys)` is defined in Rupam:
+
+  ```text
+  semi_join(t, other, by: Keys) := t |>
+    left_join(other |> distinct(...by.right) |> mutate(matched := TRUE), by = by) |>
+    filter(some(matched)) |>
+    select(-matched)
+  ```
+
+  Checked execution runs this definition. A target program calls the native
+  function of the same name, which gives the same table. A column that a
+  definition in the library makes for itself, such as `matched`, never clashes
+  with a column of the tables it is given.
 - A join must have evidence for its cardinality or state `relationship =`.
   Known right-key uniqueness suffices for left, inner and filtering joins;
   known left-key uniqueness suffices for right joins; full joins need both

@@ -1487,7 +1487,7 @@ and named_call ctx span f n args =
   match lookup ctx.env n, Prelude.find n, List.assoc_opt n ctx.env.library with
   | None, None, Some (Helper h) -> helper (Helper.at span h)
   | None, None, Some (Table_function template) ->
-    expand ctx span n (Template.at span template) args
+    expand ctx span n ?native:(Verb.native n) (Template.at span template) args
   | None, None, None when Builtins.window n <> None ->
     let given, args =
       List.partition (fun (label, _) -> label = Some (Configures (Plain "missing"))) args
@@ -1583,7 +1583,25 @@ and constant_passed ctx h p (v : C.expr) =
         | Some (what, written) -> Diagnostic.needs_constant v.span ~what ~written
         | None -> invalid_arg "Infer.constant_passed: a row without a constant"))
 
-and expand ctx span n (template : template) args =
+and expand ctx span n ?native (template : template) args =
+  let keyed, args =
+    List.partition
+      (function
+        | Some (Configures (Plain name)), _ -> List.mem name template.keys
+        | _ -> false)
+      args
+  in
+  let keys =
+    List.map
+      (fun name ->
+         let given =
+           List.filter (fun (label, _) -> label = Some (Configures (Plain name))) keyed
+         in
+         if List.length given > 1
+         then fail span Wrong_arguments (Printf.sprintf "`%s` is given twice" name);
+         name, Verbs.key_pairs span n (Option.map snd (List.nth_opt given 0)))
+      template.keys
+  in
   let given_group, args =
     if template.pack = None then None, args else policy_option span "group_missing" args
   in
@@ -1645,7 +1663,47 @@ and expand ctx span n (template : template) args =
          "`group_missing` says what happens to missing groups, but `%s` has no column to \
           group by. Add a column, or leave `group_missing` out"
          n);
-  let expansion = Template.expand ctx.env template syntax packed in
+  match native with
+  | None ->
+    let bound (p, x) = p, Inline { value = expr ctx x; rows = ctx.stage } in
+    expanded ctx template ~keys ~given_missing ~given_group ~bound syntax packed
+  | Some native ->
+    let left, right, pairs =
+      match syntax, keys with
+      | [ left; right ], [ (_, pairs) ] -> table ctx left, table ctx right, pairs
+      | _ -> invalid_arg ("Infer.expand: the library defines " ^ n ^ " with two tables")
+    in
+    let left, right =
+      Verbs.matching
+        (stage_context ctx)
+        span
+        n
+        ~missing:given_missing
+        left
+        right
+        pairs
+    in
+    let input name table : (_, _) C.input = { id = fresh_id ctx.env name; table } in
+    let given = List.map2 input template.params [ left; right ] in
+    let call : (_, _) C.call =
+      match native, given with
+      | Semi_join, [ left; right ] -> Semi_join { left; right; by = pairs }
+      | Semi_join, _ -> invalid_arg "Infer.expand: semi_join takes two tables"
+    in
+    let bound (p, _) =
+      let { C.id; table } = List.assoc p (List.combine template.params given) in
+      p, Table_value { id; table }
+    in
+    let template = Template.keep_apart (C.names left @ C.names right) template in
+    let meaning =
+      expanded ctx template ~keys ~given_missing ~given_group ~bound syntax packed
+    in
+    (match C.table_of meaning with
+     | Some meaning -> table_value span (C.called call ~meaning)
+     | None -> invalid_arg ("Infer.expand: " ^ n ^ " gives no table"))
+
+and expanded ctx template ~keys ~given_missing ~given_group ~bound syntax packed =
+  let expansion = Template.expand ctx.env template ~keys syntax packed in
   let missing =
     match expansion.closure.missing with
     | Some _ as set -> set
@@ -1653,7 +1711,9 @@ and expand ctx span n (template : template) args =
   in
   let env =
     List.fold_left
-      (fun env (p, x) -> bind env p (Inline { value = expr ctx x; rows = ctx.stage }))
+      (fun env given ->
+         let p, value = bound given in
+         bind env p value)
       { expansion.closure with
         inputs = ctx.env.inputs
       ; supply = ctx.env.supply

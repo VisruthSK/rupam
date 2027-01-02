@@ -517,6 +517,14 @@ and table env (t : C.table) : frame =
        | _ -> invalid_arg ("Unbound table " ^ id.name))
     | Join j -> join env j
     | Bind_rows tables -> bind env tables
+    | Called { call; meaning } ->
+      let given =
+        List.map
+          (fun (input : (_, _) C.input) ->
+             input.id.stamp, Other (Frame (table env input.table)))
+          (C.inputs call)
+      in
+      table (given @ env) meaning
     | Rows columns ->
       let column (c : C.literal_column) =
         c.column, Array.of_list (List.map (fun e -> eval env e) c.cells)
@@ -648,7 +656,7 @@ and join env (j : C.join) =
     match j.kind with
     | Left -> uncovered lk right_counts
     | Right -> uncovered rk left_counts
-    | Inner | Full | Semi | Anti -> uncovered lk right_counts || uncovered rk left_counts
+    | Inner | Full | Anti -> uncovered lk right_counts || uncovered rk left_counts
   then
     Diagnostic.fail
       Join_keys
@@ -686,9 +694,8 @@ and join env (j : C.join) =
       (fun i ->
          match matches i, j.kind with
          | [], (Left | Full | Anti) -> [ Some i, None ]
-         | [], (Inner | Right | Semi) -> []
+         | [], (Inner | Right) -> []
          | _, Anti -> []
-         | _, Semi -> [ Some i, None ]
          | ks, _ -> List.map (fun k -> Some i, Some k) ks)
       (List.init left.rows Fun.id)
   in
@@ -698,7 +705,7 @@ and join env (j : C.join) =
       List.filter_map
         (fun k -> if matched left_counts rk.(k) then None else Some (None, Some k))
         (List.init right.rows Fun.id)
-    | Left | Inner | Semi | Anti -> []
+    | Left | Inner | Anti -> []
   in
   let pairs = Array.of_list (pairs @ unmatched_right) in
   let pick frame side n =
@@ -725,7 +732,7 @@ and join env (j : C.join) =
       j.left.schema
     @
     match j.kind with
-    | Semi | Anti -> []
+    | Anti -> []
     | _ ->
       List.filter_map
         (fun (n, _) -> if List.mem n j.on then None else Some (n, pick right snd n))

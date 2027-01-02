@@ -1,0 +1,16 @@
+status = "active"
+title = "A column named like one that semi_join makes"
+section = "tables.md#keys-and-joins"
+program = '''`o |> semi_join(c, by = id)` where `o` has a column `matched`'''
+expected = '''the column keeps its values'''
+
+[run]
+source = '''
+o := Table([{id = 1, matched = "a"}, {id = 2, matched = "b"}])
+c := Table([{id = 2}, {id = 3}])
+t := o |> semi_join(c, by = id)
+'''
+
+[expect]
+value = '''id,matched
+2,"b"'''

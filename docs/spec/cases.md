@@ -668,6 +668,9 @@ results are compared. A pending case is specified but not yet implemented.
 | join-takes-no-keep-policy | Join takes no keep policy | `left_join` with `missing = keep` | `wrong-arguments`: a missing key never matches | active |
 | join-under-file-default | Join under a file default | `set missing = skip`, then `inner_join` on an optional key | the join takes the lexical default | active |
 | join-without-keys | Join on no columns | `left_join(l, r, by = [])` | `join-keys` | active |
+| keys-in-a-function | A function that takes the keys of a join | `totals(t, other, by: Keys) := t \|> left_join(other \|> summarize(total := sum(x), by = by.right), by = by)`; `o \|> totals(c, by = (customer == id))` | `by.right` is the keys of the right table | active |
+| keys-unknown-field | A field that keys do not have | `f(t, other, by: Keys) := t \|> left_join(other \|> distinct(...by.both), by = by)`; `o \|> f(c, by = id)` | `unknown-name` | active |
+| keys-without-by | A filtering join without keys | `o \|> semi_join(c)` | `join-keys` | active |
 | left-join-coverage | Coverage of a left join | left join with unmatched left order, `unmatched = error` | coverage error; unrelated unused right rows alone do not fail | active |
 | left-join-missing-keys | Left join with missing keys | `left_join` with missing keys and unmatched rows | missing keys never match; right columns optional | active |
 | literal-key-column | Literal key column | `mutate(customer_id := 1)` then `left_join` on `customer_id` against an `Int` key | accepted: the literal column is `Int`, the same type as the key | active |
@@ -688,6 +691,8 @@ results are compared. A pending case is specified but not yet implemented.
 | replacing-key-column | Replacing a key column | replace the right key by a constant, then join without a relationship | `join-relationship`: the replaced column is no longer a key | active |
 | right-join-key-type | Right join key type | `right_join` of an optional left key with a required right key, then `filter` on the key | the key takes the right key's type, so it is required and the filter needs no missing policy | active |
 | right-join | Right join | `right_join` with an unmatched right row | every right row kept; left columns optional | active |
+| semi-join-own-column | A column named like one that semi_join makes | `o \|> semi_join(c, by = id)` where `o` has a column `matched` | the column keeps its values | active |
+| semi-join-two-names | Semi join on keys with two names | `o \|> semi_join(c, by = (customer == id))` with a repeated `id` | each left row with a match once, left columns only | active |
 | semi-join | Semi join | `semi_join` with a missing key | left rows with a match, left columns only | active |
 | two-keys-anti | Anti join on two columns | `anti_join(l, r, by = [a, b])` | the rows without a match on both | active |
 | two-keys-full | Full join on two columns | `full_join(l, r, by = [a, b], relationship = one_to_one)` | rows match when both columns are equal, and one column may repeat | active |

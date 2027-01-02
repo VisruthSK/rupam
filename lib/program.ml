@@ -146,6 +146,14 @@ let violation items =
       | Bind_rows tables ->
         List.iter (table scope) tables;
         None
+      | Called { call; meaning } ->
+        let given = TransformIR.inputs call in
+        List.iter (fun (input : (_, _) TransformIR.input) -> table scope input.table) given;
+        let typed (input : (_, _) TransformIR.input) =
+          input.id.stamp, Ground.single (Table (Ground.closed input.table.schema))
+        in
+        table { scope with values = List.map typed given @ scope.values } meaning;
+        None
       | Rows columns ->
         List.iter (fun c -> List.iter (walk scope) c.cells) columns;
         Some (List.map (fun c -> c.column) columns)
