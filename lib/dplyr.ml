@@ -203,6 +203,9 @@ let rec filled args : Host_code.t -> R.expr =
     | Positional x -> R.Positional (filled args x)
     | Named (n, x) -> R.Named (n, filled args x)
   in
+  let all_given given_args =
+    List.map given (Host_code.supplied (List.length args) given_args)
+  in
   function
   | Argument i -> List.nth args i
   | Matching ({ argument; refusal; _ } as matching) ->
@@ -211,10 +214,11 @@ let rec filled args : Host_code.t -> R.expr =
      | _ -> Diagnostic.fail Dialect_capability refusal)
   | Text s -> R.String s
   | Whole i -> R.Number (string_of_int i)
+  | Null -> R.Na
   | Name n -> native n
-  | Call (f, given_args) -> R.Call (native f, List.map given given_args)
+  | Call (f, given_args) -> R.Call (native f, all_given given_args)
   | Method (x, name, given_args) ->
-    R.Call (R.Dollar (filled args x, name), List.map given given_args)
+    R.Call (R.Dollar (filled args x, name), all_given given_args)
   | Attribute (x, name) -> R.Dollar (filled args x, name)
   | Operation (op, a, b) ->
     let op : R.operator =
@@ -223,8 +227,11 @@ let rec filled args : Host_code.t -> R.expr =
       | Greater_equal -> Greater_equal
       | Less -> Less
       | Subtract -> Subtract
+      | Divide -> Divide
     in
     R.Binary (op, filled args a, filled args b)
+  | Not x -> R.Not (filled args x)
+  | Opposite x -> R.Negate (filled args x)
   | Applied (parameter, body, x) ->
     R.Call (R.Function ([ parameter ], filled args body), [ R.Positional (filled args x) ])
 ;;
@@ -468,11 +475,9 @@ module type TABLES = sig
   val running
     :  R.expr
     -> name:string
-    -> column:string
+    -> value:R.expr
     -> order:string
     -> by:string list
-    -> average:bool
-    -> keeps:bool
     -> R.expr
 
   val expand : R.expr -> grid -> R.expr
@@ -565,8 +570,8 @@ let reduction
   let present = over_present x in
   let missing =
     match (r : Prelude.reduction) with
+    | Fold _ | Defined { exact = Read_at_a_place _; _ } -> missing input.typ
     | Defined _ | Distinct | Count -> R.Na_real
-    | Fold _ | First | Last -> missing input.typ
   in
   let unless_empty value =
     if missing_when_empty
@@ -575,6 +580,11 @@ let reduction
   in
   let value =
     match r with
+    | Defined { exact = Read_at_a_place _; name; _ } ->
+      R.qualified
+        "dplyr"
+        name
+        [ R.Positional x; R.Named ("na_rm", R.Logical drop_missing) ]
     | Defined { exact; r = { package; name; without_values; _ }; _ } ->
       let value =
         exact_with
@@ -604,11 +614,6 @@ let reduction
       let name = Prelude.reduction_name (Fold f) in
       if drop_missing then present (R.Name name) else R.call name [ x ]
     | Distinct -> double (distinct x ~drop_missing)
-    | First | Last ->
-      R.qualified
-        "dplyr"
-        (if r = First then "first" else "last")
-        [ R.Positional x; R.Named ("na_rm", R.Logical drop_missing) ]
     | Count -> double (R.qualified "dplyr" "n" [])
   in
   if plan.missing_if_any then choose (R.call "anyNA" [ source ]) missing value else value
@@ -649,35 +654,9 @@ let ranking ?(vector = false) (ties : C.ties) (input : C.expr) decision x =
   else rank
 ;;
 
-let running ?(vector = false) ~average ~skips x =
-  let missing = R.call "is.na" [ x ] in
-  let filled value =
-    if skips
-    then R.qualified "dplyr" "coalesce" [ R.Positional x; R.Positional value ]
-    else x
-  in
-  let total = R.call "cumsum" [ filled (R.Number "0") ] in
-  let value =
-    if not average
-    then total
-    else (
-      let infinite = R.Number "Inf" in
-      let count =
-        if skips
-        then R.call "cumsum" [ R.call "as.numeric" [ R.Not missing ] ]
-        else if vector
-        then R.call "seq_along" [ x ]
-        else R.call "row_number" []
-      in
-      R.call
-        "pmin"
-        [ R.call
-            "pmax"
-            [ R.Binary (Divide, total, count); R.call "cummin" [ filled infinite ] ]
-        ; R.call "cummax" [ filled (R.Negate infinite) ]
-        ])
-  in
-  if skips then if_else missing R.Na_real value else value
+let vector_window w args =
+  let w = Option.get (Dialect.window w) in
+  filled args (Dialect.form w w.native.r_vector)
 ;;
 
 let order_columns =
@@ -711,7 +690,7 @@ module Make (Tables : TABLES) = struct
            (C.exists
               (fun e ->
                  (match e.node with
-                  | Window ((Position | Shift _ | Running _), (_ :: _ as order))
+                  | Window ((Position | Called _ | Read _ | So_far _), (_ :: _ as order))
                     when not (native_order order) ->
                     let order = order_columns order in
                     if not (List.mem order !found) then found := order :: !found
@@ -727,8 +706,10 @@ module Make (Tables : TABLES) = struct
     | Column _ -> true
     | Builtin (Parse (Stored_value (_ :: _), _), _) -> not Tables.orders_text
     | If (_, a, b) | Coalesce (a, b) -> leveled_already names a && leveled_already names b
-    | Require x | Window (Shift { input = x; _ }, _) -> leveled_already names x
-    | Reduce (((First | Last) as r), decision, x) when C.shape x = Columnar ->
+    | Require x | Window ((Called { input = x; _ } | Read { input = x; _ }), _) ->
+      leveled_already names x
+    | Reduce ((Defined { exact = Read_at_a_place _; _ } as r), decision, x)
+      when C.shape x = Columnar ->
       let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
       leveled_already names x && not plan.missing_if_any
     | Reduce ((Fold (Least | Greatest) as r), decision, x) when C.shape x = Columnar ->
@@ -909,31 +890,25 @@ module Make (Tables : TABLES) = struct
          else rank)
     | Window (Ranking { ties; input; decision }, _) ->
       ranking ties input decision (go input)
-    | Window (Running { average; input; decision }, order) ->
-      let x = go input in
-      let apply =
-        running ~average ~skips:(T.is_optional input.typ && C.decided decision <> Keep)
-      in
-      if order = []
-      then apply x
-      else
-        R.qualified
-          "dplyr"
-          "with_order"
-          [ R.Positional (ordering order)
-          ; R.Positional (R.Function ([ "x" ], apply (R.Name "x")))
-          ; R.Positional x
-          ]
     | Window (Position, order) ->
       double (R.call "row_number" (if order = [] then [] else [ ordering order ]))
-    | Window (Shift { positions; input; default }, order) ->
-      R.Call
-        ( R.Name (if positions < 0 then "lead" else "lag")
-        , [ R.Positional (branch input)
-          ; R.Named ("n", R.Number (string_of_int (abs positions)))
-          ]
-          @ Option.to_list (Option.map (fun d -> R.Named ("default", branch d)) default)
-          @ if order = [] then [] else [ R.Named ("order_by", ordering order) ] )
+    | Window (((Called _ | Read _ | So_far _) as w), order) ->
+      let settle = if Dialect.accumulates w then go else branch in
+      let w = Option.get (Dialect.window w) in
+      let x = settle w.input in
+      let native x = filled (x :: List.map settle w.args) (Dialect.form w w.native.r) in
+      (match order, native x with
+       | [], value -> value
+       | _, R.Call (f, args) when w.native.takes_order_in_r ->
+         R.Call (f, args @ [ R.Named ("order_by", ordering order) ])
+       | _ ->
+         R.qualified
+           "dplyr"
+           "with_order"
+           [ R.Positional (ordering order)
+           ; R.Positional (R.Function ([ "x" ], native (R.Name "x")))
+           ; R.Positional x
+           ])
     | Reduce (r, decision, x) ->
       let plan = Dialect.reduction ~checked:(Host.checked names) r decision x in
       reduction
@@ -1031,8 +1006,8 @@ module Make (Tables : TABLES) = struct
       in
       let empty =
         match r with
+        | Fold _ | Defined { exact = Read_at_a_place _; _ } -> absent input.typ
         | Defined _ | Distinct | Count -> R.Na_real
-        | Fold _ | First | Last -> absent input.typ
       in
       if (not optional) || (policy = Keep && Tables.rows_keep_missing r)
       then value
@@ -1044,10 +1019,9 @@ module Make (Tables : TABLES) = struct
     match r with
     | Fold Either -> joined Either (filled false)
     | Fold Both -> joined Both (filled true)
-    | First when not plan.drop_missing -> List.hd values
-    | Last when not plan.drop_missing -> List.hd (List.rev values)
-    | First -> first_present values
-    | Last -> first_present (List.rev values)
+    | Defined { exact = Read_at_a_place { from_end }; _ } ->
+      let values = if from_end then List.rev values else values in
+      if plan.drop_missing then first_present values else List.hd values
     | Fold Add when Host.integer input ->
       int_range checking (known (Tables.across_row plan values))
     | Distinct -> double (Tables.across_row plan values)
@@ -1390,19 +1364,16 @@ module Make (Tables : TABLES) = struct
     (* An ordered running total reads a column in Polars, not an expression. *)
     let stored (e : C.expr) =
       match e.node with
-      | Window (Running { input = { node = Column _; _ }; _ }, _ :: _) -> e
-      | Window (Running r, (_ :: _ as order)) ->
-        C.remake
-          e
-          (Window
-             ( Running
-                 { average = r.average; input = store r.input; decision = r.decision }
-             , order ))
+      | Window (w, (_ :: _ as order)) when Dialect.accumulates w ->
+        (match Dialect.window w with
+         | Some { input = { node = Column _; _ }; _ } | None -> e
+         | Some { input; _ } ->
+           C.remake e (Window (Dialect.replace_input (store input) w, order)))
       | _ -> e
     in
     let rec separate (e : C.expr) =
       match e.node with
-      | Window ((Shift _ | Position | Running _), _ :: _) ->
+      | Window ((Called _ | Read _ | So_far _ | Position), _ :: _) ->
         let e = stored (C.map (C.rewrite separate) e) in
         store e
       | _ -> e
@@ -1524,26 +1495,22 @@ module Make (Tables : TABLES) = struct
              (Option.fold filling ~none:[] ~some:(fun (f : C.fill) ->
                 List.map (fun level -> level, f.cell) levels))
       | Mutate { name; value; _ } when C.is_column name value -> input
-      | Mutate
-          { name
-          ; value =
-              { node =
-                  Window
-                    ( Running
-                        { average; input = { node = Column column; _ } as x; decision }
-                    , (_ :: _ as order) )
-              ; _
-              }
-          ; by
-          }
-        when not Tables.nests_ordered_windows ->
+      | Mutate { name; value = { node = Window (w, (_ :: _ as order)); _ }; by }
+        when Dialect.accumulates w && not Tables.nests_ordered_windows ->
+        let w = Option.get (Dialect.window w) in
+        let column =
+          match w.input.node with
+          | Column name ->
+            R.Call (R.Dollar (R.Name "pl", "col"), [ R.Positional (R.String name) ])
+          | _ -> invalid_arg "An ordered running total reads a column in Polars"
+        in
         let order =
           match ordering order with
           | R.Column order -> order
           | _ -> invalid_arg "An order is a column in Polars"
         in
-        let keeps = T.is_optional x.typ && C.decided decision = Keep in
-        located (Tables.running input ~name ~column ~order ~by ~average ~keeps)
+        let value = filled [ column ] (Dialect.form w w.native.polars) in
+        located (Tables.running input ~name ~value ~order ~by)
       | Expand grid -> located (Tables.expand input (domains names ~scalar grid))
       | Complete { grid; fill; everywhere } ->
         let fill =
@@ -1927,7 +1894,7 @@ module Tibbles = struct
 
   let with_orders input _ = input
 
-  let running _ ~name:_ ~column:_ ~order:_ ~by:_ ~average:_ ~keeps:_ =
+  let running _ ~name:_ ~value:_ ~order:_ ~by:_ =
     invalid_arg "dplyr orders a running total itself"
   ;;
 
@@ -2376,31 +2343,7 @@ module Tidypolars = struct
     meth (frame input) "with_columns" (List.map place orders)
   ;;
 
-  let running input ~name ~column ~order ~by ~average ~keeps =
-    let x = R.Call (pl "col", [ R.Positional (R.String column) ]) in
-    let total = meth x "cum_sum" [] in
-    let value =
-      if average
-      then
-        meth
-          (R.Binary (Divide, total, meth x "cum_count" []))
-          "clip"
-          [ R.Positional (meth x "cum_min" []); R.Positional (meth x "cum_max" []) ]
-      else total
-    in
-    let value =
-      if keeps
-      then
-        meth
-          (meth
-             (R.Call
-                (pl "when", [ R.Positional (meth (meth x "is_null" []) "cum_max" []) ]))
-             "then"
-             [ R.Positional R.Na ])
-          "otherwise"
-          [ R.Positional value ]
-      else value
-    in
+  let running input ~name ~value ~order ~by =
     let placed =
       meth
         value
@@ -2526,7 +2469,7 @@ module Tidypolars = struct
       let greatest = over_present x (R.Name "max") in
       if_else (R.Binary (Equal, greatest, least)) least (aggregate x)
     | From_least -> aggregate (R.Binary (Subtract, x, least))
-    | As_given -> aggregate x
+    | As_given | Read_at_a_place _ -> aggregate x
   ;;
 
   let choose_dates ~scalar:_ c a b =

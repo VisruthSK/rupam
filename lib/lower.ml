@@ -65,14 +65,15 @@ let decision : T.t C.decision -> Ground.t C.decision = function
 ;;
 
 let window f : D.window -> C.window = function
-  | Shift { positions; input; default } ->
-    Shift { positions; input = f input; default = Option.map f default }
+  | Called { f = called; input; args; decision = d } ->
+    Called { f = called; input = f input; args = List.map f args; decision = decision d }
+  | Read { input; offset } -> Read { input = f input; offset = f offset }
+  | So_far { reduction; input; decision = d } ->
+    So_far { reduction; input = f input; decision = decision d }
   | Position -> Position
   | Rank -> Rank
   | Ranking { ties; input; decision = d } ->
     Ranking { ties; input = f input; decision = decision d }
-  | Running { average; input; decision = d } ->
-    Running { average; input = f input; decision = decision d }
 ;;
 
 let piece f : D.piece -> C.piece = function
@@ -654,8 +655,7 @@ let rec expr ctx (e : D.expr) : C.expr =
     let w = window go w in
     let w =
       match w with
-      | C.Shift ({ default = Some d; _ } as shift) ->
-        C.Shift { shift with default = Some (listed d) }
+      | C.Called c -> C.Called { c with args = List.map listed c.args }
       | w -> w
     in
     here (Window (w, List.map (fun (x, direction) -> go x, direction) order))

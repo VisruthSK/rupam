@@ -1,0 +1,18 @@
+status = "active"
+title = "A position counted in a local order"
+section = "tables.md#order"
+program = '''`x[row_number(order_by = desc(id)) - 1]` behind a condition on the same position'''
+expected = '''the row before this one in that order'''
+
+[run]
+source = '''
+t := Table([{id = 1, g = "a", x = 5}, {id = 2, g = "a", x = None}, {id = 3, g = "b", x = 7}, {id = 4, g = "b", x = 9}]) |> assert_key(id) |> arrange(id)
+r := t |> mutate(before := if (row_number(order_by = desc(id)) > 1) x[row_number(order_by = desc(id)) - 1] else 0) |> select(id, before)
+'''
+
+[expect]
+value = '''id,before
+1,None
+2,7
+3,9
+4,0'''

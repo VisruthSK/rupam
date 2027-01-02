@@ -39,11 +39,9 @@ val recoded
 val fallback : int -> Syntax.span -> Draft.expr -> Draft.expr -> Draft.expr
 
 type window =
-  | Lag
-  | Lead
   | Row_number
   | Rank
-  | Cumulative of { average : bool }
+  | Defined of Window_function.t
 
 val window : string -> window option
 val window_names : string list
@@ -55,4 +53,12 @@ val windowed
   -> window
   -> missing:Draft.policy option
   -> (Syntax.argument option * Syntax.expr) list
+  -> Draft.expr
+
+val so_far
+  :  Syntax.span
+  -> Draft.expr
+  -> order:(Draft.expr * Draft.direction) list
+  -> name:string
+  -> written:string
   -> Draft.expr

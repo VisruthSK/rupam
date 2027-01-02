@@ -1,0 +1,14 @@
+status = "active"
+title = "A range that is not the rows so far"
+section = "tables.md#order"
+program = '''`sum(x[2..row_number()])` on a column'''
+expected = '''`unsupported-feature`'''
+
+[run]
+source = '''
+t := Table([{id = 1, x = 5}, {id = 2, x = 6}]) |> assert_key(id) |> arrange(id)
+r := t |> mutate(some_rows := sum(x[2..row_number()]))
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

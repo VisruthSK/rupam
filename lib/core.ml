@@ -120,20 +120,25 @@ and ('t, 'g) definition =
   }
 
 and ('t, 'g) windowed =
-  | Shift of
-      { positions : int
+  | Read of
+      { input : ('t, 'g) expression
+      ; offset : ('t, 'g) expression
+      }
+  | So_far of
+      { reduction : Prelude.reduction
       ; input : ('t, 'g) expression
-      ; default : ('t, 'g) expression option
+      ; decision : 't decision
+      }
+  | Called of
+      { f : Window_function.t
+      ; input : ('t, 'g) expression
+      ; args : ('t, 'g) expression list
+      ; decision : 't decision
       }
   | Position
   | Rank
   | Ranking of
       { ties : ties
-      ; input : ('t, 'g) expression
-      ; decision : 't decision
-      }
-  | Running of
-      { average : bool
       ; input : ('t, 'g) expression
       ; decision : 't decision
       }
@@ -210,8 +215,9 @@ let parts (type t g) (node : (t, g) form) : (t, g) expression list =
   | Use { given; instance; _ } -> given @ Option.to_list instance
   | Window (window, order) ->
     (match window with
-     | Shift { input; default; _ } -> input :: Option.to_list default
-     | Ranking { input; _ } | Running { input; _ } -> [ input ]
+     | Called { input; args; _ } -> input :: args
+     | Read { input; offset } -> [ input; offset ]
+     | Ranking { input; _ } | So_far { input; _ } -> [ input ]
      | Position | Rank -> [])
     @ List.map fst order
   | Record fs -> List.map snd fs
@@ -291,15 +297,24 @@ let window_fits typ order window =
   List.for_all (fun (x, _) -> Ground.rows x.typ <> None) order
   &&
   match window with
-  | Shift { input; default; _ } ->
-    agrees input && Option.fold default ~none:true ~some:agrees
+  | Read { input; offset } -> agrees input && Ground.holds Int offset.typ
+  | So_far { reduction; input; _ } ->
+    Ground.fits
+      (declared (Signature.reduction 0 reduction))
+      [ Ground.position input.typ ]
+      typ
+  | Called { f; input; args; _ } ->
+    (match Window_function.kind f, args with
+     | Reads_a_row, n :: default ->
+       agrees input && Ground.holds Int n.typ && List.for_all agrees default
+     | Adds_up { average }, [] ->
+       agrees input
+       && Ground.(holds Int typ || holds Float typ)
+       && ((not average) || Ground.holds Float typ)
+     | _ -> false)
   | Position | Rank -> Ground.holds Int typ
   | Ranking { ties = Average_ties; _ } -> Ground.holds Float typ
   | Ranking { ties = Min_ties | Max_ties | Dense_ties; _ } -> Ground.holds Int typ
-  | Running { average; input; _ } ->
-    agrees input
-    && Ground.(holds Int typ || holds Float typ)
-    && ((not average) || Ground.holds Float typ)
 ;;
 
 let conversion_fits (from : Ground.t) (onto : Ground.t) =
@@ -776,10 +791,10 @@ module Traversal (Grammar : GRAMMAR) = struct
     | Window (window, order) ->
       Window
         ( (match window with
-           | Shift s ->
-             Shift { s with input = f s.input; default = Option.map f s.default }
+           | Called c -> Called { c with input = f c.input; args = List.map f c.args }
+           | Read { input; offset } -> Read { input = f input; offset = f offset }
            | Ranking r -> Ranking { r with input = f r.input }
-           | Running r -> Running { r with input = f r.input }
+           | So_far s -> So_far { s with input = f s.input }
            | (Position | Rank) as w -> w)
         , List.map (fun (x, d) -> f x, d) order )
     | Unary (op, x) -> Unary (op, f x)

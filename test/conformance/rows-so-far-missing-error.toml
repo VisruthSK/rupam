@@ -1,0 +1,14 @@
+status = "active"
+title = "Rows so far under error"
+section = "tables.md#order"
+program = '''`sum(x[1..row_number()], missing = error)` where one `x` is missing'''
+expected = '''`missing-under-error`'''
+
+[run]
+source = '''
+t := Table([{id = 1, x = 3}, {id = 2, x = None}]) |> assert_key(id) |> arrange(id)
+r := t |> mutate(a := sum(x[1..row_number()], missing = error))
+'''
+
+[expect]
+diagnostic = "missing-under-error"

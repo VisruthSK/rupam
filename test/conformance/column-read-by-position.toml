@@ -1,0 +1,19 @@
+status = "active"
+title = "A column read by position"
+section = "tables.md#order"
+program = '''`if (row_number() > 1) x[row_number() - 1] else 0`, and the same one row later, by group'''
+expected = '''the neighbouring row of the same group, missing where that row is missing'''
+
+[run]
+source = '''
+t := Table([{id = 1, g = "a", x = 5}, {id = 2, g = "a", x = None}, {id = 3, g = "b", x = 7}, {id = 4, g = "b", x = 9}]) |> assert_key(id) |> arrange(id)
+r := t |> mutate(before := if (row_number() > 1) x[row_number() - 1] else 0, after := if (row_number() + 1 <= n()) x[row_number() + 1] else 0, by = g) |> select(id, before, after)
+'''
+
+[expect]
+type = '''Table<{id: Int, before: Int?, after: Int?}>'''
+value = '''id,before,after
+1,0,None
+2,5,0
+3,0,9
+4,7,0'''

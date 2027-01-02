@@ -126,17 +126,12 @@ let discharge decisions =
            ( Ranking
                { ties = r.ties; input = r.input; decision = List.assoc stamp decisions }
            , order ))
-    | Window (Running ({ decision = Pending stamp; _ } as r), order)
+    | Window (Called ({ decision = Pending stamp; _ } as c), order)
       when List.mem_assoc stamp decisions ->
-      C.remake
-        e
-        (Window
-           ( Running
-               { average = r.average
-               ; input = r.input
-               ; decision = List.assoc stamp decisions
-               }
-           , order ))
+      C.remake e (Window (Called { c with decision = List.assoc stamp decisions }, order))
+    | Window (So_far ({ decision = Pending stamp; _ } as s), order)
+      when List.mem_assoc stamp decisions ->
+      C.remake e (Window (So_far { s with decision = List.assoc stamp decisions }, order))
     | _ -> e)
 ;;
 

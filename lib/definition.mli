@@ -6,6 +6,7 @@ type exact =
   | Within_range
   | From_least
   | As_given
+  | Read_at_a_place of { from_end : bool }
 
 type r =
   { package : string option
@@ -21,9 +22,11 @@ type polars =
   }
 
 type python =
-  { statistic : string
-  ; fewest_values : int
-  }
+  | Statistic of
+      { name : string
+      ; fewest_values : int
+      }
+  | Item of string
 
 type t = private
   { name : string
@@ -38,5 +41,8 @@ val mean : t
 val var : t
 val median : t
 val sd : t
+val first : t
+val last : t
+val positional : t -> bool
 val all : t list
 val sexp_of_t : t -> Sexplib0.Sexp.t

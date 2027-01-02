@@ -1,0 +1,18 @@
+status = "active"
+title = "Reductions over the rows so far"
+section = "tables.md#order"
+program = '''`sum`, `mean`, `min` and `max` of `x[1..row_number()]` under `skip`'''
+expected = '''each covers the rows up to this one, and is missing until a value is present'''
+
+[run]
+source = '''
+t := Table([{id = 1, x = None}, {id = 2, x = 6}, {id = 3, x = None}, {id = 4, x = 2}]) |> assert_key(id) |> arrange(id)
+r := t |> mutate(a := sum(x[1..row_number()], missing = skip), b := mean(x[1..row_number()], missing = skip), c := min(x[1..row_number()], missing = skip), d := max(x[1..row_number()], missing = skip)) |> select(-x)
+'''
+
+[expect]
+value = '''id,a,b,c,d
+1,None,None,None,None
+2,6,6.0,6,6
+3,6,6.0,6,6
+4,8,4.0,2,6'''

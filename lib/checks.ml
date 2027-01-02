@@ -118,6 +118,18 @@ let rec differs_by_row (e : C.expr) =
   | _ -> List.exists differs_by_row (C.children e)
 ;;
 
+let reads_a_row : C.window -> bool = function
+  | Called { f; _ } -> Window_function.kind f = Reads_a_row
+  | Read _ -> true
+  | So_far _ | Ranking _ | Position | Rank -> false
+;;
+
+let adds : C.window -> bool = function
+  | Called { f; _ } -> Window_function.kind f <> Reads_a_row
+  | So_far { reduction = Fold Add | Defined _; _ } -> true
+  | So_far _ | Read _ | Ranking _ | Position | Rank -> false
+;;
+
 let has_rows (like : C.expr) =
   let typ = T.single T.Int in
   let count = C.remake ~typ:(T.beside like.typ typ) like C.Count
@@ -253,8 +265,9 @@ let conditions ~each_row ~stops e =
              note inside (Finite (C.remake ~typ e (Reduce (Fold Add, Decided Skip, x))));
              false
            | Fold (Add | Multiply) | Defined { exact = From_least | As_given; _ } -> true
-           | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct ->
-             false)
+           | Fold (Least | Greatest | Either | Both)
+           | Defined { exact = Read_at_a_place _; _ }
+           | Count | Distinct -> false)
         | Rowwise { values; body } ->
           (match Dialect.rowwise values body with
            | Expression x -> through scope x
@@ -278,27 +291,29 @@ let conditions ~each_row ~stops e =
                 false
               | Fold (Add | Multiply) | Defined { exact = From_least | As_given; _ } ->
                 true
-              | Fold (Least | Greatest | Either | Both) | First | Last | Count | Distinct
-                -> false))
+              | Fold (Least | Greatest | Either | Both)
+              | Defined { exact = Read_at_a_place _; _ }
+              | Count | Distinct -> false))
         | Window
-            ( ((Ranking { input; decision; _ } | Running { input; decision; _ }) as window)
-            , order ) ->
+            ( (( Ranking { input; decision; _ }
+               | Called { input; decision; _ }
+               | So_far { input; decision; _ } ) as window)
+            , order )
+          when not (reads_a_row window) ->
           let inside = whole scope in
           ignore (through inside input);
           if C.decided decision = Fail && T.is_optional input.typ
           then note inside (Values_present input);
-          (match window with
-           | Running _ when Host.integer input ->
-             let input = magnitudes input in
-             let total = C.Running { average = false; input; decision } in
-             note
-               scope
-               (Int_range
-                  (C.remake ~typ:{ e.typ with base = T.Float } e (Window (total, order))))
-           | Running _ ->
-             let total = C.Running { average = false; input; decision } in
-             note scope (Finite (C.remake e (Window (total, order))))
-           | _ -> ());
+          if adds window
+          then (
+            let total input =
+              C.Window (So_far { reduction = Fold Add; input; decision }, order)
+            in
+            if Host.integer input
+            then (
+              let typ = { e.typ with base = T.Float } in
+              note scope (Int_range (C.remake ~typ e (total (magnitudes input)))))
+            else note scope (Finite (C.remake e (total input))));
           false
         | _ ->
           absorb_operands ();

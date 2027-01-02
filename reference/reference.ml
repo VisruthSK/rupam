@@ -447,12 +447,6 @@ let builtin e call (row : Prelude.row) args =
   | _ -> invalid_arg "Wrong arguments to a builtin"
 ;;
 
-let mean xs =
-  let per_value total = total /. float_of_int (List.length xs) in
-  let middle = per_value (List.fold_left ( +. ) 0. xs) in
-  middle +. per_value (List.fold_left (fun total x -> total +. (x -. middle)) 0. xs)
-;;
-
 let aggregate e (reduction : Prelude.reduction) policy values =
   if policy = C.Fail && Array.mem Missing values
   then fail e Missing_under_error "A reduction met a missing value and missing = error"
@@ -463,11 +457,6 @@ let aggregate e (reduction : Prelude.reduction) policy values =
     let xs = List.filter (( <> ) Missing) (Array.to_list values) in
     match reduction, xs with
     | Count, _ -> Int (Integer.of_int (Array.length values))
-    | (First | Last), _ ->
-      let kept = if policy = C.Keep then Array.to_list values else xs in
-      (match if reduction = First then kept else List.rev kept with
-       | v :: _ -> v
-       | [] -> Missing)
     | Distinct, _ ->
       let kept = if policy = C.Keep then Array.to_list values else xs in
       Int (Integer.of_int (List.length (List.sort_uniq compare kept)))
@@ -565,6 +554,23 @@ let definition =
       d
 ;;
 
+let window_definition =
+  let kept = Hashtbl.create 4 in
+  fun f (input : C.expr) policy ->
+    let element =
+      match T.scalar input.typ with
+      | Float -> Types.Float
+      | _ -> Types.Int
+    in
+    let key = Window_function.name f, element = Float, policy in
+    match Hashtbl.find_opt kept key with
+    | Some d -> d
+    | None ->
+      let d = Elaborate.window_definition f ~element policy in
+      Hashtbl.add kept key d;
+      d
+;;
+
 let selects (selection : C.selection) v =
   match selection with
   | Holds -> truth v
@@ -610,7 +616,8 @@ let rec eval env ?rows (e : C.expr) =
     (match rows with
      | Some { group; _ } -> Int (Integer.of_int (Array.length group))
      | None -> invalid_arg "n() outside a table")
-  | Window ((Ranking { input; _ } | Running { input; _ }), []) when C.shape e = Scalar ->
+  | Window (((Ranking { input; _ } | Called { input; _ }) as w), [])
+    when C.shape e = Scalar ->
     let xs =
       match here input with
       | List xs -> Array.of_list xs
@@ -619,21 +626,11 @@ let rec eval env ?rows (e : C.expr) =
     let frame = { columns = [ "x", xs ]; rows = Array.length xs } in
     let group = Array.init frame.rows Fun.id in
     let column = C.remake ~typ:(T.beside e.typ input.typ) input (Column "x") in
-    let window = C.map (fun _ -> column) (C.retype (T.beside e.typ e.typ) e) in
-    List (List.init frame.rows (fun row -> eval env ~rows:{ frame; group; row } window))
-  | Window (Shift { positions; input; default }, []) when C.shape e = Scalar ->
-    let xs =
-      match here input with
-      | List xs -> Array.of_list xs
-      | _ -> invalid_arg "A vector transform needs a vector"
+    let window =
+      let typ = T.beside e.typ e.typ in
+      C.remake ~typ e (Window (Dialect.replace_input column w, []))
     in
-    let length = Array.length xs in
-    List
-      (List.init length (fun place ->
-         let source = place - positions in
-         if source >= 0 && source < length
-         then xs.(source)
-         else Option.fold ~none:Missing ~some:here default))
+    List (List.init frame.rows (fun row -> eval env ~rows:{ frame; group; row } window))
   | Window (window, order) ->
     (match rows with
      | None -> invalid_arg "A window outside a table"
@@ -643,6 +640,16 @@ let rec eval env ?rows (e : C.expr) =
        let sorted = Array.copy group in
        Array.stable_sort (compare_rows keys) sorted;
        let place = Option.get (Array.find_index (( = ) row) sorted) in
+       let in_order input decision =
+         let xs = Array.map (value input) sorted in
+         if C.decided decision = Fail && Array.mem Missing xs
+         then
+           fail
+             e
+             Missing_under_error
+             "A reduction met a missing value and missing = error";
+         xs
+       in
        (match window with
         | Position -> Int (Integer.of_int (place + 1))
         | Rank ->
@@ -666,49 +673,40 @@ let rec eval env ?rows (e : C.expr) =
               let smaller = List.filter (fun x -> compare_values x mine < 0) present in
               Int
                 (Integer.of_int (List.length (List.sort_uniq compare_values smaller) + 1)))
-        | Running { average; input; decision } ->
-          let mine = value input row in
-          let xs = List.map (value input) (Array.to_list sorted) in
-          (match C.decided decision with
-           | Fail when List.mem Missing xs ->
-             fail
-               e
-               Missing_under_error
-               "A reduction met a missing value and missing = error"
-           | _ -> ());
-          let read = List.filteri (fun i _ -> i <= place) xs in
-          absent_under e decision ~mine ~read (fun () ->
-            let total = aggregate e (Fold Add) Skip (Array.of_list read) in
-            let present = List.filter (( <> ) Missing) read in
-            if average then Float (mean (List.map number present)) else total)
-        | Shift { positions; input; default } ->
-          let source = place - positions in
+        | Read { input; offset } ->
+          let source = place + Integer.to_int (integer (here offset)) in
           if source >= 0 && source < Array.length sorted
           then value input sorted.(source)
-          else Option.fold ~none:Missing ~some:here default))
+          else outside_domain e (List.hd (Fact.obligation e))
+        | So_far { reduction; input; decision } ->
+          let read = Array.sub (in_order input decision) 0 (place + 1) in
+          reduced e reduction decision read
+        | Called { f; input; args; decision } ->
+          let xs = in_order input decision in
+          let frame = { columns = [ C.row_value, xs ]; rows = Array.length xs } in
+          let ids, body = window_definition f input (C.decided decision) in
+          let given = List.map here args in
+          let bound =
+            List.mapi
+              (fun i (id : C.id) ->
+                 id.stamp, Option.value (List.nth_opt given i) ~default:Missing)
+              ids
+          in
+          eval
+            bound
+            ~rows:{ frame; group = Array.init frame.rows Fun.id; row = place }
+            (C.rewrite (fun (inner : C.expr) -> C.respan e.span inner) body)))
   | Rowwise { values; body } ->
     let xs = Array.of_list (List.map here values) in
     let frame = { columns = [ C.row_value, xs ]; rows = Array.length xs } in
     eval env ~rows:{ frame; group = Array.init frame.rows Fun.id; row = 0 } body
-  | Reduce ((Defined _ as r), decision, x) ->
-    let values =
-      match rows with
-      | Some at when Ground.vector_element x.typ = None ->
-        List (Array.to_list (each_row env at x))
-      | Some _ | None -> here x
-    in
-    let id, body = definition (r, C.decided decision) in
-    eval
-      [ id.stamp, values ]
-      (C.rewrite (fun (inner : C.expr) -> C.respan e.span inner) body)
   | Reduce (r, decision, x) ->
-    let policy = C.decided decision in
     (match rows with
      | Some at when Ground.vector_element x.typ = None ->
-       aggregate e r policy (each_row env at x)
+       reduced e r decision (each_row env at x)
      | Some _ | None ->
        (match here x with
-        | List xs -> aggregate e r policy (Array.of_list xs)
+        | List xs -> reduced e r decision (Array.of_list xs)
         | _ -> invalid_arg "A reduction outside a table"))
   | Builtin (row, xs) -> builtin e (apply e) row (List.map here xs)
   | Invoke (f, None, xs) -> invoke e f (List.map here xs)
@@ -879,6 +877,16 @@ let rec eval env ?rows (e : C.expr) =
   | Embedded (Transform (Pull t)) ->
     List (Array.to_list (snd (List.hd (table env t).columns)))
   | Absolute_path _ -> invalid_arg "Reference.run resolves absolute() before evaluating"
+
+and reduced e reduction decision values =
+  let policy = C.decided decision in
+  match reduction with
+  | Defined _ ->
+    let id, body = definition (reduction, policy) in
+    eval
+      [ id.stamp, List (Array.to_list values) ]
+      (C.rewrite (fun (inner : C.expr) -> C.respan e.span inner) body)
+  | _ -> aggregate e reduction policy values
 
 and each_row env ({ group; _ } as at) x =
   Array.map (fun row -> eval env ~rows:{ at with row } x) group

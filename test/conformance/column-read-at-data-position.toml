@@ -1,0 +1,14 @@
+status = "active"
+title = "A position read from a column"
+section = "tables.md#order"
+program = '''`x[j]` where `j` is a column'''
+expected = '''`unsupported-feature`'''
+
+[run]
+source = '''
+t := Table([{id = 1, x = 5, j = 2}, {id = 2, x = 6, j = 1}]) |> assert_key(id) |> arrange(id)
+r := t |> mutate(other := x[j])
+'''
+
+[expect]
+diagnostic = "unsupported-feature"
