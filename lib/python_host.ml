@@ -647,6 +647,8 @@ and node names (e : C.expr) : P.expr =
       ~integers:(List.for_all (fun (a : C.expr) -> T.scalar a.typ = Int) args)
       row
       (List.map (in_domain names e go) (Host.patterns Python row args))
+  | Invoke (_, Some { meaning; _ }, _) when Host.checked names && Dialect.asserts meaning ->
+    go (Dialect.with_asserts e)
   | Invoke (f, _, [ x ])
     when Function.hashes_in_python f
          && not (Option.fold (T.vector_element x.typ) ~none:true ~some:hashable) ->

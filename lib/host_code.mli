@@ -6,6 +6,7 @@ type name =
 type operator =
   | Greater
   | Greater_equal
+  | Equal
   | Less
   | Subtract
 

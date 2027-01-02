@@ -143,6 +143,7 @@ let rec filled args : Host_code.t -> P.expr =
       match op with
       | Greater -> Greater
       | Greater_equal -> Greater_equal
+      | Equal -> Equal
       | Less -> Less
       | Subtract -> Subtract
     in

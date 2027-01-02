@@ -980,6 +980,14 @@ and invalid_text (b : Prelude.builtin) args : Prelude.builtin * _ =
     Row (Parse (parsed, Is_missing)), args
   | Row (Parse (parsed, _)), [ (_, { form = Name (Bare, "error"); _ }) ] ->
     Row (Parse (parsed, Fails)), args
+  | Library f, [ (_, { form = Name (Bare, ("none" | "error") as choice); _ }) ]
+    when Option.is_some (Prelude.find (Function.name f ^ "_or_none")) ->
+    let chosen =
+      if choice = "error"
+      then b
+      else Option.get (Prelude.find (Function.name f ^ "_or_none"))
+    in
+    chosen, args
   | Row (Parse _), (_, (x : Syntax.expr)) :: _ ->
     fail x.span Wrong_arguments "invalid = takes error or none"
   | _ -> b, given @ args

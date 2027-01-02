@@ -218,6 +218,15 @@ let all =
       ~before:""
       ~after:"$"
   ; defined
+      "parse_int"
+      ~vectorised_in_r:true
+      ~r:(double x)
+      ~polars:(int64 x)
+      ~python:(call "int" [ x ])
+      ()
+  ; (let equal = Host_code.Operation (Equal, x, Text "TRUE") in
+     defined "parse_bool" ~vectorised_in_r:true ~r:equal ~polars:equal ~python:equal ())
+  ; defined
       "abs"
       ~vectorised_in_r:true
       ~r:(call "abs" [ x ])
