@@ -108,6 +108,9 @@ results are compared. A pending case is specified but not yet implemented.
 | ID | Case | Program | Expected | Status |
 | --- | --- | --- | --- | --- |
 | match-several-subjects | Match on several subjects | `match x, y { 0, _ => A, _, 0 => B, _, _ => C }` | exhaustive; selects per row | active |
+| option-chooses-a-named-table | The table chosen by an option has a name | `top(t, ties) := { chosen := match ties { Keep => t \|> filter(a > 1), Drop => t \|> filter(a > 2) }; chosen \|> arrange(desc(a)) }`; `t \|> top(Keep)` | the rows of the arm `Keep`, in the new order | active |
+| option-chooses-a-table | A function chooses between two tables by an option | `top(t, ties) := match ties { Keep => t \|> filter(a > 1), Drop => t \|> filter(a > 2) }`; `t \|> top(Keep)` and `t \|> top(Drop)` | each call gives the table of its arm | active |
+| option-with-a-field | A value of a variant given to a function of a table | `type Limit = \| Above(limit: Int) \| Any`; `beyond(t, limit) := match limit { Above(n) => t \|> filter(a > n), Any => t }`; `t \|> beyond(Above(2))` | the rows above 2 | active |
 | optional-match | Optional match | `match? score { 90.. => "A", ..<90 => "B" }` over `[95, None, 10]` | `["A", None, "B"]`, type `String?` | active |
 | range-match-produces-enum | Range match produces an enum | `match bmi { ..<18.5 => Under, 18.5..<25.0 => Healthy, 25.0.. => Over }` on a column | enum column; exhaustive without `_` | active |
 | record-pattern-in-binding | Record pattern in a binding | `{name, ...} := {name = "Ada", age = 36}` | `"Ada"`: a binding takes any irrefutable pattern | pending |

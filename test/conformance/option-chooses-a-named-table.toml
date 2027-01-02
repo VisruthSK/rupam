@@ -1,0 +1,21 @@
+status = "active"
+title = "The table chosen by an option has a name"
+section = "syntax.md#patterns"
+program = '''`top(t, ties) := { chosen := match ties { Keep => t |> filter(a > 1), Drop => t |> filter(a > 2) }; chosen |> arrange(desc(a)) }`; `t |> top(Keep)`'''
+expected = '''the rows of the arm `Keep`, in the new order'''
+
+[run]
+source = '''
+type Ties = | Keep | Drop
+t := Table([{a = 1}, {a = 2}, {a = 3}])
+top(t, ties) := {
+  chosen := match ties { Keep => t |> filter(a > 1), Drop => t |> filter(a > 2) }
+  chosen |> arrange(desc(a))
+}
+r := t |> top(Keep)
+'''
+
+[expect]
+value = '''a
+3
+2'''

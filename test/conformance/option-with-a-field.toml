@@ -1,0 +1,17 @@
+status = "active"
+title = "A value of a variant given to a function of a table"
+section = "syntax.md#patterns"
+program = '''`type Limit = | Above(limit: Int) | Any`; `beyond(t, limit) := match limit { Above(n) => t |> filter(a > n), Any => t }`; `t |> beyond(Above(2))`'''
+expected = '''the rows above 2'''
+
+[run]
+source = '''
+type Limit = | Above(limit: Int) | Any
+t := Table([{a = 1}, {a = 2}, {a = 3}])
+beyond(t, limit) := match limit { Above(n) => t |> filter(a > n), Any => t }
+r := t |> beyond(Above(2))
+'''
+
+[expect]
+value = '''a
+3'''
