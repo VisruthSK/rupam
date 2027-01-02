@@ -7,7 +7,7 @@ expected = '''the annotated table parameter is the same table as an unannotated 
 [run]
 source = '''
 names(c: Table<{customer_id: Int, name: String}>) := c |> select(name)
-t := names(read_csv("conformance/data/customers.csv", schema = {customer_id: Int, name: String}))
+t := names(read_csv(p"conformance/data/customers.csv", schema = {customer_id: Int, name: String}))
 '''
 
 [expect]

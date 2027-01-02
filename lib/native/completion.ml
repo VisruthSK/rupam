@@ -149,12 +149,6 @@ let tables session =
 ;;
 
 let accepted before =
-  let path_prefix = String.length before - 1 in
-  let before =
-    if path_prefix >= 0 && before.[path_prefix] = 'p' && word_start before = path_prefix
-    then String.sub before 0 path_prefix
-    else before
-  in
   let before = String.trim before in
   let before =
     if String.ends_with ~suffix:"(" before
@@ -219,7 +213,16 @@ let names session line =
     then (
       let quote = String.rindex line '"' + 1 in
       let prefix = String.sub line quote (String.length line - quote) in
-      files session ?kind:(accepted (String.sub line 0 (quote - 1))) prefix, quote, prefix)
+      let marker = quote - 2 in
+      let candidates =
+        if
+          marker >= 0
+          && line.[marker] = 'p'
+          && word_start (String.sub line 0 (marker + 1)) = marker
+        then files session ?kind:(accepted (String.sub line 0 marker)) prefix
+        else []
+      in
+      candidates, quote, prefix)
     else if start > 0 && line.[start - 1] = '.'
     then (
       let base = String.sub line 0 (start - 1) in

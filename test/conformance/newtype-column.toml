@@ -8,7 +8,7 @@ expected = '''the generated columns hold the base values'''
 source = '''
 type PatientId = new Int
 type Name = new String
-c := read_csv("conformance/data/customers.csv", schema = {customer_id: PatientId, name: Name})
+c := read_csv(p"conformance/data/customers.csv", schema = {customer_id: PatientId, name: Name})
 t := c |> filter(customer_id != PatientId(2)) |> mutate(next := PatientId(Int(customer_id) + 1), loud := str_to_upper(String(name)), label := "{customer_id}: {name}", place := match customer_id { PatientId(..=1) => "early", PatientId(_) => "late" })
 '''
 

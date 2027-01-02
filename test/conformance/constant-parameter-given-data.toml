@@ -7,7 +7,7 @@ expected = '''`needs-constant` at the argument'''
 [run]
 source = '''
 has(x, p) := str_detect(x, p)
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> mutate(hit := has(region, region))
 '''
 

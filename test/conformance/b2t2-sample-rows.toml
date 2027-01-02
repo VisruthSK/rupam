@@ -6,7 +6,7 @@ expected = '''2: both rows come from the table'''
 
 [run]
 source = '''
-gradebook_missing := read_csv("conformance/data/gradebook_missing.csv")
+gradebook_missing := read_csv(p"conformance/data/gradebook_missing.csv")
 sample_rows(t, size) := t |> slice_sample(n = size, seed = 1)
 
 result := gradebook_missing |>

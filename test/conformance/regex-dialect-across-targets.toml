@@ -6,7 +6,7 @@ expected = '''`\d` is the ASCII digits and `.` one code point on every target: `
 
 [run]
 source = '''
-codes := read_csv("conformance/data/codes.csv")
+codes := read_csv(p"conformance/data/codes.csv")
 t := codes |> mutate(digit := str_detect(code, r"^\d$"), one := str_detect(code, r"^.$"))
 '''
 

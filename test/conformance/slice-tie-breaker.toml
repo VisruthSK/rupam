@@ -6,7 +6,7 @@ expected = '''`order_by` decides between the tied rows'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/scores_cut.csv") |> slice_min(score, n = 2, ties = drop, order_by = desc(id))
+t := read_csv(p"conformance/data/scores_cut.csv") |> slice_min(score, n = 2, ties = drop, order_by = desc(id))
 '''
 
 [expect]

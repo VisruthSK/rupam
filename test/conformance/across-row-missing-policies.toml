@@ -6,7 +6,7 @@ expected = '''the policy applies to the values of each row'''
 
 [run]
 source = '''
-w := read_csv("conformance/data/across_row.csv")
+w := read_csv(p"conformance/data/across_row.csv")
 result := w |>
   mutate(
     skipped := across_row([a, b, c], fn(x) sum(x, missing = skip)),

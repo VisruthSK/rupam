@@ -159,7 +159,7 @@ program       = { item , end } [ item ] ;
 item          = declaration | expr ;
 end           = newline | ";" ;
 
-declaration   = "import" "contract" string "as" ident
+declaration   = "import" "contract" path "as" ident
               | "set" setting "=" ident
               | "import" ( "r" | "python" ) string "{" foreign_sig { end foreign_sig } [ end ] "}"
               | "import" ident [ "as" ident ]

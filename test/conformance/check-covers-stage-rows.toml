@@ -6,7 +6,7 @@ expected = '''arithmetic-overflow: a check covers every row of its stage, whatev
 
 [run]
 source = '''
-t := read_csv("conformance/data/overflow_filtered.csv", schema = {a: Int, b: Int, c: Int}) |> mutate(x := a * b) |> filter(c > 0)
+t := read_csv(p"conformance/data/overflow_filtered.csv", schema = {a: Int, b: Int, c: Int}) |> mutate(x := a * b) |> filter(c > 0)
 '''
 
 [expect]

@@ -6,7 +6,7 @@ expected = '''type error naming `cost`; accepted with `missing = skip`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> filter(cost > 0.0)
 '''
 

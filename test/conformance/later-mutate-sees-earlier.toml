@@ -6,7 +6,7 @@ expected = '''`b` uses the new `a`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> mutate(a := revenue + 1.0, b := a * 2.0) |> select(id, b)
 '''
 

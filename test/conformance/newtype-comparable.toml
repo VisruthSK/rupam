@@ -7,7 +7,7 @@ expected = '''the order of the wrapped values'''
 [run]
 source = '''
 type Usd = new Float deriving (comparable)
-c := read_csv("conformance/data/bmi.csv", schema = {bmi: Usd})
+c := read_csv(p"conformance/data/bmi.csv", schema = {bmi: Usd})
 t := c |> filter(bmi < Usd(30)) |> mutate(top := max(bmi)) |> arrange(desc(bmi))
 '''
 

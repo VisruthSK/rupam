@@ -9,7 +9,7 @@ let people =
 ;;
 
 let show source =
-  let program = Printf.sprintf "people := read_csv(\"%s\")\n%s" people source in
+  let program = Printf.sprintf "people := read_csv(p\"%s\")\n%s" people source in
   match
     let env, _ =
       Elaborate.program

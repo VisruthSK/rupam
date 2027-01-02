@@ -1,4 +1,4 @@
-import contract "data-dict.yaml" as shop
+import contract p"data-dict.yaml" as shop
 
 orders := load(shop.orders)
 
@@ -16,4 +16,4 @@ measurements := margins |>
   ) |>
   arrange(region, customer_id, measure)
 
-write_parquet(measurements, "regional-variation.parquet")
+write_parquet(measurements, p"regional-variation.parquet")

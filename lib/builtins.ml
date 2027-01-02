@@ -238,8 +238,7 @@ let specialized ctx (row : Prelude.row) (values : C.expr list) =
          "floor_date takes unit \"year\", \"month\" or \"week\"")
   | Absolute, [ path ] ->
     (match known path with
-     | Some (Path s | Text s) ->
-       row, [ C.remake ~typ:(T.single Path) path (Constant (Path s)) ]
+     | Some (Path s) -> row, [ C.remake ~typ:(T.single Path) path (Constant (Path s)) ]
      | Some _ | None -> row, values)
   | Detect, [ x; pattern ] ->
     let parsed r =

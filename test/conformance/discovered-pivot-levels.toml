@@ -6,7 +6,7 @@ expected = '''provisional A,B schema; explicit lock commits; changed levels requ
 
 [run]
 source = '''
-d := read_csv("conformance/data/cells.csv") |> filter(some(k), v > 5, missing = skip) |> arrange(desc(k))
+d := read_csv(p"conformance/data/cells.csv") |> filter(some(k), v > 5, missing = skip) |> arrange(desc(k))
 t := d |> pivot_wider(names_from = k, values_from = v, values_fn = max, missing = skip)
 '''
 

@@ -6,7 +6,7 @@ expected = '''the column's values'''
 
 [run]
 source = '''
-departments := read_csv("conformance/data/departments.csv")
+departments := read_csv(p"conformance/data/departments.csv")
 departments |> arrange(`Department ID`) |> pull(`Department ID`)
 '''
 

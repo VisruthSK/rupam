@@ -1,4 +1,4 @@
-import contract "data-dict.yaml" as shop
+import contract p"data-dict.yaml" as shop
 
 add_margin(revenue, cost) := revenue - coalesce(cost, 0.0)
 standardize(x) := (x - mean(x)) / sd(x)
@@ -19,4 +19,4 @@ regional := cleaned |>
   summarize(transactions := n(), total_margin := sum(margin), by = region) |>
   arrange(desc(total_margin), region)
 
-write_parquet(regional, "regional.parquet")
+write_parquet(regional, p"regional.parquet")

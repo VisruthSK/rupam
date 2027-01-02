@@ -6,7 +6,7 @@ expected = '''later summaries see earlier ones as group values: North 400.0, 2, 
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> summarize(
   total := sum(revenue),
   count := n(),

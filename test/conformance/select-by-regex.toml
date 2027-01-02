@@ -6,7 +6,7 @@ expected = '''the columns whose names match the regular expression, in schema or
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> select(matches(r"^c[a-z]+$"))
 '''
 

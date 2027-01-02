@@ -6,7 +6,7 @@ expected = '''deferred expression, group scope and policy requirements preserved
 
 [run]
 source = '''
-s := read_csv("conformance/data/coalesce.csv")
+s := read_csv(p"conformance/data/coalesce.csv")
 mean_by(x) := mean(x)
 forward(f, x) := f(x)
 t := s |> summarize(m := forward(mean_by, x), by = g, missing = skip) |> arrange(g)

@@ -6,8 +6,8 @@ expected = '''the benchmark's table; the rows are matched by name, not by positi
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
-gradebook := read_csv("conformance/data/gradebook.csv")
+students := read_csv(p"conformance/data/students.csv")
+gradebook := read_csv(p"conformance/data/gradebook.csv")
 
 result := students |>
   inner_join(gradebook |> select(-age), by = name, relationship = one_to_one)

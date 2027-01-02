@@ -5,7 +5,7 @@ values in R and Python.
   $ export TERM=dumb
   $ cp ../../examples/penguins.csv .
   $ cat > corr.rp <<'RP'
-  > penguins := read_csv("penguins.csv")
+  > penguins := read_csv(p"penguins.csv")
   > center(x) := x - mean(x)
   > pearson(x, y) := {
   >   dx := center(x)

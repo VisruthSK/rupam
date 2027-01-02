@@ -6,7 +6,7 @@ expected = '''five largest, ties by `id`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> assert_key(id) |> arrange(desc(revenue), id) |> slice_head(n = 2) |> select(id)
 '''
 

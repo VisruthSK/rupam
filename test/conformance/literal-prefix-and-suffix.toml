@@ -6,7 +6,7 @@ expected = '''the prefix and suffix are literal text, not patterns: only `.hidde
 
 [run]
 source = '''
-s := read_csv("conformance/data/dotted.csv")
+s := read_csv(p"conformance/data/dotted.csv")
 t := s |> filter(str_starts(name, ".") or str_ends(name, "."))
 '''
 

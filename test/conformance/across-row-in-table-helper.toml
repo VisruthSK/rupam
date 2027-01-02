@@ -6,7 +6,7 @@ expected = '''the selection uses the columns of each table'''
 
 [run]
 source = '''
-g := read_csv("conformance/data/gradebook.csv")
+g := read_csv(p"conformance/data/gradebook.csv")
 averaged(t) := t |> mutate(m := across_row(where(is_number), mean))
 one := g |> select(name, quiz1, quiz2) |> averaged()
 two := g |> select(name, midterm, final) |> averaged()

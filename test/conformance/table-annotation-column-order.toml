@@ -7,7 +7,7 @@ expected = '''accepted; the result keeps the order `b, a`'''
 [run]
 source = '''
 positive_rows(t: Table<{a: Int, b: String}>) := t |> filter(a > 0)
-s := read_csv("conformance/data/names.csv") |> mutate(a := 1) |> rename(b := name)
+s := read_csv(p"conformance/data/names.csv") |> mutate(a := 1) |> rename(b := name)
 t := positive_rows(s)
 '''
 

@@ -6,7 +6,7 @@ expected = '''the function reads the values of one row, also through a helper'''
 
 [run]
 source = '''
-g := read_csv("conformance/data/gradebook.csv")
+g := read_csv(p"conformance/data/gradebook.csv")
 spread(x) := max(x) - min(x)
 centred(x) := sum((x - mean(x)) * (x - mean(x)))
 result := g |>

@@ -7,7 +7,7 @@ expected = '''the column `x` only: the name stands for its pattern, not a column
 [run]
 source = '''
 first := r"^x$"
-s := read_csv("conformance/data/pairs.csv")
+s := read_csv(p"conformance/data/pairs.csv")
 t := s |> select(matches(first))
 '''
 

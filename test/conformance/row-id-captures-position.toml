@@ -6,9 +6,9 @@ expected = '''a one-based `position` for each row, in file order'''
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
+students := read_csv(p"conformance/data/students.csv")
 
-result := read_csv("conformance/data/students.csv", row_id = position) |>
+result := read_csv(p"conformance/data/students.csv", row_id = position) |>
   select(position, name)
 '''
 

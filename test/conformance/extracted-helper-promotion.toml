@@ -7,7 +7,7 @@ expected = '''accepted: the `Int` argument promotes to `Float` as a numeric func
 [run]
 source = '''
 extracted(a, b) := (a * b)
-t := read_csv("conformance/data/extracted-helper-promotion-input.csv", schema = {a: Int?, b: Float, c: Int?}) |> filter((0.0 != extracted(a, b)), missing = error)
+t := read_csv(p"conformance/data/extracted-helper-promotion-input.csv", schema = {a: Int?, b: Float, c: Int?}) |> filter((0.0 != extracted(a, b)), missing = error)
 '''
 
 [expect]

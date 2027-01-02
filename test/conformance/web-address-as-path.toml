@@ -1,0 +1,13 @@
+status = "active"
+title = "A web address as a path"
+section = "tables.md#reading-and-writing"
+program = '''`read_csv(p"https://example.com/trips.csv")`'''
+expected = '''`unsupported-feature` that says to download the file first'''
+
+[run]
+source = '''
+read_csv(p"https://example.com/trips.csv")
+'''
+
+[expect]
+diagnostic = "unsupported-feature"

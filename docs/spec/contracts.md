@@ -6,7 +6,7 @@ rupam reads [data-dict](https://data-dict.tidyverse.org/) contracts, version
 keys to `data-dict.yaml`.
 
 ```text
-import contract "data-dict.yaml" as shop
+import contract p"data-dict.yaml" as shop
 orders := load(shop.orders)
 ```
 

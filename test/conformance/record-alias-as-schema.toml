@@ -7,7 +7,7 @@ expected = '''accepted: the alias means the same as the record type it names'''
 [run]
 source = '''
 type Customer = {customer_id: Int, name: String}
-t: Table<Customer> := read_csv("conformance/data/customers.csv", schema = Customer)
+t: Table<Customer> := read_csv(p"conformance/data/customers.csv", schema = Customer)
 '''
 
 [expect]

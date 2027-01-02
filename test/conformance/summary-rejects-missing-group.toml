@@ -6,7 +6,7 @@ expected = '''`missing-under-error`, not a result without those rows'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/orders.csv") |> summarize(n := n(), by = customer_id, missing = error)
+t := read_csv(p"conformance/data/orders.csv") |> summarize(n := n(), by = customer_id, missing = error)
 '''
 
 [expect]

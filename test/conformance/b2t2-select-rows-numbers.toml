@@ -6,7 +6,7 @@ expected = '''the benchmark's rows, chosen by key instead of by position'''
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
+students := read_csv(p"conformance/data/students.csv")
 
 wanted := Table(
   [{name = "Eve"}, {name = "Bob"}, {name = "Eve"}, {name = "Alice"}]

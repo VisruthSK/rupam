@@ -6,7 +6,7 @@ expected = '''`duplicate-name`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/across.csv")
+s := read_csv(p"conformance/data/across.csv")
 t := s |> mutate(across(score_a, (mean, sd), names = "score_b"))
 '''
 

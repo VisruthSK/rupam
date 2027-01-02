@@ -6,7 +6,7 @@ expected = '''`unknown-column` naming `true`'''
 
 [run]
 source = '''
-jelly_anon := read_csv("conformance/data/jelly_anon.csv")
+jelly_anon := read_csv(p"conformance/data/jelly_anon.csv")
 
 pie(t, slice, size) := t |>
   mutate(share := size / sum(size)) |>

@@ -6,7 +6,7 @@ expected = '''`unordered-slice` when the data is checked'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> arrange(month) |> mutate(previous := lag(id))
+t := read_csv(p"conformance/data/visits.csv") |> arrange(month) |> mutate(previous := lag(id))
 '''
 
 [expect]

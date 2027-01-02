@@ -3,7 +3,7 @@ A check that fails on a new table leaves the table it came from usable.
   $ touch .here
   $ printf 'k\n1\n1\n' > keys.csv
   $ cat > keys.rp <<EOF
-  > t := read_csv("keys.csv")
+  > t := read_csv(p"keys.csv")
   > keyed := t |> assert_key(k)
   > t |> filter(k > 0)
   > EOF

@@ -6,7 +6,7 @@ expected = '''`FALSE`, `TRUE`, `TRUE`, as a column'''
 
 [run]
 source = '''
-students_missing := read_csv("conformance/data/students_missing.csv")
+students_missing := read_csv(p"conformance/data/students_missing.csv")
 
 result := students_missing |>
   select(age) |>

@@ -6,7 +6,7 @@ expected = '''the column is found'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/unicode-columns.csv")
+t := read_csv(p"conformance/data/unicode-columns.csv")
 result := t |> summarize(total := sum(café) + sum(Δt))
 '''
 

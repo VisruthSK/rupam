@@ -6,7 +6,7 @@ expected = '''Alice's row as an optional record, found by key instead of by posi
 
 [run]
 source = '''
-gradebook := read_csv("conformance/data/gradebook.csv")
+gradebook := read_csv(p"conformance/data/gradebook.csv")
 
 lookup(gradebook |> assert_key(name), name = "Alice")
 '''

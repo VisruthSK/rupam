@@ -6,7 +6,7 @@ expected = '''the columns are `Time?`; both spellings are read'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/shifts.csv")
+s := read_csv(p"conformance/data/shifts.csv")
 '''
 
 [expect]

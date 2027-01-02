@@ -6,7 +6,7 @@ expected = '''byte order in every dialect: upper case, then `_`, then lower case
 
 [run]
 source = '''
-t := read_csv("conformance/data/mixed_case.csv") |> mutate(early := name < "a", fixed := "B" <= "\{b\}")
+t := read_csv(p"conformance/data/mixed_case.csv") |> mutate(early := name < "a", fixed := "B" <= "\{b\}")
 '''
 
 [expect]

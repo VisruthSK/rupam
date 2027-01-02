@@ -6,7 +6,7 @@ expected = '''captured reference remains lexical; explicit column reference sees
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 offset := 10
 add(v) := v + offset
 t := s |> mutate(offset := 1) |> mutate(z := add(id)) |> select(id, z)

@@ -6,7 +6,7 @@ expected = '''`ambiguous-name`: any binding of the name, not only a value, makes
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 revenue(x) := x
 t := s |> mutate(r := revenue)
 '''

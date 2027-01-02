@@ -6,7 +6,7 @@ expected = '''`score_a` once, where it was first selected, and a renamed copy'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/across.csv")
+s := read_csv(p"conformance/data/across.csv")
 t := s |> select(score_a, year:score_b, copy := score_a)
 '''
 

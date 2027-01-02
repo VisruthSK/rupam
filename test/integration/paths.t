@@ -7,7 +7,7 @@ from any directory, and in a generated script run inside the project.
   $ cat > project/analysis/report.rp <<'RP'
   > name := "sales"
   > sales := read_csv(p"data/{name}.csv")
-  > write_parquet(sales |> filter(revenue > 2.0), "data/high.parquet")
+  > write_parquet(sales |> filter(revenue > 2.0), p"data/high.parquet")
   > RP
   $ cd elsewhere
   $ for target in python-polars r-tidypolars r-dplyr; do
@@ -43,7 +43,7 @@ Sibling inputs move with the project. Cancelled components are never opened.
   $ if ! command -v cygpath >/dev/null; then ln -s other/child A/shared/link; fi
   $ cat > A/project/read.rp <<'RP'
   > rows := read_csv(p"../shared/link/../data.csv")
-  > write_parquet(rows |> select(id), "result.parquet")
+  > write_parquet(rows |> select(id), p"result.parquet")
   > RP
   $ cd A/project
   $ rupam lock --target python-polars read.rp >/dev/null
@@ -69,7 +69,8 @@ Sibling inputs move with the project. Cancelled components are never opened.
   1
   $ root=$(cygpath -m "$PWD" 2>/dev/null || pwd)
   $ printf 'rows := read_csv(p"%s/../shared/missing/../data.csv")\n' "$root" > absolute.rp
-  $ rupam check absolute.rp
+  $ rupam check absolute.rp 2>&1 | sed "s|${root%/project}|ROOT|g"
+  warning: `ROOT/shared/data.csv` is a full location, so this program works on this computer only. Put the file in the project and write its path from there
   $ printf 'id\n5\n' > ../shared/data.csv
   $ rupam run --target python-polars read.rp 2>&1 | head -1
   stale-lock
@@ -103,7 +104,7 @@ A program with no rupam.toml and no marker above it falls back to its own
 folder, and Rupam names that folder.
 
   $ printf 'region,revenue\nNorth,1.5\n' > "$outside/sales.csv"
-  $ printf 'sales := read_csv("sales.csv")\n' > "$outside/report.rp"
+  $ printf 'sales := read_csv(p"sales.csv")\n' > "$outside/report.rp"
   $ rupam check "$outside/report.rp" 2>&1 | sed "s|$outside|TMP|g"
   note: no rupam.toml and no project marker such as .here or .git above TMP, so paths resolve against it. A generated script resolves them against the folder it runs from; add a .here file to TMP to fix the root.
   $ rm -r "$outside"
@@ -115,11 +116,11 @@ agree.
   $ mkdir -p loose/analysis
   $ touch loose/.here
   $ printf 'region,revenue\nNorth,1.5\n' > loose/sales.csv
-  $ printf 'sales := read_csv("sales.csv")\nabsolute(p"a/../sales.csv") == absolute("sales.csv")\n' > loose/report.rp
+  $ printf 'sales := read_csv(p"sales.csv")\nabsolute(p"a/../sales.csv") == absolute(p"sales.csv")\n' > loose/report.rp
   $ rupam lock --target python-polars loose/report.rp > /dev/null
   $ rupam run --target python-polars loose/report.rp
   TRUE
-  $ printf 'sales := read_csv("sales.csv")\nwrite_parquet(sales, "mirror.parquet")\n' > loose/analysis/mirror.rp
+  $ printf 'sales := read_csv(p"sales.csv")\nwrite_parquet(sales, p"mirror.parquet")\n' > loose/analysis/mirror.rp
   $ rupam lock --target python-polars loose/analysis/mirror.rp > /dev/null
   $ rupam run --target python-polars loose/analysis/mirror.rp && rupam-dev show loose/mirror.parquet && rm loose/mirror.parquet
   region: String, revenue: Float

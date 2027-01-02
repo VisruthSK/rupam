@@ -3,7 +3,7 @@ for the whole column, rather than once per group.
 
   $ cp ../../examples/penguins.csv .
   $ cat > counts.rp <<'RP'
-  > penguins := read_csv("penguins.csv")
+  > penguins := read_csv(p"penguins.csv")
   > counts := penguins |> summarize(birds := n(), by = species)
   > RP
   $ rupam-dev code counts.rp | sed -n '/^counts <-/,/mutate/p'

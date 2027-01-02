@@ -6,7 +6,7 @@ expected = '''`missing-policy-required`'''
 
 [run]
 source = '''
-w := read_csv("conformance/data/across_row.csv")
+w := read_csv(p"conformance/data/across_row.csv")
 w |> mutate(total := across_row([a, b], sum))
 '''
 

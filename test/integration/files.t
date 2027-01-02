@@ -4,10 +4,10 @@ as missing, in both dialects.
   $ printf 'id,site,value\n9007199254740991,North,2.5\n2,North,\n3,South,4.0\n' > visits.csv
   $ python -c "import polars as pl; pl.DataFrame({'id': [9007199254740991, 2], 'score': [float('nan'), 1.5]}).write_parquet('scores.parquet')"
   $ cat > files.rp <<'RP'
-  > visits := read_csv("visits.csv")
-  > scores := read_parquet("scores.parquet")
-  > write_parquet(visits |> select(id, site), "ids.parquet")
-  > write_parquet(scores, "scores_out.parquet")
+  > visits := read_csv(p"visits.csv")
+  > scores := read_parquet(p"scores.parquet")
+  > write_parquet(visits |> select(id, site), p"ids.parquet")
+  > write_parquet(scores, p"scores_out.parquet")
   > RP
   $ for target in python-polars r-tidypolars; do
   >   rupam lock --target $target files.rp > /dev/null && rupam run --target $target files.rp > /dev/null &&
@@ -31,7 +31,7 @@ as missing, in both dialects.
 An integer column holding a value outside the Int range is not read as Int.
 
   $ printf 'id\n9007199254740992\n' > wide.csv
-  $ printf 'wide := read_csv("wide.csv")\n' > wide.rp
+  $ printf 'wide := read_csv(p"wide.csv")\n' > wide.rp
   $ rupam check wide.rp
   wide.rp:1:9  int-range
     Column id holds whole numbers outside the Int range -9_007_199_254_740_991 to 9_007_199_254_740_991; read it as text with schema = {id: String}
@@ -43,10 +43,10 @@ leading zeros, in the order the schema gives.
   $ printf 'id,code,score\n9007199254740993,007,1.5\n2,010,\n' > ids.csv
   $ python -c "import polars as pl; pl.DataFrame({'id': [9007199254740993, 2]}).write_parquet('ids_in.parquet')"
   $ cat > ids.rp <<'RP'
-  > ids := read_csv("ids.csv", schema = {code: String, id: String, score: Float?})
-  > keys := read_parquet("ids_in.parquet", schema = {id: String})
-  > write_parquet(ids, "ids_out.parquet")
-  > write_parquet(keys, "keys_out.parquet")
+  > ids := read_csv(p"ids.csv", schema = {code: String, id: String, score: Float?})
+  > keys := read_parquet(p"ids_in.parquet", schema = {id: String})
+  > write_parquet(ids, p"ids_out.parquet")
+  > write_parquet(keys, p"keys_out.parquet")
   > RP
   $ for target in python-polars r-tidypolars; do
   >   rupam lock --target $target ids.rp > /dev/null && rupam run --target $target ids.rp > /dev/null &&
@@ -71,7 +71,7 @@ A schema names each column of the file once, with a plain column type.
   >   '{id: String, code: String}' '{id: String, code: String, score: Float?, extra: Int}' \
   >   '{id: String, id: String, code: String, score: Float?}' '{id: String, code: Int in 0..5, score: Float?}' \
   >   '{id: String, code: [String], score: Float?}' '{id: String, code: String, score: Int?}'; do
-  >   printf 'ids := read_csv("ids.csv", schema = %s)\n' "$schema" > bad.rp
+  >   printf 'ids := read_csv(p"ids.csv", schema = %s)\n' "$schema" > bad.rp
   >   rupam check bad.rp
   > done
   bad.rp:1:8  int-range
@@ -94,7 +94,7 @@ A schema names each column of the file once, with a plain column type.
 
 In CSV any column may be read as text, and integers as Float.
 
-  $ printf 'ids := read_csv("ids.csv", schema = {id: Float, code: String, score: String?})\nids\n' > text.rp
+  $ printf 'ids := read_csv(p"ids.csv", schema = {id: Float, code: String, score: String?})\nids\n' > text.rp
   $ rupam check text.rp
 
 An enum with stored values is written as those values, and an enum without them
@@ -104,14 +104,14 @@ as a dictionary of its names. Both read back as the same enums.
   $ cat > people.rp <<'RP'
   > type Size = | Low | Mid | High
   > type Smoker = | Never = 0 | Current = 9
-  > people := read_csv("people.csv", schema = {id: Int, size: Size?, smoker: Smoker})
-  > write_parquet(people, "people.parquet")
+  > people := read_csv(p"people.csv", schema = {id: Int, size: Size?, smoker: Smoker})
+  > write_parquet(people, p"people.parquet")
   > RP
   $ cat > again.rp <<'RP'
   > type Size = | Low | Mid | High
   > type Smoker = | Never = 0 | Current = 9
-  > again := read_parquet("people.parquet", schema = {id: Int, size: Size?, smoker: Smoker}) |> arrange(desc(size), id)
-  > write_parquet(again, "again.parquet")
+  > again := read_parquet(p"people.parquet", schema = {id: Int, size: Size?, smoker: Smoker}) |> arrange(desc(size), id)
+  > write_parquet(again, p"again.parquet")
   > RP
   $ for target in python-polars r-tidypolars; do
   >   rupam lock --target $target people.rp > /dev/null && rupam run --target $target people.rp > /dev/null &&

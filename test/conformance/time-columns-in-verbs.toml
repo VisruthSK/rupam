@@ -6,7 +6,7 @@ expected = '''times compare in clock order, `hour` takes them apart, and `min` a
 
 [run]
 source = '''
-s := read_csv("conformance/data/shifts.csv")
+s := read_csv(p"conformance/data/shifts.csv")
 t := s
   |> mutate(at := coalesce(start, t"00:00"))
   |> mutate(late := at > t"12:00", h := hour(at), cap := if (at > t"12:00") t"12:00" else at)

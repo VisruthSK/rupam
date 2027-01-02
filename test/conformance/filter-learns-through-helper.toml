@@ -8,7 +8,7 @@ expected = '''accepted: the filter proves `c` and `b - c` positive, as it does w
 source = '''
 debt(b) := -b
 above(a, b) := -1 + b > a
-d := read_csv("conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
+d := read_csv(p"conformance/data/overflow_guarded.csv", schema = {x: Float, c: Int, b: Int, g: String})
 t := d |> filter(debt(c) < 0 and above(c, b)) |> mutate(r := sqrt(c), q := sqrt(b - c)) |> filter(c == 1) |> select(r)
 '''
 

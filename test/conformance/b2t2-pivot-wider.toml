@@ -6,7 +6,7 @@ expected = '''the benchmark's table; the new columns are optional'''
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
+students := read_csv(p"conformance/data/students.csv")
 
 result := students |>
   pivot_wider(

@@ -13,6 +13,7 @@ type event =
   | Histogram of string * Arrow_result.summary
   | Bars of string * Arrow_result.frequencies
   | Validated of Validation.t list
+  | Warned of string
   | Inspection_failed of Diagnostic.t
 
 val session_target : Target.t -> Target.t

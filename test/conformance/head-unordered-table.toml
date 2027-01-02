@@ -6,7 +6,7 @@ expected = '''type error'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> slice_head(n = 2)
 '''
 

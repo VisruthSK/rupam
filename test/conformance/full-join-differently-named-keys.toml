@@ -6,8 +6,8 @@ expected = '''right-only keys are coalesced into `customer_id`; unmatched non-ke
 
 [run]
 source = '''
-c := read_csv("conformance/data/customers.csv") |> filter(customer_id != 2) |> assert_key(customer_id)
-p := read_csv("conformance/data/pairs.csv") |> rename(id := x) |> assert_key(id)
+c := read_csv(p"conformance/data/customers.csv") |> filter(customer_id != 2) |> assert_key(customer_id)
+p := read_csv(p"conformance/data/pairs.csv") |> rename(id := x) |> assert_key(id)
 t := c |> full_join(p, by = (customer_id == id))
 '''
 

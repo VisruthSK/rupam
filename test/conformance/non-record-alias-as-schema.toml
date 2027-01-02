@@ -7,7 +7,7 @@ expected = '''rejected: a schema is a record type, `wrong-arguments`'''
 [run]
 source = '''
 type Id = Int
-t := read_csv("conformance/data/customers.csv", schema = Id)
+t := read_csv(p"conformance/data/customers.csv", schema = Id)
 '''
 
 [expect]

@@ -6,7 +6,7 @@ expected = '''every reduction works on the values of a row'''
 
 [run]
 source = '''
-w := read_csv("conformance/data/across_row.csv")
+w := read_csv(p"conformance/data/across_row.csv")
 result := w |>
   mutate(
     text := across_row([s, t], fn(x) min(x, missing = skip)),

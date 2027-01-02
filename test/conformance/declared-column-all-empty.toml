@@ -6,7 +6,7 @@ expected = '''accepted: an empty cell parses as any declared type, so `score : I
 
 [run]
 source = '''
-t := read_csv("conformance/data/unfilled.csv", schema = {id: Int, score: Int?})
+t := read_csv(p"conformance/data/unfilled.csv", schema = {id: Int, score: Int?})
 '''
 
 [expect]

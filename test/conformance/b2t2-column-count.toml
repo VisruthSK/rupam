@@ -6,7 +6,7 @@ expected = '''3'''
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
+students := read_csv(p"conformance/data/students.csv")
 
 n_col(students)
 '''

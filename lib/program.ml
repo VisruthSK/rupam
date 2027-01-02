@@ -55,6 +55,45 @@ let inputs items =
   |> List.sort_uniq String.compare
 ;;
 
+let tables items =
+  let found = ref [] in
+  List.iter
+    (function
+      | Define (_, e) | Show e | Write (e, _) ->
+        ignore
+          (exists
+             (fun e ->
+                (match e.node with
+                 | Embedded (Transform (Table t)) -> found := t :: !found
+                 | _ -> ());
+                false)
+             e)
+      | Variant _ -> ())
+    items;
+  List.rev !found
+;;
+
+let full_locations items =
+  let read =
+    List.concat_map (fun t -> List.map (fun f -> f.location) (files t)) (tables items)
+  in
+  let written =
+    List.filter_map
+      (function
+        | Write (_, location) -> Some location
+        | Define _ | Show _ | Variant _ -> None)
+      items
+  in
+  List.filter Location.rooted (read @ written)
+;;
+
+let on_this_computer location =
+  Printf.sprintf
+    "`%s` is a full location, so this program works on this computer only. Put the file \
+     in the project and write its path from there"
+    location
+;;
+
 exception Violation of string
 
 type binders =

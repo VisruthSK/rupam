@@ -7,7 +7,7 @@ expected = '''a stored date behaves in a table as the literal does'''
 [run]
 source = '''
 start := d"2024-01-31"
-t := read_csv("conformance/data/visits.csv") |> filter(id <= 2) |> mutate(due := start + days(id), next := start + years(1), y := year(start)) |> arrange(id) |> select(id, due, next, y)
+t := read_csv(p"conformance/data/visits.csv") |> filter(id <= 2) |> mutate(due := start + days(id), next := start + years(1), y := year(start)) |> arrange(id) |> select(id, due, next, y)
 '''
 
 [expect]

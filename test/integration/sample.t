@@ -1,9 +1,9 @@
 A sample is the same for every thread count and every order of the rows.
 
   $ cat > forward.rp <<'RP'
-  > numbers := read_csv("numbers.csv", schema = {id: Int, g: Int, x: Int}) |> summarize(total := sum(x), rows := n(), by = (id, g))
+  > numbers := read_csv(p"numbers.csv", schema = {id: Int, g: Int, x: Int}) |> summarize(total := sum(x), rows := n(), by = (id, g))
   > drawn := numbers |> slice_sample(n = 2, by = g, seed = 11)
-  > write_parquet(drawn |> assert_key(id) |> arrange(id), "result.parquet")
+  > write_parquet(drawn |> assert_key(id) |> arrange(id), p"result.parquet")
   > RP
   $ awk 'BEGIN { print "id,g,x"; for (i = 1; i <= 20000; i++) print i "," i % 7 "," i * 3 }' > numbers.csv
   $ rupam lock --target python-polars forward.rp > /dev/null && rupam compile --target python-polars forward.rp > forward.py

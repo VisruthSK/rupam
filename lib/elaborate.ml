@@ -233,7 +233,10 @@ let evaluate env (x : Syntax.expr) =
   match piped (Verb.output Write_parquet).name x, piped (Verb.output Print).name x with
   | Some (t, [ (None, target) ]), _ ->
     let table = Infer.stored_columns ctx x.span (Infer.table ctx t) in
-    [ C.Write (finish (shown table), Infer.location ctx target) ]
+    [ C.Write
+        ( finish (shown table)
+        , Infer.location ctx ~by:(Verb.output Write_parquet).name target )
+    ]
   | _, Some (t, []) -> [ C.Show (finish (shown (Infer.table ctx t))) ]
   | _ ->
     let e = Infer.expr ctx x in
@@ -490,6 +493,7 @@ let rec declaration env (d : Syntax.declaration) =
     bind env alias (Module "polars"), []
   | Import (n, _) -> Diagnostic.fail Unknown_module ("Unknown module " ^ n)
   | Contract (path, n) ->
+    let path = Infer.location (Infer.context env) ~by:"import contract" path in
     let path = Location.absolute ~root:env.directory path in
     bind env n (Contract (env.inputs.contract path)), []
   | Setting (name, value) -> with_setting env (setting name value), []

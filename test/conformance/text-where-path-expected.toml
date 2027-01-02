@@ -1,0 +1,13 @@
+status = "active"
+title = "Text where a path is expected"
+section = "tables.md#reading-and-writing"
+program = '''`read_csv("conformance/data/sales.csv")`'''
+expected = '''`type-mismatch` whose fix is `p"conformance/data/sales.csv"`'''
+
+[run]
+source = '''
+read_csv("conformance/data/sales.csv")
+'''
+
+[expect]
+diagnostic = "type-mismatch"

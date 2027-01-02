@@ -6,7 +6,7 @@ expected = '''`unordered-slice`: which tied row to keep is not decided'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/scores_cut.csv") |> slice_min(score, n = 2, ties = drop)
+t := read_csv(p"conformance/data/scores_cut.csv") |> slice_min(score, n = 2, ties = drop)
 '''
 
 [expect]

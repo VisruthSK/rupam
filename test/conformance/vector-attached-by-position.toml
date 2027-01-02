@@ -6,7 +6,7 @@ expected = '''rejected with `row-domain-mismatch`: equal length does not align a
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> mutate(rank := [1, 2, 3, 4])
 '''
 

@@ -6,7 +6,7 @@ expected = '''the benchmark's table; the filled column is no longer optional'''
 
 [run]
 source = '''
-students_missing := read_csv("conformance/data/students_missing.csv")
+students_missing := read_csv(p"conformance/data/students_missing.csv")
 
 result := students_missing |>
   mutate(`favorite color` := `favorite color` ?? "white")

@@ -6,7 +6,7 @@ expected = '''the run fails with `pivot-shape`'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/long.csv") |> pivot_wider(names_from = k, values_from = v, levels = [a])
+t := read_csv(p"conformance/data/long.csv") |> pivot_wider(names_from = k, values_from = v, levels = [a])
 '''
 
 [expect]

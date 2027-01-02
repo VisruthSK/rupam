@@ -7,8 +7,8 @@ expected = '''rows match by the wrapped value'''
 [run]
 source = '''
 type PatientId = new Int
-o := read_csv("conformance/data/orders.csv", schema = {order: Int, customer_id: PatientId?, amount: Float})
-c := read_csv("conformance/data/customers.csv", schema = {customer_id: PatientId, name: String})
+o := read_csv(p"conformance/data/orders.csv", schema = {order: Int, customer_id: PatientId?, amount: Float})
+c := read_csv(p"conformance/data/customers.csv", schema = {customer_id: PatientId, name: String})
 t := o |> inner_join(c, by = customer_id, missing = skip, relationship = many_to_one) |> select(customer_id, name)
 '''
 

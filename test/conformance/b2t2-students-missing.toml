@@ -6,8 +6,8 @@ expected = '''the benchmark's table; exactly the two columns with empty cells ar
 
 [run]
 source = '''
-students_missing := read_csv("conformance/data/students_missing.csv")
-students := read_csv("conformance/data/students_missing.csv")
+students_missing := read_csv(p"conformance/data/students_missing.csv")
+students := read_csv(p"conformance/data/students_missing.csv")
 '''
 
 [expect]

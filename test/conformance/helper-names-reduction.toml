@@ -6,7 +6,7 @@ expected = '''the same values as `x - mean(x)`: a name inside the helper is eval
 
 [run]
 source = '''
-s := read_csv("conformance/data/grouped.csv")
+s := read_csv(p"conformance/data/grouped.csv")
 centered(x) := {
   middle := mean(x)
   x - middle

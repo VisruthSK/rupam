@@ -6,7 +6,7 @@ expected = '''the row with a missing `value` comes last'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> mutate(previous := lag(id, order_by = value)) |> arrange(id) |> select(id, previous)
+t := read_csv(p"conformance/data/visits.csv") |> mutate(previous := lag(id, order_by = value)) |> arrange(id) |> select(id, previous)
 '''
 
 [expect]

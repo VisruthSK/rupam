@@ -6,8 +6,8 @@ expected = '''`type-mismatch` that names the column'''
 
 [run]
 source = '''
-a := read_csv("conformance/data/bind_ints.csv") |> rename(v := x)
-b := read_csv("conformance/data/cells.csv") |> select(v := k)
+a := read_csv(p"conformance/data/bind_ints.csv") |> rename(v := x)
+b := read_csv(p"conformance/data/cells.csv") |> select(v := k)
 t := bind_rows(a, b)
 '''
 

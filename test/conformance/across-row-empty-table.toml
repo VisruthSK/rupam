@@ -6,7 +6,7 @@ expected = '''no rows'''
 
 [run]
 source = '''
-g := read_csv("conformance/data/gradebook.csv")
+g := read_csv(p"conformance/data/gradebook.csv")
 result := g |>
   filter(quiz1 > 100) |>
   mutate(

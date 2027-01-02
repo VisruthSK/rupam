@@ -6,7 +6,7 @@ expected = '''columns named `{col}_{fn}`, in column then function order'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/across.csv")
+s := read_csv(p"conformance/data/across.csv")
 t := s |> summarize(across(starts_with("score_"), (mean, max)), by = year)
 '''
 

@@ -6,7 +6,7 @@ expected = '''`lag` computed within each group, results in the original rows'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> mutate(previous := lag(value, order_by = month), by = patient) |> arrange(id) |> select(id, previous)
+t := read_csv(p"conformance/data/visits.csv") |> mutate(previous := lag(value, order_by = month), by = patient) |> arrange(id) |> select(id, previous)
 '''
 
 [expect]

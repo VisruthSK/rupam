@@ -6,7 +6,7 @@ expected = '''one row per id combination; one row without ids'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/cells.csv")
+s := read_csv(p"conformance/data/cells.csv")
 long := s |> filter(some(k), some(v)) |> mutate(seen := 1)
 t := long |> pivot_wider(id_cols = [], names_from = k, values_from = seen, levels = [a, b], values_fn = sum, values_fill = 0)
 '''

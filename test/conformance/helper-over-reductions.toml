@@ -6,7 +6,7 @@ expected = '''the same values as when the arithmetic is written inline'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/coalesce.csv")
+s := read_csv(p"conformance/data/coalesce.csv")
 span(a, b) := b - a + 1
 t := s |> summarize(k := span(min(y), max(y)), by = g) |> arrange(g)
 '''

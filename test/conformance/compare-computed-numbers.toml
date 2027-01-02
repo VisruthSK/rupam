@@ -6,7 +6,7 @@ expected = '''Bool columns; only a Float result is checked to be finite'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/customers.csv") |> mutate(low := (1.0 * (-1.5)) <= (-2.5), big := customer_id * 2.0 > 2.0) |> select(customer_id, low, big)
+t := read_csv(p"conformance/data/customers.csv") |> mutate(low := (1.0 * (-1.5)) <= (-2.5), big := customer_id * 2.0 > 2.0) |> select(customer_id, low, big)
 '''
 
 [expect]

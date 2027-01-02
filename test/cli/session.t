@@ -10,8 +10,8 @@ The session protocol checks, submits against an expected revision and rejects st
   > {"jsonrpc":"2.0","id":7,"method":"undo","params":{"revision":1}}
   > {"jsonrpc":"2.0","id":8,"method":"bindings"}
   > {"jsonrpc":"2.0","id":9,"method":"target","params":{"target":"python-polars"}}
-  > {"jsonrpc":"2.0","id":10,"method":"code","params":{"source":"read_csv(\"penguins.csv\") |> filter(0.0 < bill_len <= 40.0)"}}
-  > {"jsonrpc":"2.0","id":11,"method":"complete","params":{"source":"read_csv(\"penguins.csv\") |> filter(bill"}}
+  > {"jsonrpc":"2.0","id":10,"method":"code","params":{"source":"read_csv(p\"penguins.csv\") |> filter(0.0 < bill_len <= 40.0)"}}
+  > {"jsonrpc":"2.0","id":11,"method":"complete","params":{"source":"read_csv(p\"penguins.csv\") |> filter(bill"}}
   > {"jsonrpc":"2.0","id":12,"method":"complete","params":{"source":"read_csv(p\"pen"}}
   > JSON
   $ cp ../../examples/penguins.csv .

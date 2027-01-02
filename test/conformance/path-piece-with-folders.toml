@@ -1,0 +1,14 @@
+status = "active"
+title = "A piece of a path with folders"
+section = "tables.md#reading-and-writing"
+program = '''`p"{folder}/sales.csv"` with `folder := "conformance/data"`, and `p"conformance/../{folder}/sales.csv"`'''
+expected = '''both paths name the same file'''
+
+[run]
+source = '''
+folder := "conformance/data"
+absolute(p"{folder}/sales.csv") == absolute(p"conformance/../{folder}/sales.csv")
+'''
+
+[expect]
+value = '''TRUE'''

@@ -369,17 +369,26 @@ students |> left_join(gradebook, by = [name, (years == age)], relationship = one
 ## Reading and writing
 
 ```text
-import contract "data-dict.yaml" as shop
+import contract p"data-dict.yaml" as shop
 orders := load(shop.orders)
-visits := read_csv("visits.csv", schema = {id: PatientId, site: String, age: Int?})
-raw := read_parquet("raw.parquet")
-write_parquet(summary, "summary.parquet")
-write_csv(summary, "summary.csv")
+visits := read_csv(p"visits.csv", schema = {id: PatientId, site: String, age: Int?})
+raw := read_parquet(p"raw.parquet")
+write_parquet(summary, p"summary.parquet")
+write_csv(summary, p"summary.csv")
 ```
 
 - `load` reads a contracted table ([Contracts](contracts.md)).
-- Readers and writers take a `Path`. A string literal where a `Path` is
-  expected is read as a path literal. A path resolves against the root: the
+- Readers, writers, `absolute` and `import contract` take a `Path`, written
+  `p"data/sales.csv"`. Text is a `type-mismatch` error whose fix adds the `p` and
+  turns `\` into `/`.
+- An interpolated piece of a path can hold folders, as in `p"{folder}/sales.csv"`
+  with `folder := "data/2025"`, but no `..`: write `..` in the path itself. A `..`
+  that two pieces make together is refused too.
+- A full location, such as `p"C:/tmp/sales.csv"`, is accepted with a warning that
+  the program works on this computer only.
+- A web address is an `unsupported-feature` error that says to download the file
+  first.
+- A path resolves against the root: the
   nearest directory above the program that contains `rupam.toml`; for a
   program outside a project, the nearest directory with a `.here` file, an
   `.Rproj` file, `.vscode/settings.json`, `_quarto.yml`, `renv.lock`,

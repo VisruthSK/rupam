@@ -2,12 +2,12 @@ Joins use named keys, keep unmatched rows and reject colliding columns.
 
   $ cp ../../examples/orders.parquet ../../examples/data-dict.yaml .
   $ cat > join.rp <<'RP'
-  > import contract "data-dict.yaml" as shop
+  > import contract p"data-dict.yaml" as shop
   > orders := load(shop.orders)
   > lefts := orders |> select(customer_id, cost)
   > rights := orders |> select(cost, region)
   > joined := lefts |> left_join(rights, by = cost, missing = skip, relationship = many_to_one) |> arrange(customer_id)
-  > write_parquet(joined, "joined.parquet")
+  > write_parquet(joined, p"joined.parquet")
   > RP
   $ rupam compile --target python-polars join.rp > join.py && python join.py && rupam-dev show joined.parquet
   customer_id: Int, cost: Float?, region: String?

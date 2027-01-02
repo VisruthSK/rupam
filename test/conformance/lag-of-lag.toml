@@ -6,7 +6,7 @@ expected = '''the id two rows earlier; `None` for the first two'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> assert_key(id) |> mutate(before := lag(lag(id, order_by = month), order_by = month), by = patient) |> arrange(id) |> select(id, before)
+t := read_csv(p"conformance/data/visits.csv") |> assert_key(id) |> mutate(before := lag(lag(id, order_by = month), order_by = month), by = patient) |> arrange(id) |> select(id, before)
 '''
 
 [expect]

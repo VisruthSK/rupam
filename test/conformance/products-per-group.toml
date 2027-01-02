@@ -6,7 +6,7 @@ expected = '''a `Float` product per group, and `None` where no value is present'
 
 [run]
 source = '''
-s := read_csv("conformance/data/groups2.csv")
+s := read_csv(p"conformance/data/groups2.csv")
 t := s |> mutate(y := x * -2) |> summarize(p := prod(y, missing = skip), by = g, group_missing = keep)
 '''
 

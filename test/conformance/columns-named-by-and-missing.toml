@@ -6,7 +6,7 @@ expected = '''`:=` declares columns named `by` and `missing` without quoting whi
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> mutate(by := region, missing := revenue * 2.0, top := max(revenue), by = region) |> select(id, by, missing, top) |> arrange(id)
 '''
 

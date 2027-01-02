@@ -6,7 +6,7 @@ expected = '''the row is reduced first, then the column'''
 
 [run]
 source = '''
-g := read_csv("conformance/data/gradebook.csv")
+g := read_csv(p"conformance/data/gradebook.csv")
 result := g |> summarize(total := sum(across_row(starts_with("quiz"), sum)))
 '''
 

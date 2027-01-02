@@ -1,6 +1,6 @@
 # Data: datasets::penguins, exported from R 4.6.2 (344 observations).
-penguins := read_csv("penguins.csv")
-species_info := read_csv("species.csv")
+penguins := read_csv(p"penguins.csv")
+species_info := read_csv(p"species.csv")
 standardize(x) := (x - mean(x)) / sd(x)
 
 size_class(mass) := match mass {
@@ -64,4 +64,4 @@ bill_measurements := measured |>
 print(profiles)
 print(composition)
 print(unusual)
-write_parquet(bill_measurements, "penguin-bills.parquet")
+write_parquet(bill_measurements, p"penguin-bills.parquet")

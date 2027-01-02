@@ -6,7 +6,7 @@ expected = '''the rows where `id > 3`; generated R must not print `!!`, which un
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> filter(not (not (id > 3))) |> arrange(id) |> select(id)
+t := read_csv(p"conformance/data/visits.csv") |> filter(not (not (id > 3))) |> arrange(id) |> select(id)
 '''
 
 [expect]

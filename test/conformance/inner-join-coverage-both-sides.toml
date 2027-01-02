@@ -6,7 +6,7 @@ expected = '''join-keys: an inner join needs coverage of both sides'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/covered_left.csv") |> filter(k == 1) |> inner_join(read_csv("conformance/data/covered_right.csv"), by = k, relationship = one_to_one, unmatched = error)
+t := read_csv(p"conformance/data/covered_left.csv") |> filter(k == 1) |> inner_join(read_csv(p"conformance/data/covered_right.csv"), by = k, relationship = one_to_one, unmatched = error)
 '''
 
 [expect]

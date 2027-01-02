@@ -7,7 +7,7 @@ expected = '''one row for each color, with its students as records'''
 
 [run]
 source = '''
-students := read_csv("conformance/data/students.csv")
+students := read_csv(p"conformance/data/students.csv")
 
 result := students |>
   rename(key := `favorite color`) |>

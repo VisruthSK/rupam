@@ -25,7 +25,7 @@ let checking name sizes shape =
 
 let calls f n =
   parse
-    ("t := read_csv(\"input.csv\")\nw := t |> mutate("
+    ("t := read_csv(p\"input.csv\")\nw := t |> mutate("
      ^ String.concat ", " (List.init n (fun i -> Printf.sprintf "c%d := %s" i f))
      ^ ", missing = skip)")
 ;;

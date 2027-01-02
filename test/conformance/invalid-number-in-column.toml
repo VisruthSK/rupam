@@ -6,7 +6,7 @@ expected = '''parse-failure when the session evaluates it'''
 
 [run]
 source = '''
-r := read_csv("conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
+r := read_csv(p"conformance/data/readings.csv", schema = {reading: Float?, whole_text: String, decimal_text: String, flag: String?})
 t := r |> mutate(whole := parse_int(whole_text))
 '''
 

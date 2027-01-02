@@ -7,7 +7,7 @@ expected = '''accepted: a comparison needs a comparable type, not a number'''
 [run]
 source = '''
 earlier(a, b) := a < b
-c := read_csv("conformance/data/customers.csv")
+c := read_csv(p"conformance/data/customers.csv")
 t := c |> filter(earlier(name, "B") and earlier(customer_id, 2) and earlier(d"2026-01-01", d"2026-02-01"))
 '''
 

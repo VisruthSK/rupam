@@ -128,27 +128,9 @@ let pivots items =
   List.rev !found
 ;;
 
-let tables items =
-  let found = ref [] in
-  List.iter
-    (function
-      | Program.Define (_, e) | Show e | Write (e, _) ->
-        ignore
-          (Program.exists
-             (fun e ->
-                (match e.node with
-                 | Embedded (Transform (Table t)) -> found := t :: !found
-                 | _ -> ());
-                false)
-             e)
-      | Variant _ -> ())
-    items;
-  List.rev !found
-;;
-
 let analysis ~(project : Project.t) ~source items =
   let root = directory project source in
-  let tables = tables items in
+  let tables = Program.tables items in
   let unique f = List.concat_map f tables |> List.sort_uniq compare in
   let schemas =
     unique Program.files

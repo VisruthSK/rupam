@@ -6,7 +6,7 @@ expected = '''the first row of each patient, in the order of the table'''
 
 [run]
 source = '''
-t := read_csv("conformance/data/visits.csv") |> assert_key(id) |> arrange(month, id) |> slice_head(n = 1, by = patient) |> select(id)
+t := read_csv(p"conformance/data/visits.csv") |> assert_key(id) |> arrange(month, id) |> slice_head(n = 1, by = patient) |> select(id)
 '''
 
 [expect]

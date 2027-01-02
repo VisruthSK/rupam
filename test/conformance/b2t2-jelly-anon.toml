@@ -6,8 +6,8 @@ expected = '''the benchmark's table'''
 
 [run]
 source = '''
-jelly_anon := read_csv("conformance/data/jelly_anon.csv")
-result := read_csv("conformance/data/jelly_anon.csv")
+jelly_anon := read_csv(p"conformance/data/jelly_anon.csv")
+result := read_csv(p"conformance/data/jelly_anon.csv")
 '''
 
 [expect]

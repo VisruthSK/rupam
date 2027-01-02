@@ -6,8 +6,8 @@ expected = '''schema id:Int, x:Int?, y:Float?; missing cells added'''
 
 [run]
 source = '''
-a := read_csv("conformance/data/bind_ints.csv")
-b := read_csv("conformance/data/bind_floats.csv")
+a := read_csv(p"conformance/data/bind_ints.csv")
+b := read_csv(p"conformance/data/bind_floats.csv")
 t := a |> bind_rows(b)
 '''
 

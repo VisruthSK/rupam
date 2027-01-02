@@ -29,7 +29,7 @@ Measured on the nightly run of 24 December 2026 (scale 25):
 by `case`, and one program summarizes them all:
 
 ```rupam
-t := read_csv("cases.csv", schema = {case: Int, x: Float?}) |>
+t := read_csv(p"cases.csv", schema = {case: Int, x: Float?}) |>
   summarize(m := mean(x, missing = skip), s := sd(x, missing = skip), by = case)
 ```
 

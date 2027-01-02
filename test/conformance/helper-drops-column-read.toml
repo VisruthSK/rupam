@@ -7,7 +7,7 @@ expected = '''`unknown-name` for `cost`'''
 [run]
 source = '''
 narrowed(data, value) := data |> select(region, revenue) |> summarize(average := mean(value))
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> narrowed(revenue - cost)
 '''
 

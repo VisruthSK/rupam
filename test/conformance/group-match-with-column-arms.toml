@@ -6,7 +6,7 @@ expected = '''one arm for each group, whose column keeps a value for each row'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/shares.csv")
+s := read_csv(p"conformance/data/shares.csv")
 t := s |> mutate(share := match sum(x) { 0.0 => 0.0, total => x / total }, by = g)
 '''
 

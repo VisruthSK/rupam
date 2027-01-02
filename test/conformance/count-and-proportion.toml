@@ -6,7 +6,7 @@ expected = '''`Int` count and `Float` proportion of `TRUE`'''
 
 [run]
 source = '''
-s := read_csv("conformance/data/sales.csv")
+s := read_csv(p"conformance/data/sales.csv")
 t := s |> summarize(count := sum(cost > 0.0), proportion := mean(cost > 0.0), missing = skip)
 '''
 
