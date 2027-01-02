@@ -14,7 +14,7 @@ bench=$main/bench
 
 export OPAMROOTISOK=1
 export DUNE_CACHE=enabled-except-user-rules
-RUPAM_REVISION=$(git describe --always --dirty --abbrev=12 2>/dev/null || true)
+RUPAM_REVISION=$(git describe --always --dirty --exclude='*' 2>/dev/null || true)
 export RUPAM_REVISION
 
 tester=rupam-tester
