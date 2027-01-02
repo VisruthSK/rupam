@@ -226,6 +226,11 @@ let rec substitute names pack (x : Syntax.expr) =
              (Format.expression x))
     in
     { x with form = List (List.map column (Option.get (packed n))) }
+  | Pipe (t, { form = Call (({ form = Name (Bare, n); _ } as f), args); _ })
+    when args <> []
+         && (not (defined n))
+         && Verb.find n = Some Filter
+         && List.concat_map (spread f) args = [] -> go t
   | Call (f, args) -> { x with form = Call (go f, List.concat_map (spread f) args) }
   | Lambda (params, _)
     when List.exists (fun p -> List.mem_assoc p names || packed p <> None) params -> x
