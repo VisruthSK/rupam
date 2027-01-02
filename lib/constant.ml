@@ -289,6 +289,9 @@ let evaluate ~callee named e =
          spend (List.length items);
          Bool (List.exists (Value.equal_values v) items)
        | _ -> raise Not_constant)
+    | Match _ when Option.is_some (C.presence_test e) ->
+      let row, x = Option.get (C.presence_test e) in
+      eval known (C.remake e (Builtin (row, [ x ])))
     | Match ({ node = Tuple xs; _ }, _)
       when List.exists (fun (x : C.expr) -> is_vector x.typ) xs -> side_by_side xs
     | If (c, yes, no) when is_vector c.typ -> side_by_side [ c; yes; no ]
