@@ -1,6 +1,6 @@
 [target]
 language = "r"
-dialect = "dplyr"
+dialect = "tidypolars"
 
 [preview]
 digits = 2

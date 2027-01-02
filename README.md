@@ -46,13 +46,16 @@ install from [R-multiverse](https://community.r-multiverse.org).
 
 ### From source
 
-You need OCaml 5.4 or later, opam, a C compiler, `curl` and `tar`.
+You need OCaml 5.4 or later, opam and a C++ compiler.
 
 ```sh
-scripts/fetch-deps            # pinned, checksummed DuckDB and nanoarrow
-opam install --deps-only --with-test --with-dev-setup ./rupam.opam.locked ./rupam-dev.opam.locked
-opam pin add rupam .
+git pull
+opam update
+opam install --deps-only ./rupam.opam.locked
+scripts/dev build --release
 ```
+
+The binary is in `_build/install/default/bin/`.
 
 ## Projects
 

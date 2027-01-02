@@ -245,7 +245,16 @@ let builtin (row : Prelude.row) ~checked ~types ~result args =
          result
          (fun prototype -> R.call "vapply" [ a; f; prototype ])
          (R.call "lapply" [ a; f ])
-     | Retain, [ a; f ] -> R.call "Filter" [ f; a ]
+     | Flatten, [ a ] ->
+       (match representation result with
+        | Atomic _ -> converted result (R.call "unlist" [ a ])
+        | Generic | Listed ->
+          R.call
+            "as.list"
+            [ R.Call
+                ( R.Name "unlist"
+                , [ R.Positional a; R.Named ("recursive", R.Logical false) ] )
+            ])
      | Accumulate, [ a; init; f ] -> R.call "Reduce" [ f; a; init ]
      | Sequence, [ a; b; s ] -> stepped a b s
      | _ -> invalid_arg "Wrong arguments to a builtin")

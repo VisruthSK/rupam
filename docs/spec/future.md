@@ -125,7 +125,8 @@ and renaming).
 
 ## Environment setup
 
-`rupam env` creates the uv or renv files of a project.
+`rupam env` creates the uv or renv files of a project
+([brief](../briefs/environment-setup.md)).
 
 ## Test blocks
 

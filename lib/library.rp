@@ -6,6 +6,10 @@ sign(x): Int := if (x > 0) 1 else if (x < 0) -1 else 0
 length(x): Int := reduce(x, 0, fn(count, value) count + 1)
 rev(x) := 1..length(x) |> map(fn(place) x[length(x) + 1 - place])
 
+keep(x, wanted) := x |>
+  map(fn(value) if (wanted(value)) [value] else []) |>
+  flatten()
+
 unique(x) := 1..length(x) |>
   keep(
     fn(place) not reduce(

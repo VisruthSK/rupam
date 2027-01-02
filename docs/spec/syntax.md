@@ -370,6 +370,11 @@ A bound is included unless a `<` next to the dots excludes it:
   down: `5..1` is empty, and `1..5 |> rev()` is `[5, 4, 3, 2, 1]`.
   `1..n-1` is `1..(n-1)`.
 - Open ranges (`a..`, `a<..`, `..b`, `..<b`) appear only in patterns, indexing and refinements.
+- A parameter annotated `Range`, as in `width(steps: Range) := steps.to - steps.from`, takes the ends of a range.
+  It is a record with the fields `from` and `to`, the two ends, and `open_from` and `open_to`, which are `TRUE` where
+  the range leaves that end out. Only a range written in the call gives it, or a `Range` parameter that is passed on.
+  A name or any other expression that holds a vector is a `type-mismatch`. Everywhere else a range is a vector of
+  Int.
 - `...keys` in the parameters of a function is a pack: the arguments that the
   other parameters leave. In the body, `keys` is the vector of them, and
   `...keys` among the arguments of a call passes each of them on. For now a

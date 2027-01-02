@@ -264,6 +264,10 @@ let all =
       ()
   ; vector "length" ~r:(double (call "length" [ x ])) ~python:(call "len" [ x ])
   ; vector "rev" ~r:(call "rev" [ x ]) ~python:(call "list" [ call "reversed" [ x ] ])
+  ; vector
+      "keep"
+      ~r:(call "Filter" [ arg 1; x ])
+      ~python:(call "list" [ call "filter" [ arg 1; x ] ])
   ; (let python = call "list" [ call ~from:"dict" "fromkeys" [ x ] ] in
      defined
        "unique"

@@ -75,7 +75,7 @@ No reply is truncated silently.
 client that cannot see the screen:
 
 ```text
-project  examples/  target r-dplyr  strict  lock current  exposure summaries
+project  examples/  target r-tidypolars  strict  lock current  exposure summaries
 set missing = error
 
 penguins : Table  344 rows  source penguins.csv (lock 3f2a…)

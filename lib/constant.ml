@@ -43,7 +43,7 @@ let literal (typ : T.t) (value : value) : C.constant option =
 
 let exact (row : Prelude.row) =
   match row with
-  | Round_digits | Map_each | Retain | Accumulate -> false
+  | Round_digits | Map_each | Flatten | Accumulate -> false
   | Parse (Stored_value _, _) -> false
   | _ -> true
 ;;
@@ -340,13 +340,11 @@ let evaluate ~callee named e =
           | _ -> []
         in
         Text (String.concat "" (joined pieces values)))
-    | Builtin (((Map_each | Retain) as row), [ xs; f ]) ->
+    | Builtin (Map_each, [ xs; f ]) ->
       (match here xs with
-       | List items when row = Map_each ->
-         List (List.map (fun v -> apply known f [ v ]) items)
-       | List items ->
-         List (List.filter (fun v -> apply known f [ v ] = Value.Bool true) items)
+       | List items -> List (List.map (fun v -> apply known f [ v ]) items)
        | _ -> raise Not_constant)
+    | Builtin (Flatten, [ x ]) -> builtin Prelude.Flatten [ here x ]
     | Builtin (Accumulate, [ xs; first; f ]) ->
       (match every [ xs; first ] with
        | [ List items; first ] ->
