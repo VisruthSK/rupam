@@ -9,11 +9,7 @@ let row level (row : Prelude.row) =
   and date = T.single Date in
   let arrow args result = T.single (Arrow (args, result)) in
   match row with
-  | Floor -> [ float ], float
   | Round_digits -> [ float; int ], float
-  | Pmin | Pmax ->
-    let a = number () in
-    [ a; a ], a
   | Present | Absent -> [ T.optional (T.fresh_element level) ], bool
   | Detect -> [ string; T.single Regex ], bool
   | Absolute -> [ T.single Path ], string

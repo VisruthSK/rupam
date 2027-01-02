@@ -140,6 +140,7 @@ let helper name parameters =
       | "nonnegative"
       | "nonzero"
       | "abs"
+      | "floor"
       | "ceiling"
       | "trunc"
       | "round"
@@ -150,7 +151,8 @@ let helper name parameters =
       | "month"
       | "year" )
     , [ _ ] ) -> row_by_row (name ^ "(x)")
-  | "ratio", [ _; _ ] -> row_by_row (name ^ "(x, reversed)")
+  | "sqrt", [ _ ] -> row_by_row (name ^ "(abs(x))")
+  | ("ratio" | "pmin" | "pmax"), [ _; _ ] -> row_by_row (name ^ "(x, reversed)")
   | "years", [ _ ] -> row_by_row "d\"2024-02-29\" + years(x)"
   | _ -> invalid_arg ("Claim.helper: state how to call and compare " ^ name)
 ;;
@@ -293,6 +295,8 @@ let planted =
   ; row_by_row "nonnegative" "drops zero" "positive(x)"
   ; row_by_row "nonzero" "drops negatives" "positive(x)"
   ; row_by_row "abs" "keeps the sign" "x"
+  ; window ~right:"sqrt(abs(x))" "sqrt" "gives the value" "abs(x)"
+  ; row_by_row "floor" "rounds toward zero" "trunc(x)"
   ; row_by_row "ceiling" "rounds down" "floor(x)"
   ; row_by_row "trunc" "rounds up" "ceiling(x)"
   ; row_by_row "round" "rounds halves up" "floor(x + 0.5)"
@@ -306,6 +310,8 @@ let planted =
   ; row_by_row ~kind:Date "month" "counts from zero" "month(x) - 1"
   ; row_by_row ~kind:Date "year" "is a year late" "year(x) + 1"
   ; window ~right:"ratio(x, reversed)" "ratio" "swaps its arguments" "ratio(reversed, x)"
+  ; window ~right:"pmin(x, reversed)" "pmin" "takes the larger" "pmax(x, reversed)"
+  ; window ~right:"pmax(x, reversed)" "pmax" "takes the first" "x + 0 * reversed"
   ; plant
       ~kind:Int
       ~right:"d\"2024-02-29\" + years(x)"

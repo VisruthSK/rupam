@@ -120,6 +120,15 @@ type operand =
   ; strict : bool
   }
 
+let native_takes f (xs : C.expr list) =
+  let number (x : C.expr) =
+    match Ground.scalar x.typ with
+    | Int | Float -> true
+    | _ -> false
+  in
+  (not (Function.only_numbers f)) || List.for_all number xs
+;;
+
 let operands typ (node : C.node) =
   let one vectors strict value = { value; vectors; strict } in
   match node with
@@ -593,6 +602,13 @@ let rec expr ctx (e : D.expr) : C.expr =
     (match Function.name f, List.map go xs with
      | "length", [ { node = List values; _ } ] when List.for_all constant values ->
        here (Constant (Int (Integer.of_int (List.length values))))
+     | _, xs when not (native_takes f xs) ->
+       call
+         ctx
+         e.span
+         typ
+         (Option.get (Scope.library_helper ctx.env (Function.name f)))
+         xs
      | _, xs ->
        combined (Invoke (f, Option.map (fun _ -> definition_at ctx f xs) definition, xs)))
   | Member (x, set) ->
@@ -688,14 +704,18 @@ and variable ctx span typ id =
 
 and named ctx span typ (id : C.id) =
   match Prelude.find id.name, Scope.library_helper ctx.env id.name, typ.base with
-  | Some (Library f), Some _, Arrow (params, result) when id.stamp = 0 ->
+  | Some (Library f), Some h, Arrow (params, result) when id.stamp = 0 ->
     let ids =
       List.mapi (fun i _ -> fresh_id ctx.env ("x" ^ string_of_int (i + 1))) params
     in
     let args = List.map2 (fun id typ -> make span typ (C.Variable id)) ids params in
     let own = { ctx with parameters = Hashtbl.create 4 } in
-    let body = C.Invoke (f, Some (definition_at own f args), args) in
-    Some (make span typ (C.Lambda (ids, make span result body)))
+    let body =
+      if native_takes f args
+      then make span result (C.Invoke (f, Some (definition_at own f args), args))
+      else call own span result h args
+    in
+    Some (make span typ (C.Lambda (ids, body)))
   | _ -> None
 
 and written_variable ctx span typ id =
