@@ -84,6 +84,25 @@ let without_asserts e =
     e
 ;;
 
+let asserts e =
+  C.exists
+    (fun e ->
+       match e.node with
+       | Halt _ -> true
+       | _ -> false)
+    e
+;;
+
+let with_asserts e =
+  C.rewrite
+    (fun e ->
+       match e.node with
+       | Invoke (_, Some { parameters; meaning }, args) when asserts meaning ->
+         lifted (List.map2 (fun (id, _) x -> id, x) parameters args) meaning
+       | _ -> e)
+    e
+;;
+
 let rec staged ~checked (t : C.table) =
   let source : C.source =
     match t.source with
@@ -112,5 +131,5 @@ let rec staged ~checked (t : C.table) =
 
 let table ~checked t =
   let t = staged ~checked t in
-  if checked then t else TransformIR.map_table without_asserts t
+  TransformIR.map_table (if checked then with_asserts else without_asserts) t
 ;;

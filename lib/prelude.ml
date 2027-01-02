@@ -69,11 +69,10 @@ let parsers =
   List.concat_map
     (fun (name, parsed) ->
        [ name, Parse (parsed, Fails); name ^ "_or_none", Parse (parsed, Is_missing) ])
-    [ "parse_date", Date_text
-    ; "parse_int", Primitive_text Int
-    ; "parse_float", Primitive_text Float
-    ; "parse_bool", Primitive_text Bool
-    ]
+    [ "parse_date", Date_text; "parse_float", Primitive_text Float ]
+  @ List.map
+      (fun (name, parsed) -> name ^ "_or_none", Parse (parsed, Is_missing))
+      [ "parse_int", Primitive_text Int; "parse_bool", Primitive_text Bool ]
 ;;
 
 let enum_makers = [ "as_enum", Fails; "as_enum_or_none", Is_missing; "as_factor", Fails ]

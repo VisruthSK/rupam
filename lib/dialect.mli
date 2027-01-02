@@ -21,4 +21,6 @@ type rowwise =
   | Expression of Program.expr
 
 val rowwise : Program.expr list -> Program.expr -> rowwise
+val asserts : Program.expr -> bool
+val with_asserts : Program.expr -> Program.expr
 val table : checked:bool -> Program.table -> Program.table

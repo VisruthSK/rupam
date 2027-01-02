@@ -319,7 +319,7 @@ let rec apply ctx span n (b : Prelude.builtin) ~missing values =
   | Row row, values ->
     let row, values =
       match row, values with
-      | Parse (Primitive_text kind, Fails), [ x ] ->
+      | Parse (Primitive_text (Float as kind), Fails), [ x ] ->
         (match ctx.constant x with
          | Some (Text text) -> parsed_primitive x.span kind text
          | _ -> ());

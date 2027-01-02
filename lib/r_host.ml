@@ -514,6 +514,8 @@ module Make (Tables : Dplyr.TABLES) = struct
         ~types:(List.map (fun (a : C.expr) -> a.typ) args)
         ~result:e.typ
         (List.map (in_domain names e go) (Host.patterns Icu row args))
+    | Invoke (_, Some { meaning; _ }, _) when Host.checked names && Dialect.asserts meaning ->
+      go (Dialect.with_asserts e)
     | Invoke (f, _, args) ->
       Dplyr.filled (List.map (in_domain names e go) args) (Function.native f).r
     | Unary (Not, x) -> R.Not (go x)

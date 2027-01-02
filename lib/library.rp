@@ -110,3 +110,15 @@ rescale(x) := {
   width := max(x) - low
   (x - low) / nonzero(width)
 }
+
+parse_int(text) := {
+  value := parse_int_or_none(text)
+  assert(some(value), "Text is not a whole number in the Int range")
+  value
+}
+
+parse_bool(text) := {
+  value := parse_bool_or_none(text)
+  assert(some(value), "Text is not TRUE or FALSE")
+  value
+}
