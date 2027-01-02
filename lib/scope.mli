@@ -36,6 +36,7 @@ type defined =
 type template =
   { params : string list
   ; pack : pack option
+  ; keys : string list
   ; tables : string list
   ; gives_table : bool
   ; body : Syntax.expr

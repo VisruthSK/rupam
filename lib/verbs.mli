@@ -48,6 +48,22 @@ val assign
   -> Draft.expr
   -> Draft.table
 
+val key_pairs
+  :  Diagnostic.span
+  -> string
+  -> Syntax.expr option
+  -> (string * string) list
+
+val matching
+  :  context
+  -> Diagnostic.span
+  -> string
+  -> missing:Draft.policy option
+  -> Draft.table
+  -> Draft.table
+  -> (string * string) list
+  -> Draft.table * Draft.table
+
 val pull : context -> Diagnostic.span -> Draft.table -> Syntax.expr -> Draft.table
 
 val apply

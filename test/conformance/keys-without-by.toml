@@ -1,0 +1,15 @@
+status = "active"
+title = "A filtering join without keys"
+section = "tables.md#keys-and-joins"
+program = '''`o |> semi_join(c)`'''
+expected = '''`join-keys`'''
+
+[run]
+source = '''
+o := Table([{id = 1}])
+c := Table([{id = 2}])
+t := o |> semi_join(c)
+'''
+
+[expect]
+diagnostic = "join-keys"

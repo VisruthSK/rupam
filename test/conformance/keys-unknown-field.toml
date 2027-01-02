@@ -1,0 +1,16 @@
+status = "active"
+title = "A field that keys do not have"
+section = "tables.md#keys-and-joins"
+program = '''`f(t, other, by: Keys) := t |> left_join(other |> distinct(...by.both), by = by)`; `o |> f(c, by = id)`'''
+expected = '''`unknown-name`'''
+
+[run]
+source = '''
+f(t, other, by: Keys) := t |> left_join(other |> distinct(...by.both), by = by)
+o := Table([{id = 1}])
+c := Table([{id = 2}])
+t := o |> f(c, by = id)
+'''
+
+[expect]
+diagnostic = "unknown-name"

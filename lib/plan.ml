@@ -11,6 +11,14 @@ let explain (t : C.table) =
       source j.left
       @ source j.right
       @ [ Printf.sprintf "%s join on %s" (C.join_name j.kind) (String.concat ", " j.on) ]
+    | Called { call = Semi_join { left; right; by } as call; _ } ->
+      source left.table
+      @ source right.table
+      @ [ Printf.sprintf
+            "%s on %s"
+            (C.call_name call)
+            (String.concat ", " (List.map fst by))
+        ]
     | Rows _ -> [ "build a table from records" ]
     | Bind_rows tables ->
       List.concat_map source tables

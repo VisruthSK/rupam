@@ -542,6 +542,7 @@ let rec sampled ctx (t : C.table) =
     match t.source with
     | Join j -> Join { j with left = sampled ctx j.left; right = sampled ctx j.right }
     | Bind_rows tables -> Bind_rows (List.map (sampled ctx) tables)
+    | Called called -> Called (C.map_called (sampled ctx) called)
     | (Read _ | Load _ | Bound _ | Rows _) as source -> source
   in
   { t with

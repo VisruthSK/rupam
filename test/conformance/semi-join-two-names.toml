@@ -1,0 +1,17 @@
+status = "active"
+title = "Semi join on keys with two names"
+section = "tables.md#keys-and-joins"
+program = '''`o |> semi_join(c, by = (customer == id))` with a repeated `id`'''
+expected = '''each left row with a match once, left columns only'''
+
+[run]
+source = '''
+o := Table([{customer = 1, n = 10}, {customer = 2, n = 20}, {customer = 2, n = 30}])
+c := Table([{id = 2}, {id = 2}, {id = 3}])
+t := o |> semi_join(c, by = (customer == id))
+'''
+
+[expect]
+value = '''customer,n
+2,20
+2,30'''

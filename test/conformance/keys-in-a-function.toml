@@ -1,0 +1,19 @@
+status = "active"
+title = "A function that takes the keys of a join"
+section = "tables.md#keys-and-joins"
+program = '''`totals(t, other, by: Keys) := t |> left_join(other |> summarize(total := sum(x), by = by.right), by = by)`; `o |> totals(c, by = (customer == id))`'''
+expected = '''`by.right` is the keys of the right table'''
+
+[run]
+source = '''
+totals(t, other, by: Keys) := t |>
+  left_join(other |> summarize(total := sum(x), by = by.right), by = by)
+o := Table([{customer = 1}, {customer = 2}])
+c := Table([{id = 2, x = 3}, {id = 2, x = 4}])
+t := o |> totals(c, by = (customer == id))
+'''
+
+[expect]
+value = '''customer,total
+1,None
+2,7'''

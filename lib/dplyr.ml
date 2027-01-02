@@ -454,6 +454,7 @@ module type TABLES = sig
     -> columns:string list
     -> R.expr
 
+  val semi_join : R.expr -> R.expr -> by:(string * string) list -> R.expr
   val rows : column list -> R.expr
   val bind_rows : R.expr list -> R.expr
   val builtin : Prelude.row -> R.expr list -> R.expr option
@@ -1739,11 +1740,17 @@ module Make (Tables : TABLES) = struct
           C.names left
           @
           match kind with
-          | Semi | Anti -> []
+          | Anti -> []
           | _ -> List.filter (fun n -> not (List.mem n on)) (C.names right)
         in
         ( Tables.join left_table right_table ~on ~kind ~relationship ~columns
         , left_checks @ right_checks @ coverage @ cardinality
+        , left_sources @ right_sources )
+      | Called { call = Semi_join { left; right; by }; _ } ->
+        let left, left_checks, left_sources = render ~scalar names left.table
+        and right, right_checks, right_sources = render ~scalar names right.table in
+        ( Tables.semi_join left right ~by
+        , left_checks @ right_checks
         , left_sources @ right_sources )
       | Rows columns ->
         let column (c : C.literal_column) =
@@ -2168,6 +2175,22 @@ module Tibbles = struct
                        | c -> c)
                      (C.relationship_name r)) )
           ] )
+  ;;
+
+  let semi_join left right ~by =
+    let key (l, r) = if l = r then R.Positional (R.String l) else R.Named (l, R.String r) in
+    let keys =
+      match by with
+      | [ (l, r) ] when l = r -> R.String l
+      | _ -> R.Call (R.Name "c", List.map key by)
+    in
+    R.Call
+      ( R.Name "semi_join"
+      , [ R.Positional left
+        ; R.Positional right
+        ; R.Named ("by", keys)
+        ; R.Named ("na_matches", R.String "never")
+        ] )
   ;;
 
   let rows columns =
@@ -2604,6 +2627,26 @@ module Tidypolars = struct
            ])
     in
     meth joined "select" [ R.Positional (R.strings columns) ]
+  ;;
+
+  let semi_join left right ~by =
+    let frame e = R.qualified "polars" "as_polars_lf" [ R.Positional e ] in
+    let on =
+      if List.for_all (fun (l, r) -> l = r) by
+      then [ R.Named ("on", R.strings (List.map fst by)) ]
+      else
+        [ R.Named ("left_on", R.strings (List.map fst by))
+        ; R.Named ("right_on", R.strings (List.map snd by))
+        ]
+    in
+    meth
+      (frame left)
+      "join"
+      ((R.Positional (frame right) :: on)
+       @ [ R.Named ("how", R.String "semi")
+         ; R.Named ("maintain_order", R.String "left")
+         ; R.Named ("nulls_equal", R.Logical false)
+         ])
   ;;
 
   let summarise input ~by measures =

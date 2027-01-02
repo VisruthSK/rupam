@@ -322,6 +322,37 @@ let accepted ~directory kind =
     (faithful Claim.all)
 ;;
 
+let calls ~directory engines =
+  let file = Filename.concat directory "calls.csv" in
+  Out_channel.with_open_bin file (fun channel -> output_string channel Calls.csv);
+  let file = String.map (fun c -> if c = '\\' then '/' else c) file in
+  let on engine call =
+    List.map (fun source -> fst (timed engine source)) (Calls.programs ~file call)
+  in
+  let agree expected (engine, (call : Calls.call)) =
+    on engine call = expected
+    ||
+    (Printf.printf "%s: %s differs from its meaning\n%!" engine.name call.name;
+     false)
+  in
+  let differs expected (engine, (call : Calls.call)) =
+    on engine call <> expected
+    ||
+    (Printf.printf "%s: %s was not caught\n%!" engine.name call.name;
+     false)
+  in
+  let with_engines calls =
+    List.concat_map (fun call -> List.map (fun engine -> engine, call) engines) calls
+  in
+  let expected = on reference (List.hd Calls.all) in
+  let found =
+    List.map (agree expected) (with_engines Calls.all)
+    @ List.map (differs expected) (with_engines Calls.wrong)
+  in
+  Printf.printf "%-8s %d comparisons, %d engines\n%!" "calls" (List.length found) (List.length engines);
+  List.for_all Fun.id found
+;;
+
 let check length =
   with_directory
   @@ fun directory ->
@@ -394,6 +425,7 @@ let check length =
   List.for_all
     Fun.id
     (overflow ()
+     :: calls ~directory single
      :: List.concat_map
           (fun form -> List.map (check_kind form) covered)
           [ Claim.Summary; Window ])
