@@ -544,7 +544,14 @@ let rec annotation env params level : Syntax.annotation -> T.t = function
   | Atuple ts -> T.single (Tuple (List.map (annotation env params level) ts))
   | Alist t -> T.vector (annotation env params level t)
   | Aarrow (a, b) ->
-    T.single (Arrow ([ annotation env params level a ], annotation env params level b))
+    let taken =
+      match a with
+      | Atuple several -> several
+      | one -> [ one ]
+    in
+    T.single
+      (Arrow
+         (List.map (annotation env params level) taken, annotation env params level b))
   | Optional a -> T.optional (annotation env params level a)
   | Refined (a, _) -> annotation env params level a
   | Named (n, args) ->

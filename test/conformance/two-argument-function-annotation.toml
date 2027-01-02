@@ -1,0 +1,16 @@
+status = "active"
+title = "A function annotation with two arguments takes a function of two"
+section = "syntax.md#grammar"
+program = '''`apply(f: (Float, Float) -> Float, a: Float, b: Float) := f(a, b)`'''
+expected = '''`2.0`'''
+
+[run]
+source = '''
+apply(f: (Float, Float) -> Float, a: Float, b: Float) := f(a, b)
+type Metric = (Float, Float) -> Float
+second(f: Metric) := f(10.0, 4.0)
+r := (apply(fn(p, q) p - q, 3.0, 1.0), second(fn(p, q) p - q))
+'''
+
+[expect]
+value = '''(2.0, 6.0)'''
