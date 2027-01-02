@@ -115,7 +115,7 @@ let builtin (e : C.expr) call (row : Prelude.row) args =
     (match List.find_opt same (Host.stored e.span mapping), invalid with
      | Some (tag, _), _ -> Level (position tag, tag)
      | None, Is_missing -> Missing
-     | None, Fails -> fail e Parse_failure ("Text is not " ^ Prelude.expected expected))
+     | None, Fails -> fail e Assertion_failed ("Text is not " ^ Prelude.expected expected))
   | _ -> guarded e (fun () -> Value.builtin ~call row args)
 ;;
 
