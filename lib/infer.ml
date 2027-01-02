@@ -3,6 +3,7 @@ module T = Types
 module C = Draft
 open Scope
 open Terms
+module Names = Set.Make (String)
 
 (* What a guard has refined, as it was before. A reduction reads rows that the
    guard did not select. *)
@@ -276,6 +277,22 @@ let demand ctx ~reason (x : C.expr) presence =
             (T.display expected)
             (T.display (T.optional x.typ)))
      | _, _, None, _ -> fail x.span Type_mismatch "Expected Int, found Int?")
+;;
+
+let names_of (env : Scope.env) (id : C.id) =
+  let stands_for = function
+    | Value value -> value.id.stamp = id.stamp
+    | Inline { value = { node = Variable v; _ }; _ } -> v.stamp = id.stamp
+    | _ -> false
+  in
+  env.names
+  |> List.fold_left
+       (fun (seen, found) (name, binding) ->
+          if Names.mem name seen
+          then seen, found
+          else Names.add name seen, if stands_for binding then name :: found else found)
+       (Names.empty, [])
+  |> snd
 ;;
 
 let rec expr ctx (x : Syntax.expr) : C.expr =
@@ -809,13 +826,17 @@ and refine_present ctx condition truth present =
          { ctx with columns = Some { row with fields } }
        | Variable id, _ ->
          let inside = Inline { value = C.retype (T.present x.typ) x; rows = ctx.stage } in
-         let whole =
-           match ctx.whole, lookup ctx.env id.name with
-           | Some whole, Some before ->
-             Some { whole with refined = (id.name, inside, before) :: whole.refined }
-           | whole, _ -> whole
-         in
-         { ctx with env = bind ctx.env id.name inside; whole }
+         List.fold_left
+           (fun ctx name ->
+              let whole =
+                match ctx.whole, lookup ctx.env name with
+                | Some whole, Some before ->
+                  Some { whole with refined = (name, inside, before) :: whole.refined }
+                | whole, _ -> whole
+              in
+              { ctx with env = bind ctx.env name inside; whole })
+           ctx
+           (names_of ctx.env id)
        | _ -> ctx)
     { ctx with facts; whole = Some whole }
     present

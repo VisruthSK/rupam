@@ -1,0 +1,20 @@
+status = "active"
+title = "A local name of a function leaves the caller's variable of that name alone"
+section = "tables.md#keys-and-joins"
+program = '''a local `wanted` beside an argument `wanted` in one `filter`'''
+expected = '''each name keeps its own value'''
+
+[run]
+source = '''
+s := Table([{site = "a", year = 2020}, {site = "b", year = 2021}])
+wanted := 2021
+m(t, v) := {
+  wanted := 2020
+  t |> filter(year == v, year > wanted)
+}
+r := s |> m(wanted)
+'''
+
+[expect]
+value = '''site,year
+"b",2021'''
